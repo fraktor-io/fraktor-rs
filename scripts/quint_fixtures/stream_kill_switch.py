@@ -33,6 +33,7 @@ FIXTURE = Fixture(
         "finishedFlowIgnoresSignalTest",
         "queuedNotificationDroppedOnStopTest",
         "unstartedFlowUnregistersOnDropTest",
+        "unstartedFlowStartedAfterShutdownTerminatesTest",
         "reentrantSignalInCallbackIgnoredTest",
     ),
     fields=("st",),
@@ -41,8 +42,15 @@ FIXTURE = Fixture(
             name="late_materialize_runs",
             edits=(
                 (
-                    "          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },",
-                    "          else { ...st, f0: 1, reg0: true },",
+                    "  action materialize0: bool = all {\n"
+                    "    st.f0 == 0, not(st.lockHeld),\n"
+                    "    st' = if (st.signal == 0) { ...st, f0: 1, reg0: true }\n"
+                    "          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },\n"
+                    "  }",
+                    "  action materialize0: bool = all {\n"
+                    "    st.f0 == 0, not(st.lockHeld),\n"
+                    "    st' = { ...st, f0: 1, reg0: true },\n"
+                    "  }",
                 ),
             ),
             runs=("lateMaterializationTerminatesImmediatelyTest",),
@@ -69,7 +77,7 @@ FIXTURE = Fixture(
             ),
             runs=("finishedFlowIgnoresSignalTest",),
             skips=(("finishedFlowIgnoresSignalTest", ("deliver1", "exitCallback")),),
-            violates=("signaledRunningFlowIsNotified", "triggerAbort"),
+            violates=("signaledRunningFlowIsNotified", "triggerShutdown"),
         ),
         Mutant(
             name="keep_dropped_notification",
@@ -89,6 +97,24 @@ FIXTURE = Fixture(
             ),
             runs=("unstartedFlowUnregistersOnDropTest",),
             violates=("registeredListenerHasStage", "createUnstarted0"),
+        ),
+        Mutant(
+            name="start_unstarted_ignores_signal",
+            edits=(
+                (
+                    "  action startUnstarted0: bool = all {\n"
+                    "    st.f0 == 5, not(st.lockHeld),\n"
+                    "    st' = if (st.signal == 0) { ...st, f0: 1, reg0: true }\n"
+                    "          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },\n"
+                    "  }",
+                    "  action startUnstarted0: bool = all {\n"
+                    "    st.f0 == 5, not(st.lockHeld),\n"
+                    "    st' = { ...st, f0: 1, reg0: true },\n"
+                    "  }",
+                ),
+            ),
+            runs=("unstartedFlowStartedAfterShutdownTerminatesTest",),
+            violates=("signaledRunningFlowIsNotified", "startUnstarted0"),
         ),
     ),
 )

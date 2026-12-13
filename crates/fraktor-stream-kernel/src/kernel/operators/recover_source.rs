@@ -20,17 +20,21 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::iter;
 
+use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
+
 use super::SourceStage;
 use crate::kernel::{
   error::StreamError,
   shape::OutletId,
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
 };
 
 type ElementIter<T> = Box<dyn Iterator<Item = T> + Send>;
 type ResultIter<T> = Box<dyn Iterator<Item = Result<T, StreamError>> + Send>;
+type BoxedResultIterFactory<T> = Box<dyn Fn() -> ResultIter<T> + Send + Sync>;
 type ElementIterFactory<T> = Arc<dyn Fn() -> ElementIter<T> + Send + Sync>;
 type ResultIterFactory<T> = Arc<dyn Fn() -> ResultIter<T> + Send + Sync>;
 
@@ -155,42 +159,52 @@ impl<T: Send + 'static> RecoverSource<T> {
 }
 
 struct IterOutHandler<T> {
-  iter: ResultIter<T>,
-  peeked: Option<T>,
-}
-
-impl<T: Send + 'static> IterOutHandler<T> {
-  fn next_item(&mut self) -> Option<Result<T, StreamError>> {
-    match StreamError::catching(|| self.iter.next()) {
-      | Ok(item) => item,
-      | Err(panic) => Some(Err(panic)),
-    }
-  }
+  factory: ResultIterFactory<T>,
+  iter: Option<ResultIter<T>>,
+  decider: SupervisionDecider,
 }
 
 impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = match self.peeked.take() {
-      | Some(element) => element,
-      | None => match self.next_item() {
-        | Some(Ok(element)) => element,
-        | Some(Err(err)) => {
+    loop {
+      if self.iter.is_none() {
+        match StreamError::catching(|| (self.factory)()) {
+          | Ok(iter) => self.iter = Some(iter),
+          | Err(err) => {
+            cx.fail_stage(err);
+            return Ok(());
+          },
+        }
+      }
+      let Some(iter) = self.iter.as_mut() else {
+        continue;
+      };
+      match StreamError::catching(|| iter.next()) {
+        | Ok(Some(Ok(element))) => {
+          cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
+          return Ok(());
+        },
+        | Ok(Some(Err(err))) => {
           cx.fail_stage(err);
           return Ok(());
         },
-        | None => {
+        | Ok(None) => {
           cx.complete_stage();
           return Ok(());
         },
-      },
-    };
-    cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
-    match self.next_item() {
-      | Some(Ok(next)) => self.peeked = Some(next),
-      | Some(Err(err)) => cx.fail_stage(err),
-      | None => cx.complete_stage(),
+        | Err(panic_err) => match self.decider.decide(&panic_err) {
+          | SupervisionDirective::Stop => {
+            cx.fail_stage(panic_err);
+            return Ok(());
+          },
+          | SupervisionDirective::Resume => continue,
+          | SupervisionDirective::Restart => {
+            self.iter = None;
+            continue;
+          },
+        },
+      }
     }
-    Ok(())
   }
 }
 
@@ -202,30 +216,33 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let kind = self.materialize_kind()?;
     let mut logic = StageLogic::new(Vec::new(), vec![out_conn]);
     logic.set_label("recoverSource");
     logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
-    match kind {
-      | RecoverSourceKind::Empty => {
+    let decider = cx.inherited().supervision_decider();
+    match &self.kind {
+      | BlueprintKind::Empty => {
         logic.set_pre_start(|cx| {
           cx.complete_stage();
           Ok(())
         });
       },
-      | RecoverSourceKind::Failed(err) => {
+      | BlueprintKind::Failed(err) => {
+        let err = err.clone();
         logic.set_pre_start(move |cx| {
           cx.fail_stage(err);
           Ok(())
         });
       },
-      | RecoverSourceKind::MaterializationFailure(err) => return Err(err),
-      | RecoverSourceKind::Presented(iter) => {
-        let mapped: ResultIter<T> = Box::new(iter.map(Ok));
-        logic.set_out_handler(0, Box::new(IterOutHandler { iter: mapped, peeked: None }));
+      | BlueprintKind::MaterializationFailure(err) => return Err(err.clone()),
+      | BlueprintKind::Presented(factory) => {
+        let factory = factory.clone();
+        let boxed: BoxedResultIterFactory<T> = Box::new(move || Box::new(factory().map(Ok)) as ResultIter<T>);
+        let result_factory: ResultIterFactory<T> = Arc::from(boxed);
+        logic.set_out_handler(0, Box::new(IterOutHandler { factory: result_factory, iter: None, decider }));
       },
-      | RecoverSourceKind::Switched(iter) => {
-        logic.set_out_handler(0, Box::new(IterOutHandler { iter, peeked: None }));
+      | BlueprintKind::Switched(factory) => {
+        logic.set_out_handler(0, Box::new(IterOutHandler { factory: factory.clone(), iter: None, decider }));
       },
     }
     Ok((logic, NotUsed))

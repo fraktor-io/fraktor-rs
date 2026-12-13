@@ -304,9 +304,27 @@ impl Harness {
         self.state.side_ran = side_ran;
       },
       | Action::DiscardSideBranch => {
-        let discarded = self.observed_events.contains(&SideEvent::DiscardedSideBranch);
+        let discard_positions: Vec<usize> = self
+          .observed_events
+          .iter()
+          .enumerate()
+          .filter_map(|(idx, event)| matches!(event, SideEvent::DiscardedSideBranch).then_some(idx))
+          .collect();
+        let downstream_pos =
+          self.observed_events.iter().position(|event| matches!(event, SideEvent::CreatedDownstream(_)));
+        let discarded_once_before_downstream =
+          discard_positions.len() == 1 && downstream_pos.is_some_and(|pos| discard_positions[0] < pos);
+        assert_eq!(
+          self.observed_events,
+          vec![
+            SideEvent::CreatedSlot0,
+            SideEvent::MappedSideBranch,
+            SideEvent::DiscardedSideBranch,
+            SideEvent::CreatedDownstream(true),
+          ]
+        );
         self.state.pc = 3;
-        self.state.s1_full = !discarded;
+        self.state.s1_full = !discarded_once_before_downstream;
       },
       | Action::CreateDownstream => {
         let saw_side = self

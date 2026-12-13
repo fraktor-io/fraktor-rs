@@ -43,8 +43,8 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
   /// Creates a reusable `Flow` from an element mapping function and materialized value.
   ///
   /// The supplied `mat` is cloned on each materialization. Pass a shared handle (such as `Arc`)
-  /// when runs should share an object, or use [`Flow::from_materializer`] to create a fresh value
-  /// per materialization.
+  /// when runs should share an object, or use [`Flow::from_materializer_fn`] to create a fresh
+  /// non-`Clone` value per materialization.
   #[must_use]
   pub fn from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self
   where
@@ -55,6 +55,17 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
       let f = f.clone();
       Ok((Box::new(move |input| f(input)), mat.clone()))
     });
+    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
+  }
+
+  /// Creates a reusable `Flow` from a factory producing a fresh `(transform, mat)` per
+  /// materialization, without requiring `Mat: Clone`.
+  #[must_use]
+  pub fn from_materializer_fn(
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError>
+      + 'static,
+  ) -> Self {
+    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(factory);
     Self { attributes: Attributes::none(), factory: Arc::from(factory) }
   }
 

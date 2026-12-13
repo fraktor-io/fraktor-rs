@@ -74,6 +74,14 @@ module kill_switch {
     st' = { ...st, f0: 0, reg0: false },
   }
 
+  // KillSwitch.scala:67-70 — starting a previously created unstarted logic
+  // registers at preStart, or terminates immediately if signaled before start.
+  action startUnstarted0: bool = all {
+    st.f0 == 5, not(st.lockHeld),
+    st' = if (st.signal == 0) { ...st, f0: 1, reg0: true }
+          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },
+  }
+
   // KillSwitch.scala:94-95 — elements pass through unmodified while running.
   action passElement: bool = all {
     st.f0 == 1 or st.f1 == 1,
@@ -147,6 +155,7 @@ module kill_switch {
     materialize1,
     createUnstarted0,
     dropUnstarted0,
+    startUnstarted0,
     passElement,
     triggerShutdown,
     triggerAbort,
@@ -387,4 +396,12 @@ module kill_switch {
       .then(createUnstarted0)
       .then(bugDropUnstartedKeepsListener)
       .expect(not(registeredListenerHasStage) and not(invariant))
+
+  run unstartedFlowStartedAfterShutdownTerminatesTest =
+    init
+      .then(createUnstarted0)
+      .then(triggerShutdown)
+      .then(releaseLock)
+      .then(startUnstarted0)
+      .expect(invariant and st.f0 == 2 and not(st.reg0) and st.term0 == 1)
 }

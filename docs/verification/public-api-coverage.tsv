@@ -3713,6 +3713,7 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(mut self, attrib
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self where Mat: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer_fn(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError> + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::materialize_with_attrs(&self, materializer: &StreamMaterializer, outer_attrs: &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl

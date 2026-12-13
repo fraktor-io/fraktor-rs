@@ -30,20 +30,28 @@ use std::sync::{
   Arc, Mutex,
 };
 
-use fraktor_stream_kernel::kernel::{
-  actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
-  attributes::Attributes,
-  dsl::{Flow, Sink, Source},
-  error::StreamError,
-  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Outlet, PartialGraph, StageRef, TypedFlow},
-  materializer::StreamMaterializer,
-  operators::{FlowStage, MapStage, OverflowStrategy, SourceStage},
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  traversal::NotUsed,
+use fraktor_stream_kernel::{
+  async_map::{MapAsyncStage, MapAsyncUnorderedStage},
+  kernel::{
+    actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
+    attributes::Attributes,
+    dsl::{Flow, Sink, Source},
+    error::StreamError,
+    flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
+    graph_ops::{Broadcast, FlowShape, GraphDsl, GraphStage, Inlet, Outlet, PartialGraph, StageRef, TypedFlow},
+    interpreter::{Connection, GraphInterpreter},
+    materializer::StreamMaterializer,
+    operators::{FlowStage, MapStage, OverflowStrategy, RecoverSource, SourceStage},
+    shape::{InletId, OutletId},
+    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    supervision::SupervisionDecider,
+    traversal::NotUsed,
+  },
 };
-use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+use fraktor_stream_kernel_domain::{
+  graph_ops::GraphWiringError,
+  termination_signal::{SignalKind, TerminationState},
+};
 use support::TestSystem;
 
 const LIMIT: usize = 10_000;
@@ -266,8 +274,16 @@ fn unique_and_shared_kill_switch_materialized_values_and_unstarted_listener_coun
 
   let (_, (a1, b1)) = closed.materialize(&MaterializationEnv::empty()).unwrap();
   let (_, (a2, b2)) = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  assert_eq!(a1.termination_signal().state(), TerminationState::Open);
+  assert_eq!(b1.termination_signal().state(), TerminationState::Open);
+  assert_eq!(a2.termination_signal().state(), TerminationState::Open);
+  assert_eq!(b2.termination_signal().state(), TerminationState::Open);
   a1.shutdown();
   // Shutting down a1 must not affect b1, a2, or b2.
+  assert_eq!(a1.termination_signal().state(), TerminationState::Signaled(SignalKind::Shutdown));
+  assert_eq!(b1.termination_signal().state(), TerminationState::Open);
+  assert_eq!(a2.termination_signal().state(), TerminationState::Open);
+  assert_eq!(b2.termination_signal().state(), TerminationState::Open);
   b1.shutdown();
   a2.shutdown();
   b2.shutdown();
@@ -387,4 +403,233 @@ fn blueprints_release_captured_arcs_and_survive_reentrant_drop() {
   }
   drop(dsl_token);
   assert!(dsl_weak.upgrade().is_none(), "DSL blueprints must release all captured Arcs");
+}
+
+#[test]
+fn dsl_flow_from_materializer_fn_supports_non_clone_mat() {
+  struct Ticket(u64);
+
+  let next = Arc::new(AtomicUsize::new(1));
+  let counter = next.clone();
+  let flow = Flow::<i32, i32, Ticket>::from_materializer_fn(move |_mat, _attrs| {
+    let id = counter.fetch_add(1, Ordering::SeqCst) as u64;
+    Ok((Box::new(|x: i32| x + 10), Ticket(id)))
+  });
+
+  let mat = StreamMaterializer::defaults();
+  let (mut f1, t1) = flow.materialize_with_attrs(&mat, &Attributes::none()).unwrap();
+  let (mut f2, t2) = flow.clone().materialize_with_attrs(&mat, &Attributes::none()).unwrap();
+  assert_eq!((f1(1), t1.0), (11, 1));
+  assert_eq!((f2(2), t2.0), (12, 2));
+}
+
+#[test]
+fn map_async_and_unordered_inherit_supervision_attribute_via_typed_flow() {
+  let ordered_stage =
+    MapAsyncStage::new(
+      2,
+      |x: i32| {
+        if x == 2 {
+          Err(StreamError::from_message("boom-2"))
+        } else {
+          Ok(async move { Ok(x) })
+        }
+      },
+    );
+  let mut b = GraphDsl::new();
+  let src = b.add(CountingSource { items: vec![1, 2, 3], mat_counter: Arc::new(AtomicUsize::new(0)) });
+  let flow = b.add_with_attributes(
+    TypedFlow::new(ordered_stage),
+    Attributes::supervision_strategy(SupervisionDecider::resuming()),
+  );
+  let (sink, collected) = b.add_mat(CollectSink);
+  b.connect(src, flow.inlet()).unwrap();
+  b.connect(flow.outlet(), sink).unwrap();
+  let closed = b.build(collected).unwrap();
+  let (mut interp, out) = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  interp.init();
+  interp.execute(LIMIT);
+  interp.run_async_inputs(usize::MAX, LIMIT);
+  assert_eq!(*out.lock().unwrap(), vec![1, 3]);
+
+  let unordered_stage = MapAsyncUnorderedStage::new(2, |x: i32| {
+    if x == 2 {
+      Err(StreamError::from_message("boom-2"))
+    } else {
+      Ok(async move { Ok(x) })
+    }
+  });
+  let mut b2 = GraphDsl::new();
+  let src2 = b2.add(CountingSource { items: vec![1, 2, 3], mat_counter: Arc::new(AtomicUsize::new(0)) });
+  let flow2 = b2.add_with_attributes(
+    TypedFlow::new(unordered_stage),
+    Attributes::supervision_strategy(SupervisionDecider::resuming()),
+  );
+  let (sink2, collected2) = b2.add_mat(CollectSink);
+  b2.connect(src2, flow2.inlet()).unwrap();
+  b2.connect(flow2.outlet(), sink2).unwrap();
+  let closed2 = b2.build(collected2).unwrap();
+  let (mut interp2, out2) = closed2.materialize(&MaterializationEnv::empty()).unwrap();
+  interp2.init();
+  interp2.execute(LIMIT);
+  interp2.run_async_inputs(usize::MAX, LIMIT);
+  let mut items = out2.lock().unwrap().clone();
+  items.sort_unstable();
+  assert_eq!(items, vec![1, 3]);
+}
+
+struct FailObservingSink {
+  failed: Arc<Mutex<Option<String>>>,
+  cancel_immediately: bool,
+}
+
+impl GraphStage for FailObservingSink {
+  type Mat = Arc<Mutex<Option<String>>>;
+  type Shape = Inlet<i32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    struct Handler(Arc<Mutex<Option<String>>>);
+    impl InHandler for Handler {
+      fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+        let _ = cx.grab::<i32>(InletId::new(0))?;
+        cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+      }
+
+      fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+        *self.0.lock().unwrap() = Some(error.to_string());
+        cx.fail_stage(error);
+        Ok(())
+      }
+    }
+    let failed = self.failed.clone();
+    let cancel_immediately = self.cancel_immediately;
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_pre_start(move |cx| {
+      if cancel_immediately {
+        cx.cancel(InletId::new(0), None);
+        Ok(())
+      } else {
+        cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+      }
+    });
+    logic.set_in_handler(0, Box::new(Handler(failed.clone())));
+    Ok((logic, failed))
+  }
+}
+
+#[test]
+fn broadcast_honors_fail_stage_cancellation_strategy_attribute() {
+  let mut b = GraphDsl::new();
+  let src = b.add(CountingSource { items: vec![1, 2], mat_counter: Arc::new(AtomicUsize::new(0)) });
+  let bcast = b.add_with_attributes(
+    Broadcast::<i32>::new(2, true).unwrap(),
+    Attributes::cancellation_strategy(CancellationStrategy::FailStage),
+  );
+  let cancel_sink = b.add(FailObservingSink { failed: Arc::new(Mutex::new(None)), cancel_immediately: true });
+  let (obs_sink, failed) =
+    b.add_mat(FailObservingSink { failed: Arc::new(Mutex::new(None)), cancel_immediately: false });
+  b.connect(src, bcast.inlet()).unwrap();
+  b.connect(bcast.outlets()[0], cancel_sink).unwrap();
+  b.connect(bcast.outlets()[1], obs_sink).unwrap();
+  let closed = b.build(failed).unwrap();
+
+  let (mut interp, failed_slot) = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  interp.init();
+  interp.execute(LIMIT);
+  assert!(failed_slot.lock().unwrap().is_some(), "FailStage must fail remaining broadcast downstream on cancel(None)");
+}
+
+#[test]
+fn recover_source_is_lazy_pulls_one_element_per_demand_and_honors_supervision() {
+  let factory_calls = Arc::new(AtomicUsize::new(0));
+  let next_calls = Arc::new(AtomicUsize::new(0));
+  let fc = factory_calls.clone();
+  let nc = next_calls.clone();
+
+  struct CountingPanicIter {
+    idx: usize,
+    next_calls: Arc<AtomicUsize>,
+    panic_on_first: bool,
+  }
+
+  impl Iterator for CountingPanicIter {
+    type Item = i32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+      self.next_calls.fetch_add(1, Ordering::SeqCst);
+      self.idx += 1;
+      assert!(!(self.panic_on_first && self.idx == 1), "first-item-boom");
+      if self.idx <= 3 {
+        Some(self.idx as i32)
+      } else {
+        None
+      }
+    }
+  }
+
+  // 1. Lazy factory + single next() per pull
+  let lazy_src = RecoverSource::from_iterator(move || {
+    fc.fetch_add(1, Ordering::SeqCst);
+    CountingPanicIter { idx: 0, next_calls: nc.clone(), panic_on_first: false }
+  });
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::none();
+  let (src_logic, _) = lazy_src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+  assert_eq!(factory_calls.load(Ordering::SeqCst), 0, "factory must not run before first demand");
+
+  let received = Arc::new(Mutex::new(Vec::new()));
+  struct OnePullIn(Arc<Mutex<Vec<i32>>>);
+  impl InHandler for OnePullIn {
+    fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      let elem = cx.grab::<i32>(InletId::new(0))?;
+      self.0.lock().unwrap().push(elem);
+      Ok(())
+    }
+  }
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(OnePullIn(received.clone())));
+  let mut interp = GraphInterpreter::new(vec![src_logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  interp.init();
+  interp.execute(LIMIT);
+  assert_eq!(factory_calls.load(Ordering::SeqCst), 1);
+  assert_eq!(next_calls.load(Ordering::SeqCst), 1, "first demand must call next() only once");
+  assert_eq!(*received.lock().unwrap(), vec![1]);
+
+  // 2. Inherited Resume supervision skips panicking first next() and yields remaining items
+  let nc2 = Arc::new(AtomicUsize::new(0));
+  let nc2_inner = nc2.clone();
+  let panic_src = RecoverSource::from_iterator(move || CountingPanicIter {
+    idx: 0,
+    next_calls: nc2_inner.clone(),
+    panic_on_first: true,
+  });
+  let resume_attrs = Attributes::supervision_strategy(SupervisionDecider::resuming());
+  let (src_logic2, _) =
+    panic_src.create_logic_and_materialized_value(0, &CreateContext::new(&resume_attrs, &env)).unwrap();
+  let collected = Arc::new(Mutex::new(Vec::new()));
+  let mut sink2 = StageLogic::new(vec![0], vec![]);
+  sink2.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink2.set_in_handler(0, Box::new(CollectIn { out: collected.clone() }));
+  let mut interp2 = GraphInterpreter::new(vec![src_logic2, sink2], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  interp2.init();
+  interp2.execute(LIMIT);
+  assert_eq!(*collected.lock().unwrap(), vec![2, 3]);
 }

@@ -37,6 +37,7 @@ use super::{FailureLog, MapAsyncUnorderedStatus, StageFuture};
 use crate::{
   async_time::protocol_failure,
   kernel::{
+    attributes::SupervisionStrategyAttribute,
     error::StreamError,
     operators::{FlowStage, TypedFlowStage},
     shape::{InletId, OutletId},
@@ -352,6 +353,15 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
   /// async callback.
   #[must_use]
   pub fn build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncUnorderedStatus) {
+    self.build_stage_logic_with_decider(in_conn, out_conn, self.decider.clone())
+  }
+
+  fn build_stage_logic_with_decider(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    decider: SupervisionDecider,
+  ) -> (StageLogic, MapAsyncUnorderedStatus) {
     let state = Arc::new(LockCell::new(UnorderedState {
       running: BTreeMap::new(),
       buffer: VecDeque::new(),
@@ -363,7 +373,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
     status.attach(move || {
       view.upgrade().map_or((0, 0), |state| state.with(|state| (state.running.len(), state.buffer.len())))
     });
-    let core = Arc::new(UnorderedCore { state, decider: self.decider.clone(), failure_log: self.failure_log.clone() });
+    let core = Arc::new(UnorderedCore { state, decider, failure_log: self.failure_log.clone() });
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsyncUnordered");
     let callback_core = core.clone();
@@ -388,7 +398,11 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapAsyncUnorderedSta
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let (mut logic, status) = self.build_stage_logic(in_conn, out_conn);
+    let decider = cx
+      .inherited()
+      .get::<SupervisionStrategyAttribute>()
+      .map_or_else(|| self.decider.clone(), |attr| attr.decider().clone());
+    let (mut logic, status) = self.build_stage_logic_with_decider(in_conn, out_conn, decider);
     logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     Ok((logic, status))
   }
