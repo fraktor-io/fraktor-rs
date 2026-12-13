@@ -363,7 +363,7 @@ def read_scala_cases(path, *, require_heading=False):
         if rest:
             was_continuable = prev_can_continue_decl
             has_subject = bool(_SCALA_DECL_SUBJECT_START.match(rest)) or prev_ended_with_plus
-            prev_ended_with_plus = binding is None and not matched and rest.endswith("+") and not rest.endswith("++")
+            prev_ended_with_plus = not matched and rest.endswith("+")
             prev_can_continue_decl = not matched and not rest.endswith(("{", "}", ";")) and has_subject
             prev_ended_with_heading_kw = not matched and (
                 ((has_subject or was_continuable) and bool(_SCALA_HEADING_KW_END.search(rest)))

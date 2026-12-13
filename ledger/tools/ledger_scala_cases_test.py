@@ -90,6 +90,16 @@ UNREADABLE = [
         'class S {\n  prefix +\n    middle +\n    name should {\n      "x" in {}\n    }\n}\n',
         "line 4:",
     ),
+    (
+        "a multiline ++ concatenated heading",
+        'class S {\n  "prefix" ++\n    "suffix" must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline + continuation after a val binding",
+        'class S {\n  val result = "prefix" +\n    name must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
     ("in assertAllStagesStopped", _spec('    "x" in assertAllStagesStopped {\n    }\n'), "line 3:"),
     ("in new Setup", _spec('    "x" in new Setup {\n    }\n'), "line 3:"),
     ("in pending", _spec('    "x" in pending\n'), "line 3:"),
