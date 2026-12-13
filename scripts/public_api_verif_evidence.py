@@ -38,15 +38,14 @@ PANIC_CHECK = re.compile(r"\b(?:assert\w*!|prop_assert\w*!|panic!|unreachable!)"
 FAILURE_RETURN = re.compile(r"\bbail!|\?\s*;|\breturn\s+Err\s*\(")
 RESULT_USED = re.compile(r"\s*(?:\?|\.\s*(?:unwrap|expect)\s*\()")
 CONNECT_TRACE = re.compile(
-    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_run_mutants)"
-    r"(?:\s*::\s*<[^<>]*(?:<[^<>]*>[^<>]*)*>)?\s*\("
+    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_run_mutants)\b"
 )
 QUOTED_PATH = re.compile(r'"([^"\n]+\.qnt)"')
 RUST_CONST_STR = re.compile(
     r"\bconst\s+(?P<name>[A-Za-z_]\w*)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"
     r'(?P<value>"[^"\n]*")\s*;'
 )
-ARG_IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)(?!\s*(?::|\())")
+ARG_IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)\b(?!\s*(?::|\())")
 CASE_LOOP = re.compile(r"\b(?:for\s+[^;{}]+\s+in\s+[^{;]*|while\s+[^{;]*|loop\s*)\{")
 CASE_CALL = re.compile(r"\.(?:for_each|try_for_each|all|any)\s*\(")
 OPEN_ASSERTION = re.compile(r"\b(?:prop_)?assert\w*!\s*\([^;]*$")
@@ -107,6 +106,48 @@ def call_arguments(text: str, call: re.Pattern[str]) -> list[str]:
     """The argument text of each call that `call` matches up to its opening parenthesis."""
     code, masked = lex_rust(text)
     return [code[match.end() : closing_index(masked, match.end(), "(", ")")] for match in call.finditer(masked)]
+
+
+def skip_whitespace(text: str, index: int) -> int:
+    while index < len(text) and text[index].isspace():
+        index += 1
+    return index
+
+
+def skip_turbofish(masked: str, index: int) -> int | None:
+    """Advance past balanced `::<...>` generic arguments, or return None if unbalanced or malformed."""
+    index = skip_whitespace(masked, index)
+    if not masked.startswith("::", index):
+        return index
+    index = skip_whitespace(masked, index + 2)
+    if index >= len(masked) or masked[index] != "<":
+        return None
+    depth, index = 1, index + 1
+    while index < len(masked):
+        if masked[index] == "<":
+            depth += 1
+        elif masked[index] == ">" and masked[index - 1] != "-":
+            depth -= 1
+            if not depth:
+                return index + 1
+        index += 1
+    return None
+
+
+def connect_trace_arguments(text: str) -> list[str]:
+    """The argument text of each `CONNECT_TRACE` call, accepting arbitrarily nested turbofish generics."""
+    code, masked = lex_rust(text)
+    arguments: list[str] = []
+    for match in CONNECT_TRACE.finditer(masked):
+        after_generics = skip_turbofish(masked, match.end())
+        if after_generics is None:
+            continue
+        open_paren = skip_whitespace(masked, after_generics)
+        if open_paren >= len(masked) or masked[open_paren] != "(":
+            continue
+        close_paren = closing_index(masked, open_paren + 1, "(", ")")
+        arguments.append(code[open_paren + 1 : close_paren])
+    return arguments
 
 
 PBT_SHAPES = (
@@ -275,7 +316,7 @@ class Evidence:
             consts = rust_const_strings(source)
             if not any(
                 (self.runner_dir(data, source) / path).resolve() == spec.resolve()
-                for arguments in call_arguments(bodies, CONNECT_TRACE)
+                for arguments in connect_trace_arguments(bodies)
                 for path in spec_paths_in_arguments(arguments, consts)
             ):
                 raise EvidenceError(
