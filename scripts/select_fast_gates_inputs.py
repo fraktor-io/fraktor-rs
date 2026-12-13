@@ -92,6 +92,7 @@ GATE_INPUTS = {
         "scripts/check_public_api_verif_coverage*.py",
         "scripts/public_api_verif_evidence.py",
         "scripts/mbt_test_selection*.py",
+        "scripts/mbt_test_sharding.py",
         "scripts/bug_pr_mbt*.py",
         "scripts/bug_pr_shift_left*.py",
         "mbt-replays.json",
@@ -123,6 +124,7 @@ GATE_INPUTS = {
         "scripts/merge_group_sweep.py",
         "scripts/quint_net_report.py",
         "scripts/quint_fixture_checks*.py",
+        "scripts/quint_mbt_checks*.py",
         "scripts/quint_run_fixtures.py",
         "scripts/quint_fixtures/*",
         "scripts/review_bot_wait*.py",
@@ -394,6 +396,7 @@ PYTHON_TESTS = (
     PythonTest("scripts/quint_evaluator_action_test.py", yaml=True),
     PythonTest("scripts/quint_check_specs_test.py", yaml=False),
     PythonTest("scripts/quint_fixture_checks_test.py", yaml=False),
+    PythonTest("scripts/quint_mbt_checks_test.py", yaml=False),
     PythonTest(
         "scripts/quint_run_fixtures_test.py",
         yaml=False,

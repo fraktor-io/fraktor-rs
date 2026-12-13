@@ -564,7 +564,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             with self.subTest(event=event, paths=paths[:1]):
                 self.assertEqual(unsharded_parts(choose(event, base_ref, paths)), [])
         self.assertEqual(unsharded_parts(ci_quint_parts.matrix_of([p for p, _, _ in ci_quint_parts.PARTS])), [])
-        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 3, "fixtures": 3})
+        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 3, "mbt": 3, "fixtures": 3})
 
     def test_a_matrix_without_a_shard_is_caught(self):
         matrix = choose("push", "", [])
@@ -584,20 +584,39 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                 ("specs 1/3", 20),
                 ("specs 2/3", 20),
                 ("specs 3/3", 20),
-                ("mbt", 15),
+                ("mbt 1/3", 15),
+                ("mbt 2/3", 15),
+                ("mbt 3/3", 15),
                 ("fixtures 1/3", 25),
                 ("fixtures 2/3", 25),
                 ("fixtures 3/3", 25),
                 ("mutants", 5),
             ],
         )
-        for name in ("quint typecheck, test, and a short run", "quint run fixtures match the specs"):
+        for name in (
+            "quint typecheck, test, and a short run",
+            "quint-connect MBT",
+            "MBT replays are selected",
+            "quint run fixtures match the specs",
+        ):
             step = next(step for step in job["steps"] if step.get("name") == name)
             self.assertEqual(
                 step["env"], {"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"}, name
             )
         fixtures = next(step for step in job["steps"] if step.get("name") == "quint run fixtures match the specs")
         self.assertEqual(fixtures["run"].strip(), "python3 scripts/quint_fixture_checks.py")
+        mbt = next(step for step in job["steps"] if step.get("name") == "quint-connect MBT")
+        self.assertEqual(mbt["run"].strip(), 'PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py')
+        mbt_check = next(step for step in job["steps"] if step.get("name") == "MBT replays are selected")
+        self.assertEqual(mbt_check["run"].strip(), "python3 scripts/quint_mbt_checks.py --check-selection")
+        rust_caches = [step for step in job["steps"] if step.get("uses") == "Swatinem/rust-cache@v2"]
+        self.assertEqual(len(rust_caches), 2)
+        self.assertEqual(rust_caches[0]["if"], "${{ matrix.part == 'mbt' && matrix.shard != 2 }}")
+        self.assertEqual(rust_caches[0]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
+        self.assertEqual(rust_caches[0]["with"]["workspaces"].splitlines(), [".", "tools/kernel-source-tests"])
+        self.assertEqual(rust_caches[1]["if"], "${{ matrix.part == 'mbt' && matrix.shard == 2 }}")
+        self.assertEqual(rust_caches[1]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
+        self.assertEqual(rust_caches[1]["with"]["workspaces"], "tools/kernel-source-tests")
 
     def test_a_spec_check_that_never_runs_is_caught(self):
         job = load("ci.yml")["jobs"]["quint"]

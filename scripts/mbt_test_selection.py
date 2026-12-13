@@ -42,6 +42,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import mbt_registry
+from mbt_test_sharding import owned_by_shard, parse_shard, parse_unit_owners, shard_items
+from mbt_test_sharding import sharded_command as build_sharded_command
 
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTING_JOBS = ("check", "quint", "no-std-reentry", "kernel-no-std")
@@ -181,14 +183,17 @@ def replay_gaps(replay, lists):
     return gaps
 
 
-def check(root, job, directory, packages=None):
+def check(root, job, directory, packages=None, shard=None, unit_owners=None):
     """The replays of `job`, or of those of its replays whose package is in `packages` and the ones run by manifest."""
+    lists = read_lists(directory, job)
+    owners = unit_owners or {}
     replays = [
         r
         for r in load_replays(root)
-        if r.job == job and (packages is None or r.package is None or r.package in packages)
+        if r.job == job
+        and (packages is None or r.package is None or r.package in packages)
+        and (shard is None or owned_by_shard(r, lists, shard, owners))
     ]
-    lists = read_lists(directory, job)
     users = targets_by_replay(root)
     failures, known, selected = [], [], []
     for replay in replays:
@@ -230,6 +235,11 @@ def test_name(cargo_args):
         elif not argument.startswith("-"):
             return argument
     return None
+
+
+def sharded_command(command, selected):
+    cargo_args, libtest_args = split_command(command)
+    return build_sharded_command(cargo_args, libtest_args, selected, CARGO_VALUE_OPTIONS)
 
 
 def split_command(command):
@@ -278,7 +288,7 @@ def listed(executable, cwd, *args):
     return sorted(line[: -len(": test")] for line in output.splitlines() if line.endswith(": test"))
 
 
-def list_binary(message, libtest_args, root):
+def list_binary(message, libtest_args, root, shard=None):
     manifest = Path(message["manifest_path"])
     target = message["target"]["name"]
     try:
@@ -304,7 +314,7 @@ def list_binary(message, libtest_args, root):
         selected = sorted(set(filtered) & set(ignored))
     else:
         selected = filtered
-    return {
+    entry = {
         **binary,
         "listed": True,
         "mode": mode,
@@ -312,18 +322,23 @@ def list_binary(message, libtest_args, root):
         "ignored": ignored,
         "selected": selected,
     }
+    if shard is not None:
+        entry["shard"] = list(shard)
+        entry["shard_pool"] = selected
+        entry["selected"] = shard_items(selected, shard)
+    return entry
 
 
-def collect(command, root):
+def collect(command, root, shard=None):
     cargo_args, libtest_args = split_command(command)
     try:
-        return [list_binary(message, libtest_args, root) for message in test_binaries(cargo_args)], None
+        return [list_binary(message, libtest_args, root, shard=shard) for message in test_binaries(cargo_args)], None
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
         return [], f"{type(error).__name__}: {error}"
 
 
-def run(job, step, directory, command, root):
-    binaries, error = collect(command, root)
+def run(job, step, directory, command, root, shard=None):
+    binaries, error = collect(command, root, shard=shard)
     if error:
         print(
             f"::error::MBT test selection: the list of `{' '.join(command)}` in step `{step}` failed: {error}",
@@ -335,6 +350,11 @@ def run(job, step, directory, command, root):
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(record, file)
     sys.stdout.flush()
+    if shard is not None and not error:
+        selected = sorted({test for binary in binaries if binary.get("listed") for test in binary["selected"]})
+        if not selected:
+            return 0
+        return subprocess.run(sharded_command(command, selected)).returncode
     return subprocess.run(command).returncode
 
 
@@ -351,6 +371,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="action", required=True)
     run_parser = commands.add_parser("run", help="list what a cargo test command selects, then run it")
     run_parser.add_argument("--step", required=True, help="name of the CI step")
+    run_parser.add_argument("--shard", help="run only shard K/N of the selected tests")
     run_parser.add_argument("command", nargs=argparse.REMAINDER, help="-- cargo test ...")
     check_parser = commands.add_parser("check", help="fail when a required replay of the job is not selected")
     check_parser.add_argument(
@@ -359,14 +380,28 @@ def main(argv=None):
         dest="packages",
         help="check only the replays of this package (repeatable); scripts/check_pr.sh tests only the changed crates",
     )
+    check_parser.add_argument("--shard", help="check only the replays owned by shard K/N")
+    check_parser.add_argument(
+        "--unit-owner",
+        action="append",
+        dest="unit_owners",
+        help="assign an unsharded package or manifest to a shard as UNIT=SHARD (repeatable)",
+    )
     args = parser.parse_args(argv)
     if not args.job or args.lists is None:
         parser.error("--job and --lists are required outside GitHub Actions")
+    try:
+        shard = parse_shard(args.shard) if args.shard else None
+        unit_owners = parse_unit_owners(getattr(args, "unit_owners", None))
+    except ValueError as error:
+        parser.error(str(error))
     if args.action == "run":
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
-        return run(args.job, args.step, args.lists, command, args.root)
+        return run(args.job, args.step, args.lists, command, args.root, shard=shard)
     try:
-        failures, known, selected = check(args.root, args.job, args.lists, args.packages)
+        failures, known, selected = check(
+            args.root, args.job, args.lists, args.packages, shard=shard, unit_owners=unit_owners
+        )
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         print(f"::error::MBT test selection: {error}", file=sys.stderr)
         return 2

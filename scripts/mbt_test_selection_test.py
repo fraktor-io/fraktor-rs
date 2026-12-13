@@ -497,5 +497,240 @@ class RunTests(unittest.TestCase):
         self.assertIn("libtest", record["error"])
 
 
+class ShardingTests(unittest.TestCase):
+    def test_parse_shard_and_unit_owners(self):
+        self.assertEqual(selection.parse_shard("2/3"), (2, 3))
+        for bad in ("0/3", "4/3", "1/0", "1", "a/b"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                selection.parse_shard(bad)
+        self.assertEqual(
+            selection.parse_unit_owners(["fraktor-testkit=1", "fraktor-actor=3"]),
+            {"fraktor-testkit": 1, "fraktor-actor": 3},
+        )
+        for bad in ("fraktor-testkit", "=1", "pkg=0", "pkg=abc"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                selection.parse_unit_owners([bad])
+
+    def test_shard_items_partitions_sorted_pool(self):
+        pool = ["d", "b", "a", "c", "e"]
+        parts = [selection.shard_items(pool, (k, 3)) for k in (1, 2, 3)]
+        self.assertEqual(parts, [["a", "d"], ["b", "e"], ["c"]])
+        self.assertEqual(sorted(item for part in parts for item in part), sorted(pool))
+
+    def test_sharded_command_replaces_filter_with_exact_names(self):
+        cmd = [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "tools/kernel-source-tests/Cargo.toml",
+            "--lib",
+            "_mbt_test::",
+            "--",
+            "--ignored",
+        ]
+        self.assertEqual(
+            selection.sharded_command(cmd, ["t1", "t2"]),
+            [
+                "cargo",
+                "test",
+                "--locked",
+                "--manifest-path",
+                "tools/kernel-source-tests/Cargo.toml",
+                "--lib",
+                "--",
+                "--ignored",
+                "--exact",
+                "t1",
+                "t2",
+            ],
+        )
+
+    def test_sharded_check_verifies_owned_replays_and_catches_negative_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            lists = Path(tmp) / "lists"
+            (root / "ledger").mkdir(parents=True)
+            lists.mkdir()
+            replays = {
+                STASH: {
+                    "kernel-a": {
+                        "source": "s.rs",
+                        "manifest": "tools/kernel-source-tests/Cargo.toml",
+                        "target": "kernel_source_tests",
+                        "test": "a_mbt_test::one",
+                        "job": "quint",
+                        "step": "quint-connect MBT",
+                    },
+                    "kernel-b": {
+                        "source": "s.rs",
+                        "manifest": "tools/kernel-source-tests/Cargo.toml",
+                        "target": "kernel_source_tests",
+                        "test": "b_mbt_test::two",
+                        "job": "quint",
+                        "step": "quint-connect MBT",
+                    },
+                    "testkit-r": {
+                        "source": "t.rs",
+                        "package": "fraktor-testkit",
+                        "target": "fraktor_testkit",
+                        "test": "tk_mbt_test::one",
+                        "job": "quint",
+                        "step": "quint-connect MBT",
+                    },
+                    "actor-r": {
+                        "source": "a.rs",
+                        "package": "fraktor-actor",
+                        "target": "actor_selection_ask_mbt",
+                        "test": "ask_one",
+                        "job": "quint",
+                        "step": "ActorSelection ask and resolve_one MBT",
+                    },
+                }
+            }
+            write_registry(root, mbt_registry.REPLAYS_FILE, replays)
+            write_registry(root, mbt_registry.TARGETS_FILE, {"targets": {}, "retired": {}})
+            pool = ["a_mbt_test::one", "b_mbt_test::two"]
+            owners = {"fraktor-testkit": 1, "fraktor-actor": 3}
+
+            # Shard 1 passes when kernel-a and testkit-r are selected.
+            (lists / "1.json").write_text(
+                json.dumps(
+                    record(
+                        "quint",
+                        "quint-connect MBT",
+                        [
+                            {
+                                **binary(
+                                    "kernel_source_tests",
+                                    mode="ignored",
+                                    compiled=pool,
+                                    ignored=pool,
+                                    selected=["a_mbt_test::one"],
+                                    package="kernel-source-tests",
+                                    manifest="tools/kernel-source-tests/Cargo.toml",
+                                ),
+                                "shard": [1, 3],
+                                "shard_pool": pool,
+                            },
+                            binary(
+                                "fraktor_testkit",
+                                mode="ignored",
+                                compiled=["tk_mbt_test::one"],
+                                ignored=["tk_mbt_test::one"],
+                                selected=["tk_mbt_test::one"],
+                                package="fraktor-testkit",
+                                manifest="crates/fraktor-testkit/Cargo.toml",
+                            ),
+                        ],
+                    )
+                )
+            )
+            failures, known, selected = selection.check(root, "quint", lists, shard=(1, 3), unit_owners=owners)
+            self.assertEqual((failures, known, len(selected)), ([], [], 2))
+
+            # Negative control 1: dropping kernel-a from shard 1's selected fails shard 1.
+            (lists / "1.json").write_text(
+                json.dumps(
+                    record(
+                        "quint",
+                        "quint-connect MBT",
+                        [
+                            {
+                                **binary(
+                                    "kernel_source_tests",
+                                    mode="ignored",
+                                    compiled=pool,
+                                    ignored=pool,
+                                    selected=[],
+                                    package="kernel-source-tests",
+                                    manifest="tools/kernel-source-tests/Cargo.toml",
+                                ),
+                                "shard": [1, 3],
+                                "shard_pool": pool,
+                            },
+                            binary(
+                                "fraktor_testkit",
+                                mode="ignored",
+                                compiled=["tk_mbt_test::one"],
+                                ignored=["tk_mbt_test::one"],
+                                selected=["tk_mbt_test::one"],
+                                package="fraktor-testkit",
+                                manifest="crates/fraktor-testkit/Cargo.toml",
+                            ),
+                        ],
+                    )
+                )
+            )
+            failures, _, _ = selection.check(root, "quint", lists, shard=(1, 3), unit_owners=owners)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("kernel-a", failures[0])
+
+            # Negative control 2: missing kernel-b from shard_pool fails even on shard 1.
+            (lists / "1.json").write_text(
+                json.dumps(
+                    record(
+                        "quint",
+                        "quint-connect MBT",
+                        [
+                            {
+                                **binary(
+                                    "kernel_source_tests",
+                                    mode="ignored",
+                                    compiled=["a_mbt_test::one"],
+                                    ignored=["a_mbt_test::one"],
+                                    selected=["a_mbt_test::one"],
+                                    package="kernel-source-tests",
+                                    manifest="tools/kernel-source-tests/Cargo.toml",
+                                ),
+                                "shard": [1, 3],
+                                "shard_pool": ["a_mbt_test::one"],
+                            },
+                            binary(
+                                "fraktor_testkit",
+                                mode="ignored",
+                                compiled=["tk_mbt_test::one"],
+                                ignored=["tk_mbt_test::one"],
+                                selected=["tk_mbt_test::one"],
+                                package="fraktor-testkit",
+                                manifest="crates/fraktor-testkit/Cargo.toml",
+                            ),
+                        ],
+                    )
+                )
+            )
+            failures, _, _ = selection.check(root, "quint", lists, shard=(1, 3), unit_owners=owners)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("kernel-b", failures[0])
+
+            # Negative control 3: dropping actor-r fails shard 3.
+            (lists / "1.json").write_text(
+                json.dumps(
+                    record(
+                        "quint",
+                        "quint-connect MBT",
+                        [
+                            {
+                                **binary(
+                                    "kernel_source_tests",
+                                    mode="ignored",
+                                    compiled=pool,
+                                    ignored=pool,
+                                    selected=[],
+                                    package="kernel-source-tests",
+                                    manifest="tools/kernel-source-tests/Cargo.toml",
+                                ),
+                                "shard": [3, 3],
+                                "shard_pool": pool,
+                            }
+                        ],
+                    )
+                )
+            )
+            failures, _, _ = selection.check(root, "quint", lists, shard=(3, 3), unit_owners=owners)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("actor-r", failures[0])
+
+
 if __name__ == "__main__":
     unittest.main()
