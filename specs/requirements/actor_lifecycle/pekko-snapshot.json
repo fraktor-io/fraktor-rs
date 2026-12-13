@@ -206,6 +206,26 @@
           "name": "not allow terminate-actor-system=off && run-by-actor-system-terminate=on"
         },
         {
+          "line": 585,
+          "name": "add and remove user JVM hooks with run-by-jvm-shutdown-hook = off, terminate-actor-system = off"
+        },
+        {
+          "line": 602,
+          "name": "add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = off"
+        },
+        {
+          "line": 620,
+          "name": "add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = on"
+        },
+        {
+          "line": 635,
+          "name": "add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, pekko.jvm-shutdown-hooks = off"
+        },
+        {
+          "line": 651,
+          "name": "access extension after system termination"
+        },
+        {
           "line": 696,
           "name": "support actor termination tasks with a stop message"
         },

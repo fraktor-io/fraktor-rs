@@ -1,10 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Traceability ledger for the actor_lifecycle domain (#89).
-# Note: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
-# is intentionally omitted from ledger.nodes until #195 extends trace_snapshot.py to
-# parse ScalaTest `in new <Fixture> {` cases without regressing existing domains; all
-# CoordinatedShutdown requirements, scenarios, negative controls, GAP-LC-015, and
-# pekko_sources are tracked in this ledger.
+# Traceability ledger for the actor_lifecycle domain (#89, #195).
 domain: actor_lifecycle
 domain_code: LC
 quint:
@@ -94,6 +89,7 @@ ledger:
   nodes:
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
 scenarios:
   SCN-LC-001:
     quint_runs:
@@ -1287,6 +1283,130 @@ source_cases:
   case: not include username in toString
   scenarios:
   - SCN-LC-003
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: sort phases in topological order
+  scenarios:
+  - SCN-LC-013
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: detect cycles in phases (non-DAG)
+  scenarios:
+  - SCN-LC-013
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: have pre-defined phases from config
+  scenarios:
+  - SCN-LC-014
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: run ordered phases
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: cancel shutdown tasks
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: re-register the same task if requested
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: honor registration and cancellation in later phases
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: cancel tasks across threads
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: run from a given phase
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: only run once
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: continue after timeout or failure
+  scenarios:
+  - SCN-LC-016
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: abort if recover=off
+  scenarios:
+  - SCN-LC-016
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: skip tasks in disabled phase
+  scenarios:
+  - SCN-LC-016
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: be possible to add tasks in later phase from task in earlier phase
+  scenarios:
+  - SCN-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: parse phases from config
+  scenarios:
+  - SCN-LC-014
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: default exit code to 0
+  scenarios:
+  - SCN-LC-014
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: default exit code to -1 when the Reason is ClusterDowning
+  scenarios:
+  - SCN-LC-014
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: terminate ActorSystem
+  scenarios:
+  - SCN-LC-017
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: be run by ActorSystem.terminate
+  scenarios:
+  - SCN-LC-017
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: not be run by ActorSystem.terminate when run-by-actor-system-terminate=off
+  scenarios:
+  - SCN-LC-017
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: not allow terminate-actor-system=off && run-by-actor-system-terminate=on
+  scenarios:
+  - SCN-LC-017
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = off, terminate-actor-system = off
+  gaps:
+  - GAP-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = off
+  gaps:
+  - GAP-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = on
+  gaps:
+  - GAP-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, pekko.jvm-shutdown-hooks = off
+  gaps:
+  - GAP-LC-015
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: access extension after system termination
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: support actor termination tasks with a stop message
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: support actor termination tasks without a stop message
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: support actor termination tasks for actors that are already shutdown
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: allow watching the same actor twice in the same phase
+  scenarios:
+  - SCN-LC-018
+- node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
+  case: allow watching the same actor twice in different phases
+  scenarios:
+  - SCN-LC-018
 gaps:
 - id: GAP-LC-003
   issue: '#132'
