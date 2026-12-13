@@ -21,20 +21,22 @@
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::test_actors::echo_actor_props;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -122,6 +124,70 @@ fn an_ask_awaited_on_a_std_thread_expires_at_its_deadline() {
 
   assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "expected the ask's timeout, got {outcome:?}");
   assert!(started.elapsed() >= dilated(DEADLINE), "the ask expired before its deadline");
+  drop(system.terminate_and_run());
+}
+
+#[test]
+fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
+  let mut system = ActorSystem::new("ask-pipe-observer-nonblocking", Arc::new(ChannelBoundary::new()));
+  let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
+
+  #[derive(Clone, Copy)]
+  enum ObserverCase {
+    Poll,
+    IsCompleted,
+    TryAwaitResult,
+  }
+
+  let cases = [
+    (ObserverCase::Poll, "poll"),
+    (ObserverCase::IsCompleted, "is_completed"),
+    (ObserverCase::TryAwaitResult, "try_await_result"),
+  ];
+  for (case, name) in cases {
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel::<bool>();
+    let release_rx = Mutex::new(release_rx);
+    let recipient = system.function_ref(name, move |_: Option<&ActorRef>, message: Message| {
+      let _released = release_rx.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(dilated(WAIT));
+      let is_timeout = message
+        .downcast_ref::<Status>()
+        .and_then(Status::cause)
+        .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some());
+      let _sent = done_tx.send(is_timeout);
+    });
+
+    let future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(20))));
+    future.pipe_to(recipient);
+    thread::sleep(dilated(Duration::from_millis(40)));
+
+    let before = Instant::now();
+    match case {
+      | ObserverCase::Poll => {
+        let mut pinned = pin!(future);
+        let outcome = pinned.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+        assert!(matches!(outcome, Poll::Ready(Err(AskError::AskTimedOut(_)))), "poll must return AskTimedOut");
+      },
+      | ObserverCase::IsCompleted => {
+        assert!(future.is_completed(), "is_completed must return true after deadline");
+      },
+      | ObserverCase::TryAwaitResult => {
+        let outcome = future.try_await_result(dilated(WAIT));
+        assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "try_await_result must return AskTimedOut");
+      },
+    }
+    assert!(
+      before.elapsed() < dilated(Duration::from_secs(1)),
+      "{name} must return without waiting for the blocked pipe_to handler"
+    );
+
+    let _sent = release_tx.send(());
+    assert_eq!(
+      done_rx.recv_timeout(dilated(WAIT)),
+      Ok(true),
+      "{name}: the piped recipient must receive Status::failure(AskTimeoutException) on the dispatcher"
+    );
+  }
   drop(system.terminate_and_run());
 }
 

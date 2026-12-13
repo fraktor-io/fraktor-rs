@@ -16,23 +16,32 @@
 
 //! Replays the runs of `specs/ask_pipe_timeout.qnt` against a real ask with a
 //! deadline whose result is piped to two recipients, before and after it
-//! replies or expires (#1455).
+//! replies or expires (#1455, #164).
 //!
 //! The ask's clock and deadline timer are the manual ones, so `Expire` moves
-//! the clock past the deadline and runs the timer's decision, and no step
-//! depends on how long the others take. Nothing in the replay looks at the
-//! ask itself: looking expires it on the looking thread, which would hide
-//! whether the ask's own deadline fails the recipients piped to it. The
-//! ask's result is read from one more recipient, piped to at the start. The
-//! recipients live in an observer system, so they outlive the termination of
-//! the asked recipient's system (#1452).
+//! the clock past the deadline and runs the timer's decision, and `Look` moves
+//! the clock past the deadline and inspects the ask on the observer thread
+//! (`is_completed`), verifying that timeout deliveries are queued on each
+//! recipient's dispatcher rather than run synchronously on the observer thread
+//! (`observerDeliveries == 0`). `Dispatch` drains each recipient's dispatcher
+//! queue. The ask's result is read from one more recipient on an inline
+//! observer system, piped to at the start, so `outcome()` does not look at the
+//! ask itself. The recipients live in separate observer systems so they
+//! outlive the termination of the asked recipient's system (#1452).
 
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::any::type_name;
+use core::result::Result as CoreResult;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -42,7 +51,9 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::{IllegalStateException, Status};
+use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
@@ -55,9 +66,11 @@ use super::super::AskFuture;
 
 const SPEC: &str = "../../crates/fraktor-actor/specs/ask_pipe_timeout.qnt";
 const SEED: &str = "0x1455";
-const RUNS: [&str; 9] = [
+const RUNS: [&str; 11] = [
   "pipeThenExpireTest",
   "expireThenPipeTest",
+  "pipeThenLookThenDispatchTest",
+  "lookThenPipeThenDispatchTest",
   "replyThenExpireTest",
   "expireThenReplyTest",
   "terminateThenExpireTest",
@@ -69,16 +82,110 @@ const RUNS: [&str; 9] = [
 /// The ask's timeout on the manual clock.
 const TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The messages one piped recipient got, and whether it was piped to.
-#[derive(Default)]
+struct NoOpSignal;
+
+impl WakeSignal for NoOpSignal {
+  fn wait(&self, _max: Duration) -> bool {
+    false
+  }
+
+  fn notify(&self) {}
+}
+
+struct NoOpSignalFactory;
+
+impl WakeSignalFactory for NoOpSignalFactory {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(NoOpSignal)
+  }
+}
+
+type QueuedTask = Box<dyn FnOnce() + Send>;
+type TaskQueue = Arc<Mutex<VecDeque<QueuedTask>>>;
+
+#[derive(Clone, Default)]
+struct QueuedDispatcher {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl QueuedDispatcher {
+  fn hold(&self) {
+    self.holding.store(true, Ordering::SeqCst);
+  }
+
+  fn drain(&self) {
+    while let Some(task) = self.tasks.lock().pop_front() {
+      task();
+    }
+  }
+
+  fn pending(&self) -> usize {
+    self.tasks.lock().len()
+  }
+}
+
+struct QueuedExecutor {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for QueuedExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), RejectedExecution> {
+    if self.holding.load(Ordering::SeqCst) {
+      self.tasks.lock().push_back(task);
+    } else {
+      task();
+    }
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for QueuedDispatcher {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+}
+
+fn observer_system(name: &str) -> (ActorSystem, QueuedDispatcher) {
+  let dispatcher = QueuedDispatcher::default();
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(dispatcher.clone()), Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
+    .with_setup(dispatchers);
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  dispatcher.hold();
+  (system, dispatcher)
+}
+
+/// The messages one piped recipient got, whether it was piped to, and its
+/// dedicated observer system and dispatcher queue.
 struct Recipient {
+  system: ActorSystem,
+  dispatcher: QueuedDispatcher,
   piped: bool,
   received: Arc<Mutex<Vec<Message>>>,
 }
 
 impl Recipient {
+  fn new(name: &str) -> Self {
+    let (system, dispatcher) = observer_system(name);
+    Self { system, dispatcher, piped: false, received: Arc::new(Mutex::new(Vec::new())) }
+  }
+
   fn count(&self, pick: impl Fn(&Message) -> bool) -> usize {
     self.received.lock().iter().filter(|message| pick(message)).count()
+  }
+
+  fn total_received(&self) -> usize {
+    self.received.lock().len()
   }
 
   fn observed(&self) -> Result<Piped> {
@@ -88,7 +195,7 @@ impl Recipient {
     if replies + failures != total {
       return Err(IllegalStateException::new(format!("unexpected piped messages {:?}", self.received.lock())).into());
     }
-    Ok(Piped { piped: self.piped, replies, failures })
+    Ok(Piped { piped: self.piped, queued: self.dispatcher.pending(), replies, failures })
   }
 }
 
@@ -109,8 +216,8 @@ fn is_reply_failure(message: &Message) -> bool {
 struct Fixture {
   /// The system of the asked recipient, which `Terminate` ends.
   system: ActorSystem,
-  /// The system of the recipients piped to.
-  observer: ActorSystem,
+  /// Inline observer system for the outcome probe (does not look at `future`).
+  result_observer: ActorSystem,
   replier: Arc<Mutex<Option<ActorRef>>>,
   responder: ActorRef,
   future: AskFuture,
@@ -118,12 +225,13 @@ struct Fixture {
   result: Arc<Mutex<Vec<Message>>>,
   first: Recipient,
   second: Recipient,
+  observer_deliveries: usize,
 }
 
 impl Fixture {
   fn start() -> Self {
     let mut system = ActorSystem::new("AskPipeTimeoutMBT", Arc::new(ChannelBoundary::new()));
-    let mut observer = ActorSystem::new("AskPipeTimeoutMBTObserver", Arc::new(ChannelBoundary::new()));
+    let mut result_observer = ActorSystem::new("AskPipeTimeoutMBTResult", Arc::new(ChannelBoundary::new()));
     let replier = Arc::new(Mutex::new(None));
     let captured = replier.clone();
     let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| {
@@ -136,20 +244,21 @@ impl Fixture {
     let result = Arc::new(Mutex::new(Vec::new()));
     let recorded = result.clone();
     future.pipe_to(
-      observer
+      result_observer
         .function_ref("result", move |_sender: Option<&ActorRef>, message: Message| recorded.lock().push(message)),
     );
     system.run_until_idle();
-    observer.run_until_idle();
+    result_observer.run_until_idle();
     Self {
       system,
-      observer,
+      result_observer,
       replier,
       responder,
       future,
       result,
-      first: Recipient::default(),
-      second: Recipient::default(),
+      first: Recipient::new("AskPipeTimeoutMBTFirst"),
+      second: Recipient::new("AskPipeTimeoutMBTSecond"),
+      observer_deliveries: 0,
     }
   }
 
@@ -157,8 +266,8 @@ impl Fixture {
     let recipient = if second { &mut self.second } else { &mut self.first };
     let received = recipient.received.clone();
     let name = if second { "second" } else { "first" };
-    let target = self
-      .observer
+    let target = recipient
+      .system
       .function_ref(name, move |_sender: Option<&ActorRef>, message: Message| received.lock().push(message));
     recipient.piped = true;
     self.future.pipe_to(target);
@@ -184,13 +293,28 @@ impl Fixture {
         advance_manual_clock(TIMEOUT);
         run_due_decisions();
       },
+      // Moves the clock past the deadline and inspects the ask from the
+      // observer thread (`is_completed`), recording any synchronous delivery.
+      | "Look" => {
+        advance_manual_clock(TIMEOUT);
+        let before = self.first.total_received() + self.second.total_received();
+        let _completed = self.future.is_completed();
+        let after = self.first.total_received() + self.second.total_received();
+        self.observer_deliveries += after.saturating_sub(before);
+      },
+      | "Dispatch" => {
+        self.first.dispatcher.drain();
+        self.second.dispatcher.drain();
+      },
       | "Terminate" => drop(self.system.terminate()),
       | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
     }
     if !self.system.is_terminated() {
       self.system.run_until_idle();
     }
-    self.observer.run_until_idle();
+    self.result_observer.run_until_idle();
+    self.first.system.run_until_idle();
+    self.second.system.run_until_idle();
     Ok(())
   }
 
@@ -219,6 +343,7 @@ enum Outcome {
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Piped {
   piped: bool,
+  queued: usize,
   replies: usize,
   failures: usize,
 }
@@ -230,6 +355,7 @@ struct PipeState {
   first: Piped,
   second: Piped,
   system_terminated: bool,
+  observer_deliveries: usize,
 }
 
 #[derive(Default)]
@@ -256,7 +382,13 @@ impl State<PipeDriver> for PipeState {
     let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
     let first = fixture.first.observed()?;
     let second = fixture.second.observed()?;
-    Ok(Self { outcome: fixture.outcome()?, first, second, system_terminated: fixture.system.is_terminated() })
+    Ok(Self {
+      outcome: fixture.outcome()?,
+      first,
+      second,
+      system_terminated: fixture.system.is_terminated(),
+      observer_deliveries: fixture.observer_deliveries,
+    })
   }
 }
 
@@ -282,18 +414,23 @@ fn an_ask_pipes_its_reply_or_its_expiry_once_mbt() {
   assert!(failures.is_empty(), "the real ask does not follow these runs:\n{}", failures.join("\n"));
 }
 
-// Negative controls (#853): each mutant breaks one rule of the model, and the
-// real ask rejects the run it changes, at the first state that differs and on
-// what the rule decides (#979). The first is the ask before #1452, and the
-// next two are the ask before #1455.
+// Negative controls (#853, #164): each mutant breaks one rule of the model,
+// and the real ask rejects the run it changes, at the first state that differs
+// and on what the rule decides (#979).
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn an_ask_rejects_each_mutant_of_its_pipe() {
-  let failures: fn(&PipeState, &PipeState) -> bool =
-    |model, rust| (model.first.failures, model.second.failures) != (rust.first.failures, rust.second.failures);
+  let failures: fn(&PipeState, &PipeState) -> bool = |model, rust| {
+    (model.first.failures, model.second.failures, model.first.queued, model.second.queued)
+      != (rust.first.failures, rust.second.failures, rust.first.queued, rust.second.queued)
+  };
   let replies: fn(&PipeState, &PipeState) -> bool =
     |model, rust| (model.first.replies, model.second.replies) != (rust.first.replies, rust.second.replies);
-  let mutants: [RunMutant<'_, PipeState>; 6] = [
+  let observer: fn(&PipeState, &PipeState) -> bool = |model, rust| {
+    (model.observer_deliveries, model.first.queued, model.first.failures)
+      != (rust.observer_deliveries, rust.first.queued, rust.first.failures)
+  };
+  let mutants: [RunMutant<'_, PipeState>; 7] = [
     // #1452: the termination of the asked recipient's system leaves the
     // deadline running, so the pending ask still expires.
     RunMutant {
@@ -307,7 +444,7 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
     // #1455: the expiry drops the recipients piped to before it.
     RunMutant {
       name: "expiry-drops-the-piped",
-      from: "else if (isFailureOutcome(outcome)) { ...p, failures: p.failures + 1 }\n    else p",
+      from: "else if (outcome == TimedOut) { ...p, queued: p.queued + 1 }\n    else p",
       to: "else p",
       run: "pipeThenExpireTest",
       at: "Expire",
@@ -316,8 +453,8 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
     // #1863: a pre-deadline Status.Failure drops the recipients piped to before it.
     RunMutant {
       name: "fail-drops-the-piped",
-      from: "outcome == Failed or outcome == TimedOut",
-      to: "outcome == TimedOut",
+      from: "else if (outcome == Failed) { ...p, failures: p.failures + 1 }",
+      to: "else if (outcome == Failed) p",
       run: "pipeThenFailTest",
       at: "Fail",
       differs: failures,
@@ -348,6 +485,16 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
       run: "replyThenExpireTest",
       at: "Expire",
       differs: failures,
+    },
+    // #164: looking at an expired ask delivers synchronously on the observer
+    // thread instead of queueing on the dispatcher.
+    RunMutant {
+      name: "look-delivers-on-observer",
+      from: "transition(if (s.systemTerminated) s else complete(s, TimedOut), Look)",
+      to: "transition(if (s.systemTerminated or s.outcome != Pending) s else { ...s, outcome: TimedOut, first: if (s.first.piped) { ...s.first, failures: s.first.failures + 1 } else s.first, observerDeliveries: s.observerDeliveries + (if (s.first.piped) 1 else 0) }, Look)",
+      run: "pipeThenLookThenDispatchTest",
+      at: "Look",
+      differs: observer,
     },
   ];
   assert_rejects_run_mutants(SPEC, SEED, &mutants, PipeDriver::default);

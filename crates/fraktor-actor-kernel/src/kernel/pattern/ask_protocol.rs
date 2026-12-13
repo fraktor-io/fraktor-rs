@@ -49,9 +49,11 @@ use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::{ActorKilledException, Status};
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::execution_host::ignore_unwind;
-use crate::kernel::executor::{FunctionBoundary, ShardBoundary, SystemBoundDeadline, TempActorRegistration};
+use crate::kernel::executor::{
+  FunctionBoundary, ShardBoundary, SharedTables, SystemBoundDeadline, TempActorRegistration,
+};
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, StopOnUnwind, TemporaryReply};
+use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, StopOnUnwind, TemporaryReply};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
@@ -377,7 +379,7 @@ impl AskState {
         Piped::Settled(Message::new(Status::from_cause_arc(Arc::clone(cause))))
       },
       | (AskPipeDelivery::DeliverTimeout, Some(AskOutcome::TimedOut(cause))) => {
-        Piped::Settled(timed_out_failure(cause))
+        Piped::SettledTimeout(timed_out_failure(cause))
       },
       | _ => {
         self.pending.push(PipedRecipient { recipient, sender });
@@ -389,8 +391,10 @@ impl AskState {
 
 /// What `pipe_to` does with a recipient.
 enum Piped {
-  /// The ask has its result: send it now.
+  /// The ask has a reply or failure: send it now.
   Settled(Message),
+  /// The ask timed out: dispatch the timeout failure on the dispatcher.
+  SettledTimeout(Message),
   /// The ask is pending: the recipient waits for its end.
   Queued,
 }
@@ -400,13 +404,28 @@ fn timed_out_failure(cause: &AskTimeoutException) -> Message {
   Message::new(Status::failure(cause.clone()))
 }
 
+/// Dispatches `job` asynchronously on the target's actor system dispatcher
+/// (`PipeToSupport.scala:31-36`), falling back to the asked actor's system
+/// dispatcher when `target` has no system tables.
+fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, job: impl FnOnce() + Send + 'static) {
+  let tables = target.system_tables().or_else(|| fallback.and_then(Weak::upgrade));
+  match tables {
+    | Some(tables) => {
+      let executor = tables.execution_context();
+      ignore_unwind(|| executor.execute(Box::new(move || ignore_unwind(job))));
+    },
+    | None => ignore_unwind(job),
+  }
+}
+
 /// Hands the outcome of the ask's reply address to its reply slot.
 struct AskSink {
   slot: Arc<AskSlot>,
+  asked_system: Option<Weak<SharedTables>>,
 }
 
 impl ReplySink for AskSink {
-  fn deliver(&self, outcome: ReplyOutcome, notify: &mut dyn FnMut()) {
+  fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
     let (timed_out, (pending, forwarded), boundary, temp, deadline_timer, wakers, settle) = self.slot.with(|state| {
       // The deadline is read with the time the outcome is recorded at, under
       // the same lock: a reply or a stop that comes after the deadline ends
@@ -452,12 +471,25 @@ impl ReplySink for AskSink {
       armed.stop();
     }
     wake_all(wakers);
-    notify();
-    for PipedRecipient { recipient, sender } in pending {
-      if timed_out {
-        // A function recipient can call user code on this thread.
-        ignore_unwind(|| recipient.tell(forwarded.clone(), sender));
-      } else {
+    if timed_out {
+      for (watchee, watcher) in watchers {
+        let target = watcher.clone();
+        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+          if let Some(watchee) = watchee.upgrade() {
+            watchee.notify_temporary_reply_termination(&watcher);
+          }
+        });
+      }
+      for PipedRecipient { recipient, sender } in pending {
+        let message = forwarded.clone();
+        let target = recipient.clone();
+        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+          recipient.tell(message, sender);
+        });
+      }
+    } else {
+      TemporaryReply::<Self>::notify_watchers(watchers, |notice| self.guard(notice));
+      for PipedRecipient { recipient, sender } in pending {
         recipient.tell(forwarded.clone(), sender);
       }
     }
@@ -630,6 +662,9 @@ pub(crate) struct AskHandle {
   /// The `/temp` table holds the address weakly; holding it here instead
   /// leaves no cycle, since nothing the address reaches holds the handle.
   address: Option<ActorRef>,
+  /// The asked actor's system tables, held weakly as a fallback dispatcher for
+  /// timeout deliveries to recipients without their own system tables.
+  asked_system: Option<Weak<SharedTables>>,
 }
 
 impl AskHandle {
@@ -662,7 +697,7 @@ impl AskHandle {
     });
     state.outcome = Some(outcome);
     state.awaiter = AskAwaiter::Settled;
-    Self { slot: Arc::new(new_slot(state)), reply: None, wait_drivers: None, address: None }
+    Self { slot: Arc::new(new_slot(state)), reply: None, wait_drivers: None, address: None, asked_system: None }
   }
 
   fn expire_if_due(&self) {
@@ -807,6 +842,12 @@ impl AskHandle {
     let piped = self.slot.with(|state| state.pipe(recipient.clone(), sender.clone()));
     match piped {
       | Piped::Settled(message) => recipient.tell(message, sender),
+      | Piped::SettledTimeout(message) => {
+        let target = recipient.clone();
+        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+          recipient.tell(message, sender);
+        });
+      },
       | Piped::Queued => {
         if let Some(reply) = &self.reply {
           arm_deadline(reply, self.address.as_ref());
@@ -852,7 +893,8 @@ impl ActorRef {
     send: impl FnOnce(ActorRef) -> R,
   ) -> (AskHandle, Option<R>) {
     let slot = Arc::new(new_slot(AskState::new(deadline, timer)));
-    let reply = Arc::new(TemporaryReply::new(AskSink { slot: slot.clone() }));
+    let asked_system = self.system_tables().map(|tables| Arc::downgrade(&tables));
+    let reply = Arc::new(TemporaryReply::new(AskSink { slot: slot.clone(), asked_system: asked_system.clone() }));
     // The dead letters of the asked actor's system, where Pekko's
     // `PromiseActorRef.!` sends what reaches the address once its promise is
     // complete (`pattern/AskSupport.scala` L615-630, `provider.deadLetters`).
@@ -924,6 +966,6 @@ impl ActorRef {
     let unwind = StopOnUnwind::new(replier.clone());
     let sent = send(replier);
     unwind.disarm();
-    (AskHandle { slot, reply: Some(reply), wait_drivers, address: Some(address) }, Some(sent))
+    (AskHandle { slot, reply: Some(reply), wait_drivers, address: Some(address), asked_system }, Some(sent))
   }
 }

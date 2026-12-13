@@ -28,7 +28,7 @@ use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink};
+use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -51,8 +51,8 @@ impl RecordingSink {
 }
 
 impl ReplySink for RecordingSink {
-  fn deliver(&self, outcome: ReplyOutcome, notify: &mut dyn FnMut()) {
-    notify();
+  fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
+    TemporaryReply::<Self>::notify_watchers(watchers, |notice| self.guard(notice));
     self.record(match outcome {
       | ReplyOutcome::Reply(_) => "reply",
       | ReplyOutcome::TimedOut(_) => "timed out",
