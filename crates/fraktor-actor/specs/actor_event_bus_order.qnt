@@ -69,6 +69,18 @@
 // Broken shapes of #1854: leaving `subscriber` in one classifier breaks
 // `dissociatedOnBothSides`, and leaving it watched breaks
 // `unsubscribeUnwatches`.
+//
+// When Debug logging is enabled (Issue #109, Pekko v2.0.0
+// event/ActorClassificationUnsubscriber.scala:55-61, EventBusSpec.scala:265-275),
+// processing `Unregister` emits an `unregistered watch` Debug log immediately
+// on every removed subscription pair, including a partial `unsubscribe` that
+// leaves other subscriptions active. `lastUnregisterDebug` records the
+// subscribers for which that Debug log was emitted in the last step (also
+// emitted when a watched subscriber stops or a stopped subscriber is
+// dissociated during `subscribe`).
+//
+// Broken shape of #109: deferring the `unregistered watch` Debug log until the
+// last subscription of `s` is removed breaks `unsubscribeEmitsUnregisterDebug`.
 module actor_event_bus_order {
   pure val CLASSIFIERS = Set(1, 2)
   pure val SUBSCRIBERS = Set(0, 1, 2, 3)
@@ -81,6 +93,7 @@ module actor_event_bus_order {
   var watched: Set[int]
   var lastDissociated: Set[int]
   var lastUnsubscribed: Set[int]
+  var lastUnregisterDebug: Set[int]
   var lastSenders: Set[(int, str)]
   var lastAction: str
 
@@ -102,6 +115,7 @@ module actor_event_bus_order {
     watched' = Set(),
     lastDissociated' = Set(),
     lastUnsubscribed' = Set(),
+    lastUnregisterDebug' = Set(),
     lastSenders' = Set(),
     lastAction' = "init",
   }
@@ -121,16 +135,19 @@ module actor_event_bus_order {
       before' = before,
       watched' = watched,
       lastDissociated' = Set(),
+      lastUnregisterDebug' = Set(),
     } else if (stopped.contains(s)) all {
       members' = dissociateMembers(members, s),
       before' = dissociateBefore(before, s),
       watched' = watched,
       lastDissociated' = Set(s),
+      lastUnregisterDebug' = Set(s),
     } else all {
       members' = members.union(Set((c, s))),
       before' = ordered(members, before, s, c),
       watched' = watched.union(Set(s)),
       lastDissociated' = Set(),
+      lastUnregisterDebug' = Set(),
     },
     stopped' = stopped,
     lastUnsubscribed' = Set(),
@@ -139,15 +156,19 @@ module actor_event_bus_order {
   }
 
   // `unsubscribe(s, c)`: the classifier's TreeSet drops `s`, if present.
-  // `unsubscribe(s, c)`: a removed pair unwatches `s` whatever pairs it
-  // still holds.
-  action unsubscribeWith(s: int, c: int, lastOnly: bool, label: str): bool = all {
+  // A removed pair unwatches `s` and emits the `unregistered watch` Debug log
+  // whatever pairs `s` still holds.
+  action unsubscribeWith(s: int, c: int, lastOnlyWatch: bool, lastOnlyDebug: bool, label: str): bool = all {
     val rest = members.exclude(Set((c, s)))
-    val unwatches = members.contains((c, s)) and (not(lastOnly) or rest.forall(p => p._2 != s))
+    val removed = members.contains((c, s))
+    val isLast = rest.forall(p => p._2 != s)
+    val unwatches = removed and (not(lastOnlyWatch) or isLast)
+    val emitsDebug = removed and (not(lastOnlyDebug) or isLast)
     all {
       members' = rest,
       watched' = if (unwatches) watched.exclude(Set(s)) else watched,
-      lastUnsubscribed' = if (members.contains((c, s))) Set(s) else Set(),
+      lastUnsubscribed' = if (removed) Set(s) else Set(),
+      lastUnregisterDebug' = if (emitsDebug) Set(s) else Set(),
     },
     before' = before.filter(p => not(p._1 == c and (p._2 == s or p._3 == s))),
     stopped' = stopped,
@@ -156,10 +177,16 @@ module actor_event_bus_order {
     lastAction' = label,
   }
 
-  action unsubscribe(s: int, c: int): bool = unsubscribeWith(s, c, false, "unsubscribe")
+  action unsubscribe(s: int, c: int): bool = unsubscribeWith(s, c, false, false, "unsubscribe")
 
   // The broken shape of #1641: only the last pair of `s` unwatches it.
-  action bugUnsubscribeKeepsWatch(s: int, c: int): bool = unsubscribeWith(s, c, true, "bugUnsubscribeKeepsWatch")
+  action bugUnsubscribeKeepsWatch(s: int, c: int): bool =
+    unsubscribeWith(s, c, true, false, "bugUnsubscribeKeepsWatch")
+
+  // Negative control of #109: defer the `unregistered watch` Debug log until
+  // the last subscription of `s` is removed.
+  action bugUnsubscribeDefersDebug(s: int, c: int): bool =
+    unsubscribeWith(s, c, false, true, "bugUnsubscribeDefersDebug")
 
   // 1-arg `unsubscribe(subscriber)` (Issue #1854, Pekko v2.0.0
   // event/EventBus.scala:332-364 and :412-414): dissociates `s` from every
@@ -171,6 +198,7 @@ module actor_event_bus_order {
     watched' = watched.exclude(Set(s)),
     lastDissociated' = Set(s),
     lastUnsubscribed' = Set(s),
+    lastUnregisterDebug' = Set(s),
     lastSenders' = Set(),
     lastAction' = "unsubscribeAll",
   }
@@ -183,6 +211,7 @@ module actor_event_bus_order {
     watched' = watched.exclude(Set(s)),
     lastDissociated' = Set(s),
     lastUnsubscribed' = Set(s),
+    lastUnregisterDebug' = Set(s),
     lastSenders' = Set(),
     lastAction' = "bugUnsubscribeAllKeepsClassifier",
   }
@@ -195,6 +224,7 @@ module actor_event_bus_order {
     watched' = watched,
     lastDissociated' = Set(s),
     lastUnsubscribed' = Set(s),
+    lastUnregisterDebug' = Set(s),
     lastSenders' = Set(),
     lastAction' = "bugUnsubscribeAllKeepsWatch",
   }
@@ -209,11 +239,13 @@ module actor_event_bus_order {
       before' = if (bothSides) dissociateBefore(before, s) else before.filter(p => p._2 != s and p._3 != s),
       watched' = watched.exclude(Set(s)),
       lastDissociated' = Set(s),
+      lastUnregisterDebug' = Set(s),
     } else all {
       members' = members,
       before' = before,
       watched' = watched,
       lastDissociated' = Set(),
+      lastUnregisterDebug' = Set(),
     },
     lastUnsubscribed' = Set(),
     lastSenders' = Set(),
@@ -234,6 +266,7 @@ module actor_event_bus_order {
     stopped' = stopped,
     lastDissociated' = Set(),
     lastUnsubscribed' = Set(),
+    lastUnregisterDebug' = Set(),
     lastSenders' = Set(),
     lastAction' = "bugSubscribe",
   }
@@ -247,6 +280,7 @@ module actor_event_bus_order {
     watched' = watched,
     lastDissociated' = Set(),
     lastUnsubscribed' = Set(),
+    lastUnregisterDebug' = Set(),
     lastSenders' = recipients(members, c).filter(s => not(stopped.contains(s))).map(s => (s, sender)),
     lastAction' = label,
   }
@@ -294,6 +328,12 @@ module actor_event_bus_order {
     any { subscribe(s, c), bugUnsubscribeKeepsWatch(s, c), stop(s) }
   }
 
+  action stepBugUnsubscribeDefersDebug = {
+    nondet s = SUBSCRIBERS.oneOf()
+    nondet c = CLASSIFIERS.oneOf()
+    any { subscribe(s, c), bugUnsubscribeDefersDebug(s, c), publish(c) }
+  }
+
   action stepBugStopKeepsClassifier = {
     nondet s = SUBSCRIBERS.oneOf()
     nondet c = CLASSIFIERS.oneOf()
@@ -311,10 +351,19 @@ module actor_event_bus_order {
   // watched.
   val unsubscribeUnwatches = lastUnsubscribed.forall(s => not(watched.contains(s)))
 
+  // A subscriber that `unsubscribe` removed a pair of in the last step emitted
+  // an `unregistered watch` Debug log, even when other subscriptions remain.
+  val unsubscribeEmitsUnregisterDebug = lastUnsubscribed.forall(s => lastUnregisterDebug.contains(s))
+
   // Every subscriber the last `publish` reached got the event from no sender.
   val publishFromNoSender = lastSenders.forall(p => p._2 == "noSender")
 
-  val invariant = publishFollowsTheOrder and dissociatedOnBothSides and unsubscribeUnwatches and publishFromNoSender
+  val invariant =
+    publishFollowsTheOrder
+      and dissociatedOnBothSides
+      and unsubscribeUnwatches
+      and unsubscribeEmitsUnregisterDebug
+      and publishFromNoSender
 
   // Reachability witnesses.
   val sawSubscribe = lastAction == "subscribe"
@@ -325,6 +374,9 @@ module actor_event_bus_order {
   val sawDissociatedClassifier = lastDissociated.exists(s => classifiersOf(s).size() > 0)
   val sawStoppedSubscriberKept = members.exists(p => stopped.contains(p._2))
   val sawPublish = lastAction == "publish" and lastSenders.size() > 0
+  val sawPartialUnsubscribeDebug =
+    lastAction == "unsubscribe"
+      and lastUnregisterDebug.exists(s => members.exists(p => p._2 == s))
 
   // Positive scenario: subscriptions against the order are delivered in the
   // order, a second subscription adds nothing, and the two classifiers keep
@@ -424,6 +476,40 @@ module actor_event_bus_order {
       .then(subscribe(0, 2))
       .then(bugUnsubscribeKeepsWatch(0, 1))
       .expect(watched == Set(0) and not(unsubscribeUnwatches) and not(invariant))
+
+  // #109: a partial `unsubscribe` emits the `unregistered watch` Debug log
+  // immediately while keeping delivery to the remaining subscription active.
+  run partialUnsubscribeEmitsDebugAndKeepsRemainingDeliveryTest =
+    init
+      .then(subscribe(0, 1))
+      .then(subscribe(0, 2))
+      .then(unsubscribe(0, 1))
+      .expect(
+        members == Set((2, 0))
+          and watched == Set()
+          and lastUnregisterDebug == Set(0)
+          and invariant
+      )
+      .then(publish(2))
+      .expect(lastSenders == Set((0, "noSender")) and lastUnregisterDebug == Set() and invariant)
+      .then(unsubscribe(0, 2))
+      .expect(members == Set() and lastUnregisterDebug == Set(0) and invariant)
+
+  // Negative control of #109: deferring the `unregistered watch` Debug log
+  // until the last subscription is removed breaks the invariant on partial
+  // unsubscribe.
+  run bugUnsubscribeDefersDebugBreaksTheInvariantTest =
+    init
+      .then(subscribe(0, 1))
+      .then(subscribe(0, 2))
+      .then(bugUnsubscribeDefersDebug(0, 1))
+      .expect(
+        members == Set((2, 0))
+          and watched == Set()
+          and lastUnregisterDebug == Set()
+          and not(unsubscribeEmitsUnregisterDebug)
+          and not(invariant)
+      )
 
   // #1810: the subscribers of the classifier receive the event from no sender.
   run publishFromNoSenderTest =
