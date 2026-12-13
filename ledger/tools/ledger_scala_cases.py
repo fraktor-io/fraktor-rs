@@ -9,17 +9,28 @@ empty case set (#1846: a file whose every case is ``s"..." in new Setup {``
 used to pass as zero cases).
 """
 
+import argparse
 import re
 from pathlib import Path
 from typing import NamedTuple
 
 _SCALA_CASE = re.compile(r'^\s*(?:it\s+should\s+)?"([^"]*)"(?:\s+taggedAs\b[^{]*?)?\s+in\s*\{')
-_SCALA_HEADING = re.compile(r'^\s*"([^"]*)"\s+must\s*\{')
+_SCALA_HEADING_TERM = r'(?:"[^"]*"|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)'
+_SCALA_HEADING = re.compile(rf'^\s*("[^"]*"(?:\s*\+\s*{_SCALA_HEADING_TERM})*)\s+must\s*\{{')
+_SCALA_STRING_BINDING = re.compile(
+    r"^(?:(?:override|protected|private|final|lazy)\s+)*(?:val|def)\s+"
+    r'([A-Za-z_]\w*)(?:\s*:\s*String)?\s*=\s*"([^"]*)"\s*$'
+)
 _SCALA_RESIDUAL = re.compile(r"\b(?:in|must)\s*\{")
 # A string literal followed by a case or heading keyword, after the strings are blanked:
-# `"..." in <anything>`, and `"..." must|should|when|can {`. Any prefix (`s"`, `it should "`)
-# and any body (`in new Setup {`, `in pending`) is a declaration this finds.
-_SCALA_DECLARATION = re.compile(r'"\s+(?:taggedAs\b[^{]*?\s+)?(?:in\b|(?:must|should|when|can)\s*\{)')
+# `"..." in <anything>`, `"..." must|should|when|can {`, dot-syntax (`"...".can {`), and
+# single-line concatenations (`"..." + x in ...`). Any prefix (`s"`, `it should "`) and any
+# body (`in new Setup {`, `in pending`) is a declaration this finds.
+_SCALA_DECLARATION = re.compile(
+    r'"(?:\s+|\.\s*)(?:(?:\+\s*(?:""|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*)*)'
+    r"(?:taggedAs\b[^{]*?(?:\s+|\.\s*))?(?:in\b|(?:must|should|when|can)\s*\{)"
+)
+_SCALA_CONTINUATION_DECL = re.compile(r"^(?:\.\s*)?(?:taggedAs\b|in\b|(?:must|should|when|can)\s*\{)")
 
 
 def _strip_scala_line(line, in_block):
@@ -211,13 +222,62 @@ def _unreadable(reason):
     return ScalaCases(None, reason)
 
 
+def _split_plus_terms(expr):
+    """Split a heading expression on `+` outside double-quoted string literals."""
+    terms, current, in_string, i = [], [], False, 0
+    while i < len(expr):
+        ch = expr[i]
+        if in_string:
+            current.append(ch)
+            if ch == "\\" and i + 1 < len(expr):
+                current.append(expr[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+            current.append(ch)
+        elif ch == "+":
+            terms.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    terms.append("".join(current))
+    return terms
+
+
+def _resolve_heading(expr, bindings):
+    """Resolve a ``must`` heading expression using in-scope string literal bindings."""
+    terms = [part.strip() for part in _split_plus_terms(expr)]
+    resolved = []
+    for term in terms:
+        if len(term) >= 2 and term[0] == '"' and term[-1] == '"':
+            resolved.append(term[1:-1])
+        elif term in bindings:
+            resolved.append(bindings[term])
+        else:
+            return f"{' + '.join(terms)} must"
+    return f"{''.join(resolved)} must"
+
+
+def _pop_closed_scopes(depth, stack, bindings):
+    while stack and depth <= stack[-1][1]:
+        stack.pop()
+    while bindings and bindings[-1][2] > depth:
+        bindings.pop()
+
+
 def read_scala_cases(path, *, require_heading=False):
     """Return the ScalaCases of a Scala original.
 
-    heading is "<text> must" inside a `"text" must {` block and None for
-    heading-less cases. The file is unreadable when any declaration uses a
-    grammar this parser does not cover (triple-quoted or interpolated strings,
-    a heading other than ``must``, a case body other than ``in {``, several
+    heading is "<text> must" inside a `"text" must {` block (or a concatenated
+    `"prefix" + ident must {` heading, resolved against in-scope string literal
+    bindings when available) and None for heading-less cases. The file is
+    unreadable when any declaration uses a grammar this parser does not cover
+    (triple-quoted or interpolated strings, a heading other than ``must``, a
+    case body other than ``in {``, multiline concatenated declarations, several
     declarations on one line, helpers with ``in {``, duplicate cases, ...),
     when no case is declared at all (the cases are inherited or generated), and
     with ``require_heading`` when a case lies outside a heading block.
@@ -234,7 +294,10 @@ def read_scala_cases(path, *, require_heading=False):
     found = []
     depth = 0
     stack = []  # (heading, parent_depth)
+    bindings = []  # (name, value, binding_depth)
     in_block = False
+    prev_ended_with_plus = False
+    prev_ended_with_quote = False
     for number, raw in enumerate(text.splitlines(), start=1):
         line, in_block = _strip_scala_line(raw, in_block)
         stripped = line.strip()
@@ -243,33 +306,43 @@ def read_scala_cases(path, *, require_heading=False):
         work = stripped
         while rest.startswith("}"):
             depth -= 1
-            while stack and depth <= stack[-1][1]:
-                stack.pop()
+            _pop_closed_scopes(depth, stack, bindings)
             rest = rest[1:].lstrip()
             work = work[1:].lstrip() if work.startswith("}") else work
         heading_match = _SCALA_HEADING.match(work)
         case_match = _SCALA_CASE.match(work)
         matched = heading_match or case_match
         declarations = len(_SCALA_DECLARATION.findall(rest))
+        is_continuation = bool(_SCALA_CONTINUATION_DECL.match(rest))
         if declarations > (1 if matched else 0):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
-        if not matched and (work.startswith('"') or re.match(r"it\s+should\s+\"", work)):
+        if (prev_ended_with_plus and (matched or declarations > 0 or is_continuation)) or (
+            prev_ended_with_quote and is_continuation
+        ):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
-        residual = rest[matched.end() :] if matched else rest
+        if not matched and re.match(r"it\s+should\s+\"", work):
+            return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
+        residual = _blank_scala_strings(work[matched.end() :]) if matched else rest
         if _SCALA_RESIDUAL.search(residual):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
+        binding_match = _SCALA_STRING_BINDING.match(work)
+        if binding_match:
+            bindings.append((binding_match.group(1), binding_match.group(2), depth))
         if heading_match:
             if stack:
                 return _unreadable(f"line {number}: a nested heading")
-            stack.append((f"{heading_match.group(1)} must", depth))
+            active_bindings = {name: value for name, value, _ in bindings}
+            stack.append((_resolve_heading(heading_match.group(1), active_bindings), depth))
         elif case_match:
             heading = stack[-1][0] if stack else None
             if heading is None and require_heading:
                 return _unreadable(f"line {number}: a case outside a heading block")
             found.append((heading, case_match.group(1)))
         depth += rest.count("{") - rest.count("}")
-        while stack and depth <= stack[-1][1]:
-            stack.pop()
+        _pop_closed_scopes(depth, stack, bindings)
+        if rest:
+            prev_ended_with_plus = rest.endswith("+")
+            prev_ended_with_quote = rest.endswith('"')
     if len(set(found)) != len(found):
         return _unreadable("a case declared twice")
     return _counted(found)
@@ -281,3 +354,52 @@ def _counted(found):
     if not found:
         return _unreadable("no case is declared in the file (inherited or generated cases are not counted)")
     return ScalaCases(set(found), None)
+
+
+def scan_unreadable_specs(pekko_root, node_ids, *, require_heading=False):
+    """Return ``[(node_id, reason), ...]`` for every Scala spec that ``read_scala_cases`` cannot read."""
+    root = Path(pekko_root)
+    unreadable = []
+    for node_id in sorted(node_ids):
+        if not str(node_id).endswith(".scala"):
+            continue
+        path = root / str(node_id)
+        if not path.is_file():
+            unreadable.append((str(node_id), "missing original source"))
+            continue
+        result = read_scala_cases(path, require_heading=require_heading)
+        if result.unreadable is not None:
+            unreadable.append((str(node_id), result.unreadable))
+    return unreadable
+
+
+def _ledger_scala_node_ids(ledger_path):
+    import yaml
+
+    data = yaml.safe_load(Path(ledger_path).read_text(encoding="utf-8"))
+    nodes = data.get("nodes", []) if isinstance(data, dict) else []
+    return [
+        str(node["id"])
+        for node in nodes
+        if isinstance(node, dict) and node.get("kind") == "test" and str(node.get("id", "")).endswith(".scala")
+    ]
+
+
+def main(argv=None) -> int:
+    """List Scala specs in the ledger that ``read_scala_cases`` cannot account for."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pekko-root", default="pekko", help="Path to the Pekko v2.0.0 checkout")
+    parser.add_argument("--ledger", default="ledger/nodes.yaml", help="Path to ledger/nodes.yaml")
+    parser.add_argument("--require-heading", action="store_true", help="Require every case to be inside a heading")
+    args = parser.parse_args(argv)
+    node_ids = _ledger_scala_node_ids(args.ledger)
+    unreadable = scan_unreadable_specs(args.pekko_root, node_ids, require_heading=args.require_heading)
+    readable_count = len(node_ids) - len(unreadable)
+    print(f"readable={readable_count} unreadable={len(unreadable)} total={len(node_ids)}")
+    for node_id, reason in unreadable:
+        print(f"{node_id}\t{reason}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
