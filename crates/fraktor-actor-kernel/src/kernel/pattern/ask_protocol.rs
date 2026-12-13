@@ -456,6 +456,18 @@ impl ReplySink for AskSink {
         settle,
       )
     });
+    // Upgrade watched addresses before releasing the temporary registration and
+    // deadline timer so timeout watcher notices stay alive across async
+    // dispatcher queueing.
+    let (sync_watchers, async_watchers) = if timed_out {
+      let upgraded: Vec<(ActorRef, ActorRef)> = watchers
+        .into_iter()
+        .filter_map(|(watchee, watcher)| watchee.upgrade().map(|watchee| (watchee, watcher)))
+        .collect();
+      (Vec::new(), upgraded)
+    } else {
+      (watchers, Vec::new())
+    };
     if let Some(boundary) = boundary.and_then(|boundary| boundary.upgrade()) {
       boundary.close();
     }
@@ -472,12 +484,10 @@ impl ReplySink for AskSink {
     }
     wake_all(wakers);
     if timed_out {
-      for (watchee, watcher) in watchers {
+      for (watchee, watcher) in async_watchers {
         let target = watcher.clone();
         dispatch_on_target(&target, self.asked_system.as_ref(), move || {
-          if let Some(watchee) = watchee.upgrade() {
-            watchee.notify_temporary_reply_termination(&watcher);
-          }
+          watchee.notify_temporary_reply_termination(&watcher);
         });
       }
       for PipedRecipient { recipient, sender } in pending {
@@ -488,7 +498,7 @@ impl ReplySink for AskSink {
         });
       }
     } else {
-      TemporaryReply::<Self>::notify_watchers(watchers, |notice| self.guard(notice));
+      TemporaryReply::<Self>::notify_watchers(sync_watchers, |notice| self.guard(notice));
       for PipedRecipient { recipient, sender } in pending {
         recipient.tell(forwarded.clone(), sender);
       }

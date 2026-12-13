@@ -596,3 +596,37 @@ fn observer_timeout_dispatches_pipe_to_and_watcher_on_dispatcher_instead_of_obse
   assert_eq!(received_after.lock().unwrap().len(), 1);
   assert!(is_timed_out_failure(&received_after.lock().unwrap()[0].0));
 }
+
+#[test]
+fn timeout_watcher_receives_terminated_after_replier_is_dropped_before_dispatch() {
+  let dispatcher = QueuedDispatcher::default();
+  let mut system = system_with_dispatcher(dispatcher.clone());
+  dispatcher.hold();
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+
+  let future = ask_held(&responder);
+  let replier = ask_sender.take();
+  let (watcher, watched) = recorder(&mut system, &future.slot);
+  drop(replier.send_system_message(SystemMessage::Watch { watchee: replier.clone(), watcher }));
+  // Drop all external references to the temporary reply address before timeout
+  // and async dispatcher drain so the queued notice must hold its own strong
+  // reference to the watched address.
+  drop(replier);
+
+  advance_manual_clock(TIMEOUT);
+  assert!(
+    matches!(future.poll_result(task::Waker::noop()), Poll::Ready(Err(AskFailure::AskTimedOut(_)))),
+    "poll_result settles the ask as AskTimedOut"
+  );
+  assert!(watched.lock().unwrap().is_empty(), "watcher notice must be queued asynchronously on timeout");
+
+  dispatcher.drain();
+  assert_eq!(
+    watched.lock().unwrap().len(),
+    1,
+    "watcher must still receive Terminated even when the replier was dropped before dispatch"
+  );
+}
