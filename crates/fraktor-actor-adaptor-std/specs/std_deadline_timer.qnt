@@ -25,6 +25,8 @@
 //   SingleDeliveryThread : (1) a blocked delivery holds back the next one
 //   DecideUnderLock      : (3) `decide` runs with the queue held and its
 //                          re-entrant schedule blocks the timer
+//   SpawnFailStalls      : (1) worker spawn fails with no live worker and the
+//                          queued delivery stalls until a later submit (#163)
 module std_deadline_timer {
   type Mode =
     | Fixed
@@ -32,12 +34,21 @@ module std_deadline_timer {
     | CancelOnDrop
     | SingleDeliveryThread
     | DecideUnderLock
+    | SpawnFailStalls
+
+  type PoolDecision =
+    | NotifyIdle
+    | SpawnWorker
+    | RunInline
+    | NotifyExisting
+    | Done
 
   type Kind =
     | NoDelivery
     | Delivers
     | BlockingDelivery
     | Reschedules
+    | SpawnFailDelivery
 
   type Phase =
     | Idle
@@ -71,6 +82,20 @@ module std_deadline_timer {
   action initCancelOnDrop = initWith(CancelOnDrop)
   action initSingleDeliveryThread = initWith(SingleDeliveryThread)
   action initDecideUnderLock = initWith(DecideUnderLock)
+  action initSpawnFailStalls = initWith(SpawnFailStalls)
+
+  pure def decidePoolSubmit(queueLen: int, idleWorkers: int): PoolDecision =
+    if (queueLen <= 0) Done
+    else if (idleWorkers >= queueLen) NotifyIdle
+    else SpawnWorker
+
+  pure def decidePoolSpawnFailure(queueLen: int, totalWorkers: int): PoolDecision =
+    if (queueLen <= 0) Done
+    else if (totalWorkers <= 0) RunInline
+    else NotifyExisting
+
+  pure def shouldRetirePoolWorker(queueLen: int, totalWorkers: int, minIdleWorkers: int, timedOut: bool): bool =
+    queueLen == 0 and timedOut and totalWorkers > minIdleWorkers
 
   def busyDelivery(st: State): bool =
     DECISIONS.exists(d => st.phase.get(d) == Delivering)
@@ -86,6 +111,13 @@ module std_deadline_timer {
         { ...st, phase: st.phase.set(d, Stuck).set(d + 1, Pending), timerStuck: true }
       else
         { ...st, phase: st.phase.set(d, Decided).set(d + 1, Decided) }
+    else if (k == SpawnFailDelivery)
+      if (st.mode == SpawnFailStalls)
+        { ...st, phase: st.phase.set(d, AwaitingDelivery) }
+      else if (decidePoolSpawnFailure(1, 0) == RunInline)
+        { ...st, phase: st.phase.set(d, Delivered) }
+      else
+        { ...st, phase: st.phase.set(d, AwaitingDelivery) }
     else if (st.mode == SingleDeliveryThread and busyDelivery(st))
       { ...st, phase: st.phase.set(d, AwaitingDelivery) }
     else if (k == BlockingDelivery)
@@ -144,7 +176,7 @@ module std_deadline_timer {
   action idle = s' = s
 
   action step = any {
-    nondet k = oneOf(Set(NoDelivery, Delivers, BlockingDelivery, Reschedules))
+    nondet k = oneOf(Set(NoDelivery, Delivers, BlockingDelivery, Reschedules, SpawnFailDelivery))
     scheduleDue(k),
     scheduleSoon,
     nondet d = oneOf(DECISIONS)
@@ -211,6 +243,11 @@ module std_deadline_timer {
       .then(scheduleDue(Reschedules))
       .expect(s.phase.get(1) == Decided and s.phase.get(2) == Decided and invariant)
 
+  run spawnFailureStillDeliversTest =
+    initWith(Fixed)
+      .then(scheduleDue(SpawnFailDelivery))
+      .expect(s.phase.get(1) == Delivered and invariant)
+
   // Negative controls
   run cancelIgnoredViolatesInvariantTest =
     initWith(CancelIgnored)
@@ -236,4 +273,9 @@ module std_deadline_timer {
     initWith(DecideUnderLock)
       .then(scheduleDue(Reschedules))
       .expect(s.phase.get(1) == Stuck and not(timerNeverStuck) and not(invariant))
+
+  run spawnFailStallsViolatesInvariantTest =
+    initWith(SpawnFailStalls)
+      .then(scheduleDue(SpawnFailDelivery))
+      .expect(s.phase.get(1) == AwaitingDelivery and not(deliveryNeverWaits) and not(invariant))
 }

@@ -45,6 +45,7 @@ use std::{
 
 use fraktor_actor_port::{DeadlineDecision, DeadlineJob, DeadlineTimer};
 
+use crate::delivery_pool_decision::DeliveryPoolDecision;
 use crate::StdExecutionHost;
 
 #[cfg(test)]
@@ -126,18 +127,45 @@ impl DeliveryPool {
     let need_spawn = {
       let mut state = lock(&self.state);
       state.queue.push_back(job);
-      if state.idle_workers >= state.queue.len() {
-        self.available.notify_one();
-        false
-      } else {
-        state.total_workers += 1;
-        true
+      match DeliveryPoolDecision::on_submit(state.queue.len(), state.idle_workers) {
+        | DeliveryPoolDecision::NotifyIdle => {
+          self.available.notify_one();
+          false
+        },
+        | DeliveryPoolDecision::SpawnWorker => {
+          state.total_workers += 1;
+          true
+        },
+        | DeliveryPoolDecision::RunInline | DeliveryPoolDecision::NotifyExisting | DeliveryPoolDecision::Done => false,
       }
     };
     if need_spawn && self.spawn_worker().is_err() {
-      let mut state = lock(&self.state);
-      state.total_workers = state.total_workers.saturating_sub(1);
-      self.available.notify_one();
+      self.recover_after_spawn_failure();
+    }
+  }
+
+  fn recover_after_spawn_failure(&self) {
+    let mut rolled_back = false;
+    loop {
+      let inline_job = {
+        let mut state = lock(&self.state);
+        if !rolled_back {
+          state.total_workers = state.total_workers.saturating_sub(1);
+          rolled_back = true;
+        }
+        match DeliveryPoolDecision::on_spawn_failure(state.queue.len(), state.total_workers) {
+          | DeliveryPoolDecision::RunInline => state.queue.pop_front(),
+          | DeliveryPoolDecision::NotifyExisting => {
+            self.available.notify_one();
+            None
+          },
+          | DeliveryPoolDecision::Done | DeliveryPoolDecision::NotifyIdle | DeliveryPoolDecision::SpawnWorker => None,
+        }
+      };
+      let Some(job) = inline_job else {
+        return;
+      };
+      drop(panic::catch_unwind(panic::AssertUnwindSafe(job)));
     }
   }
 
@@ -174,7 +202,7 @@ impl DeliveryPool {
       if let Some(job) = state.queue.pop_front() {
         return Some(job);
       }
-      if timed_out && state.total_workers > self.min_idle_workers {
+      if DeliveryPoolDecision::should_retire(state.queue.len(), state.total_workers, self.min_idle_workers, timed_out) {
         state.total_workers -= 1;
         return None;
       }
