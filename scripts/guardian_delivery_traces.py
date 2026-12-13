@@ -23,7 +23,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEED = "0x417"
 SHUTDOWN = ("input", "systemTerminated", "errors", "rootKillLetters")
-SUPERVISION = ("input", "decided", "preRestart", "userStopping")
+SUPERVISION = (
+    "input",
+    "strategy",
+    "decided",
+    "preRestart",
+    "childStopped",
+    "watchedTerminated",
+    "existenceConfirmed",
+    "addressTerminated",
+    "userStopping",
+    "systemTerminated",
+)
 STOP = ("input", "childStopped", "systemTerminated", "errors", "childLetters")
 RUNS_BY_SPEC = {
     "guardian_delivery": {
@@ -33,7 +44,12 @@ RUNS_BY_SPEC = {
         "userStopTest": STOP,
         "topLevelStopTest": STOP,
     },
-    "user_guardian_supervision": {"deferredDecisionTest": SUPERVISION, "queuedKillTest": SUPERVISION},
+    "user_guardian_supervision": {
+        "deferredDecisionTest": SUPERVISION,
+        "queuedKillTest": SUPERVISION,
+        "configuredStopStrategyTest": SUPERVISION,
+        "configuredEscalateStrategyTest": SUPERVISION,
+    },
 }
 
 MUTANTS_BY_SPEC = {
@@ -79,6 +95,21 @@ MUTANTS_BY_SPEC = {
         "kill_leaves_user_running": (
             'input: "receive_kill", killPending: false, userStopping: true',
             'input: "receive_kill", killPending: false, userStopping: false',
+        ),
+        # Configured Stop strategy terminates the whole system instead of stopping only the child (GAP-LC-014, #133).
+        "stop_terminates_system": (
+            '      input: "drain_stop",\n      childStopped: true,\n      watchedTerminated: true,\n      existenceConfirmed: true,\n      addressTerminated: false,',
+            '      input: "drain_stop",\n      childStopped: true,\n      watchedTerminated: true,\n      existenceConfirmed: true,\n      addressTerminated: false,\n      userStopping: true,\n      systemTerminated: true,',
+        ),
+        # Configured Stop strategy delivers Terminated with inverted existenceConfirmed/addressTerminated flags (GAP-LC-014, #133).
+        "stop_wrong_terminated_flags": (
+            "      existenceConfirmed: true,\n      addressTerminated: false,",
+            "      existenceConfirmed: false,\n      addressTerminated: true,",
+        ),
+        # Configured Escalate strategy leaves the ActorSystem alive instead of terminating it (GAP-LC-014, #133).
+        "escalate_leaves_system_alive": (
+            '      input: "drain_escalate",\n      childStopped: true,\n      userStopping: true,\n      systemTerminated: true,',
+            '      input: "drain_escalate",\n      childStopped: true,\n      userStopping: true,\n      systemTerminated: false,',
         ),
     },
 }

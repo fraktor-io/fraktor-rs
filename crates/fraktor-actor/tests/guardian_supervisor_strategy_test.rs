@@ -52,7 +52,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
   Directive, GuardianSupervisorStrategy, RestartLimit, RestartWindow, SupervisorStrategy,
 };
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props, Terminated};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -539,56 +539,169 @@ fn queued_kill_to_user_guardian_runs_before_deferred_child_failure() {
   assert_eq!(entries(&log), ["a:post_stop"]);
 }
 
+fn counting_escalate(calls: &Arc<AtomicUsize>) -> SupervisorStrategy {
+  let calls = Arc::clone(calls);
+  SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    calls.fetch_add(1, Ordering::Relaxed);
+    Directive::Escalate
+  })
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SupervisionStep {
   input: String,
+  strategy: String,
   decided: bool,
   pre_restart: bool,
+  child_stopped: bool,
+  watched_terminated: bool,
+  existence_confirmed: bool,
+  address_terminated: bool,
   user_stopping: bool,
+  system_terminated: bool,
+}
+
+struct FailingParent {
+  restarts: Arc<AtomicUsize>,
+  post_stops: Arc<AtomicUsize>,
+}
+
+impl Actor for FailingParent {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.actor_of(Props::empty(), "child").expect("the child starts");
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    panic!("the parent fails");
+  }
+
+  fn pre_restart(
+    &mut self,
+    _: &mut ActorContext<'_>,
+    _: &supervision::FailureCause,
+    _: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.restarts.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+  }
+
+  fn post_restart(&mut self, _: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.post_stops.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+  }
+}
+
+struct TerminationWatcher {
+  target: ActorRef,
+  observed: Arc<Mutex<Option<Terminated>>>,
+}
+
+impl Actor for TerminationWatcher {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.watch(&self.target);
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      *self.observed.lock().unwrap() = Some(terminated.clone());
+    }
+    Ok(())
+  }
+}
+
+fn build_supervision_system(strategy_name: &str, decisions: &Arc<AtomicUsize>) -> ActorSystem {
+  match strategy_name {
+    | "restart" => {
+      let strategy = counting_restart(SupervisorStrategy::one_for_one(1), decisions);
+      system(move || strategy.clone())
+    },
+    | "stop" => system(SupervisorStrategy::stopping_strategy),
+    | "escalate" => {
+      let strategy = counting_escalate(decisions);
+      system(move || strategy.clone())
+    },
+    | other => panic!("unknown guardian supervision strategy {other}"),
+  }
+}
+
+struct SupervisionObservation<'a> {
+  strategy_name: &'a str,
+  system: &'a ActorSystem,
+  parent: &'a ActorRef,
+  watcher: Option<&'a ActorRef>,
+  sink: &'a ErrorSink,
+  decisions: &'a AtomicUsize,
+  restarts: &'a AtomicUsize,
+  post_stops: &'a AtomicUsize,
+  observed_terminated: &'a Mutex<Option<Terminated>>,
+}
+
+fn assert_supervision_step(obs: &SupervisionObservation<'_>, step: &SupervisionStep) {
+  let input = step.input.as_str();
+  let errors = obs.sink.errors.lock().unwrap();
+  let user_stopping = errors.iter().any(|(_, message)| message == GUARDIAN_FAILED);
+  let decided = if obs.strategy_name == "stop" {
+    errors.iter().any(|(_, message)| message == "the parent fails")
+  } else {
+    obs.decisions.load(Ordering::Relaxed) == 1
+  };
+  drop(errors);
+  let child_stopped = obs.system.is_actor_terminated(obs.parent) && obs.post_stops.load(Ordering::Relaxed) == 1;
+  let terminated = obs.observed_terminated.lock().unwrap().clone();
+  let watched_terminated = terminated.as_ref().is_some_and(|notice| notice.target() == obs.parent);
+  let existence_confirmed = terminated.as_ref().is_some_and(Terminated::existence_confirmed);
+  let address_terminated = terminated.as_ref().is_some_and(Terminated::address_terminated);
+  let system_terminated = obs.system.is_terminated() && obs.system.when_terminated().is_completed();
+  if let Some(watcher) = obs.watcher {
+    assert!(!obs.system.is_actor_terminated(watcher), "{input}: watcher stopped under Stop strategy");
+  }
+  assert_eq!(decided, step.decided, "{input}: /user decisions");
+  assert_eq!(obs.restarts.load(Ordering::Relaxed), usize::from(step.pre_restart), "{input}: pre_restart calls");
+  assert_eq!(child_stopped, step.child_stopped, "{input}: child stopped");
+  assert_eq!(watched_terminated, step.watched_terminated, "{input}: watcher terminated");
+  assert_eq!(existence_confirmed, step.existence_confirmed, "{input}: existence_confirmed");
+  assert_eq!(address_terminated, step.address_terminated, "{input}: address_terminated");
+  assert_eq!(user_stopping, step.user_stopping, "{input}: /user stops");
+  assert_eq!(system_terminated, step.system_terminated, "{input}: system terminated");
 }
 
 fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
-  struct FailingParent(Arc<AtomicUsize>);
-
-  impl Actor for FailingParent {
-    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-      context.actor_of(Props::empty(), "child").expect("the child starts");
-      Ok(())
-    }
-
-    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-      panic!("the parent fails");
-    }
-
-    fn pre_restart(
-      &mut self,
-      _: &mut ActorContext<'_>,
-      _: &supervision::FailureCause,
-      _: Option<&Message>,
-    ) -> Result<(), ActorError> {
-      self.0.fetch_add(1, Ordering::Relaxed);
-      Ok(())
-    }
-
-    fn post_restart(&mut self, _: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
-      Ok(())
-    }
-  }
-
+  let strategy_name = steps.first().expect("non-empty supervision trace").strategy.clone();
   let decisions = Arc::new(AtomicUsize::new(0));
   let restarts = Arc::new(AtomicUsize::new(0));
-  let strategy = counting_restart(SupervisorStrategy::one_for_one(1), &decisions);
-  let mut system = system(move || strategy.clone());
+  let post_stops = Arc::new(AtomicUsize::new(0));
+  let observed_terminated = Arc::new(Mutex::new(None));
+  let mut system = build_supervision_system(&strategy_name, &decisions);
   let sink = Arc::new(ErrorSink::default());
   system.set_event_sink(Arc::clone(&sink) as Arc<dyn EventSink>);
   let recorded_restarts = Arc::clone(&restarts);
-  let parent = system.actor_of(Props::new(move || FailingParent(Arc::clone(&recorded_restarts))));
+  let recorded_stops = Arc::clone(&post_stops);
+  let parent = system.actor_of(Props::new(move || FailingParent {
+    restarts: Arc::clone(&recorded_restarts),
+    post_stops: Arc::clone(&recorded_stops),
+  }));
+  let watcher = if strategy_name == "stop" {
+    let target = parent.clone();
+    let observed = Arc::clone(&observed_terminated);
+    Some(
+      system
+        .actor_of(Props::new(move || TerminationWatcher { target: target.clone(), observed: Arc::clone(&observed) })),
+    )
+  } else {
+    None
+  };
   system.run_until_idle();
 
   for step in steps {
-    let input = step.input.as_str();
-    match input {
+    assert_eq!(step.strategy, strategy_name, "strategy changed mid-trace");
+    match step.input.as_str() {
       | "ready" => {},
       | "fail_child" => {
         parent.tell("die", system.dead_letters());
@@ -596,13 +709,21 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
       },
       | "queue_kill" => user_guardian(&system).tell(Kill, system.dead_letters()),
       | "receive_kill" => assert!(system.run_one(), "Kill reached /user"),
-      | "drain_restart" => system.run_until_idle(),
-      | _ => panic!("unknown guardian supervision input {input}"),
+      | "drain_restart" | "drain_stop" | "drain_escalate" => system.run_until_idle(),
+      | input => panic!("unknown guardian supervision input {input}"),
     }
-    let user_stopping = sink.errors.lock().unwrap().iter().any(|(_, message)| message == GUARDIAN_FAILED);
-    assert_eq!(decisions.load(Ordering::Relaxed), usize::from(step.decided), "{input}: /user decisions");
-    assert_eq!(restarts.load(Ordering::Relaxed), usize::from(step.pre_restart), "{input}: pre_restart calls");
-    assert_eq!(user_stopping, step.user_stopping, "{input}: /user stops after Kill");
+    let obs = SupervisionObservation {
+      strategy_name: &strategy_name,
+      system: &system,
+      parent: &parent,
+      watcher: watcher.as_ref(),
+      sink: &sink,
+      decisions: &decisions,
+      restarts: &restarts,
+      post_stops: &post_stops,
+      observed_terminated: &observed_terminated,
+    };
+    assert_supervision_step(&obs, &step);
   }
 }
 
@@ -612,6 +733,27 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
 struct SupervisionTraces {
   deferred_decision_test: Vec<SupervisionStep>,
   queued_kill_test: Vec<SupervisionStep>,
+  configured_stop_strategy_test: Vec<SupervisionStep>,
+  configured_escalate_strategy_test: Vec<SupervisionStep>,
+}
+
+#[derive(Clone, Copy)]
+enum SupervisionRun {
+  DeferredDecision,
+  QueuedKill,
+  ConfiguredStop,
+  ConfiguredEscalate,
+}
+
+impl SupervisionTraces {
+  fn into_run(self, run: SupervisionRun) -> Vec<SupervisionStep> {
+    match run {
+      | SupervisionRun::DeferredDecision => self.deferred_decision_test,
+      | SupervisionRun::QueuedKill => self.queued_kill_test,
+      | SupervisionRun::ConfiguredStop => self.configured_stop_strategy_test,
+      | SupervisionRun::ConfiguredEscalate => self.configured_escalate_strategy_test,
+    }
+  }
 }
 
 fn supervision_traces(fixture: &str) -> SupervisionTraces {
@@ -623,6 +765,8 @@ fn user_guardian_supervision_replays_quint_traces() {
   let traces = supervision_traces(include_str!("user_guardian_supervision_traces.json"));
   replay_user_guardian_supervision(traces.deferred_decision_test);
   replay_user_guardian_supervision(traces.queued_kill_test);
+  replay_user_guardian_supervision(traces.configured_stop_strategy_test);
+  replay_user_guardian_supervision(traces.configured_escalate_strategy_test);
 }
 
 /// Replays a mutant's run and returns the message of the check that
@@ -633,34 +777,51 @@ fn supervision_rejection(steps: Vec<SupervisionStep>) -> String {
   error.downcast_ref::<String>().cloned().unwrap_or_default()
 }
 
-// Negative controls (#861): each mutant, written by
+// Negative controls (#861, #133): each mutant, written by
 // scripts/guardian_delivery_traces.py, breaks one rule of
 // specs/user_guardian_supervision.qnt, and the real /user rejects its run at
 // the check of that rule.
 #[test]
 fn user_guardian_supervision_rejects_each_mutant() {
-  for (variant, fixture, queued_kill, rejected_at) in [
+  for (variant, fixture, run, rejected_at) in [
     (
       "decided_in_child_turn",
       include_str!("user_guardian_supervision_decided_in_child_turn_traces.json"),
-      true,
+      SupervisionRun::QueuedKill,
       "fail_child: /user decisions",
     ),
     (
       "restart_skips_pre_restart",
       include_str!("user_guardian_supervision_restart_skips_pre_restart_traces.json"),
-      false,
+      SupervisionRun::DeferredDecision,
       "drain_restart: pre_restart calls",
     ),
     (
       "kill_leaves_user_running",
       include_str!("user_guardian_supervision_kill_leaves_user_running_traces.json"),
-      true,
-      "receive_kill: /user stops after Kill",
+      SupervisionRun::QueuedKill,
+      "receive_kill: /user stops",
+    ),
+    (
+      "stop_terminates_system",
+      include_str!("user_guardian_supervision_stop_terminates_system_traces.json"),
+      SupervisionRun::ConfiguredStop,
+      "drain_stop: /user stops",
+    ),
+    (
+      "stop_wrong_terminated_flags",
+      include_str!("user_guardian_supervision_stop_wrong_terminated_flags_traces.json"),
+      SupervisionRun::ConfiguredStop,
+      "drain_stop: existence_confirmed",
+    ),
+    (
+      "escalate_leaves_system_alive",
+      include_str!("user_guardian_supervision_escalate_leaves_system_alive_traces.json"),
+      SupervisionRun::ConfiguredEscalate,
+      "drain_escalate: system terminated",
     ),
   ] {
-    let traces = supervision_traces(fixture);
-    let steps = if queued_kill { traces.queued_kill_test } else { traces.deferred_decision_test };
+    let steps = supervision_traces(fixture).into_run(run);
     let message = supervision_rejection(steps);
     assert!(message.contains(rejected_at), "{variant}: {message}");
   }
