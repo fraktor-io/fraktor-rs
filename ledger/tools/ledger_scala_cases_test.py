@@ -75,6 +75,21 @@ UNREADABLE = [
         'class S {\n  name should\n  {\n    "x" in {}\n  }\n}\n',
         "line 3:",
     ),
+    (
+        "a multiline identifier-led concatenated should heading",
+        'class S {\n  prefix +\n    name should {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline identifier-led concatenated must heading with string continuation",
+        'class S {\n  prefix +\n    " suffix" must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a three-line identifier-led concatenated heading",
+        'class S {\n  prefix +\n    middle +\n    name should {\n      "x" in {}\n    }\n}\n',
+        "line 4:",
+    ),
     ("in assertAllStagesStopped", _spec('    "x" in assertAllStagesStopped {\n    }\n'), "line 3:"),
     ("in new Setup", _spec('    "x" in new Setup {\n    }\n'), "line 3:"),
     ("in pending", _spec('    "x" in pending\n'), "line 3:"),
