@@ -137,14 +137,7 @@ GATE_INPUTS = {
         "package.json",
         "rust-toolchain.toml",
     ),
-    "ledger": (
-        "ledger/*",
-        "docs/*",
-        "scripts/*",
-        "tools/pekko-source/*",
-        ".github/workflows/*",
-        ".gitignore",
-    ),
+    "ledger": ("ledger/*", "docs/*", "scripts/*", "tools/pekko-source/*", ".github/workflows/*", ".gitignore"),
     "license": ("crates/*.rs", "tools/license-headers/*", "docs/design/issue-206-*"),
     "hygiene": (
         "crates/*",
@@ -245,12 +238,7 @@ PYTHON_TESTS = (
     PythonTest(
         "ledger/tools/verify_red_test.py",
         yaml=True,
-        inputs=(
-            "ledger/tools/*",
-            "scripts/local_rust_pause_guard.py",
-            "tools/pekko-source/*",
-            "tools/syn-check/*",
-        ),
+        inputs=("ledger/tools/*", "scripts/local_rust_pause_guard.py", "tools/pekko-source/*", "tools/syn-check/*"),
     ),
     PythonTest(
         "ledger/tools/verify_green_test.py",

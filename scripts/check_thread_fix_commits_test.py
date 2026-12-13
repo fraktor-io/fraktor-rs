@@ -17,7 +17,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_thread_fix_commits as check  # noqa: E402
 
 SINCE = datetime(2026, 12, 6, tzinfo=timezone.utc)
-FIX_WORDS = "対応済み|対応しました|対処しました|修正済み|修正しました|直しました"
 
 
 def git(*args: str) -> str:
@@ -71,7 +70,7 @@ class CheckThreadFixCommitsTest(unittest.TestCase):
         self, threads: list[dict], head: str, force_pushes: list[tuple[str, str]] = ()
     ) -> list[check.Violation]:
         history = check.PushedHistory.up_to(head, list(force_pushes), None)
-        return check.violations(threads, history, FIX_WORDS, require_sha_since=SINCE)
+        return check.violations(threads, history, check.FIX_WORDS, require_sha_since=SINCE)
 
     def test_pr_1298_queued_at_the_old_head_is_rejected(self) -> None:
         threads = [thread(f"対応済み：remove_key は write の中で値を複製してから（{self.fix[:9]}）。")]
@@ -182,6 +181,59 @@ class CheckThreadFixCommitsTest(unittest.TestCase):
         self.assertEqual(
             self.run_check(threads, self.fix), [check.Violation("u1", "944163a4b2477a2bebaaada86b0ba910b6302f2f")]
         )
+
+    def test_english_fix_keywords_require_pushed_sha_case_insensitively(self) -> None:
+        for reply in (
+            f"Fixed in {self.fix[:9]}.",
+            f"FIXED: moved clone inside write ({self.fix[:9]}).",
+            f"resolved ({self.fix[:9]})",
+            f"Addressed in {self.fix[:9]}",
+            f"Updated: {self.fix[:9]}",
+            f"Implemented in {self.fix[:9]}.",
+            f"Applied in {self.fix[:9]}.",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.run_check([thread(reply)], self.fix), [])
+                self.assertEqual(self.run_check([thread(reply)], self.old), [check.Violation("u1", self.fix[:9])])
+
+    def test_english_fix_keywords_without_sha_are_rejected_after_cutoff(self) -> None:
+        for reply in (
+            "Fixed: moved clone inside write.",
+            "Resolved: updated the guard.",
+            "Addressed.",
+            "Updated the doc comment.",
+            "Implemented the missing check.",
+            "Applied the suggestion.",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.run_check([thread(reply)], self.fix), [check.Violation("u1", None)])
+
+    def test_english_first_sentence_boundary_handles_filenames_and_external_hashes(self) -> None:
+        passing = [
+            thread(f"Fixed in {self.fix[:9]}. Upstream Pekko is at 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
+            thread(f"Fixed foo.rs in {self.fix[:9]}. Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
+        ]
+        self.assertEqual(self.run_check(passing, self.fix), [])
+        failing = [thread("Fixed foo.rs in abcdef123. Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f.")]
+        self.assertEqual(self.run_check(failing, self.fix), [check.Violation("u1", "abcdef123")])
+
+    def test_english_explanations_and_non_boundary_prefixes_are_ignored(self) -> None:
+        threads = [
+            thread("Acknowledged: matches upstream Pekko, keeping as-is."),
+            thread("Confirmed: 1f667e72d is unrelated to this change."),
+            thread("Verified: unreachable under the current invariant."),
+            thread("Explained: intentional for no_std compatibility."),
+            thread("Kept as-is: required by Pekko v2.0.0 semantics."),
+            thread("No change: already fixed in upstream."),
+            thread("Out of scope: tracked in #1340."),
+            thread("Deferred to follow-up PR."),
+            thread("Fixed-width integers are intentional here."),
+            thread("Fixedly ordered by design."),
+            thread("Addressing this in a separate issue."),
+            thread("Updatedness is guaranteed by the caller."),
+            thread("See above; fixed in upstream."),
+        ]
+        self.assertEqual(self.run_check(threads, self.old), [])
 
 
 if __name__ == "__main__":

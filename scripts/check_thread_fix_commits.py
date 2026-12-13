@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fail when a resolved review thread claims a fix that was not pushed before the tested PR head (#1340).
 
-A reply that claims a fix starts with a fix word and cites the fixing commit:
-"対応済み：remove_key は write の中で値を複製してから（1f667e72d）". A reply that
-only explains (no change, split into another issue) starts with an explanation
-word instead: "確認しました（直さない）：…". If a thread is resolved before the
-fix is pushed, the merge queue squashes the old head and the fix never reaches
-main (#1340: the replies on PR #1298 cite 1f667e72d, the queue squashed
-b23c676f8; #1321: the replies cite no commit at all).
+A reply that claims a fix starts with a fix word (English: Fixed, Resolved,
+Addressed, Updated, Implemented, Applied; or legacy Japanese equivalents) and
+cites the fixing commit: "Fixed in 1f667e72d." A reply that only explains (no
+change, split into another issue) starts with an explanation word instead
+(Acknowledged, Confirmed, Verified, Explained, Kept as-is, No change, Out of
+scope, Deferred, or legacy Japanese "確認しました"). If a thread is resolved
+before the fix is pushed, the merge queue squashes the old head and the fix
+never reaches main (#1340, #1321).
 
 In a resolved thread, every reply that starts with a fix word fails when
 - a commit it cites is not in the history of the head: not an ancestor of the
@@ -55,8 +56,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-FIX_WORDS = "対応済み|対応しました|対処しました|修正済み|修正しました|直しました"
-EXPLAIN_WORD = "確認しました"
+ENGLISH_FIX_WORDS = r"(?:fixed|resolved|addressed|updated|implemented|applied)(?![0-9A-Za-z_-])"
+JAPANESE_FIX_WORDS = "対応済み|対応しました|対処しました|修正済み|修正しました|直しました"
+FIX_WORDS = f"{ENGLISH_FIX_WORDS}|{JAPANESE_FIX_WORDS}"
+EXPLAIN_WORDS = (
+    "Acknowledged",
+    "Confirmed",
+    "Verified",
+    "Explained",
+    "Kept as-is",
+    "No change",
+    "Out of scope",
+    "Deferred",
+)
+EXPLAIN_WORD = "Acknowledged"
 REQUIRE_SHA_SINCE = "2026-12-07T00:00:00Z"
 
 SHA = re.compile(r"(?<![0-9A-Za-z])(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])")
@@ -97,12 +110,12 @@ class Violation:
     def message(self, head: str, explain_word: str) -> str:
         if self.sha is None:
             return (
-                f"error: 解決済みのスレッドの返信が直しを主張しているが、直しのコミットの SHA を書いていない（{self.url}）。"
-                f"直しなら push した SHA を書き、説明だけなら「{explain_word}」で始める"
+                f"error: resolved thread reply claims a fix but cites no commit SHA ({self.url}). "
+                f"Cite the pushed commit SHA if fixed, or start with '{explain_word}' if only explaining."
             )
         return (
-            f"error: 解決済みのスレッドの返信が直しの {self.sha} を引いているが、{head[:9]} までに push されていない（{self.url}）。"
-            f"直しを push してから解決し直す（順は 直す→検査→push→返信して解決）"
+            f"error: resolved thread reply cites fix {self.sha}, which was not pushed by {head[:9]} ({self.url}). "
+            "Push the fix first, then reply and resolve (fix -> check -> push -> reply & resolve)."
         )
 
 
@@ -114,7 +127,10 @@ class UnreadReplies:
     total: int
 
     def message(self, head: str, explain_word: str) -> str:
-        return f"error: 解決済みのスレッドの返信が {self.total} 件あり、100 件を超えた分を読めない（{self.url}）。人が確かめてから merge する"
+        return (
+            f"error: resolved thread has {self.total} replies, exceeding the 100-reply page limit ({self.url}). "
+            "Verify manually before merging."
+        )
 
 
 def run(*args: str) -> subprocess.CompletedProcess:
@@ -143,7 +159,7 @@ def fetch_all(query: str, repo: str, number: int) -> list[dict]:
             args += ["-F", f"cursor={cursor}"]
         out = run(*args)
         if out.returncode != 0:
-            raise RuntimeError(f"gh api graphql が失敗した: {out.stderr.strip()}")
+            raise RuntimeError(f"gh api graphql failed: {out.stderr.strip()}")
         page = json.loads(out.stdout)["data"]["repository"]["pullRequest"]["items"]
         nodes.extend(page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
@@ -155,7 +171,7 @@ def parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-FIRST_SENTENCE_END = re.compile(r"[。\n]")
+FIRST_SENTENCE_END = re.compile(r"[。\n]|\.(?:\s|$)")
 
 
 def cited_commits(body: str, exists: Callable[[str], bool]) -> list[str]:
@@ -173,7 +189,7 @@ def cited_commits(body: str, exists: Callable[[str], bool]) -> list[str]:
 def violations(
     threads: list[dict], history: "PushedHistory", fix_words: str, require_sha_since: datetime | None = None
 ) -> list[Violation | UnreadReplies]:
-    fix_reply = re.compile(rf"^\s*({fix_words})")
+    fix_reply = re.compile(rf"^\s*(?:{fix_words})", re.IGNORECASE)
     found: list[Violation | UnreadReplies] = []
     for thread in threads:
         if not thread["isResolved"]:
@@ -258,11 +274,11 @@ def main(argv: list[str]) -> int:
     if args.head is None:
         out = run("gh", "pr", "view", str(args.pr), "--repo", args.repo, "--json", "headRefOid", "--jq", ".headRefOid")
         if out.returncode != 0:
-            print(f"error: PR #{args.pr} の head を取れない: {out.stderr.strip()}", file=sys.stderr)
+            print(f"error: failed to fetch head for PR #{args.pr}: {out.stderr.strip()}", file=sys.stderr)
             return 2
         args.head = out.stdout.strip()
     if not has_commit(args.head, args.repo):
-        print(f"error: head {args.head} を GitHub からも取れない", file=sys.stderr)
+        print(f"error: head {args.head} could not be fetched from GitHub", file=sys.stderr)
         return 2
     threads = fetch_all(THREADS_QUERY, args.repo, args.pr)
     force_pushes = [
