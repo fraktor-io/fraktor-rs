@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_lifecycle
+domain_code: LC
+requirements:
+- id: SRS-LC-000
+  parent: null
+  title: Actor and ActorSystem lifecycle, termination, and CoordinatedShutdown
+  description: Preserve Apache Pekko v2.0.0 semantics for ActorSystem startup, top-level actor attachment, termination callbacks and ordering, blocking close, custom guardians, CoordinatedShutdown phase execution and actor watches, constructor child registration, and child termination sibling visibility.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-715
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:310-360
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:47-231
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-428
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-757
+- id: SRS-LC-001
+  parent: SRS-LC-000
+  title: ActorSystem lifecycle status, post-termination context, and settings redaction
+  description: Keep ActorContext non-null after actor termination, keep isTerminated and whenTerminated synchronized with the root guardian payload, and redact username and user home from Settings.toString.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:387-495
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:193-230
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
+- id: SRS-LC-002
+  parent: SRS-LC-000
+  title: Top-level actor attachment, naming, and shutdown refusal
+  description: Attach top-level and system actors in the guardian turn, build their mailboxes in the guardian turn, reject invalid or duplicate names and actorOf during or after shutdown, and drain pending attachments to dead letters when shutdown completes.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-329
+- id: SRS-LC-003
+  parent: SRS-LC-000
+  title: System termination ordering, callbacks, hooks, and receive reentry
+  description: Run registered termination callbacks in reverse order before completing whenTerminated, reject callback registration once termination begins or finishes, stop user, system, and root guardians in order, defer termination requested from receive until return, and preserve the stopped actor as sender for deferred replies.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-685
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1135
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-289
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
+- id: SRS-LC-004
+  parent: SRS-LC-000
+  title: Blocking ActorSystem close and custom user guardian lifecycle
+  description: Drive ActorSystem termination to completion or timeout on close with idempotent repeat calls, and enforce custom user guardian boundaries so outside top-level creation is rejected while guardian stop or failure terminates the system in order.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:700-715
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-343
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
+- id: SRS-LC-005
+  parent: SRS-LC-000
+  title: CoordinatedShutdown phase DAG, configuration defaults, and exit codes
+  description: Topologically sort acyclic shutdown phases, reject cycles, load canonical pre-defined phases and configuration defaults, and resolve default exit codes by shutdown reason.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:310-360
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-140
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:502-535
+- id: SRS-LC-006
+  parent: SRS-LC-000
+  title: CoordinatedShutdown task execution, cancellation, ActorSystem wiring, and actor watches
+  description: Run ordered phases at most once with cross-thread task cancellation, recover/timeout handling, disabled-phase skipping, ActorSystem.terminate integration, duplicate task re-registration, post-termination extension access, actor termination watch tasks, and OS/JVM shutdown hooks.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:564-785
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:142-499
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:536-757
+- id: SRS-LC-007
+  parent: SRS-LC-000
+  title: Constructor child registration and child termination sibling visibility
+  description: Make constructor-created children available before preStart, skip lifecycle hooks and clean up orphans on constructor failure before name reuse, and expose all remaining running and queued siblings to handleChildTerminated without the terminated child.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-345

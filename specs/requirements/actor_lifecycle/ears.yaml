@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_lifecycle
+domain_code: LC
+requirements:
+- id: EARS-LC-001
+  parent: SRS-LC-001
+  pattern: state_driven
+  text: アクターの終了後の間、ActorContextは非nullを保ち終了後の継続処理から参照できなければならない。
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:193-230
+- id: EARS-LC-002
+  parent: SRS-LC-001
+  pattern: event_driven
+  text: ActorSystemの終了が完了したとき、ActorSystemはisTerminatedとwhenTerminatedを同期して完了させルートガーディアンのTerminatedペイロードを返さなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:253-264
+- id: EARS-LC-003
+  parent: SRS-LC-001
+  pattern: ubiquitous
+  text: SettingsのtoStringは、常にusernameとuser homeを秘匿して出力しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:491-495
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
+- id: EARS-LC-004
+  parent: SRS-LC-003
+  pattern: event_driven
+  text: 終了コールバックを実行または終了後に登録しようとしたとき、ActorSystemは登録の逆順でコールバックを実行し終了開始後や完了後の登録を拒否してロック外で破棄しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-665
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1119
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
+- id: EARS-LC-005
+  parent: SRS-LC-003
+  pattern: event_driven
+  text: 終了コールバックが登録された状態でシステム終了が進むとき、ActorSystemは受理済みコールバックがすべて戻るまでwhenTerminatedの完了を保留しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
+- id: EARS-LC-006
+  parent: SRS-LC-003
+  pattern: event_driven
+  text: receive内からterminateや終了後遅延応答が要求されたとき、ActorSystemはreceiveから戻るまでシステム終了を完了させず、遅延応答のsenderに停止したアクターを設定しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:680-685
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1120-1135
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
+- id: EARS-LC-007
+  parent: SRS-LC-002
+  pattern: event_driven
+  text: トップレベルまたはシステムアクターを接続するとき、ActorSystemはガーディアンのターンでキュー構築と起動を行い、キュー生成失敗やroutee拒否を初期化失敗として処理しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296
+- id: EARS-LC-008
+  parent: SRS-LC-002
+  pattern: unwanted
+  text: もし不正な名前、重複した名前、またはシステム終了処理中や終了後にactorOfが呼ばれた場合、ActorSystemはその生成を拒否し終了完了時に保留中の接続をdead lettersへ排出しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
+- id: EARS-LC-009
+  parent: SRS-LC-004
+  pattern: event_driven
+  text: ActorSystemのcloseが呼ばれたとき、ActorSystemは終了完了または期限切れまでシステムを駆動し完了後の再度のcloseを冪等に成功させなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:700-715
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1137-1155
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:339-343
+- id: EARS-LC-010
+  parent: SRS-LC-004
+  pattern: unwanted
+  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたかガーディアンが停止・失敗した場合、ActorSystemは外部生成を拒否しルートガーディアンを失敗させずに順序どおりシステムを終了しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
+- id: EARS-LC-011
+  parent: SRS-LC-005
+  pattern: event_driven
+  text: CoordinatedShutdownがフェーズ定義と終了理由を解釈するとき、CoordinatedShutdownは非巡回グラフをトポロジカル順に整列して循環を拒否し、既定フェーズ・既定設定・理由別の終了コードを適用しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:310-360
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:72-140
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:502-535
+- id: EARS-LC-012
+  parent: SRS-LC-006
+  pattern: event_driven
+  text: CoordinatedShutdownがフェーズとタスクを実行するとき、CoordinatedShutdownは依存順に一度だけ各フェーズを開き、スレッド横断のキャンセル・無効フェーズのスキップ・recover設定に従う失敗と期限処理を行わなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:564-640
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:142-499
+- id: EARS-LC-013
+  parent: SRS-LC-006
+  pattern: event_driven
+  text: CoordinatedShutdownとActorSystem.terminateを連携させるとき、ActorSystemはterminate-actor-systemとrun-by-actor-system-terminateの設定に従って終了を連動させ矛盾する設定を拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:536-583
+- id: EARS-LC-014
+  parent: SRS-LC-006
+  pattern: event_driven
+  text: CoordinatedShutdownで同名タスクの再登録・終了後拡張参照・アクター終了監視タスクを使うとき、CoordinatedShutdownは未キャンセル数だけ実行し、終了後も拡張を返し、停止メッセージ有無と同一・異フェーズ重複監視を正しく完了させなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:648-695
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:206-237
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-757
+- id: EARS-LC-015
+  parent: SRS-LC-007
+  pattern: event_driven
+  text: コンストラクタ内で子アクターを登録または初期化に失敗したとき、アクターセルはpreStart前に子を参照可能にし、失敗時はライフサイクルフックを呼ばず孤児を回収してから名前を再利用可能にしなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295
+- id: EARS-LC-016
+  parent: SRS-LC-007
+  pattern: event_driven
+  text: 子アクターが終了してhandleChildTerminatedが呼ばれたとき、親アクターは終了済みの子を除外し実行中およびキュー待機中の兄弟アクターをすべて参照できなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
+- id: EARS-LC-017
+  parent: SRS-LC-006
+  pattern: event_driven
+  text: CoordinatedShutdownへOSおよびJVM終了フックを登録または解除するとき、CoordinatedShutdownはrun-by-jvm-shutdown-hookとjvm-shutdown-hooks設定に従ってシステムフックとユーザーフックを管理しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:585-649
