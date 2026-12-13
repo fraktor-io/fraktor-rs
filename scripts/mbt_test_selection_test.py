@@ -496,6 +496,51 @@ class RunTests(unittest.TestCase):
         self.assertEqual(record["binaries"], [])
         self.assertIn("libtest", record["error"])
 
+    def test_sharded_run_records_shard_metadata_and_preserves_option_values(self):
+        self.install()
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--root",
+                str(self.root),
+                "--lists",
+                str(self.lists),
+                "--job",
+                "quint",
+                "run",
+                "--step",
+                "mbt",
+                "--shard",
+                "1/3",
+                "--unit-owner",
+                "fraktor-testkit=1",
+                "--unit-owner",
+                "fraktor-actor=3",
+                "--",
+                "cargo",
+                "test",
+                "-p",
+                "sample",
+                "--lib",
+                "_mbt_test",
+                "--",
+                "--ignored",
+                "--test-threads",
+                "1",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "cargo ran test -p sample --lib -- --ignored --test-threads 1 --exact replay::slow_mbt_test", result.stdout
+        )
+        record = self.only_record()
+        self.assertEqual(record["shard"], [1, 3])
+        self.assertEqual(record["unit_owners"], {"fraktor-testkit": 1, "fraktor-actor": 3})
+
 
 class ShardingTests(unittest.TestCase):
     def test_parse_shard_and_unit_owners(self):
@@ -544,6 +589,66 @@ class ShardingTests(unittest.TestCase):
                 "t1",
                 "t2",
             ],
+        )
+
+    def test_sharded_command_preserves_libtest_option_values(self):
+        cmd = [
+            "cargo",
+            "test",
+            "--lib",
+            "_mbt_test::",
+            "--",
+            "--ignored",
+            "--test-threads",
+            "1",
+            "--format",
+            "terse",
+            "--color",
+            "never",
+            "--logfile",
+            "/tmp/libtest.log",
+            "--skip",
+            "slow_one",
+            "--shuffle-seed",
+            "42",
+            "-Z",
+            "unstable-options",
+            "--report-time",
+            "extra_filter",
+            "--exact",
+        ]
+        self.assertEqual(
+            selection.sharded_command(cmd, ["t1", "t2"]),
+            [
+                "cargo",
+                "test",
+                "--lib",
+                "--",
+                "--ignored",
+                "--test-threads",
+                "1",
+                "--format",
+                "terse",
+                "--color",
+                "never",
+                "--logfile",
+                "/tmp/libtest.log",
+                "--skip",
+                "slow_one",
+                "--shuffle-seed",
+                "42",
+                "-Z",
+                "unstable-options",
+                "--report-time",
+                "--exact",
+                "t1",
+                "t2",
+            ],
+        )
+        end_of_opts = ["cargo", "test", "--lib", "--", "--ignored", "--test-threads", "1", "--", "-not-a-flag"]
+        self.assertEqual(
+            selection.sharded_command(end_of_opts, ["t1"]),
+            ["cargo", "test", "--lib", "--", "--ignored", "--test-threads", "1", "--exact", "t1"],
         )
 
     def test_sharded_check_verifies_owned_replays_and_catches_negative_controls(self):

@@ -2,6 +2,7 @@
 """Candidate enforcement policy and replay-selection checks for report_qnt_gaps.py."""
 
 from mbt_test_selection import Replay, read_lists, replay_gaps
+from mbt_test_sharding import owned_by_shard, shard_context
 
 EVIDENCE_LABELS = {
     "reach": "到達",
@@ -83,6 +84,7 @@ def candidate_sections(checks, baseline):
 
 def candidate_selection(checks, baseline, job, directory):
     lists = read_lists(directory, job)
+    shard, owners = shard_context(lists)
     failures = []
     for name, check in checks.items():
         previous = baseline.get(name)
@@ -93,6 +95,8 @@ def candidate_selection(checks, baseline, job, directory):
             if not changed and previous.evidence_gaps[kind] is not None and row.get("selection_tracking_issue"):
                 continue
             replay = Replay.parse(check.target.spec, replay_id, row)
+            if shard is not None and not owned_by_shard(replay, lists, shard, owners):
+                continue
             for gap in replay_gaps(replay, lists):
                 failures.append(f"`{name}` {EVIDENCE_LABELS[kind]}の再生 `{replay_id}`。{gap}")
     return {CANDIDATE_SELECTION: failures}

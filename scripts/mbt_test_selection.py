@@ -337,7 +337,7 @@ def collect(command, root, shard=None):
         return [], f"{type(error).__name__}: {error}"
 
 
-def run(job, step, directory, command, root, shard=None):
+def run(job, step, directory, command, root, shard=None, unit_owners=None):
     binaries, error = collect(command, root, shard=shard)
     if error:
         print(
@@ -346,6 +346,10 @@ def run(job, step, directory, command, root, shard=None):
         )
     Path(directory).mkdir(parents=True, exist_ok=True)
     record = {"job": job, "step": step, "command": command, "error": error, "binaries": binaries}
+    if shard is not None:
+        record["shard"] = list(shard)
+    if unit_owners:
+        record["unit_owners"] = dict(unit_owners)
     handle, path = tempfile.mkstemp(dir=directory, suffix=".json")
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(record, file)
@@ -372,6 +376,12 @@ def main(argv=None):
     run_parser = commands.add_parser("run", help="list what a cargo test command selects, then run it")
     run_parser.add_argument("--step", required=True, help="name of the CI step")
     run_parser.add_argument("--shard", help="run only shard K/N of the selected tests")
+    run_parser.add_argument(
+        "--unit-owner",
+        action="append",
+        dest="unit_owners",
+        help="record unsharded unit ownership as UNIT=SHARD in the list file (repeatable)",
+    )
     run_parser.add_argument("command", nargs=argparse.REMAINDER, help="-- cargo test ...")
     check_parser = commands.add_parser("check", help="fail when a required replay of the job is not selected")
     check_parser.add_argument(
@@ -397,7 +407,7 @@ def main(argv=None):
         parser.error(str(error))
     if args.action == "run":
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
-        return run(args.job, args.step, args.lists, command, args.root, shard=shard)
+        return run(args.job, args.step, args.lists, command, args.root, shard=shard, unit_owners=unit_owners)
     try:
         failures, known, selected = check(
             args.root, args.job, args.lists, args.packages, shard=shard, unit_owners=unit_owners

@@ -66,20 +66,20 @@ def shard_from_env(env: dict[str, str]) -> int:
 
 
 def run_commands_of(shard: int) -> list[tuple[str, ...]]:
-    commands: list[tuple[str, ...]] = [
-        (
-            "scripts/mbt_test_selection.py",
-            "--job",
-            "quint",
-            "run",
-            "--step",
-            KERNEL_STEP,
-            "--shard",
-            f"{shard}/{SHARDS}",
-            "--",
-            *KERNEL_CARGO_CMD,
-        )
+    kernel_cmd = [
+        "scripts/mbt_test_selection.py",
+        "--job",
+        "quint",
+        "run",
+        "--step",
+        KERNEL_STEP,
+        "--shard",
+        f"{shard}/{SHARDS}",
     ]
+    for unit, owner in sorted(UNIT_OWNERS.items()):
+        kernel_cmd.extend(("--unit-owner", f"{unit}={owner}"))
+    kernel_cmd.extend(("--", *KERNEL_CARGO_CMD))
+    commands: list[tuple[str, ...]] = [tuple(kernel_cmd)]
     for owner, step, cargo_cmd in UNSHARDED_SUITES:
         if owner == shard:
             commands.append(
