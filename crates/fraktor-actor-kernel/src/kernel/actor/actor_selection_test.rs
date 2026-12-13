@@ -42,6 +42,7 @@ use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
 // The traces ask, which only the blocking waits' build offers.
+mod selection_anchor_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod selection_cellless_anchor_mbt_test;
 #[cfg(feature = "test-support")]
@@ -192,8 +193,43 @@ fn a_selection_under_another_root_is_anchored_at_dead_letters_as_in_the_original
   let foreign = ActorPath::from_string("pekko://OtherSystem/user/c2").expect("a valid path");
   let selection = fixture.system.actor_selection(&foreign);
 
+  assert_eq!(selection.anchor(), &fixture.system.dead_letters());
+  assert_eq!(selection, ActorSelection::from_path(fixture.system.dead_letters(), "user/c2"));
   assert_eq!(selection.to_serialization_format(), "pekko://ActorSelectionSpec/deadLetters/user/c2");
   assert_eq!(selection.to_string(), "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/user/c2)]");
+}
+
+#[test]
+fn actor_selection_from_string_anchors_unparseable_and_foreign_addresses_at_dead_letters() {
+  let fixture = Fixture::new();
+  let dead = fixture.system.dead_letters();
+  let expected_empty = ActorSelection::from_path(dead.clone(), "");
+
+  for input in [
+    "pekko://sys~tem@host:2552",
+    "pekko://sys\u{00A1}tem@host:2552",
+    "pekko://host.a1",
+    "pekko://system@1a:2552",
+    "pekko://system@1.2.3.4:2552",
+    "pekko://",
+    "pekko:///user/a",
+    "pekko://sys:2552",
+    "pekko://sys@host",
+    "a b",
+  ] {
+    let selection = fixture.system.actor_selection_from_string(input);
+    assert_eq!(selection.anchor(), &dead, "anchor mismatch for {input}");
+    assert_eq!(selection, expected_empty, "selection mismatch for {input}");
+    assert_eq!(
+      selection.to_string(),
+      "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/)]",
+      "Display mismatch for {input}"
+    );
+  }
+
+  let local = fixture.system.actor_selection_from_string("pekko://ActorSelectionSpec/user/c2");
+  assert_eq!(local, fixture.system.actor_selection(&fixture.c2.path()));
+  assert_eq!(local.anchor().path().to_string_without_address(), "/");
 }
 
 #[test]

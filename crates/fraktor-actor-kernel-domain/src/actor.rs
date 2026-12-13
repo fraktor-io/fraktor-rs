@@ -18,6 +18,8 @@
 
 mod address;
 mod deploy_setting;
+mod selection_anchor;
 
 pub use address::Address;
 pub use deploy_setting::DeploySetting;
+pub use selection_anchor::SelectionAnchor;
