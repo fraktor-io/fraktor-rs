@@ -60,6 +60,7 @@ GATE_INPUTS = {
         ".github/workflows/*",
         ".github/actions/*",
         "scripts/check_fast_gates_test.py",
+        "scripts/run_fast_gates_parallel.py",
         "scripts/select_fast_gates*.py",
         "scripts/select_fast_gates_parity_cases.json",
         "scripts/check_pr.sh",
@@ -316,7 +317,12 @@ PYTHON_TESTS = (
     PythonTest(
         "scripts/check_fast_gates_test.py",
         yaml=True,
-        inputs=("scripts/check_fast_gates*", *SELECTOR_MODULES, "scripts/local_rust_pause_guard.py"),
+        inputs=(
+            "scripts/check_fast_gates*",
+            "scripts/run_fast_gates_parallel.py",
+            *SELECTOR_MODULES,
+            "scripts/local_rust_pause_guard.py",
+        ),
     ),
     PythonTest(
         "scripts/select_fast_gates_audit_test.py",
