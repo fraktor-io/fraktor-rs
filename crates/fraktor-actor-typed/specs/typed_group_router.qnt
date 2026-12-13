@@ -257,6 +257,9 @@ module typed_group_router {
   val cursorBounded =
     nextIdx >= 0 and nextIdx <= MaxRoutees
 
+  val initialNoDeliveryOrNoRouteeDrop =
+    phase == "initial" implies (deliveredCount == 0 and droppedNoRoutees == 0)
+
   val invariant = all {
     stashBounded,
     activeHasEmptyStash,
@@ -265,6 +268,7 @@ module typed_group_router {
     reachablePreferredOverUnreachable,
     unreachableFallbackWhenActive,
     cursorBounded,
+    initialNoDeliveryOrNoRouteeDrop,
   }
 
   // Initial stash replays messages once the first listing arrives.

@@ -17,10 +17,7 @@
 //! Starting behavior of a group router before its first receptionist listing.
 
 use alloc::{boxed::Box, collections::VecDeque, format, sync::Arc};
-use core::{
-  any::{self, Any, TypeId},
-  mem,
-};
+use core::any::{self, Any, TypeId};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use spin::Mutex;
@@ -31,7 +28,7 @@ use crate::{
   context::ActorContext,
   internal::{
     adapter::CarriedMessage,
-    routing::{GroupRouterImpl, RoutingLogic},
+    routing::{GroupRouterImpl, RoutingLogic, RoutingLogicLoan},
   },
   receptionist::{Listing, Receptionist, ServiceKey},
 };
@@ -45,10 +42,14 @@ const INITIAL_STASH_CAPACITY: usize = 10_000;
 /// Mirrors `InitialGroupRouterImpl` (`GroupRouterImpl.scala:62-97`). Messages
 /// arriving when the stash is full are published as
 /// [`Dropped`](crate::eventstream::Dropped) instead of failing the router.
+/// If unstashing fails under `SupervisorStrategy::resume`, the constructed
+/// active router and any remaining stashed messages stay intact and resume
+/// cleanly on the next input.
 pub(crate) struct InitialGroupRouterImpl<T: 'static> {
   service_key: ServiceKey<T>,
   prefer_local_routees: bool,
   logic: Mutex<Option<Box<dyn RoutingLogic<T>>>>,
+  active: Mutex<Option<Arc<GroupRouterImpl<T>>>>,
   stash: Mutex<VecDeque<T>>,
 }
 
@@ -67,8 +68,85 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
       service_key,
       prefer_local_routees,
       logic: Mutex::new(Some(logic)),
+      active: Mutex::new(None),
       stash: Mutex::new(VecDeque::new()),
     }))
+  }
+
+  fn current_active(&self) -> Option<Arc<GroupRouterImpl<T>>> {
+    self.active.lock().clone()
+  }
+
+  fn drain_stash(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    active: &Arc<GroupRouterImpl<T>>,
+    active_behavior: &Behavior<T>,
+  ) -> Result<(), ActorError> {
+    loop {
+      let next_message = {
+        let mut stash = self.stash.lock();
+        stash.pop_front()
+      };
+      let Some(stashed_message) = next_message else {
+        return Ok(());
+      };
+      let kept = ctx.keep_behavior_on_failure(active_behavior);
+      let result = active.receive(ctx, stashed_message);
+      if kept {
+        ctx.forget_behavior_on_failure();
+      }
+      result?;
+    }
+  }
+
+  fn handle_listing(&self, ctx: &mut dyn ActorContext<T>, listing: &Listing) -> Result<Behavior<T>, ActorError> {
+    if let Some(active) = self.current_active() {
+      let active_behavior = Behavior::from_extensible(active.clone());
+      self.drain_stash(ctx, &active, &active_behavior)?;
+      active.handle_listing(ctx, listing);
+      return Ok(active_behavior);
+    }
+
+    let routees = GroupRouterImpl::select_routees(listing, &self.service_key, self.prefer_local_routees, false);
+    let routees_empty = routees.is_empty();
+    RoutingLogicLoan::take(&self.logic).logic().routees_updated(routees);
+    let logic = self.logic.lock().take().expect("logic was returned by RoutingLogicLoan");
+    let active = Arc::new(GroupRouterImpl::from_initialized(
+      self.service_key.clone(),
+      self.prefer_local_routees,
+      logic,
+      routees_empty,
+    ));
+    let previous = self.active.lock().replace(active.clone());
+    drop(previous);
+    let active_behavior = Behavior::from_extensible(active.clone());
+    self.drain_stash(ctx, &active, &active_behavior)?;
+    Ok(active_behavior)
+  }
+
+  fn stash_or_forward(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
+    if let Some(active) = self.current_active() {
+      let active_behavior = Behavior::from_extensible(active.clone());
+      self.drain_stash(ctx, &active, &active_behavior)?;
+      drop(active.receive(ctx, message)?);
+      return Ok(active_behavior);
+    }
+
+    let overflow = {
+      let mut stash = self.stash.lock();
+      if stash.len() < INITIAL_STASH_CAPACITY {
+        stash.push_back(message);
+        None
+      } else {
+        Some(message)
+      }
+    };
+    if let Some(dropped) = overflow {
+      let reason = format!("Stash is full in group router for [{:?}]", self.service_key);
+      ctx.publish_dropped(CarriedMessage::new(dropped).into_message(), &reason);
+    }
+    Ok(Behavior::same())
   }
 
   fn receive_typed_any(
@@ -87,26 +165,16 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
         },
       }
     };
-    self.receive(ctx, typed)
+    self.stash_or_forward(ctx, typed)
   }
 }
 
 impl<T: Send + 'static> ExtensibleBehavior<T> for InitialGroupRouterImpl<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    let overflow = {
-      let mut stash = self.stash.lock();
-      if stash.len() < INITIAL_STASH_CAPACITY {
-        stash.push_back(message);
-        None
-      } else {
-        Some(message)
-      }
-    };
-    if let Some(dropped) = overflow {
-      let reason = format!("Stash is full in group router for [{:?}]", self.service_key);
-      ctx.publish_dropped(CarriedMessage::new(dropped).into_message(), &reason);
+    match GroupRouterImpl::try_into_matching_listing(message, &self.service_key) {
+      | Ok(listing) => self.handle_listing(ctx, &listing),
+      | Err(user_message) => self.stash_or_forward(ctx, user_message),
     }
-    Ok(Behavior::same())
   }
 
   fn receive_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError>
@@ -114,28 +182,7 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for InitialGroupRouterImpl<T> {
     T: Send + 'static,
   {
     match message.downcast::<Listing>() {
-      | Ok(listing) if listing.is_for_key(&self.service_key) => {
-        let mut logic = self.logic.lock().take().expect("initial group router handles one listing");
-        let routees = GroupRouterImpl::select_routees(&listing, &self.service_key, self.prefer_local_routees, false);
-        let routees_empty = routees.is_empty();
-        logic.routees_updated(routees);
-        let active =
-          Arc::new(GroupRouterImpl::new(self.service_key.clone(), self.prefer_local_routees, logic, routees_empty));
-        let active_behavior = Behavior::from_extensible(active.clone());
-        let stashed = {
-          let mut stash = self.stash.lock();
-          mem::take(&mut *stash)
-        };
-        for stashed_message in stashed {
-          let kept = ctx.keep_behavior_on_failure(&active_behavior);
-          let result = active.receive(ctx, stashed_message);
-          if kept {
-            ctx.forget_behavior_on_failure();
-          }
-          result?;
-        }
-        Ok(active_behavior)
-      },
+      | Ok(listing) if listing.is_for_key(&self.service_key) => self.handle_listing(ctx, &listing),
       | Ok(listing) => self.receive_typed_any(ctx, listing as Box<dyn Any + Send>),
       | Err(other) => self.receive_typed_any(ctx, other),
     }

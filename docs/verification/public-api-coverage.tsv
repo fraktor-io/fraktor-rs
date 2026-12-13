@@ -3167,8 +3167,6 @@ pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref_wit
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::receptionist::LocalReceptionist::behavior() -> Behavior<ReceptionistCommand>	typed-receptionist
 pub fn fraktor_actor_typed::internal::routing::ConsistentHashingLogic::new(virtual_nodes_factor: u32, mapping: Arc<dyn Fn(&T) -> String + Send + Sync>, base_address: Address) -> Self	typed-consistent-hashing-routing
-pub fn fraktor_actor_typed::internal::routing::GroupRouterImpl::behavior(service_key: ServiceKey<T>, prefer_local_routees: bool, logic: Box<dyn RoutingLogic<T>>, routees_initially_empty: bool) -> Behavior<T>	typed-group-router
-pub fn fraktor_actor_typed::internal::routing::GroupRouterImpl::new(service_key: ServiceKey<T>, prefer_local_routees: bool, logic: Box<dyn RoutingLogic<T>>, routees_initially_empty: bool) -> Self	typed-group-router
 pub fn fraktor_actor_typed::internal::routing::RandomLogic::new() -> Self	typed-random-routing
 pub fn fraktor_actor_typed::internal::routing::RoutingLogic::routees_updated(&mut self, new_routees: Vec<ActorRef<T>>)	typed-pool-router
 pub fn fraktor_actor_typed::internal::routing::RoutingLogic::select_routee(&mut self, message: &T) -> ActorRef<T>	typed-pool-router
@@ -6475,7 +6473,6 @@ pub struct fraktor_actor_typed::eventstream::Dropped	data-value
 pub struct fraktor_actor_typed::eventstream::UnhandledMessage	gap-actor-event
 pub struct fraktor_actor_typed::internal::receptionist::LocalReceptionist	data-value
 pub struct fraktor_actor_typed::internal::routing::ConsistentHashingLogic<T>	typed-consistent-hashing-routing
-pub struct fraktor_actor_typed::internal::routing::GroupRouterImpl<T: 'static>	typed-group-router
 pub struct fraktor_actor_typed::internal::routing::RandomLogic<T>	typed-random-routing
 pub struct fraktor_actor_typed::internal::routing::RoundRobinLogic<T>	typed-pool-router
 pub struct fraktor_actor_typed::logging::TraceLogEvent	gap-actor-event

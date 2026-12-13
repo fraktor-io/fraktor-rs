@@ -16,7 +16,7 @@
 
 //! The behavior of a running group router.
 
-use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 use core::{
   any::{self, Any, TypeId},
   sync::atomic::{AtomicBool, Ordering},
@@ -43,9 +43,10 @@ use crate::{
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.routing.GroupRouterImpl`
 /// (`GroupRouterImpl.scala:105-138`). Receptionist listings arrive through
-/// [`ActorRef::unsafe_upcast`] and update the routing logic without holding
-/// the logic lock during user callbacks.
-pub struct GroupRouterImpl<T: 'static> {
+/// [`ActorRef::unsafe_upcast`] (or through typed delivery when `T` is
+/// [`Listing`] or `Box<dyn Any + Send>`) and update the routing logic without
+/// holding the logic lock during user callbacks.
+pub(crate) struct GroupRouterImpl<T: 'static> {
   service_key: ServiceKey<T>,
   prefer_local_routees: bool,
   logic: Mutex<Option<Box<dyn RoutingLogic<T>>>>,
@@ -53,34 +54,21 @@ pub struct GroupRouterImpl<T: 'static> {
 }
 
 impl<T: Send + 'static> GroupRouterImpl<T> {
-  /// Creates an active group router state.
-  ///
-  /// Mirrors `new GroupRouterImpl(ctx, serviceKey, preferLocalRoutees, routingLogic,
-  /// routeesInitiallyEmpty)`.
+  /// Creates an active group router state from a `logic` that has already been
+  /// updated with the initial routee set whose emptiness is `routees_empty`.
   #[must_use]
-  pub fn new(
+  pub(crate) fn from_initialized(
     service_key: ServiceKey<T>,
     prefer_local_routees: bool,
     logic: Box<dyn RoutingLogic<T>>,
-    routees_initially_empty: bool,
+    routees_empty: bool,
   ) -> Self {
     Self {
       service_key,
       prefer_local_routees,
       logic: Mutex::new(Some(logic)),
-      routees_empty: AtomicBool::new(routees_initially_empty),
+      routees_empty: AtomicBool::new(routees_empty),
     }
-  }
-
-  /// Wraps a newly constructed [`GroupRouterImpl`] as a [`Behavior`].
-  #[must_use]
-  pub fn behavior(
-    service_key: ServiceKey<T>,
-    prefer_local_routees: bool,
-    logic: Box<dyn RoutingLogic<T>>,
-    routees_initially_empty: bool,
-  ) -> Behavior<T> {
-    Behavior::from_extensible(Arc::new(Self::new(service_key, prefer_local_routees, logic, routees_initially_empty)))
   }
 
   /// Selects the routee set from `listing` according to `prefer_local_routees`
@@ -108,11 +96,57 @@ impl<T: Send + 'static> GroupRouterImpl<T> {
     }
   }
 
-  fn receive_typed_any(
-    &self,
-    ctx: &mut dyn ActorContext<T>,
-    message: Box<dyn Any + Send>,
-  ) -> Result<Behavior<T>, ActorError> {
+  /// Extracts a matching receptionist [`Listing`] when `T` is `Listing` or
+  /// `Box<dyn Any + Send>`; otherwise returns `Err(message)` unchanged.
+  pub(crate) fn try_into_matching_listing(message: T, service_key: &ServiceKey<T>) -> Result<Listing, T> {
+    if TypeId::of::<T>() == TypeId::of::<Listing>() {
+      let boxed: Box<dyn Any> = Box::new(message);
+      let listing = *boxed.downcast::<Listing>().expect("T is Listing");
+      if listing.is_for_key(service_key) {
+        return Ok(listing);
+      }
+      let back: Box<dyn Any> = Box::new(listing);
+      return Err(*back.downcast::<T>().expect("T is Listing"));
+    }
+    if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let boxed: Box<dyn Any> = Box::new(message);
+      let inner = *boxed.downcast::<Box<dyn Any + Send>>().expect("T is Box<dyn Any + Send>");
+      return match inner.downcast::<Listing>() {
+        | Ok(listing) if listing.is_for_key(service_key) => Ok(*listing),
+        | Ok(listing) => {
+          let reboxed: Box<dyn Any + Send> = listing;
+          let back: Box<dyn Any> = Box::new(reboxed);
+          Err(*back.downcast::<T>().expect("T is Box<dyn Any + Send>"))
+        },
+        | Err(other) => {
+          let back: Box<dyn Any> = Box::new(other);
+          Err(*back.downcast::<T>().expect("T is Box<dyn Any + Send>"))
+        },
+      };
+    }
+    Err(message)
+  }
+
+  /// Applies a matching receptionist listing update to this active router.
+  pub(crate) fn handle_listing(&self, ctx: &mut dyn ActorContext<T>, listing: &Listing) {
+    ctx.log().debug(&format!("Update from receptionist: [{listing:?}]"));
+    let routees = Self::select_routees(listing, &self.service_key, self.prefer_local_routees, true);
+    let is_empty = routees.is_empty();
+    RoutingLogicLoan::take(&self.logic).logic().routees_updated(routees);
+    self.routees_empty.store(is_empty, Ordering::Release);
+  }
+
+  fn route_message(&self, ctx: &mut dyn ActorContext<T>, message: T) {
+    if !self.routees_empty.load(Ordering::Acquire) {
+      let routee = RoutingLogicLoan::take(&self.logic).logic().select_routee(&message);
+      routee.tell(message);
+    } else {
+      let reason = format!("No routees in group router for [{:?}]", self.service_key);
+      ctx.publish_dropped(CarriedMessage::new(message).into_message(), &reason);
+    }
+  }
+
+  fn receive_typed_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) {
     let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
       let wrapped: Box<dyn Any + Send> = Box::new(message);
       *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
@@ -124,18 +158,15 @@ impl<T: Send + 'static> GroupRouterImpl<T> {
         },
       }
     };
-    self.receive(ctx, typed)
+    self.route_message(ctx, typed);
   }
 }
 
 impl<T: Send + 'static> ExtensibleBehavior<T> for GroupRouterImpl<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    if !self.routees_empty.load(Ordering::Acquire) {
-      let routee = RoutingLogicLoan::take(&self.logic).logic().select_routee(&message);
-      routee.tell(message);
-    } else {
-      let reason = format!("No routees in group router for [{:?}]", self.service_key);
-      ctx.publish_dropped(CarriedMessage::new(message).into_message(), &reason);
+    match Self::try_into_matching_listing(message, &self.service_key) {
+      | Ok(listing) => self.handle_listing(ctx, &listing),
+      | Err(user_message) => self.route_message(ctx, user_message),
     }
     Ok(Behavior::same())
   }
@@ -145,16 +176,11 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for GroupRouterImpl<T> {
     T: Send + 'static,
   {
     match message.downcast::<Listing>() {
-      | Ok(listing) if listing.is_for_key(&self.service_key) => {
-        ctx.log().debug(&format!("Update from receptionist: [{listing:?}]"));
-        let routees = Self::select_routees(&listing, &self.service_key, self.prefer_local_routees, true);
-        self.routees_empty.store(routees.is_empty(), Ordering::Release);
-        RoutingLogicLoan::take(&self.logic).logic().routees_updated(routees);
-        Ok(Behavior::same())
-      },
+      | Ok(listing) if listing.is_for_key(&self.service_key) => self.handle_listing(ctx, &listing),
       | Ok(listing) => self.receive_typed_any(ctx, listing as Box<dyn Any + Send>),
       | Err(other) => self.receive_typed_any(ctx, other),
     }
+    Ok(Behavior::same())
   }
 
   fn receive_signal(&self, _ctx: &mut dyn ActorContext<T>, _signal: &Signal) -> Result<Behavior<T>, ActorError> {

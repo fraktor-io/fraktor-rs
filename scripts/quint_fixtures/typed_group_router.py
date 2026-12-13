@@ -99,6 +99,7 @@ FIXTURE = Fixture(
                 ),
             ),
             runs=("initialStashAndUnstashTest",),
+            violates=("initialNoDeliveryOrNoRouteeDrop", "send"),
         ),
     ),
 )

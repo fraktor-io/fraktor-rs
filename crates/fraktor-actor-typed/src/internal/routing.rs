@@ -30,7 +30,7 @@ mod routing_logic_loan;
 
 pub(crate) use broadcast_predicate::BroadcastPredicate;
 pub use consistent_hashing_logic::ConsistentHashingLogic;
-pub use group_router_impl::GroupRouterImpl;
+pub(crate) use group_router_impl::GroupRouterImpl;
 pub(crate) use initial_group_router_impl::InitialGroupRouterImpl;
 pub(crate) use pool_router_impl::PoolRouterImpl;
 pub use random_logic::RandomLogic;
