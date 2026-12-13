@@ -5323,7 +5323,7 @@ pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::DefaultContex
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::DefaultFallbackSlot	named-execution-context
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::ExistingSlot	named-execution-context
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::NoExecutor	named-execution-context
-pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::PinnedUnsupported	named-execution-context
+pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::PinnedDedicated	named-execution-context
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::CreateExecutor	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::Nothing	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::ScheduleShutdown	dispatcher-lifecycle

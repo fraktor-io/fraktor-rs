@@ -12,15 +12,15 @@
 //
 // Pekko v2.0.0 compatibility:
 // - `PinnedDispatcherConfigurator.dispatcher()` runs tasks on a dedicated
-//   single-thread executor (`pinned_dedicated`). Fraktor's temporary rejection
-//   (`#2685`, `docs/pekko-differences/1750-pinned-execution-context.yaml`) is
-//   tested separately as a documented difference, not baked into this spec.
+//   single-thread executor (`pinned_dedicated`, #154).
 //
 // Broken modes (negative controls):
 // - `skipBuiltinFactory`: built-in non-default dispatchers skip the boundary's
 //   dedicated factory and fall back to the default factory or fail.
 // - `slotBeforeCallingThread`: a `CallingThread` dispatcher with an explicit
 //   executor slot runs on the pool instead of the calling thread.
+// - `rejectPinned`: a non-default pinned dispatcher without an explicit slot
+//   rejects execution context lookup instead of selecting `pinned_dedicated`.
 module named_execution_context {
   var mode: str
   var builtinCached: bool
@@ -39,6 +39,7 @@ module named_execution_context {
   action init = initWith("fixed")
   action initSkipBuiltinFactory = initWith("skipBuiltinFactory")
   action initSlotBeforeCallingThread = initWith("slotBeforeCallingThread")
+  action initRejectPinned = initWith("rejectPinned")
 
   // Pure target selection matching `DefaultDispatcherPolicy::execution_context_target`
   // (`crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs`),
@@ -56,7 +57,9 @@ module named_execution_context {
     else if (kind == "calling") "calling_thread"
     else if (isDefault) "default_context"
     else if (hasSlot) "pool_slot"
-    else if (kind == "pinned") "pinned_dedicated"
+    else if (kind == "pinned")
+      if (m == "rejectPinned") "pinned_unsupported"
+      else "pinned_dedicated"
     else if (kind != "manual" and hasPool)
       if (hasBuiltinFactory and m != "skipBuiltinFactory") "builtin_slot"
       else if (hasDefaultFactory) "default_fallback_slot"
@@ -198,11 +201,19 @@ module named_execution_context {
     init.then(queryPooled).then(queryAliasToPooled).then(queryUnknown)
       .expect(lastTarget == "not_configured" and invariant)
 
+  run pinnedDedicatedTest =
+    init.then(queryPinned)
+      .expect(lastTarget == "pinned_dedicated" and invariant)
+
   run skipBuiltinFactoryTest =
     initSkipBuiltinFactory.then(queryInternal)
       .expect(not(invariant))
 
   run slotBeforeCallingThreadTest =
     initSlotBeforeCallingThread.then(queryCallingWithSlot)
+      .expect(not(invariant))
+
+  run rejectPinnedTest =
+    initRejectPinned.then(queryPinned)
       .expect(not(invariant))
 }

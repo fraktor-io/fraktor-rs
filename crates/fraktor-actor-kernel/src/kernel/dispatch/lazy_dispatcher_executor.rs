@@ -116,6 +116,7 @@ enum Event {
 pub(crate) struct LazyDispatcherExecutor {
   name: String,
   factory: Arc<dyn DispatcherExecutorFactory>,
+  pinned: bool,
   shutdown_timeout: Duration,
   scheduler: Weak<LightArrayRevolverScheduler>,
   interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
@@ -137,6 +138,18 @@ impl LazyDispatcherExecutor {
     Self::intercepted(name, factory, shutdown_timeout, scheduler, None)
   }
 
+  /// A pinned dispatcher whose single-thread executors `factory.create_pinned`
+  /// makes with threads named after `name`, shutting down after
+  /// `shutdown_timeout` once idle (`PinnedDispatcher.scala:30-43`).
+  pub(crate) fn pinned(
+    name: String,
+    factory: Arc<dyn DispatcherExecutorFactory>,
+    shutdown_timeout: Duration,
+    scheduler: Weak<LightArrayRevolverScheduler>,
+  ) -> Arc<Self> {
+    Self::build(name, factory, true, shutdown_timeout, scheduler, None)
+  }
+
   /// A dispatcher as [`new`](Self::new) makes it, which reports what it does
   /// to `interceptor` (#1750).
   pub(crate) fn intercepted(
@@ -146,9 +159,21 @@ impl LazyDispatcherExecutor {
     scheduler: Weak<LightArrayRevolverScheduler>,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
+    Self::build(name, factory, false, shutdown_timeout, scheduler, interceptor)
+  }
+
+  fn build(
+    name: String,
+    factory: Arc<dyn DispatcherExecutorFactory>,
+    pinned: bool,
+    shutdown_timeout: Duration,
+    scheduler: Weak<LightArrayRevolverScheduler>,
+    interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  ) -> Arc<Self> {
     Arc::new_cyclic(|this| Self {
       name,
       factory,
+      pinned,
       shutdown_timeout,
       scheduler,
       interceptor,
@@ -186,18 +211,20 @@ impl LazyDispatcherExecutor {
   /// Returns the executor for a mailbox ticket, or `None` if admission
   /// closed or all inhabitants left.
   pub(crate) fn executor(&self) -> Option<Arc<dyn DispatcherExecutor>> {
-    self.executor_for(None)
+    self.executor_for(false)
   }
 
-  /// An execution-context task supplies the generation in which it attached.
-  /// Only newly submitted tasks may use the dispatcher after termination.
-  fn executor_for(&self, task_generation: Option<u64>) -> Option<Arc<dyn DispatcherExecutor>> {
+  /// Resolves or creates the executor for the current generation. Mailbox
+  /// callers (`allow_after_terminate == false`) are refused once the
+  /// dispatcher has terminated, while attached execution-context tasks may
+  /// recreate the executor after termination.
+  fn executor_for(&self, allow_after_terminate: bool) -> Option<Arc<dyn DispatcherExecutor>> {
     let context = execution_host().context_id();
-    let mut generation = task_generation;
+    let mut generation = None;
     loop {
       let access = self.state.with(|state| {
         let generation = *generation.get_or_insert(state.generation);
-        let retired = generation != state.generation || (task_generation.is_none() && state.terminated);
+        let retired = generation != state.generation || (!allow_after_terminate && state.terminated);
         if retired || state.lifecycle.inhabitants() == 0 {
           return ExecutorAccess::Refused;
         }
@@ -244,15 +271,23 @@ impl LazyDispatcherExecutor {
     }
   }
 
+  fn create_from_factory(&self) -> Arc<dyn DispatcherExecutor> {
+    if self.pinned {
+      Arc::from(self.factory.create_pinned(&self.name))
+    } else {
+      Arc::from(self.factory.create(&self.name))
+    }
+  }
+
   fn create_executor(&self, generation: u64) -> Option<Arc<dyn DispatcherExecutor>> {
     let _reservation = CreationReservation { state: &self.state, generation };
-    self.install(generation, Arc::from(self.factory.create(&self.name)))
+    self.install(generation, self.create_from_factory())
   }
 
   /// Makes an executor without the reservation, on a host that cannot wait
   /// for the one being made. The first installed is kept.
   fn race_executor(&self, generation: u64) -> Option<Arc<dyn DispatcherExecutor>> {
-    self.install(generation, Arc::from(self.factory.create(&self.name)))
+    self.install(generation, self.create_from_factory())
   }
 
   /// Installs `made` unless its generation ended or another executor is
@@ -275,34 +310,33 @@ impl LazyDispatcherExecutor {
   }
 
   /// Runs `task` on the executor, as an inhabitant until it ends, and tries
-  /// once more when the executor refuses it (`unbatchedExecute`,
+  /// once more when the executor refuses it or a concurrent `terminate()`
+  /// retires the generation before acceptance (`unbatchedExecute`,
   /// `Dispatcher.executeTask`).
   ///
   /// # Errors
   ///
-  /// Returns the task when its admission expired or the executor refused it
+  /// Returns the task when the executor cannot be obtained or refuses it
   /// twice. Its inhabitant leaves when the returned task is dropped.
   pub(crate) fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
-    let generation = self.state.with(|state| {
-      state.lifecycle.attach();
-      state.generation
-    });
+    self.attach();
     let cleanup = TaskCleanup { target: self.this.clone() };
     let invocation: Box<dyn FnOnce() + Send> = Box::new(move || {
       let cleanup = cleanup;
       task();
       drop(cleanup);
     });
-    let Some(executor) = self.executor_for(Some(generation)) else {
+    match self.try_execute(invocation) {
+      | Ok(()) => Ok(()),
+      | Err(refused) => self.try_execute(refused.into_task()),
+    }
+  }
+
+  fn try_execute(&self, invocation: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    let Some(executor) = self.executor_for(true) else {
       return Err(RejectedExecution::new(invocation));
     };
-    match executor.execute(invocation) {
-      | Ok(()) => Ok(()),
-      | Err(refused) => match self.executor_for(Some(generation)) {
-        | Some(again) => again.execute(refused.into_task()),
-        | None => Err(refused),
-      },
-    }
+    executor.execute(invocation)
   }
 
   /// The shutdown action ran after `shutdown_timeout` (`shutdownAction.run`).
@@ -376,6 +410,15 @@ impl LazyDispatcherExecutor {
     let scheduled = scheduler.schedule_once(self.shutdown_timeout, task, inline);
     drop(scheduler);
     drop(scheduled);
+  }
+}
+
+impl Drop for LazyDispatcherExecutor {
+  fn drop(&mut self) {
+    let retired = self.state.with(|state| state.executor.take());
+    if let Some(executor) = retired {
+      executor.shutdown();
+    }
   }
 }
 
