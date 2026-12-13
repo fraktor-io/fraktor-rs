@@ -114,6 +114,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 50 | `typed_dispatcher_selection` | 子のディスパッチャーを選び、暗黙と明示の既定、親と同じ指定、名前付き設定でメッセージを処理するワーカーを比較する | 初級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/DispatchersDocSpec.scala`（`#spawn-dispatcher`） |
 | 51 | `classic_consistent_hashing_router` | 鍵の consistent hash で routee を選ぶ pool に cache を分け、`ConsistentHashable`・hash mapping・`ConsistentHashableEnvelope` の 3 通りで鍵を渡す | 中級 | classic | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala`（`#cache-actor`, `#consistent-hashing-router`） |
 | 52 | `classic_graceful_stop` | `graceful_stop_with` と独自の停止メッセージ（`Shutdown`）でコーディネーターを止める。コーディネーターはワーカーを `watch` して `PoisonPill` で止め、`change_behavior` で停止中の振る舞いに切り替えて新しい仕事を断り、ワーカーの `Terminated` で自分を止める | 中級 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#gracefulStop-actor`, `#gracefulStop`） |
+| 53 | `classic_backoff_supervisor` | `BackoffSupervisor` と `BackoffOpts`（`on_stop` / `on_failure`・手動/自動リセット・カスタム監督戦略）で止まった子・失敗した子を指数バックオフで作り直す | 中級 | classic | `docs/src/test/scala/docs/pattern/BackoffSupervisorDocSpec.scala`（`#backoff-stop`, `#backoff-fail`, `#backoff-custom-stop`, `#backoff-custom-fail`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -125,6 +126,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_dispatcher_selection` は実行例と同じ親子にメッセージを送り、各子の応答を既定ディスパッチャーのタスクと親の応答に照らして、どのワーカーが処理したかを確かめる（`cargo test -p fraktor-examples --test typed_dispatcher_selection`）。
 - `classic_consistent_hashing_router` は実行例と同じ pool を起動し、40 個の鍵を `ConsistentHashableEnvelope` で入れてから `Get` で全部読め、半分を `Evict` したあとに消した鍵だけが `None` になることを確かめる（`cargo test -p fraktor-examples --test classic_consistent_hashing_router`）。
 - `classic_graceful_stop` は実行例と同じコーディネーターを起動し、停止前の仕事には断りが返らないこと、`Shutdown` の後に届いた仕事が 2 件とも断られること、ワーカーと自分が止まって `graceful_stop_with` の結果が `true` になることを確かめる（`cargo test -p fraktor-examples --test classic_graceful_stop`）。
+- `classic_backoff_supervisor` は実行例と同じ 4 つの `BackoffSupervisor` 設定を起動し、`on_stop`・`on_failure` での子への転送と 3 秒未満の待機・3.6 秒までの再生成、手動リセットと 10 秒自動リセット、`#backoff-custom-fail` で `Kill` が親へエスカレートし既定の `#backoff-fail` ではしないことを確かめる（`cargo test -p fraktor-examples --test classic_backoff_supervisor`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
