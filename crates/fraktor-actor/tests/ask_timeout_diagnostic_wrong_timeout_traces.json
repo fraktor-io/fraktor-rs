@@ -1,0 +1,3 @@
+{
+"bugWrongTimeoutDiagnosticTest":[{"action":"init","phase":0,"reqTarget":0,"reqTimeout":0,"reqMessageType":0,"diagTarget":0,"diagTimeout":0,"diagMessageType":0},{"action":"startAsk(targetAlpha, shortTimeout, textMessage)","phase":1,"reqTarget":1,"reqTimeout":1,"reqMessageType":1,"diagTarget":0,"diagTimeout":0,"diagMessageType":0},{"action":"expireWith(targetAlpha, longTimeout, textMessage)","phase":2,"reqTarget":1,"reqTimeout":1,"reqMessageType":1,"diagTarget":1,"diagTimeout":2,"diagMessageType":1}]
+}
