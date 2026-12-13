@@ -278,7 +278,7 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
         });
       },
       | BlueprintKind::Finite(factory) => {
-        let items = VecDeque::from(factory());
+        let items = VecDeque::from(StreamError::catching(|| factory())?);
         if items.is_empty() {
           logic.set_pre_start(|cx| {
             cx.complete_stage();

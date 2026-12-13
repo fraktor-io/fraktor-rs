@@ -24,6 +24,7 @@ mod support {
   pub(super) use stream_mbt::{load, mismatch};
 }
 
+use core::iter::Empty;
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
   Arc, Mutex,
@@ -244,7 +245,7 @@ impl Harness {
       | Action::IterFactoryResumeComplete => {
         let calls = Arc::new(AtomicUsize::new(0));
         let c = calls.clone();
-        let src = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+        let src = RecoverSource::<i32>::from_iterator(move || -> Empty<i32> {
           c.fetch_add(1, Ordering::SeqCst);
           panic!("factory-boom");
         });
@@ -257,7 +258,7 @@ impl Harness {
       | Action::IterFactoryRestartRetryFail => {
         let calls = Arc::new(AtomicUsize::new(0));
         let c = calls.clone();
-        let src = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+        let src = RecoverSource::<i32>::from_iterator(move || -> Empty<i32> {
           c.fetch_add(1, Ordering::SeqCst);
           panic!("factory-boom");
         });

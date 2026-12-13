@@ -111,7 +111,9 @@ fn invoke_callback_after_transform_and_foreach_steps() {
     &Attributes::none(),
   );
   probe.expect_request();
+  assert!(completion.value().is_none(), "completion must not fire before upstream completes");
   probe.send_next(42);
+  assert!(completion.value().is_none(), "completion must not fire before send_complete");
   probe.send_complete();
   assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Ok(())));
   assert_eq!(taken(&messages), vec![String::from("map-42"), String::from("foreach-42")]);

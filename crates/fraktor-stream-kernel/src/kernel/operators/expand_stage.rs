@@ -337,7 +337,7 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out>
     logic.set_supervision_decider(decider);
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     let start = core.clone();
-    match self.make_initial.as_ref().map(|make| make()) {
+    match self.make_initial.as_ref().map(|make| StreamError::catching(|| make())).transpose()? {
       | Some(initial) => logic.set_pre_start(move |cx| start.run(|core| core.accept(cx, initial))),
       | None => logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol)),
     }

@@ -39,7 +39,7 @@ pub struct ClosedGraph<M> {
   ops: Vec<MatOp>,
   slot_count: usize,
   root_slot: usize,
-  _mat: PhantomData<fn() -> M>,
+  _mat: PhantomData<fn(M) -> M>,
 }
 
 impl<M> Clone for ClosedGraph<M> {

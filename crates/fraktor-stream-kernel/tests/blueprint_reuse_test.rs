@@ -25,6 +25,7 @@ mod support {
   pub(super) use test_system::TestSystem;
 }
 
+use core::iter::{repeat, Empty};
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
   Arc, Mutex,
@@ -41,7 +42,7 @@ use fraktor_stream_kernel::{
     graph_ops::{Broadcast, FlowShape, GraphDsl, GraphStage, Inlet, Outlet, PartialGraph, StageRef, TypedFlow},
     interpreter::{Connection, GraphInterpreter},
     materializer::StreamMaterializer,
-    operators::{FlowStage, MapStage, OverflowStrategy, RecoverSource, SourceStage},
+    operators::{ExpandStage, FlowStage, MapStage, OverflowStrategy, RecoverSource, SourceStage},
     shape::{InletId, OutletId},
     stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
@@ -680,7 +681,7 @@ fn recover_source_factory_panic_honors_stop_resume_and_restart_supervision() {
   };
 
   // Stop: factory panic fails stage
-  let always_fail_factory = RecoverSource::<i32>::from_iterator(|| -> std::iter::Empty<i32> {
+  let always_fail_factory = RecoverSource::<i32>::from_iterator(|| -> Empty<i32> {
     panic!("factory-fail");
   });
   let obs_stop = run_src(&always_fail_factory, SupervisionDecider::stopping());
@@ -710,7 +711,7 @@ fn recover_source_factory_panic_honors_stop_resume_and_restart_supervision() {
   // Restart (fail on second panic): fails after one retry without looping
   let fail_calls = Arc::new(AtomicUsize::new(0));
   let fc = fail_calls.clone();
-  let double_fail_factory = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+  let double_fail_factory = RecoverSource::<i32>::from_iterator(move || -> Empty<i32> {
     fc.fetch_add(1, Ordering::SeqCst);
     panic!("always-factory-boom");
   });
@@ -819,4 +820,31 @@ fn recover_source_repeated_next_panics_fail_without_infinite_loop() {
     assert_eq!(calls.load(Ordering::SeqCst), 2, "must bound retries to 1 attempt without looping");
     assert!(failed.lock().unwrap().is_some(), "repeated next() panics must fail stage cleanly");
   }
+}
+
+#[test]
+fn expand_stage_and_recover_source_finite_catch_clone_panic() {
+  struct PanicClone;
+
+  impl Clone for PanicClone {
+    fn clone(&self) -> Self {
+      panic!("clone-boom");
+    }
+  }
+
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::none();
+  let cx = CreateContext::new(&attrs, &env);
+
+  let expand = ExpandStage::extrapolate(|x: &PanicClone| repeat(x.clone()), Some(PanicClone));
+  let err = expand.create_logic_and_materialized_value(0, 1, &cx).err().expect("clone panic must return Err");
+  assert!(err.to_string().contains("clone-boom"), "unexpected error: {err}");
+
+  let single = RecoverSource::single(PanicClone);
+  let err = single.create_logic_and_materialized_value(0, &cx).err().expect("single clone panic must return Err");
+  assert!(err.to_string().contains("clone-boom"), "unexpected error: {err}");
+
+  let from_vec = RecoverSource::from_vec(vec![PanicClone]);
+  let err = from_vec.create_logic_and_materialized_value(0, &cx).err().expect("from_vec clone panic must return Err");
+  assert!(err.to_string().contains("clone-boom"), "unexpected error: {err}");
 }

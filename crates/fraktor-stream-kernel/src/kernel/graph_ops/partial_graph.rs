@@ -40,7 +40,7 @@ pub struct PartialGraph<S, M> {
   pub(crate) root_slot: usize,
   pub(crate) shape: S,
   pub(crate) attributes: Attributes,
-  _mat: PhantomData<fn() -> M>,
+  _mat: PhantomData<fn(M) -> M>,
 }
 
 impl<S: Shape, M> Clone for PartialGraph<S, M> {

@@ -44,7 +44,7 @@ use core::marker::PhantomData;
 pub struct Mat<M> {
   owner: usize,
   slot: usize,
-  _marker: PhantomData<fn() -> M>,
+  _marker: PhantomData<fn(M) -> M>,
 }
 
 impl<M> Mat<M> {
