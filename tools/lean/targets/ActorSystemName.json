@@ -1,0 +1,11 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ActorSystemName.lean",
+    "tools/lean/ActorSystemName/*"
+  ],
+  "axioms_file": "ActorSystemName/Axioms.lean",
+  "extract": null
+}
