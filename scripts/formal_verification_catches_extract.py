@@ -44,7 +44,12 @@ EXCLUSION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 METHOD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("quint-verify", re.compile(r"quint\s+verify|apalache|quint[- ]verify", re.IGNORECASE)),
-    ("mbt", re.compile(r"quint\s*\(mbt\)|_mbt_test|Specification and implementation states diverge", re.IGNORECASE)),
+    (
+        "mbt",
+        re.compile(
+            r"quint\s*\(mbt(?:\s+\d+/\d+)?\)|_mbt_test|Specification and implementation states diverge", re.IGNORECASE
+        ),
+    ),
     ("quint-test", re.compile(r"\bquint\s+test\b", re.IGNORECASE)),
     ("quint-run", re.compile(r"\bquint\s+run\b", re.IGNORECASE)),
     ("lean", re.compile(r"lean\s+verify|lean\s+proofs|\bcharon\b|\baeneas\b|\blake\s+build\b", re.IGNORECASE)),
@@ -52,7 +57,7 @@ METHOD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("quint-run", re.compile(r"quint\s*\(fixtures\)", re.IGNORECASE)),
 )
 
-METHOD_HINT_JOBS = "Run CI / quint (mbt)|quint (mbt)"
+METHOD_HINT_JOBS = r"(?:Run CI / )?quint \(mbt(?: \d+/\d+)?\)"
 
 
 @dataclass(frozen=True)
