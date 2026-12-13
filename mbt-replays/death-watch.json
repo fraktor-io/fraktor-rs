@@ -1,0 +1,41 @@
+{
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/death_watch_mbt_test.rs",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "death-watch-mutants",
+    "death-watch-drop-external-watchers-on-stop",
+    "death-watch-external-dwn-when-not-watching",
+    "death-watch-deliver-external-dwn-while-terminated-queued",
+    "death-watch-drop-terminated-on-deliver-dwn",
+    "death-watch-restart-child-notifies",
+    "death-watch-receive-terminated-by-name",
+    "death-watch-dead-letters-watch-answer",
+    "death-watch-ignore-uid-on-dwn"
+  ],
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-actor/tests/death_watch_traces.json",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::death_watch_mbt_test::death_watch_runs_replay_on_the_executor",
+  "excluded_runs": {
+    "allActionsWitnessTest": "入力を、配送とその処理のあいだに挟む run。executor は一度に処理するので、この順を作れない（quint test が検査する）",
+    "cancelledHeadPreservesNewerObligationWitnessTest": "Terminated の配送と処理のあいだに入力を挟む run。quint test が検査する",
+    "closedWatchAsNormalTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "deliverDwnAfterUnwatchTest": "壊れたモードかつ配送の前に unwatch を挟む run（quint test が検査する）",
+    "doubleDwnTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "dwnAsDeadLetterTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "keepWatchingWhileStoppingTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "noClosedWatchAnswerTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "receiveUnwatchedAfterDoubleWatchTest": "壊れたモードかつ配送と処理のあいだに unwatch を挟む run（quint test が検査する）",
+    "receiveUnwatchedTerminatedTest": "壊れたモードかつ配送と処理のあいだに unwatch を挟む run（quint test が検査する）",
+    "selfWatchTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "unwatchPublishesTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）",
+    "watchersBeforeParentTest": "壊れたモードか、待つものを残して終わる run。再生は待つものの無い run を比べる（quint test が検査する）"
+  }
+}

@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
+
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use core::any::Any;
+
+use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
+use portable_atomic::{AtomicBool, AtomicU64, Ordering};
+
+use super::{
+  retained_registry::{CleanupFn, TimeoutFn},
+  InterpreterSnapshot, LogicSnapshot, RetainedRegistry, StreamSnapshot,
+};
+use crate::kernel::{
+  attributes::{Attributes, StreamAttributes, SubscriptionTimeoutAttribute},
+  boundary::FanoutPublisherBridge,
+  error::{AbruptTerminationError, StreamError},
+  interpreter::ConnectionSnapshotState,
+  stage_actor::StreamSupervisor,
+  sync::{Arc, LockCell, Weak},
+  traversal::{IslandTracking, MatValue, Traversal, TraversalStep},
+};
+
+use alloc::vec;
+use core::mem;
+struct SnapshotRegistry {
+  next_id: u64,
+  entries: BTreeMap<u64, StreamSnapshot>,
+}
+
+/// Materializer configuring and owning active stream boundaries, attribute defaults,
+/// shutdown lifecycle, and traversal stack evaluation.
+pub struct StreamMaterializer {
+  attributes: StreamAttributes,
+  default_attributes: Attributes,
+  registry: Arc<RetainedRegistry>,
+  shutdown_flag: Arc<AtomicBool>,
+  supervisor_stopped: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+  clock_millis: Arc<AtomicU64>,
+  snapshots: Arc<LockCell<SnapshotRegistry>>,
+}
+
+impl StreamMaterializer {
+  /// Creates a materializer with explicit [`StreamAttributes`].
+  #[must_use]
+  pub fn new(attributes: StreamAttributes) -> Self {
+    let mut default_attributes = Attributes::defaults();
+    if let Ok(buf_attr) = Attributes::input_buffer(attributes.input_buffer().initial(), attributes.input_buffer().max())
+    {
+      default_attributes = default_attributes.and(&buf_attr);
+    }
+    default_attributes = default_attributes.and(&Attributes::from_attribute(SubscriptionTimeoutAttribute::new(
+      attributes.subscription_timeout_mode(),
+      attributes.subscription_timeout_millis(),
+    )));
+    Self {
+      attributes,
+      default_attributes,
+      registry: Arc::new(RetainedRegistry::new()),
+      shutdown_flag: Arc::new(AtomicBool::new(false)),
+      supervisor_stopped: None,
+      clock_millis: Arc::new(AtomicU64::new(0)),
+      snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
+    }
+  }
+
+  /// Creates a materializer with explicit [`Attributes`], merged over Pekko v2.0.0 defaults
+  /// (`MaterializerGuardian.scala:68-72`).
+  #[must_use]
+  pub fn from_attributes(attributes: Attributes) -> Self {
+    let merged = Attributes::defaults().and(&attributes);
+    let stream_attrs = merged.to_stream_attributes();
+    Self {
+      attributes: stream_attrs,
+      default_attributes: merged,
+      registry: Arc::new(RetainedRegistry::new()),
+      shutdown_flag: Arc::new(AtomicBool::new(false)),
+      supervisor_stopped: None,
+      clock_millis: Arc::new(AtomicU64::new(0)),
+      snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
+    }
+  }
+
+  /// Creates a materializer with Pekko v2.0.0 default attributes.
+  #[must_use]
+  pub fn defaults() -> Self {
+    Self::new(StreamAttributes::defaults())
+  }
+
+  /// Returns a derived materializer overriding default attributes with `attributes`
+  /// (`Materializer.withAttributes`, `MaterializerGuardian.scala:71`).
+  #[must_use]
+  pub fn with_attributes(&self, attributes: Attributes) -> Self {
+    let merged = self.default_attributes.and(&attributes);
+    let stream_attrs = merged.to_stream_attributes();
+    Self {
+      attributes: stream_attrs,
+      default_attributes: merged,
+      registry: self.registry.clone(),
+      shutdown_flag: self.shutdown_flag.clone(),
+      supervisor_stopped: self.supervisor_stopped.clone(),
+      clock_millis: self.clock_millis.clone(),
+      snapshots: self.snapshots.clone(),
+    }
+  }
+
+  /// Associates traversal materialization with the lifetime of its stage supervisor.
+  ///
+  /// Construct actor-backed stages with the same supervisor in their traversal factories.
+  ///
+  /// ```
+  /// use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+  /// use fraktor_stream_kernel::kernel::{
+  ///   actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
+  ///   error::StreamError,
+  ///   materializer::StreamMaterializer,
+  ///   operators::OverflowStrategy,
+  ///   stage_actor::StreamSupervisor,
+  ///   traversal::{MatValue, TraversalBuilder},
+  /// };
+  ///
+  /// fn materialize_actor_source(system: &ActorSystem) -> Result<MatValue, StreamError> {
+  ///   let supervisor = StreamSupervisor::start(system).map_err(StreamError::from_error)?;
+  ///   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  ///   let mut graph = TraversalBuilder::atomic(1, 0, 0, move |attributes| {
+  ///     ActorRefSource::<i32>::new(
+  ///       CompletionMatcher::empty(),
+  ///       FailureMatcher::empty(),
+  ///       2,
+  ///       OverflowStrategy::Fail,
+  ///     ).try_create_logic(0, attributes, &supervisor).map(MatValue::new)
+  ///   });
+  ///   graph.complete()?;
+  ///   materializer.materialize_traversal(&graph.build_traversal()?)
+  /// }
+  /// ```
+  #[must_use]
+  pub fn with_supervisor(mut self, supervisor: &StreamSupervisor) -> Self {
+    let actor = supervisor.actor_ref().clone();
+    // Reached through a function, so a materializer never bound to a supervisor links no actor
+    // runtime.
+    let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
+    self.supervisor_stopped = Some(Arc::from(stopped));
+    self
+  }
+
+  /// Returns the effective [`StreamAttributes`].
+  #[must_use]
+  pub const fn attributes(&self) -> &StreamAttributes {
+    &self.attributes
+  }
+
+  /// Returns the effective default [`Attributes`] stack base.
+  #[must_use]
+  pub const fn default_attributes(&self) -> &Attributes {
+    &self.default_attributes
+  }
+
+  /// Shuts down this materializer, aborting all active retained boundaries and clearing
+  /// registered snapshots (`PhasedFusingActorMaterializer.scala:447`).
+  pub fn shutdown(&self) {
+    self.shutdown_flag.store(true, Ordering::Release);
+    self.registry.shutdown_all();
+    let cleared = self.snapshots.with(|reg| mem::take(&mut reg.entries));
+    drop(cleared);
+  }
+
+  /// Advances all active subscription-timeout timers retained by this materializer to
+  /// `elapsed_millis`, firing any expired timeout hooks strictly outside internal locks.
+  pub fn advance_subscription_timeouts(&self, elapsed_millis: u64) {
+    self.clock_millis.fetch_max(elapsed_millis, Ordering::AcqRel);
+    self.registry.advance_timeouts(elapsed_millis);
+  }
+
+  /// Creates and retains a [`FanoutPublisherBridge`] configured from merged attributes
+  /// (`self.default_attributes().and(attrs)`), wiring both materializer `shutdown()` abort
+  /// and `advance_subscription_timeouts` monitoring.
+  pub fn create_fanout_publisher<T: Clone + Send + Sync + 'static>(
+    &self,
+    attrs: &Attributes,
+  ) -> Result<Arc<FanoutPublisherBridge<T>>, StreamError> {
+    let merged = self.default_attributes.and(attrs);
+    let stream_attrs = merged.to_stream_attributes();
+    let bridge = FanoutPublisherBridge::with_timeout(
+      stream_attrs.input_buffer().initial(),
+      stream_attrs.input_buffer().max(),
+      stream_attrs.subscription_timeout_mode(),
+      stream_attrs.subscription_timeout_millis(),
+    )?;
+    let created_at = self.clock_millis.load(Ordering::Acquire);
+    let weak_for_shutdown = Arc::downgrade(&bridge);
+    let on_shutdown: CleanupFn = Box::new(move || {
+      if let Some(b) = weak_for_shutdown.upgrade() {
+        b.abort(StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly")));
+      }
+    });
+    let weak_for_timeout = Arc::downgrade(&bridge);
+    let timeout_fn: Box<dyn Fn(u64) + Send + Sync> = Box::new(move |now_millis| {
+      if let Some(b) = weak_for_timeout.upgrade() {
+        b.check_timeout(now_millis.saturating_sub(created_at));
+      }
+    });
+    let on_timeout: TimeoutFn = Arc::from(timeout_fn);
+    let name = merged.name_lifted().unwrap_or_else(|| String::from("fanout-publisher"));
+    let (reg, token) = self.retain_boundary_with_timeout(name, bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
+    bridge.set_retention(reg, token);
+    Ok(bridge)
+  }
+
+  /// Returns `true` if this materializer has been shut down
+  /// (`PhasedFusingActorMaterializer.scala:450`).
+  #[must_use]
+  pub fn is_shutdown(&self) -> bool {
+    self.shutdown_flag.load(Ordering::Acquire)
+  }
+
+  /// Returns the number of currently active boundaries retained by this materializer.
+  #[must_use]
+  pub fn retained_count(&self) -> usize {
+    self.registry.len()
+  }
+
+  /// Registers a live [`StreamSnapshot`] for inspection via
+  /// [`MaterializerState`](super::MaterializerState).
+  #[must_use]
+  pub fn register_stream_snapshot(&self, snapshot: StreamSnapshot) -> u64 {
+    let mut pending = Some(snapshot);
+    let (id, prev) = self.snapshots.with(|reg| {
+      let id = reg.next_id;
+      reg.next_id = reg.next_id.saturating_add(1);
+      let prev = pending.take().and_then(|s| reg.entries.insert(id, s));
+      (id, prev)
+    });
+    drop(pending);
+    drop(prev);
+    id
+  }
+
+  /// Removes a previously registered [`StreamSnapshot`].
+  pub fn unregister_stream_snapshot(&self, id: u64) {
+    let removed = self.snapshots.with(|reg| reg.entries.remove(&id));
+    drop(removed);
+  }
+
+  /// Captures snapshots of all streams currently registered in this materializer.
+  #[must_use]
+  pub fn stream_snapshots(&self) -> Vec<StreamSnapshot> {
+    self.snapshots.with(|reg| reg.entries.values().cloned().collect())
+  }
+
+  fn traversal_is_closed(&self) -> bool {
+    self.is_shutdown() || self.supervisor_stopped.as_ref().is_some_and(|stopped| stopped())
+  }
+
+  /// Executes a completed [`Traversal`] on this materializer, enforcing the shutdown guard,
+  /// attribute scoping stack, island nesting, and `matValueStack` invariants
+  /// (`PhasedFusingActorMaterializer.scala:475-596`).
+  pub fn materialize_traversal(&self, traversal: &Traversal) -> Result<MatValue, StreamError> {
+    if self.traversal_is_closed() {
+      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+    }
+    let mut attr_stack = vec![self.default_attributes.clone()];
+    let mut island_tracking = IslandTracking::new();
+    let mut mat_stack: Vec<MatValue> = Vec::new();
+    let mut depth: u32 = 0;
+
+    for step in traversal.steps() {
+      depth = self.execute_traversal_step(
+        step,
+        depth,
+        traversal.wires(),
+        &mut attr_stack,
+        &mut island_tracking,
+        &mut mat_stack,
+      )?;
+    }
+
+    if self.traversal_is_closed() {
+      return Err(StreamError::from_message("IllegalStateException: Materializer shut down during materialization"));
+    }
+    if island_tracking.nesting_depth() != 0 || attr_stack.len() != 1 {
+      return Err(StreamError::from_message("unbalanced island or attribute nesting in Traversal"));
+    }
+    if mat_stack.len() != 1 {
+      return Err(StreamError::from_message("matValueStack must contain exactly one final materialized value"));
+    }
+    mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack unexpectedly empty"))
+  }
+
+  fn execute_traversal_step(
+    &self,
+    step: &TraversalStep,
+    depth: u32,
+    explicit_wires: &[(usize, usize)],
+    attr_stack: &mut Vec<Attributes>,
+    island_tracking: &mut IslandTracking,
+    mat_stack: &mut Vec<MatValue>,
+  ) -> Result<u32, StreamError> {
+    match step {
+      | TraversalStep::MaterializeAtomic { inlets, input_offset, factory, .. } => {
+        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::MaterializeAtomic)
+          .ok_or_else(|| StreamError::from_message("matValueStack overflow"))?;
+        let base_slot = island_tracking.global_offset();
+        for _ in 0..*inlets {
+          let _local_slot = island_tracking.wire_in()?;
+        }
+        let after_slot = island_tracking.global_offset();
+        let mut applied_explicit = false;
+        for &(_out_slot, in_slot) in explicit_wires {
+          let in_u32 =
+            u32::try_from(in_slot).map_err(|_| StreamError::from_message("explicit wire target slot exceeds u32"))?;
+          if in_u32 >= base_slot && in_u32 < after_slot {
+            let _locality = island_tracking.wire_out(in_u32)?;
+            applied_explicit = true;
+          }
+        }
+        if !applied_explicit && *inlets > 0 && !(*input_offset == -1 && base_slot == 0) {
+          let delta =
+            i32::try_from(*input_offset).map_err(|_| StreamError::from_message("wiring input_offset out of range"))?;
+          let target_slot = base_slot
+            .checked_add_signed(delta)
+            .ok_or_else(|| StreamError::from_message("wiring input_offset overflow"))?;
+          if target_slot < after_slot {
+            let _locality = island_tracking.wire_out(target_slot)?;
+          }
+        }
+        let current_attrs = attr_stack.last().unwrap_or(&self.default_attributes);
+        let value = factory(current_attrs)?;
+        mat_stack.push(value);
+        Ok(next_depth)
+      },
+      | TraversalStep::Pop => {
+        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Pop)
+          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Pop"))?;
+        let popped = mat_stack.pop();
+        drop(popped);
+        Ok(next_depth)
+      },
+      | TraversalStep::PushNotUsed => {
+        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::PushNotUsed)
+          .ok_or_else(|| StreamError::from_message("matValueStack overflow on PushNotUsed"))?;
+        mat_stack.push(MatValue::not_used());
+        Ok(next_depth)
+      },
+      | TraversalStep::Transform(transform) => {
+        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Transform)
+          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Transform"))?;
+        let top = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Transform"))?;
+        let transformed = transform(top)?;
+        mat_stack.push(transformed);
+        Ok(next_depth)
+      },
+      | TraversalStep::Compose { combine, reverse } => {
+        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Compose)
+          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Compose"))?;
+        let first = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Compose"))?;
+        let second = mat_stack
+          .pop()
+          .ok_or_else(|| StreamError::from_message("matValueStack missing second operand on Compose"))?;
+        let combined = if *reverse { combine(second, first)? } else { combine(first, second)? };
+        mat_stack.push(combined);
+        Ok(next_depth)
+      },
+      | TraversalStep::PushAttributes(attrs) => {
+        let current = attr_stack.last().unwrap_or(&self.default_attributes);
+        attr_stack.push(current.and(attrs));
+        Ok(depth)
+      },
+      | TraversalStep::PopAttributes => {
+        if attr_stack.len() <= 1 {
+          return Err(StreamError::from_message("attribute stack underflow on PopAttributes"));
+        }
+        let popped = attr_stack.pop();
+        drop(popped);
+        Ok(depth)
+      },
+      | TraversalStep::EnterIsland(island_id) => {
+        island_tracking.enter_island(*island_id);
+        Ok(depth)
+      },
+      | TraversalStep::ExitIsland => {
+        let _exited = island_tracking.exit_island()?;
+        Ok(depth)
+      },
+    }
+  }
+
+  /// Returns a weak handle to the internal retention registry for `RetainedPublisher`.
+  #[must_use]
+  pub(crate) fn registry_weak(&self) -> Weak<RetainedRegistry> {
+    Arc::downgrade(&self.registry)
+  }
+
+  /// Returns the shared explicit shutdown flag for `RetainedPublisher`.
+  #[must_use]
+  pub(crate) fn shutdown_flag_arc(&self) -> Arc<AtomicBool> {
+    self.shutdown_flag.clone()
+  }
+
+  /// Retains `resource` with a shutdown abort hook and live [`StreamSnapshot`] tied to
+  /// its lifecycle until released via `(Weak<RetainedRegistry>, token)` or `shutdown()`.
+  pub(crate) fn retain_boundary(
+    &self,
+    stream_name: String,
+    resource: Arc<dyn Any + Send + Sync>,
+    on_shutdown: Option<CleanupFn>,
+  ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
+    self.retain_boundary_with_timeout(stream_name, resource, on_shutdown, None)
+  }
+
+  fn retain_boundary_with_timeout(
+    &self,
+    stream_name: String,
+    resource: Arc<dyn Any + Send + Sync>,
+    on_shutdown: Option<CleanupFn>,
+    on_timeout: Option<TimeoutFn>,
+  ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
+    let snap = StreamSnapshot::new(
+      stream_name.clone(),
+      vec![InterpreterSnapshot::Running {
+        logics: alloc::vec![LogicSnapshot::new(0, stream_name, false)],
+        connections: alloc::vec![ConnectionSnapshotState::ShouldPull],
+        stopped_logics: Vec::new(),
+      }],
+      Vec::new(),
+    );
+    let snap_id = self.register_stream_snapshot(snap);
+    let snapshots_weak = Arc::downgrade(&self.snapshots);
+    let on_release: CleanupFn = Box::new(move || {
+      if let Some(snaps) = snapshots_weak.upgrade() {
+        let removed = snaps.with(|reg| reg.entries.remove(&snap_id));
+        drop(removed);
+      }
+    });
+    match self.registry.try_retain_with_hooks(resource, on_shutdown, Some(on_release), on_timeout) {
+      | Ok(token) => Ok((Arc::downgrade(&self.registry), token)),
+      | Err((sh, rel)) => {
+        if let Some(hook) = sh {
+          hook();
+        }
+        if let Some(release_hook) = rel {
+          release_hook();
+        }
+        Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"))
+      },
+    }
+  }
+}
+
+impl Default for StreamMaterializer {
+  fn default() -> Self {
+    Self::defaults()
+  }
+}

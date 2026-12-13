@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt",
+  "main": "attributes_resolution",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 48,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

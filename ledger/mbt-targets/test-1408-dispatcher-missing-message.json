@@ -1,0 +1,18 @@
+{
+  "issue": 1408,
+  "behavior": "dispatcher の reportFailure と TaskInvocation は、メッセージの無い失敗を欠けた文の Error で記録し、空文字とは区別する",
+  "spec": "crates/fraktor-actor/specs/dispatcher_execution_context.qnt",
+  "module": "dispatcher_execution_context",
+  "run": "missingAndEmptyMessagesStayApartTest",
+  "replay": "dispatcher-execution-context",
+  "evidence": {
+    "operation": "実際のシステムの execution_context で report_failure に None と空文字を渡し、文字列でない値で panic するタスクを流す",
+    "observation": "記録した Error の文の欠けと空文字が毎ステップでモデルと同じになる",
+    "pending": {
+      "reach": "Quint と同じトレースを dispatcher-execution-context が Rust で再生する。CI の記録待ち",
+      "quint": "missing_message_logged_empty の変異の fixture を生成器が作る。CI の記録待ち",
+      "rust": "dispatcher-execution-context-mutants が missing_message_logged_empty で reportFailureWithoutMessage の段の差を検出する。CI の記録待ち",
+      "before_fix": "修正前は report_failure(None) を空文字の Error で記録していた。手元での再現のため CI の記録はない"
+    }
+  }
+}

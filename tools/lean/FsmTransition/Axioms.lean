@@ -1,0 +1,35 @@
+import HeavyQueueGuard
+import FsmTransition
+#print axioms FsmTransition.Proofs.termination_decision_refines
+#print axioms FsmTransition.Proofs.transition_decision_refines
+#print axioms FsmTransition.Proofs.init_refines
+#print axioms FsmTransition.Proofs.terminate_refines
+#print axioms FsmTransition.Proofs.make_transition_refines
+#print axioms FsmTransition.Proofs.stop_from_state_refines
+#print axioms FsmTransition.Proofs.stop_with_data_refines
+#print axioms FsmTransition.Proofs.stop_externally_refines
+#print axioms FsmTransition.Proofs.goto_missing_refines
+#print axioms FsmTransition.Proofs.tick_clears_reason_refines
+#print axioms FsmTransition.Proofs.bump_clears_reason_refines
+#print axioms FsmTransition.Proofs.init_termination_invariant
+#print axioms FsmTransition.Proofs.stopped_shows_nothing
+#print axioms FsmTransition.Proofs.terminate_preserves_once_per_reason
+#print axioms FsmTransition.Proofs.terminate_preserves_handler_saw_kept_state
+#print axioms FsmTransition.Proofs.terminate_preserves_handler_saw_stopping_args
+#print axioms FsmTransition.Proofs.terminate_preserves_stopped_called_handler
+#print axioms FsmTransition.Proofs.terminate_preserves_invariant
+#print axioms FsmTransition.Proofs.transition_preserves_once_per_reason
+#print axioms FsmTransition.Proofs.transition_preserves_handler_saw_kept_state
+#print axioms FsmTransition.Proofs.transition_preserves_handler_saw_stopping_args
+#print axioms FsmTransition.Proofs.transition_preserves_stopped_called_handler
+#print axioms FsmTransition.Proofs.transition_preserves_invariant
+#print axioms FsmTransition.Proofs.transition_tick_refines
+#print axioms FsmTransition.Proofs.transition_goto_same_state_refines
+#print axioms FsmTransition.Proofs.transition_stay_refines
+#print axioms FsmTransition.Proofs.transition_missing_target_refines
+#print axioms FsmTransition.Proofs.goto_reports_transition
+#print axioms FsmTransition.Proofs.notified_are_live_listeners
+#print axioms FsmTransition.Proofs.stay_notifies_nobody
+#print axioms FsmTransition.Proofs.next_state_data_cleared_after_transition
+#print axioms FsmTransition.Proofs.on_transition_saw_prev_and_next_data
+#print axioms FsmTransition.Proofs.on_transition_saw_prev_and_toggled_next_data

@@ -1,0 +1,7 @@
+[event-stream] jazzListener is listening to: Sonny Rollins
+[event-stream] musicListener is listening to: Parov Stelar
+[event-stream] musicListener is listening to: Sonny Rollins
+[dead-letters] dead-letter:order-1
+[suppressed-dead-letters] suppressed:heartbeat-1
+[all-dead-letters] all:dead:order-1
+[all-dead-letters] all:suppressed:heartbeat-1

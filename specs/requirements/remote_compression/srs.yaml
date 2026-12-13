@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_compression
+domain_code: RCP
+requirements:
+- id: SRS-RCP-000
+  parent: null
+  title: ActorRef と manifest の圧縮テーブル
+  description: ActorRef と manifest をそれぞれ送信元 UID ごとに圧縮し、受信側が同じテーブルで ID を元の値に戻す。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:25-44
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:223-237
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionProtocol.scala:31-74
+- id: SRS-RCP-001
+  parent: SRS-RCP-000
+  title: 圧縮 ID の辞書とインデックス
+  description: 辞書を0始まりの連続した ID で表し、対応するテーブルで逆引きする。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:40-80
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala:21-34
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:583-592
+- id: SRS-RCP-002
+  parent: SRS-RCP-000
+  title: 広告と版の切り替え
+  description: 受信中のフレームに必要な旧版を残し、ACK または新しい版のフレームに合わせて広告中の版を有効にする。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:305-374
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:422-487
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:523-573
+- id: SRS-RCP-003
+  parent: SRS-RCP-000
+  title: UID の世代と送信側の切り替え
+  description: 送信側が広告を取り込むときは双方の UID を確認する。相手の UID が変わったら対応する圧縮状態を作り直す。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-578
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-321
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:105-116

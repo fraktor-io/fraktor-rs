@@ -1,0 +1,657 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "collect in happy path"
+        },
+        {
+          "line": 43,
+          "name": "complete with buffer even no explicit request"
+        },
+        {
+          "line": 54,
+          "name": "complete with empty Source"
+        },
+        {
+          "line": 62,
+          "name": "restart when pf throws"
+        },
+        {
+          "line": 73,
+          "name": "resume when pf throws"
+        }
+      ],
+      "lines": 85
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "collect"
+        },
+        {
+          "line": 42,
+          "name": "restart when Collect throws"
+        }
+      ],
+      "lines": 58
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectTypeSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "collectType with references"
+        },
+        {
+          "line": 40,
+          "name": "collectType with primitives"
+        }
+      ],
+      "lines": 53
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "collect in happy path"
+        },
+        {
+          "line": 43,
+          "name": "complete with buffer even no explicit request"
+        },
+        {
+          "line": 54,
+          "name": "complete with empty Source"
+        },
+        {
+          "line": 62,
+          "name": "restart when pf throws"
+        },
+        {
+          "line": 77,
+          "name": "resume when pf throws"
+        }
+      ],
+      "lines": 93
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "not run"
+        },
+        {
+          "line": 39,
+          "name": "accept Iterable"
+        },
+        {
+          "line": 42,
+          "name": "accept Future"
+        },
+        {
+          "line": 45,
+          "name": "append Flow"
+        },
+        {
+          "line": 58,
+          "name": "append Sink"
+        },
+        {
+          "line": 66,
+          "name": "be appended to Source"
+        },
+        {
+          "line": 78,
+          "name": "accept Source"
+        },
+        {
+          "line": 81,
+          "name": "not accept Sink"
+        },
+        {
+          "line": 84,
+          "name": "not run()"
+        },
+        {
+          "line": 92,
+          "name": "accept Sink"
+        },
+        {
+          "line": 95,
+          "name": "not be accepted by Source"
+        },
+        {
+          "line": 104,
+          "name": "run"
+        },
+        {
+          "line": 107,
+          "name": "not be accepted by Source"
+        },
+        {
+          "line": 111,
+          "name": "not accept Sink"
+        },
+        {
+          "line": 117,
+          "name": "be extensible"
+        },
+        {
+          "line": 124,
+          "name": "be extensible (with MaterializedValue)"
+        }
+      ],
+      "lines": 133
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "filter"
+        },
+        {
+          "line": 43,
+          "name": "not blow up with high request counts"
+        },
+        {
+          "line": 60,
+          "name": "continue if error"
+        },
+        {
+          "line": 74,
+          "name": "filter out elements without demand"
+        },
+        {
+          "line": 96,
+          "name": "complete without demand if remaining elements are filtered out"
+        },
+        {
+          "line": 102,
+          "name": "filter based on inverted predicate"
+        }
+      ],
+      "lines": 112
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala": {
+      "cases": [
+        {
+          "line": 36,
+          "name": "work when using Source.runFold"
+        },
+        {
+          "line": 40,
+          "name": "work when using Source.fold"
+        },
+        {
+          "line": 44,
+          "name": "work when using Sink.fold"
+        },
+        {
+          "line": 48,
+          "name": "work when using Flow.fold"
+        },
+        {
+          "line": 52,
+          "name": "work when using Source.fold + Flow.fold + Sink.fold"
+        },
+        {
+          "line": 56,
+          "name": "propagate an error"
+        },
+        {
+          "line": 62,
+          "name": "complete future with failure when the folding function throws and the supervisor strategy decides to stop"
+        },
+        {
+          "line": 68,
+          "name": "resume with the accumulated state when the folding function throws and the supervisor strategy decides to resume"
+        },
+        {
+          "line": 77,
+          "name": "resume and reset the state when the folding function throws when the supervisor strategy decides to restart"
+        },
+        {
+          "line": 86,
+          "name": "complete future and return zero given an empty stream"
+        }
+      ],
+      "lines": 95
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala": {
+      "cases": [
+        {
+          "line": 22,
+          "name": "can be used in the happy path"
+        },
+        {
+          "line": 29,
+          "name": "can be used to implement forAll"
+        },
+        {
+          "line": 37,
+          "name": "can be used to implement exists"
+        }
+      ],
+      "lines": 46
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "map and concat"
+        },
+        {
+          "line": 41,
+          "name": "map and concat iterator"
+        },
+        {
+          "line": 52,
+          "name": "map and concat grouping with slow downstream"
+        },
+        {
+          "line": 62,
+          "name": "be able to resume"
+        },
+        {
+          "line": 74,
+          "name": "be able to resume (iterator)"
+        }
+      ],
+      "lines": 88
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "map"
+        },
+        {
+          "line": 35,
+          "name": "not blow up with high request counts"
+        }
+      ],
+      "lines": 58
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "work when using Source.runReduce"
+        },
+        {
+          "line": 39,
+          "name": "work when using Source.reduce"
+        },
+        {
+          "line": 43,
+          "name": "work when using Sink.reduce"
+        },
+        {
+          "line": 47,
+          "name": "work when using Flow.reduce"
+        },
+        {
+          "line": 51,
+          "name": "work when using Source.reduce + Flow.reduce + Sink.reduce"
+        },
+        {
+          "line": 55,
+          "name": "propagate an error"
+        },
+        {
+          "line": 61,
+          "name": "complete future with failure when reducing function throws and the supervisor strategy decides to stop"
+        },
+        {
+          "line": 67,
+          "name": "resume with the accumulated state when the folding function throws and the supervisor strategy decides to resume"
+        },
+        {
+          "line": 75,
+          "name": "resume and reset the state when the folding function throws when the supervisor strategy decides to restart"
+        },
+        {
+          "line": 83,
+          "name": "fail on empty stream using Source.runReduce"
+        },
+        {
+          "line": 89,
+          "name": "fail on empty stream using Flow.reduce"
+        },
+        {
+          "line": 95,
+          "name": "fail on empty stream using Sink.reduce"
+        }
+      ],
+      "lines": 103
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "Scan"
+        },
+        {
+          "line": 43,
+          "name": "Scan empty failed"
+        },
+        {
+          "line": 48,
+          "name": "Scan empty"
+        },
+        {
+          "line": 52,
+          "name": "emit values promptly"
+        },
+        {
+          "line": 57,
+          "name": "restart properly"
+        },
+        {
+          "line": 69,
+          "name": "resume properly"
+        },
+        {
+          "line": 81,
+          "name": "scan normally for empty source"
+        },
+        {
+          "line": 91,
+          "name": "fail when upstream failed"
+        }
+      ],
+      "lines": 101
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala": {
+      "cases": [
+        {
+          "line": 82,
+          "name": "request initial elements from upstream ($name, $n)"
+        },
+        {
+          "line": 89,
+          "name": "request more elements from upstream when downstream requests more elements"
+        },
+        {
+          "line": 108,
+          "name": "deliver events when publisher sends elements and then completes"
+        },
+        {
+          "line": 118,
+          "name": "deliver complete signal when publisher immediately completes"
+        },
+        {
+          "line": 125,
+          "name": "deliver error signal when publisher immediately fails"
+        },
+        {
+          "line": 133,
+          "name": "cancel upstream when single subscriber cancels subscription while receiving data"
+        },
+        {
+          "line": 150,
+          "name": "materialize into Publisher/Subscriber"
+        },
+        {
+          "line": 168,
+          "name": "materialize into Publisher/Subscriber and transformation processor"
+        },
+        {
+          "line": 187,
+          "name": "materialize into Publisher/Subscriber and multiple transformation processors"
+        },
+        {
+          "line": 206,
+          "name": "subscribe Subscriber"
+        },
+        {
+          "line": 221,
+          "name": "perform contramap operation"
+        },
+        {
+          "line": 229,
+          "name": "perform dimap operation"
+        },
+        {
+          "line": 237,
+          "name": "perform transformation operation"
+        },
+        {
+          "line": 248,
+          "name": "perform transformation operation and subscribe Subscriber"
+        },
+        {
+          "line": 263,
+          "name": "be materializable several times with fanout publisher"
+        },
+        {
+          "line": 296,
+          "name": "be covariant"
+        },
+        {
+          "line": 312,
+          "name": "be possible to convert to a processor, and should be able to take a Processor"
+        },
+        {
+          "line": 321,
+          "name": "eliminate passed in when matval from passed in not used"
+        },
+        {
+          "line": 327,
+          "name": "not eliminate passed in when matval from passed in is used"
+        },
+        {
+          "line": 333,
+          "name": "eliminate itself if identity"
+        },
+        {
+          "line": 339,
+          "name": "not eliminate itself if identity but matval is used"
+        },
+        {
+          "line": 348,
+          "name": "adapt speed to the currently slowest subscriber"
+        },
+        {
+          "line": 374,
+          "name": "support slow subscriber with fan-out 2"
+        },
+        {
+          "line": 413,
+          "name": "support incoming subscriber while elements were requested before"
+        },
+        {
+          "line": 450,
+          "name": "be unblocked when blocking subscriber cancels subscription"
+        },
+        {
+          "line": 486,
+          "name": "call future subscribers' onError after onSubscribe if initial upstream was completed"
+        },
+        {
+          "line": 524,
+          "name": "call future subscribers' onError should be called instead of onSubscribed after initial upstream reported an error"
+        },
+        {
+          "line": 543,
+          "name": "call future subscribers' onError when all subscriptions were cancelled"
+        },
+        {
+          "line": 556,
+          "name": "should be created from a function easily"
+        },
+        {
+          "line": 560,
+          "name": "Apply a viaFlow with optional elements using optionalVia"
+        },
+        {
+          "line": 599,
+          "name": "passing elements to downstream"
+        },
+        {
+          "line": 609,
+          "name": "propagate failures to downstream"
+        },
+        {
+          "line": 621,
+          "name": "disallow materialize multiple times"
+        },
+        {
+          "line": 634,
+          "name": "propagate failure to downstream when materializing"
+        },
+        {
+          "line": 642,
+          "name": "propagate cancel to upstream"
+        },
+        {
+          "line": 650,
+          "name": "materialize into source"
+        },
+        {
+          "line": 657,
+          "name": "mapOption"
+        }
+      ],
+      "lines": 669
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "work in happy case"
+        },
+        {
+          "line": 51,
+          "name": "be able to restart"
+        },
+        {
+          "line": 76,
+          "name": "be able to resume"
+        },
+        {
+          "line": 102,
+          "name": "be able to handle onComplete signal"
+        }
+      ],
+      "lines": 135
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala": {
+      "cases": [
+        {
+          "line": 60,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 82,
+          "name": "can remember the state when complete"
+        },
+        {
+          "line": 105,
+          "name": "be able to resume"
+        },
+        {
+          "line": 126,
+          "name": "be able to restart"
+        },
+        {
+          "line": 147,
+          "name": "be able to stop"
+        },
+        {
+          "line": 168,
+          "name": "fail on upstream failure"
+        },
+        {
+          "line": 195,
+          "name": "defer upstream failure and remember state"
+        },
+        {
+          "line": 223,
+          "name": "cancel upstream when downstream cancel"
+        },
+        {
+          "line": 242,
+          "name": "cancel upstream when downstream fail"
+        },
+        {
+          "line": 263,
+          "name": "call its onComplete callback on abrupt materializer termination"
+        },
+        {
+          "line": 284,
+          "name": "call its onComplete callback when stop"
+        },
+        {
+          "line": 303,
+          "name": "be able to be used as zipWithIndex"
+        },
+        {
+          "line": 321,
+          "name": "be able to be used as bufferUntilChanged"
+        },
+        {
+          "line": 346,
+          "name": "be able to be used as distinctUntilChanged"
+        },
+        {
+          "line": 370,
+          "name": "will not call `onComplete` twice if `f` fail"
+        },
+        {
+          "line": 387,
+          "name": "will not call `onComplete` twice if both `f` and `onComplete` fail"
+        },
+        {
+          "line": 407,
+          "name": "will not call onComplete twice on cancel when `onComplete` fails"
+        },
+        {
+          "line": 428,
+          "name": "will not call `onComplete` twice if `onComplete` fail on upstream complete"
+        },
+        {
+          "line": 451,
+          "name": "support junction output ports"
+        },
+        {
+          "line": 474,
+          "name": "will not call onComplete twice on cancel when `onComplete` fails"
+        },
+        {
+          "line": 495,
+          "name": "emit onClose return value before restarting"
+        },
+        {
+          "line": 519,
+          "name": "allow null state"
+        },
+        {
+          "line": 529,
+          "name": "allow null next state"
+        },
+        {
+          "line": 539,
+          "name": "allow null state on restart"
+        }
+      ],
+      "lines": 553
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala": {
+      "lines": 79
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala": {
+      "lines": 77
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/MapConcat.scala": {
+      "lines": 88
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    }
+  },
+  "ref": "v2.0.0"
+}

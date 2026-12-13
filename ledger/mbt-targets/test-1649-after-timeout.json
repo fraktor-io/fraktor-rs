@@ -1,0 +1,19 @@
+{
+  "issue": 1649,
+  "tracking_issue": 1649,
+  "behavior": "after は待ちが終わるまで値を始めず（時間 0 なら待たずに始め）、値の成功・失敗をそのまま1回返す。timeout は値をすぐ始め、始めから完了した値には待ちを始めず、値と期限の先に完了した方で1回確定し（同じ poll で両方が完了していたら値を返し）、値が先なら待ちを、期限が先なら値を取り消す。呼び手が途中で捨てると値も待ちも残らず、値が自分の poll の中で自分を起こしても待ちを2回始めない（Pekko v2.0.0 FutureTimeoutSupport.scala:48-62・97-122・PatternSpec.scala:60-95）",
+  "spec": "crates/fraktor-actor/specs/after_timeout.qnt",
+  "module": "after_timeout",
+  "run": "timeoutValueFirstTest",
+  "replay": "after-timeout",
+  "evidence": {
+    "operation": "本物の after・timeout を、手で完了させる値の future と待ちの future で組み、run の各段のあとに1回 poll する",
+    "observation": "値と待ちの開始数・破棄、結果が、各段でモデルと一致する。10 の変異（value-win-keeps-wait・timeout-keeps-value・after-starts-early・after-zero-waits・self-wake-restarts-wait・drop-keeps-wait・ready-value-starts-wait・expiry-overwrites-value・value-overwrites-expiry・same-poll-wait-first）は、変えた段で本物の実装に退けられる。timeout.rs を待ちから先に poll する形に書き換えると、正の再生の timeoutSamePollTest だけが ElapseAndSucceed の段で落ちることを手元で確かめた",
+    "pending": {
+      "reach": "正の再生 after-timeout（after_and_timeout_follow_each_run_of_their_model）が timeoutValueFirstTest の StartTimeout・SelfWake・Succeed・Elapse の段まで本物の timeout を poll し、各段の観測（valueStarts 1・waitStarts 1・Succeed で outcome Succeeded と waitDropped・valueDropped）がモデルと一致することを手元の cargo test（FRAKTOR_TEST_TIME_FACTOR=1.0・2.0）で確かめた。CI の job の記録はまだない",
+      "quint": "quint test（正の run 11・負の対照の run 8）、quint verify（max-steps 8 で [ok]、bugStep* の 8 変異で [violation]）を手元と Spark で通した。CI の記録はまだない",
+      "rust": "after_and_timeout_follow_each_run_of_their_model と after_and_timeout_reject_each_mutant_of_their_model を手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "実装の修正はない（仕様と再生の追加のみ）。CI の記録はない"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_envelope.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-remote-kernel/tests/remote_envelope_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "remote-envelope-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_envelope_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_envelope_runs_replay",
+  "excluded_runs": {
+    "literalAndCompressedHeadersTest": "wire を run の中の束縛で組むため fixture の生成器が読めない。quint test と envelope_buffer_spec.rs が受ける",
+    "bufferCopyTest": "状態を持たない式の run。quint test と envelope_buffer_spec.rs::produce_an_identical_copy が受ける"
+  }
+}

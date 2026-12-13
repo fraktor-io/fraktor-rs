@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Shared completion and timer coordination for one tail-chopping request.
+
+use fraktor_actor_kernel_domain::routing::TailChoppingStep;
+use fraktor_actor_port::sync::LockFactory;
+
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
+use crate::kernel::message::Message;
+use crate::kernel::routing::TailChoppingState;
+use crate::kernel::sync::{LockCell, SpinLockFactory, Weak};
+
+/// Coordinates candidate sends, interval timers, and single-winner completion
+/// for one [`TailChoppingRoutees`](super::TailChoppingRoutees) delivery.
+pub(crate) struct TailChoppingRequest {
+  state: LockCell<TailChoppingState>,
+  dead_letters: ActorRef,
+  system: Weak<SharedTables>,
+}
+
+impl TailChoppingRequest {
+  pub(crate) fn new(routee_count: usize, sender: ActorRef, dead_letters: ActorRef, system: Weak<SharedTables>) -> Self {
+    Self {
+      state: LockCell::new(
+        SpinLockFactory.new_lock(),
+        "TailChoppingRequest::state",
+        TailChoppingState::new(routee_count, sender),
+      ),
+      dead_letters,
+      system,
+    }
+  }
+
+  pub(crate) fn dead_letters(&self) -> &ActorRef {
+    &self.dead_letters
+  }
+
+  /// Advances the candidate schedule by one step and returns the next step,
+  /// whether another interval timer should be armed, and the generation token
+  /// for that interval timer.
+  pub(crate) fn next_step(&self) -> (TailChoppingStep, bool, u64) {
+    self.state.with(|state| {
+      let step = state.schedule.next_candidate();
+      let arm_next = state.schedule.should_arm_next_interval();
+      let generation = if arm_next {
+        state.interval_gen = state.interval_gen.wrapping_add(1);
+        state.interval_gen
+      } else {
+        state.interval_gen
+      };
+      (step, arm_next, generation)
+    })
+  }
+
+  /// Records the `within` timeout key. If the request already completed before
+  /// the key was stored, cancels the timer immediately outside the lock.
+  pub(crate) fn set_within_key(&self, key: ScatterGatherTimeoutKey) {
+    let cancel_now = self.state.with(|state| {
+      if state.schedule.is_completed() {
+        Some(key)
+      } else {
+        state.within_key = Some(key);
+        None
+      }
+    });
+    if let Some(key) = cancel_now {
+      self.cancel_timer(key);
+    }
+  }
+
+  /// Records the active `interval` timer key for `generation`. If the request
+  /// already completed or a newer generation was already recorded, cancels the
+  /// stale `key` immediately outside the lock without disturbing the newer key.
+  pub(crate) fn set_interval_key(&self, generation: u64, key: ScatterGatherTimeoutKey) {
+    let (cancel_now, previous) = self.state.with(|state| {
+      let stale = state.schedule.is_completed()
+        || generation < state.interval_gen
+        || state.interval_key.is_some_and(|(stored_gen, _)| stored_gen >= generation);
+      if stale {
+        (Some(key), None)
+      } else {
+        (None, state.interval_key.replace((generation, key)).map(|(_, prev)| prev))
+      }
+    });
+    if let Some(key) = cancel_now {
+      self.cancel_timer(key);
+    }
+    if let Some(prev) = previous {
+      self.cancel_timer(prev);
+    }
+  }
+
+  /// Completes this request with `message` if it has not yet completed.
+  pub(crate) fn complete(&self, message: Message) {
+    self.complete_with(message, || {});
+  }
+
+  /// Completes this request with `message`, invokes `on_completion` outside the
+  /// lock, cancels pending timers, and delivers the winning message to `sender`.
+  pub(crate) fn complete_with(&self, message: Message, on_completion: impl FnOnce()) {
+    let (winner, within_key, interval_key) = self.state.with(|state| {
+      if state.schedule.complete() {
+        (state.sender.take(), state.within_key.take(), state.interval_key.take().map(|(_, key)| key))
+      } else {
+        (None, None, None)
+      }
+    });
+    on_completion();
+    if let Some(key) = interval_key {
+      self.cancel_timer(key);
+    }
+    if let Some(key) = within_key {
+      self.cancel_timer(key);
+    }
+    if let Some(recipient) = winner {
+      recipient.send_message(message, self.dead_letters.clone());
+    }
+  }
+
+  fn cancel_timer(&self, key: ScatterGatherTimeoutKey) {
+    if let Some(system) = self.system.upgrade() {
+      let _cancelled = system.cancel_scatter_gather_timeout(key);
+    }
+  }
+}

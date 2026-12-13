@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: switch_map
+domain_code: SSM
+requirements:
+- id: SRS-SSM-000
+  parent: null
+  title: Pekko v2.0.0 との switchMap 互換
+  description: 新しい部分ストリームへの切り替え、前の部分ストリームの取り消し、最後の部分ストリームを待つ完了、失敗と取り消しの伝え方、上流への背圧の無さが
+    Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:40-135
+- id: SRS-SSM-001
+  parent: SRS-SSM-000
+  title: 切り替えと前の部分ストリーム
+  description: 新しい要素で前の部分ストリームを取り消して切り替え、取り消した部分ストリームの遅れた要素と完了は無視し、上流へ背圧をかけないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-129
+- id: SRS-SSM-002
+  parent: SRS-SSM-000
+  title: 完了と失敗
+  description: 上流が完了しても最後の部分ストリームを待ち、失敗と取り消しでは現在の部分ストリームを取り消すこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-131

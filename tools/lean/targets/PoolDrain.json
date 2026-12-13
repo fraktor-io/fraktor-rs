@@ -1,0 +1,38 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/executor.rs",
+    "crates/fraktor-actor-kernel-domain/src/executor/pool_drain_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/PoolDrain.lean",
+    "tools/lean/PoolDrain/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "PoolDrain/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::executor::pool_drain_decision::PoolDrainDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "PoolDrain.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/PoolDrain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/PoolDrain/Funs.lean"
+      }
+    ]
+  }
+}

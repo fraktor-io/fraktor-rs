@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "main": "event_stream_subscriptions",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 4,
+  "full_timeout_sec": 600
+}

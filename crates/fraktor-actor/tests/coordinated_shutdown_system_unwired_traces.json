@@ -1,0 +1,3 @@
+{
+"unwiredTest":[{"action":"initUnwired","system":{"actorAlive":true,"configRejected":false,"directTerminated":false,"mode":{"tag":"Unwired","value":{"#tup":[]}},"reason":{"tag":"NoReason","value":{"#tup":[]}},"runByTerminate":true,"runDone":false,"terminateActorSystem":true,"terminated":false,"waitsForActor":false}},{"action":"runCustom","system":{"actorAlive":true,"configRejected":false,"directTerminated":false,"mode":{"tag":"Unwired","value":{"#tup":[]}},"reason":{"tag":"CustomReason","value":{"#tup":[]}},"runByTerminate":true,"runDone":true,"terminateActorSystem":true,"terminated":false,"waitsForActor":false}}]
+}

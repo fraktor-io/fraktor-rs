@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/fatal_stop_unwind.qnt",
+  "main": "fatal_stop_unwind",
+  "invariant": "invariant",
+  "max_steps": 12,
+  "timeout_sec": 60,
+  "full_max_steps": 16,
+  "full_timeout_sec": 90
+}

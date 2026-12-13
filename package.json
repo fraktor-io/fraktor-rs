@@ -1,0 +1,20 @@
+{
+  "name": "fraktor-rs",
+  "private": true,
+  "description": "Pekko port of fraktor-rs. aislop runs as a machine gate for AI-generated code quality.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "check:aislop": "python3 scripts/local_rust_pause_guard.py && node scripts/aislop-check-bootstrap.mjs check",
+    "test:aislop": "node scripts/aislop-check-bootstrap.mjs test",
+    "postinstall": "patch-package"
+  },
+  "devDependencies": {
+    "@informalsystems/quint": "0.35.0",
+    "aislop": "0.24.1",
+    "patch-package": "8.0.1"
+  },
+  "//overrides": "tar は修正済みの 8 に寄せる（#782）。aislop@0.24.1 は tar 依存を外したが、@informalsystems/quint はまだ tar@^7 を要求する。Quint の download.js は tar 8 の extract を stream として使うので、patches/ で await tar.extract({ file }) に直している。Quint が tar 8 に移ったら、この overrides と patches/ を外す（#809）。",
+  "overrides": {
+    "tar": "^8.0.2"
+  }
+}

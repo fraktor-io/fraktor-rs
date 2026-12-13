@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_quarantine
+domain_code: RQU
+requirements:
+- id: EARS-RQU-001
+  parent: SRS-RQU-001
+  pattern: event_driven
+  text: 検疫を要求されたとき、association は要求した UID が現在の確定 UID に一致し、検疫未登録の場合にだけ、その UID を検疫済みにしてからイベントを発行しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:211-220
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-596
+- id: EARS-RQU-002
+  parent: SRS-RQU-001
+  pattern: unwanted
+  text: もし検疫を要求した UID が不明、未確定、または現在の UID と異なる場合、association は検疫状態を維持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-561
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:598-619
+- id: EARS-RQU-003
+  parent: SRS-RQU-002
+  pattern: state_driven
+  text: 現在の UID が検疫済みの間、association は通知中に再入した送信も含め通常送信を破棄し、探索用の ActorSelectionMessage と制御送信は許容しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:333-341
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:468-476
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:559-594
+  - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/PiercingShouldKeepQuarantineSpec.scala:63-84
+- id: EARS-RQU-004
+  parent: SRS-RQU-002
+  pattern: event_driven
+  text: 検疫済みの UID と同じ UID でハンドシェイクしたとき、association は通常送信の遮断を維持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-165
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-299
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
+  - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/PiercingShouldKeepQuarantineSpec.scala:63-84
+- id: EARS-RQU-005
+  parent: SRS-RQU-002
+  pattern: event_driven
+  text: 同じアドレスの別の未検疫 UID とハンドシェイクが完了したとき、association は新しい世代との通常通信を再開できるようにし、旧 UID の検疫記録を保持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-219
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
+  - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/RemoteQuarantinePiercingSpec.scala:80-112
+  - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/RemoteRestartedQuarantinedSpec.scala:74-99
+- id: EARS-RQU-006
+  parent: SRS-RQU-002
+  pattern: unwanted
+  text: もし受信検査の時点で封筒が保持する association の送信元 UID が検疫済みの場合、受信側は制御・通常・大メッセージのどのレーンでも、その封筒を破棄しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:511-522
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-991
+  - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:472-480
+- id: EARS-RQU-007
+  parent: SRS-RQU-001
+  pattern: state_driven
+  text: 検疫済み UID の封筒を破棄する処理の間、受信側は heartbeat、heartbeat を含む ActorSelectionMessage、Quarantined への返信と、通知伝播が無効な場合の harmless の相手への返信を抑止しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:563-594
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-83
+  - remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala:69-127
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:157-208
+- id: EARS-RQU-008
+  parent: SRS-RQU-003
+  pattern: event_driven
+  text: 検疫済みの送信レーンのアイドル停止期限が来たとき、association はレーンを停止し、登録の削除期限までは検疫記録を保持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:653-678
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:113-155
+- id: EARS-RQU-009
+  parent: SRS-RQU-003
+  pattern: event_driven
+  text: 未使用時間が remove-quarantined-association-after に達した検疫済み association を除去するとき、レジストリは古い送信キューとタイマを閉じ、その association からの送信を止めなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:356-369
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-651
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:471-477
+  - remote/src/test/scala/org/apache/pekko/remote/artery/ActorRefResolveCacheQuarantineSpec.scala:42-65

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_dsl_topology
+domain_code: GDT
+requirements:
+- id: SRS-GDT-000
+  parent: null
+  title: Pekko v2.0.0 との GraphDSL 配線・Shape 整合・逆向き配線・部分グラフ・SourceSink 互換
+  description: GraphDSL.Builder によるポート接続・~> / <~ 自動割当・未接続ポート検出・fromGraph 変換・SourceSink
+    購読タイムアウトが Apache Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1683-1980
+  - stream/src/main/scala/org/apache/pekko/stream/Shape.scala:83-390
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:38-118
+- id: SRS-GDT-001
+  parent: SRS-GDT-000
+  title: GraphDSL.Builder のポート配線・二重接続拒否・空きポート自動割当
+  description: Builder は未接続ポートを管理し、二重接続や非公開未接続ポート残存を拒否し、~> / <~ の暗黙配線で最小未接続ポートを割り当てること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1702-1975
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala:25-135
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala:30-260
+- id: SRS-GDT-002
+  parent: SRS-GDT-000
+  title: 部分グラフ変換と SourceSink 購読タイムアウト制御
+  description: Flow/Source/Sink/RunnableGraph.fromGraph は Shape 整合を保ち、SourceSink は購読前タイムアウト
+    3 モードを原典どおり処理すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:514
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:70-94
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala:25-86

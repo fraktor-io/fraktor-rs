@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_context_log_real_system.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/actor_context_log_real_system_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "actor_context_log_real_system_mbt_test",
+  "test": "actor_context_log_real_system_rejects_dropping_trace",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_log_real_system_drops_trace_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

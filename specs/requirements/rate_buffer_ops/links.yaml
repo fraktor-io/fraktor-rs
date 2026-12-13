@@ -1,0 +1,396 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: rate_buffer_ops
+domain_code: SRB
+quint:
+  spec: crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+scenarios:
+  SCN-SRB-001:
+    quint_runs:
+    - bufferBackpressureAndDrainTest
+    quint_invariants:
+    - bufferSizeNeverExceedsCap
+    - bufferDirectPassthrough
+    - bufferDrainsBeforeComplete
+    - backpressureStopsPullWhenFull
+    quint_actions:
+    - bufPushDirect
+    - bufEnqueue
+    - bufPull
+    - bufUpstreamComplete
+    mbt_replays:
+    - mbt-replays/stream-rate-buffer-ops.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::pass_elements_through_normally_in_backpressured_mode
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::accept_elements_that_fit_in_the_buffer_while_downstream_is_silent
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_head_elements_if_buffer_is_full_and_configured_so
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_tail_elements_if_buffer_is_full_and_configured_so
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::drop_all_elements_if_buffer_is_full_and_configured_so
+    - crates/fraktor-stream-testkit/tests/flow_buffer_spec.rs::fail_upstream_if_buffer_is_full_and_configured_so
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1052
+    - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
+  SCN-SRB-002:
+    quint_runs:
+    - batchDeferAndReseedTest
+    - conflateZeroCostTest
+    quint_invariants:
+    - batchPendingBackpressures
+    - batchPreservesPendingOnFlush
+    - conflateNeverBackpressures
+    quint_actions:
+    - batchPushAggregate
+    - batchPushDeferPending
+    - batchPullFlush
+    - conflatePush
+    - conflatePull
+    mbt_replays:
+    - mbt-replays/stream-rate-buffer-ops.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/fraktor-stream-testkit/tests/flow_batch_spec.rs::backpressure_subscriber_when_upstream_is_slower
+    - crates/fraktor-stream-testkit/tests/flow_batch_spec.rs::restart_and_continue_when_pending_element_cost_fn_throws_during_flush
+    - crates/fraktor-stream-testkit/tests/flow_batch_weighted_spec.rs::not_aggregate_heavy_elements
+    - crates/fraktor-stream-testkit/tests/flow_conflate_spec.rs::conflate_elements_while_downstream_is_silent
+    - crates/fraktor-stream-testkit/tests/flow_conflate_spec.rs::resume_when_aggregate_throws_and_a_resuming_decider_is_used
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1057-1195
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2525
+  SCN-SRB-003:
+    quint_runs:
+    - expandPullAndCompleteTest
+    - expandWaitsForPullBeforeCompleteTest
+    quint_invariants:
+    - expandCompletesWhenExpandedAndUpstreamDone
+    quint_actions:
+    - expandPush
+    - expandPullFromIter
+    - expandUpstreamComplete
+    mbt_replays:
+    - mbt-replays/stream-rate-buffer-ops.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_runs_replay
+    - crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs::rate_buffer_ops_rejects_mutants
+    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::do_not_drop_last_element
+    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::complete_immediately_on_upstream_finish_if_expanded_is_true
+    - crates/fraktor-stream-testkit/tests/flow_expand_spec.rs::backpressure_publisher_when_subscriber_is_slower
+    - crates/fraktor-stream-testkit/tests/flow_extrapolate_spec.rs::always_emit_the_initial_element_first
+    - crates/fraktor-stream-testkit/tests/flow_extrapolate_spec.rs::fail_stream_when_extrapolator_iterator_throws_during_upstream_completion
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1219-1319
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2555-2610
+negative_control_runs:
+  bugBufferEnqueueWhenOutAvailableTest:
+    ears_ids:
+    - EARS-SRB-001
+    breaks:
+    - bufferDirectPassthrough
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugBackpressurePullsWhenFullTest:
+    ears_ids:
+    - EARS-SRB-002
+    breaks:
+    - backpressureStopsPullWhenFull
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugBufferCompleteDropsQueuedTest:
+    ears_ids:
+    - EARS-SRB-003
+    breaks:
+    - bufferDrainsBeforeComplete
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugBatchDropsPendingOnFlushTest:
+    ears_ids:
+    - EARS-SRB-004
+    breaks:
+    - batchPreservesPendingOnFlush
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugExpandStaysRunningAfterExpandedCompleteTest:
+    ears_ids:
+    - EARS-SRB-005
+    breaks:
+    - expandCompletesWhenExpandedAndUpstreamDone
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: pass elements through normally in backpressured mode
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: pass elements through normally in backpressured mode with buffer size one
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: pass elements through a chain of backpressured buffers of different size
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: accept elements that fit in the buffer while downstream is silent
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: drop head elements if buffer is full and configured so
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: drop tail elements if buffer is full and configured so
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: drop all elements if buffer is full and configured so
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: fail upstream if buffer is full and configured so
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala
+  case: work with $strategy if buffer size of one
+  scenarios:
+  - SCN-SRB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: pass-through elements unchanged when there is no rate difference
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: aggregate elements while downstream is silent
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: work on a variable rate chain
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: backpressure subscriber when upstream is slower
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: work with a buffer and fold
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: fail stream when costFn throws and supervision is Stop
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: fail stream when costFn throws and supervision defaults to Stop
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: resume when costFn throws and supervision is Resume
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: keep the accumulated batch when costFn throws and supervision is Resume
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: reset the accumulated batch when costFn throws and supervision is Restart
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: restart and continue when pending element costFn throws during flush
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: resume and continue when pending element costFn throws during flush
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: stop with the original exception when pending element costFn throws during
+    flush
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: complete when pending seed throws at end of stream and supervision is Restart
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: resume when seed throws in onPush and supervision is Resume
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
+  case: resume when aggregate throws in onPush and supervision is Resume
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala
+  case: Not aggregate heavy elements
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: pass-through elements unchanged when there is no rate difference
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: pass-through elements unchanged when there is no rate difference (simple conflate)
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: conflate elements while downstream is silent
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: conflate elements while downstream is silent (simple conflate)
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: work on a variable rate chain
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: work on a variable rate chain (simple conflate)
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: backpressure subscriber when upstream is slower
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: work with a buffer and fold
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: restart when `seed` throws and a restartingDecider is used
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: restart when `aggregate` throws and a restartingDecider is used
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala
+  case: resume when `aggregate` throws and a resumingDecider is used
+  scenarios:
+  - SCN-SRB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: pass-through elements unchanged when there is no rate difference
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: expand elements while upstream is silent
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: do not drop last element
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: work on a variable rate chain
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: backpressure publisher when subscriber is slower
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: work properly with finite extrapolations
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: fail stream when expander throws and supervision is Stop
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: fail stream when expander throws and supervision defaults to Stop
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: resume and keep current extrapolation when expander throws
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: complete immediately on upstream finish if expanded is true
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: restart and reset current extrapolation when expander throws
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: resume when iterator produced by expander throws during iteration
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: restart when iterator produced by expander throws during iteration
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: fail stream when iterator throws during upstream completion
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: resume and complete when iterator throws during upstream completion with no
+    pending pull
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala
+  case: resume when iterator throws during onPull with expanded = true
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: pass-through elements unchanged when there is no rate difference
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: extrapolate from elements while upstream is silent
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: always emit the initial element first
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: do not drop the last element
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: work on a variable rate chain
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: backpressure publisher when subscriber is slower
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: work properly with finite extrapolations
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: stop when extrapolator throws during iterator evaluation
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: resume when extrapolator throws during iterator evaluation
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: restart when extrapolator throws during iterator evaluation
+  scenarios:
+  - SCN-SRB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala
+  case: fail stream when extrapolator iterator throws during upstream completion
+  scenarios:
+  - SCN-SRB-003
+gaps: []

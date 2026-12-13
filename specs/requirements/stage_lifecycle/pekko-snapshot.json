@@ -1,0 +1,102 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala": {
+      "cases": [
+        {
+          "line": 166,
+          "name": "read N and emit N before completing"
+        },
+        {
+          "line": 170,
+          "name": "read N should not emit if upstream completes before N is sent"
+        },
+        {
+          "line": 174,
+          "name": "read N should not emit if upstream fails before N is sent"
+        },
+        {
+          "line": 184,
+          "name": "read N should provide elements read if onComplete happens before N elements have been seen"
+        },
+        {
+          "line": 193,
+          "name": "emit all things before completing"
+        },
+        {
+          "line": 207,
+          "name": "emit properly after empty iterable"
+        },
+        {
+          "line": 213,
+          "name": "emit properly when using split iterator"
+        },
+        {
+          "line": 219,
+          "name": "invoke lifecycle hooks in the right order"
+        },
+        {
+          "line": 301,
+          "name": "not allow push from constructor"
+        },
+        {
+          "line": 314,
+          "name": "not allow pull from constructor"
+        },
+        {
+          "line": 327,
+          "name": "give a good error message if in handler missing"
+        },
+        {
+          "line": 348,
+          "name": "give a good error message if out handler missing"
+        },
+        {
+          "line": 375,
+          "name": "give a good error message if out handler missing with downstream boundary"
+        },
+        {
+          "line": 400,
+          "name": "give a good error message if handler missing with downstream publisher"
+        },
+        {
+          "line": 426,
+          "name": "give a good error message if handler missing when stage is an island"
+        },
+        {
+          "line": 452,
+          "name": "give a good error message if sub source is pushed twice"
+        }
+      ],
+      "lines": 461
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala": {
+      "cases": [
+        {
+          "line": 106,
+          "name": "still be alive after all ports have been closed until explicitly closed"
+        },
+        {
+          "line": 137,
+          "name": "still be alive after all ports have been closed until explicitly failed"
+        },
+        {
+          "line": 168,
+          "name": "still be alive after all ports have been closed until implicitly failed (via exception)"
+        },
+        {
+          "line": 199,
+          "name": "close down early if keepAlive is not requested"
+        }
+      ],
+      "lines": 220
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala": {
+      "lines": 985
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

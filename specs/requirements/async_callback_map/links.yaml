@@ -1,0 +1,951 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_callback_map
+domain_code: SAM
+quint:
+  spec: crates/fraktor-stream-kernel/specs/async_callback_map.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+scenarios:
+  SCN-SAM-001:
+    quint_runs:
+    - asyncCallbackOrderAndStopTest
+    quint_invariants:
+    - preStartDeliveredBeforeRunning
+    - noHandlerAfterStop
+    quint_actions:
+    - cbInvokePreStart
+    - cbOnStartFlush
+    - cbInvokeRunning
+    - cbStop
+    - cbInvokeAfterStopFeedback
+    mbt_replays:
+    - mbt-replays/stream-async-callback-map.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_a_flush_that_loses_the_early_events
+    - crates/fraktor-stream-testkit/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_invoke_early
+    - crates/fraktor-stream-testkit/tests/async_callback_spec.rs::the_support_for_async_callbacks_must_fail_the_feedback_future_if_stage_is_stopped
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1462-1530
+  SCN-SAM-002:
+    quint_runs:
+    - mapAsyncOrderedAndReversePartitionTest
+    - scanAsyncZeroBeforeElemsTest
+    quint_invariants:
+    - inFlightLeqParallelism
+    - orderedOutputPreservesSeq
+    - partitionExclusivity
+    - scanZeroBeforeElems
+    - foldEmitsOnlyWhenDrained
+    quint_actions:
+    - selectScanMode
+    - mapPushPartition0
+    - mapPushPartition1
+    - completeSecondSlot
+    - completeHeadSlot
+    - emitHeadOrdered
+    - emitScanZero
+    - completeUpstreamAndFold
+    mbt_replays:
+    - mbt-replays/stream-async-callback-map.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
+    - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_produce_future_elements_in_order
+    - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_run_more_futures_than_requested_parallelism
+    - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_complete_without_requiring_further_demand_parallelism_2
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1355-1475
+    - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:112-172
+  SCN-SAM-003:
+    quint_runs:
+    - mapAsyncUnorderedAndFailFastTest
+    quint_invariants:
+    - inFlightLeqParallelism
+    - deciderCalledAtMostOncePerSlot
+    quint_actions:
+    - selectUnorderedMode
+    - mapPushPartition0
+    - mapPushPartition1
+    - completeSecondSlot
+    - completeHeadSlot
+    - emitUnordered
+    - emitHeadUnordered
+    - failSlotStop
+    mbt_replays:
+    - mbt-replays/stream-async-callback-map.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs::async_callback_map_rejects_a_decider_asked_twice_for_one_failure
+    - crates/fraktor-stream-testkit/tests/flow_map_async_unordered_spec.rs::a_flow_with_map_async_unordered_must_produce_future_elements_in_the_order_they_are_ready
+    - crates/fraktor-stream-testkit/tests/flow_map_async_spec.rs::a_flow_with_map_async_must_not_invoke_the_decider_twice_for_the_same_failed_future
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1325-1337
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1503-1620
+negative_control_runs:
+  bugSkipPreStartFlushOrderTest:
+    ears_ids:
+    - EARS-SAM-001
+    breaks:
+    - preStartDeliveredBeforeRunning
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugInvokeAfterStopTest:
+    ears_ids:
+    - EARS-SAM-002
+    breaks:
+    - noHandlerAfterStop
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugExceedParallelismTest:
+    ears_ids:
+    - EARS-SAM-003
+    breaks:
+    - inFlightLeqParallelism
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugEmitOutOfOrderTest:
+    ears_ids:
+    - EARS-SAM-004
+    breaks:
+    - orderedOutputPreservesSeq
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugStartSamePartitionConcurrentlyTest:
+    ears_ids:
+    - EARS-SAM-005
+    breaks:
+    - partitionExclusivity
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugCallDeciderTwiceTest:
+    ears_ids:
+    - EARS-SAM-006
+    breaks:
+    - deciderCalledAtMostOncePerSlot
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugFoldEmitWhileInFlightTest:
+    ears_ids:
+    - EARS-SAM-007
+    breaks:
+    - foldEmitsOnlyWhenDrained
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugScanEmitBeforeZeroTest:
+    ears_ids:
+    - EARS-SAM-008
+    breaks:
+    - scanZeroBeforeElems
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: invoke without feedback, happy path
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: invoke with feedback, happy path
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: fail the feedback future if stage is stopped
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: invoke early
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: invoke with feedback early
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: accept concurrent input
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: fail the feedback if the handler throws
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: fail the feedback if the handler fails the stage
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala
+  case: behave with multiple async callbacks
+  scenarios:
+  - SCN-SAM-001
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: produce future elements
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: produce future elements in order
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not run more futures than requested parallelism
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: signal future already failed
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: signal future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: signal future failure asap
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: a failure mid-stream MUST cause a failure ASAP (stopping strategy)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: a failure mid-stream must skip element with resume strategy
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: signal error from mapAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: resume after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: resume after already failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: resume after multiple failures
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete without requiring further demand (parallelism = 1)
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete without requiring further demand with already completed future (parallelism
+    = 1)
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete without requiring further demand (parallelism = 2)
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete without requiring further demand with already completed future (parallelism
+    = 2)
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: finish after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: resume when mapAsync throws
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: ignore element when future is completed with null
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: continue emitting after a sequence of nulls
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete without emitting any element after a sequence of nulls only
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: complete stage if future with null result is completed last
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: should handle cancel properly
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not run more futures than configured
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not invoke the decider twice for the same failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not invoke the decider twice for the same already failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not invoke the decider twice for the same failure to produce a future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: log error when future fails with resume supervision
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: log error when mapAsync function throws with resume supervision
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala
+  case: not log when log level is Off and resume supervision is used
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: produce future elements in the order they are ready
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete without requiring further demand (parallelism = 1)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete without requiring further demand with already completed future (parallelism
+    = 1)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete without requiring further demand (parallelism = 2)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete without requiring further demand with already completed future (parallelism
+    = 2)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: not run more futures than requested elements
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: signal future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: signal future failure asap
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: signal error from mapAsyncUnordered
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: resume after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: resume after multiple failures
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: finish after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: resume when mapAsyncUnordered throws
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: ignore element when future is completed with null
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: continue emitting after a sequence of nulls
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete without emitting any element after a sequence of nulls only
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: complete stage if future with null result is completed last
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: handle cancel properly
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: not run more futures than configured
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: log error when future fails with resume supervision
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: log error when mapAsyncUnordered function throws with resume supervision
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala
+  case: not log when log level is Off and resume supervision is used
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: produce future elements
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: produce elements in order of ingestion regardless of future completion order
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: emit completed ordered elements after downstream demand resumes
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: emit completed unordered elements after downstream demand resumes
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: not run more futures than overall parallelism
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: not backpressure when partition slots are busy
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: signal future already failed
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: signal future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: signal future failure asap
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: fail ASAP midstream
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: drop failed elements midstream when resume supervision is in place
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: signal error when constructing future
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: resume after failed future if resume supervision is in place
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: resume after already failed future if resume supervision is in place
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: resume after multiple failures if resume supervision is in place
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: resume (unordered) after multiple failures if resume supervision is in place
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: ignore null-completed futures
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: handle cancel properly
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: 'not run more futures than allowed (maxParallelism: $maxParallelism)'
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: not invoke the decider twice for the same failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: not invoke the decider twice for the same pre-failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: log error when future fails with resume supervision (ordered)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: log error when future fails with resume supervision (unordered)
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala
+  case: not log when log level is Off and resume supervision is used
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: work when using Source.foldAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: work when using Sink.foldAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: work when using Flow.foldAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: work when using Source.foldAsync + Flow.foldAsync + Sink.foldAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: propagate an error
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: complete future with failure when folding function throws
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: not blow up with high request counts
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: signal future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: signal error from foldAsync
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: resume after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: restart after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: resume after multiple failures
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: finish after future failure
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: resume when foldAsync throws
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: restart when foldAsync throws
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: signal NPE when future is completed with null
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: resume when future is completed with null
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: restart when future is completed with null
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: should handle cancel properly
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: complete future and return zero given an empty stream
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala
+  case: complete future and return zero + item given a stream of one item
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: work with a empty source
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: complete after zero-element has been consumed
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: complete after stream has been consumed and pending futures resolved
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: fail after zero-element has been consumed
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: work with a single source
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: work with a large source
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: work with slow futures
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: throw error with a failed source
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: skip error values with a failed scan
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: emit zero with a failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: skip error values and handle stage completion after future get resolved
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: skip error values and handle stage completion before future get resolved
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: skip values with a failed scan
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: skip values with a failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: throw error with a failed scan function
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: throw error with a failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala
+  case: throw error with a null element
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: handle empty source
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: be able to run elements in parallel
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: back-pressure upstream elements when downstream is slow
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: produce elements in the order they are ready
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: not run more functions in parallel then specified
+  scenarios:
+  - SCN-SAM-002
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: resume after failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala
+  case: finish after failed future
+  scenarios:
+  - SCN-SAM-003
+  gaps:
+  - GAP-SAM-001
+gaps:
+- id: GAP-SAM-001
+  kind: unported-stage6
+  issue: '#1893'
+  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6B で実施
+- id: GAP-SAM-002
+  kind: cross-stage-dependency
+  issue: '#1898'
+  note: EventFilter によるログ検証ケースは段 9（#1898）のログ基盤着地後に検証

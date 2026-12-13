@@ -1,0 +1,17 @@
+{
+  "issue": 1844,
+  "behavior": "start_default_loggers は、原典の addLogger の ask と同じく、InitializeLogger をロガー自身でなく /temp の下の一時の返し先から送る。ロガーが sender() に返す LoggerInitialized はロガー自身に戻らない",
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "module": "event_stream_subscriptions",
+  "run": "startLoggersAskFromATemporaryReplyTest",
+  "replay": "event-stream-subscriptions-start-loggers-ask",
+  "evidence": {
+    "operation": "function reference のロガーを Info で start_default_loggers し、Info を publish する",
+    "observation": "ロガーは /temp の下の参照から InitializeLogger を受け、ロガー自身からは受けない",
+    "pending": {
+      "quint": "bugStartLoggersFromLoggerBreaksTheInvariantTest で not(invariant) を手元の quint test で確かめる。CI の記録はまだない",
+      "rust": "再生 event-stream-subscriptions-mutants が変異 start-loggers-from-the-logger を StartLoggers の段の askedFrom の食い違いで退ける。CI の記録はまだない",
+      "before_fix": "送り手をロガー自身に戻すと、event_stream_test の start_default_loggers_asks_each_logger_from_a_temporary_reply_address が落ちることを手元で確かめる。CI の記録はまだない"
+    }
+  }
+}

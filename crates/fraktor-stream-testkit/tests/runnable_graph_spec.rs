@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2015-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `stream-tests/.../scaladsl/RunnableGraphSpec.scala` (#1888).
+
+extern crate fraktor_actor;
+
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  dsl::{RunnableGraph, Sink, Source},
+  materializer::StreamMaterializer,
+};
+
+#[test]
+fn runnable_graph_attribute_operations_preserve_type_and_mat_value() {
+  let mat = StreamMaterializer::defaults();
+  let graph: RunnableGraph<i32> = Source::single(10)
+    .to_mat(Sink::from_materializer(|_up, _m| 10))
+    .with_attributes(Attributes::name("g1"))
+    .add_attributes(Attributes::name("g2"))
+    .named("g3")
+    .async_boundary()
+    .map_materialized_value(|v| v * 3);
+
+  assert_eq!(graph.attributes().name_lifted().as_deref(), Some("g1-g2-g3"));
+  assert!(graph.attributes().is_async());
+  assert_eq!(graph.run(&mat), 30);
+}

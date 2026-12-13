@@ -1,0 +1,808 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Router head actor, pool/group router spawning, initial resize, and router
+//! configuration verification for [`SharedTables`].
+
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+  vec::Vec,
+};
+
+use super::{
+  child_names::ChildNames,
+  dispatcher_mailbox::{BuiltMailbox, DispatcherLookup},
+  executor_value::{ExecutorState, SharedTables, SpawnOrigin, CONFIGURATION_CAUSE},
+};
+use crate::kernel::{
+  actor::{
+    actor_path::ActorPath,
+    actor_ref::{ActorRef, ActorRefKind},
+    deploy::GroupKind,
+    supervision::{ErrorCause, SupervisorStrategy},
+    ActorContext, ActorCreationError, ConfigurationException, PoisonPill, PoolKind, Props, Terminated,
+  },
+  dispatch::{DispatcherKind, DEFAULT_DISPATCHER_ID},
+  message::Message,
+  routing::{
+    AddRoutee, AdjustPoolSize, BalancingRoutingLogic, BroadcastRoutingLogic, ConsistentHashMapping,
+    ConsistentHashingRoutingLogic, GetRoutees, RandomRoutingLogic, RemoveRoutee, Resize, RoundRobinRoutingLogic,
+    RoutedEndpoint, Routee, Routees, Router, RoutingLogic, ScatterGatherFirstCompletedRoutingLogic,
+    SmallestMailboxRoutingLogic, TailChoppingRoutingLogic,
+  },
+  sync::Arc,
+};
+
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::FailureCause;
+use crate::kernel::actor::Actor;
+use crate::kernel::execution_host::catch_unwind;
+/// Mode of a [`RouterHeadActor`]: pool routers own child routees and handle
+/// `AdjustPoolSize`; group routers reference external routees by selection.
+use alloc::format;
+enum RouterHeadMode {
+  Pool { routee_props: Box<Props>, strategy: SupervisorStrategy },
+  Group,
+}
+
+impl RouterHeadMode {
+  /// Returns the strategy the head applies to its children.
+  ///
+  /// A pool supervises its routees with the pool's strategy, as
+  /// `RouterPoolActor` does with `Pool.supervisorStrategy`; unset, it is
+  /// `Pool.defaultSupervisorStrategy`, which escalates every failure of a
+  /// routee to the router's parent. A group has no child routees and keeps
+  /// the actor's default, as `RouterActor` does.
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    match self {
+      | Self::Pool { strategy, .. } => strategy.clone(),
+      | Self::Group => SupervisorStrategy::default_strategy(),
+    }
+  }
+}
+
+pub(super) struct PoolRoutees {
+  endpoint: Arc<RoutedEndpoint>,
+  pub(super) routees: Vec<PreparedRoutee>,
+  /// The recipe of the routees the initial resize adds.
+  routee_props: Box<Props>,
+  /// The problem a resizer that throws in the initial resize refuses the
+  /// pool with (`ActorRefProvider.scala:759-761`).
+  problem: String,
+}
+
+/// The first routees of a pool whose head waits for its parent's `Supervise`.
+pub(super) enum DeferredPool {
+  /// Prepared before the head was registered, as for a child the
+  /// parent's `context.actorOf` creates, with a plan to retry on `Restart`.
+  Prepared(PoolRoutees, Box<PoolPlan>),
+  /// Prepared when the user guardian starts the head, as Pekko's
+  /// `RoutedActorCell.start` creates them inside `point`
+  /// (`routing/RoutedActorCell.scala:114-128`).
+  OnSupervise(Box<PoolPlan>),
+  /// Kept after a deferred pool's initial resize failed so that a parent's
+  /// `Restart` decision retries pool initialization after the failed attempt's
+  /// children have stopped.
+  Retry(Box<PoolPlan>),
+}
+
+/// What the user guardian needs to prepare the first routees of an
+/// attached pool.
+#[derive(Clone)]
+pub(super) struct PoolPlan {
+  /// The guardian that starts the head, which a refused routee fails.
+  pub(super) guardian: ActorRef,
+  pub(super) endpoint: Arc<RoutedEndpoint>,
+  props: Props,
+  head_dispatcher: String,
+  routee_props: Props,
+  count: usize,
+}
+
+/// A first routee of a pool whose deployed props were verified and whose
+/// mailbox was built before the head was registered.
+pub(super) struct PreparedRoutee {
+  path: ActorPath,
+  props: Props,
+  pub(super) mailbox: BuiltMailbox,
+}
+
+/// Sends [`PoisonPill`] to `routee` only when it is a direct child of the
+/// router head actor.
+///
+/// Mirrors `RoutedActorCell.stopIfChild`.
+fn stop_if_child(context: &mut ActorContext<'_>, routee: &Routee) {
+  if let Routee::ActorRef(actor_ref) = routee {
+    if context.child(actor_ref.path().name()).as_ref() == Some(actor_ref) {
+      context.tell(actor_ref, PoisonPill);
+    }
+  }
+}
+
+/// Stops the head once its routees are gone, unless the pool has a resizer.
+///
+/// Mirrors `RouterActor.stopIfAllRouteesRemoved` with
+/// `Pool.stopRouterWhenAllRouteesRemoved`, which is `resizer.isEmpty`.
+fn stop_if_all_routees_removed(context: &mut ActorContext<'_>, routed: &RoutedEndpoint, empty: bool) {
+  if empty && routed.resizable().is_none() {
+    let self_ref = context.self_ref();
+    context.stop(&self_ref);
+  }
+}
+
+/// Adds `change` new routees to a resizable pool, or removes the last
+/// `-change` of them and stops those that are its children.
+///
+/// Mirrors the body of `ResizablePoolCell.resize` and of
+/// `ResizablePoolActor`'s `AdjustPoolSize`: `addRoutees` with new routees,
+/// or `removeRoutees(abandon, stopChild = true)`.
+fn change_pool_size(context: &mut ActorContext<'_>, routed: &RoutedEndpoint, routee_props: &Props, change: i32) {
+  if change > 0 {
+    let added = (0..change)
+      .map(|_| {
+        let child = context.spawn_pool_routee(Props::clone(routee_props));
+        context.watch(&child);
+        Routee::ActorRef(child)
+      })
+      .collect();
+    routed.add_routees(added);
+  } else if change < 0 {
+    let current = routed.routees();
+    let abandon = RoutedEndpoint::abandoned(&current, change);
+    routed.remove_routees(abandon);
+    for routee in abandon {
+      if let Routee::ActorRef(actor_ref) = routee {
+        context.unwatch(actor_ref);
+      }
+    }
+    for routee in abandon {
+      stop_if_child(context, routee);
+    }
+  }
+}
+
+/// The head actor of a pool or group router.
+///
+/// Mirrors `org.apache.pekko.routing.RouterActor` and `RouterPoolActor`:
+/// handles `GetRoutees`, `AddRoutee`, `RemoveRoutee`, `AdjustPoolSize` (pool
+/// only), and `Terminated`, stops itself once all routees have been removed,
+/// preserves children across restarts, and reports unknown head messages as
+/// unhandled.
+struct RouterHeadActor {
+  routed: Option<Arc<RoutedEndpoint>>,
+  mode: RouterHeadMode,
+}
+
+impl Actor for RouterHeadActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(routed) = &self.routed {
+      if message.is::<GetRoutees>() {
+        let sender = context.sender();
+        context.tell(&sender, Routees::new(routed.routees()));
+        return Ok(());
+      }
+      if let Some(add) = message.downcast_ref::<AddRoutee>() {
+        let routee = add.routee().clone();
+        if let Routee::ActorRef(actor_ref) = &routee {
+          context.watch(actor_ref);
+        }
+        routed.add_routee(routee);
+        return Ok(());
+      }
+      if let Some(remove) = message.downcast_ref::<RemoveRoutee>() {
+        let routee = remove.routee().clone();
+        if let Routee::ActorRef(actor_ref) = &routee {
+          context.unwatch(actor_ref);
+        }
+        let empty = routed.remove_routee(&routee);
+        stop_if_child(context, &routee);
+        stop_if_all_routees_removed(context, routed, empty);
+        return Ok(());
+      }
+      if let Some(terminated) = message.downcast_ref::<Terminated>() {
+        let removed = Routee::ActorRef(terminated.target().clone());
+        let empty = routed.remove_routee(&removed);
+        stop_if_all_routees_removed(context, routed, empty);
+        return Ok(());
+      }
+      if let (Some(pool), RouterHeadMode::Pool { routee_props, .. }) = (routed.resizable(), &self.mode) {
+        if message.is::<Resize>() {
+          pool.resize_in_progress(|resizer| {
+            let current = routed.routees();
+            pool.try_report_message_count(&current);
+            let requested = resizer.resize(&current);
+            change_pool_size(context, routed, routee_props, requested);
+          });
+          return Ok(());
+        }
+        if let Some(adjust) = message.downcast_ref::<AdjustPoolSize>() {
+          let current_size = i32::try_from(routed.routees().len()).unwrap_or(i32::MAX);
+          let clamped = pool.resizer().clamp(current_size.wrapping_add(adjust.change()));
+          change_pool_size(context, routed, routee_props, clamped.wrapping_sub(current_size));
+          return Ok(());
+        }
+      }
+      if let Some(adjust) = message.downcast_ref::<AdjustPoolSize>() {
+        if let RouterHeadMode::Pool { routee_props, .. } = &self.mode {
+          let change = adjust.change();
+          if change > 0 {
+            let add_count = change as usize;
+            let mut added = Vec::with_capacity(add_count);
+            for _ in 0..add_count {
+              let child = context.spawn_pool_routee(Props::clone(routee_props));
+              context.watch(&child);
+              added.push(Routee::ActorRef(child));
+            }
+            routed.add_routees(added);
+          } else if change < 0 {
+            let current = routed.routees();
+            let current_size = current.len();
+            if current_size > 1 {
+              let keep_len = current_size.saturating_sub(change.unsigned_abs() as usize).max(1);
+              let kept = current[..keep_len].to_vec();
+              let abandon = &current[keep_len..];
+              routed.set_routees(kept.clone());
+              for (idx, routee) in abandon.iter().enumerate() {
+                if !kept.contains(routee) && !abandon[..idx].contains(routee) {
+                  if let Routee::ActorRef(actor_ref) = routee {
+                    context.unwatch(actor_ref);
+                  }
+                  stop_if_child(context, routee);
+                }
+              }
+            }
+          }
+          return Ok(());
+        }
+      }
+      if !RoutedEndpoint::is_management_message(&message) {
+        routed.route_buffered_message(&context.self_ref(), message, context.sender());
+        return Ok(());
+      }
+    }
+    context.unhandled(message);
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    if let Some(routed) = &self.routed {
+      routed.set_routees(Vec::new());
+    }
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    self.mode.supervisor_strategy()
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Builds the [`RoutingLogic`] for a pool router.
+fn routing_logic_for_pool(pool: &PoolKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
+  match pool {
+    | PoolKind::Broadcast => Arc::new(BroadcastRoutingLogic::new()),
+    | PoolKind::RoundRobin => Arc::new(RoundRobinRoutingLogic::new()),
+    | PoolKind::Random => Arc::new(RandomRoutingLogic::new()),
+    | PoolKind::SmallestMailbox => Arc::new(SmallestMailboxRoutingLogic::new()),
+    | PoolKind::ScatterGatherFirstCompleted { within } => {
+      Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(*within))
+    },
+    | PoolKind::Balancing => Arc::new(BalancingRoutingLogic::new()),
+    | PoolKind::ConsistentHashing { virtual_nodes_factor } => {
+      let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
+      Arc::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping))
+    },
+    | PoolKind::TailChopping { within, interval } => Arc::new(TailChoppingRoutingLogic::new(*within, *interval)),
+  }
+}
+
+/// Builds the [`RoutingLogic`] for a group router.
+fn routing_logic_for_group(kind: &GroupKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
+  match kind {
+    | GroupKind::Broadcast => Arc::new(BroadcastRoutingLogic::new()),
+    | GroupKind::RoundRobin => Arc::new(RoundRobinRoutingLogic::new()),
+    | GroupKind::Random => Arc::new(RandomRoutingLogic::new()),
+    | GroupKind::ScatterGatherFirstCompleted { within } => {
+      Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(*within))
+    },
+    | GroupKind::TailChopping { within, interval } => Arc::new(TailChoppingRoutingLogic::new(*within, *interval)),
+    | GroupKind::ConsistentHashing { virtual_nodes_factor } => {
+      let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
+      Arc::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping))
+    },
+  }
+}
+
+impl SharedTables {
+  /// Builds the message of the router branch of
+  /// `ActorRefProvider.scala:754-761` for a creation at `path`.
+  pub(super) fn router_problem(path: &ActorPath, head: Option<&str>, routee: Option<&str>, mailbox: &str) -> String {
+    let head = Self::effective_dispatcher(head);
+    let routee = Self::effective_dispatcher(routee);
+    format!(
+      "configuration problem while creating [{path}] with router dispatcher [{head}] and mailbox [{mailbox}] and routee dispatcher [{routee}] and mailbox [{mailbox}]"
+    )
+  }
+
+  /// Builds the message of `ActorRefProvider.scala:759-761` for a queue
+  /// factory that threw while creating the router at `path` from `props`.
+  pub(super) fn router_queue_problem(path: &ActorPath, props: &Props) -> String {
+    let head = props
+      .router()
+      .map(|router| router.router_dispatcher.as_deref())
+      .or_else(|| props.group_router().map(|group| group.router_dispatcher.as_deref()))
+      .flatten();
+    Self::router_problem(path, head, props.dispatcher(), Self::effective_mailbox(props.mailbox()))
+  }
+
+  /// Builds the refusal of a router taken from a deployment that names
+  /// none: `FromConfig.verifyConfig`'s exception, wrapped as the router
+  /// branch of `ActorRefProvider.scala:754-759` wraps it.
+  pub(super) fn missing_router_configuration(
+    path: &ActorPath,
+    head: Option<&str>,
+    routee: Option<&str>,
+    mailbox: &str,
+  ) -> ConfigurationException {
+    ConfigurationException::with_source(
+      Self::router_problem(path, head, routee, mailbox),
+      ConfigurationException::new(format!(
+        "Configuration missing for router [{path}] in 'pekko.actor.deployment' section."
+      )),
+    )
+  }
+
+  pub(super) fn verify_router_dispatcher(
+    state: &ExecutorState,
+    head: Option<&str>,
+    routee: Option<&str>,
+    mailbox: &str,
+    path: &ActorPath,
+  ) -> Result<(), ConfigurationException> {
+    let resolved = match Self::lookup_dispatcher_in(state, head) {
+      | DispatcherLookup::Configured(resolved) => resolved,
+      | DispatcherLookup::Undefined => {
+        let routee_dispatcher = Self::effective_dispatcher(routee);
+        return Err(ConfigurationException::new(format!(
+          "Dispatcher [{routee_dispatcher}] not configured for router of {path}"
+        )));
+      },
+      | DispatcherLookup::Broken(error) => {
+        let head = head.unwrap_or(DEFAULT_DISPATCHER_ID);
+        return Err(Self::configuration_problem(path, head, mailbox, error.to_string()));
+      },
+    };
+    if state.dispatchers.kind_of(resolved) == Some(DispatcherKind::Balancing) {
+      return Err(ConfigurationException::new(format!(
+        "Configuration for {path} is invalid - you can not use a 'BalancingDispatcher' as a Router's dispatcher, you can however use it for the routees."
+      )));
+    }
+    Ok(())
+  }
+
+  /// Spawns one routee of the pool `head`: the deployment registered for
+  /// the routee's path overrides `props`, and a refused configuration fails
+  /// the head.
+  pub(crate) fn spawn_pool_routee(&self, head: &ActorRef, props: Props) -> ActorRef {
+    self.try_spawn_pool_routee(head, props).unwrap_or_else(|error| panic!("{error}"))
+  }
+
+  /// Starts a routee of the pool `head`, or returns the configuration
+  /// problem that refuses it.
+  fn try_spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ConfigurationException> {
+    self.assert_can_spawn_under(head);
+    let path = head.path().with_child(&self.next_child_name(head));
+    let props = self.resolve_deployed_props(props, &path, Some(head));
+    self.verify_configuration(&props, &path)?;
+    match self.spawn_child_at(head, props, path, SupervisorStrategy::default_strategy(), SpawnOrigin::Inherited) {
+      | Ok(routee) => Ok(routee),
+      | Err(ActorCreationError::Configuration(error)) => Err(error),
+      | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
+    }
+  }
+
+  pub(super) fn try_spawn_router(
+    &self,
+    props: Props,
+    path: ActorPath,
+    parent: Option<ActorRef>,
+    strategy: SupervisorStrategy,
+    origin: SpawnOrigin,
+    require_unique_name: bool,
+  ) -> Result<ActorRef, ActorCreationError> {
+    let deferred = origin.is_deferred();
+    let head = if let Some(group_config) = props.group_router() {
+      let head_dispatcher =
+        group_config.router_dispatcher.clone().unwrap_or_else(|| String::from(DEFAULT_DISPATCHER_ID));
+      let router = Router::new(routing_logic_for_group(&group_config.kind, group_config.hash_mapping()), Vec::new());
+      Some((head_dispatcher, router, group_config.paths.clone()))
+    } else if let Some(custom) = props.custom_router() {
+      // The original creates the router in `RoutedActorCell.start`, inside the
+      // `try` of `ActorRefProvider.scala:745-762`, so a throw refuses the creation.
+      let router = match catch_unwind(|| custom.create_router()) {
+        | Ok(router) => router,
+        | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
+      };
+      Some((String::from(DEFAULT_DISPATCHER_ID), router, Vec::new()))
+    } else {
+      None
+    };
+    if let Some((head_dispatcher, router, paths)) = head {
+      let head_dispatcher = head_dispatcher.as_str();
+      let (capacities, mailbox) = match self.build_spawn_mailbox(Some(head_dispatcher), props.mailbox(), None, origin) {
+        | Ok(built) => built,
+        | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
+      };
+      let routed = Arc::new(RoutedEndpoint::new(Arc::clone(&mailbox), router, self.dead_letters()));
+      let head_props = props.for_router_head(head_dispatcher, {
+        let routed = Arc::clone(&routed);
+        move || RouterHeadActor { routed: Some(Arc::clone(&routed)), mode: RouterHeadMode::Group }
+      });
+      let head_props = Self::head_failing_with_queue(head_props, &mailbox);
+      let head_ref =
+        ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&routed));
+      let head_ref = self.install_actor(
+        head_ref,
+        Arc::clone(&mailbox),
+        path,
+        head_props,
+        parent,
+        strategy,
+        origin,
+        ActorRefKind::RouterHead,
+        require_unique_name,
+        capacities,
+      )?;
+      let group_routees = paths
+        .iter()
+        .map(|path_str| Routee::ActorSelection(self.actor_selection_from_string(&head_ref, path_str)))
+        .collect();
+      routed.add_routees(group_routees);
+      return Ok(head_ref);
+    }
+
+    let Some(router_config) = props.router().cloned() else {
+      let kind = if parent.is_some() { ActorRefKind::Child } else { ActorRefKind::TopLevel };
+      return self.try_spawn_at(props, path, parent, strategy, origin, kind, require_unique_name);
+    };
+    let head_dispatcher = router_config.router_dispatcher.as_deref().unwrap_or(DEFAULT_DISPATCHER_ID);
+    let routee_props = router_config.enrich_with_pool_dispatcher(props.without_router(), &path);
+    let routee_strategy = router_config.routee_supervisor_strategy();
+    let logic = routing_logic_for_pool(&router_config.pool, router_config.hash_mapping());
+    let (capacities, mailbox) = match self.build_spawn_mailbox(Some(head_dispatcher), props.mailbox(), None, origin) {
+      | Ok(built) => built,
+      | Err(payload) => return Err(Self::refuse_queue(Self::router_queue_problem(&path, &props), payload).into()),
+    };
+    let routees = if origin == SpawnOrigin::Attach {
+      Vec::new()
+    } else {
+      match self.prepare_pool_routees(&path, &props, head_dispatcher, &routee_props, router_config.nr_of_instances) {
+        | Ok(routees) => routees,
+        | Err(error) => {
+          drop(mailbox.close());
+          return Err(error.into());
+        },
+      }
+    };
+    let problem = Self::router_queue_problem(&path, &props);
+    let plan_props = deferred.then(|| (props.clone(), routee_props.clone()));
+    let prepared_routee_props = routee_props.clone();
+    let parent_for_plan = parent.clone();
+    let endpoint = RoutedEndpoint::new(Arc::clone(&mailbox), Router::new(logic, Vec::new()), self.dead_letters());
+    let routed = match router_config.shared_resizer() {
+      | Some(resizer) => endpoint.with_resizer(Arc::clone(resizer)),
+      | None => endpoint,
+    };
+    let routed = Arc::new(routed);
+    let head_props = props.for_router_head(head_dispatcher, {
+      let routed = Arc::clone(&routed);
+      move || RouterHeadActor {
+        routed: Some(Arc::clone(&routed)),
+        mode: RouterHeadMode::Pool { routee_props: Box::new(routee_props.clone()), strategy: routee_strategy.clone() },
+      }
+    });
+    let head_props = Self::head_failing_with_queue(head_props, &mailbox);
+    let head_ref =
+      ActorRef::for_routed(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&routed));
+    let head_key = head_ref.key();
+    // The head's entry takes these numbers when it is registered, so a
+    // routee it adds later goes on after the first ones, including those an
+    // attached pool creates in the user guardian's turn.
+    let first_routees = if origin == SpawnOrigin::Attach { router_config.nr_of_instances } else { routees.len() };
+    self.inner.with(|s| s.entryless_child_names.insert(head_key, ChildNames::after(first_routees)));
+    let installed = self.install_actor(
+      head_ref,
+      Arc::clone(&mailbox),
+      path,
+      head_props,
+      parent,
+      strategy,
+      origin,
+      ActorRefKind::RouterHead,
+      require_unique_name,
+      capacities,
+    );
+    let head_ref = match installed {
+      | Ok(head_ref) => head_ref,
+      | Err(error) => {
+        self.inner.with(|s| s.entryless_child_names.remove(&head_key));
+        return Err(error);
+      },
+    };
+    if let Some((props, routee_props)) = plan_props {
+      let plan = Box::new(PoolPlan {
+        guardian: parent_for_plan.unwrap_or_else(|| self.user_guardian().clone()),
+        endpoint: Arc::clone(&routed),
+        props,
+        head_dispatcher: head_dispatcher.to_string(),
+        routee_props,
+        count: router_config.nr_of_instances,
+      });
+      let pool = if origin == SpawnOrigin::Attach {
+        DeferredPool::OnSupervise(plan)
+      } else {
+        DeferredPool::Prepared(
+          PoolRoutees { endpoint: routed, routees, routee_props: Box::new(prepared_routee_props), problem },
+          plan,
+        )
+      };
+      let displaced = self.inner.with(|s| match s.actors.get_mut(&head_ref.key()) {
+        | Some(entry) => entry.deferred_pool.replace(pool),
+        | None => Some(pool),
+      });
+      drop(displaced);
+    } else {
+      let pool = PoolRoutees { endpoint: routed, routees, routee_props: Box::new(prepared_routee_props), problem };
+      if let Err(error) = self.start_pool_routees(&head_ref, pool) {
+        self.stop(&head_ref);
+        return Err(error.into());
+      }
+    }
+    Ok(head_ref)
+  }
+
+  /// Names the first routees of a pool at `head_path`, lets the deployment
+  /// for each routee's path override `routee_props`, verifies the result and
+  /// builds the routee's mailbox, before the head is registered.
+  ///
+  /// The original creates the routees with the head's `context.actorOf`,
+  /// which refuses a routee whose configuration does not verify or whose
+  /// queue factory throws, and fails the router's creation with a
+  /// `ConfigurationException` that names both the router's and the routees'
+  /// configuration (`ActorRefProvider.scala:745-762`). The port refuses the
+  /// pool before anything is registered.
+  fn prepare_pool_routees(
+    &self,
+    head_path: &ActorPath,
+    props: &Props,
+    head_dispatcher: &str,
+    routee_props: &Props,
+    count: usize,
+  ) -> Result<Vec<PreparedRoutee>, ConfigurationException> {
+    let routees = (0_u64..).take(count).map(|number| {
+      let path = head_path.with_child(&ChildNames::child_name(number));
+      let deployed =
+        self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher));
+      self
+        .verify_configuration(&deployed, &path)
+        .and_then(|()| {
+          self
+            .build_actor_mailbox(deployed.dispatcher(), deployed.mailbox(), deployed.mailbox_requirement(), false)
+            .map_err(|payload| Self::refuse_queue(Self::queue_problem(&path, &deployed), payload))
+        })
+        .map(|mailbox| PreparedRoutee { path, props: deployed, mailbox })
+        .map_err(|routee| {
+          ConfigurationException::with_source(
+            format!(
+              "configuration problem while creating [{head_path}] with router dispatcher [{head_dispatcher}] and \
+                 mailbox [{}] and routee dispatcher [{}] and mailbox [{}]",
+              Self::effective_mailbox(props.mailbox()),
+              Self::effective_dispatcher(routee_props.dispatcher()),
+              Self::effective_mailbox(routee_props.mailbox()),
+            ),
+            routee,
+          )
+        })
+    });
+    let mut prepared = Vec::with_capacity(count);
+    for routee in routees {
+      match routee {
+        | Ok(routee) => prepared.push(routee),
+        | Err(error) => {
+          // A mailbox that never reached the table lets its own executor go
+          // here, as a pinned routee's does when it closes (#256).
+          for routee in prepared {
+            drop(routee.mailbox.1.close());
+          }
+          return Err(error);
+        },
+      }
+    }
+    Ok(prepared)
+  }
+
+  pub(super) fn start_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
+    let endpoint = Arc::clone(&pool.endpoint);
+    let problem = pool.problem.clone();
+    endpoint.hold_until_started(head);
+    if let Err(error) = self.start_held_pool_routees(head, pool) {
+      endpoint.abandon_holding();
+      return Err(error);
+    }
+    if let Err(payload) = catch_unwind(|| endpoint.started()) {
+      endpoint.abandon_holding();
+      self.abandon_initial_routees(head, &endpoint);
+      return Err(Self::refuse_queue(problem, payload));
+    }
+    Ok(())
+  }
+
+  /// Starts the first routees of `pool` and runs its initial resize, while
+  /// its endpoint holds what is sent to the pool.
+  fn start_held_pool_routees(&self, head: &ActorRef, pool: PoolRoutees) -> Result<(), ConfigurationException> {
+    let mut initial_routees = Vec::with_capacity(pool.routees.len());
+    for PreparedRoutee { path, props, mailbox: (capacities, mailbox) } in pool.routees {
+      let routee_ref =
+        ActorRef::for_mailbox(Self::spawn_actor_id(&self.inner, &path), Arc::new(path.clone()), Arc::clone(&mailbox));
+      let result = self.install_actor(
+        routee_ref,
+        mailbox,
+        path,
+        props,
+        Some(head.clone()),
+        SupervisorStrategy::default_strategy(),
+        SpawnOrigin::Inherited,
+        ActorRefKind::Child,
+        false,
+        capacities,
+      );
+      let Ok(routee_ref) = result else {
+        pool.endpoint.set_routees(initial_routees);
+        return Ok(());
+      };
+      self.watch(head, &routee_ref);
+      initial_routees.push(Routee::ActorRef(routee_ref));
+    }
+    pool.endpoint.set_routees(initial_routees);
+    self.initial_resize(head, &pool.endpoint, &pool.routee_props, pool.problem)
+  }
+
+  /// Runs the initial resize of a pool with a resizer, after its first
+  /// routees and before it starts.
+  ///
+  /// Mirrors `ResizablePoolCell.preSuperStart`, which calls
+  /// `resize(initial = true)` from `RoutedActorCell.start` once the
+  /// `nrOfInstances` routees are added. The resizer runs outside every lock.
+  fn initial_resize(
+    &self,
+    head: &ActorRef,
+    endpoint: &RoutedEndpoint,
+    routee_props: &Props,
+    problem: String,
+  ) -> Result<(), ConfigurationException> {
+    let Some(pool) = endpoint.resizable() else {
+      return Ok(());
+    };
+    if !pool.take_initial_resize() {
+      return Ok(());
+    }
+    // The original's `start` runs `preSuperStart` inside the `try` of
+    // `ActorRefProvider.scala:745-762`, so a resizer that throws in
+    // `isTimeForResize(0)` or `resize`, or a routee it asks for that is
+    // refused, refuses the router.
+    let due = match catch_unwind(|| pool.resizer().is_time_for_resize(0)) {
+      | Ok(due) => due,
+      | Err(payload) => {
+        self.abandon_initial_routees(head, endpoint);
+        return Err(Self::refuse_queue(problem, payload));
+      },
+    };
+    if !due {
+      return Ok(());
+    }
+    let current = endpoint.routees();
+    let prior_record = pool.snapshot_exploring_record();
+    let requested = match catch_unwind(|| {
+      pool.try_report_message_count(&current);
+      pool.resizer().resize(&current)
+    }) {
+      | Ok(requested) => requested,
+      | Err(payload) => {
+        if let Some(record) = prior_record {
+          pool.restore_exploring_record(record);
+        }
+        self.abandon_initial_routees(head, endpoint);
+        return Err(Self::refuse_queue(problem, payload));
+      },
+    };
+    if requested > 0 {
+      for _ in 0..requested {
+        match self.try_spawn_pool_routee(head, routee_props.clone()) {
+          | Ok(routee) => {
+            self.watch(head, &routee);
+            endpoint.add_routee(Routee::ActorRef(routee));
+          },
+          | Err(error) => {
+            if let Some(record) = prior_record {
+              pool.restore_exploring_record(record);
+            }
+            self.abandon_initial_routees(head, endpoint);
+            return Err(error);
+          },
+        }
+      }
+    } else if requested < 0 {
+      let abandon = RoutedEndpoint::abandoned(&current, requested);
+      endpoint.remove_routees(abandon);
+      for routee in abandon {
+        if let Routee::ActorRef(actor_ref) = routee {
+          self.unwatch(head, actor_ref);
+          actor_ref.tell(PoisonPill, head.clone());
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// Stops the routees a pool whose start is refused has made.
+  fn abandon_initial_routees(&self, head: &ActorRef, endpoint: &RoutedEndpoint) {
+    let started = endpoint.routees();
+    endpoint.set_routees(Vec::new());
+    for routee in started {
+      if let Routee::ActorRef(actor_ref) = routee {
+        self.unwatch(head, &actor_ref);
+        actor_ref.tell(PoisonPill, head.clone());
+      }
+    }
+  }
+
+  /// Prepares and starts the first routees of an attached pool in its
+  /// guardian's turn, with the deployment for each routee's path applied.
+  pub(super) fn start_planned_pool(&self, head: &ActorRef, plan: PoolPlan) -> Result<(), ConfigurationException> {
+    let PoolPlan { endpoint, props, head_dispatcher, routee_props, count, .. } = plan;
+    let routees = self.prepare_pool_routees(&head.path(), &props, &head_dispatcher, &routee_props, count)?;
+    let problem = Self::router_queue_problem(&head.path(), &props);
+    self.start_pool_routees(head, PoolRoutees { endpoint, routees, routee_props: Box::new(routee_props), problem })
+  }
+
+  /// Fails `guardian` for a routee of an attached pool that was refused:
+  /// Pekko's `RoutedActorCell.start` throws outside the `catchFailures` of
+  /// `point`, so the guardian's `systemInvoke` fails and the root guardian
+  /// stops it (`RepointableActorRef.scala:112-131`,
+  /// `ActorRefProvider.scala:525-529`). The head never started, so it is
+  /// released as unstarted before the guardian stops.
+  pub(super) fn fail_guardian_for_routees(&self, guardian: &ActorRef, head: &ActorRef, error: ConfigurationException) {
+    self.abort_unstarted_child(head.key());
+    let message = error.to_string();
+    let cause = ErrorCause::from_payload(Box::new(error));
+    self.guardian_failed(guardian, CONFIGURATION_CAUSE, Some(&message), Some(cause));
+  }
+}

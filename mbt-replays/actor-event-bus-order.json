@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "actor-event-bus-order-publish-from-subscriber",
+    "actor-event-bus-order-stop-keeps-classifier",
+    "actor-event-bus-order-subscription-order",
+    "actor-event-bus-order-unsubscribe-keeps-watch"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::event::actor_event_bus::tests::actor_event_bus_order_mbt_test::actor_event_bus_order_matches_quint_spec"
+}

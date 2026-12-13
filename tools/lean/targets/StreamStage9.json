@@ -1,0 +1,48 @@
+{
+  "rust_paths": [
+    "crates/fraktor-stream-kernel-domain/src/actor_interop.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/ack_gate_admission.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/ack_push.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_element_decision.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/actor_ref_message_class.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/completion_strategy_kind.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/draining_completion.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/sink_ack_step.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/sink_push_step.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/tell_outcome.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/terminal_signal.rs",
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/terminated_routing.rs",
+    "crates/fraktor-stream-kernel-domain/src/buffering/overflow_strategy_kind.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/StreamStage9.lean",
+    "tools/lean/StreamStage9/*"
+  ],
+  "axioms_file": "StreamStage9/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "start_from": "crate::actor_interop::ack_gate::AckGate::admit,crate::actor_interop::ack_gate::AckGate::after_admission,crate::actor_interop::ack_gate::AckGate::try_push,crate::actor_interop::actor_ref_element_decision::ActorRefElementDecision::decide,crate::actor_interop::actor_ref_element_decision::ActorRefElementDecision::buffer_len_after,crate::actor_interop::actor_ref_element_decision::ActorRefElementDecision::dropped_from_buffer,crate::actor_interop::actor_ref_element_decision::ActorRefElementDecision::fails_stage,crate::actor_interop::actor_ref_message_class::ActorRefMessageClass::classify,crate::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer::validate,crate::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer::max,crate::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer::on_push,crate::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer::on_ack,crate::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer::finishes_on_upstream_finish,crate::actor_interop::draining_completion::DrainingCompletion::completes,crate::actor_interop::stage_actor_dispatch::StageActorDispatch::tell_outcome,crate::actor_interop::stage_actor_dispatch::StageActorDispatch::after_tell,crate::actor_interop::stage_actor_dispatch::StageActorDispatch::after_drain,crate::actor_interop::stage_actor_dispatch::StageActorDispatch::is_stopped,crate::actor_interop::terminal_signal::TerminalSignal::new,crate::actor_interop::terminal_signal::TerminalSignal::signal,crate::actor_interop::terminal_signal::TerminalSignal::is_signalled,crate::actor_interop::terminal_signal::TerminalSignal::abrupt_on_post_stop,crate::actor_interop::terminated_routing::TerminatedRouting::route",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "StreamStage9.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/StreamStage9/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/StreamStage9/Funs.lean"
+      }
+    ]
+  }
+}

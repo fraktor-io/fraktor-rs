@@ -1,0 +1,36 @@
+{
+  "rust_paths": [
+    "crates/fraktor-stream-kernel-domain/Cargo.toml",
+    "crates/fraktor-stream-kernel-domain/src/lib.rs",
+    "crates/fraktor-stream-kernel-domain/src/termination_signal.rs",
+    "crates/fraktor-stream-kernel-domain/src/termination_signal/*"
+  ],
+  "lean_paths": [
+    "tools/lean/StreamStage8.lean",
+    "tools/lean/StreamStage8/*"
+  ],
+  "axioms_file": "StreamStage8/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "start_from": "crate::termination_signal::termination_state::TerminationState::new,crate::termination_signal::termination_state::TerminationState::try_complete,crate::termination_signal::termination_state::TerminationState::register,crate::termination_signal::termination_state::TerminationState::signal",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "StreamStage8.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/StreamStage8/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/StreamStage8/Funs.lean"
+      }
+    ]
+  }
+}

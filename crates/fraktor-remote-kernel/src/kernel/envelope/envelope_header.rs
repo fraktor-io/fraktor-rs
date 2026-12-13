@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The whole envelope header: the fixed part, the metadata container, and the literals
+//! (`EnvelopeBufferPool.scala:421-523`).
+
+use alloc::{string::String, vec::Vec};
+
+use fraktor_remote_kernel_domain::envelope_header::{FixedHeader, HeaderTag, LeWord};
+
+use super::{EnvelopeError, HeaderRef};
+
+/// The header `HeaderBuilder` writes before the serialized message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvelopeHeader {
+  /// The protocol version.
+  pub version: u8,
+  /// The ActorRef compression table version.
+  pub actor_ref_table_version: u8,
+  /// The class-manifest compression table version.
+  pub manifest_table_version: u8,
+  /// The UID of the sending system.
+  pub origin_uid: u64,
+  /// The serializer identifier.
+  pub serializer: u32,
+  /// The sender; `None` is written and read as the empty literal (`emptyAsNull`).
+  pub sender: Option<HeaderRef>,
+  /// The recipient; `None` is written and read as the empty literal (`emptyAsNull`).
+  pub recipient: Option<HeaderRef>,
+  /// The class manifest.
+  pub manifest: HeaderRef,
+  /// The remote-instrument metadata, when present.
+  pub metadata: Option<Vec<u8>>,
+}
+
+impl EnvelopeHeader {
+  /// Appends the header to `out` (`writeHeader`); the payload follows it.
+  ///
+  /// # Errors
+  ///
+  /// [`EnvelopeError::InvalidLiteral`] for a literal longer than 65535 bytes.
+  pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), EnvelopeError> {
+    let start = out.len();
+    let mut literals = Vec::new();
+    let mut section = FixedHeader::WIDTH;
+    if let Some(metadata) = &self.metadata {
+      section += 4 + metadata.len();
+    }
+    let absent = HeaderRef::Literal(String::new());
+    let sender_tag = Self::tag(self.sender.as_ref().unwrap_or(&absent), &mut literals, &mut section)?;
+    let recipient_tag = Self::tag(self.recipient.as_ref().unwrap_or(&absent), &mut literals, &mut section)?;
+    let manifest_tag = Self::tag(&self.manifest, &mut literals, &mut section)?;
+    let fixed = FixedHeader {
+      version: self.version,
+      flags: if self.metadata.is_some() { FixedHeader::METADATA_PRESENT_FLAG } else { 0 },
+      actor_ref_table_version: self.actor_ref_table_version,
+      manifest_table_version: self.manifest_table_version,
+      origin_uid: self.origin_uid,
+      serializer: self.serializer,
+      sender_tag,
+      recipient_tag,
+      manifest_tag,
+    };
+    out.extend_from_slice(&fixed.encode());
+    if let Some(metadata) = &self.metadata {
+      let width = u32::try_from(metadata.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
+      out.extend_from_slice(&LeWord::encode(width));
+      out.extend_from_slice(metadata);
+    }
+    out.extend_from_slice(&literals);
+    debug_assert_eq!(out.len() - start, section);
+    Ok(())
+  }
+
+  /// Reads the header at the start of `bytes` (`parseHeader`) and returns it with the offset of
+  /// the payload. Literals are read in order after the metadata container, as `readLiteral` does.
+  ///
+  /// # Errors
+  ///
+  /// The [`EnvelopeError`] of a short, newer, or truncated header.
+  pub fn decode(bytes: &[u8]) -> Result<(Self, usize), EnvelopeError> {
+    let fixed = FixedHeader::decode(bytes).map_err(EnvelopeError::Header)?;
+    let mut position = FixedHeader::WIDTH;
+    let metadata = if fixed.has_metadata() {
+      let width = LeWord::decode(Self::word_at(bytes, position)?) as usize;
+      let start = position + 4;
+      let end = start.checked_add(width).filter(|end| *end <= bytes.len()).ok_or(EnvelopeError::TruncatedSection)?;
+      position = end;
+      Some(bytes[start..end].to_vec())
+    } else {
+      None
+    };
+    let sender = Self::empty_as_none(Self::reference(fixed.sender_tag, bytes, &mut position)?);
+    let recipient = Self::empty_as_none(Self::reference(fixed.recipient_tag, bytes, &mut position)?);
+    let manifest = Self::reference(fixed.manifest_tag, bytes, &mut position)?;
+    let header = Self {
+      version: fixed.version,
+      actor_ref_table_version: fixed.actor_ref_table_version,
+      manifest_table_version: fixed.manifest_table_version,
+      origin_uid: fixed.origin_uid,
+      serializer: fixed.serializer,
+      sender,
+      recipient,
+      manifest,
+      metadata,
+    };
+    Ok((header, position))
+  }
+
+  fn tag(reference: &HeaderRef, literals: &mut Vec<u8>, section: &mut usize) -> Result<u32, EnvelopeError> {
+    match reference {
+      | HeaderRef::Compressed(index) => Ok(HeaderTag::compressed(*index)),
+      | HeaderRef::Literal(text) => {
+        let length = u16::try_from(text.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
+        if !text.is_ascii() {
+          return Err(EnvelopeError::InvalidLiteral);
+        }
+        let offset = u32::try_from(*section).map_err(|_| EnvelopeError::InvalidLiteral)?;
+        literals.extend_from_slice(&length.to_le_bytes());
+        literals.extend_from_slice(text.as_bytes());
+        *section += 2 + text.len();
+        Ok(offset)
+      },
+    }
+  }
+
+  fn reference(tag: u32, bytes: &[u8], position: &mut usize) -> Result<HeaderRef, EnvelopeError> {
+    if HeaderTag::is_compressed(tag) {
+      return Ok(HeaderRef::Compressed(HeaderTag::compressed_index(tag)));
+    }
+    let start = *position;
+    let length_bytes = bytes.get(start..start + 2).ok_or(EnvelopeError::TruncatedSection)?;
+    // EnvelopeBufferPool.scala:528-536 reads the length with the signed getShort, so a length of
+    // 0x8000 or more is negative and ByteBuffer.get rejects it.
+    let length = usize::try_from(i16::from_le_bytes([length_bytes[0], length_bytes[1]]))
+      .map_err(|_| EnvelopeError::InvalidLiteral)?;
+    let text = bytes.get(start + 2..start + 2 + length).ok_or(EnvelopeError::TruncatedSection)?;
+    *position = start + 2 + length;
+    Ok(HeaderRef::Literal(text.iter().map(|byte| Self::literal_char(*byte)).collect::<String>()))
+  }
+
+  /// `emptyAsNull` (`EnvelopeBufferPool.scala:500,510,524-526`): the empty literal is no reference.
+  fn empty_as_none(reference: HeaderRef) -> Option<HeaderRef> {
+    match reference {
+      | HeaderRef::Literal(text) if text.is_empty() => None,
+      | other => Some(other),
+    }
+  }
+
+  /// `bytes(i).asInstanceOf[Char]` of `readLiteral` (`EnvelopeBufferPool.scala:537-542`): the
+  /// signed byte widens to a UTF-16 unit, so 0x80..=0xFF read as U+FF80..=U+FFFF.
+  fn literal_char(byte: u8) -> char {
+    char::from_u32(if byte < 0x80 { u32::from(byte) } else { 0xFF00 | u32::from(byte) })
+      .unwrap_or(char::REPLACEMENT_CHARACTER)
+  }
+
+  fn word_at(bytes: &[u8], position: usize) -> Result<[u8; 4], EnvelopeError> {
+    match bytes.get(position..position + 4) {
+      | Some(word) => Ok([word[0], word[1], word[2], word[3]]),
+      | None => Err(EnvelopeError::TruncatedSection),
+    }
+  }
+}

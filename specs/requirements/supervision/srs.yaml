@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: supervision
+domain_code: SUP
+requirements:
+  - id: SRS-SUP-000
+    parent: null
+    title: Pekko v2.0.0 との Supervision 振る舞い互換
+    description: 監督戦略および再起動回数・時間窓制御について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:47-87
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:234-642
+  - id: SRS-SUP-001
+    parent: SRS-SUP-000
+    title: 時間窓つきの再起動回数上限・包含境界・窓リセット
+    description: 時間窓が指定された監督戦略では、窓長以下の経過時間内（包含境界）の再起動回数を数え、窓を超過した失敗で窓と回数を初期化し、回数省略時は既定の 1 回として判定すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-88
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:114-170
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:223-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:591-640
+  - id: SRS-SUP-002
+    parent: SRS-SUP-000
+    title: 時間窓なしの生涯上限と無制限再起動
+    description: 時間窓が未指定のとき、回数上限があれば生涯累計で再起動を制限して経過時間で初期化せず、回数上限も未指定であれば無制限に再起動を許可すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:90-112
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:172-221
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:574-614
+  - id: SRS-SUP-003
+    parent: SRS-SUP-000
+    title: 0 回上限の即時停止と停止後の不可逆性
+    description: 再起動回数上限が 0 のときは初回の失敗で直ちに停止させ（負数は上限省略として扱う）、一度停止した子は再び生存状態へ戻らず停止が 1 回までに保たれること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:302-307
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:234-240

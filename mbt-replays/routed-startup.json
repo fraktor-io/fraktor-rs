@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/routed_startup.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "routed-startup-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::mailbox::tests::routed_startup_mbt_test::routed_startup_matches_quint",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

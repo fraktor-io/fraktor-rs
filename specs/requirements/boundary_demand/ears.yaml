@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: boundary_demand
+domain_code: SBD
+requirements:
+  - id: EARS-SBD-001
+    parent: SRS-SBD-001
+    pattern: ubiquitous
+    text: BatchingActorInputBoundary は、常に保持要素数を 0 以上かつバッファ容量以下に保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-168
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:241-248
+  - id: EARS-SBD-002
+    parent: SRS-SBD-001
+    pattern: state_driven
+    text: 入力境界が上流へ購読済みの状態の間、BatchingActorInputBoundary は未到着の要求残数とバッファ保持数の合計をバッファ容量以下に保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:174-175
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-223
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:295-299
+  - id: EARS-SBD-003
+    parent: SRS-SBD-002
+    pattern: ubiquitous
+    text: ActorOutputBoundary は、常に下流からの累計要求数を超えて要素を配送しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-594
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
+  - id: EARS-SBD-004
+    parent: SRS-SBD-002
+    pattern: event_driven
+    text: 下流要求数の加算が上限を超えるとき、ActorOutputBoundary は要求数を負に溢れさせず上限値で飽和させ配送時は毎回要求数を 1 減算しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:589-592
+  - id: EARS-SBD-005
+    parent: SRS-SBD-002
+    pattern: state_driven
+    text: 下流がキャンセル済みの状態の間、ActorOutputBoundary は下流購読者へ onNext を配送しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:596-603
+  - id: EARS-SBD-006
+    parent: SRS-SBD-002
+    pattern: unwanted
+    text: もし下流から 1 未満の要素数を要求された場合、ActorOutputBoundary は上流をキャンセルし下流へ失敗を通知して終了しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588

@@ -1,0 +1,40 @@
+{
+  "issue": 1175,
+  "behavior": "反復配送の取消ハンドルを破棄したあとも、宛先が停止した回を最後に再予約を止める",
+  "spec": "crates/fraktor-actor/specs/repeating_message_scheduler.qnt",
+  "module": "repeating_message_scheduler",
+  "run": "fixedDelayDroppedHandleTest",
+  "replay": "repeating-message-scheduler",
+  "evidence": {
+    "operation": "固定遅延と固定レートで反復を予約し、取消ハンドルを破棄して生存中に2回配送する。宛先を停止してから制御時計を1周期ずつ進める",
+    "observation": "停止後の最初の周期には dead letter が1件届き、2周期目以降も1件のままになる",
+    "reach": {
+      "fixture_key": "fixedDelayDroppedHandleTest",
+      "detail": "#1280 で周期を advancePeriod・checkTermination・endRound の3手に分けた。check の repeating_message_scheduler_matches_quint が fixedDelayDroppedHandleTest と fixedRateDroppedHandleTest を本物の scheduler で再生し、停止後の各周期の配送と dead letter の件数がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    },
+    "quint": {
+      "target": "bug-1175",
+      "run": "fixedDelayDroppedHandleTest",
+      "invariant": "invariant",
+      "seed": "0x1175",
+      "samples": 1000,
+      "steps": 12,
+      "detail": "requires_retained_handle 変異では両モードの停止後2周期目に dead letter の件数が2に増え、不変条件が破れる",
+      "url": "https://github.com/fraktor-io/fraktor-rs/blob/a3c7e2ea2f6938384dbfe5bbf603166a3ef14abe/crates/fraktor-actor/tests/repeating_message_scheduler_requires_retained_handle_traces.json"
+    },
+    "rust": {
+      "target": "bug-1175",
+      "replay": "repeating-message-scheduler-retained-handle-mutant",
+      "fixture_key": "fixedDelayDroppedHandleTest",
+      "detail": "停止後2周期目の endRound（15段目）で、変異 requires_retained_handle は dead letter 2件を期待する。実装は1件で止まるため、repeating_message_scheduler_rejects_a_second_dead_letter が固定遅延と固定レートの両方で再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    },
+    "before_fix": {
+      "target": "bug-1175",
+      "commit": "a3c7e2ea2f6938384dbfe5bbf603166a3ef14abe",
+      "detail": "両モードの停止後2周期目の advancePeriod で、正の再生は dead letter の件数1を期待し、旧実装は2件を配送した。旧実装は変異トレースを受理し、停止後もメッセージの参照を保持した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47485371528/job/145565686010"
+    }
+  }
+}

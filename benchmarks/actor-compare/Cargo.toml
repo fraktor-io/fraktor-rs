@@ -1,0 +1,32 @@
+[package]
+name = "fraktor-actor-compare"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+autobenches = false
+
+[workspace]
+
+[dev-dependencies]
+actix = { version = "0.13.6", default-features = false }
+criterion = { version = "0.5.1", default-features = false }
+fraktor-actor = { path = "../../crates/fraktor-actor" }
+fraktor-actor-adaptor-std = { path = "../../crates/fraktor-actor-adaptor-std" }
+fraktor-actor-adaptor-tokio = { path = "../../crates/fraktor-actor-adaptor-tokio" }
+fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
+futures = "0.3"
+kameo = { version = "0.22.2", default-features = false }
+ractor = { version = "0.16.6", default-features = false, features = ["tokio_runtime"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+xtra = { version = "0.6.0", features = ["tokio"] }
+
+[[bench]]
+name = "actor_compare"
+path = "benches/actor_compare/main.rs"
+harness = false
+
+[profile.bench]
+debug = "line-tables-only"

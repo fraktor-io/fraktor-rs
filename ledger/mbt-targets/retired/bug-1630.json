@@ -1,0 +1,1 @@
+"#2230 (#1224 PR 5) で GatedExecutor と単一実行 permit を撤廃したため inline_ticket_permit.qnt とその再生対象を廃止"

@@ -1,0 +1,3 @@
+{
+"bugStoppingWatcherNotifiedTest":[{"action":"init","watcher":{"alive":false,"delivered":[]}},{"action":"spawnWatcher(true, false)","watcher":{"alive":true,"delivered":[]}},{"action":"tell(\"watch\")","watcher":{"alive":true,"delivered":[]}},{"action":"bugStoppingWatcherNotified","watcher":{"alive":false,"delivered":["terminated"]}}]
+}

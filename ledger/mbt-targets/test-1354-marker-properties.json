@@ -1,0 +1,19 @@
+{
+  "issue": 1354,
+  "tracking_issue": 1354,
+  "behavior": "tracing の logger は原典 Slf4jLogger.withMdc どおり、事象の LogMarker の属性を先に入れ、pekkoSource・sourceActorSystem・pekkoAddress、事象の MDC の順に重ね（後の同名が置き換える）、marker の名前は marker の欄に出す",
+  "spec": "crates/fraktor-actor/specs/tracing_logger_marker.qnt",
+  "module": "tracing_logger_marker",
+  "run": "markerPropertiesTest",
+  "replay": "tracing-logger-marker",
+  "evidence": {
+    "operation": "TracingLogger を系の logger にし、属性 p1=1・p2=B の marker、Security、pekkoSource と同名の属性を持つ marker、marker の無い MDC つきの事象の順に info を出す",
+    "observation": "各事象の欄は marker の名前と、属性・logger の3つの名前・MDC を重ねた名前順の欄になる。pekkoSource と同名の属性は logger の値に置き換わる",
+    "pending": {
+      "reach": "再生 tracing-logger-marker が正の run を本物の TracingLogger で再生する。CI の記録はまだない",
+      "quint": "変異2つ（drops_properties・properties_last）は invariant を破る。CI の記録はまだない",
+      "rust": "再生 tracing-logger-marker-mutants が、drops_properties を logWithProperties で、properties_last を logOverlappingProperty で退ける。CI の記録はまだない",
+      "before_fix": "#1354 の前の TracingLogger は marker の属性を出さず、変異 drops_properties と同じ形で最初の logWithProperties で食い違う"
+    }
+  }
+}

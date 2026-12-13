@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage11_stream_refs
+domain_code: SRF
+requirements:
+- id: EARS-SRF-001
+  parent: SRS-SRF-001
+  pattern: ubiquitous
+  text: SourceRef の受信段は、常に順序番号が期待値と一致する要素だけを受理し、一致しない要素を受けたら InvalidSequenceNumberException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:245-259
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:549-559
+- id: EARS-SRF-002
+  parent: SRS-SRF-001
+  pattern: ubiquitous
+  text: SourceRef の受信段は、常に受信バッファの使用数と未着の要求数の和を受信バッファの容量以下に保ち、要求した数を超える要素を受け取らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:63-85
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:483-514
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:526-538
+- id: EARS-SRF-003
+  parent: SRS-SRF-001
+  pattern: event_driven
+  text: OnSubscribeHandshake を受信したとき、SourceRef の受信段は Running へ移って購読タイマーを取り消し、購読の後は購読タイムアウトで失敗しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:218-243
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:359-372
+- id: EARS-SRF-004
+  parent: SRS-SRF-001
+  pattern: unwanted
+  text: もし購読タイムアウトまでに相手が購読しなかった場合、SourceRef の受信段は StreamRefSubscriptionTimeoutException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:198-210
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:359-368
+- id: EARS-SRF-005
+  parent: SRS-SRF-001
+  pattern: event_driven
+  text: 下流が取り消しまたは失敗したとき、SourceRef の受信段は相手へ RemoteStreamCompleted か RemoteStreamFailure を送り、Ack か取り消しの期限までに届いた要素を下流へ出さずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:264-270
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:323-331
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:404-411
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:421-481
+- id: EARS-SRF-006
+  parent: SRS-SRF-001
+  pattern: event_driven
+  text: RemoteStreamCompleted を受信したとき、SourceRef の受信段は下流が取り消していなければ受信バッファの要素を全て下流へ出してから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:284-302
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:516-524
+- id: EARS-SRF-007
+  parent: SRS-SRF-001
+  pattern: state_driven
+  text: 相手の Terminated を受けて最終信号を待っている状態の間、SourceRef の受信段は終了期限のタイマーを保ち、期限が来たら RemoteStreamRefActorTerminatedException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:333-353
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:385-395
+- id: EARS-SRF-008
+  parent: SRS-SRF-001
+  pattern: unwanted
+  text: もし信頼する相手以外の送信者から通知を受けた場合、SourceRef の受信段は InvalidPartnerActorException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:540-547
+- id: EARS-SRF-009
+  parent: SRS-SRF-001
+  pattern: ubiquitous
+  text: 停止した SourceRef の受信段は、常に後から届いた通知とタイマーを適用せずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1654-1658
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1966-1975
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1986-1992
+- id: EARS-SRF-010
+  parent: SRS-SRF-001
+  pattern: state_driven
+  text: 取り出した要素の処理を終えるまでの間、SourceRef の受信段は次の通知とタイマーを入れ子で処理せずに待たせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:172-175
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:245-259
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:526-538
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:283-292
+- id: EARS-SRF-011
+  parent: SRS-SRF-002
+  pattern: ubiquitous
+  text: SinkRef の送信段は、常に送った要素の数を相手から受けた累積要求以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:126-129
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-243
+- id: EARS-SRF-012
+  parent: SRS-SRF-002
+  pattern: event_driven
+  text: 累積要求を受信したとき、SinkRef の送信段は受信済みの値より大きい場合だけ値を更新し、再送や遅れて届いた小さい値で減らさないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:194-207
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefsProtocol.scala:69-77
+- id: EARS-SRF-013
+  parent: SRS-SRF-002
+  pattern: ubiquitous
+  text: SinkRef の送信段は、常に 0 から 1 ずつ増える順序番号を要素に付け、次の要素を引く前に消費数を進めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-243
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:269-273
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefsProtocol.scala:28-41
+- id: EARS-SRF-014
+  parent: SRS-SRF-002
+  pattern: event_driven
+  text: 相手が接続する前に上流が完了または失敗し、その後で相手が接続したとき、SinkRef の送信段は保留した完了または失敗を相手へ送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:275-303
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:305-328
+- id: EARS-SRF-015
+  parent: SRS-SRF-002
+  pattern: state_driven
+  text: 自分の完了または失敗を相手へ送って相手の停止を待っている状態の間、SinkRef の送信段は追加の累積要求を受けても止まらず、相手の Terminated を受けてから完了または失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:131-136
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-178
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:194-207
+- id: EARS-SRF-016
+  parent: SRS-SRF-002
+  pattern: unwanted
+  text: もし最終信号より先に相手の Terminated を受けた場合、SinkRef の送信段は終了期限のタイマーを予約し、期限までに最終信号が届かなければ RemoteStreamRefActorTerminatedException
+    で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:179-192
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:255-264
+- id: EARS-SRF-017
+  parent: SRS-SRF-002
+  pattern: event_driven
+  text: 相手が初めて接続したとき、SinkRef の送信段は OnSubscribeHandshake を返して購読タイマーを取り消さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:138-161
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:305-311
+- id: EARS-SRF-018
+  parent: SRS-SRF-002
+  pattern: unwanted
+  text: もし初期の相手なしで作った SinkRef が購読タイムアウトまでに接続されなかった場合、SinkRef の送信段は StreamRefSubscriptionTimeoutException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:152-161
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:245-253
+- id: EARS-SRF-019
+  parent: SRS-SRF-002
+  pattern: event_driven
+  text: 自分の最終信号を送る前に相手から RemoteStreamCompleted か RemoteStreamFailure を受信したとき、SinkRef の送信段は上流を取り消して Ack を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:209-227
+- id: EARS-SRF-020
+  parent: SRS-SRF-002
+  pattern: ubiquitous
+  text: 停止した SinkRef の送信段は、常に後から届いた累積要求とタイマーを適用せず、要素を送らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1654-1658
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1966-1975
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1986-1992
+- id: EARS-SRF-021
+  parent: SRS-SRF-003
+  pattern: event_driven
+  text: 実体化済みの SourceRef または SinkRef をもう一度実体化しようとしたとき、その参照は IllegalStateException で実体化を断らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:139-142
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:34-43
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:80-83
+- id: EARS-SRF-022
+  parent: SRS-SRF-003
+  pattern: ubiquitous
+  text: 同じ SourceRef または SinkRef への実体化の判定は、常に1回の比較交換で行い、同時の要求のうち1件だけを成功させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:34-37
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:35-38
+- id: EARS-SRF-023
+  parent: SRS-SRF-003
+  pattern: event_driven
+  text: SourceRef または SinkRef を直列化形式へ変えて解決したとき、StreamRefResolver は既定のアドレスを補った同じアクターを指す参照を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
+- id: EARS-SRF-024
+  parent: SRS-SRF-003
+  pattern: unwanted
+  text: もし SourceRef 側の下流の取り消しと SinkRef 側の上流の完了が互いに届く前に起きた場合、両端は相手の最終信号を待ち続けず、期限か Terminated で必ず止まらなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:404-411
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:462-481
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:166-192
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:209-217

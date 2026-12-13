@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_failure_detector
+domain_code: RFD
+requirements:
+- id: EARS-RFD-001
+  parent: SRS-RFD-001
+  pattern: state_driven
+  text: 初回 heartbeat を待つ未監視状態の間、検知器は送信だけでは受信時刻を更新せず、φ を0とし、対象を到達可能かつ未監視と報告しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:132-145
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:182-203
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:92-105
+- id: EARS-RFD-002
+  parent: SRS-RFD-001
+  pattern: event_driven
+  text: 監視中のアドレスから初回応答が来ないとき、RemoteWatcher は heartbeatExpectedResponseAfter の猶予が満了してから、まだ未監視の場合に擬似 heartbeat で検知を始めなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:207-240
+- id: EARS-RFD-003
+  parent: SRS-RFD-002
+  pattern: event_driven
+  text: 最初の heartbeat を記録したとき、検知器は firstHeartbeatEstimate から差分が見積もりの4分の1の2標本を作り、maxSampleSize に従って履歴に入れなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:105-118
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:275-294
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:98-116
+- id: EARS-RFD-004
+  parent: SRS-RFD-002
+  pattern: event_driven
+  text: 到達可能な対象から次の heartbeat が届いたとき、検知器は最新の間隔を追加し、maxSampleSize に達していれば最も古い間隔を追い出して平均と分散を更新しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:254-294
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:194-241
+- id: EARS-RFD-005
+  parent: SRS-RFD-002
+  pattern: event_driven
+  text: 到達性を判定するとき、検知器は平均に acceptableHeartbeatPause を加え、標準偏差に minStdDeviation の下限を適用して求めた φ が、閾値より小さい場合だけ到達可能としなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/FailureDetector.scala:51-62
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:55-90
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:131-191
+- id: EARS-RFD-006
+  parent: SRS-RFD-002
+  pattern: unwanted
+  text: もし到達不能と判定されるほど heartbeat が遅れた場合、検知器は停止中の間隔を標本に使わず、再開時の受信時刻を記録しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:143-163
+- id: EARS-RFD-007
+  parent: SRS-RFD-003
+  pattern: event_driven
+  text: reaper が監視中のアドレスを初めて到達不能と判定したとき、RemoteWatcher はそのアドレスの検疫を要求して AddressTerminated を通知し、通知中に届いた watch と unwatch は現在の処理を終えてから扱わなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-207
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:170-205
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:242-280
+- id: EARS-RFD-008
+  parent: SRS-RFD-003
+  pattern: event_driven
+  text: 最後の監視を解除するか検知器レジストリをリセットしたとき、レジストリは該当する検知器を削除し、次の heartbeat までは対象を到達可能かつ未監視と報告しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
+  - remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:32-89
+  - remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala:117-145
+- id: EARS-RFD-009
+  parent: SRS-RFD-003
+  pattern: unwanted
+  text: もしアドレスが監視対象外にあるか RemoteWatcher が停止した場合、RemoteWatcher は保留していた heartbeat の処理による監視の開始を抑止しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:139-161
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:268-288
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324

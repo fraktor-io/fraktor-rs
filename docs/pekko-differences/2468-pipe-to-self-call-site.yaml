@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の借用。#2468 に固有。オーナー裁定 ②、2026-12-13）
+topic: '`pipe_to_self` を呼べる場所'
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:331-338`（「This method is thread-safe and can be called from other threads than the ordinary actor message processing thread」）'
+current_behavior: '**違う点**：原典の `pipeToSelf` は、actor の処理のスレッドの外（`Future` のコールバックなど）からも呼べる。fraktor の `pipe_to_self` は `&mut dyn ActorContext<T>` のメソッドで、文脈は actor が受信・信号・`setup` を処理する間だけ behavior に貸す参照なので、その間（`Behaviors::setup` の中を含む）にしか呼べない。ほかのスレッドから文脈を持ち出して呼ぶことは借用の規則で書けない。**同じ点**：future の完了は、どのスレッドで起きてもよい。完了・wake は actor の外のスレッドで起き、結果は `AdaptMessage` として actor の mailbox に入り、変換の関数は actor の中で動く（`actor_context_pipe_to_self_spec.rs` の補助の試験、`typed_pipe_to_self_scheduling_test.rs`）。受信の外から結果を送りたい場合は、`self_ref` を持ち出して `tell` する。'
+issue: '#2468'
+resolution_plan: 環境の違いとして確定（オーナー裁定 ②、2026-12-13）
+status: —

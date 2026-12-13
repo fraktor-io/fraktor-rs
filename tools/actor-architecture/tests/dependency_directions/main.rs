@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{fs, path::Path};
+
+use archunit::{
+  enumerate_source_files, extract_dependencies, locate_project_from, DependencyReference, ExtractionDiagnosticKind,
+  ImportKind, ProjectLocator, SourceOptions,
+};
+
+mod cfg_predicate;
+mod controls;
+mod test_modules;
+
+const PORT: &str = "fraktor-actor-port";
+const KERNEL: &str = "fraktor-actor-kernel";
+const KERNEL_DOMAIN: &str = "fraktor-actor-kernel-domain";
+const STD: &str = "fraktor-actor-adaptor-std";
+const TOKIO: &str = "fraktor-actor-adaptor-tokio";
+const BUNDLE: &str = "fraktor-actor";
+const TYPED: &str = "fraktor-actor-typed";
+const TYPED_DOMAIN: &str = "fraktor-actor-typed-domain";
+const TESTKIT_TYPED: &str = "fraktor-testkit-typed";
+const REMOTE_KERNEL: &str = "fraktor-remote-kernel";
+const ACTOR_CRATES: &[&str] =
+  &[PORT, KERNEL, KERNEL_DOMAIN, STD, TOKIO, BUNDLE, TYPED, TYPED_DOMAIN, TESTKIT_TYPED, REMOTE_KERNEL];
+
+const FOUNDATIONS: &[&str] = &[
+  "bytes",
+  "collections",
+  "id_allocator",
+  "io",
+  "sync",
+  "text",
+  "timing",
+];
+
+#[test]
+fn actor_sources_follow_dependency_directions() {
+  let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let violations = violations(&repository);
+  assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+fn violations(root: &Path) -> Vec<String> {
+  let project = locate_project_from(&ProjectLocator::from_path(root)).expect("read workspace metadata");
+  let options = SourceOptions::new().with_dev_targets(true);
+  let extraction = extract_dependencies(&project, options).expect("extract Rust dependencies");
+  let production = test_modules::production_modules(&project, extraction.references());
+  let mut violations = production.violations;
+  for diagnostic in extraction.diagnostics().iter().filter(|diagnostic| production.files.contains(diagnostic.source()))
+  {
+    if !matches!(
+      diagnostic.kind(),
+      ExtractionDiagnosticKind::UnknownReference | ExtractionDiagnosticKind::AmbiguousReference
+    ) {
+      violations.push(format!("source extraction failed: {diagnostic:?}"));
+    }
+  }
+  for reference in extraction.references() {
+    if let Some(reason) = forbidden_direction(reference, production.files.contains(reference.source())) {
+      violations.push(format!(
+        "{}:{}: {} ({reason})",
+        reference.source(),
+        reference.line(),
+        reference.referenced_path()
+      ));
+    }
+  }
+  let files = enumerate_source_files(&project, options).expect("enumerate workspace sources");
+  for file in files.iter().filter(|file| actor_crate(file.identifier()).is_some()) {
+    let source = fs::read_to_string(file.path()).expect("read source for suppression check");
+    for (line, text) in source.lines().enumerate() {
+      if has_suppression(text) {
+        violations.push(format!("{}:{}: ArchUnitRust suppression is forbidden", file.identifier(), line + 1));
+      }
+    }
+  }
+  violations.sort();
+  violations
+}
+
+fn forbidden_direction(reference: &DependencyReference, production: bool) -> Option<&'static str> {
+  if production && reference.kind() == ImportKind::ExternCrate && reference.referenced_path() == "self" {
+    return Some("ArchUnitRust cannot resolve a self crate alias; use crate:: paths");
+  }
+  if reference.kind() == ImportKind::Mod {
+    return None;
+  }
+  let source = reference.source();
+  let target = reference.internal_target()?;
+  let from = actor_crate(source)?;
+  let to = actor_crate(target)?;
+  if from != to {
+    if !allowed_crates(from).contains(&to) {
+      return Some("forbidden actor crate dependency");
+    }
+    if to == KERNEL_DOMAIN && matches!(from, TYPED | TESTKIT_TYPED) && crosses_kernel_value_object_boundary(reference) {
+      return Some("typed crates may only use public kernel domain value objects");
+    }
+    if to == KERNEL_DOMAIN && from == REMOTE_KERNEL && crosses_kernel_value_object_boundary(reference) {
+      return Some("remote kernel may only use public kernel domain value objects");
+    }
+    return None;
+  }
+  if !production {
+    return None;
+  }
+  if from == KERNEL && foundation(source) && !foundation(target) {
+    return Some("kernel foundation depends on the actor runtime or facade");
+  }
+  if from == BUNDLE && bundle_wiring_depends_on_facade(source, target) {
+    return Some("bundle wiring depends on its own facade");
+  }
+  None
+}
+
+/// Allowed references among the actor crates checked here. The Cargo
+/// dependency table also covers crates outside this source check.
+fn allowed_crates(from: &str) -> &'static [&'static str] {
+  match from {
+    | KERNEL => &[PORT, KERNEL_DOMAIN],
+    | KERNEL_DOMAIN | TYPED_DOMAIN => &[],
+    | BUNDLE => &[PORT, KERNEL, STD, TOKIO],
+    | TYPED => &[PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN],
+    | TESTKIT_TYPED => &[PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE],
+    | REMOTE_KERNEL => &[PORT, KERNEL, KERNEL_DOMAIN],
+    | _ => &[PORT],
+  }
+}
+
+fn crosses_kernel_value_object_boundary(reference: &DependencyReference) -> bool {
+  // Cargo-visible paths and their aliases resolve to the same crate root.
+  // The import supplies the module for later uses of the imported name.
+  let mut segments = reference.referenced_path().trim_start_matches("::").split("::");
+  let root = segments.next();
+  let direct = matches!(reference.kind(), ImportKind::Use | ImportKind::PubUse | ImportKind::ExternCrate)
+    || root == Some("fraktor_actor_kernel_domain");
+  direct && segments.next() != Some("actor")
+}
+
+fn actor_crate(file: &str) -> Option<&str> {
+  let (name, _) = file.strip_prefix("crates/")?.split_once('/')?;
+  ACTOR_CRATES.contains(&name).then_some(name)
+}
+
+fn foundation(file: &str) -> bool {
+  file
+    .strip_prefix("crates/fraktor-actor-kernel/src/kernel/")
+    .and_then(|relative| relative.split('/').next())
+    .is_some_and(|component| FOUNDATIONS.contains(&component.trim_end_matches(".rs")))
+}
+
+fn test_source(file: &str) -> bool {
+  file.split('/').any(|component| component == "tests" || component == "tests.rs")
+    || file.ends_with("_test.rs")
+    || file.ends_with("_tests.rs")
+}
+
+fn bundle_wiring_depends_on_facade(source: &str, target: &str) -> bool {
+  const ROOT: &str = "crates/fraktor-actor/src/";
+  let (Some(source), Some(target)) = (source.strip_prefix(ROOT), target.strip_prefix(ROOT)) else {
+    return false;
+  };
+  (source != "lib.rs" && target == "lib.rs") || (source.starts_with("adaptor/") && target == "adaptor.rs")
+}
+
+fn has_suppression(line: &str) -> bool {
+  line
+    .split_once("//")
+    .and_then(|(_, comment)| comment.trim_start().strip_prefix("archunit:"))
+    .and_then(|directive| directive.trim_start().strip_prefix("ignore"))
+    .is_some_and(|scope| scope.is_empty() || scope.starts_with(char::is_whitespace))
+}

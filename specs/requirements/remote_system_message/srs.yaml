@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_system_message
+domain_code: RSM
+requirements:
+- id: SRS-RSM-000
+  parent: null
+  title: Artery のシステムメッセージ配信
+  description: 制御レーンで連番付きのシステムメッセージを送り、受信順と再送を管理する。配信不能のときは検疫して未配信分を処理する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:51-76
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:96-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-315
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-412
+- id: SRS-RSM-001
+  parent: SRS-RSM-000
+  title: 採番と保留
+  description: 送信側は世代内で1から採番し、送信した封筒の原本を累積応答で解放されるまで保持する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:96-118
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:237-273
+- id: SRS-RSM-002
+  parent: SRS-RSM-000
+  title: 応答と再送
+  description: 受信側は送信元ごとに連続した連番だけを配信する。送信側は ACK/NACK の連番と相手の UID を確かめ、欠けた封筒を再送する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-169
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-235
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-412
+- id: SRS-RSM-003
+  parent: SRS-RSM-000
+  title: 検疫とレーンの終了
+  description: バッファ上限と無応答期限を適用する。アイドルでの接続停止、正常終了、検疫による打ち切りで未確認分の扱いを分ける。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-315
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:709-735

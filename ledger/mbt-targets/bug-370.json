@@ -1,0 +1,21 @@
+{
+  "issue": 370,
+  "behavior": "同期の set_state は前の状態タイマを取り消さず、世代も進めない",
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt",
+  "module": "test_fsm_ref",
+  "run": "explicitSelectionAndOldReservationTest",
+  "replay": "test-fsm-ref",
+  "evidence": {
+    "operation": "状態タイマが張られた機械に、期限を省いた set_state を呼ぶ",
+    "observation": "呼んだあとも is_state_timer_active は真のまま",
+    "reach": {
+      "fixture_key": "traces"
+    },
+    "pending": {
+      "reach": "再生 test-fsm-ref の fixture の `traces` が explicitSelectionAndOldReservationTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 set_state_cancels_first（同期の経路も取消と世代の更新をする）は、手元の quint run（seed 0x1、5000 本×20 手）で不変条件 syncSetStateKeepsReservations（I13）を破り、quint test で explicitSelectionAndOldReservationTest など11本の run を落とす。CI の記録はまだない",
+      "rust": "再生 test-fsm-ref-mutants が fixture の `set_state_cancels_first` を退ける。setState の段で、変異は枠が空と期待し、機械は前の状態タイマを残す。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#505 の前）の TestFsmRef::set_state は最初に状態タイマを取り消し世代を進めた（#370 の本文、fsm.rs:421-425,838）。変異はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

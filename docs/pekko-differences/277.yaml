@@ -1,0 +1,7 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: '`pekko.library-extensions` の自動の読み込みの仕組み'
+pekko_source: '`reference.conf:70-78`（`library-extensions`）、`ActorSystem.scala:1261-1291`（`loadExtensions`）'
+current_behavior: 原典はクラスパス上の jar の `reference.conf` を合成し、列に書かれた完全修飾クラス名を反射で読み込む。fraktor は、ライブラリの crate が `fraktor_actor::library_extension!` でリンク時に登録し（linkme の分散スライス）、系はすべての構築子で開始のときに集める。集めた登録は `ExtensionStartup` のライブラリの列と通常の列より先に作る。①登録はその crate が最終のバイナリにリンクされたときだけ入るため、どの記号も使わない crate には `use その_crate as _;` が要る。②登録どうしの順序はリンクの順序で決まり、保証しない（原典も設定の合成の順に依る）。③組み込み（`cortex-m-rt`）の最終のバイナリは `-Tfraktor-ext.x` を1行足す。無いと登録が起動時に初期化されない RAM に置かれ、系の開始が印の検査で失敗する（`with_extensions` は `Err`、ほかの構築子は panic）。[設計](../goals/issue-277-library-extensions.md)
+issue: '#277'
+resolution_plan: 直さない（環境の違い）
+status: —

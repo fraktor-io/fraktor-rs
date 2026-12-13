@@ -1,0 +1,3 @@
+{
+"takeLentHeadTest":[{"action":"init","entries":[],"loans":[],"delivered":[],"failures":0},{"action":"stash","entries":[1],"loans":[],"delivered":[],"failures":0},{"action":"stash","entries":[1,2],"loans":[],"delivered":[],"failures":0},{"action":"lend(0)","entries":[1,2],"loans":[1],"delivered":[],"failures":0},{"action":"takeHead","entries":[2],"loans":[1],"delivered":[1],"failures":0},{"action":"giveBack","entries":[2],"loans":[],"delivered":[1],"failures":0},{"action":"takeHead","entries":[],"loans":[],"delivered":[1,2],"failures":0}]
+}

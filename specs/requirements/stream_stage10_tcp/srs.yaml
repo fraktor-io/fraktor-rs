@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tcp
+domain_code: STC
+requirements:
+- id: SRS-STC-000
+  parent: null
+  title: Pekko v2.0.0 との Tcp（outgoingConnection・bind・接続ステージ）互換
+  description: 接続ステージの書き込みの直列化、half-close と full-close、接続前の上流完了、失敗時の Abort と Future の失敗が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:139-260
+- id: SRS-STC-001
+  parent: SRS-STC-000
+  title: 接続ステージの書き込みと close
+  description: WriteAck までは次の Write を送らず、書き込み中の close を保留し、half-close では ConfirmedClose を送ること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:252-520

@@ -1,0 +1,7 @@
+import HeavyQueueGuard
+import CallingThreadLock
+#print axioms CallingThreadLock.Proofs.decide_refines
+#print axioms CallingThreadLock.Proofs.reentry_never_blocks
+#print axioms CallingThreadLock.Proofs.free_actor_with_work_acquires
+#print axioms CallingThreadLock.Proofs.wait_only_when_busy_with_work
+#print axioms CallingThreadLock.Proofs.no_work_non_reentrant_is_done

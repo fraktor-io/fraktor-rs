@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: rate_buffer_ops
+domain_code: SRB
+requirements:
+- id: SRS-SRB-000
+  parent: null
+  title: Pekko v2.0.0 との buffer・batch・conflate・expand・extrapolate 互換
+  description: 速度差吸収演算子（Buffer・Batch/BatchWeighted・Conflate・Expand・Extrapolate）の逆圧・溢れ戦略・フラッシュ規則が
+    Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2615
+- id: SRS-SRB-001
+  parent: SRS-SRB-000
+  title: Buffer の OverflowStrategy 5 種と完了時ドレイン
+  description: Buffer の空時直通し・5 種の溢れ戦略・上流完了後の残要素ドレインが原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1052
+- id: SRS-SRB-002
+  parent: SRS-SRB-000
+  title: Batch・Conflate・Expand・Extrapolate の速度変換
+  description: Batch/Conflate の重み予算・pending 退避と再シード、Expand/Extrapolate のイテレータ展開と完了時ドレインが原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1057-1319
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2610

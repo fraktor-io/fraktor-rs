@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-testkit/specs/receive_while.qnt",
+  "source": "crates/fraktor-testkit/src/test_kit/receive_while_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "receive-while-mutants",
+    "receive-while-fish-keeps-non-matching",
+    "receive-while-expect-no-message-keeps-head"
+  ],
+  "test": "test_kit::test_kit_value::tests::receive_while_mbt_test::receive_while_matches_quint_spec"
+}

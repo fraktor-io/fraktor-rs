@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_file_io
+domain_code: SFI
+requirements:
+- id: SRS-SFI-000
+  parent: null
+  title: Pekko v2.0.0 との FileIO（toPath・fromPath・IOResult・blocking-io dispatcher）互換
+  description: ファイルへの書き込みと読み出し、IOResult の成功と失敗、チャネルの開閉、既定の dispatcher が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FileIO.scala:30-115
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145-145
+- id: SRS-SFI-001
+  parent: SRS-SFI-000
+  title: FileSink の書き込みと IOResult
+  description: 書いたバイト数の IOResult で成功し、開けない・書き込み・上流の失敗では取得済みのチャネルを1回閉じて書けたバイト数つきで失敗し、途中停止ではチャネルを1回閉じてバイト数の無い AbruptStageTerminationException
+    で失敗すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:43-116
+- id: SRS-SFI-002
+  parent: SRS-SFI-000
+  title: FileSource の先読みと完了
+  description: 先読みのチャンクを全部送ってから完了し、取り消しと失敗でチャネルを閉じて IOResult をちょうど1回完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:53-153

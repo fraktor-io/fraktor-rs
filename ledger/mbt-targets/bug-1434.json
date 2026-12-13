@@ -1,0 +1,18 @@
+{
+  "issue": 1434,
+  "behavior": "止まったアクターを anchor にした選択は、同じパスに後からできた別の世代の子に届かず、dead letters に届く。生きている anchor の選択は自分の子に届く",
+  "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
+  "module": "selection_incarnation",
+  "run": "staleSelectionReachesDeadLettersTest",
+  "replay": "selection-incarnation",
+  "evidence": {
+    "operation": "/user/anchor の世代 1 が context.actor_selection_from_string(\"child\") で選択を作り、世代 1 を止め、同じ名前で子を持つ世代 2 を作ってから、古い選択に送る",
+    "observation": "世代 2 の子は受け取らず、/user/anchor/child の DeadLetter が出る。世代 2 が作った選択は世代 2 の子に届く",
+    "pending": {
+      "reach": "selection_incarnation_matches_quint_spec の CI の run の記録はまだない。手元では通った",
+      "quint": "stepBugHeld と stepBugUid は invariant を破る（quint run で確かめた）。CI の記録はない",
+      "rust": "rust_rejects_traces_that_deliver_to_a_later_incarnation が2つの壊した step を delivered の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "ActorSelection・ActorTree・ActorPathExtractor の直しを外した版で selection_incarnation_matches_quint_spec が State invariant failed で落ちることを手元で確かめた。CI の記録はない"
+    }
+  }
+}

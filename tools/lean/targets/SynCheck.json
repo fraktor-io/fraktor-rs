@@ -1,0 +1,29 @@
+{
+  "rust_paths": [
+    "tools/syn-check/judge/*"
+  ],
+  "lean_paths": [
+    "tools/lean/syn-check/*"
+  ],
+  "axioms_file": "syn-check/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/syn-check/judge",
+    "start_from": null,
+    "rustc_cap_lints": false,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "Judge.llbc",
+    "aeneas_flags": [
+      "-all-computable",
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "Judge.lean",
+        "committed": "tools/lean/syn-check/SynCheck/Judge.lean"
+      }
+    ]
+  },
+  "src_dir": "syn-check"
+}

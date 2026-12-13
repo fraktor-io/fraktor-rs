@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_log
+domain_code: SLG
+requirements:
+- id: SRS-SLG-000
+  parent: null
+  title: Pekko v2.0.0 との log・logWithMarker 互換
+  description: 事象ごとの水準と既定値、Off の抑止、extract と marker の評価、失敗の記録の形、extract の例外の監督、ロガーの選び方が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1639-1752
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1756-1870
+- id: SRS-SLG-001
+  parent: SRS-SLG-000
+  title: 水準と記録
+  description: Attributes の LogLevels か既定値の水準で記録し、Off は記録せず、各事象を 1 回だけ記録すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1650-1718
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1749-1750
+- id: SRS-SLG-002
+  parent: SRS-SLG-000
+  title: extract・marker・監督・ロガー
+  description: extract と marker は要素の記録が有効なときだけ評価し、その例外は監督の判断に従い、渡されたロガーか既定のロガーで記録すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1680
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1727-1745
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1801

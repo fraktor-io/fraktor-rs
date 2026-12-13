@@ -1,0 +1,18 @@
+{
+  "issue": 1800,
+  "behavior": "listener_lifecycle（#457 の Unlimited 停止済み Info 購読者循環と、#240/#496 の古い停止封筒による後継リスナー停止）の遷移と安全性不変条件を dead_letter_listener::step と invariant に組み込み、両変異を invariant 違反で退ける",
+  "spec": "crates/fraktor-actor/specs/dead_letter_listener.qnt",
+  "module": "dead_letter_listener",
+  "run": "bugUnlimitedStoppedSubscriberCycleTest",
+  "replay": "dead-letter-listener",
+  "evidence": {
+    "operation": "dead_letter_listener::step から listener_lifecycle の 8 遷移を実行し、Unlimited で停止済み Info 購読者へ配送する経路と、Counted で上限到達後にリスナーを置き換えて古い停止封筒を消化する経路を走らせる",
+    "observation": "正常な仕様では cycleDetected が立たず後継リスナーも生存して invariant を保つ。修正前の循環変異（#457）と古い停止封筒変異（#240/#496）は quint run の invariant と負の対照 run（bugUnlimitedStoppedSubscriberCycleTest・bugStaleStopKillsReplacementTest）で破れる",
+    "pending": {
+      "reach": "dead_letter_listener_matches_quint_spec が counting と listener_lifecycle の両遷移を本物の DeadLetterListener と ActorSystem で再生し、手元の cargo test（9/9）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様では #457・#240/#496 の両変異が invariant をすり抜けることを Fail First で確認し、修正後は両変異とも quint run で [violation]、bugUnlimitedStoppedSubscriberCycleTest と bugStaleStopKillsReplacementTest が quint test で通ることを手元で確認した。CI の run の記録はまだない",
+      "rust": "listener_lifecycle_rejects_each_mutant が unlimited-info-cycle と stale-stop-kills-replacement の両変異を SendToStoppedSubscriber・DrainStop の段で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の dead_letter_listener.qnt は listener_lifecycle を step と invariant に含めず、#457（294ms）・#240/#496（249ms）の両変異とも quint run --invariant=invariant を [ok] No violation found ですり抜けた（手元で確認）。CI の run の記録はまだない"
+    }
+  }
+}

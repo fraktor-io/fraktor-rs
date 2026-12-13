@@ -1,0 +1,37 @@
+{
+  "issue": 376,
+  "behavior": "間隔 0 の繰り返しタイマーを同じ名前で始めると、古い予約を取り消してから失敗する",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "zeroFixedDelayCancelsOldReservationTest",
+  "replay": "fsm-timing-boundaries",
+  "evidence": {
+    "operation": "PoisonPill を予約した名前で、間隔 0 の固定遅延または固定頻度のタイマーを始めて古い期限を越える",
+    "observation": "zeroPeriod が返り、名前が表に残っていても古い PoisonPill は届かない",
+    "reach": {
+      "fixture_key": "timer_boundaries",
+      "detail": "zeroFixedDelayCancelsOldReservationTest と zeroFixedRateCancelsOldReservationTest の開始結果と生存状態を照合した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "quint": {
+      "target": "bug-376",
+      "run": "zeroFixedDelayCancelsOldReservationTest",
+      "invariant": "古い期限を越えても alive",
+      "detail": "M37 では古い予約が残り、固定遅延と固定頻度の両方で expect に失敗する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445471322/job/145433706569"
+    },
+    "rust": {
+      "target": "bug-376",
+      "replay": "fsm-timing-boundary-mutants",
+      "fixture_key": "timer_boundaries",
+      "detail": "advanceTimedClock で M37 のアクターは止まるが、実装では両方の繰り返し方式で生存する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "before_fix": {
+      "target": "bug-376",
+      "commit": "f2308fc0d9fc56ed6c039d5fc6798a0a359b60c7",
+      "detail": "間隔 0 の検査を取消より前に戻すと、advanceTimedClock で古い PoisonPill が届き、両方の再生が生存状態の差で失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542789"
+    }
+  }
+}

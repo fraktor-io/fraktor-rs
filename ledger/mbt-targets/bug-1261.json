@@ -1,0 +1,24 @@
+{
+  "issue": 1261,
+  "behavior": "run-by-actor-system-terminate が on のとき、ActorSystem::terminate は CoordinatedShutdown を ActorSystemTerminateReason で走らせ、最後の phase で系を止める。どの理由の run も、actor の終了を待つタスクが終わってから系を止める",
+  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
+  "module": "coordinated_shutdown_system",
+  "run": "terminateWaitsForTheActorTest",
+  "replay": "coordinated-shutdown-system",
+  "evidence": {
+    "operation": "既定の phase の系に、生きている function ref を待つ actor の終了のタスクを置き、terminate か CustomReason の run を呼んでから、その function ref を止める。設定を off にした系とタスクの無い系でも terminate を呼ぶ",
+    "observation": "on の系では、terminate で理由が ActorSystemTerminateReason になり、待っている actor が止まるまで系は止まらず、止まると run が完了して系が終わる。先に始まった run の理由は terminate で変わらない。off の系では理由が付かないまま系が終わる",
+    "rust": {
+      "target": "bug-1261",
+      "replay": "coordinated-shutdown-system-unwired",
+      "fixture_key": "unwiredTest",
+      "detail": "unwiredTest の痕跡は、runCustom の後に run が完了して系が動いたままの状態を期待する。実装は系を止めるので、再生が runCustom の段で退けた"
+    },
+    "pending": {
+      "reach": "手元で coordinated_shutdown_system_replays_every_run_of_the_spec が4つの run を本物の系で再生し、各段の理由・系の終了・run の完了がモデルと一致した。CI の記録はまだない",
+      "quint": "unwiredTest は expect(not(invariant)) で通る（手元の quint test）。CI の記録はまだない",
+      "rust": "coordinated_shutdown_system_rejects_a_run_that_leaves_the_system_running が手元で通った。CI の記録はまだない",
+      "before_fix": "修正前（main ca2a293）には ActorSystemTerminateReason と add_actor_termination_task が無く、再生の試験はコンパイルできない。同じ振る舞いを確かめる coordinated_shutdown_spec の terminate ActorSystem と be run by ActorSystem.terminate は、修正前の実装で落ちた（手元）"
+    }
+  }
+}

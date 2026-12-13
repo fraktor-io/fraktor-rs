@@ -1,0 +1,44 @@
+[package]
+name = "link-check-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The user of the execution host link check: names the kernel's types and links the bundle."
+autobins = false
+
+[features]
+default = ["std"]
+std = ["fraktor-actor/std"]
+# The `own_host` binary defines a host of its own, beside the bundle's.
+own-host = ["dep:fraktor-actor-port"]
+# The `embedded` binary, for thumbv7em-none-eabihf.
+embedded = []
+
+[dependencies]
+fraktor-actor = { path = "../bundle", default-features = false }
+fraktor-actor-kernel = { path = "../kernel" }
+fraktor-actor-port = { path = "../../../crates/fraktor-actor-port", optional = true }
+
+# Example 1 of design §2.8: a system on a boundary of its own, and nothing
+# else of the bundle but the kernel's public constructor.
+[[bin]]
+name = "example1"
+path = "src/bin/example1.rs"
+
+# Example 2: a system on a boundary of its own first, then one on the
+# standard boundary.
+[[bin]]
+name = "example2"
+path = "src/bin/example2.rs"
+required-features = ["std"]
+
+[[bin]]
+name = "own_host"
+path = "src/bin/own_host.rs"
+required-features = ["own-host"]
+
+[[bin]]
+name = "embedded"
+path = "src/bin/embedded.rs"
+required-features = ["embedded"]

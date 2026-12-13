@@ -1,0 +1,4 @@
+{
+"exitOnTest":[{"input":"ready","phase":"running","exits":0,"postStops":0,"callbacks":0,"completed":false,"delivered":0,"failureReturned":false},{"input":"tell","phase":"running","exits":0,"postStops":0,"callbacks":0,"completed":false,"delivered":1,"failureReturned":false},{"input":"fatal","phase":"exited","exits":1,"postStops":0,"callbacks":0,"completed":false,"delivered":1,"failureReturned":true}],
+"exitOffTest":[{"input":"ready","phase":"running","exits":0,"postStops":0,"callbacks":0,"completed":false,"delivered":0,"failureReturned":false},{"input":"tell","phase":"running","exits":0,"postStops":0,"callbacks":0,"completed":false,"delivered":1,"failureReturned":false},{"input":"fatal","phase":"terminated","exits":0,"postStops":1,"callbacks":1,"completed":true,"delivered":1,"failureReturned":true},{"input":"late","phase":"terminated","exits":0,"postStops":1,"callbacks":1,"completed":true,"delivered":1,"failureReturned":true}]
+}

@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "source": "crates/fraktor-actor-kernel/tests/extension_registry_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": ["extension-registry-mutants"],
+  "package": "fraktor-actor-kernel",
+  "target": "extension_registry_mbt_test",
+  "test": "extension_registry_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-kernel/tests/extension_registry_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "target_files": [
+    "crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extension_reservation.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs",
+    "crates/fraktor-actor-kernel-domain/src/extension/preparation_order.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_preparation.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_waiter.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_entry.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs"
+  ]
+}

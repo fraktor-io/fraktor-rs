@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_mini_rate_limiter_example.qnt",
+  "main": "typed_mini_rate_limiter_example",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}

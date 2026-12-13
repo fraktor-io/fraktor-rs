@@ -1,0 +1,21 @@
+{
+  "issue": 1805,
+  "behavior": "満杯の StashBuffer への stash は StashOverflowException で退けて数え、黙って捨てない。発行したメッセージはどれも buffer・配送済み・clear 済み・overflow のどれかに1回ずつ数えられる（Pekko v2.0.0 StashBufferImpl.scala:74-77、StashBufferSpec.scala:65-77）",
+  "spec": "crates/fraktor-actor-typed/specs/stash_buffer.qnt",
+  "module": "stash_buffer",
+  "run": "bugOverflowNotRecordedTest",
+  "replay": "stash-buffer",
+  "evidence": {
+    "operation": "容量 3 の buffer に 3 件 stash し、4 件目を満杯の buffer に stash する",
+    "observation": "4 件目は buffer に入らず overflow として数えられ、buffer は [1, 2, 3] のまま。overflow を数えずに捨てる変異は messagesConserved が破れて invariant 違反になる",
+    "reach": {
+      "fixture_key": "enforceCapacityTest"
+    },
+    "pending": {
+      "quint": "修正前の invariant は overflow を数えずに捨てる変異を quint run（2000 traces・15 steps・seed 42）ですり抜けた。修正後は同じ変異が [violation] になり、負の対照 bugOverflowNotRecordedTest が quint test で通ることを手元で確かめた。CI の記録はまだない",
+      "rust": "再生 stash-buffer-drops-the-overflow が、変異の enforceCapacityTest を 4 件目の stash で overflows の食い違い（模型 0、Rust 1）として退けることを手元の cargo test で確かめた。CI の記録はまだない",
+      "before_fix": "製品コードの bug ではなく仕様の漏れなので、直す前の実装は無い。修正前の仕様が変異をすり抜けたことは quint の項に書いた",
+      "reach": "正の再生（stash-buffer）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

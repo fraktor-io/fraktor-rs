@@ -1,0 +1,19 @@
+{
+  "issue": 1851,
+  "tracking_issue": 1851,
+  "behavior": "TestActor の SetAutoPilot（KeepRunning/NoAutoPilot の連鎖とキュー投入）および Spawn（子生成・任意監督戦略登録・子 ref のキュー投入）の遷移・不変条件・負の対照を test_actor_auto_receive.qnt に記述する（Pekko v2.0.0 TestKit.scala:130-142・TestProbeSpec.scala:59-91,126-149）",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "module": "test_actor_auto_receive",
+  "run": "autoPilotChainsUntilNoAutoPilotTest",
+  "replay": "test-actor-auto-receive",
+  "evidence": {
+    "operation": "test_actor_auto_receive.qnt で setAutoPilot・sendAutoPilotStop・spawnChild(true/false) の正の証人 2 本（autoPilotChainsUntilNoAutoPilotTest・spawnChildWithStrategyTest）を test_actor_auto_receive_mbt_test で本物の TestProbe に再生し、停止後継続・監督戦略無視の 2 変異を Quint（not(invariant)）と Rust MBT の双方で検証する",
+    "observation": "正の証人 2 本が本物の TestProbe で一致し、負の対照 2 本は Quint で autoPilotMatchesContract・supervisedMatchesContract と invariant を破り、Rust MBT も両変異を退ける",
+    "pending": {
+      "reach": "test_actor_auto_receive_replays_the_selected_runs が autoPilotChainsUntilNoAutoPilotTest と spawnChildWithStrategyTest を含む正の 8 run を本物の TestProbe で再生し、手元の cargo test（10/10）で通したが、CI の run の記録はまだない",
+      "quint": "bugAutoPilotContinuesAfterStopTest と bugSpawnIgnoresStrategyTest が not(invariant) で破れることと quint verify を手元で確認した。CI の run の記録はまだない",
+      "rust": "test_actor_auto_receive_rejects_auto_pilot_continuing_after_stop と test_actor_auto_receive_rejects_spawn_ignoring_strategy を含む 10 本が手元の cargo test で通ったが、CI の run の記録はまだない",
+      "before_fix": "修正前の test_actor_auto_receive.qnt には SetAutoPilot と Spawn の遷移・不変条件が未記述だった。CI の run の記録はまだない"
+    }
+  }
+}

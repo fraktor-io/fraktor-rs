@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/async_callback_map.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/async_callback_map_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-async-callback-map-skip-flush-mutants",
+    "stream-async-callback-map-decider-twice-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "async_callback_map_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "async_callback_map_runs_replay_on_interpreter"
+}

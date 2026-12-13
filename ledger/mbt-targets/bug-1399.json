@@ -1,0 +1,18 @@
+{
+  "issue": 1399,
+  "behavior": "debug を有効にした stream の unsubscribe と unsubscribe_all は、表を変えてから unsubscriber へ Unregister を送り、そのあとで外したことの Debug を publish する。Debug の受け手が巻き戻っても、購読の残らない購読者の watch は外れる",
+  "spec": "crates/fraktor-actor/specs/event_stream_unsubscribe_order.qnt",
+  "module": "event_stream_unsubscribe_order",
+  "run": "failingRecipientStillUnwatchesTest",
+  "replay": "event-stream-unsubscribe-order",
+  "evidence": {
+    "operation": "debug.event-stream を有効にした系の stream で、購読者を2つの channel に購読させ、外したことの Debug で panic する Debug の受け手を足してから、unsubscribe で channel を1つずつ外すか、unsubscribe_all で全部外す",
+    "observation": "最後の購読を外した呼び出しは受け手の panic で終わるが、unsubscriber は unwatching <購読者>, since has no subscriptions を出して watch を外す",
+    "pending": {
+      "reach": "event_stream_unsubscribe_order_matches_quint_spec の再生は手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "stepBugPublishFirst で invariant が破れることを手元の quint run で、bugPublishFirstKeepsWatchTest で noWatchWithoutSubscription が破れることを手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "stepBugPublishFirst の版を watched の違いで再生が退けることを手元の cargo test で通したが、CI の run の記録はまだない",
+      "before_fix": "修正前の実装は Debug を publish してから Unregister を送るため、正の版の再生は watched の違いで失敗する（手元で確かめた）。CI の run の記録はまだない"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+{
+"bugInitialSameAcceptedTest":[{"action":"init","actor":{"alive":false,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"bugInitialSameAccepted","actor":{"alive":true,"factoryCalls":1,"postStops":0,"handled":0,"unhandled":0}}]
+}

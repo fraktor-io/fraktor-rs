@@ -1,0 +1,699 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: linear_transform_fold
+domain_code: SLT
+quint:
+  spec: crates/fraktor-stream-kernel/specs/linear_transform_fold.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectTypeSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+scenarios:
+  SCN-SLT-001:
+    quint_runs:
+    - transformAndCollectTest
+    - collectFirstAndWhileTest
+    - collectWhileStopsOnMissTest
+    quint_invariants:
+    - filterMissAlwaysRepulls
+    - collectFirstAtMostOneOut
+    quint_actions:
+    - transformStep
+    - collectFirstMatch
+    - collectWhileMiss
+    mbt_replays:
+    - mbt-replays/stream-linear-transform-fold.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
+  SCN-SLT-002:
+    quint_runs:
+    - scanEmitsZeroThenStepsTest
+    - foldAndReduceTest
+    - reduceNonEmptyAndEmptyTest
+    quint_invariants:
+    - scanEmitsZeroBeforeElements
+    - foldEmitsExactlyOnceOnComplete
+    - reduceEmptyAlwaysFails
+    quint_actions:
+    - scanEmitZero
+    - scanStep
+    - foldStep
+    - foldComplete
+    - reduceStep
+    - reduceComplete
+    mbt_replays:
+    - mbt-replays/stream-linear-transform-fold.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
+  SCN-SLT-003:
+    quint_runs:
+    - statefulMapLifecycleTest
+    quint_invariants:
+    - statefulMapTailEmittedAtComplete
+    quint_actions:
+    - statefulMapStep
+    - statefulMapComplete
+    mbt_replays:
+    - mbt-replays/stream-linear-transform-fold.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
+negative_control_runs:
+  bugFilterMissSkipsPullTest:
+    ears_ids:
+    - EARS-SLT-001
+    breaks:
+    - filterMissAlwaysRepulls
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugCollectFirstEmitsTwiceTest:
+    ears_ids:
+    - EARS-SLT-002
+    breaks:
+    - collectFirstAtMostOneOut
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugScanSkipsZeroTest:
+    ears_ids:
+    - EARS-SLT-003
+    breaks:
+    - scanEmitsZeroBeforeElements
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugFoldCompletesWithoutOutputTest:
+    ears_ids:
+    - EARS-SLT-004
+    breaks:
+    - foldEmitsExactlyOnceOnComplete
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugReduceCompletesEmptyTest:
+    ears_ids:
+    - EARS-SLT-005
+    breaks:
+    - reduceEmptyAlwaysFails
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugStatefulMapDropsOnCompleteTailTest:
+    ears_ids:
+    - EARS-SLT-006
+    breaks:
+    - statefulMapTailEmittedAtComplete
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala
+  case: map
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala
+  case: not blow up with high request counts
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: filter
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: not blow up with high request counts
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: continue if error
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: filter out elements without demand
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: complete without demand if remaining elements are filtered out
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFilterSpec.scala
+  case: filter based on inverted predicate
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectSpec.scala
+  case: collect
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectSpec.scala
+  case: restart when Collect throws
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  case: collect in happy path
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  case: complete with buffer even no explicit request
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  case: complete with empty Source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  case: restart when pf throws
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala
+  case: resume when pf throws
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectTypeSpec.scala
+  case: collectType with references
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectTypeSpec.scala
+  case: collectType with primitives
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  case: collect in happy path
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  case: complete with buffer even no explicit request
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  case: complete with empty Source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  case: restart when pf throws
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala
+  case: resume when pf throws
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  case: map and concat
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  case: map and concat iterator
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  case: map and concat grouping with slow downstream
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  case: be able to resume
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapConcatSpec.scala
+  case: be able to resume (iterator)
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: Scan
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: Scan empty failed
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: Scan empty
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: emit values promptly
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: restart properly
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: resume properly
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: scan normally for empty source
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
+  case: fail when upstream failed
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: work when using Source.runFold
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: work when using Source.fold
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: work when using Sink.fold
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: work when using Flow.fold
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: work when using Source.fold + Flow.fold + Sink.fold
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: propagate an error
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: complete future with failure when the folding function throws and the supervisor
+    strategy decides to stop
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: resume with the accumulated state when the folding function throws and the
+    supervisor strategy decides to resume
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: resume and reset the state when the folding function throws when the supervisor
+    strategy decides to restart
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala
+  case: complete future and return zero given an empty stream
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala
+  case: can be used in the happy path
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala
+  case: can be used to implement forAll
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldWhileSpec.scala
+  case: can be used to implement exists
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: work when using Source.runReduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: work when using Source.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: work when using Sink.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: work when using Flow.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: work when using Source.reduce + Flow.reduce + Sink.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: propagate an error
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: complete future with failure when reducing function throws and the supervisor
+    strategy decides to stop
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: resume with the accumulated state when the folding function throws and the
+    supervisor strategy decides to resume
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: resume and reset the state when the folding function throws when the supervisor
+    strategy decides to restart
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: fail on empty stream using Source.runReduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: fail on empty stream using Flow.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala
+  case: fail on empty stream using Sink.reduce
+  scenarios:
+  - SCN-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: can remember the state when complete
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to resume
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to restart
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to stop
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: fail on upstream failure
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: defer upstream failure and remember state
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: cancel upstream when downstream cancel
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: cancel upstream when downstream fail
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: call its onComplete callback on abrupt materializer termination
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: call its onComplete callback when stop
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to be used as zipWithIndex
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to be used as bufferUntilChanged
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: be able to be used as distinctUntilChanged
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: will not call `onComplete` twice if `f` fail
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: will not call `onComplete` twice if both `f` and `onComplete` fail
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: will not call onComplete twice on cancel when `onComplete` fails
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: will not call `onComplete` twice if `onComplete` fail on upstream complete
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: support junction output ports
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: emit onClose return value before restarting
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: allow null state
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: allow null next state
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala
+  case: allow null state on restart
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala
+  case: work in happy case
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala
+  case: be able to restart
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala
+  case: be able to resume
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapConcatSpec.scala
+  case: be able to handle onComplete signal
+  scenarios:
+  - SCN-SLT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: not run
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: accept Iterable
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: accept Future
+  gaps:
+  - GAP-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: append Flow
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: append Sink
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: be appended to Source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: accept Source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: not accept Sink
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: not run()
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: accept Sink
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: not be accepted by Source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: run
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: be extensible
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCompileSpec.scala
+  case: be extensible (with MaterializedValue)
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: request initial elements from upstream ($name, $n)
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: request more elements from upstream when downstream requests more elements
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: deliver events when publisher sends elements and then completes
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: deliver complete signal when publisher immediately completes
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: deliver error signal when publisher immediately fails
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: cancel upstream when single subscriber cancels subscription while receiving
+    data
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: materialize into Publisher/Subscriber
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: materialize into Publisher/Subscriber and transformation processor
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: materialize into Publisher/Subscriber and multiple transformation processors
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: subscribe Subscriber
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: perform contramap operation
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: perform dimap operation
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: perform transformation operation
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: perform transformation operation and subscribe Subscriber
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: be materializable several times with fanout publisher
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: be covariant
+  gaps:
+  - GAP-SLT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: be possible to convert to a processor, and should be able to take a Processor
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: eliminate passed in when matval from passed in not used
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: not eliminate passed in when matval from passed in is used
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: eliminate itself if identity
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: not eliminate itself if identity but matval is used
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: adapt speed to the currently slowest subscriber
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: support slow subscriber with fan-out 2
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: support incoming subscriber while elements were requested before
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: be unblocked when blocking subscriber cancels subscription
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: call future subscribers' onError after onSubscribe if initial upstream was
+    completed
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: call future subscribers' onError should be called instead of onSubscribed
+    after initial upstream reported an error
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: call future subscribers' onError when all subscriptions were cancelled
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: should be created from a function easily
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: Apply a viaFlow with optional elements using optionalVia
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: passing elements to downstream
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: propagate failures to downstream
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: disallow materialize multiple times
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: propagate failure to downstream when materializing
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: propagate cancel to upstream
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: materialize into source
+  scenarios:
+  - SCN-SLT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSpec.scala
+  case: mapOption
+  scenarios:
+  - SCN-SLT-001
+gaps:
+- id: GAP-SLT-001
+  issue: '#1893'
+  reason: Source.future を用いる FlowCompileSpec ケースは段 6（#1893）で解決する
+- id: GAP-SLT-002
+  issue: '#1895'
+  reason: splitWhen/groupBy を用いる FlowSpec ケースは段 7（#1895）で解決する

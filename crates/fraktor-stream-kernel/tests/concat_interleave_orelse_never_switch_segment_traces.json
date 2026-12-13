@@ -1,0 +1,3 @@
+{
+"interleaveSegmentSwitchAndFinishTest":[{"action":"initOp(1, false, 2)","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"interleavePush","activeIdx":0,"segCount":1,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"interleavePush","activeIdx":0,"segCount":2,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"interleaveActiveFinish","activeIdx":1,"segCount":0,"in0Closed":true,"in1Closed":false,"stageState":0}]
+}

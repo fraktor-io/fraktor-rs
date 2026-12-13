@@ -1,0 +1,22 @@
+import HeavyQueueGuard
+import StreamStage6
+#print axioms StreamStage6.Proofs.validate_ok_implies_valid_rate
+#print axioms StreamStage6.Proofs.validate_rejects_non_positive_cost
+#print axioms StreamStage6.Proofs.automatic_burst_at_least_one
+#print axioms StreamStage6.Proofs.enforcing_fails_on_deficit
+#print axioms StreamStage6.Proofs.shaping_delays_by_bucket_delay
+#print axioms StreamStage6.Proofs.emit_when_no_delay
+#print axioms StreamStage6.Proofs.upstream_finish_waits_for_delayed_element
+#print axioms StreamStage6.Proofs.scheduled_timer_active_with_fresh_generation
+#print axioms StreamStage6.Proofs.cancelled_timer_never_fires
+#print axioms StreamStage6.Proofs.stale_generation_never_fires
+#print axioms StreamStage6.Proofs.once_timer_fires_and_deactivates
+#print axioms StreamStage6.Proofs.idle_not_expired_at_activity
+#print axioms StreamStage6.Proofs.backpressure_not_expired_after_pull
+#print axioms StreamStage6.Proofs.keep_alive_injects_only_after_deadline
+#print axioms StreamStage6.Proofs.overdue_window_resets_count
+#print axioms StreamStage6.Proofs.unlimited_restarts_never_reached
+#print axioms StreamStage6.Proofs.restart_count_never_exceeds_max
+#print axioms StreamStage6.Proofs.retry_no_never_exceeds_max_retries
+#print axioms StreamStage6.Proofs.exponential_backoff_bounded_by_max
+#print axioms StreamStage6.Proofs.jitter_never_shortens_backoff

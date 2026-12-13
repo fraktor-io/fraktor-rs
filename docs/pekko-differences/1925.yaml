@@ -1,0 +1,7 @@
+category: 環境の違い（ブロッキング待機の仕組みがない `no_std`）
+topic: 起動時のロガーの返事待ち（`EventStream::start_default_loggers`）
+pekko_source: '`event/Logging.scala:216-243`（`addLogger` の `Await.result(actor ? InitializeLogger(this), timeout.duration)`）・`:123-185`（`startDefaultLoggers`）、`reference.conf:36`（`logger-startup-timeout = 5s`）'
+current_behavior: '2026-12-08 にオーナーが承認した環境の違い（前例は 12/04 の #730：`no_std` にブロッキングの待ちが無いので `ActorSystem::close()` の提供範囲を変えた件）。**同じ点**：返事をするロガーは受け入れる。時間切れ（返事をしないロガー）のときは原典と同じ Warning の文面を出し、`LoggerInitialized` 以外の異なる返事のときは Warning を出さずに、いずれも原典と同じ失敗（`ConfigurationException`、原因は `LoggerInitializationException`）で止め、loggers とログの水準を更新しない。`blocking-api` の構成は、原典と同じく `logger-startup-timeout`（`LoggingSettings::with_logger_startup_timeout`、既定 5s）まで待つ。**違う点**：`blocking-api` の feature が無い構成は、呼び手のスレッドを止めて待つ手段が無いので、`InitializeLogger` を `/temp` の下の一時の返し先から送り、返事が届くか系が静止するか期限を過ぎるまで一件ずつ駆動し、返事が無ければすぐ時間切れにする（`event_stream.rs` の `ask_logger` の `cfg(not(feature = "blocking-api"))`）。そのため、失敗が出るまでの時間が設定の時間と違い、系の外の出来事（割り込みなど）で後から届く返事は待てない。一時の返し先は watch できない（原典の `PromiseActorRef` は返事を待つ間 watch を受ける）。**原典と同じ時間を待つには**：`blocking-api` の構成で始める。`no_std` では、ロガーが `InitializeLogger` への返事を、系を回し切るまでに返すように作る'
+issue: '#1925'
+resolution_plan: 環境の違いとして確定（オーナーの承認 2026-12-08、オーナー承認、[#2027 の裁定](https://github.com/fraktor-io/fraktor-rs/issues/2027#issuecomment-7608114992)）
+status: —

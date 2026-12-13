@@ -1,0 +1,27 @@
+# The link controls of A2 (#931 S10, docs/design/issue-931-s10-proposals.md
+# §11-28): the deadline timer is a second symbol that
+# `define_execution_host!(Host, deadlines)` defines with the host.
+#
+# Every crate builds against the real crates/fraktor-actor-port (0.1.0),
+# option (a) as the owner approved it: the host symbol and the deadline
+# symbol each return the pair of the invocation's marker and the value, and
+# the kernel's system start reads the deadline timer under blocking-api.
+# Options (b) and (c) were measured on the A2 prototype branch (補足6 §22,
+# 補足7 §26 and §28) and are no longer built. See ../README.md.
+#
+# marker-probe-a and marker-probe-b each declare a static as the marker of
+# `define_execution_host!` is declared, for the marker_probe binary.
+#
+# A workspace of its own, so that its features never unify with the main
+# fixture's.
+[workspace]
+members = [
+  "kernel",
+  "host-with-deadlines",
+  "host-only",
+  "old-host",
+  "user",
+  "marker-probe-a",
+  "marker-probe-b",
+]
+resolver = "2"

@@ -1,0 +1,17 @@
+{
+  "depends_on": [
+    "RestartHistory",
+    "ResizerBounds"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_action.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/optimal_resizer_policy.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/underutilization_snapshot.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/OptimalSizeExploringResizer.lean",
+    "tools/lean/OptimalSizeExploringResizer/*"
+  ],
+  "axioms_file": "OptimalSizeExploringResizer/Axioms.lean",
+  "extract": null
+}

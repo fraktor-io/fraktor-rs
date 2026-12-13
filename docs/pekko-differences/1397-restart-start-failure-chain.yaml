@@ -1,0 +1,7 @@
+category: 環境の違い（Rust ではスタックあふれを捕まえられない。写していないのではない）
+topic: '`Restart` の同期の再起動の連鎖で、再起動の後の `setup` が失敗するとき（上限なし、または時間窓が連鎖より短いとき）'
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:339-447`（`handleException`・`prepareRestart`・`restartCompleted`・`updateRestartCount`）'
+current_behavior: '子を待たない `Restart` の再起動は `restartCompleted` から同期に続き、再起動の後の `setup` の失敗は同じスタックの上でまた再起動を呼ぶ（`Supervision.scala:339,389-390,418`）。原典は上限なしならいつまでも、期限が切れていれば回数を 1 に戻して（`Supervision.scala:437-441`）続けるので、`setup` が失敗し続けると致命的な `StackOverflowError` でプロセスが終わる。Rust ではスタックあふれを捕まえて止められないので、fraktor は同期の再起動の連鎖の中で `setup` が失敗したとき、次のようにする（`supervisor_decision.rs` の `decide_restart_on_chained_start`、`restart_supervisor.rs` の `handle_restart_start_failure`）。(1) 上限なしの `SupervisorStrategy::restart()` は、原典が最初の起動に使う規則（`Supervision.scala:305-306`）と同じく、すぐに失敗を伝播して actor を止める。(2) `with_limit` の有限の上限は、時間窓が切れても回数を戻さず、上限の回数で止める。途中で成功し得る一時的な失敗も、連鎖が上限に届けば止まる（原典は窓を戻して続け、次の `setup` が成功すれば動き続ける）。最初の起動・`backoff`・稼働中の失敗の判定と時間窓のリセットは原典どおり。固定の試験は `supervision_regression_test.rs` の `live_restart_with_tiny_window_start_failure_terminates_without_overflow`（いつも失敗する連鎖が最初の起動と再起動 2 回で止まる）・`live_restart_chain_stops_at_the_limit_before_a_transient_failure_recovers`（一時的な失敗が上限で止まる）・`live_unlimited_restart_stops_when_the_restarted_setup_fails`（上限なしで再起動の `setup` が失敗すると止まる）。承認：オーナー承認（2026-12-11、案 A）、オーナー承認（2026-12-11、範囲を上限なしと一時的な失敗に広げる。案 A）'
+issue: '#1397'
+resolution_plan: 直さない（環境の違い）
+status: —

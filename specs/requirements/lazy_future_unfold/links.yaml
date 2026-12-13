@@ -1,0 +1,957 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: lazy_future_unfold
+domain_code: SLF
+quint:
+  spec: crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+scenarios:
+  SCN-SLF-001:
+    quint_runs:
+    - lazyTriggerAndResourceLifecycleTest
+    quint_invariants:
+    - factoryNeverCalledBeforeTrigger
+    - closeAtMostOncePerGeneration
+    - noCloseWhileAsyncReadPending
+    - noCloseWithoutCreate
+    quint_actions:
+    - triggerLazyCreate
+    - eagerFutureSinkResolve
+    - resourceCreate
+    - resourceStartAsyncRead
+    - resourceFinishAsyncRead
+    - resourceClose
+    - resourceRestartClose
+    - aggregateFlushBoundary
+    - completeLazyStage
+    mbt_replays:
+    - mbt-replays/stream-lazy-future-unfold.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:53-67
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:655-773
+    - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:103-160
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:30-182
+  SCN-SLF-002:
+    quint_runs:
+    - lazyCancelBeforeTriggerTest
+    quint_invariants:
+    - factoryNeverCalledBeforeTrigger
+    - neverMatHasZeroFactoryCalls
+    quint_actions:
+    - cancelBeforeLazyTrigger
+    mbt_replays:
+    - mbt-replays/stream-lazy-future-unfold.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52
+negative_control_runs:
+  bugEagerCreateInLazySourceTest:
+    ears_ids:
+    - EARS-SLF-001
+    breaks:
+    - factoryNeverCalledBeforeTrigger
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugFactoryCalledAfterNeverMatTest:
+    ears_ids:
+    - EARS-SLF-002
+    breaks:
+    - neverMatHasZeroFactoryCalls
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugDoubleCloseResourceTest:
+    ears_ids:
+    - EARS-SLF-003
+    breaks:
+    - closeAtMostOncePerGeneration
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugCloseDuringPendingReadTest:
+    ears_ids:
+    - EARS-SLF-004
+    breaks:
+    - noCloseWhileAsyncReadPending
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugCloseWithoutCreateTest:
+    ears_ids:
+    - EARS-SLF-005
+    breaks:
+    - noCloseWithoutCreate
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: produce one element from already successful Future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: produce error from already failed Future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: fails flow from already failed Future even no demands
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: produce one element when Future is completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: produce one element when Future is completed but not before request
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: produce elements with multiple subscribers
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
+  case: allow cancel before receiving element
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: work in the simple case with a completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: work in the simple case with a late future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: fail properly when future is a completed failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: fail properly when future is late completed failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle upstream failure when future is pre-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle upstream failure when future is late-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: propagate upstream failure when future is pre-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: propagate upstream failure when future is late-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early upstream error when flow future is pre-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early upstream error when flow future is late-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle closed downstream when flow future is pre completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle closed downstream when flow future is completed after downstream cancel
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early downstream failure when flow future is pre-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early downstream failure when flow future is late completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early upstream completion when flow future is pre-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: handle early upstream completion when flow future is late-completed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: fails properly on materialization failure with a completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: fails properly on materialization failure with a late future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: propagate flow failures with a completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: propagate flow failures with a late future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: allow flow to handle downstream completion with a completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: allow flow to handle downstream completion with a late future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: abrupt termination before future completion
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
+  case: default to false
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: work like a normal source, happy path
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: never construct the source when there was no demand
+  scenarios:
+  - SCN-SLF-002
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail correctly when factory function fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: work like a normal source, happy path, already completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: work like a normal source, happy path, completing future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail correctly when factory function returns a failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail correctly when factory function returns a future that fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail the materialized value when downstream cancels without ever consuming
+    any element
+  scenarios:
+  - SCN-SLF-002
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: stop consuming when downstream has cancelled
+  scenarios:
+  - SCN-SLF-002
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: materialize when the source has been created
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail stage when upstream fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail when lazy source is failed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: fail correctly when materialization of inner source fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: propagate downstream cancellation cause when inner source has been materialized
+  scenarios:
+  - SCN-SLF-002
+  gaps:
+  - GAP-SLF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala
+  case: provide attributes to inner source
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: provide attributes to inner flow
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: complete without creating internal flow when there was no elements in the
+    stream
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: complete without creating internal flow when the stream failed with no elements
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the flow when the factory function fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the flow when the future is initially failed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the flow when the future is failed after the fact
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: work for a single element when the future is completed after the fact
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the flow when the future materialization fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the flow when there was elements but the inner flow failed
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala
+  case: fail the mat val when the stream is abruptly terminated before it got materialized
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySinkSpec.scala
+  case: provide attributes to inner sink
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: work with an already-completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: work when the future completes after elements arrive
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: handle an empty stream with an already-completed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: handle an empty stream with a pending future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: propagate failure when the future fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: propagate upstream failure
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: propagate upstream failure when the future is still pending
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: propagate upstream failure when element was buffered and future resolves later
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: work with Sink.fold on a non-empty stream
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: work with Sink.fold on an empty stream
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: not throw NeverMaterializedException on empty stream (unlike futureSink)
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: materialize inner sink immediately when the future is already completed (even
+    with no elements yet)
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: cancel upstream when inner sink cancels
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: propagate failure when the future fails late
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala
+  case: fail the materialized value on abrupt termination before future completion
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: read contents from a file
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: continue when Strategy is Resume and exception happened
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: close and open stream again when Strategy is Restart
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: work with ByteString as well
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: use dedicated blocking-io-dispatcher by default
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: fail when create throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: fail when close throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: not close the resource twice when close fails during completion
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: not close the resource twice when close fails during downstream cancel
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: not close the resource twice when read fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala
+  case: not close the resource twice when read fails and then close fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: unfold data from a resource
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close resource successfully right after open
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: wait for pending read before closing resource when stream is cancelled
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail when create throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail when create returns failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail when close throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail when close returns failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: continue when Strategy is Resume and read throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: continue when Strategy is Resume and read returns failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close and open stream again when Strategy is Restart and read throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close and open stream again when Strategy is Restart and read returns failed
+    future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail stream when restarting and close throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail stream when restarting and close returns failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail stream when restarting and start throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: fail stream when restarting and start returns failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: use dedicated blocking-io-dispatcher by default
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close resource when stream is abruptly terminated
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close resource when stream is quickly cancelled
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close resource when stream is quickly cancelled reproducer 2
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close the resource when reading an element returns a failed future
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala
+  case: close the resource when reading an element throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: can read contents from a file
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: continue when Strategy is Resume and exception happened
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: close and open stream again when Strategy is Restart
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: work with ByteString as well
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: use dedicated blocking-io-dispatcher by default
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: allow overriding the default dispatcher
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: fail when create throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: fail when close throws exception
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: not close the resource twice when read fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: not close the resource twice when read fails and then close fails
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the resource when upstream complete
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the resource when upstream fail
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the resource when downstream cancel
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the resource when downstream fail
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the resource on abrupt materializer termination
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the autocloseable resource when upstream complete
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the autocloseable resource when upstream fail
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the autocloseable resource when downstream cancel
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the autocloseable resource when downstream fail
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: will close the autocloseable resource on abrupt materializer termination
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: continue with autoCloseable when Strategy is Resume and exception happened
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: close and open stream with autocloseable again when Strategy is Restart
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala
+  case: stop stream with autoCloseable when Strategy is Stop and exception happened
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: split aggregator by size
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: split aggregator by size and harvest
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: split aggregator by custom weight condition
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: resume and reset aggregate state when aggregate throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: restart and reset aggregate state when aggregate throws
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: resume when allocate throws and drop failing element
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: resume when harvest throws and drop failing aggregate
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: resume when harvest throws on upstream finish and complete
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: split aggregator by gap for slow upstream
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: split aggregator by total duration
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: down stream back pressure should not miss data on completion with pull on
+    start
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
+  case: drop current aggregate when timer predicate throws and supervision is Resume
+  scenarios:
+  - SCN-SLF-001
+  gaps:
+  - GAP-SLF-001
+gaps:
+- id: GAP-SLF-001
+  kind: unported-stage6
+  issue: '#1893'
+  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6E で実施
+- id: GAP-SLF-002
+  kind: cross-stage-dependency
+  issue: '#1896'
+  note: LazySourceSpec の KillSwitch 利用ケースは段 8（#1896）着地後に検証

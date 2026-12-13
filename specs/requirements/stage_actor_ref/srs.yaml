@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stage_actor_ref
+domain_code: SSA
+requirements:
+- id: SRS-SSA-000
+  parent: null
+  title: Pekko v2.0.0 との StageActor 互換
+  description: getStageActor が返す ActorRef、become、メッセージの処理順、監視と Terminated、PoisonPill と Kill、停止時の扱いが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:205-320
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1589-1625
+- id: SRS-SSA-001
+  parent: SRS-SSA-000
+  title: ActorRef と振る舞い
+  description: ステージごとに ActorRef を 1 つ持ち、getStageActor の再呼び出しと become は振る舞いだけを替えること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:283-300
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1589-1625
+- id: SRS-SSA-002
+  parent: SRS-SSA-000
+  title: 処理順とドレイン
+  description: メッセージを届いた順にインタプリタの上で 1 つずつ処理し、IDLE へ戻るときにキューを確かめ直すこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:336-500
+- id: SRS-SSA-003
+  parent: SRS-SSA-000
+  title: 停止・監視・制御メッセージ
+  description: ステージの停止で FunctionRef を外して処理前のメッセージを捨て、監視者へ Terminated を送り、PoisonPill と Kill を無視すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:255-308
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660

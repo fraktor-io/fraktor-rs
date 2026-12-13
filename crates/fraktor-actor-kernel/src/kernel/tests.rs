@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+mod channel_boundary;
+mod condvar_signal;
+mod deadline;
+#[cfg(feature = "blocking-api")]
+mod manual_ask_timer;
+mod mbt_support_test;
+mod ownership;
+mod sender_thread_trampoline;
+mod std_lock_factory;
+mod unwind_catcher;
+
+pub(crate) use channel_boundary::ChannelBoundary;
+pub(crate) use condvar_signal::CondvarSignal;
+pub(crate) use deadline::finishes_within;
+#[cfg(feature = "blocking-api")]
+pub(crate) use manual_ask_timer::{
+  advance_manual_clock, armed_decisions, manual_deadline, retire_manual_decisions, run_due_decisions,
+  sync_manual_clock_to_host, MANUAL_ASK_TIMER,
+};
+#[cfg(feature = "test-support")]
+pub(crate) use mbt_support_test::named_mbt_config;
+pub(crate) use mbt_support_test::{
+  assert_all_rejected, assert_rejects_mutants, assert_rejects_mutants_at, assert_rejects_run_mutants, pick_bool,
+  pick_enum, pick_i64, pick_value, rejected_as_named, replay_mbt, run_mbt, run_mbt_with_step, ModelEntry, RunMutant,
+  TraceMutant,
+};
+pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
+pub(crate) use std_lock_factory::StdLockFactory;
+pub(crate) use unwind_catcher::UnwindCatcher;
+
+use core::time::Duration;
+use std::env;
+
+pub(crate) fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|value| value.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 0.0)
+    .unwrap_or(1.0);
+  duration.mul_f64(factor)
+}

@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bounded_queue
+domain_code: SBQ
+requirements:
+- id: EARS-SBQ-001
+  parent: SRS-SBQ-001
+  pattern: ubiquitous
+  text: BoundedSourceQueue は、常に満杯のときの offer を積まずに Dropped を返し、キューの要素の数を bufferSize
+    以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-129
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:43
+- id: EARS-SBQ-002
+  parent: SRS-SBQ-001
+  pattern: event_driven
+  text: 待機中のステージがある BoundedSourceQueue に offer が要素を積んだとき、BoundedSourceQueue はステージの待機を解いて非同期の
+    callback を予約しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:119-127
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:57-60
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:89-98
+- id: EARS-SBQ-003
+  parent: SRS-SBQ-001
+  pattern: ubiquitous
+  text: BoundedSourceQueue は、常に Enqueued を返した要素を、取り消しか失敗が無い限り complete の後も含めて下流へ渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-109
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:127
+- id: EARS-SBQ-004
+  parent: SRS-SBQ-001
+  pattern: event_driven
+  text: 失敗か下流の取り消しでステージが止まったとき、BoundedSourceQueue はキューに残った要素を捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:111
+- id: EARS-SBQ-005
+  parent: SRS-SBQ-001
+  pattern: unwanted
+  text: もし complete か fail が既に呼ばれた後に再び呼ばれた場合、BoundedSourceQueue は IllegalStateException
+    を投げて最初の結果を保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-147
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:153-160
+- id: EARS-SBQ-006
+  parent: SRS-SBQ-002
+  pattern: ubiquitous
+  text: Source.queue は、常に buffer が満杯のときだけ offer を保留にし、保留の数を maxConcurrentOffers 以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:81-125
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:49
+- id: EARS-SBQ-007
+  parent: SRS-SBQ-002
+  pattern: state_driven
+  text: complete が呼ばれて buffer か保留の offer が残っている状態の間、Source.queue はそれらを下流へ渡し終えるまで完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
+- id: EARS-SBQ-008
+  parent: SRS-SBQ-002
+  pattern: event_driven
+  text: Source.queue のステージが止まったとき、Source.queue はまだ処理していない offer を StreamDetachedException
+    か QueueClosed で解決しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
+- id: EARS-SBQ-009
+  parent: SRS-SBQ-002
+  pattern: event_driven
+  text: ステージが完了か取り消しか失敗か materializer の停止で終わったとき、Source.queue は watchCompletion を同じ終わり方で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:71-74
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:107-112
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-186
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195
+- id: EARS-SBQ-010
+  parent: SRS-SBQ-002
+  pattern: ubiquitous
+  text: Source.queue は、常に offer の結果の callback の中で呼ばれた offer を後の非同期の入力として扱い、入れ子で処理しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
+- id: EARS-SBQ-011
+  parent: SRS-SBQ-002
+  pattern: event_driven
+  text: ステージが Completion を処理して終了処理中（terminating）になった後に offer を処理したとき、Source.queue
+    はその offer を Dropped で解決しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:128-129
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-178

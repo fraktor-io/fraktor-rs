@@ -1,0 +1,414 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala": {
+      "cases": [],
+      "lines": 109
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala": {
+      "cases": [
+        {
+          "line": 92,
+          "name": "work in fruits example"
+        }
+      ],
+      "lines": 102
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 59,
+          "name": "work in fruit example"
+        },
+        {
+          "line": 66,
+          "name": "support junction output ports"
+        }
+      ],
+      "lines": 101
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala": {
+      "cases": [
+        {
+          "line": 46,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 64,
+          "name": "work in the sad case"
+        },
+        {
+          "line": 80,
+          "name": "fail stream when zipper throws and supervision is Stop"
+        },
+        {
+          "line": 89,
+          "name": "fail stream when zipper throws and supervision defaults to Stop"
+        },
+        {
+          "line": 97,
+          "name": "resume when zipper throws and drop failed zipped element"
+        },
+        {
+          "line": 105,
+          "name": "restart when zipper throws and drop failed zipped element"
+        },
+        {
+          "line": 115,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 123,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 131,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 139,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 147,
+          "name": "work in fruits example"
+        }
+      ],
+      "lines": 162
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "unzip to two subscribers"
+        },
+        {
+          "line": 62,
+          "name": "produce to right downstream even though left downstream cancels"
+        },
+        {
+          "line": 86,
+          "name": "produce to left downstream even though right downstream cancels"
+        },
+        {
+          "line": 110,
+          "name": "not push twice when pull is followed by cancel before element has been pushed"
+        },
+        {
+          "line": 135,
+          "name": "not lose elements when pull is followed by cancel before other sink has requested"
+        },
+        {
+          "line": 160,
+          "name": "cancel upstream when downstreams cancel"
+        },
+        {
+          "line": 192,
+          "name": "work with zip"
+        }
+      ],
+      "lines": 216
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala": {
+      "cases": [
+        {
+          "line": 93,
+          "name": "work with immediately completed publisher"
+        },
+        {
+          "line": 98,
+          "name": "work with delayed completed publisher"
+        },
+        {
+          "line": 103,
+          "name": "work with two immediately failed publishers"
+        },
+        {
+          "line": 108,
+          "name": "work with two delayed failed publishers"
+        },
+        {
+          "line": 113,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 162,
+          "name": "work in the sad case"
+        },
+        {
+          "line": 210,
+          "name": "propagate last downstream cancellation cause once all downstreams have cancelled"
+        },
+        {
+          "line": 244,
+          "name": "unzipWith expanded Person.unapply (3 outputs)"
+        },
+        {
+          "line": 282,
+          "name": "work with up to 22 outputs"
+        }
+      ],
+      "lines": 377
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala": {
+      "cases": [
+        {
+          "line": 41,
+          "name": "only emit when at least one pair is available"
+        },
+        {
+          "line": 61,
+          "name": "emits as soon as one source is available"
+        },
+        {
+          "line": 82,
+          "name": "does not emit the same pair upon two pulls with value types"
+        },
+        {
+          "line": 102,
+          "name": "does not emit the same pair upon two pulls with reference types"
+        },
+        {
+          "line": 124,
+          "name": "does not de-duplicate instances based on value"
+        },
+        {
+          "line": 160,
+          "name": "complete when either source completes"
+        },
+        {
+          "line": 168,
+          "name": "complete when either source completes and requesting element"
+        },
+        {
+          "line": 177,
+          "name": "complete when either source completes with some pending element"
+        },
+        {
+          "line": 195,
+          "name": "complete when one quickly completes without any elements"
+        },
+        {
+          "line": 202,
+          "name": "complete when one source completes and the other continues pushing"
+        },
+        {
+          "line": 220,
+          "name": "complete if no pending demand"
+        },
+        {
+          "line": 239,
+          "name": "fail when either source has error"
+        },
+        {
+          "line": 249,
+          "name": "emit even if pair is the same"
+        },
+        {
+          "line": 272,
+          "name": "emit combined elements in proper order"
+        }
+      ],
+      "lines": 309
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala": {
+      "cases": [
+        {
+          "line": 52,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 88,
+          "name": "work in the sad case"
+        },
+        {
+          "line": 121,
+          "name": "work in the non eager version"
+        },
+        {
+          "line": 162,
+          "name": "work in the eager version"
+        },
+        {
+          "line": 189,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 197,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 207,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 215,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 223,
+          "name": "zipLatestWith a ETA expanded Person.apply (3 inputs)"
+        },
+        {
+          "line": 252,
+          "name": "work with up to 22 inputs"
+        }
+      ],
+      "lines": 327
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala": {
+      "cases": [
+        {
+          "line": 68,
+          "name": "complete if one side is available but other already completed"
+        },
+        {
+          "line": 95,
+          "name": "complete even if no pending demand"
+        },
+        {
+          "line": 123,
+          "name": "complete if both sides complete before requested with elements pending"
+        },
+        {
+          "line": 150,
+          "name": "complete if one side complete before requested with elements pending"
+        },
+        {
+          "line": 178,
+          "name": "complete if one side complete before requested with elements pending 2"
+        }
+      ],
+      "lines": 243
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala": {
+      "cases": [
+        {
+          "line": 69,
+          "name": "complete if one side is available but other already completed"
+        },
+        {
+          "line": 95,
+          "name": "complete even if no pending demand"
+        },
+        {
+          "line": 123,
+          "name": "complete if both sides complete before requested with elements pending"
+        },
+        {
+          "line": 150,
+          "name": "complete if one side complete before requested with elements pending"
+        },
+        {
+          "line": 178,
+          "name": "complete if one side complete before requested with elements pending 2"
+        }
+      ],
+      "lines": 243
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 67,
+          "name": "work in the sad case"
+        },
+        {
+          "line": 97,
+          "name": "fail stream when zipper throws and supervision is Stop"
+        },
+        {
+          "line": 106,
+          "name": "fail stream when zipper throws and supervision defaults to Stop"
+        },
+        {
+          "line": 114,
+          "name": "resume when zipper throws and drop failed zipped element"
+        },
+        {
+          "line": 123,
+          "name": "restart when zipper throws and drop failed zipped element"
+        },
+        {
+          "line": 134,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 142,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 150,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 158,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 166,
+          "name": "work with 3 inputs"
+        },
+        {
+          "line": 191,
+          "name": "work with 30 inputs"
+        }
+      ],
+      "lines": 219
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala": {
+      "cases": [
+        {
+          "line": 36,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 65,
+          "name": "work in the sad case"
+        },
+        {
+          "line": 97,
+          "name": "work with one immediately completed and one nonempty publisher"
+        },
+        {
+          "line": 105,
+          "name": "work with one delayed completed and one nonempty publisher"
+        },
+        {
+          "line": 113,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 121,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 129,
+          "name": "zipWith a ETA expanded Person.apply (3 inputs)"
+        },
+        {
+          "line": 156,
+          "name": "work with up to 22 inputs"
+        }
+      ],
+      "lines": 228
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ZipWithIndex.scala": {
+      "lines": 67
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    }
+  },
+  "ref": "v2.0.0"
+}

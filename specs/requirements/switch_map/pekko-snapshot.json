@@ -1,0 +1,78 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "wait for the last substream to complete"
+        },
+        {
+          "line": 50,
+          "name": "not wait for the previous / non-last substream to complete"
+        },
+        {
+          "line": 60,
+          "name": "not behave differently for substreams Source.single(x) and Source(List(x))"
+        },
+        {
+          "line": 67,
+          "name": "complete if upstream completes after last substream"
+        },
+        {
+          "line": 87,
+          "name": "propagate early failure from main stream"
+        },
+        {
+          "line": 95,
+          "name": "propagate late failure from main stream"
+        },
+        {
+          "line": 104,
+          "name": "propagate failure from map function"
+        },
+        {
+          "line": 112,
+          "name": "bubble up substream exceptions"
+        },
+        {
+          "line": 120,
+          "name": "bubble up substream materialization exception"
+        },
+        {
+          "line": 140,
+          "name": "cancel substream when failing from main stream"
+        },
+        {
+          "line": 154,
+          "name": "cancel previous substream when failing map function"
+        },
+        {
+          "line": 170,
+          "name": "cancel substream when being cancelled"
+        },
+        {
+          "line": 181,
+          "name": "cancel previous substream once a next substream arrives"
+        },
+        {
+          "line": 201,
+          "name": "propagate attributes to inner streams"
+        },
+        {
+          "line": 214,
+          "name": "respect backpressure when emitting items from substream that is faster than downstream"
+        },
+        {
+          "line": 246,
+          "name": "never backpressure to upstream"
+        }
+      ],
+      "lines": 299
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala": {
+      "lines": 135
+    }
+  },
+  "ref": "v2.0.0"
+}

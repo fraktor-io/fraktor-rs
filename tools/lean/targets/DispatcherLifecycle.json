@@ -1,0 +1,41 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/dispatch.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/creation_join.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lifecycle.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/lifecycle_step.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/shutdown_schedule.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/DispatcherLifecycle.lean",
+    "tools/lean/DispatcherLifecycle/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "DispatcherLifecycle/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::new,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::inhabitants,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::schedule,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::is_live,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::attach,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::detach,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::shutdown_timer_fired,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::schedule_refused,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::ensure_executor,crate::dispatch::dispatcher_lifecycle::DispatcherLifecycle::terminate,crate::dispatch::creation_join::CreationJoin::of",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DispatcherLifecycle.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/DispatcherLifecycle/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/DispatcherLifecycle/Funs.lean"
+      }
+    ]
+  }
+}

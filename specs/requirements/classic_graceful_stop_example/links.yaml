@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# A Terminated for an actor other than the worker never reaches the coordinator:
+# the kernel drops a Terminated the actor did not queue by its own watch
+# (crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6999-7008,
+# 7265-7276; Pekko actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-92),
+# and the coordinator watches only its worker. The stop decision for another
+# target is therefore checked as the pure invariant `stopDecision`, with no
+# action that delivers such a Terminated and no MBT replay of it.
+domain: classic_graceful_stop_example
+domain_code: CGS
+quint:
+  specs:
+  - spec: crates/fraktor-actor/specs/classic_graceful_stop_example.qnt
+    model_internal:
+    - step
+    - handleCoordinator
+    - handleWorker
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-CGS-001:
+    quint_runs:
+    - classic_graceful_stop_example::runningJobTest
+    quint_actions:
+    - classic_graceful_stop_example::job
+    quint_invariants:
+    - classic_graceful_stop_example::forwardedAllJobs
+    mbt_replays:
+    - mbt-replays/classic-graceful-stop-example.json
+    rust_tests:
+    - examples/tests/classic_graceful_stop_mbt_test.rs::classic_graceful_stop_replays
+    pekko_sources:
+    - docs/src/test/scala/docs/actor/ActorDocSpec.scala:241-244
+  SCN-CGS-002:
+    quint_runs:
+    - classic_graceful_stop_example::shutdownHandledTest
+    - classic_graceful_stop_example::gracefulStopTest
+    quint_actions:
+    - classic_graceful_stop_example::shutdown
+    - classic_graceful_stop_example::lateJob
+    - classic_graceful_stop_example::deliverCoordinator
+    - classic_graceful_stop_example::deliverWorker
+    quint_invariants:
+    - classic_graceful_stop_example::refusedAllLateJobs
+    - classic_graceful_stop_example::stopsAfterWorker
+    - classic_graceful_stop_example::stopDecision
+    mbt_replays:
+    - mbt-replays/classic-graceful-stop-example.json
+    rust_tests:
+    - examples/tests/classic_graceful_stop_mbt_test.rs::classic_graceful_stop_replays
+    - examples/tests/classic_graceful_stop.rs::graceful_stop_refuses_late_jobs_and_completes_after_the_worker_terminates
+    pekko_sources:
+    - docs/src/test/scala/docs/actor/ActorDocSpec.scala:245-253
+    - docs/src/test/scala/docs/actor/ActorDocSpec.scala:660-675
+negative_control_runs:
+  classic_graceful_stop_example::runningJobTest:
+    ears_ids:
+    - EARS-CGS-001
+    breaks:
+    - classic_graceful_stop_example::forwardedAllJobs
+    mbt_replays:
+    - mbt-replays/classic-graceful-stop-example-dropped-job.json
+  classic_graceful_stop_example::gracefulStopTest:
+    ears_ids:
+    - EARS-CGS-002
+    breaks:
+    - classic_graceful_stop_example::refusedAllLateJobs
+    mbt_replays:
+    - mbt-replays/classic-graceful-stop-example-unrefused-late-job.json
+  classic_graceful_stop_example::shutdownHandledTest:
+    ears_ids:
+    - EARS-CGS-002
+    breaks:
+    - classic_graceful_stop_example::stopsAfterWorker
+    mbt_replays:
+    - mbt-replays/classic-graceful-stop-example-stop-on-shutdown.json
+source_cases:
+- node: docs/src/test/scala/docs/actor/ActorDocSpec.scala
+  case: using pattern gracefulStop
+  line: 660
+  scenarios:
+  - SCN-CGS-002

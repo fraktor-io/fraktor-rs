@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_deadline_timer.qnt",
+  "source": "crates/fraktor-actor-adaptor-std/tests/std_deadline_timer_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "std-deadline-timer-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-adaptor-std/src/deadline.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_deadline_timer_mbt_test",
+  "test": "std_deadline_timer_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-std/tests/std_deadline_timer_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,3 @@
+{
+"stashMessagesTest":[{"action":"init","queued":[],"history":[]},{"action":"sendGreetings","queued":["bye","hello"],"history":[]},{"action":"receiveNext(\"none\")","queued":["hello"],"history":[{"mode":"greeting","text":"bye"}]},{"action":"receiveNext(\"none\")","queued":["bye"],"history":[{"mode":"greeting","text":"bye"},{"mode":"greeting","text":"hello"}]},{"action":"receiveNext(\"none\")","queued":[],"history":[{"mode":"greeting","text":"bye"},{"mode":"greeting","text":"hello"},{"mode":"greeting","text":"bye"}]}]
+}

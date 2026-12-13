@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_tickets.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/dispatcher_tickets_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "dispatcher-tickets-takes-back-while-terminating",
+    "dispatcher-tickets-takes-by-mailbox"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::manual_executor::tests::dispatcher_tickets_mbt_test::dispatcher_tickets_replay",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_tickets_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

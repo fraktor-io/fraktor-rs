@@ -1,0 +1,6 @@
+loading: stashed=1
+get after initial load: TheValue
+saving: stashed=1
+save: Done
+get after save: UpdatedValue
+get while active: UpdatedValue

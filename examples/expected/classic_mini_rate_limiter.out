@@ -1,0 +1,14 @@
+[phase 1] open burst (max_tokens=2, refresh=1/100ms, max_queue=2)
+req-1: granted (MayPass)
+req-2: granted (MayPass)
+[phase 2] closed queueing and overflow rejection
+req-3: waiting
+req-4: waiting
+req-5: rejected (rate limit wait queue is full)
+[phase 3] deterministic replenishment ticks
+after +100ms -> req-3: granted (MayPass), req-4: waiting
+after +200ms -> req-4: granted (MayPass)
+after +500ms (capped at 2 tokens) -> req-6: granted (MayPass), req-7: granted (MayPass)
+[phase 4] stop limiter while request is waiting
+req-8 before stop: waiting
+req-8 after stop: rejected (limiter stopped)

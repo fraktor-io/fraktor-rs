@@ -1,0 +1,3 @@
+{
+"bugStoppedSkipsPostStopTest":[{"action":"init","actor":{"alive":false,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"spawn(\"receive\")","actor":{"alive":true,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"bugStoppedSkipsPostStop","actor":{"alive":false,"factoryCalls":0,"postStops":0,"handled":1,"unhandled":0}}]
+}

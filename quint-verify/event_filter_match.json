@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-testkit/specs/event_filter_match.qnt",
+  "main": "event_filter_match",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 5,
+  "full_timeout_sec": 90
+}

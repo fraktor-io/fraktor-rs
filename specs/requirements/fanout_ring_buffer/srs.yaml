@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_ring_buffer
+domain_code: SFB
+requirements:
+  - id: SRS-SFB-000
+    parent: null
+    title: Pekko v2.0.0 との FanoutPublisherBridgeStage・FixedSizeBuffer・ResizableMultiReaderRingBuffer 互換
+    description: Buffer の容量選択と wrap-around 保護、ResizableMultiReaderRingBuffer の複数カーソル最古追跡と動的倍増、および FanoutPublisherBridgeStage のマルチ購読・遅延購読者終端通知・購読タイムアウトが Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:41-150
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:30-185
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:45-246
+  - id: SRS-SFB-001
+    parent: SRS-SFB-000
+    title: FixedSizeBuffer の容量選択・FIFO 操作および Int.MaxValue wrap-around 保護
+    description: size と maxFixed に応じて PowerOfTwoFixedSizeBuffer・ModuloFixedSizeBuffer・BoundedBuffer を選択し、ModuloFixedSizeBuffer の rebase で要素数と順序を保存すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42-70
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:129-143
+  - id: SRS-SFB-002
+    parent: SRS-SFB-000
+    title: ResizableMultiReaderRingBuffer の複数カーソル最古追跡・動的倍増および満杯拒否
+    description: 2 のべき乗容量境界と全カーソル順序を保ち、満杯時は maxSize 未満なら倍増と rebase で書き込み maxSize 到達時は拒否すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:34-40
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:65-125
+  - id: SRS-SFB-003
+    parent: SRS-SFB-000
+    title: FanoutPublisherBridgeStage の購読・配送順序・終端通知および購読タイムアウト
+    description: 購読通知の完了後に要素を配送し、部分キャンセルで残存購読者を維持する。終端後の遅延購読者へ完了または失敗を伝え、CancelTermination と WarnTermination のタイムアウト挙動を区別する。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-127

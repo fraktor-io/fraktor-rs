@@ -1,0 +1,22 @@
+import HeavyQueueGuard
+import StreamStage9
+#print axioms StreamStage9.Proofs.stopped_dispatch_drops_tells
+#print axioms StreamStage9.Proofs.completed_stage_drops_tells
+#print axioms StreamStage9.Proofs.only_idle_tell_schedules_drain
+#print axioms StreamStage9.Proofs.stopped_dispatch_is_absorbing
+#print axioms StreamStage9.Proofs.drain_never_idles_with_queued_messages
+#print axioms StreamStage9.Proofs.completed_stage_stops_dispatch
+#print axioms StreamStage9.Proofs.terminated_reaches_behaviour_only_while_watching
+#print axioms StreamStage9.Proofs.failure_matcher_wins
+#print axioms StreamStage9.Proofs.draining_completes_only_when_empty
+#print axioms StreamStage9.Proofs.completing_never_accepts_elements
+#print axioms StreamStage9.Proofs.enqueue_only_below_max_buffer
+#print axioms StreamStage9.Proofs.zero_buffer_never_enqueues
+#print axioms StreamStage9.Proofs.fail_strategies_never_drop
+#print axioms StreamStage9.Proofs.second_unacked_element_overruns
+#print axioms StreamStage9.Proofs.ack_only_with_push_of_pending
+#print axioms StreamStage9.Proofs.ack_gate_completes_only_without_pending
+#print axioms StreamStage9.Proofs.validated_input_buffer_positive
+#print axioms StreamStage9.Proofs.sink_sends_only_with_ack_credit
+#print axioms StreamStage9.Proofs.sink_finishes_on_ack_only_when_drained
+#print axioms StreamStage9.Proofs.terminal_signal_sent_at_most_once

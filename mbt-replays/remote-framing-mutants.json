@@ -1,0 +1,24 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_framing.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_framing_bug_emit_partial_frame_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_bug_read_during_emission_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_unconfigured_magic_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_unknown_stream_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_large_limit_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_keep_input_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_settle_at_length_only_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_framing_discard_complete_at_eof_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_framing_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_framing_rejects_each_mutant"
+}

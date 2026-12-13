@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-typed/src/logging/log_level.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/TypedLogLevel.lean",
+    "tools/lean/TypedLogLevel/*"
+  ],
+  "axioms_file": null,
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-typed",
+    "start_from": "crate::logging::log_level::LogLevel::rank,crate::logging::log_level::LogLevel::from_classic_code,crate::logging::log_level::LogLevel::to_classic_code,crate::logging::log_level::LogLevel::is_enabled_for_classic_level_code,crate::logging::log_level::LogLevel::matches_filter,crate::logging::log_level::LogLevel::keeps_cause",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TypedLogLevel.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "TypedLogLevel.lean",
+        "committed": "tools/lean/TypedLogLevel/Generated.lean"
+      }
+    ]
+  }
+}

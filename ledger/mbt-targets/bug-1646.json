@@ -1,0 +1,17 @@
+{
+  "issue": 1646,
+  "behavior": "終了した系の actor への ActorSelection の期限つき ask は、問いを送らず、ScheduleError::SchedulerShutDown（原典の停止した scheduler の IllegalStateException）を原因に持つ失敗で即座に終わる。期限がゼロなら、系の終了の前後を問わず NonPositiveAskTimeoutError で送らずに失敗する",
+  "spec": "crates/fraktor-actor/specs/ask_start.qnt",
+  "module": "ask_start",
+  "run": "selectionAfterTerminationIsRefusedTest",
+  "replay": "ask-start",
+  "evidence": {
+    "operation": "生きているアクターの系を終了させ、そのアクターのパスの ActorSelection へ期限が正の ask を送る",
+    "observation": "future は送った直後に ScheduleError::SchedulerShutDown(\"cannot enqueue after timer shutdown\") の AskError::Failed で完了し、アクターは問いを受け取らず、DeadLetter も出ない",
+    "pending": {
+      "quint": "変異 selection-after-termination-waits は Rust の再生の側で仕様を書き換えて作り、仕様の run にはしていない。CI の記録はまだない",
+      "rust": "再生 ask-start-mutants が、変異 selection-after-termination-waits の run を SelectPositive の段で outcome の食い違い（Refused と Pending）として退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前は、終了した系への selection の ask も期限を張って問いを送るので、SelectPositive の後の outcome は Pending になる。手元で直しのファイルだけを修正前に戻した版で、正の再生の selectionAfterTerminationIsRefusedTest が落ち、ほかの8つの run は通ることを確かめた。CI の記録はない"
+    }
+  }
+}

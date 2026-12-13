@@ -1,0 +1,91 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala": {
+      "lines": 1265
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala": {
+      "lines": 420
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala": {
+      "cases": [
+        {
+          "line": 54,
+          "name": "send Ack for expected message"
+        },
+        {
+          "line": 67,
+          "name": "send Ack for duplicate message"
+        },
+        {
+          "line": 82,
+          "name": "send Nack for unexpected message"
+        },
+        {
+          "line": 95,
+          "name": "send Nack for unexpected first message"
+        },
+        {
+          "line": 106,
+          "name": "keep track of sequence numbers per sending system"
+        }
+      ],
+      "lines": 138
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala": {
+      "cases": [
+        {
+          "line": 128,
+          "name": "be delivered with real actors"
+        },
+        {
+          "line": 141,
+          "name": "be delivered when concurrent idle stopping"
+        },
+        {
+          "line": 171,
+          "name": "be flushed on shutdown"
+        },
+        {
+          "line": 196,
+          "name": "be resent when some in the middle are lost"
+        },
+        {
+          "line": 230,
+          "name": "be resent when first is lost"
+        },
+        {
+          "line": 259,
+          "name": "be resent when last is lost"
+        },
+        {
+          "line": 290,
+          "name": "be ignored when ACK is from stale remote incarnation"
+        },
+        {
+          "line": 334,
+          "name": "deliver all during stress and random dropping"
+        },
+        {
+          "line": 352,
+          "name": "deliver all during throttling and random dropping"
+        },
+        {
+          "line": 376,
+          "name": "not be delivered when concurrent idle stopping"
+        }
+      ],
+      "lines": 403
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala": {
+      "lines": 1082
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala": {
+      "lines": 985
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

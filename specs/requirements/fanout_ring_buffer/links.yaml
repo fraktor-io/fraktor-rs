@@ -1,0 +1,314 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_ring_buffer
+domain_code: SFB
+quint:
+  spec: crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala
+scenarios:
+  SCN-SFB-001:
+    quint_runs:
+    - ringBufferGrowCursorAndRebaseTest
+    - ringBufferRejectsWriteWhenFullTest
+    quint_invariants:
+    - bufferSelectionMatchesPekko
+    - ringSizeWithinMaxAndCursorOrder
+    - ringGrowthPreservesCount
+    quint_actions:
+    - selectBufferKind
+    - selectZeroSizeBuffer
+    - bufWrite
+    - bufWriteRejectedFull
+    - bufAddSecondCursor
+    - bufReadCursor1
+    - bufReadCursor2
+    - bufModuloRebase
+    - bufRemoveCursor1
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/fraktor-stream-testkit/tests/fixed_buffer_spec.rs::produce_bounded_buffers_when_capacity_exceeds_max_fixed_buffer_size
+    - crates/fraktor-stream-testkit/tests/resizable_multi_reader_ring_buffer_spec.rs::multi_reader_oldest_cursor_tracking_growth_and_removal
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42-70
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:129-143
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:34-40
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-125
+  SCN-SFB-002:
+    quint_runs:
+    - fanoutPartialCancelAndLateSubscriberTest
+    - fanoutBothCursorsDrainAndLateSubWhileNonEmptyTest
+    quint_invariants:
+    - partialCancelKeepsRemainingAlive
+    - lateSubscriberReceivesTerminalSignal
+    quint_actions:
+    - fanoutSubscribe
+    - fanoutCancelSub
+    - fanoutUpstreamComplete
+    - fanoutCompleteAfterDrain
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/fraktor-stream-testkit/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-81
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
+  SCN-SFB-003:
+    quint_runs:
+    - fanoutLastSubscriberCancelShutsDownTest
+    - fanoutTimeoutWarnTest
+    - fanoutTimeoutCancelTest
+    - fanoutUpstreamFailLateSubscriberTest
+    quint_invariants:
+    - lateSubscriberReceivesTerminalSignal
+    - timeoutModeSemantics
+    quint_actions:
+    - fanoutTimeoutWarn
+    - fanoutTimeoutCancel
+    - fanoutUpstreamFail
+    - fanoutSubscribe
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    - crates/fraktor-stream-testkit/tests/fanout_publisher_behavior_spec.rs::fail_with_subscription_timeout_exception_on_subscriber_timeout
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
+  SCN-SFB-004:
+    quint_runs:
+    - fanoutRequestFromOnSubscribeTest
+    quint_invariants:
+    - callbacksAreSerialized
+    quint_actions:
+    - fanoutSubscribeWithDemand
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-76
+    - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:85-88
+  SCN-SFB-005:
+    quint_runs:
+    - fanoutLateSubscriberReusesFirstCursorTest
+    - fanoutLateSubscriberReusesSecondCursorTest
+    - fanoutUpstreamCompletionReleasesCaughtUpCursorTest
+    quint_invariants:
+    - activeSubscribersHaveCursors
+    quint_actions:
+    - fanoutUpstreamComplete
+    - bufReadCursor1
+    - bufReadCursor2
+    - fanoutSubscribe
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:148-155
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-220
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-248
+negative_control_runs:
+  bugFanoutDeliveryDuringSubscribeTest:
+    ears_ids:
+    - EARS-SFB-007
+    breaks:
+    - callbacksAreSerialized
+    mbt_replays:
+    - mbt-replays/stream-fanout-ring-buffer-mutants.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_rejects_broken_modes
+  bugBufferSelectionWrongKindTest:
+    ears_ids:
+    - EARS-SFB-001
+    breaks:
+    - bufferSelectionMatchesPekko
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugZeroSizeBufferAcceptedTest:
+    ears_ids:
+    - EARS-SFB-001
+    breaks:
+    - bufferSelectionMatchesPekko
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test がサイズ 0 受理による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugRingWriteOverflowsMaxCapTest:
+    ears_ids:
+    - EARS-SFB-003
+    breaks:
+    - ringSizeWithinMaxAndCursorOrder
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugFullWriteReportsSuccessTest:
+    ears_ids:
+    - EARS-SFB-004
+    breaks:
+    - ringSizeWithinMaxAndCursorOrder
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が満杯時書込受理による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugRebaseDropsCursorOffsetTest:
+    ears_ids:
+    - EARS-SFB-002
+    - EARS-SFB-004
+    breaks:
+    - ringGrowthPreservesCount
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugCancelOneKillsAllSubscribersTest:
+    ears_ids:
+    - EARS-SFB-005
+    breaks:
+    - partialCancelKeepsRemainingAlive
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugLateSubscriberWrongTerminalSignalTest:
+    ears_ids:
+    - EARS-SFB-005
+    breaks:
+    - lateSubscriberReceivesTerminalSignal
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugWarnTimeoutFailsStageTest:
+    ears_ids:
+    - EARS-SFB-006
+    breaks:
+    - timeoutModeSemantics
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: surface upstream failure to late subscribers without subscriptions
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: propagate upstream failure to active and late subscribers
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: propagate upstream failure to all active subscribers
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: complete late subscribers after completed upstream without subscriptions
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: complete active and late subscribers after completed upstream
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: complete multiple active subscribers after completed upstream
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: keep remaining subscribers running when one of multiple subscriptions cancels before upstream completes
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: deliver the same elements to concurrent active subscribers
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: bound subscriber lag while readers join and the oldest readers cancel
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: shut down late subscribers normally after buffered active subscribers drain a completed upstream
+  scenarios:
+  - SCN-SFB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: shut down normally when the last subscriber fails downstream
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: fail with SubscriptionTimeoutException on subscriber timeout
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: continue accepting subscribers after WarnTermination timeout
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
+  case: fail active and late subscribers on abrupt materializer shutdown
+  scenarios:
+  - SCN-SFB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: start as empty
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become nonempty after enqueueing
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become full after size elements are enqueued
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become empty after enqueueing and tail drop
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become empty after enqueueing and head drop
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: drop head properly
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: drop tail properly
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become non-full after tail dropped from full buffer
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: become non-full after head dropped from full buffer
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: work properly with full-range filling/draining cycles
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: work when indexes wrap around at Int.MaxValue
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: default to one billion for maxFixedBufferSize
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: produce BoundedBuffers when capacity > max-fixed-buffer-size
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: produce FixedSizeBuffers when capacity < max-fixed-buffer-size
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
+  case: produce FixedSizeBuffers when max-fixed-buffer-size < BoundedBufferSize
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala
+  case: keep cursor reads linear when equally paced readers consume an element
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala
+  case: track the oldest readers across joining, removal, growth and wraparound
+  scenarios:
+  - SCN-SFB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala
+  case: pass the stress test
+  scenarios:
+  - SCN-SFB-001
+gaps: []

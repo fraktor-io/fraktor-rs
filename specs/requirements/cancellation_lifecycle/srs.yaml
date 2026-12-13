@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: cancellation_lifecycle
+domain_code: SCL
+requirements:
+- id: SRS-SCL-000
+  parent: null
+  title: Pekko v2.0.0 との CancellationStrategy・doOnCancel・doOnFirst・onComplete 互換
+  description: 取り消し戦略 4 種とライフサイクルフックの呼び出し回数・原因分類が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:459-567
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:932-955
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala:33-59
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:34-77
+- id: SRS-SCL-001
+  parent: SRS-SCL-000
+  title: CancellationStrategy 解決と AfterDelay 遅延伝播
+  description: CompleteStage・FailStage・PropagateFailure・AfterDelay の終端結果と遅延キャンセル抑止が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:459-567
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:932-955
+- id: SRS-SCL-002
+  parent: SRS-SCL-000
+  title: doOnCancel・doOnFirst・onComplete ライフサイクルフック
+  description: doOnCancel の正常/異常原因分類、doOnFirst の初回限定実行、Sink.onComplete の 1 回通知が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala:33-59
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:34-77
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala:31-105

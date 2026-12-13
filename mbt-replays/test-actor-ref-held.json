@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/test_actor_ref_held.qnt",
+  "source": "crates/fraktor-actor/tests/test_actor_ref_held_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "test_actor_ref_held_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/test_actor_ref_held_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "test-actor-ref-held-mutants"
+  ],
+  "test": "replays_the_model_traces_of_seed_0xa1737",
+  "fixture": "crates/fraktor-actor/tests/fixtures/test_actor_ref_held/0xa1737.json"
+}

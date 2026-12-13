@@ -1,0 +1,432 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_groupby_split
+domain_code: SGS
+quint:
+  spec: crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+scenarios:
+  SCN-SGS-001:
+    quint_runs:
+    - groupByBudgetAndBackpressureTest
+    quint_invariants:
+    - budgetNeverExceeded
+    - firstPushKeptAliveBeforeComplete
+    - heldElemOwnerIsActive
+    - noReentrantDoublePull
+    quint_actions:
+    - openSubstream
+    - resumeSkipOnError
+    - holdNextElementBackpressure
+    - substreamCancelOrTimeout
+    - onUpstreamFinish
+    - substreamPullDeliversPending
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-566
+  SCN-SGS-002:
+    quint_runs:
+    - groupByRecreationAndMasterCancelTest
+    quint_invariants:
+    - budgetNeverExceeded
+    - firstPushKeptAliveBeforeComplete
+    quint_actions:
+    - enableRecreationMode
+    - openSubstream
+    - substreamCancelOrTimeout
+    - onMasterDownstreamCancel
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:466-566
+  SCN-SGS-003:
+    quint_runs:
+    - splitEagerCancelAndAbortTest
+    quint_invariants:
+    - firstPushKeptAliveBeforeComplete
+    quint_actions:
+    - configureSplitEagerCancel
+    - openSubstream
+    - substreamCancelOrTimeout
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-728
+  SCN-SGS-004:
+    quint_runs:
+    - groupByOverMaxFailsTest
+    quint_invariants:
+    - budgetNeverExceeded
+    - abortDrainsAllSubstreams
+    quint_actions:
+    - openSubstream
+    - rejectOverMaxSubstreamsStop
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:484-494
+  SCN-SGS-005:
+    quint_runs:
+    - upstreamFailureAbortsSubstreamsTest
+    quint_invariants:
+    - abortDrainsAllSubstreams
+    quint_actions:
+    - openSubstream
+    - onUpstreamFailureAbort
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-463
+  SCN-SGS-006:
+    quint_runs:
+    - splitAfterRolloverBeyondMaxTest
+    quint_invariants:
+    - budgetNeverExceeded
+    - firstPushKeptAliveBeforeComplete
+    - noReentrantDoublePull
+    quint_actions:
+    - configureSplitAfter
+    - openSubstream
+    - splitRolloverToNextSubstream
+    - substreamPullDeliversPending
+    - onUpstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-substream-groupby-split.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:642-675
+negative_control_runs:
+  bugExceedMaxSubstreamsTest:
+    ears_ids:
+    - EARS-SGS-001
+    breaks:
+    - budgetNeverExceeded
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
+      Rust 負の対照へ接続する
+  bugCompleteDroppingFirstPushTest:
+    ears_ids:
+    - EARS-SGS-002
+    breaks:
+    - firstPushKeptAliveBeforeComplete
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
+      Rust 負の対照へ接続する
+  bugAbortLeaksActiveSubstreamTest:
+    ears_ids:
+    - EARS-SGS-003
+    breaks:
+    - abortDrainsAllSubstreams
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
+      Rust 負の対照へ接続する
+  bugReentrantDoublePullTest:
+    ears_ids:
+    - EARS-SGS-004
+    breaks:
+    - noReentrantDoublePull
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7C（#1895）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work in normal user scenario
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: fail when key function return null
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: accept cancellation of substreams
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: accept cancellation of master stream when not consumed anything
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work with empty input stream
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: abort on onError from upstream
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: abort on onError from upstream when substreams are running
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: fail stream when groupBy function throws
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: resume stream when groupBy function throws
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: pass along early cancellation
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: fail when exceeding maxSubstreams
+  scenarios:
+  - SCN-SGS-004
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: resume when exceeding maxSubstreams
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: emit subscribe before completed
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work under fuzzing stress test
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work if pull is exercised from both substream and main stream (#20829)
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work if pull is exercised from multiple substreams while downstream is backpressuring
+    (#24353)
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: allow to recreate an already closed substream (#24758)
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: cancel if downstream has cancelled & all substreams cancel
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: work with random demand
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: not block all substreams when one is blocked but has a buffer in front
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: should not fail when one sub stream completed
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala
+  case: not throw tooManySubstreamsOpenException for element on closed substream
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: not emit substreams if the parent stream is empty
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: work when first element is split-by
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: support cancelling substreams
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: support cancelling both master and substream
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: support cancelling the master stream
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: fail stream when splitWhen function throws
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: work with single elem splits
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: fail substream if materialized twice
+  scenarios: []
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: fail stream if substream not materialized in time
+  scenarios:
+  - SCN-SGS-003
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: resume stream when splitWhen function throws
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: pass along early cancellation
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala
+  case: support eager cancellation of master stream on cancelling substreams
+  scenarios:
+  - SCN-SGS-003
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: work when first element is split-by
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: work with single elem splits
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: support cancelling substreams
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: support cancelling the master stream
+  scenarios:
+  - SCN-SGS-002
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: fail stream when splitAfter function throws
+  scenarios:
+  - SCN-SGS-005
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: resume stream when splitAfter function throws
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: pass along early cancellation
+  scenarios:
+  - SCN-SGS-001
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: support eager cancellation of master stream on cancelling substreams
+  scenarios:
+  - SCN-SGS-003
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: work when last element is split-by
+  scenarios:
+  - SCN-SGS-006
+  gaps:
+  - GAP-SGS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala
+  case: fail stream if substream not materialized in time
+  scenarios:
+  - SCN-SGS-003
+  gaps:
+  - GAP-SGS-001
+gaps:
+- id: GAP-SGS-001
+  kind: unported-stage7
+  issue: '#1895'
+  note: 段 7A は順方向仕様鎖と Quint のみ。Rust 実装・Lean 4 証明・Spec 移植は段 7C で実施

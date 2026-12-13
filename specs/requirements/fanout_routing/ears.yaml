@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_routing
+domain_code: FOR
+requirements:
+- id: EARS-FOR-001
+  parent: SRS-FOR-001
+  pattern: state_driven
+  text: Broadcast で稼働中の下流出力に未要求が存在する状態の間、Broadcast ステージは上流を pull しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:697-735
+- id: EARS-FOR-002
+  parent: SRS-FOR-001
+  pattern: event_driven
+  text: Broadcast の出力がキャンセルされたとき、Broadcast ステージは eagerCancel かつ nonEagerCancelOutputs
+    外なら即キャンセルし除外出力なら残存出力を継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:678-686
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:737-748
+- id: EARS-FOR-003
+  parent: SRS-FOR-002
+  pattern: state_driven
+  text: Balance の waitForAllDownstreams が有効かつ初回未要求の稼働出力が存在する状態の間、Balance ステージは上流を pull しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1022-1078
+- id: EARS-FOR-004
+  parent: SRS-FOR-002
+  pattern: ubiquitous
+  text: WireTap ステージは、常に outTap がキャンセルされても outMain の稼働を継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:784-838

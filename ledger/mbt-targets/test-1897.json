@@ -1,0 +1,19 @@
+{
+  "issue": 1897,
+  "tracking_issue": 1897,
+  "behavior": "満杯メールボックスで拒否された Terminated の旧値は unwatch されるまで新値で上書きされず、unwatch 後は新値になり、CallingThread の配送順と拒否記録も invariant で縛る（Pekko v2.0.0 DeathWatch.scala:68-120・Mailbox.scala:581-595・CallingThreadDispatcher.scala:258-315）",
+  "spec": "crates/fraktor-actor/specs/bounded_death_watch.qnt",
+  "module": "bounded_death_watch",
+  "run": "retainsOldValueTest",
+  "replay": "bounded-death-watch",
+  "evidence": {
+    "operation": "bounded_death_watch.qnt の旧値上書き・unwatch 旧値残存・拒否未記録・CallingThread 順序逆転の 4 変異を Quint（not(invariant)）と bounded_death_watch_mbt_test の双方で検証する",
+    "observation": "修正前は旧値上書き変異（saveFirst -> FirstValue(requested)）が旧 invariant を破らず通過し負の対照も 0 本だった。修正後は 4 種の負の対照すべてが not(invariant) で破れ、Rust MBT も正の 3 run 再生と 4 種の変異拒否を通過する",
+    "pending": {
+      "reach": "replays_admission_after_bounded_death_watch_refusal が正の 3 run を本物の ActorSystem で再生し、手元の cargo test（2/2）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で旧値上書き変異が invariant を破らないことを Fail First で確認し、修正後は 7 本の quint test・quint run（1000 traces）・quint verify を手元で通した。CI の run の記録はまだない",
+      "rust": "bounded-death-watch-mutants（rejects_each_bounded_death_watch_mutant）が 4 種の変異 fixture を本物の ActorSystem で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の bounded_death_watch.qnt は unwatch 有無に応じた旧値保持を invariant で縛っておらず、Fail First（failFirst_OverwriteOld）が旧 invariant を破らず失敗した。CI の run の記録はまだない"
+    }
+  }
+}

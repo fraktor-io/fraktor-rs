@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の `panic = "abort"`。写していないのではない）
+topic: '`panic = "abort"` で作ったとき'
+pekko_source: '`dungeon/FaultHandling.scala:102-108`、`ActorCell.scala:579-581`'
+current_behavior: std では原典どおり捕まえる。`panic = "abort"` で作ると panic は捕まえられず、プロセスが終わる
+issue: '#336'
+resolution_plan: 直さない（環境の違い）
+status: —

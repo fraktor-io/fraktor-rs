@@ -1,0 +1,12 @@
+import HeavyQueueGuard
+import TypedBehaviorStep.Proofs
+
+#print axioms TypedBehaviorStep.Proofs.next_step_refines_spec
+#print axioms TypedBehaviorStep.Proofs.canonical_step_refines_spec
+#print axioms TypedBehaviorStep.Proofs.same_keeps_current
+#print axioms TypedBehaviorStep.Proofs.unhandled_keeps_current
+#print axioms TypedBehaviorStep.Proofs.keeps_current_iff_same_or_unhandled
+#print axioms TypedBehaviorStep.Proofs.replace_iff_live_behavior
+#print axioms TypedBehaviorStep.Proofs.next_agrees_with_canonicalize
+#print axioms TypedBehaviorStep.Proofs.stopped_stops
+#print axioms TypedBehaviorStep.Proofs.failed_fails

@@ -1,0 +1,16 @@
+import HeavyQueueGuard
+import SynCheck
+#print axioms syn_check_judge.model.judge_spec
+#print axioms syn_check_judge.spec.reported_is_dangerous
+#print axioms syn_check_judge.spec.dangerous_is_reported
+#print axioms syn_check_judge.spec.fixed_is_not_reported
+#print axioms syn_check_judge.spec.engine_reports_only_dangerous
+#print axioms syn_check_judge.spec.engine_misses_nothing
+#print axioms syn_check_judge.spec.engine_passes_fixed
+#print axioms syn_check_judge.section_model.judge_spec
+#print axioms syn_check_judge.section_spec.section_reported_is_dangerous
+#print axioms syn_check_judge.section_spec.section_dangerous_is_reported
+#print axioms syn_check_judge.section_spec.section_fixed_is_not_reported
+#print axioms syn_check_judge.section_spec.section_engine_reports_only_dangerous
+#print axioms syn_check_judge.section_spec.section_engine_misses_nothing
+#print axioms syn_check_judge.section_spec.section_engine_passes_fixed

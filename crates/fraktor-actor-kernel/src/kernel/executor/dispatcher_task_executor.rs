@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The system's default [`TaskExecutor`].
+
+use alloc::boxed::Box;
+use alloc::string::ToString;
+use core::any::Any;
+
+use super::executor_value::ACTOR_LOG_CLASS;
+use crate::kernel::actor::logging::{Error, EventSink};
+use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::dispatch::{DispatchFailureReporting, DEFAULT_DISPATCHER_ID};
+use crate::kernel::event::EventStream;
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use fraktor_actor_port::sync::LockFactory;
+
+#[cfg(test)]
+#[path = "dispatcher_task_executor_test.rs"]
+mod tests;
+
+/// Runs scheduled work inline and reports its failures as Pekko's default
+/// dispatcher does: `MessageDispatcher.reportFailure` reports
+/// `Error(t, getClass.getName, getClass, t.getMessage)` to the event stream
+/// through `DispatchFailureReporting`.
+///
+/// The event names [`DEFAULT_DISPATCHER_ID`] as its source and goes to the
+/// system's event stream and to an installed sink, the path the system's own
+/// error events take.
+pub(crate) struct DispatcherTaskExecutor {
+  event_stream: LockCell<Option<EventStream>>,
+  event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
+}
+
+impl DispatcherTaskExecutor {
+  /// Creates an executor that publishes to the sink held in `event_sink`.
+  pub(crate) fn new(event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>) -> Self {
+    let event_stream = LockCell::new(SpinLockFactory.new_lock(), "DispatcherTaskExecutor::event_stream", None);
+    Self { event_stream, event_sink }
+  }
+
+  /// Installs the event stream failures are published to.
+  pub(crate) fn set_event_stream(&self, stream: EventStream) {
+    let previous = self.event_stream.with(|slot| slot.replace(stream));
+    drop(previous);
+  }
+
+  fn publish(&self, error: Error) {
+    let stream = self.event_stream.with(|stream| stream.clone());
+    if let Some(stream) = stream {
+      DispatchFailureReporting::report(&stream, error.clone());
+    }
+    let sink = self.event_sink.with(|sink| sink.clone());
+    if let Some(sink) = sink {
+      sink.publish(&error);
+    }
+  }
+}
+
+impl TaskExecutor for DispatcherTaskExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    task();
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    self.publish(Error::without_cause(DEFAULT_DISPATCHER_ID.to_string(), ACTOR_LOG_CLASS, message));
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    cause: Option<Box<dyn Any + Send>>,
+  ) {
+    // `reportFailure` logs `t.getMessage`, which is also the cause's own
+    // message (AbstractDispatcher.scala:223).
+    let mut error = Error::with_cause_and_message(
+      cause_type.to_string(),
+      message.map(ToString::to_string),
+      DEFAULT_DISPATCHER_ID.to_string(),
+      ACTOR_LOG_CLASS,
+      message,
+    );
+    if let Some(cause) = cause {
+      error = error.with_captured_cause(ErrorCause::from_payload(cause));
+    }
+    self.publish(error);
+  }
+}

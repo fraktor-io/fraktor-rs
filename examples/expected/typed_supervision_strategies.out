@@ -1,0 +1,6 @@
+restart: count 4 -> 1
+resume: count 4 -> 4
+multiple strategies: invalid increment stopped the actor
+restart limit: count after retry 1 is 1
+restart limit: count after retry 2 is 1
+restart limit: third failure stopped the actor

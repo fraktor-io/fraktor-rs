@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: attributes_resolution
+domain_code: SAR
+requirements:
+  - id: SRS-SAR-000
+    parent: null
+    title: Pekko v2.0.0 との Attributes 優先解決・合成・継承および fromMaterializer 互換
+    description: Attributes の most-specific・least-specific 解決、and 合成、必須属性参照、名前連結、isAsync 判定、属性スタック復元、および fromMaterializer の内側優先が Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:54-347
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:567-572
+  - id: SRS-SAR-001
+    parent: SRS-SAR-000
+    title: Attributes の most-specific・least-specific 解決・and 合成・必須属性参照および名前連結
+    description: attributeList の先頭を最も具体的・末尾を最も一般的として保持し、右優先 and 合成・厳密型必須属性参照・外側優先 nameLifted・isAsync 判定を保つこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:81-92
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:126-226
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:331-347
+  - id: SRS-SAR-002
+    parent: SRS-SAR-000
+    title: Materializer 既定属性・PushAttributes と PopAttributes スタック・async 境界上の属性継承
+    description: Materializer の既定属性へグラフ属性を右優先結合し、PushAttributes と PopAttributes の入れ子でステージ固有属性が外側属性に上書きされないように復元すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:511-512
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:567-572
+      - stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:68-72
+  - id: SRS-SAR-003
+    parent: SRS-SAR-000
+    title: Source・Flow・Sink の fromMaterializer による属性伝播と内側優先
+    description: fromMaterializer 実行時に外側属性を内側へ伝播しつつ内側自身の明示属性を最優先させ、factory または materialize 失敗を伝播すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:400
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:529
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:167
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala:30-125

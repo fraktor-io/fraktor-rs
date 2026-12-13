@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_stream_converters
+domain_code: SSC
+requirements:
+- id: EARS-SSC-001
+  parent: SRS-SSC-001
+  pattern: ubiquitous
+  text: InputStream の橋渡しは、常に maxBuffer + 2 の待ち行列で Initialized が残る間はその枠と終端通知の1枠を残し、空きが2以上あって pull が出ていないときだけ上流を pull しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:64-64
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:78-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:230-237
+- id: EARS-SSC-002
+  parent: SRS-SSC-001
+  pattern: event_driven
+  text: 取り出したチャンクを読み切ったとき、InputStream の橋渡しはステージに読み終わりを1回だけ知らせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:193-226
+- id: EARS-SSC-003
+  parent: SRS-SSC-001
+  pattern: event_driven
+  text: ステージが完了か失敗の合図なしに止まったとき、InputStream の橋渡しは待っている読み手を失敗で起こさなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
+- id: EARS-SSC-004
+  parent: SRS-SSC-001
+  pattern: event_driven
+  text: 上流が完了したか失敗したとき、InputStream の読み手は残りを読み終えた後に -1 か IOException を受けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:97-107
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:171-182
+- id: EARS-SSC-005
+  parent: SRS-SSC-002
+  pattern: ubiquitous
+  text: OutputStream の橋渡しは、常に未送出の書き込みを maxBuffer 以下に抑えて放出のたびに許可を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-63
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-92
+- id: EARS-SSC-006
+  parent: SRS-SSC-002
+  pattern: event_driven
+  text: ステージが止まったとき、OutputStream の橋渡しは待っている書き手を IOException で起こさなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:84-92
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:116-121
+- id: EARS-SSC-007
+  parent: SRS-SSC-003
+  pattern: event_driven
+  text: ステージが止まったとき、fromInputStream と fromOutputStream は資源のストリームを1回だけ閉じなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:102-133
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:88-99
+- id: EARS-SSC-008
+  parent: SRS-SSC-003
+  pattern: unwanted
+  text: もし書き込みか上流が先に失敗していた場合、fromOutputStream は postStop の後も失敗した IOResult を保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:60-99

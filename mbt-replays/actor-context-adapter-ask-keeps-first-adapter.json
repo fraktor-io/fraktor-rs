@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_context_adapter_ask.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/actor_context_adapter_ask_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "actor_context_adapter_ask_mbt_test",
+  "test": "actor_context_adapter_ask_rejects_keeping_first_adapter",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_adapter_ask_keeps_first_adapter_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

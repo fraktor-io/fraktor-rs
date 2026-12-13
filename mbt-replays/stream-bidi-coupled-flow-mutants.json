@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/bidi_coupled_flow_bug_runs_traces.json",
+    "crates/fraktor-stream-kernel/tests/bidi_coupled_flow_no_completion_propagation_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "bidi_coupled_flow_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "bidi_coupled_flow_rejects_broken_modes"
+}

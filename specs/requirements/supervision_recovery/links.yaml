@@ -1,0 +1,435 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: supervision_recovery
+domain_code: SSR
+quint:
+  spec: crates/fraktor-stream-kernel/specs/supervision_recovery.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
+scenarios:
+  SCN-SSR-001:
+    quint_runs:
+    - supervisionDirectivesLifecycleTest
+    quint_invariants:
+    - stopTerminatesWithFailure
+    - resumePreservesAccState
+    - restartResetsAccState
+    quint_actions:
+    - processOkElem
+    - failWithResume
+    - failWithRestart
+    - onErrorContinueMatch
+    - failWithStop
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_rejects_broken_modes
+    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_resume
+    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_restart
+    - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::stop_and_complete_stream_with_failure_by_default
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_try_map_shares_the_decider_path
+    - crates/fraktor-stream-testkit/tests/flow_on_error_continue_spec.rs::can_complete_with_all_exceptions
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-85
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
+  SCN-SSR-002:
+    quint_runs:
+    - recoverAndMapErrorTest
+    - onErrorCompleteMapErrorAndWireTapTest
+    quint_invariants:
+    - wireTapErrorNeverFailsStage
+    quint_actions:
+    - recoverMatch
+    - onErrorCompleteMatch
+    - wireTapFailIsolated
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
+    - crates/fraktor-stream-testkit/tests/flow_recover_spec.rs::recover_when_there_is_a_handler
+    - crates/fraktor-stream-testkit/tests/flow_on_error_complete_spec.rs::can_complete_with_all_exceptions
+    - crates/fraktor-stream-testkit/tests/flow_wire_tap_spec.rs::not_cause_subsequent_stages_to_be_failed_if_throws
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-326
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:973-998
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1139-1155
+  SCN-SSR-003:
+    quint_runs:
+    - recoverWithBoundedRetriesTest
+    - mapErrorFailureTest
+    quint_invariants:
+    - recoverWithRespectsMaxRetries
+    - errorMappedOnlyWhenFailed
+    quint_actions:
+    - recoverWithSwitch
+    - recoverWithExhausted
+    - mapErrorTransform
+    mbt_replays:
+    - mbt-replays/stream-supervision-recovery.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
+    - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
+    - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::exhaust_retries_with_failed_source_and_then_fail
+    - crates/fraktor-stream-testkit/tests/flow_map_error_spec.rs::map_error_when_there_is_a_handler
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:327-352
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2355-2435
+negative_control_runs:
+  bugEmitAfterStopTest:
+    ears_ids:
+    - EARS-SSR-001
+    - EARS-SSR-009
+    breaks:
+    - stopTerminatesWithFailure
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugResumeResetsAccTest:
+    ears_ids:
+    - EARS-SSR-002
+    - EARS-SSR-004
+    breaks:
+    - resumePreservesAccState
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugRestartKeepsDirtyAccTest:
+    ears_ids:
+    - EARS-SSR-003
+    breaks:
+    - restartResetsAccState
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugRecoverWithExceedsBudgetTest:
+    ears_ids:
+    - EARS-SSR-006
+    breaks:
+    - recoverWithRespectsMaxRetries
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugWireTapFailsStageTest:
+    ears_ids:
+    - EARS-SSR-008
+    breaks:
+    - wireTapErrorNeverFailsStage
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugMapErrorWithoutFailureTest:
+    ears_ids:
+    - EARS-SSR-005
+    - EARS-SSR-007
+    breaks:
+    - errorMappedOnlyWhenFailed
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  case: stop and complete stream with failure by default
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  case: 'support resume '
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  case: 'support restart '
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  case: complete stream with NPE failure when null is emitted
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala
+  case: resume stream when null is emitted
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  case: recover when there is a handler
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  case: failed stream if handler is not for such exception type
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  case: not influence stream when there is no exceptions
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  case: finish stream if it's empty
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala
+  case: not log error when exception is thrown from recover block
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover when there is a handler
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with empty source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with a completed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with a failed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with a failed source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with a java stream source
+  gaps:
+  - GAP-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with single source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: cancel substream if parent is terminated when there is a handler
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: failed stream if handler is not for such exception type
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: be able to recover with the same unmaterialized source if configured
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: not influence stream when there is no exceptions
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: finish stream if it's empty
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: switch the second time if alternative source throws exception
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: terminate with exception if partial function fails to match after an alternative
+    source failure
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: terminate with exception after set number of retries
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: terminate with exception after set number of retries with failed source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: terminate with exception after set number of retries with failed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: count retries correctly with failed source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: count retries correctly with failed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: exhaust retries with failed source and then fail
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: exhaust retries with failed future source and then fail
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: not attempt recovering when attempts is zero
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover infinitely when negative (-1) number of attempts given
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover infinitely when negative (smaller than -1) number of attempts given
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: fail correctly when materialization of recover source fails
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: fail when failed source carries an exception not matched by the partial function
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: allow exactly one retry with recoverWithRetries(1, ...)
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: fail after exactly one retry with failed source and recoverWithRetries(1,
+    ...)
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with iterable source from failed source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: terminate after set number of retries with iterable source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with a pending future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover infinitely with failed source when negative (-1) number of attempts
+    given
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover infinitely with failed future source when negative (-1) number of
+    attempts given
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: count retries correctly with mixed failed source and failed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source then iterable source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source then java stream source
+  gaps:
+  - GAP-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source then empty source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source then single source
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source then completed future source
+  gaps:
+  - GAP-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover with failed source carrying different exception types
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover on a Flow
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala
+  case: recover on a Flow with failed source retries
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  case: mapError when there is a handler
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  case: fail the stream with exception thrown in handler (and log it)
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  case: pass through the original exception if partial function does not handle it
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  case: not influence stream when there is no exceptions
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala
+  case: finish stream if it's empty
+  scenarios:
+  - SCN-SSR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  case: can complete with all exceptions
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  case: can complete with dedicated exception type
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  case: can fail if an unexpected exception occur
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  case: can complete if the pf is applied
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala
+  case: can fail if the pf is not applied
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  case: can complete with all exceptions
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  case: can complete with dedicated exception type
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  case: can fail if an unexpected exception occur
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  case: can complete if the pf is applied
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala
+  case: can fail if the pf is not applied
+  scenarios:
+  - SCN-SSR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
+  case: call the procedure for each element
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
+  case: complete the future for an empty stream
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
+  case: yield the first error
+  scenarios:
+  - SCN-SSR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala
+  case: not cause subsequent stages to be failed if throws (same as wireTap(Sink))
+  scenarios:
+  - SCN-SSR-002
+gaps:
+- id: GAP-SSR-001
+  issue: '#1893'
+  reason: Source.future を用いる recoverWith ケースは段 6（#1893）で解決する
+- id: GAP-SSR-002
+  issue: '#1889'
+  reason: Source.fromJavaStream を用いる JVM 固有ケース（FlowRecoverWithSpec:120）はオーナー除外伺い連動

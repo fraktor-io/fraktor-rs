@@ -1,0 +1,55 @@
+[package]
+name = "fraktor-actor-kernel"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+# Unit tests run through tools/kernel-source-tests, whose dev-dependency
+# links the test host (T1', #1021). Integration tests link their own host.
+# This crate defines no execution host.
+[lib]
+test = false
+
+[features]
+# The blocking waits (`TerminationFuture::await_result`, `ActorSystem::close`,
+# `ActorSystem::attach_wait_driver`) and their error type (#730, #947). The
+# bundle's `std` turns it on, so a build of the bundle without `std` does not
+# offer them, as before (design §3.4).
+blocking-api = []
+test-support = []
+
+# The kernel depends on the port alone among the fraktor crates, in every kind
+# of dependency (design §9.4, scripts/check_crate_dependencies.py).
+[dependencies]
+fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
+fraktor-actor-port = { path = "../fraktor-actor-port" }
+# Collects the extensions libraries register at link time (#277).
+# `library_extension!` expands to the macro linkme writes for the slice and
+# passes it `#![linkme_macro = ..]`, linkme's own protocol between its
+# attribute and that macro (#1044 C1). The exact version keeps that protocol
+# fixed; a change of the version is the control that shows it still holds.
+linkme = "=0.3.38"
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
+# The kernel's `Arc` (kernel/sync.rs) comes from here only on targets without
+# pointer-sized atomics.
+[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+# The identifier counters (kernel/id_allocator.rs) update inside a critical
+# section only on targets without 64-bit atomics; the final binary provides
+# the section implementation.
+[target.'cfg(not(target_has_atomic = "64"))'.dependencies]
+critical-section = { version = "1.2", default-features = false }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+itf = "0.4.0"
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }

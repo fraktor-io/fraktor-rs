@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/virtual_publisher.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/virtual_publisher_skip_reject_count_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "virtual_publisher_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "virtual_publisher_rejects_broken_modes"
+}

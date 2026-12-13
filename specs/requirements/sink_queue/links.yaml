@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: sink_queue
+domain_code: SSQ
+quint:
+  spec: crates/fraktor-stream-kernel/specs/sink_queue.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+scenarios:
+  SCN-SSQ-001:
+    quint_runs:
+    - pullReceivesElementsTest
+    quint_invariants:
+    - bufferBounded
+    - waitingPullOnlyWhenEmpty
+    - upstreamDemandWhileRoom
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - endProcess
+    - upstreamPush
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:315-343
+  SCN-SSQ-002:
+    quint_runs:
+    - tooManyPullsRejectedTest
+    quint_invariants:
+    - pullsBounded
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - endProcess
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:317-320
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:291
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:303-304
+  SCN-SSQ-003:
+    quint_runs:
+    - upstreamFinishAnswersNoneTest
+    quint_invariants:
+    - waitingPullOnlyWhenEmpty
+    - stopResolvesPulls
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - endProcess
+    - upstreamFinish
+    - pullAfterStop
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:345-350
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375
+  SCN-SSQ-006:
+    quint_runs:
+    - upstreamFailAfterBufferedTest
+    quint_invariants:
+    - waitingPullOnlyWhenEmpty
+    - stopResolvesPulls
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - endProcess
+    - upstreamPush
+    - upstreamFail
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:329-337
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:352-357
+  SCN-SSQ-004:
+    quint_runs:
+    - cancelFailsWaitingPullsTest
+    quint_invariants:
+    - stopResolvesPulls
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - reentrantPull
+    - endProcess
+    - cancelOrAbruptStop
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:326
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:359-360
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:376-378
+  SCN-SSQ-005:
+    quint_runs:
+    - reentrantPullQueuedTest
+    quint_invariants:
+    - noNestedProcessing
+    - waitingPullOnlyWhenEmpty
+    quint_actions:
+    - pullCall
+    - processPullAction
+    - reentrantPull
+    - endProcess
+    - upstreamPush
+    mbt_replays:
+    - mbt-replays/stream-sink-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375
+negative_control_runs:
+  bugSecondPullAcceptedTest:
+    ears_ids:
+    - EARS-SSQ-002
+    breaks:
+    - pullsBounded
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPushIgnoresWaitingPullTest:
+    ears_ids:
+    - EARS-SSQ-001
+    breaks:
+    - waitingPullOnlyWhenEmpty
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugStopLeavesPullsTest:
+    ears_ids:
+    - EARS-SSQ-005
+    breaks:
+    - stopResolvesPulls
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugReentrantPullInlineTest:
+    ears_ids:
+    - EARS-SSQ-006
+    breaks:
+    - noNestedProcessing
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugNoPullAfterDrainTest:
+    ears_ids:
+    - EARS-SSQ-003
+    breaks:
+    - upstreamDemandWhileRoom
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugFinishLeavesWaitingPullTest:
+    ears_ids:
+    - EARS-SSQ-004
+    breaks:
+    - waitingPullOnlyWhenEmpty
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: send the elements as result of future
+  scenarios:
+  - SCN-SSQ-001
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: allow to have only one future waiting for result in each point of time with
+    default maxConcurrentOffers
+  scenarios:
+  - SCN-SSQ-002
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: allow to have `n` futures waiting for result in each point of time with `n`
+    maxConcurrentOffers
+  scenarios:
+  - SCN-SSQ-002
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: fail all futures on abrupt termination
+  scenarios:
+  - SCN-SSQ-004
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: complete all futures with None on upstream complete
+  scenarios:
+  - SCN-SSQ-003
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: fail all futures on upstream fail
+  scenarios:
+  - SCN-SSQ-006
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: wait for next element from upstream
+  scenarios:
+  - SCN-SSQ-001
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: fail future immediately if stream already canceled
+  scenarios:
+  - SCN-SSQ-004
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: timeout future when stream cannot provide data
+  scenarios:
+  - SCN-SSQ-001
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: fail pull future when stream is completed
+  scenarios:
+  - SCN-SSQ-003
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: keep on sending even after the buffer has been full
+  scenarios:
+  - SCN-SSQ-001
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: cancel upstream on cancel
+  scenarios:
+  - SCN-SSQ-004
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: be able to cancel upstream right away
+  scenarios:
+  - SCN-SSQ-004
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: work with one element buffer
+  scenarios:
+  - SCN-SSQ-001
+  - SCN-SSQ-005
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: fail to materialize with zero sized input buffer
+  scenarios:
+  - SCN-SSQ-002
+  gaps:
+  - GAP-SSQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSinkSpec.scala
+  case: materialize to a queue which is seamlessly translatable between scala and
+    java DSL
+  scenarios:
+  - SCN-SSQ-001
+  gaps:
+  - GAP-SSQ-001
+  - GAP-SSQ-002
+gaps:
+- id: GAP-SSQ-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施
+- id: GAP-SSQ-002
+  kind: java-dsl-pending
+  issue: '#1896'
+  note: Scala と Java の DSL の相互変換は Java の DSL の扱い（stream-port-plan §3.2、オーナーへの伺い）が決まるまで保留

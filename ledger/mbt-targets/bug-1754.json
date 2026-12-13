@@ -1,0 +1,17 @@
+{
+  "issue": 1754,
+  "behavior": "deployment に pool_dispatcher_given = true を持つパスは pekko.actor.deployment.<path>.pool-dispatcher として解決され、初回使用時に既定の実行器から専用プールを遅延生成し、未設定のパスの pool-dispatcher は拒否される",
+  "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
+  "module": "dispatcher_fallback_executor",
+  "run": "poolDispatcherResolvesAndInheritsTest",
+  "replay": "dispatcher-fallback-executor",
+  "evidence": {
+    "operation": "pool_dispatcher_given = true の /pool1 の pool-dispatcher でアクターを 2 回生成して実行し、続いて pool_dispatcher_given = false の /echo1 の pool-dispatcher を lookup する",
+    "observation": "/pool1 の pool-dispatcher は初回で slot 2 を生成して <system>-pekko.actor.deployment./pool1.pool-dispatcher-<N> で実行し 2 回目は再利用する。/echo1 の pool-dispatcher は lookup が失敗する",
+    "pending": {
+      "reach": "正の再生（dispatcher-fallback-executor）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）",
+      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "rust": "負の対照（dispatcher-fallback-executor-pool-dispatcher-not-configured）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

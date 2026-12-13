@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/supervisor_strategy.qnt",
+  "source": "crates/fraktor-actor/tests/supervisor_strategy_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "supervisor_strategy_mbt_test",
+  "test": "supervisor_strategy_matches_quint_spec",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/supervisor_strategy_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "supervisor-strategy-mutants"
+  ]
+}

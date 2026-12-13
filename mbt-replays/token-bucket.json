@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/token_bucket.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "token-bucket-mutants"
+  ],
+  "test": "kernel_crate::kernel::timing::token_bucket::token_bucket_value::tests::token_bucket_mbt_test::token_bucket_matches_quint_spec"
+}

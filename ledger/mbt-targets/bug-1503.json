@@ -1,0 +1,18 @@
+{
+  "issue": 1503,
+  "behavior": "文字列のパスでの選択は、最後の要素の #uid を名前と uid に分け、uid が未定義か子の uid と同じときだけ届く。違えば dead letters に届く",
+  "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
+  "module": "selection_incarnation",
+  "run": "uidNamesTheIncarnationTest",
+  "replay": "selection-incarnation",
+  "evidence": {
+    "operation": "/user/anchor の世代 1 を止めて世代 2 を作り、/user/anchor/child#<世代 1 の子の uid> と /user/anchor/child#<世代 2 の子の uid> に送る",
+    "observation": "世代 1 の uid のパスは DeadLetter になり、世代 2 の uid のパスは世代 2 の子に届く",
+    "pending": {
+      "reach": "selection_incarnation_matches_quint_spec の CI の run の記録はまだない。手元では通った",
+      "quint": "stepBugHeld と stepBugUid は invariant を破る（quint run で確かめた）。CI の記録はない",
+      "rust": "rust_rejects_traces_that_deliver_to_a_later_incarnation が2つの壊した step を delivered の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "ActorSelection・ActorTree・ActorPathExtractor の直しを外した版で selection_incarnation_matches_quint_spec が State invariant failed で落ちることを手元で確かめた。CI の記録はない"
+    }
+  }
+}

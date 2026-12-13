@@ -1,0 +1,9 @@
+{
+  "issue": 398,
+  "tracking_issue": 891,
+  "behavior": "Directive::Escalate は子の原因を包み直さずに親へ上げ、/user を越えても子の原因のまま報告する",
+  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "module": "escalate_supervision",
+  "run": "anEscalatedFailureKeepsTheChildsCauseTest",
+  "replay": "escalated-cause"
+}

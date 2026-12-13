@@ -1,0 +1,45 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/receive_timeout.rs",
+    "crates/fraktor-actor-kernel-domain/src/receive_timeout/*",
+    "crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_setting.rs",
+    "crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs",
+    "crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ReceiveTimeout.lean",
+    "tools/lean/ReceiveTimeout/*",
+    "tools/lean/CoreTime.lean"
+  ],
+  "axioms_file": "ReceiveTimeout/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::new,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::setting,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::version,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::scheduled,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::set_receive_timeout,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::cancel_task,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::clear_scheduled,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::needs_schedule,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::check,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::check_zero_timeout,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::move_deadline,crate::receive_timeout::receive_timeout_state::ReceiveTimeoutState::mark_fired",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ReceiveTimeout.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/ReceiveTimeout/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/ReceiveTimeout/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/ReceiveTimeout/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/ReceiveTimeout/FunsExternal_Template.lean"
+      }
+    ]
+  }
+}

@@ -1,0 +1,379 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_island_boundary
+domain_code: SAI
+quint:
+  spec: crates/fraktor-stream-kernel/specs/async_island_boundary.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala
+scenarios:
+  SCN-SAI-001:
+    quint_runs:
+    - islandNestingAndWiringLocalityTest
+    quint_invariants:
+    - localSlotMonotonicPerIsland
+    - crossIslandAlwaysUsesBoundary
+    quint_actions:
+    - wireInSlot
+    - wireOutSameIsland
+    - enterIsland
+    - wireOutCrossIsland
+    - exitIsland
+    - startIslandActor
+    mbt_replays:
+    - mbt-replays/stream-async-island-boundary.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/fraktor-stream-testkit/tests/fusing_spec.rs::same_island_stages_fuse_while_async_boundaries_create_cross_island_wires
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:241-405
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:795-875
+  SCN-SAI-002:
+    quint_runs:
+    - subfusedShellShortCircuitAndBatchTest
+    quint_invariants:
+    - zeroLimitSchedulesResume
+    - batchDeliveryRespectsDemandAndFailure
+    - actorAliveWhileAnyShellActive
+    quint_actions:
+    - startIslandActor
+    - registerSubShell
+    - finishShellReg
+    - enqueueAndProcessShortCircuit
+    - drainShortCircuitStep
+    - handleResume
+    - receiveAndDrainBatch
+    - deliverFromBatch
+    - failBatchBoundary
+    - completeShell
+    mbt_replays:
+    - mbt-replays/stream-async-island-boundary.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/fraktor-stream-testkit/tests/fusing_spec.rs::boundary_batch_delivery_respects_demand_and_stops_on_failure
+    - crates/fraktor-stream-testkit/tests/actor_graph_interpreter_spec.rs::subfused_shell_keeps_actor_alive_after_initial_shell_completes
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:125-137
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:251-284
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:970-1054
+  SCN-SAI-003:
+    quint_runs:
+    - abruptStopShutdownAndDetacherTest
+    quint_invariants:
+    - abruptStopAbortsAllRemainingShells
+    - noMaterializeAfterShutdown
+    - detacherDrainsHeldBeforeComplete
+    quint_actions:
+    - detacherReceiveElem
+    - detacherUpstreamComplete
+    - detacherDownstreamPull
+    - startIslandActor
+    - registerSubShell
+    - actorPostStop
+    - shutdownMaterializer
+    - attemptMaterializeAfterShutdown
+    mbt_replays:
+    - mbt-replays/stream-async-island-boundary.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
+    - crates/fraktor-stream-testkit/tests/actor_graph_interpreter_spec.rs::abrupt_post_stop_aborts_both_active_and_uninitialized_shells
+    - crates/fraktor-stream-testkit/tests/actor_materializer_spec.rs::reject_materialization_after_shutdown
+    - crates/fraktor-stream-testkit/tests/flow_detacher_spec.rs::detacher_holds_last_element_across_upstream_completion_until_pulled
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1081
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-450
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:491
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:583-595
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-128
+negative_control_runs:
+  bugExitIslandForgetsSkippedSlotsTest:
+    ears_ids:
+    - EARS-SAI-001
+    breaks:
+    - localSlotMonotonicPerIsland
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugCrossIslandDirectFuseTest:
+    ears_ids:
+    - EARS-SAI-002
+    - EARS-SAI-003
+    breaks:
+    - crossIslandAlwaysUsesBoundary
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugZeroLimitSkipsResumeTest:
+    ears_ids:
+    - EARS-SAI-004
+    breaks:
+    - zeroLimitSchedulesResume
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugBatchEmitsAfterFailureTest:
+    ears_ids:
+    - EARS-SAI-005
+    breaks:
+    - batchDeliveryRespectsDemandAndFailure
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugStopActorWithSubfusedShellAliveTest:
+    ears_ids:
+    - EARS-SAI-006
+    breaks:
+    - actorAliveWhileAnyShellActive
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugAbruptStopLeavesNewShellUnabortedTest:
+    ears_ids:
+    - EARS-SAI-007
+    breaks:
+    - abruptStopAbortsAllRemainingShells
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugMaterializeAfterShutdownAllowedTest:
+    ears_ids:
+    - EARS-SAI-008
+    breaks:
+    - noMaterializeAfterShutdown
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugDetacherCompletesDroppingLastElemTest:
+    ears_ids:
+    - EARS-SAI-009
+    breaks:
+    - detacherDrainsHeldBeforeComplete
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: work with asynchronous boundaries in the subflows
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: preserve elements across repeated asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: preserve elements across chained asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: flush asynchronous boundary batches when async input suspends the interpreter
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: drain asynchronous boundary batches before completing
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: drain asynchronous boundary batches before failing
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: deliver transformed elements already produced before an asynchronous boundary failure
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: not emit elements after an asynchronous boundary failure
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: propagate cancellation with asynchronous boundary elements in flight
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: not exceed downstream demand across asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: preserve resuming supervision across asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: preserve restarting supervision across asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: preserve stopping supervision across asynchronous boundary batches
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: replenish demand per-element for external async sources across an async boundary
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: replenish demand independently of fused topology depth
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: replenish demand when the shell sync processing limit is one
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: leave activeStage cleared when a stage actor callback completes its stage
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: stop a lazy stage actor dispatch after its handler fails
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: use multiple actors when there are asynchronous boundaries in the subflows (manual)
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: use multiple actors when there are asynchronous boundaries in the subflows (operator)
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: use one actor per grouped substream when there is an async boundary around the flow (manual)
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: use one actor per grouped substream when there is an async boundary around the flow (operator)
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: propagate downstream errors through async boundary
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala
+  case: propagate 'parallel' errors through async boundary via a common downstream
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to interpret a simple identity graph stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to reuse a simple identity graph stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to interpret a simple bidi stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to interpret and reuse a simple bidi stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to interpret a rotated identity bidi stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to properly report errors if an error happens for an already completed stage
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to properly handle case where a stage fails before subscription happens
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to handle Publisher spec violations without leaking
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: be able to handle Subscriber spec violations without leaking
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: trigger postStop in all stages when abruptly terminated (and no upstream boundaries)
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: not allow a second subscriber
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: terminate actor graph interpreter when initial shell completes without subfused interpreters
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala
+  case: continue working with subfused interpreters after initial shell reference is released
+  scenarios:
+  - SCN-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: not suffer from deadlock
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: report shutdown status properly
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: properly shut down actors associated with it
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: refuse materialization after shutdown
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: refuse materialization when shutdown while materializing
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: shut down the supervisor actor it encapsulates
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: terminate if ActorContext it was created from terminates
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala
+  case: report correctly if it has been shut down from the side
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
+  case: be implicitly provided when implicit actor system is in scope
+  gaps:
+  - GAP-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala
+  case: be eagerly started on system startup
+  gaps:
+  - GAP-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  case: snapshot a running stream
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  case: snapshot a running stream on the default dispatcher
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  case: snapshot a running stream that includes a TLSActor
+  gaps:
+  - GAP-SAI-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  case: snapshot a stream that has a stopped stage
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala
+  case: snapshot a more complicated graph
+  scenarios:
+  - SCN-SAI-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala
+  case: pass through all elements
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala
+  case: pass through failure
+  scenarios:
+  - SCN-SAI-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala
+  case: emit the last element when completed without demand
+  scenarios:
+  - SCN-SAI-003
+gaps:
+- id: GAP-SAI-001
+  issue: '#179'
+  description: ClassicActorSystemProvider は #1881 で移植済み。InternalDispatcherId（#256）への接続後、Stage 3B で SystemMaterializerSpec.scala を移植する（#179）。
+- id: GAP-SAI-002
+  issue: '#1900'
+  description: MaterializerStateSpec.scala:62（TLSActor を含むスナップショット）は段 10（#1900 TLS 移植）依存のため GAP として追跡する

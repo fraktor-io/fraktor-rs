@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The effect of starting a timer through `TimerScheduler`.
+
+use std::{any::Any, fmt, sync::Arc, time::Duration};
+
+use fraktor_actor_typed::timer::{TimerKey, TimerMode};
+
+/// A timer scheduled through `Behaviors::with_timers`.
+///
+/// Mirrors `Effect.TimerScheduled`. Equality compares `(key, msg, delay, mode,
+/// overriding)` and ignores the `send` callback, as in Pekko.
+pub struct TimerScheduled<T: 'static> {
+  key: TimerKey,
+  msg: Option<T>,
+  erased_msg: Option<Arc<dyn Any + Send + Sync>>,
+  delay: Duration,
+  mode: TimerMode,
+  overriding: bool,
+  send: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl<T: 'static> TimerScheduled<T> {
+  /// Creates a recorded `TimerScheduled` effect.
+  pub(crate) fn new(
+    key: TimerKey,
+    msg: T,
+    delay: Duration,
+    mode: TimerMode,
+    overriding: bool,
+    send: Arc<dyn Fn() + Send + Sync>,
+  ) -> Self {
+    Self { key, msg: Some(msg), erased_msg: None, delay, mode, overriding, send }
+  }
+
+  /// Creates a recorded `TimerScheduled` effect carrying an erased inner message.
+  pub(crate) fn new_erased(
+    key: TimerKey,
+    msg: Arc<dyn Any + Send + Sync>,
+    delay: Duration,
+    mode: TimerMode,
+    overriding: bool,
+    send: Arc<dyn Fn() + Send + Sync>,
+  ) -> Self {
+    Self { key, msg: None, erased_msg: Some(msg), delay, mode, overriding, send }
+  }
+
+  /// Transforms the scheduled message type from `T` to `U`.
+  pub(crate) fn map_message<U: 'static>(self, map: impl FnOnce(T) -> U) -> TimerScheduled<U> {
+    TimerScheduled {
+      key: self.key,
+      msg: self.msg.map(map),
+      erased_msg: self.erased_msg,
+      delay: self.delay,
+      mode: self.mode,
+      overriding: self.overriding,
+      send: self.send,
+    }
+  }
+
+  /// Returns the timer key.
+  pub fn key(&self) -> &TimerKey {
+    &self.key
+  }
+
+  /// Returns the scheduled message.
+  ///
+  /// # Panics
+  ///
+  /// Panics when this timer was scheduled from a heterogeneous nested behavior
+  /// with a message type other than `T`. Use [`Self::msg_as`] in that case.
+  pub fn msg(&self) -> &T {
+    self.msg.as_ref().expect("timer message is not of the outer behavior's message type")
+  }
+
+  /// Borrows the scheduled message as `&U` when it has type `U`.
+  pub fn msg_as<U: 'static>(&self) -> Option<&U> {
+    if let Some(msg) = &self.msg {
+      return (msg as &dyn Any).downcast_ref::<U>();
+    }
+    self.erased_msg.as_ref().and_then(|msg| msg.downcast_ref::<U>())
+  }
+
+  /// Returns the timer delay or interval.
+  pub fn delay(&self) -> Duration {
+    self.delay
+  }
+
+  /// Returns the scheduling mode of this timer.
+  pub fn mode(&self) -> TimerMode {
+    self.mode
+  }
+
+  /// Returns whether this timer replaced an existing active timer with the
+  /// same key.
+  pub fn overriding(&self) -> bool {
+    self.overriding
+  }
+
+  /// Fires this timer, delivering its message to the owning actor's inbox if
+  /// the timer is still active.
+  ///
+  /// Mirrors `Effect.TimerScheduled.send()`.
+  pub fn send(&self) {
+    (self.send)();
+  }
+}
+
+impl<T: Clone + 'static> Clone for TimerScheduled<T> {
+  fn clone(&self) -> Self {
+    Self {
+      key: self.key.clone(),
+      msg: self.msg.clone(),
+      erased_msg: self.erased_msg.clone(),
+      delay: self.delay,
+      mode: self.mode,
+      overriding: self.overriding,
+      send: Arc::clone(&self.send),
+    }
+  }
+}
+
+impl<T: PartialEq + 'static> PartialEq for TimerScheduled<T> {
+  fn eq(&self, other: &Self) -> bool {
+    let msg_eq = match (&self.msg, &other.msg) {
+      | (Some(l), Some(r)) => l == r,
+      | (None, None) => match (&self.erased_msg, &other.erased_msg) {
+        | (Some(l), Some(r)) => Arc::ptr_eq(l, r),
+        | _ => false,
+      },
+      | _ => false,
+    };
+    self.key == other.key
+      && msg_eq
+      && self.delay == other.delay
+      && self.mode == other.mode
+      && self.overriding == other.overriding
+  }
+}
+
+impl<T: Eq + 'static> Eq for TimerScheduled<T> {}
+
+impl<T: fmt::Debug + 'static> fmt::Debug for TimerScheduled<T> {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter
+      .debug_struct("TimerScheduled")
+      .field("key", &self.key)
+      .field("msg", &self.msg)
+      .field("delay", &self.delay)
+      .field("mode", &self.mode)
+      .field("overriding", &self.overriding)
+      .finish()
+  }
+}

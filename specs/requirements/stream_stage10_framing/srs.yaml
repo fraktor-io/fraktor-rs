@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_framing
+domain_code: SFR
+requirements:
+- id: SRS-SFR-000
+  parent: null
+  title: Pekko v2.0.0 との byte framing（delimiter・lengthField・simpleFramingProtocol・JsonFraming・ByteStringParser）互換
+  description: 区切りと長さフィールドのフレーム境界、最大長と打ち切りの扱い、JSON オブジェクトの走査、ByteStringParser の解析ループの上限が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:46-158
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/JsonFraming.scala:68-108
+- id: SRS-SFR-001
+  parent: SRS-SFR-000
+  title: 区切り・長さフィールドのフレーム境界と打ち切り
+  description: フレームは最大長を超えず、完了時に残った未完のフレームは delimiter framing では allowTruncation に従って放出か失敗になり、lengthField framing では常に失敗し、emitMultiple
+    の後始末の前に完了しないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:209-468
+- id: SRS-SFR-002
+  parent: SRS-SFR-000
+  title: JSON オブジェクトの走査
+  description: 最外のオブジェクトだけを要素として放出し、オブジェクトの途中で上流が完了したら失敗すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala:60-182
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/JsonFraming.scala:68-108
+- id: SRS-SFR-003
+  parent: SRS-SFR-000
+  title: ByteStringParser の解析ループ
+  description: 要素を出さない段の繰り返しは recursionLimit で止まり、ループは入れ子にならないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:37-153

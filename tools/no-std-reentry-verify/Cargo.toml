@@ -1,0 +1,42 @@
+[package]
+name = "no-std-reentry-verify"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Standalone verification crate that runs fraktor-actor without its std feature (#689)."
+# This crate defines the execution host its tests link (src/test_host.rs):
+# the bundle's stand-in for a build without std has no source of randomness
+# to draw a system's uid from (#1238). The same `links` value as the bundle
+# keeps the bundle out of the graph.
+links = "fraktor_actor_execution_host"
+build = "build.rs"
+
+[features]
+# Off by default: the default run is the no_std build of fraktor-actor.
+# `--features std` runs the same tests against the std build, which shows
+# that the default run really has std off.
+std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api"]
+
+[dependencies]
+fraktor-actor-adaptor-std = { path = "../../crates/fraktor-actor-adaptor-std", optional = true }
+fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
+spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex"] }
+
+[dev-dependencies]
+# The host's critical-section provider, as a board's HAL supplies one on
+# a target.
+critical-section = { version = "1.2", features = ["std"] }
+# Reads the Quint traces of tests/execution_permit_traces.json.
+itf = "0.4.0"
+serde = { version = "1.0", features = ["derive"] }
+
+# The Cortex-M example of naming the execution context (src/lib.rs).
+[target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
+cortex-m = "0.7"
+
+# Keep this crate outside the root workspace so that no crate of the
+# workspace unifies the kernel's std-only features back in.
+[workspace]

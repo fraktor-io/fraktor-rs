@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/graph_interpreter.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/graph_interpreter_lose_terminal_traces.json",
+    "crates/fraktor-stream-kernel/tests/graph_interpreter_skip_queued_drop_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "graph_interpreter_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "graph_interpreter_rejects_broken_modes"
+}

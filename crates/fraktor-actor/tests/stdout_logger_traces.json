@@ -1,0 +1,5 @@
+{
+"systemLifeTest":[{"action":"init","subs":[],"level":0},{"action":"startStdoutLogger","subs":[1,2],"level":2},{"action":"startConfiguredLoggersWith(\"none\")","subs":[],"level":3},{"action":"stopDefaultLoggersWith(\"none\")","subs":[1,2],"level":2}],
+"defaultLoggersTakeItOffTest":[{"action":"init","subs":[],"level":0},{"action":"startStdoutLogger","subs":[1,2],"level":2},{"action":"startDefaultLoggersWith(\"none\", false)","subs":[],"level":3},{"action":"stopDefaultLoggersWith(\"none\")","subs":[1,2],"level":2}],
+"defaultLoggersNamingItKeepItTest":[{"action":"init","subs":[],"level":0},{"action":"startStdoutLogger","subs":[1,2],"level":2},{"action":"startDefaultLoggersWith(\"none\", true)","subs":[1,2],"level":3},{"action":"stopDefaultLoggersWith(\"none\")","subs":[1,2],"level":2}]
+}

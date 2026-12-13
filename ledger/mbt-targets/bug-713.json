@@ -1,0 +1,8 @@
+{
+  "issue": 713,
+  "behavior": "親の監督判断が保留されている間は、失敗したアクターの子孫のメールボックスが再帰的に停止し、保留した ping は Resume の伝播後に応答する",
+  "spec": "crates/fraktor-actor/specs/supervisor_failure_suspend.qnt",
+  "module": "supervisor_failure_suspend",
+  "run": "deciderStartsDuringSuspendTest",
+  "replay": "supervisor-failure-suspend"
+}

@@ -1,0 +1,80 @@
+[package]
+name = "fraktor-actor"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+# The crate that defines the execution host symbol of the binary (design §2.8,
+# #999). Cargo refuses two packages with the same `links` in one graph, so
+# two versions or sources of this crate cannot both define it. `links` needs
+# a build script; build.rs is that script. The kernel's build script writes
+# the embedded linker script of `library_extension!` (#950).
+links = "fraktor_actor_execution_host"
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
+tokio = ["std", "dep:fraktor-actor-adaptor-tokio", "dep:tokio"]
+# The logger that hands the event stream's log events to `tracing`, the
+# counterpart of Pekko's pekko-slf4j module (#1219).
+tracing = ["std", "dep:tracing-core"]
+test-support = ["fraktor-actor-kernel/test-support"]
+
+[dependencies]
+fraktor-actor-adaptor-std = { path = "../fraktor-actor-adaptor-std", optional = true }
+fraktor-actor-adaptor-tokio = { path = "../fraktor-actor-adaptor-tokio", optional = true }
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../fraktor-actor-port" }
+tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
+# 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
+# values of a field set whose length is known only at run time (#1219).
+tracing-core = { version = "0.1.36", default-features = false, features = ["std"], optional = true }
+
+# The kernel's identifier counters update inside a critical section on
+# targets without 64-bit atomics; the final binary provides the section
+# implementation, and `std` turns on the one of the standard library.
+[target.'cfg(not(target_has_atomic = "64"))'.dependencies]
+critical-section = { version = "1.2", default-features = false }
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+critical-section = { version = "1.2", features = ["std"] }
+fraktor-testkit = { path = "../fraktor-testkit" }
+itf = "0.4.0"
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "test-util", "time"] }
+
+[[test]]
+name = "slf4j_logger_spec"
+path = "tests/slf4j_logger_spec.rs"
+required-features = ["tracing"]
+
+[[test]]
+name = "tracing_logger_callsite_limit_test"
+path = "tests/tracing_logger_callsite_limit_test.rs"
+required-features = ["tracing"]
+
+[[test]]
+name = "tracing_logger_marker_replay_test"
+path = "tests/tracing_logger_marker_replay_test.rs"
+required-features = ["tracing"]
+
+[[test]]
+name = "tracing_logger_test"
+path = "tests/tracing_logger_test.rs"
+required-features = ["tracing"]
+
+[[test]]
+name = "tracing_logger_message_mbt_test"
+path = "tests/tracing_logger_message_mbt_test.rs"
+required-features = ["tracing"]
+
+[[test]]
+name = "port_contract"
+path = "tests/port_contract/main.rs"
+required-features = ["std"]

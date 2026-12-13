@@ -1,0 +1,3 @@
+{
+"bugAcceptNullUnsubscribeAllBreaksInvariantTest":[{"action":"init","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}},{"action":"bugAcceptNullUnsubscribeAll","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}}]
+}

@@ -1,0 +1,3 @@
+{
+"fanoutRequestFromOnSubscribeTest":[{"action":"init","expectedUsed":0,"subCount":0,"stageState":0,"lateSubOutcome":0,"timeoutEvent":0,"duringSubscribeDeliveries":0},{"action":"bufWrite","expectedUsed":1,"subCount":0,"stageState":0,"lateSubOutcome":0,"timeoutEvent":0,"duringSubscribeDeliveries":0},{"action":"fanoutSubscribeWithDemand","expectedUsed":0,"subCount":1,"stageState":0,"lateSubOutcome":0,"timeoutEvent":0,"duringSubscribeDeliveries":1}]
+}

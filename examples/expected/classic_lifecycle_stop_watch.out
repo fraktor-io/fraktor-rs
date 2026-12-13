@@ -1,0 +1,26 @@
+[lifecycle_and_stop]
+  parent:pre_start
+  child:pre_start
+  child:post_stop
+  parent:post_stop
+[initialization]
+  pre_start_init:pre_start
+  kept-child:pre_start
+  pre_start_init:pre_restart_keep_children
+  pre_start_init:post_stop
+  pre_start_init:post_restart_skip_pre_start
+  kept-child:post_stop
+  kept-child:pre_start
+  message_init:before_completed=false
+  message_init:after_reply=Up and running
+[watch_poison_pill_kill]
+  watch_reply=finished
+  watched:pre_start
+  watched:post_stop
+  watcher:terminated(confirmed=true)
+  pill-victim:pre_start
+  pill-victim:post_stop
+  poison-pill:terminated(confirmed=true)
+  kill-victim:pre_start
+  kill-victim:post_stop
+  kill:terminated(confirmed=true)

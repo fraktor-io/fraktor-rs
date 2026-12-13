@@ -1,0 +1,11 @@
+{
+  "rust_paths": [
+    "crates/fraktor-testkit/src/event_filter/event_filter_value.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/EventFilterMatch.lean",
+    "tools/lean/EventFilterMatch/*"
+  ],
+  "axioms_file": "EventFilterMatch/Axioms.lean",
+  "extract": null
+}

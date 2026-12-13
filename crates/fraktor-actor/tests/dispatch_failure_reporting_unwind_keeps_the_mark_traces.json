@@ -1,0 +1,3 @@
+{
+"panicReleasesTheGuardTest":[{"action":"init","log":[]},{"action":"report(\"A\")","log":["publish:A"]},{"action":"unwind(\"A\")","log":["publish:A","unwind:A"]},{"action":"report(\"A\")","log":["publish:A","unwind:A","stdout:A"]},{"action":"finish(\"A\")","log":["publish:A","unwind:A","stdout:A","end:A"]}]
+}

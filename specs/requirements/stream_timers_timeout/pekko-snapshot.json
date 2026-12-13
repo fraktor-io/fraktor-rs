@@ -1,0 +1,495 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "pass through elements unmodified"
+        },
+        {
+          "line": 43,
+          "name": "pass through error unmodified"
+        },
+        {
+          "line": 51,
+          "name": "fail if no initial element passes until timeout"
+        },
+        {
+          "line": 66,
+          "name": "pass through elements unmodified"
+        },
+        {
+          "line": 71,
+          "name": "pass through error unmodified"
+        },
+        {
+          "line": 83,
+          "name": "fail if not completed until timeout"
+        },
+        {
+          "line": 104,
+          "name": "pass through elements unmodified"
+        },
+        {
+          "line": 109,
+          "name": "pass through error unmodified"
+        },
+        {
+          "line": 117,
+          "name": "fail if time between elements is too large"
+        },
+        {
+          "line": 134,
+          "name": "not fail before timeout elapses from stream start"
+        },
+        {
+          "line": 154,
+          "name": "not fail prematurely when materialization is delayed under load"
+        },
+        {
+          "line": 181,
+          "name": "pass through elements unmodified"
+        },
+        {
+          "line": 187,
+          "name": "succeed if subscriber demand arrives"
+        },
+        {
+          "line": 201,
+          "name": "not throw if publisher is less frequent than timeout"
+        },
+        {
+          "line": 221,
+          "name": "not throw if publisher won't perform emission ever"
+        },
+        {
+          "line": 234,
+          "name": "throw if subscriber won't generate demand on time"
+        },
+        {
+          "line": 249,
+          "name": "throw if subscriber never generate demand"
+        },
+        {
+          "line": 262,
+          "name": "not throw if publisher completes without fulfilling subscriber's demand"
+        },
+        {
+          "line": 278,
+          "name": "not fail before timeout elapses from stream start"
+        },
+        {
+          "line": 299,
+          "name": "not signal error in simple loopback case and pass through elements unmodified"
+        },
+        {
+          "line": 306,
+          "name": "not signal error if traffic is one-way"
+        },
+        {
+          "line": 333,
+          "name": "be able to signal timeout once no traffic on either sides"
+        },
+        {
+          "line": 383,
+          "name": "signal error to all outputs"
+        },
+        {
+          "line": 411,
+          "name": "not fail before timeout elapses from stream start"
+        },
+        {
+          "line": 451,
+          "name": "be effective for dangling downstream (no fanout)"
+        },
+        {
+          "line": 463,
+          "name": "be effective for dangling downstream (with fanout)"
+        },
+        {
+          "line": 497,
+          "name": "run twice for timeouts under 800ms"
+        },
+        {
+          "line": 501,
+          "name": "run every 8th of the value for timeouts for timeouts under 1s"
+        },
+        {
+          "line": 505,
+          "name": "run every 1s for timeouts over 1s"
+        }
+      ],
+      "lines": 511
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala": {
+      "cases": [
+        {
+          "line": 40,
+          "name": "deliver elements with some time shift"
+        },
+        {
+          "line": 44,
+          "name": "add delay to initialDelay if exists upstream"
+        },
+        {
+          "line": 56,
+          "name": "deliver element after time passed from actual receiving element"
+        },
+        {
+          "line": 70,
+          "name": "deliver elements with delay for slow stream"
+        },
+        {
+          "line": 88,
+          "name": "deliver delayed elements that arrive within the same timeout as preceding group of elements"
+        },
+        {
+          "line": 108,
+          "name": "drop tail for internal buffer if it's full in DropTail mode"
+        },
+        {
+          "line": 118,
+          "name": "drop head for internal buffer if it's full in DropHead mode"
+        },
+        {
+          "line": 128,
+          "name": "clear all for internal buffer if it's full in DropBuffer mode"
+        },
+        {
+          "line": 138,
+          "name": "pass elements with delay through normally in backpressured mode"
+        },
+        {
+          "line": 152,
+          "name": "fail on overflow in Fail mode"
+        },
+        {
+          "line": 162,
+          "name": "emit early when buffer is full and in EmitEarly mode"
+        },
+        {
+          "line": 184,
+          "name": "properly delay according to buffer size"
+        },
+        {
+          "line": 221,
+          "name": "not overflow buffer when DelayOverflowStrategy.backpressure"
+        },
+        {
+          "line": 231,
+          "name": "not drop messages on overflow when EmitEarly"
+        },
+        {
+          "line": 238,
+          "name": "not block overdue elements from being pushed to downstream stages"
+        },
+        {
+          "line": 272,
+          "name": "not throw NPE when using EmitEarly and buffer is full"
+        },
+        {
+          "line": 283,
+          "name": "work with empty source"
+        },
+        {
+          "line": 287,
+          "name": "work with fixed delay"
+        },
+        {
+          "line": 308,
+          "name": "work without delay"
+        },
+        {
+          "line": 315,
+          "name": "work with linear increasing delay"
+        },
+        {
+          "line": 351,
+          "name": "fail with stop supervision when delay strategy throws"
+        },
+        {
+          "line": 369,
+          "name": "default to stop supervision when delay strategy throws"
+        },
+        {
+          "line": 386,
+          "name": "drop the offending element on resume supervision when delay strategy throws"
+        },
+        {
+          "line": 403,
+          "name": "drop the offending element and recreate stateful strategy on restart supervision"
+        },
+        {
+          "line": 427,
+          "name": "keep the stateful strategy (no reset) on resume supervision"
+        },
+        {
+          "line": 451,
+          "name": "not crash in onTimer when an overflow handler empties the buffer and the strategy throws"
+        }
+      ],
+      "lines": 479
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWithinSpec.scala": {
+      "cases": [
+        {
+          "line": 25,
+          "name": "deliver elements after the duration, but not before"
+        },
+        {
+          "line": 54,
+          "name": "deliver completion even before the duration"
+        }
+      ],
+      "lines": 66
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "group elements within the duration"
+        },
+        {
+          "line": 65,
+          "name": "deliver buffered elements onComplete before the timeout"
+        },
+        {
+          "line": 75,
+          "name": "buffer groups until requested from downstream"
+        },
+        {
+          "line": 100,
+          "name": "drop empty groups"
+        },
+        {
+          "line": 120,
+          "name": "not emit empty group when finished while not being pushed"
+        },
+        {
+          "line": 132,
+          "name": "reset time window when max elements reached"
+        },
+        {
+          "line": 156,
+          "name": "reset time window when exact max elements reached"
+        },
+        {
+          "line": 172,
+          "name": "group evenly"
+        },
+        {
+          "line": 180,
+          "name": "group with rest"
+        },
+        {
+          "line": 189,
+          "name": "group with small groups with backpressure"
+        },
+        {
+          "line": 200,
+          "name": "handle elements larger than the limit"
+        },
+        {
+          "line": 216,
+          "name": "not drop a pending last element on upstream finish"
+        },
+        {
+          "line": 239,
+          "name": "append zero weighted elements to a full group before timeout received, if downstream hasn't pulled yet"
+        },
+        {
+          "line": 265,
+          "name": "not emit an empty group if first element is heavier than maxWeight"
+        },
+        {
+          "line": 282,
+          "name": "handle zero cost function to get only timed based grouping without limit"
+        },
+        {
+          "line": 303,
+          "name": "group by max weight and max number of elements reached"
+        },
+        {
+          "line": 343,
+          "name": "stop when cost function throws and supervision is Stop"
+        },
+        {
+          "line": 364,
+          "name": "stop when cost function throws with default supervision"
+        },
+        {
+          "line": 376,
+          "name": "resume when cost function throws and keep current group"
+        },
+        {
+          "line": 406,
+          "name": "resume keeps weight accounting when cost function throws"
+        },
+        {
+          "line": 435,
+          "name": "restart when cost function throws and drop current group"
+        }
+      ],
+      "lines": 466
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "not emit additional elements if upstream is fast enough"
+        },
+        {
+          "line": 36,
+          "name": "emit elements periodically after silent periods"
+        },
+        {
+          "line": 44,
+          "name": "immediately pull upstream"
+        },
+        {
+          "line": 59,
+          "name": "immediately pull upstream after busy period"
+        },
+        {
+          "line": 79,
+          "name": "work if timer fires before initial request"
+        },
+        {
+          "line": 94,
+          "name": "work if timer fires before initial request after busy period"
+        },
+        {
+          "line": 113,
+          "name": "prefer upstream element over injected"
+        },
+        {
+          "line": 130,
+          "name": "prefer upstream element over injected after busy period"
+        },
+        {
+          "line": 151,
+          "name": "reset deadline properly after injected element"
+        },
+        {
+          "line": 165,
+          "name": "not inject idle element before timeout elapses from stream start"
+        },
+        {
+          "line": 185,
+          "name": "not inject prematurely when materialization is delayed under load"
+        }
+      ],
+      "lines": 208
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "work with zero delay"
+        },
+        {
+          "line": 36,
+          "name": "delay elements by the specified time but not more"
+        },
+        {
+          "line": 44,
+          "name": "properly ignore timer while backpressured"
+        }
+      ],
+      "lines": 58
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWithinSpec.scala": {
+      "cases": [
+        {
+          "line": 25,
+          "name": "deliver elements within the duration, but not afterwards"
+        },
+        {
+          "line": 55,
+          "name": "deliver buffered elements onComplete before the timeout"
+        }
+      ],
+      "lines": 70
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala": {
+      "cases": [
+        {
+          "line": 109,
+          "name": "receive single-shot timer"
+        },
+        {
+          "line": 122,
+          "name": "resubmit single-shot timer"
+        },
+        {
+          "line": 139,
+          "name": "correctly cancel a named timer"
+        },
+        {
+          "line": 154,
+          "name": "receive and cancel a repeated timer"
+        },
+        {
+          "line": 194,
+          "name": "produce scheduled ticks as expected"
+        },
+        {
+          "line": 211,
+          "name": "propagate error if onTimer throws an exception"
+        }
+      ],
+      "lines": 243
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "produce ticks"
+        },
+        {
+          "line": 38,
+          "name": "drop ticks when not requested"
+        },
+        {
+          "line": 55,
+          "name": "reject multiple subscribers, but keep the first"
+        },
+        {
+          "line": 71,
+          "name": "be usable with zip for a simple form of rate limiting"
+        },
+        {
+          "line": 94,
+          "name": "be possible to cancel"
+        },
+        {
+          "line": 110,
+          "name": "acknowledge cancellation only once"
+        },
+        {
+          "line": 121,
+          "name": "have isCancelled mirror the cancellation state"
+        },
+        {
+          "line": 133,
+          "name": "support being cancelled immediately after its materialization"
+        }
+      ],
+      "lines": 143
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Timers.scala": {
+      "lines": 307
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

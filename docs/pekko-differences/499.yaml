@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の排他借用）
+topic: '`TestActorRef` の同期的な直接受信で自己セルに再入する'
+pekko_source: '[`TestActorRef.scala:105-117`](https://github.com/apache/pekko/blob/v2.0.0/testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala#L105-L117)、[`ActorCell.scala:609`](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala#L609)'
+current_behavior: Pekko は JVM 上の同じアクターの受信ハンドラを直接呼び出す。外側のハンドラは、内側の呼び出しから戻った直後に更新後の状態を読める。fraktor では外側の `Actor::receive` が `&mut self` でアクターを排他借用する。`TestActorRef` にはその借用が渡らないため、同じアクターを呼び直すための可変借用を作れない。外側の受信中はセルがメールボックスの外にあり、内側の呼び出しはセルの取得時に panic する。
+issue: '#499'
+resolution_plan: 環境の違いとして確定
+status: —

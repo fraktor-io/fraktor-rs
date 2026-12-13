@@ -1,0 +1,15 @@
+{
+  "source": "crates/fraktor-actor/tests/bounded_blocking_queue_iterator_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "bounded_blocking_queue_iterator_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt",
+  "test": "bounded_blocking_queue_iterator_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/bounded_blocking_queue_iterator_traces.json",
+  "excluded_runs": {
+    "bugByInsertOnlyTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-iterator-mutants が退ける（quint test が検査する）",
+    "bugByValueTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-iterator-mutants が退ける（quint test が検査する）"
+  }
+}

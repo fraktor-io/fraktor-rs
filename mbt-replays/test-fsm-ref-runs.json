@@ -1,0 +1,18 @@
+{
+  "source": "crates/fraktor-testkit/tests/test_fsm_ref_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "test-fsm-ref-before-fixes"
+  ],
+  "package": "fraktor-testkit",
+  "target": "test_fsm_ref_mbt_test",
+  "test": "test_fsm_ref_replays_the_named_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit/tests/test_fsm_ref_traces.json",
+  "generator": "scripts/test_fsm_ref_traces.py",
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt"
+}

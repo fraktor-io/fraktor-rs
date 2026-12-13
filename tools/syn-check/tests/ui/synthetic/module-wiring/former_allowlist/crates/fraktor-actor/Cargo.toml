@@ -1,0 +1,11 @@
+[package]
+name = "fraktor-actor"
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api"]
+
+[dependencies]
+fraktor-actor-adaptor-std = { path = "../fraktor-actor-adaptor-std", optional = true }
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../fraktor-actor-port" }

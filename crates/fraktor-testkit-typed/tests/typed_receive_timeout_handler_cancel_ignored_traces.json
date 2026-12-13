@@ -1,0 +1,3 @@
+{
+"cancelFromHandlerTest":[{"action":"init","alive":false,"delivered":[]},{"action":"spawnActor(true)","alive":true,"delivered":[]},{"action":"command(\"setA\")","alive":true,"delivered":[]},{"action":"deadline","alive":true,"delivered":["a"]},{"action":"staleTimeout","alive":true,"delivered":["a","a"]}]
+}

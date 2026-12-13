@@ -1,0 +1,21 @@
+{
+  "issue": 448,
+  "behavior": "状態関数の無い状態でイベントを受けると key not found で失敗し、when_unhandled へ回さない",
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt",
+  "module": "test_fsm_ref",
+  "run": "bugUnhandledInMissingStateTest",
+  "replay": "test-fsm-ref-before-fixes",
+  "evidence": {
+    "operation": "状態9（状態関数なし）で始め when_unhandled を持つ機械に、ふつうのメッセージを送る",
+    "observation": "機械は状態1へ移らず、状態9・データ0のまま",
+    "reach": {
+      "fixture_key": "runs"
+    },
+    "pending": {
+      "reach": "再生 test-fsm-ref-before-fixes が fixture の `runs` の bug_unhandled_in_missing_state で、状態9からふつうのメッセージを本物の機械に送る（仕様の sendEvent は状態9では取れないので、この入力を送るのはこの run だけ）。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "bug action の bugUnhandledInMissingState を使う bugUnhandledInMissingStateTest が、新しい不変条件 eventsNeedAStateFunction を破ることを expect(not(...)) で示す。CI の記録はまだない",
+      "rust": "再生 test-fsm-ref-before-fixes が fixture の `runs` を退ける。fixture の `runs` の bug_unhandled_in_missing_state を、sendEvent の段で、bug の形は状態1へ移ると期待し、機械は状態9のままの食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#553 の前）の Fsm::apply_event は状態関数の無い状態のイベントを when_unhandled へ回した（#448 の本文、fsm.rs:631-649）。bug action はこの形を写し、再生の機械は同じ遷移をする when_unhandled を持つ。修正前のコミットでの実行はしていない"
+    }
+  }
+}

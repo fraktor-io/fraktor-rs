@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_receive_timeout.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_receive_timeout_mbt_test",
+  "test": "typed_receive_timeout_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_receive_timeout_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-receive-timeout-cancel-keeps-message",
+    "typed-receive-timeout-reads-message-at-firing",
+    "typed-receive-timeout-stopped-takes-queued",
+    "typed-receive-timeout-handler-cancel-ignored"
+  ]
+}

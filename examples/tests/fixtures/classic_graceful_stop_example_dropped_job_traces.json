@@ -1,0 +1,3 @@
+{
+"runningJobTest":[{"action":"init","seen":[],"deliveries":0},{"action":"job","seen":[],"deliveries":1},{"action":"job","seen":[],"deliveries":2}]
+}

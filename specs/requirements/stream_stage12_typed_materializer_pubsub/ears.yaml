@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_typed_materializer_pubsub
+domain_code: TMP
+requirements:
+- id: EARS-TMP-001
+  parent: SRS-TMP-001
+  pattern: state_driven
+  text: Materializer に束縛された所有 typed アクターが停止状態の間、Materializer は停止状態となり束縛された実行中ストリーム数を 0 に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-206
+- id: EARS-TMP-002
+  parent: SRS-TMP-002
+  pattern: state_driven
+  text: PubSub.source がキャンセル状態の間、PubSub.source は未配送バッファを 0 件に破棄した状態を保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:46-55
+- id: EARS-TMP-003
+  parent: SRS-TMP-002
+  pattern: ubiquitous
+  text: 単一 source 前提の PubSub.sink および PubSub.source は、常に発行総数と配送数・バッファ数・キャンセル破棄数・overflow 破棄数（fail 戦略による失敗破棄を含む）・dead letters 数の合計を一致させなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:58-73
+- id: EARS-TMP-004
+  parent: SRS-TMP-001
+  pattern: ubiquitous
+  text: アクター束縛 Materializer の停止処理は、常に再入呼び出しに対して冪等であり二重の強制終了を防止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-231

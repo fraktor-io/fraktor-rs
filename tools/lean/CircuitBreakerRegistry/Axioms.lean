@@ -1,0 +1,13 @@
+import HeavyQueueGuard
+import CircuitBreakerRegistry
+
+#print axioms CircuitBreakerRegistry.Proofs.named_setting_wins
+#print axioms CircuitBreakerRegistry.Proofs.omitted_setting_inherits
+#print axioms CircuitBreakerRegistry.Proofs.direct_exception_uses_its_class
+#print axioms CircuitBreakerRegistry.Proofs.completion_uses_its_cause
+#print axioms CircuitBreakerRegistry.Proofs.completion_without_cause_is_not_allowed
+#print axioms CircuitBreakerRegistry.Proofs.duration_truncates_when_representable
+#print axioms CircuitBreakerRegistry.Proofs.duration_rejects_overflow
+#print axioms CircuitBreakerRegistry.Proofs.resolve_setting_refines
+#print axioms CircuitBreakerRegistry.Proofs.allowlist_class_refines
+#print axioms CircuitBreakerRegistry.Proofs.duration_refines

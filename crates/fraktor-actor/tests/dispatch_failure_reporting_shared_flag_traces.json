@@ -1,0 +1,3 @@
+{
+"concurrentReportsKeepTheirOwnGuardTest":[{"action":"init","log":[]},{"action":"report(\"A\")","log":["publish:A"]},{"action":"report(\"B\")","log":["publish:A","stdout:B"]},{"action":"report(\"A\")","log":["publish:A","stdout:B","stdout:A"]},{"action":"report(\"B\")","log":["publish:A","stdout:B","stdout:A","stdout:B"]},{"action":"finish(\"A\")","log":["publish:A","stdout:B","stdout:A","stdout:B","end:A"]},{"action":"finish(\"B\")","log":["publish:A","stdout:B","stdout:A","stdout:B","end:A"]}]
+}

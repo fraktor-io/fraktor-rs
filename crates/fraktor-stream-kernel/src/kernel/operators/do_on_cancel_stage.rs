@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `doOnCancel` operator (`DoOnCancel.scala:33-59`).
+
+use alloc::{boxed::Box, vec};
+use core::marker::PhantomData;
+
+use super::FlowStage;
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+};
+
+type CancelFn = Box<dyn FnMut(Option<&StreamError>, bool) + Send>;
+
+/// Calls a procedure once when downstream cancels, telling whether the cancellation was normal.
+///
+/// `None` as the cause means `NoMoreElementsNeeded`. The stage always finishes even when the
+/// procedure fails (`DoOnCancel.scala:49-55`).
+pub struct DoOnCancelStage<T> {
+  f: CancelFn,
+  attributes: Attributes,
+  _element: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + 'static> DoOnCancelStage<T> {
+  /// Creates a `doOnCancel(f)` operator.
+  #[must_use]
+  pub fn new(f: impl FnMut(Option<&StreamError>, bool) + Send + 'static) -> Self {
+    Self { f: Box::new(f), attributes: Attributes::none(), _element: PhantomData }
+  }
+
+  /// Adds `attributes` to this operator.
+  #[must_use]
+  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
+    self.attributes = self.attributes.and(&attributes);
+    self
+  }
+}
+
+struct PassThroughInHandler<T> {
+  _element: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + 'static> InHandler for PassThroughInHandler<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let elem = cx.grab::<T>(InletId::new(0))?;
+    cx.push(OutletId::new(0), elem).map_err(StreamError::from_protocol)
+  }
+}
+
+struct DoOnCancelOutHandler {
+  f: CancelFn,
+}
+
+impl OutHandler for DoOnCancelOutHandler {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    let normal = StageContext::cancel_cause_kind(cause.as_ref()).is_normal_cancellation();
+    let f = &mut self.f;
+    let outcome = StreamError::catching(|| f(cause.as_ref(), normal));
+    cx.cancel_stage(cause);
+    outcome
+  }
+}
+
+impl<T: Send + 'static> FlowStage for DoOnCancelStage<T> {
+  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
+    let effective = inherited.and(&self.attributes);
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label("doOnCancel");
+    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    logic.set_in_handler(0, Box::new(PassThroughInHandler::<T> { _element: PhantomData }));
+    logic.set_out_handler(0, Box::new(DoOnCancelOutHandler { f: self.f }));
+    logic
+  }
+}

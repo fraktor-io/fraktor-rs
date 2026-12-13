@@ -1,0 +1,5 @@
+{
+"removeWhileHeldTest":[{"action":"init","queue":[]},{"action":"putNew","queue":[[0,0]]},{"action":"putNew","queue":[[0,0],[1,1]]},{"action":"iterateHead","queue":[[0,0],[1,1]]},{"action":"iteratorRemove","queue":[[1,1]]}],
+"reinsertedSameObjectIsRemovedTest":[{"action":"init","queue":[]},{"action":"putNew","queue":[[0,0]]},{"action":"iterateHead","queue":[[0,0]]},{"action":"pollHead","queue":[]},{"action":"reinsertTaken","queue":[[0,0]]},{"action":"iteratorRemove","queue":[]}],
+"equalOtherObjectStaysTest":[{"action":"init","queue":[]},{"action":"putNew","queue":[[0,0]]},{"action":"iterateHead","queue":[[0,0]]},{"action":"pollHead","queue":[]},{"action":"putEqualCopy","queue":[[0,1]]},{"action":"iteratorRemove","queue":[[0,1]]}]
+}

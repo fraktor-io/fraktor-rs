@@ -1,0 +1,1 @@
+"#2230 (#1224 PR 5) で GatedExecutor と単一実行 permit を撤廃したため execution_permit.qnt の permit 再生対象を廃止"

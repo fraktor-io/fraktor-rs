@@ -1,0 +1,133 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala": {
+      "lines": 99
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/FailureDetector.scala": {
+      "lines": 63
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala": {
+      "lines": 295
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala": {
+      "lines": 342
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala": {
+      "cases": [
+        {
+          "line": 55,
+          "name": "use good enough cumulative distribution function"
+        },
+        {
+          "line": 72,
+          "name": "handle outliers without losing precision or hitting exceptions"
+        },
+        {
+          "line": 78,
+          "name": "return realistic phi values"
+        },
+        {
+          "line": 92,
+          "name": "return phi value of 0.0 on startup for each address, when no heartbeats"
+        },
+        {
+          "line": 98,
+          "name": "return phi based on guess when only one heartbeat"
+        },
+        {
+          "line": 108,
+          "name": "return phi value using first interval after second heartbeat"
+        },
+        {
+          "line": 118,
+          "name": "mark node as monitored after a series of successful heartbeats"
+        },
+        {
+          "line": 131,
+          "name": "mark node as dead if heartbeat are missed"
+        },
+        {
+          "line": 143,
+          "name": "mark node as available if it starts heartbeat again after being marked dead due to detection of failure"
+        },
+        {
+          "line": 166,
+          "name": "accept some configured missing heartbeats"
+        },
+        {
+          "line": 179,
+          "name": "fail after configured acceptable missing heartbeats"
+        },
+        {
+          "line": 194,
+          "name": "use maxSampleSize heartbeats"
+        },
+        {
+          "line": 217,
+          "name": "calculate correct mean and variance"
+        },
+        {
+          "line": 226,
+          "name": "have 0.0 variance for one sample"
+        },
+        {
+          "line": 230,
+          "name": "be capped by the specified maxSampleSize"
+        }
+      ],
+      "lines": 245
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala": {
+      "cases": [
+        {
+          "line": 65,
+          "name": "mark node as available after a series of successful heartbeats"
+        },
+        {
+          "line": 76,
+          "name": "mark node as dead if heartbeat are missed"
+        },
+        {
+          "line": 89,
+          "name": "accept some configured missing heartbeats"
+        },
+        {
+          "line": 102,
+          "name": "fail after configured acceptable missing heartbeats"
+        },
+        {
+          "line": 117,
+          "name": "mark node as available after explicit removal of connection"
+        },
+        {
+          "line": 130,
+          "name": "mark node as available after explicit removal of connection and receiving heartbeat again"
+        }
+      ],
+      "lines": 157
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 111,
+          "name": "have correct interaction when watching"
+        },
+        {
+          "line": 170,
+          "name": "generate AddressTerminated when missing heartbeats"
+        },
+        {
+          "line": 207,
+          "name": "generate AddressTerminated when missing first heartbeat"
+        },
+        {
+          "line": 242,
+          "name": "generate AddressTerminated for new watch after broken connection that was re-established and broken again"
+        }
+      ],
+      "lines": 327
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: basic_sources_sinks
+domain_code: SBS
+requirements:
+- id: EARS-SBS-001
+  parent: SRS-SBS-001
+  pattern: ubiquitous
+  text: SingleSource は、常に最大 1 件のみを放出して即座に完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-301
+- id: EARS-SBS-002
+  parent: SRS-SBS-001
+  pattern: event_driven
+  text: MaybeSource が終端（解決・下流キャンセル・異常停止）へ遷移するとき、ステージは未完了の Promise を必ず確定させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
+- id: EARS-SBS-003
+  parent: SRS-SBS-001
+  pattern: ubiquitous
+  text: IteratorSource は、常に元の要素数を超えて放出せず終端到達で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
+- id: EARS-SBS-004
+  parent: SRS-SBS-002
+  pattern: event_driven
+  text: HeadSink が空の上流完了を受けるとき、ステージは失敗終了し最初の 1 件受信時は即座に上流をキャンセルしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:189-229
+- id: EARS-SBS-005
+  parent: SRS-SBS-002
+  pattern: ubiquitous
+  text: TakeLastSink は、常に保持する末尾要素数を指定上限 n 以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-188
+- id: EARS-SBS-006
+  parent: SRS-SBS-002
+  pattern: ubiquitous
+  text: NeverSink は、常に上流に対して一度も pull を送らずに待機しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510

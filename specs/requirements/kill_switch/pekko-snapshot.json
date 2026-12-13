@@ -1,0 +1,86 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "stop a stream if requested"
+        },
+        {
+          "line": 44,
+          "name": "fail a stream if requested"
+        },
+        {
+          "line": 57,
+          "name": "work if used multiple times in a flow"
+        },
+        {
+          "line": 79,
+          "name": "ignore completion after already completed"
+        },
+        {
+          "line": 99,
+          "name": "stop a stream if requested"
+        },
+        {
+          "line": 113,
+          "name": "fail a stream if requested"
+        },
+        {
+          "line": 127,
+          "name": "pass through all elements unmodified"
+        },
+        {
+          "line": 132,
+          "name": "provide a flow that if materialized multiple times (with multiple types) stops all streams if requested"
+        },
+        {
+          "line": 153,
+          "name": "provide a flow that if materialized multiple times (with multiple types) fails all streams if requested"
+        },
+        {
+          "line": 175,
+          "name": "ignore subsequent aborts and shutdowns after shutdown"
+        },
+        {
+          "line": 197,
+          "name": "ignore subsequent aborts and shutdowns after abort"
+        },
+        {
+          "line": 219,
+          "name": "complete immediately flows materialized after switch shutdown"
+        },
+        {
+          "line": 228,
+          "name": "fail immediately flows materialized after switch failure"
+        },
+        {
+          "line": 237,
+          "name": "should not cause problems if switch is shutdown after Flow completed normally"
+        },
+        {
+          "line": 244,
+          "name": "provide flows that materialize to its owner KillSwitch"
+        },
+        {
+          "line": 253,
+          "name": "not affect streams corresponding to another KillSwitch"
+        },
+        {
+          "line": 283,
+          "name": "allow using multiple KillSwitch in one graph"
+        },
+        {
+          "line": 309,
+          "name": "use its name on the flows it hands out"
+        }
+      ],
+      "lines": 320
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala": {
+      "lines": 321
+    }
+  },
+  "ref": "v2.0.0"
+}

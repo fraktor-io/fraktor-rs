@@ -1,0 +1,23 @@
+{
+  "issue": 1572,
+  "behavior": "別スレッドの取消と phase のタスク起動は、先に Pending から遷移した方が勝つ",
+  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_tasks.qnt",
+  "module": "coordinated_shutdown_tasks",
+  "run": "cancelAcrossThreadsAfterPhaseOpensTest",
+  "replay": "coordinated-shutdown-tasks-runs",
+  "evidence": {
+    "operation": "phase の開始を手動ディスパッチャに任せ、別スレッドでの cancel の前または後にキューを駆動する",
+    "observation": "取消が先なら true で対象は実行されない。起動が先なら false で対象は一度だけ実行される",
+    "rust": {
+      "target": "bug-1572",
+      "replay": "coordinated-shutdown-tasks-mutants",
+      "fixture_key": "cancelAcrossThreadsAfterPhaseOpensTest",
+      "detail": "起動済みタスクの cancel が true を返す痕跡を、実物の false と照合して退ける"
+    },
+    "pending": {
+      "reach": "CI の job URL は未取得",
+      "quint": "CI の job URL は未取得",
+      "rust": "CI の job URL は未取得"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "fraktor-actor-kernel"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The kernel of the execution host link check: refers to the host symbol through the port."
+
+[dependencies]
+fraktor-actor-port = { path = "../../../crates/fraktor-actor-port" }

@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: supervision_recovery
+domain_code: SSR
+requirements:
+- id: EARS-SSR-001
+  parent: SRS-SSR-001
+  pattern: event_driven
+  text: 演算子内のユーザー関数が失敗し decider が Stop を返すとき、ステージは即座に失敗終了して後続要素を処理しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:29
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:69-80
+- id: EARS-SSR-002
+  parent: SRS-SSR-001
+  pattern: event_driven
+  text: 演算子内のユーザー関数が失敗し decider が Resume を返すとき、ステージは失敗要素のみを破棄して蓄積状態を保ったまま継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:41
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-75
+- id: EARS-SSR-003
+  parent: SRS-SSR-001
+  pattern: event_driven
+  text: 状態付き演算子で decider が Restart を返すとき、ステージは失敗要素を破棄して蓄積状態を初期状態へ再構築してから継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:55
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:440-444
+- id: EARS-SSR-004
+  parent: SRS-SSR-001
+  pattern: event_driven
+  text: onErrorContinue が一致する失敗を受けるとき、ステージは errorConsumer を 1 回呼び出して Resume により継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
+- id: EARS-SSR-005
+  parent: SRS-SSR-002
+  pattern: event_driven
+  text: recover または onErrorComplete が一致する上流失敗を受けるとき、ステージは代替要素放出または空完了により正常完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-326
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:973-998
+- id: EARS-SSR-006
+  parent: SRS-SSR-002
+  pattern: event_driven
+  text: recoverWithRetries が上流失敗を受けるとき、ステージは上限未満なら代替 Source へ切替し上限到達時は元の失敗で終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2355-2435
+- id: EARS-SSR-007
+  parent: SRS-SSR-002
+  pattern: event_driven
+  text: mapError が一致する上流失敗を受けるとき、ステージは変換後のエラーで失敗終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:327-352
+- id: EARS-SSR-008
+  parent: SRS-SSR-002
+  pattern: event_driven
+  text: wireTap の副作用関数が失敗するとき、ステージは後続ステージを失敗させずに要素配送を継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1139-1155
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala:55-59
+- id: EARS-SSR-009
+  parent: SRS-SSR-001
+  pattern: optional
+  text: try_* Result 拡張 API が有効な場合、ステージは std と no_std の両方で Err 値を原典と同一の decider 経路へ渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-74
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala:26-69

@@ -1,0 +1,12 @@
+# The smallest build with the dependency directions of the split of #931
+# (design §2.8, stage S6b): the kernel refers to the execution host symbol,
+# adaptor-std defines it, the bundle links adaptor-std, and the user crate
+# names the kernel's types and links the bundle. The port is the real
+# crates/fraktor-actor-port, so the symbol is the one the repository ships.
+# check.py builds the scenarios; see README.md.
+#
+# Outside the root workspace, so that its features never unify with the
+# real crates' builds.
+[workspace]
+members = ["kernel", "adaptor-std", "bundle", "user", "port-v0-99-0"]
+resolver = "2"

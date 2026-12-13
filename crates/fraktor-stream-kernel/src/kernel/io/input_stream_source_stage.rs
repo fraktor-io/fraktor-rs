@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `InputStreamSource` (`impl/io/InputStreamSource.scala:36-142`).
+
+use alloc::{boxed::Box, vec, vec::Vec};
+
+use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_port::BlockingByteSourcePort;
+
+use crate::kernel::{
+  attributes::Attributes,
+  error::{AbruptTerminationError, StreamError},
+  io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
+  operators::{SharedCore, SourceStage},
+  shape::OutletId,
+  stage::{OutHandler, StageContext, StageLogic},
+};
+
+type SourceFactory = Box<dyn FnOnce() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send>;
+
+/// Emits the bytes of a blocking byte source in chunks of at most `chunk_size` bytes.
+pub struct InputStreamSourceStage {
+  factory: SourceFactory,
+  chunk_size: usize,
+  io_result: IoResultFuture,
+  attributes: Attributes,
+}
+
+impl InputStreamSourceStage {
+  /// The source of the stream that `factory` opens when the stage starts.
+  ///
+  /// # Panics
+  /// Panics when `chunk_size` is zero (`chunkSize must be > 0`).
+  #[must_use]
+  pub fn new(
+    factory: impl FnOnce() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + 'static,
+    chunk_size: usize,
+  ) -> Self {
+    assert!(chunk_size > 0, "chunkSize must be > 0 (was {chunk_size})");
+    Self {
+      factory: Box::new(factory),
+      chunk_size,
+      io_result: IoResultFuture::new(),
+      attributes: Attributes::name("inputStreamSource"),
+    }
+  }
+
+  /// The materialized value: the bytes read.
+  #[must_use]
+  pub fn io_result(&self) -> IoResultFuture {
+    self.io_result.clone()
+  }
+}
+
+struct InputStreamSourceState {
+  buffer: Vec<u8>,
+  read_bytes_total: u64,
+  stream: Option<Box<dyn BlockingByteSourcePort>>,
+  io_result: IoResultFuture,
+}
+
+impl InputStreamSourceState {
+  fn close_input_stream(&mut self, cx: &mut StageContext<'_>) {
+    if let Some(stream) = self.stream.take() {
+      if let Err(error) = close_port(stream, |stream| stream.close()) {
+        self.io_result.try_complete(Err(StreamError::from_error(IoOperationIncompleteError::new(
+          self.read_bytes_total,
+          error.clone(),
+        ))));
+        cx.fail_stage(error);
+      }
+    }
+  }
+
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let read = match self.stream.as_mut() {
+      | Some(stream) => port_call(|| stream.read(&mut self.buffer)),
+      | None => Ok(0),
+    };
+    match read {
+      | Ok(0) => {
+        self.close_input_stream(cx);
+        self.io_result.try_complete(Ok(IoResult::successful(self.read_bytes_total)));
+        cx.complete_stage();
+        Ok(())
+      },
+      | Ok(read) => {
+        self.read_bytes_total += read as u64;
+        cx.push(OutletId::new(0), ByteString::from_array(&self.buffer, 0, read)).map_err(StreamError::from_protocol)
+      },
+      | Err(error) => {
+        self.close_input_stream(cx);
+        self.io_result.try_complete(Err(StreamError::from_error(IoOperationIncompleteError::new(
+          self.read_bytes_total,
+          error.clone(),
+        ))));
+        cx.fail_stage(error);
+        Ok(())
+      },
+    }
+  }
+}
+
+struct InputStreamSourceOutHandler {
+  state: SharedCore<InputStreamSourceState>,
+}
+
+impl OutHandler for InputStreamSourceOutHandler {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.state.run(|state| state.on_pull(cx))
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.state.run(|state| {
+      if !state.io_result.is_completed() {
+        state.close_input_stream(cx);
+        if StageContext::cancel_cause_kind(cause.as_ref()).is_normal_cancellation() {
+          state.io_result.try_complete(Ok(IoResult::successful(state.read_bytes_total)));
+        } else if let Some(error) = cause.clone() {
+          state.io_result.try_complete(Err(StreamError::from_error(IoOperationIncompleteError::with_message(
+            "Downstream failed before input stream reached end",
+            state.read_bytes_total,
+            error,
+          ))));
+        }
+      }
+      cx.cancel_stage(cause);
+      Ok(())
+    })
+  }
+}
+
+impl SourceStage for InputStreamSourceStage {
+  fn create_logic(self: Box<Self>, out_conn: usize, inherited: &Attributes) -> StageLogic {
+    let effective = inherited.and(&self.attributes);
+    let state = SharedCore::new(
+      InputStreamSourceState {
+        buffer: vec![0; self.chunk_size],
+        read_bytes_total: 0,
+        stream: None,
+        io_result: self.io_result.clone(),
+      },
+      "InputStreamSource",
+    );
+    let mut logic = StageLogic::new(vec![], vec![out_conn]);
+    logic.set_label("inputStreamSource");
+    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    let factory = self.factory;
+    let start = state.clone();
+    logic.set_pre_start(move |cx| {
+      start.run(|state| {
+        match StreamError::catching(factory).and_then(|opened| opened) {
+          | Ok(stream) => state.stream = Some(stream),
+          | Err(error) => {
+            state
+              .io_result
+              .try_complete(Err(StreamError::from_error(IoOperationIncompleteError::new(0, error.clone()))));
+            cx.fail_stage(error);
+          },
+        }
+        Ok(())
+      })
+    });
+    let stop = state.clone();
+    logic.set_post_stop_fallible(move || {
+      stop.run(|state| {
+        if !state.io_result.is_completed() {
+          if let Some(stream) = state.stream.take() {
+            drop(close_port(stream, |stream| stream.close()));
+          }
+          state.io_result.try_complete(Err(StreamError::from_error(AbruptTerminationError::new(
+            "Processor actor terminated abruptly (InputStreamSource)",
+          ))));
+        }
+        Ok(())
+      })
+    });
+    logic.set_out_handler(0, Box::new(InputStreamSourceOutHandler { state }));
+    logic
+  }
+}

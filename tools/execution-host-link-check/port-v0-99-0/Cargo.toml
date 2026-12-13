@@ -1,0 +1,10 @@
+# Another version of crates/fraktor-actor-port, for the scenario in which a
+# dependency graph mixes two versions of the port. It keeps only the
+# execution host, under the name that version gives the symbol. 0.99.0 is a
+# version the real port has not reached.
+[package]
+name = "fraktor-actor-port"
+version = "0.99.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false

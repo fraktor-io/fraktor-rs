@@ -1,0 +1,8 @@
+# Matches .editorconfig (max_line_length = 120) and rustfmt.toml (max_width = 120).
+line-length = 120
+
+[format]
+skip-magic-trailing-comma = true
+
+[lint.isort]
+split-on-trailing-comma = false

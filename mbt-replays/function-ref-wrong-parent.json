@@ -1,0 +1,14 @@
+{
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/function_ref_mbt_test.rs",
+  "spec": "crates/fraktor-actor/specs/function_ref.qnt",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::function_ref_mbt_test::a_different_parent_cannot_remove_the_ref",
+  "negative_controls": ["function-ref-wrong-parent-mutant"]
+}

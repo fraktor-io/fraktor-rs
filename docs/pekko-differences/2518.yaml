@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: stream：GraphDsl で組んだグラフが async の境界で島に分かれない
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:175,241-265,573-576,795-827、stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:198,581,863,1137,1299'
+current_behavior: >-
+  crates/fraktor-stream-kernel/src/kernel/graph_ops/graph_dsl.rs:202-229 の GraphDsl::build_parts・build は
+  段と接続だけを単一の GraphInterpreter へ渡し、crates/fraktor-stream-kernel/src/kernel/graph_ops/graph_fragment.rs:94-101 の
+  GraphFragment::async_boundary で AsyncBoundary 属性を付けても島（別々の解釈器・境界）に分かれない（PR #2499 で導入）。
+  そのため、GraphDsl で組んだグラフで async 境界をまたぐ非同期の受け渡しや島ごとの独立した実行を観察できない。
+  原典 Pekko v2.0.0 は EnterIsland・ExitIsland と IslandTracking により async 境界で別々の島へ分割し、
+  境界をまたぐ要素を非同期の boundary 経由で渡す。
+issue: '#2518'
+resolution_plan: '#2518（#1891 stream 段 5 の sub-issue）で GraphDsl で組んだグラフを async 境界で島に分け、境界を観察する原典 Spec のケースと .qnt・1:1 MBT（負の対照つき）を追加する。'
+status: open

@@ -1,0 +1,14 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "io_stream_converters_mbt_test",
+  "test": "io_stream_converters_rejects_negative_controls",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "selection_tracking_issue": 1900
+}

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w6
+domain_code: ASER
+requirements:
+  - id: EARS-ASER-001
+    parent: SRS-ASER-001
+    pattern: event_driven
+    text: 非同期の直列化器を割り当てた型のメッセージで直列化器を引くとき、Serialization は非同期の口と文字列の manifest の口を持つその直列化器を返し、非同期の口は元と等しいメッセージへ往復させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:33-46
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:114-122
+  - id: EARS-ASER-002
+    parent: SRS-ASER-002
+    pattern: event_driven
+    text: 非同期の直列化器を同期の口で呼ぶとき、直列化器は警告を 1 回出してから非同期の操作を呼ばなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:58-69
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:124-128
+  - id: EARS-ASER-003
+    parent: SRS-ASER-002
+    pattern: state_driven
+    text: kernel の blocking-api の feature がある構成の間、非同期の直列化器の同期の呼び出しは future が完了するまで待ち、その値か失敗を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:58-70
+  - id: EARS-ASER-004
+    parent: SRS-ASER-003
+    pattern: unwanted
+    text: もし blocking-api の feature が無い構成で同期の呼び出しの future が 1 回の poll で完了していない場合、直列化器は IllegalState を返して future を捨て、値を返さないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:57-70

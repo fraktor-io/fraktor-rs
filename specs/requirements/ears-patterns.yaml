@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# 日本語の EARS の定型の表（#1826）。検証機（tools/requirements-trace）は、各 EARS の文が
+# 宣言した定型の regex だけに合う（ほかの定型には合わない）ことを確かめる。定型は行を足して増やす。
+# 設計は docs/design/srs-ears-gherkin-pilot.md の 2 節。
+patterns:
+  - id: ubiquitous
+    name: 常時
+    template: <主語>は、常に<応答>なければならない。
+    regex: '^(?!もし)[^。]+は、常に[^。]+なければならない。$'
+  - id: event_driven
+    name: 事象
+    template: <契機>とき、<主語>は<応答>なければならない。
+    regex: '^(?!もし)[^。]+とき、[^。]+は[^。]+なければならない。$'
+  - id: state_driven
+    name: 状態
+    template: <状態>の間、<主語>は<応答>なければならない。
+    regex: '^(?!もし)[^。]+の間、[^。]+は[^。]+なければならない。$'
+  - id: unwanted
+    name: 望ましくない振る舞い
+    template: もし<望ましくない条件>場合、<主語>は<応答>なければならない。
+    regex: '^もし[^。]+場合、[^。]+は[^。]+なければならない。$'
+  - id: optional
+    name: 任意の機能
+    # 仮の定型。death_watch には該当する要求が無い。次の領域で実物を見て決める（運用担当 2026-12-07）。
+    provisional: true
+    template: <機能>が有効な場合、<主語>は<応答>なければならない。
+    regex: '^(?!もし)[^。]+が有効な場合、[^。]+は[^。]+なければならない。$'

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/frequency_sketch_test.qnt",
+  "main": "frequency_sketch_test",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 600
+}

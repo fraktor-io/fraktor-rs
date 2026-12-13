@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/address/address_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "role": "negative",
+  "test": "kernel_crate::kernel::actor::address::address_mbt_test::address_rejects_a_port_without_user_info",
+  "fixture": "crates/fraktor-actor-kernel/src/kernel/actor/address/actor_address_port_without_user_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

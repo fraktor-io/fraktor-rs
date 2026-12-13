@@ -1,0 +1,778 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Runs the pre-PR gates locally (fast gates + Rust test/clippy/fmt/no_std/syn-check,
+# and the jobs of ci.yml outside its check job that a Spark host can run).
+# By default only changed crates/dependents (scripts/select_rust_scope.py), affected
+# fast gates, and jobs whose inputs changed (scripts/select_check_pr_jobs.py, #1960)
+# run; --all checks the whole workspace and every job, as merge_group does.
+# Concurrency is gated by `heavy-queue run` (j5ik2o/heavy-queue, ~/.config/heavy-queue/slots,
+# default 3; FRAKTOR_CHECK_PR_SLOTS only lowers it; waits for `--exclusive`; #1657).
+# When `heavy-queue-remote-check` is on PATH, committed HEAD runs in a Spark container
+# and falls back to the Mac queue with FRAKTOR_CHECK_PR_LOCAL=1 (#1626).
+# Phase 3 (Lean) runs `lake build` and the axiom audit through heavy-queue-lean-verify on a
+# remote host, which falls back to the Mac's `heavy-queue run --kind lean` by itself.
+# Usage: bash scripts/check_pr.sh [--all]  |  FRAKTOR_JOBS=2 bash scripts/check_pr.sh
+set -euo pipefail
+unset CDPATH
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$repo_root"
+
+run_all=false
+core_only=false
+for arg in "$@"; do
+  case "$arg" in
+    --all) run_all=true ;;
+    --core-only) core_only=true ;;
+    *) echo "usage: bash scripts/check_pr.sh [--all]" >&2; exit 2 ;;
+  esac
+done
+
+pass_args=()
+if $run_all; then
+  pass_args=(--all)
+fi
+
+if [ -n "${FRAKTOR_CHECK_PR_QUEUED:-}" ] && ! $core_only; then
+  echo "error: FRAKTOR_CHECK_PR_QUEUED=1 cannot bypass the host entrypoint (Phase 2 Quint Verify / Phase 3 Lean Verify, #2062). Run: bash scripts/check_pr.sh" >&2
+  exit 2
+fi
+
+if [ -z "${FRAKTOR_CHECK_PR_QUEUED:-}" ] && $core_only; then
+  echo "error: --core-only is internal to Phase 1 of scripts/check_pr.sh (#2062). Run: bash scripts/check_pr.sh" >&2
+  exit 2
+fi
+
+run_formal_phases() {
+  local selector="$repo_root/scripts/select_formal_targets.py"
+  if [ ! -f "$selector" ]; then
+    echo "error: '$selector' is missing; cannot run Phase 2/3 formal gates (#2062)." >&2
+    exit 2
+  fi
+
+  local quint_lines
+  quint_lines="$(python3 "$selector" --kind quint "${pass_args[@]+"${pass_args[@]}"}" | python3 -c '
+import json, sys
+for t in json.load(sys.stdin).get("targets", []):
+    steps = t.get("full_max_steps") or t.get("max_steps", 5)
+    print("|".join([
+        str(t.get("spec", "")),
+        str(t.get("main", "")),
+        str(t.get("invariant", "")),
+        str(steps),
+    ]))
+')"
+  if [ -n "$quint_lines" ]; then
+    if ! command -v heavy-queue-quint-verify >/dev/null 2>&1; then
+      echo "error: 'heavy-queue-quint-verify' is required for Phase 2 (Quint Verify) when Quint specs change (#2062). Install it from j5ik2o/heavy-queue and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+    echo "==> [formal 1/2] Quint Verify (Phase 2, host entrypoint)"
+    local spec main inv max_steps
+    while IFS='|' read -r spec main inv max_steps; do
+      [ -n "$spec" ] || continue
+      echo "  -> quint verify: $spec (main=$main, invariant=$inv, max_steps=$max_steps)"
+      local qargs=()
+      [ -n "$main" ] && qargs+=(--main "$main")
+      [ -n "$inv" ] && qargs+=(--invariant "$inv")
+      [ -n "$max_steps" ] && qargs+=(--max-steps "$max_steps")
+      heavy-queue-quint-verify --repo "$repo_root" -- "${qargs[@]}" "$spec"
+    done <<< "$quint_lines"
+  fi
+
+  local lean_lines
+  lean_lines="$(python3 "$selector" --kind lean "${pass_args[@]+"${pass_args[@]}"}" | python3 -c '
+import json, sys
+for t in json.load(sys.stdin).get("targets", []):
+    print("|".join([
+        str(t.get("name", "")),
+        str(t.get("axioms_file") or ""),
+        "1" if t.get("rust_changed") else "0",
+    ]))
+')"
+  if [ -n "$lean_lines" ]; then
+    local lean_build="$repo_root/tools/lean/scripts/build.sh"
+    local lake_targets=()
+    local axiom_files=()
+    local regen_targets=()
+    local name ax rust_changed
+    while IFS='|' read -r name ax rust_changed; do
+      [ -n "$name" ] && lake_targets+=("$name")
+      [ -n "$ax" ] && axiom_files+=("$ax")
+      [ "$rust_changed" = "1" ] && [ -n "$name" ] && regen_targets+=("$name")
+    done <<< "$lean_lines"
+    # heavy-queue-lean-verify builds HEAD on a remote host and audits the axioms there; it runs
+    # on the Mac as `heavy-queue run --kind lean` by itself when no host can take it. Charon and
+    # Aeneas (the regeneration) still run on the Mac, and need lake and .aeneas there.
+    local remote_lean=false
+    command -v heavy-queue-lean-verify >/dev/null 2>&1 && remote_lean=true
+    # It refuses an axioms file that is not in HEAD (a new target not committed yet): build.sh runs it.
+    for ax in "${axiom_files[@]+"${axiom_files[@]}"}"; do
+      if $remote_lean && ! git -C "$repo_root" cat-file -e "HEAD:tools/lean/$ax" 2>/dev/null; then
+        echo "  -> tools/lean/$ax is not in HEAD; Lean runs on the Mac through tools/lean/scripts/build.sh"
+        remote_lean=false
+      fi
+    done
+    if ! $remote_lean || [ "${#regen_targets[@]}" -gt 0 ]; then
+      if [ ! -x "$lean_build" ] || ! command -v lake >/dev/null 2>&1; then
+        echo "error: 'tools/lean/scripts/build.sh' and 'lake' are required for Phase 3 (Lean Verify) when Lean targets change (#2062)." >&2
+        exit 2
+      fi
+      if [ ! -d "$repo_root/tools/lean/.aeneas/backends/lean" ]; then
+        echo "error: 'tools/lean/.aeneas/backends/lean' is missing; unpack the Aeneas release into tools/lean/.aeneas (see docs/guides/lean-aeneas.md) and rerun: bash scripts/check_pr.sh" >&2
+        exit 2
+      fi
+    fi
+    echo "==> [formal 2/2] Lean Verify (Phase 3, host entrypoint)"
+    if [ "${#regen_targets[@]}" -gt 0 ]; then
+      python3 "$repo_root/scripts/lean_regenerate_check.py" --root "$repo_root" "${regen_targets[@]}"
+    fi
+    if $remote_lean; then
+      local ax_args=()
+      for ax in "${axiom_files[@]+"${axiom_files[@]}"}"; do
+        ax_args+=(--axioms "$ax")
+      done
+      # -R: on the Mac fallback, a worktree's .lake may hold a lakefile elaborated before
+      # targets/*.json changed (#2426); build.sh reloads it by checksum, this entry does not.
+      heavy-queue-lean-verify --repo "$repo_root" --dir tools/lean "${ax_args[@]+"${ax_args[@]}"}" -- -R "${lake_targets[@]}" || exit "$?"
+      return
+    fi
+    local lean_log
+    lean_log="$(mktemp)"
+    if ! bash "$lean_build" lake build "${lake_targets[@]}" 2>&1 | tee "$lean_log"; then
+      rm -f "$lean_log"
+      exit 1
+    fi
+    if grep -n "declaration uses .sorry." "$lean_log"; then
+      echo "error: Lean proof uses sorry (#2062)." >&2
+      rm -f "$lean_log"
+      exit 1
+    fi
+    rm -f "$lean_log"
+    for ax in "${axiom_files[@]+"${axiom_files[@]}"}"; do
+      local ax_out
+      ax_out="$(mktemp)"
+      if ! bash "$lean_build" lake env lean "$ax" 2>&1 | tee "$ax_out"; then
+        rm -f "$ax_out"
+        exit 1
+      fi
+      if ! python3 - "$ax_out" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+allowed = {"propext", "Classical.choice", "Quot.sound"}
+found = re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", text)
+bad = [(n, a.strip()) for n, ax in found for a in ax.split(",") if a.strip() and a.strip() not in allowed]
+if not found or "sorryAx" in text or bad:
+    sys.stderr.write(f"error: Lean axioms check failed: {bad or ('empty axioms output' if not found else 'sorryAx')}\n")
+    sys.exit(1)
+PY
+      then
+        rm -f "$ax_out"
+        exit 1
+      fi
+      rm -f "$ax_out"
+    done
+  fi
+}
+
+# A run on a Mac outside CI removes the worktree's build outputs on the way
+# out, passed, failed or interrupted (#2270): cargo keeps each test binary of
+# fraktor-actor under target/debug/build/fraktor-actor/<hash>, three worktrees
+# reached 35-43 GiB each, and kache's limit leaves its APFS clones in target/
+# out. Spark's container is Linux; its target/ is a link to the volume it
+# keeps. FRAKTOR_CHECK_PR_KEEP_TARGET=1 keeps them.
+local_mac_run() {
+  [ "$(uname -s)" = Darwin ] && [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -z "${HQRC_IN_CONTAINER:-}" ]
+}
+# Each run of the worktree leaves a marker naming its pid; the outer entry and
+# the core it starts share FRAKTOR_CHECK_PR_RUN_ID. While another run's process
+# is alive, its build outputs stay. One lock per worktree covers a run's
+# registration and another's check-then-remove, so a run that starts during a
+# removal waits for it to end instead of building into what is being removed.
+runs_dir="${FRAKTOR_CHECK_PR_RUNS_DIR:-$HOME/.cache/fraktor-rs/check-pr-runs}/$(printf '%s' "$repo_root" | cksum | cut -d ' ' -f 1)"
+owns_run_marker=false
+clean_build_outputs=false
+runs_lock="$runs_dir.lk"
+holds_runs_lock=false
+with_runs_lock() {
+  local holder status
+  mkdir -p "${runs_dir%/*}"
+  # The lock is a link to its holder's pid, made in one step, so no lock is
+  # ever without a holder. A holder that died (SIGKILL) leaves it; break it.
+  until ln -s "$$" "$runs_lock" 2>/dev/null; do
+    holder="$(readlink "$runs_lock" 2>/dev/null || true)"
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -f "$runs_lock"
+      continue
+    fi
+    sleep 1
+  done
+  holds_runs_lock=true
+  "$@"
+  status=$?
+  release_runs_lock
+  return "$status"
+}
+release_runs_lock() {
+  holds_runs_lock=false
+  # Only a link to this run's pid: a signal that lands after the removal must
+  # not take down the lock another run has taken since.
+  if [ "$(readlink "$runs_lock" 2>/dev/null)" = "$$" ]; then
+    rm -f "$runs_lock"
+  fi
+}
+register_run() {
+  mkdir -p "$runs_dir"
+  echo "$$" > "$runs_dir/$$"
+}
+remove_build_outputs() {
+  local marker pid
+  for marker in "$runs_dir"/*; do
+    [ -f "$marker" ] && [ "${marker##*/}" != "$FRAKTOR_CHECK_PR_RUN_ID" ] || continue
+    pid="$(cat "$marker" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "check_pr: kept target/ and tools/*/target; another run (pid $pid) uses this worktree"
+      return 0
+    fi
+    rm -f "$marker"
+  done
+  rm -rf "$repo_root/target" "$repo_root"/tools/*/target "$repo_root"/tools/*/*/target
+  echo "check_pr: removed target/ and tools/*/target (FRAKTOR_CHECK_PR_KEEP_TARGET=1 keeps them)"
+}
+on_exit() {
+  local status=$?
+  # Neither a failing report nor bash 3.2's unset empty arrays may skip the cleanup.
+  set +eu
+  trap - EXIT
+  # A closed stdout/stderr pipe must not abort cleanup or replace the exit status with SIGPIPE (#2307).
+  trap '' PIPE
+  # A run stopped while it held the lock (registering) lets it go first.
+  if $holds_runs_lock; then
+    release_runs_lock
+  fi
+  # On a Mac a second Ctrl-C or SIGTERM must not cut the removal short.
+  if $clean_build_outputs; then
+    trap '' INT TERM
+  fi
+  if declare -F report_stages >/dev/null; then
+    report_stages "$status"
+  fi
+  if $clean_build_outputs && [ "${FRAKTOR_CHECK_PR_KEEP_TARGET:-}" = 1 ]; then
+    echo "check_pr: kept target/ and tools/*/target (FRAKTOR_CHECK_PR_KEEP_TARGET=1)"
+  elif $clean_build_outputs; then
+    with_runs_lock remove_build_outputs
+  fi
+  if $owns_run_marker; then
+    rm -f "$runs_dir/$FRAKTOR_CHECK_PR_RUN_ID"
+  fi
+  exit "$status"
+}
+start_run() {
+  trap on_exit EXIT
+  local_mac_run || return 0
+  clean_build_outputs=true
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # macOS keeps every .o beside a binary for its unpacked debug info. Without
+  # debug info three fraktor-actor tests built into 478 MiB instead of 1.1 GiB
+  # (line-tables-only 664 MiB, split-debuginfo=off 1.07 GiB) and 42% faster.
+  # kache keys it apart from builds with debug info; Spark and CI keep theirs.
+  export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+  if [ -z "${FRAKTOR_CHECK_PR_RUN_ID:-}" ]; then
+    export FRAKTOR_CHECK_PR_RUN_ID="$$"
+    owns_run_marker=true
+    with_runs_lock register_run
+  fi
+}
+
+if [ -z "${FRAKTOR_CHECK_PR_QUEUED:-}" ]; then
+  python3 scripts/local_rust_pause_guard.py
+
+  # Phase 1: run core fast/Rust gates in a Spark container (heavy-queue-remote-check)
+  # or in the Mac queue, passing --core-only so Phase 2/3 run on the host outside
+  # the plain ticket (#1626, #2062).
+  if [ -z "${FRAKTOR_CHECK_PR_LOCAL:-}" ] && command -v heavy-queue-remote-check >/dev/null 2>&1; then
+    start_run
+    heavy-queue-remote-check --repo "$repo_root" --core-only "${pass_args[@]+"${pass_args[@]}"}"
+    if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
+      echo "==> dependency licenses (cargo-deny, host, #2675)"
+      python3 "$repo_root/scripts/check_cargo_deny_licenses_test.py"
+      python3 "$repo_root/scripts/check_cargo_deny_licenses.py"
+    fi
+  else
+    if ! command -v cargo >/dev/null 2>&1; then
+      echo "error: 'cargo' is required for Rust gates. Install Rust (rustup) and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+
+    if ! rustup target list --installed | grep -qx 'thumbv7em-none-eabihf'; then
+      echo "error: Rust target 'thumbv7em-none-eabihf' is not installed. Run 'rustup target add thumbv7em-none-eabihf' and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+
+    if ! command -v heavy-queue >/dev/null 2>&1; then
+      echo "error: heavy-queue is not on PATH. Install it from j5ik2o/heavy-queue (bash scripts/install.sh there) and rerun: bash scripts/check_pr.sh" >&2
+      exit 2
+    fi
+
+    start_run
+    heavy-queue run -- env FRAKTOR_CHECK_PR_QUEUED=1 bash "$repo_root/scripts/check_pr.sh" --core-only "${pass_args[@]+"${pass_args[@]}"}"
+  fi
+
+  run_formal_phases
+  exit 0
+fi
+
+python3 scripts/local_rust_pause_guard.py
+start_run
+jobs="${FRAKTOR_JOBS:-2}"
+
+# Auto-enable the isolated local kache v2.5.1 wrapper on Mac workers when installed,
+# without touching global ~/.cargo/config.toml or CI environments.
+# Kill switch: KACHE_DISABLED=1 (or true/TRUE) or the disable flag file.
+configure_local_kache() {
+  if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
+    return 0
+  fi
+
+  local disable_file="${FRAKTOR_KACHE_DISABLE_FILE:-$HOME/.orca/bots/fraktor-rs/state/kache-disabled}"
+  case "${KACHE_DISABLED:-}" in
+    1|true|TRUE)
+      export KACHE_DISABLED=1
+      unset RUSTC_WRAPPER
+      return 0
+      ;;
+  esac
+  if [ -f "$disable_file" ]; then
+    export KACHE_DISABLED=1
+    unset RUSTC_WRAPPER
+    return 0
+  fi
+
+  if [ -n "${RUSTC_WRAPPER:-}" ]; then
+    return 0
+  fi
+
+  local kache_bin="${FRAKTOR_KACHE_BIN:-$HOME/.local/lib/fraktor-kache/v2.5.1/kache}"
+  local kache_engine="${FRAKTOR_KACHE_ENGINE:-$(dirname "$kache_bin")/kache-engine}"
+  local kache_base="${FRAKTOR_KACHE_BASE:-$HOME/.cache/fraktor-rs/kache}"
+  if [ -x "$kache_bin" ] && [ -x "$kache_engine" ] && [ -f "$kache_base/config.toml" ]; then
+    export KACHE_BIN="$kache_bin"
+    export KACHE_CONFIG="${KACHE_CONFIG:-$kache_base/config.toml}"
+    export KACHE_CACHE_DIR="${KACHE_CACHE_DIR:-$kache_base/store}"
+    export KACHE_SOCKET_PATH="${KACHE_SOCKET_PATH:-$kache_base/kache.sock}"
+    export KACHE_MAX_SIZE="${KACHE_MAX_SIZE:-30GiB}"
+    export RUSTC_WRAPPER="$kache_bin"
+  fi
+}
+
+configure_local_kache
+
+# Every run keeps its output and the elapsed time of each stage in
+# FRAKTOR_CHECK_PR_LOG_DIR (default ~/.cache/fraktor-rs/check-pr-logs).
+log_dir="${FRAKTOR_CHECK_PR_LOG_DIR:-$HOME/.cache/fraktor-rs/check-pr-logs}"
+mkdir -p "$log_dir"
+log_file="$log_dir/$(date +%Y%m%d-%H%M%S)-$(basename "$repo_root")-$$.log"
+# On a Mac the tee ignores Ctrl-C and SIGTERM to the group and ends when this
+# shell does, so the cleanup on the way out still writes to the log instead of
+# dying of SIGPIPE (#2270). Ignore INT/TERM before forking `>(...)` rather than
+# calling `trap '' INT` inside `>(...)` (Bash 5.x resets SIGINT to SIG_DFL on
+# `trap '' INT` in an async subshell, #2307), and pass `-i` to `tee`.
+if $clean_build_outputs; then
+  trap '' PIPE
+  trap '' INT TERM
+  exec > >(exec tee -i -a "$log_file") 2>&1
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+else
+  exec > >(tee -a "$log_file") 2>&1
+fi
+echo "check_pr: log $log_file (head $(git rev-parse --short HEAD), FRAKTOR_JOBS=$jobs, RUSTC_WRAPPER=${RUSTC_WRAPPER:-unset})"
+
+stage_name=""
+stage_started=$SECONDS
+stage_times=()
+skipped=()
+# Every check skipped here still runs in merge_group (ci.yml's check job and the
+# jobs of #1960). A PR to main runs only light checks since #1778.
+skipped_report="$(mktemp)"
+# The lists of the tests each wrapped cargo test selects, for "MBT replays are selected" (#922, #1960).
+mbt_lists="$(mktemp -d)"
+# The coverage profiles of this run, apart from any other run of the same worktree.
+coverage_profiles="$(mktemp -d)"
+end_stage() {
+  if [ -n "$stage_name" ]; then
+    stage_times+=("$((SECONDS - stage_started))s  $stage_name")
+    echo "<== $stage_name: $((SECONDS - stage_started))s"
+  fi
+  stage_name=""
+}
+stage() {
+  end_stage
+  stage_name="$1"
+  stage_started=$SECONDS
+  echo "==> $1"
+}
+skip() {
+  skipped+=("$1: $2")
+  echo "--- skipped $1: $2"
+}
+report_stages() {
+  local status=$1
+  end_stage
+  echo "check_pr: stage times (exit $status, total ${SECONDS}s, log $log_file)"
+  local line
+  # bash 3.2 (macOS) treats an empty array as unset under set -u.
+  if [ "${#stage_times[@]}" -gt 0 ]; then
+    for line in "${stage_times[@]}"; do
+      echo "  $line"
+    done
+  fi
+  while IFS= read -r line; do
+    skipped+=("$line")
+  done < "$skipped_report"
+  rm -f "$skipped_report"
+  rm -rf "$mbt_lists" "$coverage_profiles"
+  if [ "${#skipped[@]}" -gt 0 ]; then
+    echo "check_pr: skipped here; merge_group runs them (scope: ${scope-unknown})"
+    for line in "${skipped[@]}"; do
+      echo "  $line"
+    done
+  fi
+}
+
+if $run_all; then
+  scope=all
+else
+  stage "select scope"
+  scope="$(python3 scripts/select_rust_scope.py)"
+fi
+all_jobs="$(python3 scripts/select_check_pr_jobs.py --scope all)"
+selected_jobs="$(python3 scripts/select_check_pr_jobs.py --scope "$scope")"
+
+stage "fast gates"
+if [ "$scope" = all ]; then
+  bash scripts/check_fast_gates.sh --all
+else
+  # aislop also finds Python, JavaScript, and tools/syn-check/*.rs problems, so
+  # non-Rust and syn-check scopes still run it when select_fast_gates.py selects
+  # it for the changed paths (#1847). Why cargo clippy cannot be decoupled here
+  # and the future alternatives are recorded in docs/design/issue-1847-check-pr-aislop.md.
+  FAST_GATES_SKIPPED_REPORT="$skipped_report" bash scripts/check_fast_gates.sh
+fi
+
+if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
+  stage "dependency licenses (cargo-deny, #2675)"
+  # Only skip inside a heavy-queue-remote-check container (HQRC_JOBS is set by
+  # spark-entry.sh and the host entrypoint runs cargo-deny right after Phase 1).
+  # Local Linux and CI runs without cargo-deny fail closed.
+  if [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -n "${HQRC_JOBS:-}" ] && ! command -v cargo-deny >/dev/null 2>&1; then
+    echo "info: cargo-deny is not installed in this heavy-queue-remote-check container (HQRC_JOBS=$HQRC_JOBS); host entrypoint will run it after Phase 1"
+  else
+    python3 scripts/check_cargo_deny_licenses_test.py
+    python3 scripts/check_cargo_deny_licenses.py
+  fi
+fi
+
+in_scope() {
+  [ "$scope" = all ] || [[ " $scope " == *" $1 "* ]]
+}
+
+# A cargo test of a CI step, wrapped as ci.yml wraps it, so that the step's
+# check of the MBT replays reads what it selects (scripts/mbt_test_selection.py).
+mbt_run() {
+  local job=$1 step=$2
+  shift 2
+  python3 scripts/mbt_test_selection.py --lists "$mbt_lists" --job "$job" run --step "$step" -- "$@"
+}
+# "MBT replays are selected" of a job; the extra arguments narrow it to the packages built here.
+mbt_check() {
+  local job=$1
+  shift
+  stage "MBT replays are selected ($job)"
+  python3 scripts/mbt_test_selection.py --lists "$mbt_lists" --job "$job" check "$@"
+}
+
+# The jobs of ci.yml outside the check job (#1960). Since #1778 a PR to main
+# runs none of them, so each runs here when its inputs changed. The job's
+# workspace builds in a directory of its own under target/, which a Spark
+# host keeps between runs. scripts/check_workflows_check_pr.py's JOBS says
+# where each job of ci.yml runs before merge_group.
+for job in $all_jobs; do
+  [[ " $selected_jobs " == *" $job "* ]] || skip "[jobs] $job" "no input of the job changed"
+done
+in_job() {
+  [[ " $selected_jobs " == *" $1 "* ]]
+}
+
+if in_job kernel-no-std; then
+  stage "[jobs] kernel-no-std (#964, #950)"
+  kernel_tests="$repo_root/target/kernel-source-tests"
+  CARGO_TARGET_DIR="$kernel_tests" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
+  CARGO_TARGET_DIR="$kernel_tests" mbt_run kernel-no-std "kernel unit tests with the blocking waits (#950)" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
+  mbt_check kernel-no-std
+fi
+
+# condition-one-coverage and fsm-timer-scan-coverage read the same test
+# binary, built once with coverage. A failure to add llvm-tools fails the stage.
+if in_job condition-one-coverage || in_job fsm-timer-scan-coverage; then
+  stage "[jobs] kernel-source-tests with coverage (build)"
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "error: 'jq' is required to find the test binary built with coverage. Install it and rerun: bash scripts/check_pr.sh" >&2
+    exit 2
+  fi
+  rustup component add llvm-tools
+  coverage_dir="$repo_root/target/kernel-coverage"
+  # Coverage instrumentation embeds source paths in LLVM coverage mappings; bypass
+  # kache so cached .rlib artifacts from another checkout path are never reused (#2210).
+  coverage_binary="$(RUSTFLAGS="-C instrument-coverage" RUSTC_WRAPPER="" CARGO_BUILD_RUSTC_WRAPPER="" KACHE_DISABLED=1 CARGO_TARGET_DIR="$coverage_dir" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
+    | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')"
+  test -x "$coverage_binary"
+fi
+if in_job condition-one-coverage; then
+  stage "[jobs] condition-one-coverage (#985)"
+  python3 scripts/condition_one_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/condition-one"
+fi
+if in_job fsm-timer-scan-coverage; then
+  stage "[jobs] fsm-timer-scan-coverage"
+  python3 scripts/fsm_timer_scan_coverage.py --binary "$coverage_binary" --out "$coverage_profiles/fsm-timer"
+fi
+
+if in_job id-allocator; then
+  stage "[jobs] id-allocator (host, #525)"
+  irq_model=scripts/issue-263/irq-model/Cargo.toml
+  CARGO_TARGET_DIR="$repo_root/target/irq-model" cargo test -j "$jobs" --locked --manifest-path "$irq_model"
+  # The armv5te half runs once the machine has its linker and qemu-user, and
+  # then its line in MERGE_GROUP_ONLY has to go.
+  armv5te="cargo test --locked --manifest-path $irq_model --target armv5te-unknown-linux-gnueabi"
+  if command -v arm-linux-gnueabi-gcc >/dev/null 2>&1 && command -v qemu-arm >/dev/null 2>&1; then
+    stage "[jobs] id-allocator (armv5te under qemu-user)"
+    rustup target add armv5te-unknown-linux-gnueabi
+    if rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep -qx 'target_has_atomic="64"'; then
+      echo "error: armv5te-unknown-linux-gnueabi has 64-bit atomics, so it does not build the counter" >&2
+      exit 1
+    fi
+    CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_LINKER=arm-linux-gnueabi-gcc \
+      CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER="qemu-arm -L /usr/arm-linux-gnueabi" \
+      CARGO_TARGET_DIR="$repo_root/target/irq-model" cargo test -j "$jobs" --locked --manifest-path "$irq_model" --target armv5te-unknown-linux-gnueabi
+    if python3 scripts/check_workflows_check_pr.py --merge-group-only "$armv5te"; then
+      echo "::warning::\`$armv5te\` ran here; remove it from MERGE_GROUP_ONLY in scripts/check_workflows_check_pr.py" >&2
+    fi
+  else
+    skip "[jobs] id-allocator (armv5te under qemu-user)" "飛ばした（Spark の image に qemu-user と armv5te のリンカが無い。j5ik2o/heavy-queue#15）"
+  fi
+fi
+
+# The link checks build workspaces of their own whose paths they read, so
+# they build in place, with the default target directory.
+if in_job execution-host-link-check; then
+  stage "[jobs] execution-host-link-check (#946)"
+  CARGO_BUILD_JOBS="$jobs" python3 tools/execution-host-link-check/check_test.py
+  CARGO_BUILD_JOBS="$jobs" python3 tools/execution-host-link-check/check.py
+fi
+if in_job embedded-link-check; then
+  stage "[jobs] embedded-link-check (#1013)"
+  CARGO_BUILD_JOBS="$jobs" python3 tools/embedded-link-check/check_test.py
+  CARGO_BUILD_JOBS="$jobs" python3 tools/embedded-link-check/check.py
+fi
+
+# The stages before the syn-check ones; a change to tools/syn-check alone skips them.
+rust_stages=(
+  "[rust 1/7] cargo fmt --check"
+  "[rust 2/7] cargo clippy"
+  "[rust 2/7] cargo clippy (kernel crate alone, #950)"
+  "[rust 3/7] cargo test"
+  "[rust 3/7] crate dependencies and tools tests"
+  "[rust 4/7] cargo check (no_std, thumbv7em)"
+  "[rust 4/7] no-test-support verify (#440)"
+  "[rust 5/7] no-std reentry verify (#689)"
+)
+syn_check_stages=(
+  "[rust 6/7] syn-check tests"
+  "[rust 6/7] syn checker at the base"
+  "[rust 7/7] syn checker"
+)
+
+if [ -z "$scope" ]; then
+  for name in "${rust_stages[@]}" "${syn_check_stages[@]}"; do
+    skip "$name" "no Rust input changed"
+  done
+  echo "pre-PR gates: no Rust input changed; ALL PASS (run with --all to check the whole workspace)"
+  exit 0
+fi
+
+syn_checker() {
+  stage "[rust 7/7] syn checker"
+  for dir in "${crate_dirs[@]+"${crate_dirs[@]}"}"; do
+    if ! output="$(cargo run -j "$jobs" --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}" 2>&1)"; then
+      printf '%s\n' "$output" >&2
+      exit 1
+    fi
+  done
+}
+
+# The checker of main's tip judges the crates, as merge_group's
+# `syn checker at the base` does with the group's base (#1044). Its worktree lives in a temporary
+# directory and is removed on the way out, failed or not.
+syn_checker_at_base() {
+  stage "[rust 6/7] syn checker at the base"
+  local base
+  base="$(git rev-parse --verify refs/remotes/origin/main 2>/dev/null || git rev-parse --verify refs/heads/main)"
+  (
+    work="$(mktemp -d)"
+    trap 'git worktree remove --force "$work/syn-check-base-$base" 2>/dev/null || true; rm -rf "$work"' EXIT
+    RUNNER_TEMP="$work" bash scripts/syn_check_at_base.sh "$base"
+  )
+}
+
+if [ "$scope" = syn-check ]; then
+  # Only tools/syn-check changed: its tests, then its checks of every crate and examples.
+  crate_dirs=(crates/*/ examples)
+  for name in "${rust_stages[@]}"; do
+    skip "$name" "only tools/syn-check changed"
+  done
+  stage "[rust 6/7] syn-check tests"
+  cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
+  syn_checker_at_base
+  syn_checker
+  echo "pre-PR gates: ALL PASS (scope: syn-check)"
+  exit 0
+fi
+
+stage "[rust 1/7] cargo fmt --check"
+cargo fmt --all -- --check
+
+if [ "$scope" = all ]; then
+  packages=(--workspace)
+  crate_dirs=(crates/*/ examples)
+else
+  echo "==> scope: $scope (run with --all to check the whole workspace)"
+  packages=()
+  crate_dirs=()
+  for package in $scope; do
+    packages+=(-p "$package")
+  done
+  syn_dirs="$(python3 scripts/select_rust_scope.py --syn-check-dirs $scope)"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && crate_dirs+=("$dir")
+  done <<< "$syn_dirs"
+fi
+
+stage "[rust 2/7] cargo clippy"
+cargo clippy -j "$jobs" "${packages[@]}" --all-targets -- -D warnings
+if in_scope fraktor-actor; then
+  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+fi
+
+# The kernel crate is one a user can depend on alone (#950); the clippy above
+# builds it with the features the workspace unifies, these with each set a
+# user can select (#1956).
+if in_scope fraktor-actor-kernel; then
+  stage "[rust 2/7] cargo clippy (kernel crate alone, #950)"
+  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings
+  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+else
+  skip "${rust_stages[2]}" "fraktor-actor-kernel is not in the scope"
+fi
+
+stage "[rust 3/7] cargo test"
+mbt_run check "cargo test" cargo test -j "$jobs" --locked "${packages[@]}"
+if in_scope fraktor-actor; then
+  mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
+  mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+fi
+# The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
+mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+# A scoped run checks the replays of the packages it tested.
+if [ "$scope" = all ]; then
+  mbt_check check
+else
+  mbt_check check $(printf -- '--package %s ' $scope)
+fi
+stage "[rust 3/7] crate dependencies and tools tests"
+python3 scripts/check_crate_dependencies_test.py
+python3 scripts/check_crate_dependencies.py
+python3 scripts/check_execution_host_definers_test.py
+python3 scripts/check_execution_host_definers.py
+python3 scripts/check_kernel_source_tests_manifest_test.py
+python3 scripts/check_kernel_source_tests_manifest.py
+if git grep -n -I -i -E '(//[/!]?|/\*[*!]?)[[:space:]]*syn-check:|^[[:space:]]*(\*[[:space:]]*)?syn-check:' -- 'crates/*.rs' 'crates/**/*.rs' 'examples/**/*.rs'; then
+  echo 'error: syn-check suppression comments are forbidden (#1044). Fix the structure the rule is about.' >&2
+  exit 1
+fi
+cargo test -j "$jobs" --locked --manifest-path tools/actor-architecture/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
+cargo check -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+for seed in 1 2 3; do
+  python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
+    --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
+done
+
+# A warning fails the build without std, as in merge_group (#1041).
+stage "[rust 4/7] cargo check (no_std, thumbv7em)"
+if in_scope fraktor-actor-port; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-port --target thumbv7em-none-eabihf
+fi
+# The kernel's domain crate builds without std on its own (#1760).
+RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
+if in_scope fraktor-actor-kernel; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel --target thumbv7em-none-eabihf
+  cargo check -j "$jobs" -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+fi
+if in_scope fraktor-actor; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
+fi
+if in_scope fraktor-actor-typed; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-typed --target thumbv7em-none-eabihf
+fi
+# The examples' library without std is no_std_minimal alone (#2494).
+if in_scope fraktor-examples; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+fi
+
+if in_scope fraktor-actor; then
+  # fraktor-actor without test-support, in a crate outside the workspace (#440, #946).
+  stage "[rust 4/7] no-test-support verify (#440)"
+  verify=tools/no-test-support-verify/Cargo.toml
+  if cargo tree --locked -e features -i fraktor-actor --manifest-path "$verify" | grep -F '"test-support"'; then
+    echo "error: fraktor-actor is built with test-support in the verify crate" >&2
+    exit 1
+  fi
+  if cargo tree --locked -e normal --no-default-features --manifest-path "$verify" | grep -F fraktor-actor-adaptor-std; then
+    echo "error: fraktor-actor-adaptor-std is in the graph of the bundle without std" >&2
+    exit 1
+  fi
+  if ! cargo tree --locked -e normal --manifest-path "$verify" | grep -qF fraktor-actor-adaptor-std; then
+    echo "error: fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
+    exit 1
+  fi
+  cargo check -j "$jobs" --locked --manifest-path "$verify" --no-default-features
+  cargo test -j "$jobs" --locked --manifest-path "$verify"
+  cargo test -j "$jobs" --locked --manifest-path "$verify" --features with-test-support
+  cargo test -j "$jobs" --locked --manifest-path "$verify" --no-default-features
+  cargo check -j "$jobs" -p fraktor-actor --no-default-features --features test-support
+
+  stage "[rust 5/7] no-std reentry verify (#689)"
+  mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
+  mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
+  cargo check -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
+  mbt_check no-std-reentry
+else
+  skip "${rust_stages[6]}" "fraktor-actor is not in the scope"
+  skip "${rust_stages[7]}" "fraktor-actor is not in the scope"
+fi
+
+if [ "$scope" = all ]; then
+  stage "[rust 6/7] syn-check tests"
+  cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
+  syn_checker_at_base
+else
+  skip "${syn_check_stages[0]}" "tools/syn-check did not change"
+  skip "${syn_check_stages[1]}" "tools/syn-check did not change"
+fi
+
+syn_checker
+
+echo "pre-PR gates: ALL PASS (scope: $scope)"

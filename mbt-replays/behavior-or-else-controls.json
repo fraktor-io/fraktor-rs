@@ -1,0 +1,27 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/behavior_or_else_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-typed/src/behavior/behavior_interceptor.rs",
+    "crates/fraktor-actor-typed/src/behavior/behavior_value.rs",
+    "crates/fraktor-actor-typed/src/internal/behavior/interceptor_behavior.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "behavior_or_else_mbt_test",
+  "test": "behavior_or_else_rejects_mutant_controls",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_continue_after_first_match_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_reverse_handler_priority_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_discard_matched_next_state_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_rewind_other_handler_state_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_ignore_stop_from_handler_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_or_else_commit_on_handler_error_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

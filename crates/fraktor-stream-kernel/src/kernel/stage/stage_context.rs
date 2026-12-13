@@ -1,0 +1,553 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Execution context lent to stage handlers during `GraphInterpreter` event processing.
+
+use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
+use core::any::Any;
+
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_stream_kernel_domain::{
+  interpreter::ChaseBudget,
+  lifecycle::{CancelCauseKind, EmittingLifecycleState, ShutdownCounter, StageOutcome},
+  port::{PortPhase, PortProtocolError},
+};
+
+use super::{
+  deferred_cancel::DeferredCancel,
+  stage_logic::{EmitIter, StagePartsMut},
+  AsyncCallback, CancellationStrategy, SharedSourceMessage, StageAsync,
+};
+use crate::kernel::{
+  error::{NoMoreElementsNeededError, StreamError},
+  interpreter::Connection,
+  shape::{InletId, OutletId},
+  stage_actor::{StageActor, StageActorInput, StageActorReceive, StreamSupervisor},
+};
+
+/// Context lent to [`InHandler`](super::InHandler) and [`OutHandler`](super::OutHandler) calls.
+use core::iter;
+pub struct StageContext<'a> {
+  connections: &'a mut [Connection],
+  event_queue: &'a mut VecDeque<usize>,
+  chase_budget: &'a mut ChaseBudget,
+  chased_push: &'a mut Option<usize>,
+  chased_pull: &'a mut Option<usize>,
+  in_connections: &'a [usize],
+  out_connections: &'a [usize],
+  shutdown: &'a mut ShutdownCounter,
+  emitting: &'a mut [EmittingLifecycleState],
+  emit_heads: &'a mut [Option<Box<dyn Any + Send>>],
+  emit_iters: &'a mut [VecDeque<EmitIter>],
+  cancellation_strategy: CancellationStrategy,
+  deferred_cancels: &'a mut Vec<DeferredCancel>,
+  async_parts: &'a mut StageAsync,
+  pending_finalizations: &'a mut usize,
+}
+
+impl<'a> StageContext<'a> {
+  /// Creates a stage context borrowing interpreter internals for one stage invocation.
+  pub(crate) fn new(
+    connections: &'a mut [Connection],
+    event_queue: &'a mut VecDeque<usize>,
+    chase_budget: &'a mut ChaseBudget,
+    chased_push: &'a mut Option<usize>,
+    chased_pull: &'a mut Option<usize>,
+    parts: StagePartsMut<'a>,
+    pending_finalizations: &'a mut usize,
+  ) -> Self {
+    let (
+      in_connections,
+      out_connections,
+      shutdown,
+      emitting,
+      emit_heads,
+      emit_iters,
+      cancellation_strategy,
+      deferred_cancels,
+      async_parts,
+    ) = parts;
+    Self {
+      connections,
+      event_queue,
+      chase_budget,
+      chased_push,
+      chased_pull,
+      in_connections,
+      out_connections,
+      shutdown,
+      emitting,
+      emit_heads,
+      emit_iters,
+      cancellation_strategy,
+      deferred_cancels,
+      pending_finalizations,
+      async_parts,
+    }
+  }
+
+  /// Creates an async callback of this stage while it runs (`getAsyncCallback`,
+  /// `GraphStage.scala:1433-1438`); it starts at once, as the stage has started.
+  pub fn async_callback<T: Send + 'static>(
+    &mut self,
+    handler: impl FnMut(&mut StageContext<'_>, T) -> Result<(), StreamError> + Send + 'static,
+  ) -> AsyncCallback<T> {
+    self.async_parts.callback(Box::new(handler))
+  }
+
+  /// Returns the stream supervisor of the materializer running this stage (`Materializer.supervisor`).
+  #[must_use]
+  pub fn supervisor(&self) -> Option<&StreamSupervisor> {
+    self.async_parts.supervisor()
+  }
+
+  /// Returns this stage's actor, creating it on the first call and replacing its behaviour on
+  /// later ones (`getStageActor`, `GraphStage.scala:1589-1602`). Messages are queued and drained
+  /// inside the interpreter (`StageActor.LazyDispatch`).
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the interpreter runs without a [`StreamSupervisor`].
+  pub fn get_stage_actor(&mut self, receive: StageActorReceive) -> Result<ActorRef, StreamError> {
+    self.async_parts.get_stage_actor(None, receive, false)
+  }
+
+  /// Like [`get_stage_actor`](Self::get_stage_actor), but each message is delivered through its
+  /// own async callback (`getEagerStageActor`, `GraphStage.scala:1609-1617`).
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the interpreter runs without a [`StreamSupervisor`].
+  pub fn get_eager_stage_actor(&mut self, receive: StageActorReceive) -> Result<ActorRef, StreamError> {
+    self.async_parts.get_stage_actor(None, receive, true)
+  }
+
+  /// Returns this stage's actor once created (`stageActor`).
+  #[must_use]
+  pub fn stage_actor(&self) -> Option<&StageActor> {
+    self.async_parts.stage_actor()
+  }
+
+  pub(crate) fn receive_stage_actor_message(&mut self, input: StageActorInput) -> Result<(), StreamError> {
+    let Some(actor) = self.async_parts.stage_actor_mut() else {
+      return Ok(());
+    };
+    let Some(mut behaviour) = actor.take_behaviour(&input.message) else {
+      return Ok(());
+    };
+    let result = StreamError::catching(|| behaviour.call(self, input.sender, input.message)).and_then(|result| result);
+    if let Some(actor) = self.async_parts.stage_actor_mut() {
+      let replaced = actor.restore_behaviour(behaviour);
+      drop(replaced);
+    }
+    result
+  }
+
+  /// Requests an element on `inlet` (`GraphStage.scala:735-752`, `GraphInterpreter.scala:877-882`).
+  pub fn pull(&mut self, inlet: InletId) -> Result<(), PortProtocolError> {
+    let conn_id = self.in_connections[inlet.index()];
+    let transition = self.connections[conn_id].port_state().pull_in()?;
+    self.connections[conn_id].clear_delivered_slot();
+    self.connections[conn_id].set_port_state(transition.state);
+    if transition.enqueue {
+      if self.chased_pull.is_none() {
+        if let Some(next_budget) = self.chase_budget.try_consume() {
+          *self.chase_budget = next_budget;
+          *self.chased_pull = Some(conn_id);
+          self.connections[conn_id].set_chased_pull(true);
+          return Ok(());
+        }
+      }
+      self.enqueue_connection(conn_id);
+    }
+    Ok(())
+  }
+
+  /// Pushes `element` on `outlet` (`GraphStage.scala:872-893`, `GraphInterpreter.scala:870-875`).
+  pub fn push<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
+    self.push_any(outlet, Box::new(element))
+  }
+
+  /// Pushes a type-erased element on `outlet`.
+  pub fn push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError> {
+    let conn_id = self.out_connections[outlet.index()];
+    let transition = self.connections[conn_id].port_state().push_out()?;
+    self.connections[conn_id].set_port_state(transition.state);
+    if transition.enqueue {
+      self.connections[conn_id].set_slot(Some(element));
+      if self.chased_push.is_none() {
+        if let Some(next_budget) = self.chase_budget.try_consume() {
+          *self.chase_budget = next_budget;
+          *self.chased_push = Some(conn_id);
+          self.connections[conn_id].set_chased_push(true);
+          return Ok(());
+        }
+      }
+      self.enqueue_connection(conn_id);
+    }
+    Ok(())
+  }
+
+  /// Emits `element` on `outlet`, suspending in the FIFO emit queue if `outlet` is not yet
+  /// available (`GraphStage.scala:1241-1255`).
+  pub fn emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
+    let idx = outlet.index();
+    if self.is_available_out(outlet) && self.emit_heads[idx].is_none() {
+      return self.push(outlet, element);
+    }
+    if !self.is_closed_out(outlet) {
+      let boxed: Box<dyn Any + Send> = Box::new(element);
+      if self.emit_heads[idx].is_none() {
+        self.emit_heads[idx] = Some(boxed);
+      } else {
+        self.emit_iters[idx].push_back(Box::new(iter::once(boxed)));
+      }
+      if let Some(next) = self.emitting[idx].start_emitting() {
+        self.emitting[idx] = next;
+      }
+    }
+    Ok(())
+  }
+
+  /// Emits multiple elements on `outlet`, consuming the iterator lazily on demand in FIFO order
+  /// with any interleaved `emit` calls (`GraphStage.scala:1147-1232`).
+  pub fn emit_multiple<T, I>(&mut self, outlet: OutletId, elements: I) -> Result<(), PortProtocolError>
+  where
+    T: Send + 'static,
+    I: IntoIterator<Item = T>,
+    I::IntoIter: Send + 'static,
+  {
+    let mut iter = elements.into_iter();
+    if let Some(first) = iter.next() {
+      self.emit(outlet, first)?;
+      if !self.is_closed_out(outlet) {
+        if let Some(second) = iter.next() {
+          let idx = outlet.index();
+          let second_box: Box<dyn Any + Send> = Box::new(second);
+          let rest = iter.map(|e| Box::new(e) as Box<dyn Any + Send>);
+          if self.emit_heads[idx].is_none() {
+            self.emit_heads[idx] = Some(second_box);
+            self.emit_iters[idx].push_back(Box::new(rest));
+          } else {
+            self.emit_iters[idx].push_back(Box::new(iter::once(second_box).chain(rest)));
+          }
+          if let Some(next) = self.emitting[idx].start_emitting() {
+            self.emitting[idx] = next;
+          }
+        }
+      }
+    }
+    Ok(())
+  }
+
+  pub(crate) fn flush_one_pending_emit(&mut self, outlet: OutletId) -> Result<(), StreamError> {
+    let idx = outlet.index();
+    let Some(elem) = self.emit_heads[idx].take() else {
+      return Ok(());
+    };
+    self.push_any(outlet, elem).map_err(|_| StreamError::from_message("emit push protocol error"))?;
+    while let Some(front_iter) = self.emit_iters[idx].front_mut() {
+      if let Some(next_elem) = front_iter.next() {
+        self.emit_heads[idx] = Some(next_elem);
+        break;
+      }
+      self.emit_iters[idx].pop_front();
+    }
+    if self.emit_heads[idx].is_none() {
+      let next = self.emitting[idx].on_flush_emit();
+      let closed = next.out_closed;
+      self.emitting[idx] = next;
+      if closed {
+        self.complete_now(outlet);
+      }
+    }
+    Ok(())
+  }
+
+  /// Aborts any pending suspended emissions on `outlet` (`GraphStage.scala:1266-1270`).
+  pub fn abort_emitting(&mut self, outlet: OutletId) {
+    let idx = outlet.index();
+    self.emit_heads[idx] = None;
+    self.emit_iters[idx].clear();
+    self.emitting[idx].pending_emit = false;
+    self.emitting[idx].deferred_complete = false;
+  }
+
+  /// Grabs the delivered element from `inlet` (`GraphStage.scala:799`).
+  pub fn grab<T: Send + 'static>(&mut self, inlet: InletId) -> Result<T, StreamError> {
+    let boxed = self.grab_any(inlet).ok_or_else(|| StreamError::from_message("cannot grab empty port"))?;
+    boxed
+      .downcast::<T>()
+      .map(|value| *value)
+      .map_err(|_| StreamError::from_message("stream element type mismatch on grab"))
+  }
+
+  /// Completes `outlet`, deferring as `EmittingCompletion` if `emit` is pending
+  /// (`GraphStage.scala:910-914`, `GraphInterpreter.scala:884-897`).
+  pub fn complete(&mut self, outlet: OutletId) {
+    let idx = outlet.index();
+    if self.emitting[idx].pending_emit {
+      self.emitting[idx] = self.emitting[idx].on_complete_stage();
+      return;
+    }
+    self.complete_now(outlet);
+  }
+
+  pub(crate) fn complete_now(&mut self, outlet: OutletId) {
+    let idx = outlet.index();
+    self.emitting[idx] = self.emitting[idx].on_complete_stage();
+    let conn_id = self.out_connections[idx];
+    let chase_state = self.connections[conn_id].port_chase_state();
+    let tr = chase_state.complete_out_with_chase();
+    if *self.chased_push == Some(conn_id) {
+      *self.chased_push = None;
+    }
+    let mut enqueue = tr.enqueue;
+    self.connections[conn_id].set_port_chase_state(tr.state);
+    if *self.chased_pull == Some(conn_id) {
+      *self.chased_pull = None;
+      self.connections[conn_id].set_chased_pull(false);
+      enqueue = true;
+    }
+    if enqueue {
+      self.enqueue_connection(conn_id);
+    }
+    if tr.closed_port {
+      self.record_closed_port();
+    }
+  }
+
+  /// Fails `outlet` with `error`, aborting pending emits and chasing
+  /// (`GraphInterpreter.scala:900-917`).
+  pub fn fail(&mut self, outlet: OutletId, error: StreamError) {
+    let idx = outlet.index();
+    self.emit_heads[idx] = None;
+    self.emit_iters[idx].clear();
+    self.emitting[idx] = self.emitting[idx].on_fail_stage();
+    let conn_id = self.out_connections[idx];
+    let chase_state = self.connections[conn_id].port_chase_state();
+    let tr = chase_state.fail_out_with_chase();
+    if *self.chased_push == Some(conn_id) {
+      *self.chased_push = None;
+    }
+    let mut enqueue = tr.enqueue;
+    self.connections[conn_id].set_port_chase_state(tr.state);
+    if *self.chased_pull == Some(conn_id) {
+      *self.chased_pull = None;
+      self.connections[conn_id].set_chased_pull(false);
+      enqueue = true;
+    }
+    if tr.closed_port && tr.state.port.in_failed {
+      self.connections[conn_id].set_failure(Some(error));
+    }
+    if enqueue {
+      self.enqueue_connection(conn_id);
+    }
+    if tr.closed_port {
+      self.record_closed_port();
+    }
+  }
+
+  /// Cancels `inlet` with optional `cause` (`None` means `NoMoreElementsNeeded`).
+  ///
+  /// Under `CancellationStrategy::AfterDelay` the cancellation is deferred until
+  /// [`fire_deferred_cancellation`](Self::fire_deferred_cancellation) and pushes on `inlet` are
+  /// ignored meanwhile (`GraphStage.scala:775-789`).
+  pub fn cancel(&mut self, inlet: InletId, cause: Option<StreamError>) {
+    if self.cancellation_strategy.delay().is_some() {
+      let index = inlet.index();
+      if !self.is_closed_in(inlet) && !self.deferred_cancels.iter().any(|d| d.inlet() == index) {
+        self.deferred_cancels.push(DeferredCancel::new(index, cause));
+      }
+      return;
+    }
+    self.cancel_now(inlet, cause);
+  }
+
+  /// Runs the `AfterDelay` cancellation of `inlet` once its own timer elapsed and returns whether
+  /// it reached upstream (`GraphStage.scala:779-784`). Each deferred inlet has its own timer.
+  pub fn fire_deferred_cancellation(&mut self, inlet: InletId) -> bool {
+    let Some(index) = self.deferred_cancels.iter().position(|d| d.inlet() == inlet.index()) else {
+      return false;
+    };
+    match self.deferred_cancels[index].fire() {
+      | Some(cause) => {
+        self.cancel_now(inlet, cause);
+        true
+      },
+      | None => false,
+    }
+  }
+
+  /// Cancels `inlet` immediately, aborting `chasedPull` (`GraphInterpreter.scala:920-935`).
+  fn cancel_now(&mut self, inlet: InletId, cause: Option<StreamError>) {
+    let conn_id = self.in_connections[inlet.index()];
+    let chase_state = self.connections[conn_id].port_chase_state();
+    let tr = chase_state.cancel_in_with_chase();
+    if *self.chased_pull == Some(conn_id) {
+      *self.chased_pull = None;
+    }
+    self.connections[conn_id].set_port_chase_state(tr.state);
+    if !tr.state.port.out_closed {
+      self.connections[conn_id].set_cancel_cause(cause);
+    }
+    self.connections[conn_id].clear_slot();
+    if tr.enqueue {
+      self.enqueue_connection(conn_id);
+    }
+    if tr.closed_port {
+      self.record_closed_port();
+    }
+  }
+
+  /// Sets `keepGoing` for the current stage (`GraphStage.scala:904-905`).
+  pub fn set_keep_going(&mut self, enabled: bool) {
+    let (next, trigger) = self.shutdown.set_keep_going(enabled);
+    *self.shutdown = next;
+    if trigger {
+      *self.pending_finalizations += 1;
+    }
+  }
+
+  /// Cancels all inlets, completes all outlets (respecting pending `Emitting`), and clears
+  /// `keepGoing` (`GraphStage.scala:925-926,963-979`).
+  pub fn complete_stage(&mut self) {
+    self.finish_stage(None, None);
+  }
+
+  /// Cancels all inlets, fails all open outlets, aborts pending emits, and clears `keepGoing`
+  /// (`GraphStage.scala:957-979`).
+  pub fn fail_stage(&mut self, error: StreamError) {
+    self.finish_stage(Some(error.clone()), Some(error));
+  }
+
+  /// Terminates the stage after downstream cancelled with `cause`, resolving the stage's
+  /// [`CancellationStrategy`] (`GraphStage.scala:932-951`).
+  ///
+  /// `CompleteStage` completes outlets and cancels inlets with `cause`; `FailStage` fails with
+  /// `cause` (or `NoMoreElementsNeeded`); `PropagateFailure` completes only on normal causes.
+  pub fn cancel_stage(&mut self, cause: Option<StreamError>) {
+    let cause_kind = Self::cancel_cause_kind(cause.as_ref());
+    match self.cancellation_strategy.resolution_kind().resolve(cause_kind) {
+      | StageOutcome::Complete => self.finish_stage(cause, None),
+      | StageOutcome::Fail => {
+        let error = cause.unwrap_or_else(|| StreamError::from_error(NoMoreElementsNeededError));
+        self.finish_stage(Some(error.clone()), Some(error));
+      },
+    }
+  }
+
+  /// Classifies a downstream cancel cause (`None` is `NoMoreElementsNeeded`).
+  #[must_use]
+  pub fn cancel_cause_kind(cause: Option<&StreamError>) -> CancelCauseKind {
+    match cause {
+      | None => CancelCauseKind::NoMoreElementsNeeded,
+      | Some(error) if error.downcast_ref::<NoMoreElementsNeededError>().is_some() => {
+        CancelCauseKind::NoMoreElementsNeeded
+      },
+      | Some(_) => CancelCauseKind::Failure,
+    }
+  }
+
+  fn finish_stage(&mut self, cancel_cause: Option<StreamError>, failure: Option<StreamError>) {
+    for index in 0..self.in_connections.len() {
+      self.cancel(InletId::new(index), cancel_cause.clone());
+    }
+    for index in 0..self.out_connections.len() {
+      match &failure {
+        | Some(error) => self.fail(OutletId::new(index), error.clone()),
+        | None => self.complete(OutletId::new(index)),
+      }
+    }
+    self.set_keep_going(false);
+  }
+
+  /// Returns `true` when `outlet` is ready to be pushed (`GraphStage.scala:1005`).
+  #[must_use]
+  pub fn is_available_out(&self, outlet: OutletId) -> bool {
+    let ps = self.connections[self.out_connections[outlet.index()]].port_state();
+    ps.phase == PortPhase::OutReady && !ps.out_closed
+  }
+
+  /// Returns `true` when `outlet` is closed (`GraphStage.scala:1010`).
+  #[must_use]
+  pub fn is_closed_out(&self, outlet: OutletId) -> bool {
+    self.connections[self.out_connections[outlet.index()]].port_state().out_closed
+  }
+
+  /// Returns `true` when `inlet` has a delivered element ready to `grab` (`GraphStage.scala:813`).
+  #[must_use]
+  pub fn is_available_in(&self, inlet: InletId) -> bool {
+    let conn = &self.connections[self.in_connections[inlet.index()]];
+    conn.port_state().phase == PortPhase::InReady && conn.has_available_element()
+  }
+
+  /// Returns `true` when `inlet` has been pulled and not yet received an element.
+  #[must_use]
+  pub fn has_been_pulled(&self, inlet: InletId) -> bool {
+    let ps = self.connections[self.in_connections[inlet.index()]].port_state();
+    !ps.in_closed && ps.phase != PortPhase::InReady
+  }
+
+  /// Returns `true` when `inlet` is closed.
+  #[must_use]
+  pub fn is_closed_in(&self, inlet: InletId) -> bool {
+    self.connections[self.in_connections[inlet.index()]].port_state().in_closed
+  }
+
+  pub(crate) fn is_inlet_cancel_deferred(&self, inlet: InletId) -> bool {
+    self.deferred_cancels.iter().any(|cancellation| cancellation.inlet() == inlet.index() && cancellation.is_pending())
+  }
+
+  /// Consumes the delivered element and calls `inspect` with a borrow of the original value.
+  ///
+  /// Use this when a source may carry a shared actor message whose payload cannot be moved out.
+  /// Returns `None` when no element is available on the inlet.
+  pub fn grab_with<R>(&mut self, inlet: InletId, inspect: impl FnOnce(&dyn Any) -> R) -> Option<R> {
+    let slot = self.grab_any(inlet)?;
+    match slot.downcast_ref::<SharedSourceMessage>() {
+      | Some(shared) => Some(shared.0.inspect_payload(inspect)),
+      | None => Some(inspect(slot.as_ref())),
+    }
+  }
+
+  /// Grabs the type-erased delivered element from `inlet`.
+  pub fn grab_any(&mut self, inlet: InletId) -> Option<Box<dyn Any + Send>> {
+    let conn_id = self.in_connections[inlet.index()];
+    let slot = self.connections[conn_id].take_delivered_slot()?;
+    Some(match slot.downcast::<SharedSourceMessage>() {
+      | Ok(shared) => {
+        shared.0.try_into_erased_payload().unwrap_or_else(|message| Box::new(SharedSourceMessage(message)))
+      },
+      | Err(value) => value,
+    })
+  }
+
+  fn enqueue_connection(&mut self, conn_id: usize) {
+    if !self.connections[conn_id].is_queued() {
+      self.connections[conn_id].set_queued(true);
+      self.event_queue.push_back(conn_id);
+    }
+  }
+
+  fn record_closed_port(&mut self) {
+    let (next, trigger) = self.shutdown.complete_connection();
+    *self.shutdown = next;
+    if trigger {
+      *self.pending_finalizations += 1;
+    }
+  }
+}

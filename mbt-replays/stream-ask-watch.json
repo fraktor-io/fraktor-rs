@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/ask_watch.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "ask_watch_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "ask_watch_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1898
+}

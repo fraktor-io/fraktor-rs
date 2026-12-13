@@ -1,0 +1,12 @@
+[package]
+name = "link-check-two-bundles"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Depends on two versions of the single-definer bundle."
+
+[dependencies]
+fraktor-actor = { path = "../../bundle" }
+fraktor-actor-next = { package = "fraktor-actor", path = "../bundle-v0-1-0" }
+fraktor-actor-kernel = { path = "../../../kernel" }

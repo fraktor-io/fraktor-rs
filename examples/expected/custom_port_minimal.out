@@ -1,0 +1,4 @@
+spawner=inline-spawner-ready factory_wake=true
+event=boot t=0ms
+event=tick t=50ms
+boundary_wakes>0=true terminated=true

@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/ask_deadline_delivery_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "ask_deadline_delivery_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/ask_deadline_delivery.qnt",
+  "test": "ask_deadline_delivery_rejects_fixed_pool_starvation_mutant",
+  "fixture": "crates/fraktor-actor/tests/ask_deadline_delivery_fixed_pool_starves_fast_ask_traces.json"
+}

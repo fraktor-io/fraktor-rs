@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/actor_timers_real_system_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "actor_timers_real_system_mbt_test",
+  "test": "actor_timers_real_system_rejects_leaking_reservations_after_failure",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/actor_timers_real_system_failure_keeps_reservations_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

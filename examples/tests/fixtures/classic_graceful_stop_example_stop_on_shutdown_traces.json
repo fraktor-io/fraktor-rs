@@ -1,0 +1,3 @@
+{
+"shutdownHandledTest":[{"action":"init","seen":[],"deliveries":0},{"action":"shutdown","seen":[],"deliveries":0},{"action":"deliverCoordinator","seen":["coordinator-stopped","graceful-stop-true"],"deliveries":1}]
+}

@@ -1,0 +1,5 @@
+{
+"primaryTest":[{"action":"init","seen":["primary"]},{"action":"reply(\"primary\")","seen":["primary","primary-reply"]},{"action":"tick","seen":["primary","primary-reply"]},{"action":"tick","seen":["primary","primary-reply"]}],
+"backupTest":[{"action":"init","seen":["primary"]},{"action":"tick","seen":["primary"]},{"action":"tick","seen":["primary","backup"]},{"action":"reply(\"backup\")","seen":["primary","backup","backup-reply"]},{"action":"reply(\"primary\")","seen":["primary","backup","backup-reply"]},{"action":"tick","seen":["primary","backup","backup-reply"]},{"action":"tick","seen":["primary","backup","backup-reply"]}],
+"timeoutTest":[{"action":"init","seen":["primary"]},{"action":"tick","seen":["primary"]},{"action":"tick","seen":["primary","backup"]},{"action":"tick","seen":["primary","backup"]},{"action":"tick","seen":["primary","backup","timeout"]},{"action":"reply(\"primary\")","seen":["primary","backup","timeout"]}]
+}

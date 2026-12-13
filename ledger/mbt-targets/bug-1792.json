@@ -1,0 +1,18 @@
+{
+  "issue": 1792,
+  "behavior": "未監視アクターへの外部 DWN 直接注入遷移 injectExternalDWN（notifiesParent = false）を step に追加し、正常系では Terminated を積まずに捨て、DeliverDwnWhenNotWatching 変異では noTerminatedWithoutWatch を破る",
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "externalDwnIgnoredWhenNotWatchingTest",
+  "replay": "death-watch",
+  "evidence": {
+    "operation": "未監視の生存アクター w へ停止済み x の外部 DWN を injectExternalDWN(\"w\", \"x\") で直接送り、deliverDWN(\"w\") を処理する",
+    "observation": "正常系 externalDwnIgnoredWhenNotWatchingTest は Terminated を積まずに捨てて Rust 再生と一致し、変異 externalDwnWhenNotWatchingTest は deliverDWN(\"w\") で invariant が破れ Rust 負の対照再生も receiveTerminated(\"w\") の差で退ける",
+    "pending": {
+      "reach": "externalDwnIgnoredWhenNotWatchingTest の再生（death_watch_runs_replay_on_the_executor）を手元と Spark check_pr で通した。CI の URL で埋める",
+      "quint": "quint test の externalDwnWhenNotWatchingTest と quint run の DeliverDwnWhenNotWatching 変異で invariant 違反を手元で確認した。CI の URL で埋める",
+      "rust": "death_watch_replay_rejects_the_broken_modes_as_named の external_dwn_when_not_watching を手元と Spark check_pr で通した。CI の URL で埋める",
+      "before_fix": "仕様の穴の修正のため製品コードは変えていない。修正前 HEAD の step には外部 DWN 注入遷移が存在せず、修正後は externalDwnWhenNotWatchingTest と Rust 負の対照で示す"
+    }
+  }
+}

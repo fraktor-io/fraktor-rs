@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "source": "crates/fraktor-actor/tests/fsm_timing_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "fsm_timing_mbt_test",
+  "test": "fsm_timing_replays_timer_boundaries",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/fsm_timing_traces.json",
+  "generator": "scripts/fsm_timing_traces.py"
+}

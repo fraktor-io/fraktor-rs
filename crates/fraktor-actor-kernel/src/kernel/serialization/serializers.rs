@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Manifest selection when preparing a message for writing.
+
+use alloc::{format, string::String};
+
+use crate::kernel::message::Message;
+
+use super::{SerializableTypes, SerializationError, SerializationErrorKind, Serializer};
+
+/// Functions shared by callers of the serialization interfaces.
+pub struct Serializers;
+
+impl Serializers {
+  /// Computes the manifest to send with a message.
+  ///
+  /// A string-manifest serializer supplies its own manifest. A serializer
+  /// requesting a type manifest uses the canonical name from `types`.
+  pub fn manifest_for(
+    serializer: &dyn Serializer,
+    message: &Message,
+    types: &SerializableTypes,
+  ) -> Result<String, SerializationError> {
+    if let Some(serializer) = serializer.as_string_manifest() {
+      return Ok(serializer.manifest(message));
+    }
+    if !serializer.include_manifest() {
+      return Ok(String::new());
+    }
+    types.by_type_id(message.payload_type_id()).map(|ty| String::from(ty.name())).ok_or_else(|| {
+      SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!("No registered serialization name for [{}]", message.payload_type_name()),
+      )
+    })
+  }
+}

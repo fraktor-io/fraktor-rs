@@ -1,0 +1,48 @@
+language: ja
+# 全体で同時 2 本まで
+concurrency: 2
+base_branch: main
+
+# ワークフロー内の system step が固定コマンド（台帳ツール）を実行するために必要
+workflow_system_commands:
+  custom_scripts: true
+
+# fraktor-porting-ng の runtime.prepare（tools/pekko-source/prepare_pekko_source.sh）は
+# preset ではないので、カスタムスクリプトの許可が要る（無いとワークフローの読み込みで失敗する）
+workflow_runtime_prepare:
+  custom_scripts: true
+
+# provider が rate limit に達したときの切替先（順に試す）。同格のクラウド provider に
+# 限る。判断系ステップを無断で DGX へ降格させないため、DGX への切替は fallback では
+# なく runtime.yaml の assignment で行う。chain が尽きた run は失敗で止まり、成果は
+# .takt/runs/ と作業ツリーに残る（直接実行の run は takt resume、manager タスクは requeue で再開）
+rate_limit_fallback:
+  switch_chain:
+    - provider: claude
+    # Ollama Cloud の Opus 級（2026-11-13 窓口決定）。Claude の週次制限に当たった run を
+    # 止めずに判断級の作業を続けるための受け皿
+    - provider: opencode
+      model: ollama/glm-5.3:cloud
+
+# マージ用タスクのワークフロー。takt_merge_goal_pr の until は引数で、手順はここで選ばれる。
+#   until: merge   マージが承認済みのゴール、または自動マージを選んだゴール。merge.workflow を使う。
+#                  1つのタスクが、同期、レビュー、CI、未解決スレッドの関門、マージキューへの投入、
+#                  MERGED と閉じる issue の CLOSED の確認までを通しで受け持つ
+#   until: prepare 承認待ちのゴール。merge.prepare_workflow（既定の builtin merge-prepare）を使い、
+#                  マージせずに人の判断を待つ
+# PR は、完了する issue を必ず Closes で閉じる。ゴールの PR の本文は、完成申請（takt_complete_goal）
+# の summary から takt が作るので、summary にゴールが閉じる issue を `Closes #<issue>` で書く。
+# Closes の対象が無い PR は、関門がキューに入れない
+# builtin の merge-review-fix-simple は、未解決スレッドが残っていても merge へ進むことがあり、
+# main の Merge Queue では直接マージできない。そのため、関門とキューの待ちを足した写しを指定する
+# （中身と builtin との差分は、ワークフローの冒頭コメントにある）
+merge:
+  workflow: merge-review-fix-simple-thread-gate
+
+# manager（ゴール管理）がタスクに使ってよいワークフロー。未設定だと default と simple
+# だけになり、移植パイプラインをゴールのタスクとして積めない（G0b の投入時に判明）
+manager:
+  workflows:
+    - default
+    - simple
+    - fraktor-porting-ng: 台帳のゴール（ノードの集合）を、Pekko のテストから 1 件ずつ移植する

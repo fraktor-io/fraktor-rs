@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise the Quint check script with a deterministic stand-in for Quint."""
+
+import fcntl
+import json
+import os
+import re
+import resource
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name("quint-check-specs.sh").resolve()
+RUN_OPTIONS = ["--invariant=invariant", "--max-steps=20", "--max-samples=10000", "--verbosity=2", "--n-threads=1"]
+SAMPLES = re.compile(r"--max-samples=([1-9][0-9]*)")
+MODEL = """module shared {
+  var value: int
+  action init = value' = 0
+  action step = value' = value + 1
+  val invariant = value >= 0
+  run initialTest = init.expect(value == 0)
+}
+"""
+LOG_LIMIT = 64 * 1024
+MUTANTS = {
+    "type error": MODEL.replace("value' = 0", "value' = true"),
+    "broken invariant": MODEL.replace("value >= 0", "value == 0"),
+    "bad name": MODEL.replace("initialTest", "initial"),
+    "no step": MODEL.replace("value' = value + 1", "all { false, value' = value }"),
+}
+
+
+def fake_quint(command, *args):
+    *options, spec = args
+    marker = Path(spec).read_text().splitlines()[0]
+    if command == "test" and marker == "module evaluator { run readyTest = true }":
+        return 0
+    # uutils tee splice(2)s into a non-append file at a stale offset, over a line quint wrote.
+    if stat.S_ISREG(os.fstat(2).st_mode) and not fcntl.fcntl(2, fcntl.F_GETFL) & os.O_APPEND:
+        sys.exit("the log that quint's stderr shares with its stdout is not opened for append")
+    mode = marker.removeprefix("// ")
+    print(f"stdout {command} {spec}", flush=True)
+    # Node writes to a pipe without blocking, and quint's process.exit drops what the pipe has not taken yet.
+    if stat.S_ISFIFO(os.fstat(1).st_mode):
+        sys.stdout = open(os.devnull, "w")
+    print(f"stderr {command} {spec}", file=sys.stderr, flush=True)
+    if command == "typecheck":
+        if mode == "barrier":
+            Path(f"{Path(spec).parts[1]}.ready").touch()
+            deadline = time.monotonic() + 10
+            while len(list(Path.cwd().glob("*.ready"))) < 4:
+                if time.monotonic() >= deadline:
+                    sys.exit("four typechecks did not overlap")
+                time.sleep(0.01)
+        if mode == "wait for signal":
+            signal.signal(signal.SIGTERM, finish_on_term)
+            Path("ready").write_text(str(os.getpid()))
+            signal.pause()
+        if mode == "type error":
+            sys.stderr.write("type error without a trailing newline")
+            return 1
+        return 0
+    if command == "parse":
+        name = "example" if mode == "bad name" else "exampleTest"
+        modules = [{"name": Path(spec).stem, "declarations": [{"qualifier": "run", "name": name}]}]
+        # A second parse writing the same path is a collision even if it wins the race.
+        with Path(options[0].removeprefix("--out=")).open("x") as ir:
+            json.dump({"modules": modules}, ir)
+        return 0
+    if command == "test":
+        print("  1 passing")
+        return 0
+    samples = next((SAMPLES.fullmatch(o) for o in options if SAMPLES.fullmatch(o)), None)
+    if (
+        command == "run"
+        and samples
+        and [o for o in options if o != samples.group(0)] == [o for o in RUN_OPTIONS if not SAMPLES.fullmatch(o)]
+    ):
+        print(f"samples {samples.group(1)}")
+        if mode == "broken invariant":
+            sys.exit("Invariant violated")
+        if mode == "full log":
+            # Only quint may grow the log past the limit, so the copy of its stdout is what fails.
+            resource.setrlimit(resource.RLIMIT_FSIZE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+            sys.stderr.write("x" * (2 * LOG_LIMIT))
+        if mode == "truncated":
+            print("[State 17]\n{\n  mode: 0,\n}", end="")
+            return 0
+        print(f"Trace length statistics: max={1 if mode == 'no step' else 21}, min=21")
+        return 0
+    sys.exit(f"unexpected Quint invocation: {command} {options}")
+
+
+def shard_coverage(checked: list[list[str]], specs: list[str]) -> tuple[list[str], list[str]]:
+    """The specs no shard checked, and the specs more than one shard checked (#2541)."""
+    counts = {spec: 0 for spec in specs}
+    for shard in checked:
+        for spec in shard:
+            counts[spec] = counts.get(spec, 0) + 1
+    return sorted(s for s, n in counts.items() if n == 0), sorted(s for s, n in counts.items() if n > 1)
+
+
+def simulation_gaps(simulated: list[dict[str, int]], specs: list[str]) -> list[str]:
+    """The specs with a sample total other than 10000, or that a shard did not simulate (#2541)."""
+    return sorted(
+        spec
+        for spec in specs
+        if sum(counts.get(spec, 0) for counts in simulated) != 10000
+        or any(counts.get(spec, 0) == 0 for counts in simulated)
+    )
+
+
+def full_log():
+    # Writes past the limit fail with EFBIG, as on a full disk, instead of killing the writer.
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (LOG_LIMIT, resource.RLIM_INFINITY))
+
+
+def finish_on_term(_signum, _frame):
+    Path("terminated").touch()
+    sys.exit(143)
+
+
+class QuintCheckSpecsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.scratch = self.root / "tmp"
+        self.scratch.mkdir()
+        quint = self.root / "node_modules" / ".bin" / "quint"
+        quint.parent.mkdir(parents=True)
+        quint.write_text(f"#!{sys.executable}\n" + Path(__file__).read_text())
+        quint.chmod(0o755)
+        nproc = quint.with_name("nproc")
+        nproc.write_text("#!/bin/sh\necho 8\n")
+        nproc.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{quint.parent}{os.pathsep}{os.environ['PATH']}",
+            "TMPDIR": str(self.scratch),
+        }
+
+    def spec(self, crate, mode="ok", name="shared", padding=0):
+        path = Path("crates", crate, "specs", f"{name}.qnt")
+        fixture = self.root / path
+        fixture.parent.mkdir(parents=True)
+        fixture.write_text(f"// {mode}\n{MUTANTS.get(mode, MODEL)}" + "// pad\n" * padding)
+        return str(path)
+
+    def check(self, jobs="4", preexec_fn=None, script=SCRIPT, **env):
+        result = subprocess.run(
+            ["bash", str(script)],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=45,
+            env={**self.env, "QUINT_CHECK_JOBS": jobs, **env},
+            preexec_fn=preexec_fn,
+        )
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        return result
+
+    def groups(self, output):
+        groups = {}
+        current = None
+        for line in output.splitlines():
+            if line.startswith("::group::"):
+                self.assertIsNone(current, line)
+                current = line.removeprefix("::group::")
+                self.assertNotIn(current, groups)
+                groups[current] = []
+            elif line == "::endgroup::":
+                self.assertIsNotNone(current)
+                current = None
+            elif current is not None:
+                groups[current].append(line)
+            else:
+                self.assertTrue(line.startswith(("::error file=", "::notice::Shard ")), line)
+        self.assertIsNone(current)
+        return groups
+
+    def test_four_same_basename_specs_run_concurrently_with_separate_logs(self):
+        specs = [self.spec(f"crate-{i}", "barrier") for i in range(4)]
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        groups = self.groups(result.stdout)
+        self.assertEqual(list(groups), specs)
+        for spec in specs:
+            messages = [line for line in groups[spec] if line.startswith(("stdout ", "stderr "))]
+            self.assertCountEqual(
+                messages,
+                [
+                    f"stdout typecheck {spec}",
+                    f"stderr typecheck {spec}",
+                    f"stderr parse {spec}",
+                    f"stdout test {spec}",
+                    f"stderr test {spec}",
+                    f"stdout run {spec}",
+                    f"stderr run {spec}",
+                ],
+            )
+
+    def test_every_failure_is_reported_and_the_remaining_spec_finishes(self):
+        failures = [
+            self.spec("a", "type error", "bad_type"),
+            self.spec("b", "broken invariant", "bad_invariant"),
+            self.spec("c", "bad name", "bad_run"),
+            self.spec("d", "no step", "disabled_step"),
+            self.spec("e", "truncated", "truncated_run"),
+        ]
+        good = self.spec("z")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stderr, "")
+        groups = self.groups(result.stdout)
+        self.assertEqual(list(groups), [*failures, good])
+        self.assertIn("type error without a trailing newline", groups[failures[0]])
+        self.assertIn("Invariant violated", groups[failures[1]])
+        self.assertTrue(any("names do not end in Test" in line for line in groups[failures[2]]))
+        self.assertTrue(any("no trace took a step" in line for line in groups[failures[3]]))
+        self.assertTrue(
+            groups[failures[4]][-2].endswith(
+                f"}}::error file={failures[4]}::quint run printed no trace length statistics"
+            ),
+            groups[failures[4]],
+        )
+        self.assertIn("Trace length statistics: max=21, min=21", groups[good])
+        self.assertEqual(
+            result.stdout.split("::endgroup::\n")[-1].splitlines(),
+            [f"::error file={spec}::quint check failed (see the group for {spec} above)" for spec in failures],
+        )
+
+    def test_a_log_that_cannot_take_the_copy_of_quint_output_fails_the_spec(self):
+        spec = self.spec("a", "full log")
+        result = self.check(preexec_fn=full_log)
+        self.assertEqual(result.returncode, 1, result.stdout[-2000:] + result.stderr)
+        groups = self.groups(result.stdout)
+        self.assertNotIn(f"stdout run {spec}", groups[spec])
+        self.assertEqual(
+            result.stdout.split("::endgroup::\n")[-1].splitlines(),
+            [f"::error file={spec}::quint check failed (see the group for {spec} above)"],
+        )
+
+    def test_term_stops_the_running_check_and_removes_its_work_directory(self):
+        self.spec("a", "wait for signal")
+        with subprocess.Popen(["bash", str(SCRIPT)], cwd=self.root, env=self.env) as script:
+            worker = self.root / "ready"
+            try:
+                self.wait_for(worker)
+                script.terminate()
+                self.assertEqual(script.wait(timeout=10), 143)
+                self.wait_for(self.root / "terminated")
+                self.assertEqual(list(self.scratch.iterdir()), [])
+            finally:
+                if script.poll() is None:
+                    script.kill()
+                if worker.is_file() and not (self.root / "terminated").exists():
+                    try:
+                        os.kill(int(worker.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def shard_runs(self, shards, script=SCRIPT, failed=None):
+        """Per shard of `shards`: the specs it typechecked, and the samples it simulated of each spec.
+
+        Each run must pass, unless `failed` is a list, which then collects the failed shards.
+        """
+        typechecked, simulated = [], []
+        for shard in range(1, shards + 1):
+            result = self.check(script=script, QUINT_SHARD=str(shard), QUINT_SHARDS=str(shards))
+            if failed is not None and result.returncode != 0:
+                failed.append(shard)
+            else:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            groups = self.groups(result.stdout)
+            typechecked.append([spec for spec, lines in groups.items() if f"stdout typecheck {spec}" in lines])
+            simulated.append(
+                {
+                    spec: sum(int(line.split()[1]) for line in lines if line.startswith("samples "))
+                    for spec, lines in groups.items()
+                }
+            )
+        return typechecked, simulated
+
+    def checked_by_shards(self, shards, script=SCRIPT):
+        return self.shard_runs(shards, script)[0]
+
+    def ranked_specs(self, count):
+        """`count` specs of distinct sizes, returned largest first."""
+        return [self.spec(f"crate-{i}", padding=10 * (count - i)) for i in range(count)]
+
+    def test_the_shards_check_every_spec_once(self):
+        specs = self.ranked_specs(7)
+        whole = self.check()
+        self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+        self.assertEqual(sorted(self.groups(whole.stdout)), sorted(specs))
+        for samples in ([10000], [5000, 5000], [3334, 3333, 3333]):
+            shards = len(samples)
+            with self.subTest(shards=shards):
+                checked, simulated = self.shard_runs(shards)
+                self.assertEqual(shard_coverage(checked, specs), ([], []))
+                self.assertTrue(all(checked), checked)
+                self.assertEqual(simulation_gaps(simulated, specs), [])
+                for spec in specs:
+                    self.assertEqual([counts[spec] for counts in simulated], samples, spec)
+
+    def test_the_largest_specs_go_to_different_shards(self):
+        specs = self.ranked_specs(5)
+        first, second = self.checked_by_shards(2)
+        self.assertEqual(first, sorted([specs[0], specs[2], specs[4]]))
+        self.assertEqual(second, sorted([specs[1], specs[3]]))
+
+    def test_a_shard_that_drops_or_repeats_a_spec_is_caught(self):
+        # Negative controls: copies of the script whose shards drop the largest spec, or all take it.
+        specs = self.ranked_specs(4)
+        source = SCRIPT.read_text()
+        condition = "if [ $((rank % shards)) -eq $((shard - 1)) ]; then"
+        self.assertEqual(source.count(condition), 1)
+        broken = {
+            "drops": condition.replace("; then", " && [ $rank -ne 0 ]; then"),
+            "repeats": condition.replace("; then", " || [ $rank -eq 0 ]; then"),
+        }
+        for mistake, replacement in broken.items():
+            with self.subTest(mistake=mistake):
+                copy = self.root / f"{mistake}.sh"
+                copy.write_text(source.replace(condition, replacement))
+                missing, repeated = shard_coverage(self.checked_by_shards(2, script=copy), specs)
+                self.assertEqual((missing, repeated), ([specs[0]], []) if mistake == "drops" else ([], [specs[0]]))
+
+    def test_a_shard_that_skips_or_changes_its_share_of_the_samples_is_caught(self):
+        specs = self.ranked_specs(4)
+        source = SCRIPT.read_text()
+        allocation = "samples=$((10000 / shards + (shard <= 10000 % shards)))"
+        broken = {
+            "own only": (
+                'for i in "${order[@]}"; do\n',
+                'for i in "${order[@]}"; do\n    [ "${roles[i]}" = own ] || continue\n',
+            ),
+            "short": (allocation, "samples=$((10000 / shards))"),
+            "rounded up": (allocation, "samples=$(((10000 + shards - 1) / shards))"),
+        }
+        for mistake, (old, new) in broken.items():
+            with self.subTest(mistake=mistake):
+                self.assertEqual(source.count(old), 1)
+                copy = self.root / f"{mistake.replace(' ', '_')}.sh"
+                copy.write_text(source.replace(old, new))
+                failed = []
+                _, simulated = self.shard_runs(3, script=copy, failed=failed)
+                self.assertEqual(
+                    failed if mistake == "own only" else simulation_gaps(simulated, specs),
+                    [1, 2, 3] if mistake == "own only" else sorted(specs),
+                )
+
+    def test_a_shard_outside_the_count_or_a_lone_setting_fails(self):
+        self.spec("a")
+        for env in (
+            {"QUINT_SHARD": "3", "QUINT_SHARDS": "2"},
+            {"QUINT_SHARD": "0", "QUINT_SHARDS": "2"},
+            {"QUINT_SHARD": "1"},
+            {"QUINT_SHARDS": "2"},
+            {"QUINT_SHARD": "x", "QUINT_SHARDS": "2"},
+        ):
+            with self.subTest(env=env):
+                result = self.check(**env)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("QUINT_SHARD and QUINT_SHARDS must be set together", result.stdout)
+
+    def test_a_shard_without_a_spec_fails(self):
+        self.spec("a")
+        result = self.check(QUINT_SHARD="2", QUINT_SHARDS="2")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Shard 2 of 2 has no spec", result.stdout)
+
+    def wait_for(self, path):
+        deadline = time.monotonic() + 10
+        while not path.exists():
+            if time.monotonic() >= deadline:
+                self.fail(f"timed out waiting for {path.name}")
+            time.sleep(0.01)
+
+
+if __name__ == "__main__":
+    if Path(sys.argv[0]).name == "quint":
+        sys.exit(fake_quint(*sys.argv[1:]))
+    unittest.main()

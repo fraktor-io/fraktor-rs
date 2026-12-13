@@ -1,0 +1,37 @@
+{
+  "issue": 378,
+  "behavior": "受信の中で取り消したタイマーは、ハンドラが panic しても発火しない",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "cancelBeforePanicDoesNotDeliverTest",
+  "replay": "fsm-timing-boundaries",
+  "evidence": {
+    "operation": "受信ハンドラで PoisonPill の予約を取り消し、時計を元の期限より先に進めてから panic する",
+    "observation": "ハンドラの失敗が返り、時計を進めてもアクターが生存する",
+    "reach": {
+      "fixture_key": "timer_boundaries",
+      "detail": "cancelBeforePanicDoesNotDeliverTest の cancelFromReceive で失敗理由と生存状態を照合した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "quint": {
+      "target": "bug-378",
+      "run": "cancelBeforePanicDoesNotDeliverTest",
+      "invariant": "取消の後に古い期限を越えても alive",
+      "detail": "M35 では取消が保留の間に PoisonPill が届き、expect に失敗する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445471322/job/145433706569"
+    },
+    "rust": {
+      "target": "bug-378",
+      "replay": "fsm-timing-boundary-mutants",
+      "fixture_key": "timer_boundaries",
+      "detail": "cancelFromReceive で失敗理由は同じだが、M35 は停止し、実装では生存する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "before_fix": {
+      "target": "bug-378",
+      "commit": "f2308fc0d9fc56ed6c039d5fc6798a0a359b60c7",
+      "detail": "受信の panic 時の flush を外すと古い PoisonPill が届き、cancelFromReceive は alive の差で失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542608"
+    }
+  }
+}

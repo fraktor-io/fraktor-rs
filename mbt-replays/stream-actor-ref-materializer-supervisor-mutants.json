@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/actor_ref_materializer_supervisor.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_refuse_while_stopping_traces.json",
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_finish_after_owner_stopped_traces.json",
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_keep_ref_after_stop_traces.json",
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_keep_ref_after_system_end_traces.json",
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_keep_ref_in_dropped_stage_traces.json",
+    "crates/fraktor-stream-kernel/tests/actor_ref_materializer_supervisor_keep_ref_after_release_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "actor_ref_materializer_supervisor_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "actor_ref_materializer_supervisor_rejects_mutants"
+}

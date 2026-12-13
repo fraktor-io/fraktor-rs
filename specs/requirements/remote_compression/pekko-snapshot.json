@@ -1,0 +1,112 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java": {
+      "lines": 264
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala": {
+      "lines": 1145
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala": {
+      "lines": 1265
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala": {
+      "lines": 857
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala": {
+      "lines": 582
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala": {
+      "lines": 91
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionProtocol.scala": {
+      "lines": 95
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala": {
+      "lines": 122
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala": {
+      "lines": 50
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala": {
+      "lines": 633
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala": {
+      "cases": [
+        {
+          "line": 62,
+          "name": "be advertised for chatty ActorRef and manifest"
+        },
+        {
+          "line": 149,
+          "name": "be advertised with count-min-sketch frequency sketch implementation"
+        },
+        {
+          "line": 197,
+          "name": "not be advertised if ActorRef compression disabled"
+        },
+        {
+          "line": 229,
+          "name": "not be advertised if manifest compression disabled"
+        },
+        {
+          "line": 265,
+          "name": "handle noSender sender"
+        },
+        {
+          "line": 292,
+          "name": "handle deadLetters sender"
+        },
+        {
+          "line": 319,
+          "name": "work when starting new ActorSystem with same hostname:port"
+        },
+        {
+          "line": 391,
+          "name": "wrap around"
+        }
+      ],
+      "lines": 496
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala": {
+      "cases": [
+        {
+          "line": 22,
+          "name": "should invert"
+        },
+        {
+          "line": 29,
+          "name": "enforce to start allocating from 0th index"
+        },
+        {
+          "line": 38,
+          "name": "should not allow having gaps in compression ids (inversion would fail)"
+        }
+      ],
+      "lines": 48
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala": {
+      "cases": [
+        {
+          "line": 64,
+          "name": "be dropped on system restart"
+        }
+      ],
+      "lines": 156
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "not compress unknown actor ref"
+        },
+        {
+          "line": 32,
+          "name": "compress previously registered actor ref"
+        }
+      ],
+      "lines": 43
+    }
+  },
+  "ref": "v2.0.0"
+}

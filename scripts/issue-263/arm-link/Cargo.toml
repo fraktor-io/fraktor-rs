@@ -1,0 +1,16 @@
+[package]
+name = "issue-263-arm-link"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The final executable is a downstream consumer of the library workspace.
+[workspace]
+
+[features]
+provider = ["dep:cortex-m"]
+
+[dependencies]
+cortex-m = { version = "=0.7.10", optional = true, features = ["critical-section-single-core"] }
+fraktor-actor = { path = "../../../crates/fraktor-actor", default-features = false }
+fraktor-actor-kernel = { path = "../../../crates/fraktor-actor-kernel" }

@@ -1,0 +1,7 @@
+category: 環境の違い（スレッドの無い境界 `no_std`）
+topic: '`no_std` 境界での `ActorSystem::execution_context().execute` のインライン実行'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-113`（`executeTask` が `executorService.execute`）'
+current_behavior: '**違う点**：スレッド工場を持たない `no_std` 境界（`DispatcherPool` の既定スロットが無く、`ShardBoundary::default_dispatcher_executor_factory()` が `None`）では別スレッドを作れないため、`execute(task)` は呼び出し元の文脈でインラインに走る。**同じ点**：実行ホストが unwind を捕まえられる場合は `TaskInvocation` の `Error` 報告と `org.apache.pekko.dispatch.Dispatcher` の `report_failure` を原典どおり保つ。スレッドを持つ `std` 境界（`ChannelBoundary`）や `DispatcherPool` を入れた系では原典どおり実行器のスレッドで非同期に走る'
+issue: '#1913'
+resolution_plan: 環境の違い（`no_std` 境界）
+status: —

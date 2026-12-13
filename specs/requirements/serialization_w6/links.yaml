@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w6
+domain_code: ASER
+quint:
+  spec: crates/fraktor-actor/specs/async_serializer_sync_call.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, initWith, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
+scenarios:
+  SCN-ASER-001:
+    quint_excluded_reason: 割り当ての検索と非同期の口の往復は状態を持たず、原典の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/async_serialize_spec.rs::find_async_serializers
+  SCN-ASER-002:
+    quint_runs: [waitReadyTest, roundTripTest]
+    quint_invariants: [oneWarningPerCall]
+    quint_actions: [callSync, pollOnce]
+    mbt_replays: [mbt-replays/async-serializer-sync-call.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/async_serialize_spec.rs::logs_warning_if_sync_methods_called
+      - crates/fraktor-actor/tests/async_serialize_spec.rs::sync_round_trip_through_the_async_operations_warns_once_per_call
+  SCN-ASER-003:
+    quint_runs: [waitPendingTest, waitFailureTest]
+    quint_invariants: [noFabricatedValue, waitingBuildNeverGivesUp]
+    quint_actions: [callSync, pollOnce, complete, unblock]
+    mbt_replays: [mbt-replays/async-serializer-sync-call.json]
+  SCN-ASER-004:
+    quint_runs: [noWaitReadyTest, noWaitPendingTest]
+    quint_invariants: [noFabricatedValue, noWaitBuildNeverParks, droppedFutureStaysUnfinished]
+    quint_actions: [callSync, pollOnce]
+    mbt_replays: [mbt-replays/async-serializer-sync-call.json]
+negative_control_runs:
+  waitPendingTest:
+    ears_ids: [EARS-ASER-002, EARS-ASER-003]
+    breaks: [oneWarningPerCall, waitingBuildNeverGivesUp]
+    mbt_replays: [mbt-replays/async-serializer-sync-call-mutants.json]
+  noWaitPendingTest:
+    ears_ids: [EARS-ASER-002, EARS-ASER-004]
+    breaks: [oneWarningPerCall, noFabricatedValue]
+    mbt_replays: [mbt-replays/async-serializer-sync-call-mutants.json]
+gaps:
+  - id: GAP-ASER-STATELESS
+    issue: '#1759'
+    ears_ids: [EARS-ASER-001]
+    reason: 割り当ての検索と非同期の口の往復は状態を持たず、原典由来の試験で確かめる。
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
+    case: "find async serializers"
+    scenarios: [SCN-ASER-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
+    case: "logs warning if sync methods called"
+    scenarios: [SCN-ASER-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
+    case: "have Java API for async serializers that delegate to the CS methods"
+    excluded:
+      reason: Java の CompletionStage の API。Rust の future の型は 1 つで、同じ振る舞いは同期の往復の試験で確かめる（J1 E14、オーナー承認。
+      approval: docs/pekko-differences/1759-async-serializer-completion-stage.yaml

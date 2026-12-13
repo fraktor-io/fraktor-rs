@@ -1,0 +1,310 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala": {
+      "cases": [
+        {
+          "line": 54,
+          "name": "produce valid data on immediate finish"
+        },
+        {
+          "line": 57,
+          "name": "properly encode an empty string"
+        },
+        {
+          "line": 60,
+          "name": "properly decode an empty string"
+        },
+        {
+          "line": 63,
+          "name": "properly round-trip encode/decode an empty string"
+        },
+        {
+          "line": 66,
+          "name": "properly encode a small string"
+        },
+        {
+          "line": 69,
+          "name": "properly decode a small string"
+        },
+        {
+          "line": 72,
+          "name": "properly round-trip encode/decode a small string"
+        },
+        {
+          "line": 75,
+          "name": "properly encode a large string"
+        },
+        {
+          "line": 78,
+          "name": "properly decode a large string"
+        },
+        {
+          "line": 81,
+          "name": "properly round-trip encode/decode a large string"
+        },
+        {
+          "line": 86,
+          "name": "throw an error on corrupt input"
+        },
+        {
+          "line": 93,
+          "name": "not throw an error if a subsequent block is corrupt"
+        },
+        {
+          "line": 97,
+          "name": "decompress in very small chunks"
+        },
+        {
+          "line": 102,
+          "name": "support chunked round-trip encoding/decoding"
+        },
+        {
+          "line": 112,
+          "name": "works for any split in prefix + suffix"
+        },
+        {
+          "line": 122,
+          "name": "works for chunked compressed data of sizes just above 1024"
+        },
+        {
+          "line": 132,
+          "name": "shouldn't produce huge ByteStrings for some input"
+        },
+        {
+          "line": 150,
+          "name": "be able to decode chunk-by-chunk (depending on input chunks)"
+        }
+      ],
+      "lines": 213
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CompressionWithoutZstdSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "support gzip and deflate without zstd-jni on the classpath"
+        }
+      ],
+      "lines": 91
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateAutoFlushSpec.scala": {
+      "cases": [],
+      "lines": 30
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "throw early if header is corrupt"
+        }
+      ],
+      "lines": 45
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipAutoFlushSpec.scala": {
+      "cases": [],
+      "lines": 30
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala": {
+      "cases": [
+        {
+          "line": 40,
+          "name": "decode concatenated compressions"
+        },
+        {
+          "line": 43,
+          "name": "provide a better compression ratio than the standard Gzip/Gunzip streams"
+        },
+        {
+          "line": 46,
+          "name": "throw an error on truncated input"
+        },
+        {
+          "line": 50,
+          "name": "throw an error if compressed data is just missing the trailer at the end"
+        },
+        {
+          "line": 55,
+          "name": "throw early if header is corrupt"
+        }
+      ],
+      "lines": 60
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "decode concatenated compressions"
+        },
+        {
+          "line": 38,
+          "name": "throw an error on truncated input"
+        },
+        {
+          "line": 42,
+          "name": "throw an error if compressed data is just missing the trailer at the end"
+        },
+        {
+          "line": 47,
+          "name": "throw early if header is corrupt"
+        }
+      ],
+      "lines": 53
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdAutoFlushSpec.scala": {
+      "cases": [],
+      "lines": 31
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala": {
+      "cases": [
+        {
+          "line": 62,
+          "name": "decode concatenated compressions"
+        },
+        {
+          "line": 65,
+          "name": "throw an error on truncated input"
+        },
+        {
+          "line": 69,
+          "name": "throw an error if compressed data is just missing the end of the frame"
+        },
+        {
+          "line": 73,
+          "name": "decompress input whose size is an exact multiple of maxBytesPerChunk"
+        },
+        {
+          "line": 86,
+          "name": "compress and decompress multi-fragment ByteStrings"
+        },
+        {
+          "line": 95,
+          "name": "define the same constants as zstd-jni"
+        },
+        {
+          "line": 103,
+          "name": "limit the compression window with windowLog"
+        },
+        {
+          "line": 133,
+          "name": "limit the decompression window with windowLogMax"
+        },
+        {
+          "line": 159,
+          "name": "validate the compression settings"
+        },
+        {
+          "line": 182,
+          "name": "validate the decompression settings"
+        },
+        {
+          "line": 196,
+          "name": "encode String dictionaries as UTF-8"
+        },
+        {
+          "line": 202,
+          "name": "give the Java dictionary value semantics"
+        },
+        {
+          "line": 216,
+          "name": "give the Scala dictionary value semantics"
+        },
+        {
+          "line": 229,
+          "name": "decompress with a dictionary"
+        },
+        {
+          "line": 259,
+          "name": "decompress with a dictionary slice"
+        },
+        {
+          "line": 274,
+          "name": "reject a decompression dictionary slice outside the dictionary"
+        },
+        {
+          "line": 282,
+          "name": "decompress with a copy of the dictionary"
+        },
+        {
+          "line": 293,
+          "name": "reject a decompression dictionary with only one of offset and length"
+        },
+        {
+          "line": 298,
+          "name": "close the compression context when the compressor setup fails"
+        },
+        {
+          "line": 321,
+          "name": "close the compression dictionary with the compressor"
+        },
+        {
+          "line": 341,
+          "name": "compress with a dictionary slice"
+        },
+        {
+          "line": 349,
+          "name": "compress with a dictionary slice without a level"
+        },
+        {
+          "line": 358,
+          "name": "reject a compression dictionary slice outside the dictionary"
+        },
+        {
+          "line": 369,
+          "name": "reject a compression dictionary with only one of offset and length"
+        }
+      ],
+      "lines": 374
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "be able to decompress a gzipped stream"
+        },
+        {
+          "line": 44,
+          "name": "be able to decompress a deflated stream"
+        },
+        {
+          "line": 53,
+          "name": "be able to decompress a zstd stream"
+        }
+      ],
+      "lines": 61
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/ZstdCompressionSettings.scala": {
+      "lines": 121
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/ZstdDecompressionSettings.scala": {
+      "lines": 112
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala": {
+      "lines": 266
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/CompressionUtils.scala": {
+      "lines": 64
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressor.scala": {
+      "lines": 40
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressorBase.scala": {
+      "lines": 67
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala": {
+      "lines": 96
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdCompressor.scala": {
+      "lines": 142
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala": {
+      "lines": 145
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDictionaryImpl.scala": {
+      "lines": 37
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Compression.scala": {
+      "lines": 221
+    }
+  },
+  "ref": "v2.0.0"
+}

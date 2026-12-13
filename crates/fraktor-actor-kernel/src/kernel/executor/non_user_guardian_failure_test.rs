@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use super::*;
+use crate::kernel::tests::dilated;
+
+#[cfg(test)]
+use std::{eprintln, sync::mpsc, thread};
+
+use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::logging::LogEvent;
+use crate::kernel::event::EventClass;
+
+use crate::kernel::actor::supervision::RestartWindow;
+use core::any::Any;
+#[derive(Default)]
+struct ProviderTrace {
+  messages: Mutex<Vec<Option<String>>>,
+  on_first: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl EventSink for ProviderTrace {
+  fn publish(&self, event: &dyn LogEvent) {
+    if event.log_source() != "LocalActorRefProvider" {
+      return;
+    }
+    let first = {
+      let mut messages = self.messages.lock().unwrap();
+      messages.push(event.message().map(String::from));
+      messages.len() == 1
+    };
+    if first {
+      if let Some(on_first) = &self.on_first {
+        on_first();
+      }
+    }
+  }
+
+  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    self
+  }
+}
+
+fn failure(child: &ActorRef, message: &str, payload: Option<ErrorCause>) -> Failure {
+  Failure {
+    child: child.clone(),
+    kind: FailureKind::MessageHandling,
+    cause_name: "EscalationProbe",
+    cause_type: "EscalationProbe",
+    message: Some(message.to_string()),
+    cause_payload: payload,
+    original_actor: None,
+    initialization_path: None,
+    restart_cause: None,
+    escalation: true,
+  }
+}
+
+fn drain_shutdown(executor: &Executor) {
+  Executor::lend(executor, |executor| executor.run_until_idle());
+}
+
+#[test]
+fn non_user_guardian_failure_system_then_root_sets_only_the_root_cause() {
+  let executor = death_watch_executor();
+  let trace = Arc::new(ProviderTrace::default());
+  executor.set_event_sink(trace.clone());
+  let system_child = executor
+    .try_spawn_child_from_weak(
+      &executor.system_guardian,
+      Props::new(|| Guardian),
+      Some("stopping"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .unwrap();
+  let root_child = executor
+    .try_spawn_child_from_weak(
+      &executor.root_guardian,
+      Props::new(|| Guardian),
+      Some("root-child"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .unwrap();
+  executor.run_until_idle();
+  let completions = Arc::new(AtomicUsize::new(0));
+  let count = completions.clone();
+  assert!(executor
+    .register_system_termination(move || {
+      count.fetch_add(1, Ordering::Relaxed);
+    })
+    .is_ok());
+  let future = executor.termination_future();
+
+  executor.guardian_failed_with_failure(&executor.system_guardian, &failure(&system_child, "system first", None));
+  assert!(executor.inner.with(|s| s.lifecycle.is_system_guardian_stopping() && s.termination_cause.is_none()));
+  assert!(!executor.guardian_is_down(&executor.root_guardian));
+  assert!(!executor.is_actor_terminated(&system_child));
+  assert!(future.result().is_none());
+  eprintln!("system stopping, root live, completion pending, termination cause empty");
+
+  executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "root cause", None));
+  assert_eq!(executor.inner.with(|s| s.termination_cause.clone()).unwrap().message(), Some("root cause"));
+  executor.guardian_failed_with_failure(&executor.root_guardian, &failure(&root_child, "too late", None));
+  drain_shutdown(&executor);
+  let late = executor.termination_future();
+  assert_eq!(future.result().unwrap().unwrap_err().message(), Some("root cause"));
+  assert_eq!(late.result(), future.result());
+  assert_eq!(completions.load(Ordering::Relaxed), 1);
+  assert!(executor.is_actor_terminated(&system_child));
+  assert!(executor.is_actor_terminated(&root_child));
+  let messages = trace.messages.lock().unwrap();
+  eprintln!("provider={messages:?}, outcome={:?}, callbacks={}", future.result(), completions.load(Ordering::Relaxed));
+  assert_eq!(messages.len(), 2);
+  assert_eq!(messages[0].as_deref(), Some("guardian failed, shutting down system"));
+  assert!(messages[1].as_deref().is_some_and(|text| text.contains("failed, shutting down!")));
+}
+
+fn assert_reentry_is_claimed(under_system: bool) {
+  let executor = death_watch_executor();
+  let guardian = if under_system { &executor.system_guardian } else { &executor.root_guardian };
+  let shared = Arc::downgrade(&executor.shared);
+  let nested_guardian = guardian.clone();
+  let trace = Arc::new(ProviderTrace {
+    on_first: Some(Box::new(move || {
+      let tables = shared.upgrade().unwrap();
+      tables.guardian_failed_with_failure(&nested_guardian, &failure(&nested_guardian, "reentry", None));
+    })),
+    ..ProviderTrace::default()
+  });
+  executor.set_event_sink(trace.clone());
+
+  executor.guardian_failed_with_failure(guardian, &failure(guardian, "selected", None));
+  drain_shutdown(&executor);
+  assert_eq!(trace.messages.lock().unwrap().len(), 1, "the upper failure was already claimed before publishing");
+  assert_eq!(executor.termination_future().result().unwrap().is_ok(), under_system);
+}
+
+#[test]
+fn non_user_guardian_failure_system_blocks_notification_reentry() {
+  assert_reentry_is_claimed(true);
+}
+
+#[test]
+fn non_user_guardian_failure_root_blocks_notification_reentry() {
+  assert_reentry_is_claimed(false);
+}
+
+#[test]
+fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
+  let executor = death_watch_executor();
+  let (entered, receipt) = mpsc::sync_channel(0);
+  let (release, pause) = mpsc::sync_channel(1);
+  let pause = Mutex::new(pause);
+  let trace = Arc::new(ProviderTrace {
+    on_first: Some(Box::new(move || {
+      entered.send(()).unwrap();
+      pause.lock().unwrap().recv_timeout(dilated(Duration::from_secs(10))).unwrap();
+    })),
+    ..ProviderTrace::default()
+  });
+  executor.set_event_sink(trace.clone());
+  let selected = executor.shared.clone();
+  let thread = thread::spawn(move || {
+    let guardian = &selected.root_guardian;
+    selected.guardian_failed_with_failure(guardian, &failure(guardian, "first root", None));
+  });
+  receipt.recv_timeout(dilated(Duration::from_secs(10))).unwrap();
+  let guardian = &executor.root_guardian;
+  executor.guardian_failed_with_failure(guardian, &failure(guardian, "second root", None));
+  release.send(()).unwrap();
+  thread.join().unwrap();
+  drain_shutdown(&executor);
+  assert_eq!(trace.messages.lock().unwrap().len(), 1);
+  assert_eq!(executor.termination_future().result().unwrap().unwrap_err().message(), Some("first root"));
+}
+
+fn post_restart_events(executor: &Executor, handle: &Arc<Executor>) -> Arc<Mutex<Vec<Error>>> {
+  let stream = EventStream::new(
+    WeakActorSystem::new(
+      "DeathWatch".to_string(),
+      Arc::downgrade(handle),
+      Arc::downgrade(&executor.boundary),
+      executor.dead_letters_weak(),
+      executor.scheduler_weak(),
+      executor.default_task_executor_weak(),
+    ),
+    false,
+  );
+  let errors = Arc::new(Mutex::new(Vec::new()));
+  let collected = errors.clone();
+  let listener = executor.function_ref("restartError", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(event) = message.downcast_ref::<Error>() {
+      collected.lock().unwrap().push(event.clone());
+    }
+  });
+  assert!(stream.subscribe(Some(listener), EventClass::of::<Error>()));
+  executor.set_event_stream(stream);
+  errors
+}
+
+#[test]
+fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
+  let executor = death_watch_executor();
+  let handle = Arc::new(Executor { shared: executor.shared.clone() });
+  let errors = post_restart_events(&executor, &handle);
+  let guardian = &executor.root_guardian;
+  let origin = guardian.path().with_child("failed-restart");
+  let original = failure(guardian, "original failure", None);
+  let token = Arc::new(29_u32);
+  let mut restart_failed = failure(guardian, "restart failed", Some(ErrorCause::from_payload(Box::new(token.clone()))));
+  restart_failed.kind = FailureKind::PostRestart;
+  restart_failed.cause_name = POST_RESTART_CAUSE;
+  restart_failed.restart_cause = Some(Box::new((origin.clone(), RestartCause::of(&original))));
+
+  executor.guardian_failed_with_failure(guardian, &restart_failed);
+  drain_shutdown(&executor);
+  let errors = errors.lock().unwrap();
+  let provider = errors.iter().find(|error| error.log_source() == "LocalActorRefProvider").unwrap();
+  assert_eq!(provider.with_cause_ref::<Arc<u32>, _>(|observed| Arc::ptr_eq(observed, &token)), Ok(Some(true)),);
+  assert_eq!(provider.cause_name(), Some(POST_RESTART_CAUSE));
+  assert!(provider.cause_message().is_some_and(|text| text.contains(&origin.to_string())));
+}
+
+#[test]
+fn non_user_guardian_failure_after_arm_cannot_replace_the_pending_completion() {
+  let executor = death_watch_executor();
+  let future = executor.termination_future();
+  assert!(executor.reservations.try_acquire());
+  executor.complete_termination();
+  assert!(!executor.reservations.try_acquire(), "publication has already been armed");
+  assert!(future.result().is_none(), "the active reservation still defers publication");
+
+  executor.publish_guardian_failure(&executor.root_guardian, "EscalationProbe", Some("after arm"), None, None);
+  assert_eq!(executor.termination_outcome().unwrap_err().message(), Some("after arm"));
+  assert!(future.result().is_none());
+  executor.reservations.release();
+  eprintln!("armed before root cause: cause={:?}, published={:?}", executor.termination_outcome(), future.result());
+  assert!(future.result().unwrap().is_ok());
+}
+
+#[test]
+fn non_user_guardian_failure_between_cause_read_and_arm_does_not_replace_the_snapshot() {
+  let executor = death_watch_executor();
+  let future = executor.termination_future();
+  assert!(executor.reservations.try_acquire());
+  // Split complete_termination's two calls to put the root cause at their boundary.
+  let outcome = executor.termination_outcome();
+  assert!(outcome.is_ok());
+  executor.publish_guardian_failure(&executor.root_guardian, "EscalationProbe", Some("after snapshot"), None, None);
+  assert_eq!(executor.termination_outcome().unwrap_err().message(), Some("after snapshot"));
+  executor.reservations.arm_completion(future.clone(), outcome);
+  assert!(future.result().is_none());
+  executor.reservations.release();
+  eprintln!(
+    "root cause after snapshot before arm: cause={:?}, published={:?}",
+    executor.termination_outcome(),
+    future.result()
+  );
+  assert!(future.result().unwrap().is_ok());
+}
+
+#[test]
+fn non_user_guardian_failure_escalation_stops_only_after_the_upper_notification() {
+  for under_system in [true, false] {
+    let executor = death_watch_executor();
+    let guardian = if under_system { &executor.system_guardian } else { &executor.root_guardian };
+    let strategy =
+      SupervisorStrategy::all_for_one(3, RestartWindow::Unbounded).with_decider(|_, _| Directive::Escalate);
+    let child =
+      executor.try_spawn_child_from_weak(guardian, Props::new(|| Guardian), Some("failed"), strategy).unwrap();
+    let sibling = executor
+      .try_spawn_child_from_weak(
+        guardian,
+        Props::new(|| Guardian),
+        Some("sibling"),
+        SupervisorStrategy::default_strategy(),
+      )
+      .unwrap();
+    let other_branch = executor.try_spawn_user(Props::new(|| Guardian), Some("other")).unwrap();
+    executor.run_until_idle();
+    // What the upper notification finds: whether a Resume, a Recreate or a
+    // Terminate has reached a queue, and whether the sibling or the other
+    // branch has stopped (a Terminate the stop takes in the same task never
+    // waits in a queue). The callback runs inside the system, so it records
+    // and the test asserts after the drain.
+    let shared = Arc::downgrade(&executor.shared);
+    let stopped_later = [sibling.clone(), other_branch.clone()];
+    let at_notice = Arc::new(Mutex::new(None::<(bool, [bool; 2])>));
+    let seen = Arc::clone(&at_notice);
+    let trace = Arc::new(ProviderTrace {
+      on_first: Some(Box::new(move || {
+        let Some(shared) = shared.upgrade() else {
+          return;
+        };
+        let executor = Executor { shared };
+        let early = take_observation(&executor).unwrap_or_default();
+        let sent_early = early.iter().any(|(_, message)| {
+          matches!(message, SystemMessage::Resume { .. } | SystemMessage::Recreate { .. } | SystemMessage::Terminate)
+        });
+        let stopped = stopped_later.each_ref().map(|actor| executor.is_actor_terminated(actor));
+        arm_observation(&executor);
+        *seen.lock().unwrap() = Some((sent_early, stopped));
+      })),
+      ..ProviderTrace::default()
+    });
+    executor.set_event_sink(trace.clone());
+    arm_observation(&executor);
+    child.tell(Kill, executor.dead_letters());
+    Executor::lend(&executor, observed_drain);
+    let sends = take_observation(&executor).unwrap();
+    assert_eq!(
+      *at_notice.lock().unwrap(),
+      Some((false, [false, false])),
+      "the stop began before the upper notification"
+    );
+    assert!(sends
+      .iter()
+      .all(|(_, message)| !matches!(message, SystemMessage::Resume { .. } | SystemMessage::Recreate { .. })));
+    assert_eq!(trace.messages.lock().unwrap().len(), 1);
+    // The stop closes each mailbox in the task that sends its Terminate, so
+    // the Terminate never waits in a queue; the end state shows the stop.
+    for actor in [child, sibling, other_branch] {
+      assert!(executor.is_actor_terminated(&actor));
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{
+"sweepsStoppedChildrenTest":[{"action":"init","running":0,"starts":0},{"action":"spawnBatch","running":16,"starts":16},{"action":"stopChild(0)","running":15,"starts":16},{"action":"stopChild(1)","running":14,"starts":16},{"action":"spawnBatch","running":30,"starts":32},{"action":"failChild(2)","running":29,"starts":32},{"action":"failChild(31)","running":28,"starts":32}],
+"regrowsAfterSweepTest":[{"action":"init","running":0,"starts":0},{"action":"spawnBatch","running":16,"starts":16},{"action":"spawnBatch","running":32,"starts":32},{"action":"stopChild(0)","running":31,"starts":32},{"action":"spawnBatch","running":47,"starts":48},{"action":"spawnBatch","running":63,"starts":64},{"action":"failChild(1)","running":62,"starts":64},{"action":"failChild(40)","running":61,"starts":64}]
+}

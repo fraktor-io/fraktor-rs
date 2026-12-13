@@ -1,0 +1,39 @@
+name: Ledger Domain Differential
+
+# Compares the Rust model of the ledger's completion accounting
+# (tools/ledger-domain, item 2292) with the Python ledger tools on seeded random
+# nodes, so the two cannot drift apart when either side changes. The model's
+# properties are proved in lean-verify.yml. Not a required check.
+# Design: docs/design/tools-domain-lean.md.
+on:
+  pull_request:
+    paths:
+      - tools/ledger-domain/**
+      - ledger/tools/**
+      - .github/workflows/ledger-domain-differential.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-domain-differential-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Ledger domain against the ledger tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the Rust model
+        run: cargo build --quiet --locked --release --manifest-path tools/ledger-domain/Cargo.toml
+      - name: Compare on seeded nodes
+        run: |
+          set -euo pipefail
+          for seed in 1 2 3; do
+            uv run --with pyyaml python3 tools/ledger-domain/differential.py --seed "$seed" --count 20000 \
+              --binary tools/ledger-domain/target/release/ledger-domain-verdicts
+          done

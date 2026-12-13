@@ -1,0 +1,18 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/routing/mailbox_depth.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/mailbox_reading.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/routee_mailbox_load.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/smallest_mailbox_choice.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/smallest_mailbox_scan.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/SmallestMailbox.lean",
+    "tools/lean/SmallestMailbox/*"
+  ],
+  "axioms_file": "SmallestMailbox/Axioms.lean",
+  "extract": null
+}

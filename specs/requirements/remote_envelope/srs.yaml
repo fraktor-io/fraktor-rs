@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_envelope
+domain_code: REN
+requirements:
+- id: SRS-REN-000
+  parent: null
+  title: Artery エンベロープのワイヤ互換性
+  description: 28バイトの固定ヘッダと可変部を読み分け、ヘッダの serializer ID と manifest に対応するペイロードを取り出す。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:94-116
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-522
+  - remote/src/main/scala/org/apache/pekko/remote/MessageSerializer.scala:81-112
+- id: SRS-REN-001
+  parent: SRS-REN-000
+  title: 固定ヘッダと可変部
+  description: 固定ヘッダ内の各フィールドと、続くメタデータ、literal、ペイロードの境界を保つ。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-559
+  - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:77-224
+- id: SRS-REN-002
+  parent: SRS-REN-000
+  title: 基本の Artery 制御メッセージ
+  description: HandshakeReq、HandshakeRsp、圧縮広告と ACK を、指定の serializer ID、manifest、Protobuf フィールドで識別する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/resources/reference.conf:120
+  - remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala:37-42
+  - remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala:98-150
+  - remote/src/main/protobuf/ArteryControlFormats.proto:24-57
+- id: SRS-REN-003
+  parent: SRS-REN-000
+  title: 受信バッファの寿命
+  description: ペイロードへ渡すバッファの内容を保ち、失敗やキャンセル時には処理中のバッファを手放す。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:571-579
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:126-177
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:421-428

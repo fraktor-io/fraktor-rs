@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Object-safe view of a typed actor system.
+
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel_domain::actor::Address;
+
+use crate::{actor_ref::ActorRef, receptionist::ReceptionistCommand};
+
+/// Read-only view of a typed actor system exposed through
+/// [`ActorContext::system`](crate::context::ActorContext::system).
+///
+/// Mirrors the `ActorSystem[Nothing]` handle returned by Pekko's
+/// `ActorContext.system` (`scaladsl/ActorContext.scala:81`), while remaining
+/// `no_std` and object-safe.
+pub trait ActorSystemView {
+  /// Returns the name of this actor system.
+  ///
+  /// Mirrors `ActorSystem.name`.
+  fn name(&self) -> &str;
+
+  /// Returns the root address of this actor system.
+  ///
+  /// Mirrors `ActorSystem.address`.
+  fn address(&self) -> &Address;
+
+  /// Returns the path of the user guardian of this actor system.
+  ///
+  /// Mirrors `ActorSystem.path`.
+  fn path(&self) -> &ActorPath;
+
+  /// Returns whether this actor system has terminated.
+  ///
+  /// Mirrors `ActorSystem.isTerminated` and `ActorSystemStub.isTerminated`.
+  fn is_terminated(&self) -> bool;
+
+  /// Returns the service receptionist of this system.
+  ///
+  /// For a real system this is [`Receptionist::get`](crate::receptionist::Receptionist::get),
+  /// with the same conditions: a classic system that did not select
+  /// [`Receptionist::preparation`](crate::receptionist::Receptionist::preparation)
+  /// panics on a concurrent first access on an execution host that cannot
+  /// wait, and selecting the preparation avoids it.
+  fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
+}

@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "source": "crates/fraktor-actor/tests/system_termination_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "system_termination_mbt_test",
+  "test": "system_termination_replay_rejects_the_register_from_a_callback_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/system_termination_register_from_a_callback_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

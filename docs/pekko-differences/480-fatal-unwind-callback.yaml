@@ -1,0 +1,7 @@
+category: 環境の違い（fatal unwind 後に利用者コードを再実行しない安全側制約）
+topic: fatal unwind による系終了時の `register_on_termination` コールバック破棄
+pekko_source: '`ActorSystem.scala:875-896・1339-1358`'
+current_behavior: 原典は致命的な未捕捉例外（`UncaughtExceptionHandler`）で `terminate()` を呼ぶ経路でも `TerminationCallbacks` を実行する。fraktor は `FailureCatcher` の無い系（`no_std` の核・`without_failure_catcher` 等）で未捕捉 panic が起きたあとの `guard.fatal` による `stop_all()` では利用者コードを再実行しない不変条件を保ち、受付を閉鎖して未実行の系終了コールバックを破棄する（安全側乖離）
+issue: '#480'
+resolution_plan: 直さない（環境の違い）
+status: —

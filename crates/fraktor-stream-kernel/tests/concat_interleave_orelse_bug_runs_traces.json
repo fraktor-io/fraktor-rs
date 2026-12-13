@@ -1,0 +1,6 @@
+{
+"bugConcatPullsSecondEarlyTest":[{"action":"initOp(0, false, 1)","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"bugConcatPullsSecondEarly","activeIdx":1,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0}],
+"bugInterleaveForgetsCounterResetTest":[{"action":"initOp(1, false, 2)","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"bugInterleaveForgetsCounterReset","activeIdx":0,"segCount":2,"in0Closed":false,"in1Closed":false,"stageState":0}],
+"bugOrElseKeepsSecondaryOpenTest":[{"action":"initOp(2, false, 1)","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"bugOrElseKeepsSecondaryOpen","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0}],
+"bugOrElseFallsBackOnErrorTest":[{"action":"initOp(2, false, 1)","activeIdx":0,"segCount":0,"in0Closed":false,"in1Closed":false,"stageState":0},{"action":"bugOrElseFallsBackOnError","activeIdx":1,"segCount":0,"in0Closed":true,"in1Closed":false,"stageState":0}]
+}

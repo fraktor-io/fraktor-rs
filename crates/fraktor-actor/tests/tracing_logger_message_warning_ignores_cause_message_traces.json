@@ -1,0 +1,3 @@
+{
+"warningTakesAnyCauseMessageTest":[{"action":"init","line":{"event":{"cause":"Absent","causeMessage":"Missing","level":"Info","message":"Boom"},"logged":"LoggedBoom"}},{"action":"log({ ...missingError, level: Warning })","line":{"event":{"cause":"Real","causeMessage":"Boom","level":"Warning","message":"Missing"},"logged":"LoggedNull"}},{"action":"log({ ...missingError, level: Warning, causeMessage: Empty })","line":{"event":{"cause":"Real","causeMessage":"Empty","level":"Warning","message":"Missing"},"logged":"LoggedNull"}},{"action":"log({ ...missingError, level: Warning, cause: Absent, causeMessage: Missing })","line":{"event":{"cause":"Absent","causeMessage":"Missing","level":"Warning","message":"Missing"},"logged":"LoggedNull"}}]
+}

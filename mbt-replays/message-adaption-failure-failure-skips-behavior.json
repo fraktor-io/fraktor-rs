@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/message_adaption_failure.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/message_adaption_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/behavior/receive_behavior.rs",
+    "crates/fraktor-actor-typed/src/behavior/message_adaption_failure.rs",
+    "crates/fraktor-actor-typed/src/behavior/signal.rs",
+    "crates/fraktor-actor-typed/src/adapter/classic_actor_context_ops.rs",
+    "crates/fraktor-actor-typed/src/adapter/props_adapter.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "message_adaption_failure_mbt_test",
+  "test": "message_adaption_failure_rejects_a_failure_that_skips_the_behavior",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/message_adaption_failure_failure_skips_behavior_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

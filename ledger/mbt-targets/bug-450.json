@@ -1,0 +1,37 @@
+{
+  "issue": 450,
+  "behavior": "TestFsmRef からの遷移が panic したときも、ハンドラで取り消したタイマーは発火しない",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "cancelFromFailingTestTransitionDoesNotDeliverTest",
+  "replay": "fsm-timing-boundaries",
+  "evidence": {
+    "operation": "set_state が呼んだ遷移ハンドラで PoisonPill の予約を取り消し、古い期限を越えてから panic する",
+    "observation": "呼び手に失敗が届き、アクターは遷移前の状態のまま生存する",
+    "reach": {
+      "fixture_key": "timer_boundaries",
+      "detail": "cancelFromFailingTestTransitionDoesNotDeliverTest の cancelFromTestTransition で失敗理由、状態、生存状態を照合した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "quint": {
+      "target": "bug-450",
+      "run": "cancelFromFailingTestTransitionDoesNotDeliverTest",
+      "invariant": "取消の後に古い期限を越えても alive",
+      "detail": "M36 では set_state の取消が保留の間に PoisonPill が届き、expect に失敗する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445471322/job/145433706569"
+    },
+    "rust": {
+      "target": "bug-450",
+      "replay": "fsm-timing-boundary-mutants",
+      "fixture_key": "timer_boundaries",
+      "detail": "cancelFromTestTransition で失敗理由は同じだが、M36 は停止し、実装では生存する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "before_fix": {
+      "target": "bug-450",
+      "commit": "f2308fc0d9fc56ed6c039d5fc6798a0a359b60c7",
+      "detail": "テストからの同期遷移の panic 時の flush を外すと古い PoisonPill が届き、cancelFromTestTransition は alive の差で失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542608"
+    }
+  }
+}

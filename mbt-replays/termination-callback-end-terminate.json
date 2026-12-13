@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/termination_callback_end.qnt",
+  "source": "crates/fraktor-actor/tests/termination_callback_end_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "termination_callback_end_replay_test",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/termination_callback_end_traces.json",
+  "generator": "scripts/termination_callback_end_traces.py",
+  "test": "termination_callback_end_replay_terminate_from_a_callback"
+}

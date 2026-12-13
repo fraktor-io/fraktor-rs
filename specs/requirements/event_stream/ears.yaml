@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: event_stream
+domain_code: ES
+requirements:
+  - id: EARS-ES-001
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: チャネルの継承関係を追加または購読を登録したとき、EventStream は親チャネルの購読者を子孫チャネルの配信対象に含めなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:172-219
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:265-279
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:303-318
+  - id: EARS-ES-002
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: ロガーを新しいログレベルで開始または再起動したとき、EventStream はそのログレベル以下のチャネルだけにロガーを購読させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-170
+  - id: EARS-ES-003
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: EventStream が購読者またはロガーへイベントを配信したとき、EventStream は送り手を Actor.noSender にしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:108-122
+  - id: EARS-ES-004
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: ロガーの開始時に InitializeLogger を問い合わせるとき、EventStream はロガー自身ではなく一時応答先を送り手にして問い合わせなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  - id: EARS-ES-005
+    parent: SRS-ES-002
+    pattern: state_driven
+    text: ある実行文脈がログレベルを変更している状態の間、EventStream は別の実行文脈のログレベル変更を待機させ完了後にロガー購読を保存済みログレベルと一致させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-170
+  - id: EARS-ES-006
+    parent: SRS-ES-002
+    pattern: event_driven
+    text: ログレベル変更のガードを保持する同一実行文脈が再びログレベル変更を呼んだとき、EventStream は自己待機せず再入を許可しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
+  - id: EARS-ES-007
+    parent: SRS-ES-002
+    pattern: event_driven
+    text: 複数の呼び出し元が UnhandledMessageForwarder の起動を試みたとき、EventStream は 1 つだけを起動して重複起動を防がなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:137-153
+  - id: EARS-ES-008
+    parent: SRS-ES-003
+    pattern: event_driven
+    text: 複数の呼び出し元が EventStreamUnsubscriber の初期化を競合したとき、EventStream は先着の 1 件だけを登録して後続を拒否し debug が有効な場合に初期化ログと拒否ログを過不足なく出さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:380-395
+  - id: EARS-ES-009
+    parent: SRS-ES-003
+    pattern: event_driven
+    text: EventStreamUnsubscriber の初期化と並行して購読が追加されたとき、EventStream は既存および並行追加のすべての購読者を勝者の unsubscriber へ漏れなく登録しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  - id: EARS-ES-010
+    parent: SRS-ES-003
+    pattern: unwanted
+    text: もし境界を持たない EventStream に対して unsubscriber の初期化が呼ばれた場合、EventStream は unsubscriber を登録せず初期化ログも拒否ログも出さずに拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  - id: EARS-ES-011
+    parent: SRS-ES-004
+    pattern: event_driven
+    text: Debug 受信側が失敗する環境で購読者の最後のチャネルまたは全チャネルを解除したとき、EventStream は Debug 発行より先に unsubscriber へ解除を伝えて購読者の監視を止めなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:71-90
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:49-55
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:86-106
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:397-452
+  - id: EARS-ES-012
+    parent: SRS-ES-004
+    pattern: event_driven
+    text: アクターシステムを起動して EventStreamUnsubscriber を開始したとき、システムは既存の購読者および設定に応じた DeadLetterListener を監視し停止した購読者を自動で解除しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:108-122
+  - id: EARS-ES-013
+    parent: SRS-ES-004
+    pattern: event_driven
+    text: 購読中のアクターが停止したときまたは停止済みのアクターが購読登録されたとき、EventStreamUnsubscriber は同一系および別系を問わずそのアクターを全チャネルから解除しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:320-378
+  - id: EARS-ES-014
+    parent: SRS-ES-004
+    pattern: event_driven
+    text: 並行する購読と解除の通知が交差して unsubscriber に届いたとき、EventStreamUnsubscriber は最新の購読表を再確認して生存購読者の監視を保ち未購読者の監視を残さないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
+  - id: EARS-ES-015
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: ManagedActorClassification のイベントバスへ購読者が登録されイベントが発行されたとき、イベントバスは登録順によらず ActorRef.compareTo の順序で重複なく配信しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-300
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-137
+  - id: EARS-ES-016
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: 監視中の購読者が停止したときまたは停止済みのアクターが新規購読したとき、ManagedActorClassification はそのアクターを購読者側と分類子側の両方から解除しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:69-75
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
+  - id: EARS-ES-017
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: ManagedActorClassification で購読者と分類子の組が 1 件解除されたとき、イベントバスは他の組が残っていても unsubscriber へその購読者の監視解除を伝えなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:419-430
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:44-61
+  - id: EARS-ES-018
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: ManagedActorClassification のイベントバスが分類子の購読者へイベントを配信したとき、イベントバスは送り手を Actor.noSender にしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-398
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:103-137
+  - id: EARS-ES-019
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: ManagedActorClassification のバス本体または UnhandledMessageForwarder を持つ EventStream の所有権が破棄されたとき、システムは登録表と強参照を解放しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-320
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:20-60
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
+  - id: EARS-ES-020
+    parent: SRS-ES-006
+    pattern: event_driven
+    text: 非抑止のデッドレター件数が pekko.log-dead-letters の上限に達したとき、DeadLetterListener はログ出力を一時停止し停止期間を過ぎた最初の非抑止イベントで未出力件数を報告して再開しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
+  - id: EARS-ES-021
+    parent: SRS-ES-006
+    pattern: unwanted
+    text: もし無制限モードで停止済み Info 購読者へ配信された場合や上限到達後にリスナーが差し替えられた場合、DeadLetterListener は無限循環を起こさず旧停止通知で新リスナーを停止させないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
+  - id: EARS-ES-022
+    parent: SRS-ES-006
+    pattern: state_driven
+    text: log-dead-letters-during-shutdown が無効で終了を伴うシャットダウンが進行中の間、DeadLetterListener はデッドレターのログ出力を抑止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:43-53
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:106-122
+  - id: EARS-ES-023
+    parent: SRS-ES-006
+    pattern: state_driven
+    text: log-dead-letters-during-shutdown が有効または系を終了しないシャットダウンが進行中の間、DeadLetterListener はデッドレターのログ出力を継続しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:43-53
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:124-182
+  - id: EARS-ES-024
+    parent: SRS-ES-007
+    pattern: event_driven
+    text: TestEventListener が稼働中に Terminate 以外で EventFilter を通過した直接または経路経由の DeadLetter を受けたとき、システムは警告を過不足なく出力し停止後は購読を解除して警告を出さないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-581
+  - id: EARS-ES-025
+    parent: SRS-ES-001
+    pattern: unwanted
+    text: もしロガーが InitializeLogger に応答しないか別の応答を返した場合、EventStream はそのロガーを開始せず無応答時のみ警告を出して既存のログレベルを保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  - id: EARS-ES-026
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: ロガーが LoggerInitialized を返して開始を完了したとき、EventStream は logger started と Default Loggers started の Debug イベントを発行しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:177-177
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  - id: EARS-ES-027
+    parent: SRS-ES-003
+    pattern: state_driven
+    text: EventStream の debug が無効な状態の間、EventStream は unsubscriber の初期化成功時にも競合拒否時にも Debug イベントを発行しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  - id: EARS-ES-028
+    parent: SRS-ES-007
+    pattern: event_driven
+    text: TestEventListener に EventFilter が設定された状態でログイベントが届いたとき、TestEventListener はフィルタの種類と原因の一致規則どおりに一致件数と通過件数を振り分けなければならない。
+    status: reverse-draft
+    sources:
+      - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
+      - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:24-84
+  - id: EARS-ES-029
+    parent: SRS-ES-001
+    pattern: unwanted
+    text: もし null の購読者で subscribe・unsubscribe・全解除のいずれかが呼ばれた場合、EventStream は購読表を変更せずに拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:124-135
+  - id: EARS-ES-030
+    parent: SRS-ES-001
+    pattern: event_driven
+    text: 複数継承のサブチャネル階層で個別解除または全解除が行われたとき、EventStream は対象チャネルとその配下の該当枝から購読者を外しつつ無関係な親枝や別枝経由の購読を保ち有効購読者集合どおりに配信しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:221-263
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:281-301
+  - id: EARS-ES-031
+    parent: SRS-ES-005
+    pattern: event_driven
+    text: ManagedActorClassification のイベントバスに対して 1 引数 unsubscribe(subscriber) が呼ばれたとき、イベントバスは該当購読者を全分類子（および分類子としての自身の登録）から外し監視を解除しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
+  - id: EARS-ES-032
+    parent: SRS-ES-008
+    pattern: event_driven
+    text: 購読者と分類子の組の購読または解除が要求されたとき、イベントバスは対象の組を追加または削除できた場合に限り true を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:117-119
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:244-246
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-97
+  - id: EARS-ES-033
+    parent: SRS-ES-008
+    pattern: event_driven
+    text: イベントが発行されたとき、イベントバスはそのイベントに一致する分類子と購読者の組ごとに 1 回配信しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:123-126
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:256-263
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155

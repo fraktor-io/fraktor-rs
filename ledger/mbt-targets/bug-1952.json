@@ -1,0 +1,18 @@
+{
+  "issue": 1952,
+  "behavior": "止まった anchor から .. で上る選択は、その anchor を作った親の世代にだけ届き、それが止まっていれば dead letters に届く。後の世代の親が、止まった子より先に識別子を引いていても、その世代には届かない",
+  "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
+  "module": "selection_incarnation",
+  "run": "parentDrawnBeforeTheChildIsNotItsParentTest",
+  "replay": "selection-incarnation",
+  "evidence": {
+    "operation": "/user/anchor の世代 1 を作り、世代 1 が子を作る前に世代 2 の識別子を引いておく（Executor::draw_actor_id_ahead）。世代 1 を止めて世代 2 を作り、from_path(世代 1 の子, \"..\") に送る",
+    "observation": "世代 2 は受け取らず、DeadLetter が出る。世代 1 が生きている間は世代 1 に届く",
+    "pending": {
+      "reach": "selection_incarnation_matches_quint_spec の CI の run の記録はまだない。手元では通った",
+      "quint": "stepBugIdOrder は invariant を破る（bugIdOrderParentReachesTheEarlyDrawnIncarnationTest）。CI の記録はない",
+      "rust": "rust_rejects_traces_that_deliver_to_a_later_incarnation が stepBugIdOrder を delivered の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "ActorTree::parent_of を識別子の大小の判定に戻した版では、selection_incarnation_matches_quint_spec が State invariant failed で落ち、stepBugIdOrder は退けられない（Ok）ことを手元で確かめた"
+    }
+  }
+}

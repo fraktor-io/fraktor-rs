@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: restart_retry_backoff
+domain_code: SRR
+requirements:
+- id: SRS-SRR-000
+  parent: null
+  title: Pekko v2.0.0 との RestartSource/Flow/Sink および RetryFlow 互換
+  description: RestartWithBackoffLogic の maxRestarts・maxRestartsWithin リセットと RetryFlowCoordinator
+    の 1-in-1-out 再試行制御が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/RestartSettings.scala:25-114
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:148-385
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:45-161
+- id: SRS-SRR-001
+  parent: SRS-SRR-000
+  title: RestartWithBackoffLogic の上限窓リセットと終了伝播
+  description: resetDeadline 超過時に restartCount を 0 へ戻し、上限到達または終了中であれば再起動せず終了を伝播すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:277-328
+- id: SRS-SRR-002
+  parent: SRS-SRR-000
+  title: RetryFlowCoordinator の再試行回数上限と上流完了待機
+  description: retryNo が maxRetries を超えない範囲で再試行し、進行中要素がある間の上流完了は放出まで待機し、未投入時の内部放出は失敗させること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:70-155

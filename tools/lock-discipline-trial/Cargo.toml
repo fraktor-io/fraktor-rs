@@ -1,0 +1,21 @@
+[package]
+name = "lock-discipline-trial"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Prototypes for lock re-entry: keys that make it a compile error (#1293) and an owner record that turns it into a panic (#1294)."
+
+[dependencies]
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+portable-atomic = { version = "1", default-features = false }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex"] }
+
+[dev-dependencies]
+# Links the execution host that names each thread, as the std adaptor's does,
+# so the detector and the bench read the context through the real path.
+kernel-test-host = { path = "../kernel-test-host" }
+
+# A workspace of its own, as the other tools crates: the prototypes are not
+# part of the product.
+[workspace]

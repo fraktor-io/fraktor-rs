@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `kill_switch.qnt` on two flows materialized from one `SharedKillSwitch` (#1896).
+//!
+//! Each flow is `source -> switch.flow -> sink` on its own `GraphInterpreter`. The replay
+//! observes the switch's signal and listeners, the async input queued on each flow's
+//! interpreter (only the switch stage has a callback), and what each source and sink saw. A flow the switch completed cancelled its
+//! upstream; a flow that finished normally did not. The fixture leaves out `lockHeld` and
+//! `inCallback` (`scripts/quint_fixtures/stream_kill_switch.py`): `shutdown` and
+//! `run_async_inputs` return only after the lock is released and the callback ended, so
+//! `releaseLock` and `exitCallback` change nothing observable here.
+
+extern crate fraktor_actor;
+
+mod support {
+  mod stream_mbt;
+
+  pub(super) use stream_mbt::{load, mismatch};
+}
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+  interpreter::{Connection, GraphInterpreter},
+  operators::FlowStage,
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+};
+use fraktor_stream_kernel_domain::termination_signal::{SignalKind, TerminationState};
+use serde::Deserialize;
+use support::{load, mismatch};
+
+const LIMIT: usize = 1_000;
+const SOURCE: usize = 0;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Action {
+  Init,
+  Materialize0,
+  Materialize1,
+  CreateUnstarted0,
+  DropUnstarted0,
+  PassElement,
+  TriggerShutdown,
+  TriggerAbort,
+  ReleaseLock,
+  Deliver0,
+  Deliver1,
+  ExitCallback,
+  IgnoredSignal,
+  FinishNormally0,
+  FinishNormally1,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+struct Snapshot {
+  st: State,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct State {
+  signal: u8,
+  signal_sets: usize,
+  ignored_signals: usize,
+  f0: u8,
+  f1: u8,
+  registered: usize,
+  pend0: bool,
+  pend1: bool,
+  term0: usize,
+  term1: usize,
+  passed: usize,
+}
+
+#[derive(Default)]
+struct Seen {
+  cancelled: bool,
+  received: usize,
+  completed: usize,
+  failed: usize,
+}
+
+type Shared = Arc<Mutex<Seen>>;
+
+struct Source(Shared);
+
+impl OutHandler for Source {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    self.0.lock().unwrap().cancelled = true;
+    cx.cancel_stage(cause);
+    Ok(())
+  }
+}
+
+struct Sink(Shared);
+
+impl InHandler for Sink {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let _element: i32 = cx.grab(InletId::new(0))?;
+    self.0.lock().unwrap().received += 1;
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.lock().unwrap().completed += 1;
+    cx.complete_stage();
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    self.0.lock().unwrap().failed += 1;
+    cx.fail_stage(error);
+    Ok(())
+  }
+}
+
+struct Materialized {
+  interpreter: GraphInterpreter,
+  seen: Shared,
+}
+
+impl Materialized {
+  fn new(switch: &SharedKillSwitch) -> Self {
+    let seen = Shared::default();
+    let mut source = StageLogic::new(vec![], vec![0]);
+    source.set_out_handler(0, Box::new(Source(seen.clone())));
+    let flow: Box<dyn FlowStage> = Box::new(switch.flow::<i32>());
+    let mut sink = StageLogic::new(vec![1], vec![]);
+    sink.set_in_handler(0, Box::new(Sink(seen.clone())));
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    let mut interpreter = GraphInterpreter::new(
+      vec![source, flow.create_logic(0, 1, &Attributes::none()), sink],
+      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
+    );
+    interpreter.init();
+    interpreter.execute(LIMIT);
+    Self { interpreter, seen }
+  }
+
+  fn upstream(&mut self, action: impl FnOnce(&mut StageContext<'_>)) {
+    self.interpreter.with_stage_context(SOURCE, action);
+    self.interpreter.execute(LIMIT);
+  }
+
+  fn phase(&self) -> u8 {
+    let seen = self.seen.lock().unwrap();
+    match (seen.failed, seen.completed, seen.cancelled) {
+      | (1.., ..) => 3,
+      | (0, 1.., true) => 2,
+      | (0, 1.., false) => 4,
+      | _ => 1,
+    }
+  }
+}
+
+struct Harness {
+  switch: SharedKillSwitch,
+  flows: [Option<Materialized>; 2],
+  unstarted0: Option<StageLogic>,
+  signal_sets: usize,
+  ignored_signals: usize,
+}
+
+impl Harness {
+  fn new() -> Self {
+    Self {
+      switch: KillSwitches::shared("switch"),
+      flows: [None, None],
+      unstarted0: None,
+      signal_sets: 0,
+      ignored_signals: 0,
+    }
+  }
+
+  fn flow(&mut self, index: usize) -> &mut Materialized {
+    self.flows[index].as_mut().expect("the flow is materialized")
+  }
+
+  fn apply(&mut self, action: Action) -> Snapshot {
+    let before = self.switch.termination_signal().state();
+    match action {
+      | Action::Init => *self = Self::new(),
+      | Action::Materialize0 => self.flows[0] = Some(Materialized::new(&self.switch)),
+      | Action::Materialize1 => self.flows[1] = Some(Materialized::new(&self.switch)),
+      | Action::CreateUnstarted0 => {
+        let flow = Box::new(self.switch.flow::<i32>());
+        self.unstarted0 = Some(flow.create_logic(0, 1, &Attributes::none()));
+      },
+      | Action::DropUnstarted0 => drop(self.unstarted0.take().expect("stage logic has been created")),
+      | Action::PassElement => {
+        let running = (0..2).find(|&index| self.flows[index].as_ref().is_some_and(|flow| flow.phase() == 1));
+        let flow = self.flow(running.expect("a flow is running"));
+        flow.upstream(|cx| cx.push(OutletId::new(0), 1_i32).expect("the source has demand"));
+      },
+      | Action::TriggerShutdown => self.switch.shutdown(),
+      | Action::TriggerAbort => self.switch.abort(StreamError::from_message("Abort")),
+      | Action::IgnoredSignal => {
+        self.ignored_signals += 1;
+        match before {
+          | TerminationState::Signaled(SignalKind::Shutdown) => self.switch.abort(StreamError::from_message("late")),
+          | _ => self.switch.shutdown(),
+        }
+      },
+      | Action::ReleaseLock | Action::ExitCallback => {},
+      | Action::Deliver0 => {
+        self.flow(0).interpreter.run_async_inputs(usize::MAX, LIMIT);
+      },
+      | Action::Deliver1 => {
+        self.flow(1).interpreter.run_async_inputs(usize::MAX, LIMIT);
+      },
+      | Action::FinishNormally0 => self.flow(0).upstream(|cx| cx.complete(OutletId::new(0))),
+      | Action::FinishNormally1 => self.flow(1).upstream(|cx| cx.complete(OutletId::new(0))),
+    }
+    if before == TerminationState::Open && self.switch.termination_signal().state() != TerminationState::Open {
+      self.signal_sets += 1;
+    }
+    self.observe()
+  }
+
+  fn observe(&self) -> Snapshot {
+    let signal = self.switch.termination_signal();
+    let phase = |index: usize| self.flows[index].as_ref().map_or(0, Materialized::phase);
+    let pending =
+      |index: usize| self.flows[index].as_ref().is_some_and(|flow| !flow.interpreter.async_inputs().is_empty());
+    let seen =
+      |index: usize, f: fn(&Seen) -> usize| self.flows[index].as_ref().map_or(0, |flow| f(&flow.seen.lock().unwrap()));
+    Snapshot {
+      st: State {
+        signal: match signal.state() {
+          | TerminationState::Open => 0,
+          | TerminationState::Signaled(SignalKind::Shutdown) => 1,
+          | TerminationState::Signaled(SignalKind::Abort) => 2,
+        },
+        signal_sets: self.signal_sets,
+        ignored_signals: self.ignored_signals,
+        f0: if self.unstarted0.is_some() { 5 } else { phase(0) },
+        f1: phase(1),
+        registered: signal.listener_count(),
+        pend0: pending(0),
+        pend1: pending(1),
+        term0: seen(0, |seen| seen.completed + seen.failed),
+        term1: seen(1, |seen| seen.completed + seen.failed),
+        passed: seen(0, |seen| seen.received) + seen(1, |seen| seen.received),
+      },
+    }
+  }
+}
+
+#[test]
+fn kill_switch_runs_replay_on_interpreter() {
+  for (run, rows) in load(include_str!("kill_switch_traces.json")) {
+    let mut harness = Harness::new();
+    assert_eq!(mismatch(&rows, |action| harness.apply(action)), None, "{run}");
+  }
+}
+
+type Divergence = (usize, Action, State, State);
+
+fn first_divergence(fixture: &str, run: &str) -> Divergence {
+  let traces = load::<Action, Snapshot>(fixture);
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("the broken mode must diverge");
+  (diff.step, diff.action, diff.actual.st, diff.expected.st)
+}
+
+#[test]
+fn kill_switch_rejects_broken_modes() {
+  let (step, action, actual, expected) = first_divergence(
+    include_str!("kill_switch_late_materialize_runs_traces.json"),
+    "lateMaterializationTerminatesImmediatelyTest",
+  );
+  assert_eq!((step, action, actual.f0, actual.registered), (3, Action::Materialize0, 3, 0));
+  assert_eq!(expected, State { f0: 1, registered: 1, term0: 0, ..actual });
+
+  let (step, action, actual, expected) =
+    first_divergence(include_str!("kill_switch_abort_completes_traces.json"), "uniqueAbortFailsFlowTest");
+  assert_eq!((step, action, actual.f0), (4, Action::Deliver0, 3));
+  assert_eq!(expected, State { f0: 2, ..actual });
+
+  let (step, action, actual, expected) =
+    first_divergence(include_str!("kill_switch_snapshot_misses_listener_traces.json"), "finishedFlowIgnoresSignalTest");
+  assert_eq!((step, action, actual.pend1), (4, Action::TriggerShutdown, true));
+  assert_eq!(expected, State { pend1: false, ..actual });
+
+  let (step, action, actual, expected) = first_divergence(
+    include_str!("kill_switch_keep_dropped_notification_traces.json"),
+    "queuedNotificationDroppedOnStopTest",
+  );
+  assert_eq!((step, action, actual.pend0), (4, Action::FinishNormally0, false));
+  assert_eq!(expected, State { pend0: true, ..actual });
+
+  let (step, action, actual, expected) = first_divergence(
+    include_str!("kill_switch_keep_unstarted_listener_traces.json"),
+    "unstartedFlowUnregistersOnDropTest",
+  );
+  assert_eq!((step, action, actual.signal, actual.registered), (2, Action::DropUnstarted0, 0, 0));
+  assert_eq!(expected, State { registered: 1, ..actual });
+}

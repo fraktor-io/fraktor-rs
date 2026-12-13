@@ -1,0 +1,3 @@
+{
+"errorTakesTheRealCauseMessageTest":[{"action":"init","line":{"event":{"cause":"Absent","causeMessage":"Missing","level":"Info","message":"Boom"},"logged":"LoggedBoom"}},{"action":"log(missingError)","line":{"event":{"cause":"Real","causeMessage":"Boom","level":"Error","message":"Missing"},"logged":"LoggedNull"}},{"action":"log({ ...missingError, cause: NoCause, causeMessage: Missing })","line":{"event":{"cause":"NoCause","causeMessage":"Missing","level":"Error","message":"Missing"},"logged":"LoggedNull"}},{"action":"log({ ...missingError, causeMessage: Missing })","line":{"event":{"cause":"Real","causeMessage":"Missing","level":"Error","message":"Missing"},"logged":"LoggedNull"}}]
+}

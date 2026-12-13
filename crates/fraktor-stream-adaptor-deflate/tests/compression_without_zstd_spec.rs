@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CompressionWithoutZstdSpec.scala`
+//! (#1900).
+//!
+//! zstd lives in its own adaptor crate, so the gzip and deflate operators work without it. The
+//! original runs them in a class loader without zstd-jni; here the test crate's dependency closure
+//! in `Cargo.lock` has no `zstd` crate, and the operators run on the deflate adaptor alone.
+
+extern crate fraktor_actor;
+
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs::read_to_string,
+};
+
+use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
+use fraktor_stream_kernel::kernel::{
+  compression::{
+    Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, ZstdCompressionSettings,
+    BEST_COMPRESSION,
+  },
+  io::ByteStringParserStage,
+  operators::FlowStage,
+};
+use fraktor_stream_port::{DeflateCodecFactoryPort, DeflateFlush, IoErrorKind};
+use fraktor_stream_testkit::testkit::LinearStreamProbe;
+
+fn lock_dependencies() -> BTreeMap<String, Vec<String>> {
+  let lock = read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).expect("Cargo.lock");
+  let mut packages = BTreeMap::new();
+  for block in lock.split("[[package]]").skip(1) {
+    let mut name = None;
+    let mut dependencies = Vec::new();
+    let mut in_dependencies = false;
+    for line in block.lines() {
+      if let Some(value) = line.strip_prefix("name = ") {
+        name = Some(value.trim_matches('"').to_owned());
+      } else if line.starts_with("dependencies = [") {
+        in_dependencies = true;
+      } else if in_dependencies && line.starts_with(']') {
+        in_dependencies = false;
+      } else if in_dependencies {
+        let entry = line.trim().trim_end_matches(',').trim_matches('"');
+        dependencies.push(entry.split(' ').next().unwrap_or(entry).to_owned());
+      }
+    }
+    packages.insert(name.expect("a package name"), dependencies);
+  }
+  packages
+}
+
+fn dependency_closure(root: &str) -> BTreeSet<String> {
+  let packages = lock_dependencies();
+  let mut seen = BTreeSet::new();
+  let mut pending = vec![root.to_owned()];
+  while let Some(name) = pending.pop() {
+    if seen.insert(name.clone()) {
+      pending.extend(packages.get(&name).into_iter().flatten().cloned());
+    }
+  }
+  seen
+}
+
+fn round_trip(encoder: Box<dyn FlowStage>, decoder: Box<dyn FlowStage>) -> String {
+  let input = vec![ByteString::from_string("hello")];
+  let chunks = LinearStreamProbe::<ByteString, ByteString>::from_elements(input, vec![encoder, decoder]).run_to_seq();
+  chunks.unwrap().iter().fold(ByteString::empty(), |all, chunk| all.concat(chunk)).decode_string()
+}
+
+fn gzip_flow() -> Box<dyn FlowStage> {
+  Box::new(CompressorStage::new(
+    || Ok(Box::new(GzipCompressor::new(&MinizDeflateCodecFactory, BEST_COMPRESSION)?) as Box<dyn Compressor>),
+    true,
+  ))
+}
+
+fn deflate_flow() -> Box<dyn FlowStage> {
+  Box::new(CompressorStage::new(
+    || Ok(Box::new(DeflateCompressor::new(&MinizDeflateCodecFactory, BEST_COMPRESSION, false)?) as Box<dyn Compressor>),
+    true,
+  ))
+}
+
+fn inflate_flow(max_bytes_per_chunk: usize, gzip: bool) -> Box<dyn FlowStage> {
+  let inflater = MinizDeflateCodecFactory.new_inflater(gzip);
+  let step = if gzip {
+    InflateDecoderStep::gzip(inflater, max_bytes_per_chunk)
+  } else {
+    InflateDecoderStep::deflate(inflater, max_bytes_per_chunk)
+  };
+  Box::new(ByteStringParserStage::new(step))
+}
+
+#[test]
+fn compression_support_gzip_and_deflate_without_zstd_jni_on_the_classpath() {
+  let closure = dependency_closure("fraktor-stream-adaptor-deflate");
+  assert!(closure.contains("miniz_oxide"), "the closure is read from Cargo.lock: {closure:?}");
+  assert!(!closure.iter().any(|name| name.starts_with("zstd")), "zstd is reachable: {closure:?}");
+
+  let gzip = round_trip(gzip_flow(), inflate_flow(64 * 1024, true));
+  let deflate = round_trip(deflate_flow(), inflate_flow(64 * 1024, false));
+  let java_deflate = round_trip(deflate_flow(), inflate_flow(1024, false));
+  let zstd_level = ZstdCompressionSettings::new().level();
+  assert_eq!(
+    format!("gzip:{gzip} deflate:{deflate} javadsl:{java_deflate} zstd-level:{zstd_level}"),
+    "gzip:hello deflate:hello javadsl:hello zstd-level:3"
+  );
+}
+
+#[test]
+fn deflater_rejects_nonempty_input_after_finishing() {
+  let mut deflater = MinizDeflateCodecFactory.new_deflater(6, false).expect("valid compressor settings");
+  let mut output = Vec::new();
+  deflater.deflate(b"first", DeflateFlush::Finish, &mut output).expect("the stream finishes");
+  let finished_size = output.len();
+
+  for flush in [DeflateFlush::None, DeflateFlush::Sync, DeflateFlush::Finish] {
+    let error =
+      deflater.deflate(b"after finish", flush, &mut output).expect_err("a finished stream cannot consume more input");
+    assert_eq!(error.kind(), IoErrorKind::IllegalState);
+    assert_eq!(output.len(), finished_size);
+  }
+}

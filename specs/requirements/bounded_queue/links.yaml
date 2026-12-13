@@ -1,0 +1,517 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bounded_queue
+domain_code: SBQ
+quint:
+  spec: crates/fraktor-stream-kernel/specs/bounded_queue.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+scenarios:
+  SCN-SBQ-001:
+    quint_runs:
+    - boundedOfferAndDeliverTest
+    quint_invariants:
+    - boundedCapacity
+    - boundedNoLostWakeup
+    - boundedEnqueuedAccounted
+    quint_actions:
+    - boundedDownstreamPull
+    - boundedPark
+    - boundedOffer
+    - boundedActivate
+    - boundedEmit
+    - boundedOfferRejected
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-100
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:117-129
+  SCN-SBQ-002:
+    quint_runs:
+    - boundedCompleteDrainsQueueTest
+    quint_invariants:
+    - boundedEnqueuedAccounted
+    - boundedDiscardOnlyOnFailure
+    - boundedDoneOnce
+    quint_actions:
+    - boundedOffer
+    - boundedComplete
+    - boundedCompleteTwice
+    - boundedOfferRejected
+    - boundedActivate
+    - boundedDownstreamPull
+    - boundedEmit
+    - boundedCompleteStage
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:103-109
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:133-138
+  SCN-SBQ-003:
+    quint_runs:
+    - boundedFailDropsQueueTest
+    - boundedCancelWhileClosedDropsQueueTest
+    quint_invariants:
+    - boundedDiscardOnlyOnFailure
+    - boundedStopClearsQueue
+    - boundedDoneOnce
+    quint_actions:
+    - boundedOffer
+    - boundedFail
+    - boundedComplete
+    - boundedStopOnFailure
+    - boundedDownstreamCancel
+    - boundedActivate
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:64-74
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:111
+    - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:142-147
+  SCN-SBQ-004:
+    quint_runs:
+    - queueBackpressureTest
+    quint_invariants:
+    - queueBounded
+    - queuePendingOnlyWhenFull
+    - queueOffersAccounted
+    quint_actions:
+    - queueOffer
+    - queueProcessOffer
+    - queueEndProcess
+    - queueDownstreamPull
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:113-123
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
+  SCN-SBQ-005:
+    quint_runs:
+    - queueCompleteAfterDrainTest
+    quint_invariants:
+    - queueCompletesAfterDrain
+    - queueNoNestedProcessing
+    quint_actions:
+    - queueOffer
+    - queueProcessOffer
+    - queueReentrantOffer
+    - queueEndProcess
+    - queueComplete
+    - queueDownstreamPull
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
+  SCN-SBQ-006:
+    quint_runs:
+    - queueFailModeOverflowTest
+    - queueFailAndAbruptStopTest
+    - queueAbruptStopFailsWatchTest
+    quint_invariants:
+    - queueStopResolvesInbox
+    - queueCompletionMatchesWatch
+    quint_actions:
+    - queueSelectFailMode
+    - queueOffer
+    - queueProcessOffer
+    - queueEndProcess
+    - queueFail
+    - queueAbruptStop
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:71-74
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:107-112
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:184-186
+  SCN-SBQ-007:
+    quint_runs:
+    - queueCancelResolvesOffersTest
+    quint_invariants:
+    - queueStopResolvesInbox
+    - queueCompletionMatchesWatch
+    quint_actions:
+    - queueOffer
+    - queueProcessOffer
+    - queueEndProcess
+    - queueDownstreamCancel
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:191-195
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:219-228
+  SCN-SBQ-008:
+    quint_runs:
+    - queueOfferWhileTerminatingDroppedTest
+    quint_invariants:
+    - queueOffersAccounted
+    - queueCompletesAfterDrain
+    quint_actions:
+    - queueOffer
+    - queueProcessOffer
+    - queueEndProcess
+    - queueComplete
+    - queueDownstreamPull
+    mbt_replays:
+    - mbt-replays/stream-bounded-queue.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:128-129
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:177-182
+    - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:197-216
+negative_control_runs:
+  bugOfferBeyondCapacityTest:
+    ears_ids:
+    - EARS-SBQ-001
+    breaks:
+    - boundedCapacity
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugOfferKeepsNeedsActivationTest:
+    ears_ids:
+    - EARS-SBQ-002
+    breaks:
+    - boundedNoLostWakeup
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugCompleteDiscardsQueuedTest:
+    ears_ids:
+    - EARS-SBQ-003
+    breaks:
+    - boundedDiscardOnlyOnFailure
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugStopKeepsQueueTest:
+    ears_ids:
+    - EARS-SBQ-004
+    breaks:
+    - boundedStopClearsQueue
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugSecondCompleteOverridesTest:
+    ears_ids:
+    - EARS-SBQ-005
+    breaks:
+    - boundedDoneOnce
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugSecondConcurrentOfferAcceptedTest:
+    ears_ids:
+    - EARS-SBQ-006
+    breaks:
+    - queueBounded
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugCompleteWithBufferedTest:
+    ears_ids:
+    - EARS-SBQ-007
+    breaks:
+    - queueCompletesAfterDrain
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugStopLeavesInboxTest:
+    ears_ids:
+    - EARS-SBQ-008
+    breaks:
+    - queueStopResolvesInbox
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugAbruptStopLeavesWatchPendingTest:
+    ears_ids:
+    - EARS-SBQ-009
+    breaks:
+    - queueCompletionMatchesWatch
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugReentrantOfferProcessedInlineTest:
+    ears_ids:
+    - EARS-SBQ-010
+    breaks:
+    - queueNoNestedProcessing
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugTerminatingOfferVanishesTest:
+    ears_ids:
+    - EARS-SBQ-011
+    breaks:
+    - queueOffersAccounted
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: not drop elements if buffer is not full
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: drop elements if buffer is full
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: buffer size cannot be less than 1
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: raise exception if the queue is completed twice
+  scenarios:
+  - SCN-SBQ-002
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: raise exception if the queue is failed twice
+  scenarios:
+  - SCN-SBQ-002
+  - SCN-SBQ-003
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: return a QueueClosed result if completed
+  scenarios:
+  - SCN-SBQ-002
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: return a Failure result if queue failed
+  scenarios:
+  - SCN-SBQ-003
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: return a Failure result if stream failed
+  scenarios:
+  - SCN-SBQ-003
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: 'only flag elements as enqueued that will also be passed to downstream in
+    the absence of cancellation or completion '
+  scenarios:
+  - SCN-SBQ-001
+  - SCN-SBQ-002
+  - SCN-SBQ-003
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: deliver bursts of messages
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: provide info about number of messages
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
+  case: can be used to create create method
+  scenarios:
+  - SCN-SBQ-001
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: emit received messages to the stream
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: be reusable
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: reject elements when back-pressuring with maxBuffer=0
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: reject elements when completed
+  scenarios:
+  - SCN-SBQ-008
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: buffer when needed
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: not fail when 0 buffer space and demand is signalled
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: wait for demand when buffer is 0
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: finish offer and complete futures when stream completed
+  scenarios:
+  - SCN-SBQ-007
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: fail future immediately when stream is already cancelled
+  scenarios:
+  - SCN-SBQ-007
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: fail stream on buffer overflow in fail mode
+  scenarios:
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: remember pull from downstream to send offered element immediately
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: fail the second (concurrent) offer in backpressure mode with default maxConcurrentPulls
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: allow to wait `n` offer futures in backpressure mode with `n` maxConcurrentPulls
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: complete watching future with failure if stream failed
+  scenarios:
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: complete watching future with failure if materializer shut down
+  scenarios:
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: wait when buffer is full and backpressure is on
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: fail offer future when stream is completed
+  scenarios:
+  - SCN-SBQ-007
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: not share future across materializations
+  scenarios:
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: buffer is empty
+  scenarios:
+  - SCN-SBQ-005
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: buffer is full
+  scenarios:
+  - SCN-SBQ-005
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: buffer is full and element is pending
+  scenarios:
+  - SCN-SBQ-005
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: no buffer is used
+  scenarios:
+  - SCN-SBQ-005
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: no buffer is used and element is pending
+  scenarios:
+  - SCN-SBQ-005
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: some elements not yet delivered to stage
+  scenarios:
+  - SCN-SBQ-006
+  gaps:
+  - GAP-SBQ-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala
+  case: materialize to a queue which is seamlessly translatable between scala and
+    java DSL
+  scenarios:
+  - SCN-SBQ-004
+  gaps:
+  - GAP-SBQ-001
+  - GAP-SBQ-002
+gaps:
+- id: GAP-SBQ-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施
+- id: GAP-SBQ-003
+  kind: modelled-subset
+  issue: '#1896'
+  note: bounded_queue.qnt の QueueSource は maxBuffer 1 と Backpressure・Fail だけを写す。maxBuffer
+    0 の分岐（QueueSource.scala:135-175）と DropHead・DropTail・DropBuffer（:85-106）は段 8C で
+    .qnt を広げてから結ぶ
+- id: GAP-SBQ-002
+  kind: java-dsl-pending
+  issue: '#1896'
+  note: Scala と Java の DSL の相互変換は Java の DSL の扱い（stream-port-plan §3.2、オーナーへの伺い）が決まるまで保留

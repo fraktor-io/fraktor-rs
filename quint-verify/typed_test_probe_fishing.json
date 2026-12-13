@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/typed_test_probe_fishing.qnt",
+  "main": "typed_test_probe_fishing",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 5,
+  "full_timeout_sec": 120
+}

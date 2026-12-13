@@ -1,0 +1,21 @@
+{
+  "issue": 1805,
+  "behavior": "unstash が buffer の先頭から取り出したメッセージは必ず振る舞いに渡し、取り出したまま失わない（Pekko v2.0.0 StashBufferImpl.scala:178-180・202-208、StashBufferSpec.scala:79-92）",
+  "spec": "crates/fraktor-actor-typed/specs/stash_buffer.qnt",
+  "module": "stash_buffer",
+  "run": "bugUnstashLosesTakenTest",
+  "replay": "stash-buffer",
+  "evidence": {
+    "operation": "3 件 stash し、unstash(behavior, 1) で 1 件取り出してから clear する",
+    "observation": "取り出した 1 件目が振る舞いに渡り、残りの 2 件は clear される。取り出して配送しない変異は messagesConserved が破れて invariant 違反になる",
+    "reach": {
+      "fixture_key": "unstashSomeTest"
+    },
+    "pending": {
+      "quint": "修正前の invariant は取り出して配送しない変異を quint run（2000 traces・15 steps・seed 42）ですり抜けた。修正後は同じ変異が [violation] になり、負の対照 bugUnstashLosesTakenTest が quint test で通ることを手元で確かめた。CI の記録はまだない",
+      "rust": "再生 stash-buffer-loses-what-it-takes が、変異の unstashSomeTest を call の段で delivered の食い違い（模型 []、Rust [1]）として退けることを手元の cargo test で確かめた。CI の記録はまだない",
+      "before_fix": "製品コードの bug ではなく仕様の漏れなので、直す前の実装は無い。修正前の仕様が変異をすり抜けたことは quint の項に書いた",
+      "reach": "正の再生（stash-buffer）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

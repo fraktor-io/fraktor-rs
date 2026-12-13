@@ -1,0 +1,3 @@
+{
+"duplicateWireAndPortOpsAttrRejectTest":[{"action":"init","in0Wired":false,"in1Wired":false,"out0Wired":false,"out1Wired":false,"buildStatus":0,"portOpsAttrRejected":false},{"action":"connectEdge00","in0Wired":true,"in1Wired":false,"out0Wired":true,"out1Wired":false,"buildStatus":0,"portOpsAttrRejected":false},{"action":"rejectPortOpsAttributes","in0Wired":true,"in1Wired":false,"out0Wired":true,"out1Wired":false,"buildStatus":0,"portOpsAttrRejected":true},{"action":"connectDuplicateRejected","in0Wired":true,"in1Wired":false,"out0Wired":true,"out1Wired":false,"buildStatus":0,"portOpsAttrRejected":true}]
+}

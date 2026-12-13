@@ -1,0 +1,19 @@
+{
+  "issue": 1548,
+  "tracking_issue": 1548,
+  "behavior": "TestProbe の非空キュー時の watch/Terminated FIFO 順序と lastSender 更新・reply（Future/Probe 双方）（Pekko v2.0.0 TestProbeSpec.scala:32,41,50,200）",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "module": "test_actor_auto_receive",
+  "run": "watchWhenQueueNonEmptyPreservesOrderTest",
+  "replay": "test-actor-auto-receive",
+  "evidence": {
+    "operation": "test_actor_auto_receive.qnt に watchStoppedWithNonEmptyQueue・replyToSender・replyToAskFuture と 2 変異（watch_non_empty_drops_terminated / reply_uses_stale_sender）を追加し、本物の TestProbe で再生・棄却を検証する",
+    "observation": "正の 11 run が本物の TestProbe と一致し、負の対照 12 本をすべて棄却する",
+    "pending": {
+      "reach": "実 TestProbe で 11 run を再生する CI ジョブの URL が未発行",
+      "quint": "test_actor_auto_receive.qnt の quint test・quint run・Apalache quint verify を確認済み",
+      "rust": "test_actor_auto_receive_mbt_test の 13 テストを実行する CI ジョブの URL が未発行",
+      "before_fix": "非空キュー時の watch/Terminated 順序と lastSender/reply が test_actor_auto_receive.qnt で未覆いだった"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 2671,
+  "behavior": "止まったローカルの routee は、原典では dead letter mailbox（閉じていて suspended でなく、メッセージも処理中も無い）に替わるので得点 0 になり、先頭なら即座に選ばれる（原典 AbstractDispatcher.scala:282、Mailboxes.scala:54-61、Mailbox.scala:48・54・140、SmallestMailbox.scala:89）",
+  "spec": "crates/fraktor-actor/specs/smallest_mailbox_routing.qnt",
+  "module": "smallest_mailbox_routing",
+  "run": "terminatedFirstTest",
+  "replay": "smallest-mailbox-routing",
+  "evidence": {
+    "operation": "実際の ActorSystem に routee を作り、先頭を止めるか Kill で止め（Kill では suspended のまま閉じる）、後ろの routee にメッセージを溜め、SmallestMailboxRoutingLogic で選んで送る",
+    "observation": "止まった先頭の routee が、suspended のまま閉じたときも得点 0 で選ばれ、送ったメッセージは dead letters に届く",
+    "pending": {
+      "reach": "CI のジョブ URL は PR 起票後に確定する。",
+      "quint": "CI のジョブ URL は PR 起票後に確定する。",
+      "rust": "CI のジョブ URL は PR 起票後に確定する。",
+      "before_fix": "PR の基点の main（071c906815）では閉じた mailbox を suspended とみなすので、正の再生の terminatedFirstTest と killedFirstTest は send の段で止まった先頭でなく後ろの routee を選んで食い違う。負の対照 smallest-mailbox-routing-closed-as-suspended がこの形を、smallest-mailbox-routing-suspended-first が suspended を閉じたより先に読む形を退ける"
+    }
+  }
+}

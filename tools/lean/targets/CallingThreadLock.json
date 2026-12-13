@@ -1,0 +1,38 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/executor.rs",
+    "crates/fraktor-actor-kernel-domain/src/executor/calling_thread_lock_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/CallingThreadLock.lean",
+    "tools/lean/CallingThreadLock/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "CallingThreadLock/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::executor::calling_thread_lock_decision::CallingThreadLockDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CallingThreadLock.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/CallingThreadLock/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/CallingThreadLock/Funs.lean"
+      }
+    ]
+  }
+}

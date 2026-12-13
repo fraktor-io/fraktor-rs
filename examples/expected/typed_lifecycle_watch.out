@@ -1,0 +1,8 @@
+master: spawn worker-a
+master: graceful shutdown
+job worker-a: PostStop
+master: PostStop
+job watched-job: PostStop
+watch: Terminated(watched-job)
+job tracked-job: PostStop
+watch_with: JobDone(tracked-job)

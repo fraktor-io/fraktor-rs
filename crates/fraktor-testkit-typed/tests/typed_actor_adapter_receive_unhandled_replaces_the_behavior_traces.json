@@ -1,0 +1,3 @@
+{
+"unhandledKeepsTheBehaviorTest":[{"action":"init","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"0"},"lastOrder":"","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"}},{"action":"messageUnhandled","behaviorVersion":{"#bigint":"2"},"lastHandledBy":{"#bigint":"1"},"lastOrder":"","unhandledCount":{"#bigint":"1"},"lastLogger":"","childDelivered":{"#bigint":"0"}},{"action":"messageSame","behaviorVersion":{"#bigint":"2"},"lastHandledBy":{"#bigint":"2"},"lastOrder":"","unhandledCount":{"#bigint":"1"},"lastLogger":"","childDelivered":{"#bigint":"0"}}]
+}

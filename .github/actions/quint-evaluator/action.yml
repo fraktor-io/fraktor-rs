@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Quint Rust evaluator
+description: >-
+  Puts the Rust evaluator that quint runs into its cache directory, checked
+  against digests pinned per evaluator version and architecture. Run it after
+  `npm ci`, which installs quint and names the evaluator version.
+inputs:
+  token:
+    description: Token for downloading the evaluator from the quint releases
+    required: true
+runs:
+  using: composite
+  steps:
+    # quint's default backend is a Rust evaluator that quint downloads on first
+    # use through the unauthenticated GitHub releases API, and only from the
+    # first page of that listing. The evaluator is cached here, and fetched with
+    # the job token on a cache miss, so quint finds it and never calls the API.
+    # The release assets are mutable, so the archive and the executable are
+    # checked against sha256 digests pinned per evaluator version and
+    # architecture; a quint upgrade that brings a new evaluator version fails
+    # until its digests are added below.
+    - name: Rust evaluator version
+      id: evaluator
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" != Linux ]; then
+          echo "::error::the evaluator digests below are for Linux, not $RUNNER_OS"
+          exit 1
+        fi
+        version=$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
+        case $version/$RUNNER_ARCH in
+          v0.8.0/X64)
+            target=x86_64-unknown-linux-gnu
+            archive_sha256=774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51
+            executable_sha256=e9ddf0b63e9275b8684fb5b3a12f1f3e960851610260853ece9ffdea6c0857c0
+            ;;
+          v0.8.0/ARM64)
+            target=aarch64-unknown-linux-gnu
+            archive_sha256=bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef
+            executable_sha256=5482f85645f6cd9dfc19cdba8e2fe2592ff7f6a246074e96d3c770ab68cc91c7
+            ;;
+          *)
+            echo "::error::no pinned digests for Rust evaluator $version on $RUNNER_ARCH; add them to the action .github/actions/quint-evaluator/action.yml"
+            exit 1
+            ;;
+        esac
+        {
+          echo "version=$version"
+          echo "target=$target"
+          echo "dir=$HOME/.quint/rust-evaluator-$version"
+          echo "archive_sha256=$archive_sha256"
+          echo "executable_sha256=$executable_sha256"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      id: evaluator_cache
+      with:
+        path: ${{ steps.evaluator.outputs.dir }}
+        key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.version }}-${{ steps.evaluator.outputs.executable_sha256 }}
+    - name: fetch the Rust evaluator
+      if: steps.evaluator_cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ steps.evaluator.outputs.version }}
+        DIR: ${{ steps.evaluator.outputs.dir }}
+        TARGET: ${{ steps.evaluator.outputs.target }}
+        ARCHIVE_SHA256: ${{ steps.evaluator.outputs.archive_sha256 }}
+        EXECUTABLE_SHA256: ${{ steps.evaluator.outputs.executable_sha256 }}
+      run: |
+        set -euo pipefail
+        if [ -x "$DIR/quint_evaluator" ] \
+           && echo "$EXECUTABLE_SHA256  $DIR/quint_evaluator" | sha256sum -c - >/dev/null 2>&1; then
+          exit 0
+        fi
+        archive="$RUNNER_TEMP/quint_evaluator.tar.gz"
+        attempts="${QUINT_EVALUATOR_FETCH_ATTEMPTS:-3}"
+        sleep_base="${QUINT_EVALUATOR_FETCH_RETRY_SLEEP:-10}"
+        timeout_sec="${QUINT_EVALUATOR_FETCH_TIMEOUT_SEC:-120}"
+        # A merge group run cannot read another merge group's cache, and the
+        # runs on main that save it are X64, so the ARM64 runs download here
+        # every time unless the runner image pre-installs the pinned binary;
+        # transient API errors (HTTP 502) and corrupted transfers are retried
+        # with a per-attempt timeout and archive digest verification.
+        for (( attempt = 1; attempt <= attempts; attempt++ )); do
+          rm -f "$archive"
+          if timeout "$timeout_sec" gh release download "evaluator/$VERSION" --repo informalsystems/quint \
+               --pattern "quint_evaluator-$TARGET.tar.gz" --output "$archive" --clobber \
+             && echo "$ARCHIVE_SHA256  $archive" | sha256sum -c -; then
+            break
+          fi
+          rm -f "$archive"
+          echo "quint-evaluator fetch attempt $attempt/$attempts failed" >&2
+          if [ "$attempt" -eq "$attempts" ]; then exit 1; fi
+          sleep $((attempt * sleep_base))
+        done
+        rm -rf "$DIR"
+        mkdir -p "$DIR"
+        tar -xzf "$archive" -C "$DIR"
+        rm -f "$archive"
+    - name: check the Rust evaluator
+      shell: bash
+      env:
+        DIR: ${{ steps.evaluator.outputs.dir }}
+        EXECUTABLE_SHA256: ${{ steps.evaluator.outputs.executable_sha256 }}
+      run: |
+        set -euo pipefail
+        test -x "$DIR/quint_evaluator"
+        echo "$EXECUTABLE_SHA256  $DIR/quint_evaluator" | sha256sum -c -

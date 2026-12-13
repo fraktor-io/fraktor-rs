@@ -1,0 +1,346 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/MaterializerWithAttributesSpec.scala": {
+      "cases": [
+        {
+          "line": 72,
+          "name": "apply its attributes to streams it materializes"
+        },
+        {
+          "line": 84,
+          "name": "let attributes on the stream override the materializer default attributes"
+        },
+        {
+          "line": 102,
+          "name": "apply its attributes to streams it materializes"
+        }
+      ],
+      "lines": 115
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/StreamDispatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 24,
+          "name": "be the same as the default blocking io dispatcher for actors"
+        },
+        {
+          "line": 34,
+          "name": "be the same as the default blocking io dispatcher for actors"
+        }
+      ],
+      "lines": 43
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala": {
+      "cases": [
+        {
+          "line": 155,
+          "name": "give access to the least specific attribute"
+        },
+        {
+          "line": 160,
+          "name": "give access to the most specific attribute value"
+        },
+        {
+          "line": 165,
+          "name": "return a mandatory value without allocating a some"
+        },
+        {
+          "line": 175,
+          "name": "be appended with addAttributes"
+        },
+        {
+          "line": 192,
+          "name": "be replaced withAttributes directly on a stage"
+        },
+        {
+          "line": 209,
+          "name": "be overridable on a module basis"
+        },
+        {
+          "line": 220,
+          "name": "keep the outermost attribute as the least specific"
+        },
+        {
+          "line": 238,
+          "name": "make the attributes on fromGraph(single-source-stage) Source behave the same as the stage itself"
+        },
+        {
+          "line": 253,
+          "name": "make the attributes on Source.fromGraph source behave the same as the stage itself"
+        },
+        {
+          "line": 273,
+          "name": "not replace stage specific attributes with attributes on surrounding composite source"
+        },
+        {
+          "line": 289,
+          "name": "make the attributes on Sink.fromGraph source behave the same as the stage itself"
+        },
+        {
+          "line": 307,
+          "name": "use the initial attributes for dispatcher"
+        },
+        {
+          "line": 314,
+          "name": "use an explicit attribute on the stage to select dispatcher"
+        },
+        {
+          "line": 327,
+          "name": "use the most specific dispatcher when another one is defined on a surrounding composed graph"
+        },
+        {
+          "line": 340,
+          "name": "not change dispatcher from one defined on a surrounding graph"
+        },
+        {
+          "line": 355,
+          "name": "change dispatcher when defined directly on top of the async boundary"
+        },
+        {
+          "line": 367,
+          "name": "change dispatcher when defined on the async call"
+        },
+        {
+          "line": 403,
+          "name": "make the attributes on fromGraph(flow-stage) Flow behave the same as the stage itself"
+        },
+        {
+          "line": 421,
+          "name": "handle attributes on a composed flow"
+        },
+        {
+          "line": 448,
+          "name": "get input buffer size from surrounding .addAttributes (closest)"
+        },
+        {
+          "line": 484,
+          "name": "get input buffer size from surrounding .addAttributes (wrapping)"
+        },
+        {
+          "line": 519,
+          "name": "get input buffer size from async(dispatcher, inputBufferSize)"
+        },
+        {
+          "line": 562,
+          "name": "make the attributes on fromGraph(sink-stage) Sink behave the same as the stage itself"
+        },
+        {
+          "line": 584,
+          "name": "not change dispatcher from one defined on a surrounding graph"
+        },
+        {
+          "line": 600,
+          "name": "change dispatcher when defined directly on top of the async boundary"
+        },
+        {
+          "line": 613,
+          "name": "make the attributes on Source.fromGraph source behave the same as the stage itself"
+        },
+        {
+          "line": 629,
+          "name": "make the attributes on Flow.fromGraph source behave the same as the stage itself"
+        },
+        {
+          "line": 651,
+          "name": "make the attributes on Sink.fromGraph source behave the same as the stage itself"
+        },
+        {
+          "line": 677,
+          "name": "be defaults and not used when more specific attributes are found"
+        },
+        {
+          "line": 721,
+          "name": "allow for specifying a custom default dispatcher"
+        },
+        {
+          "line": 737,
+          "name": "use the default-io-dispatcher by default"
+        },
+        {
+          "line": 746,
+          "name": "allow for specifying a custom default io-dispatcher"
+        }
+      ],
+      "lines": 766
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDispatcherSpec.scala": {
+      "cases": [],
+      "lines": 49
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "have an op with a different dispatcher"
+        },
+        {
+          "line": 43,
+          "name": "have a nested flow with a different dispatcher"
+        },
+        {
+          "line": 53,
+          "name": "have multiple levels of nesting"
+        },
+        {
+          "line": 69,
+          "name": "include name in toString"
+        },
+        {
+          "line": 78,
+          "name": "have an op section with a different dispatcher and name"
+        }
+      ],
+      "lines": 108
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "expose materializer"
+        },
+        {
+          "line": 38,
+          "name": "expose attributes"
+        },
+        {
+          "line": 46,
+          "name": "propagate materialized value"
+        },
+        {
+          "line": 56,
+          "name": "propagate attributes"
+        },
+        {
+          "line": 66,
+          "name": "propagate attributes when nested"
+        },
+        {
+          "line": 78,
+          "name": "preserve attributes of inner source"
+        },
+        {
+          "line": 90,
+          "name": "give priority to attributes of inner source"
+        },
+        {
+          "line": 104,
+          "name": "handle factory failure"
+        },
+        {
+          "line": 115,
+          "name": "handle materialization failure"
+        },
+        {
+          "line": 130,
+          "name": "expose materializer"
+        },
+        {
+          "line": 138,
+          "name": "expose attributes"
+        },
+        {
+          "line": 146,
+          "name": "propagate materialized value"
+        },
+        {
+          "line": 156,
+          "name": "propagate attributes"
+        },
+        {
+          "line": 166,
+          "name": "propagate attributes when nested"
+        },
+        {
+          "line": 178,
+          "name": "preserve attributes of inner flow"
+        },
+        {
+          "line": 190,
+          "name": "give priority to attributes of inner flow"
+        },
+        {
+          "line": 204,
+          "name": "handle factory failure"
+        },
+        {
+          "line": 215,
+          "name": "handle materialization failure"
+        },
+        {
+          "line": 230,
+          "name": "expose materializer"
+        },
+        {
+          "line": 238,
+          "name": "expose attributes"
+        },
+        {
+          "line": 246,
+          "name": "propagate materialized value"
+        },
+        {
+          "line": 254,
+          "name": "propagate attributes"
+        },
+        {
+          "line": 264,
+          "name": "propagate attributes when nested"
+        },
+        {
+          "line": 276,
+          "name": "preserve attributes of inner sink"
+        },
+        {
+          "line": 288,
+          "name": "give priority to attributes of inner sink"
+        },
+        {
+          "line": 302,
+          "name": "handle factory failure"
+        },
+        {
+          "line": 311,
+          "name": "handle materialization failure"
+        }
+      ],
+      "lines": 322
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 37,
+          "name": "allow conversion from scala to java"
+        },
+        {
+          "line": 42,
+          "name": "allow conversion from java to scala"
+        }
+      ],
+      "lines": 48
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Attributes.scala": {
+      "lines": 1049
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala": {
+      "lines": 86
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala": {
+      "lines": 1037
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala": {
+      "lines": 792
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala": {
+      "lines": 1152
+    }
+  },
+  "ref": "v2.0.0"
+}

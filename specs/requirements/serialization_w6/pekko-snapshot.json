@@ -1,0 +1,26 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala": {
+      "cases": [
+        {
+          "line": 114,
+          "name": "find async serializers"
+        },
+        {
+          "line": 124,
+          "name": "logs warning if sync methods called"
+        },
+        {
+          "line": 130,
+          "name": "have Java API for async serializers that delegate to the CS methods"
+        }
+      ],
+      "lines": 142
+    },
+    "actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala": {
+      "lines": 96
+    }
+  },
+  "ref": "v2.0.0"
+}

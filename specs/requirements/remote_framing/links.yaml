@@ -1,0 +1,344 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_framing
+domain_code: RFR
+quint:
+  specs:
+  - spec: crates/fraktor-remote-kernel/specs/remote_framing.qnt
+    model_internal: [init, step, reopen]
+  - spec: crates/fraktor-remote-kernel/specs/remote_outbound_framing.qnt
+    model_internal: [init, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+scenarios:
+  SCN-RFR-001:
+    quint_runs:
+    - remote_framing::legacyAndCustomMagicTest
+    quint_invariants:
+    - remote_framing::acceptedConnectionMagic
+    quint_actions:
+    - remote_framing::readMagic
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:164-188
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-142
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
+  SCN-RFR-002:
+    quint_runs:
+    - remote_framing::connectionHeaderTest
+    - remote_framing::chunkedFramesTest
+    quint_invariants:
+    - remote_framing::recognizedStream
+    - remote_framing::completeFramesOnly
+    quint_actions:
+    - remote_framing::readStreamId
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-140
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:69-95
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
+  SCN-RFR-003:
+    quint_runs:
+    - remote_framing::rejectsWrongHeaderTest
+    - remote_framing::unknownStreamWaitsForFrameTest
+    quint_invariants:
+    - remote_framing::acceptedConnectionMagic
+    - remote_framing::recognizedStream
+    quint_actions:
+    - remote_framing::readMagic
+    - remote_framing::readStreamId
+    - remote_framing::beginEmit
+    - remote_framing::endInput
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::inbound_connection_reports_eof_and_routing_failures_separately
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:83-87
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:176-181
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
+  SCN-RFR-004:
+    quint_runs:
+    - remote_framing::frameLimitsTest
+    - remote_framing::connectionHeaderTest
+    quint_invariants:
+    - remote_framing::boundedFrame
+    quint_actions:
+    - remote_framing::readLength
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-131
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:113-152
+  SCN-RFR-005:
+    quint_runs:
+    - remote_framing::chunkedFramesTest
+    quint_invariants:
+    - remote_framing::completeFramesOnly
+    quint_actions:
+    - remote_framing::readLength
+    - remote_framing::readBody
+    - remote_framing::beginEmit
+    - remote_framing::finishEmit
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:118-140
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:89-110
+  SCN-RFR-006:
+    quint_runs:
+    - remote_framing::endOfInputTest
+    quint_invariants:
+    - remote_framing::closedInputReleased
+    quint_actions:
+    - remote_framing::readMagic
+    - remote_framing::endInput
+    - remote_framing::cancelConnection
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-111
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-131
+    - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala:154-162
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:140-149
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:165-172
+  SCN-RFR-008:
+    quint_runs:
+    - remote_framing::endAfterDeliveredFrameTest
+    - remote_framing::endDrainsCompleteFramesTest
+    quint_invariants:
+    - remote_framing::endedInputSettles
+    - remote_framing::endDrainsCompleteFrames
+    - remote_framing::closedInputReleased
+    quint_actions:
+    - remote_framing::readLength
+    - remote_framing::readBodyThen
+    - remote_framing::endInputLater
+    - remote_framing::beginEmit
+    - remote_framing::finishEmit
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    - mbt-replays/remote-framing-mutants.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::complete_frames_are_delivered_in_order_when_input_ends_before_delivery
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_rejects_each_mutant
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-116
+  SCN-RFR-007:
+    quint_runs:
+    - remote_framing::chunkedFramesTest
+    quint_invariants:
+    - remote_framing::emissionIsExclusive
+    quint_actions:
+    - remote_framing::readDuringEmit
+    - remote_framing::finishEmit
+    mbt_replays:
+    - mbt-replays/remote-framing.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_framing_mbt_test.rs::remote_framing_runs_replay
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:120-138
+  SCN-RFR-009:
+    quint_runs: [remote_outbound_framing::outboundLimitAndContinuationTest, remote_outbound_framing::chunkLimitsAndContinuationTest]
+    quint_invariants:
+    - remote_outbound_framing::framesFitLane
+    - remote_outbound_framing::headerPrecedesFrames
+    - remote_outbound_framing::oneResultPerMessage
+    - remote_outbound_framing::chunkCapacity
+    - remote_outbound_framing::rejectedBufferIsFrozen
+    quint_actions:
+    - remote_outbound_framing::openLane
+    - remote_outbound_framing::push
+    - remote_outbound_framing::beginChunks
+    - remote_outbound_framing::appendChunk
+    - remote_outbound_framing::finishChunks
+    mbt_replays:
+    - mbt-replays/remote-outbound-framing.json
+    - mbt-replays/remote-outbound-framing-mutants.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_replay
+    - crates/fraktor-remote-kernel/tests/remote_outbound_framing_mbt_test.rs::outbound_limits_reject_mutants
+    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::envelope_capacity_includes_the_boundary_and_stays_rejected
+    - crates/fraktor-remote-kernel/src/kernel/connection/outbound_connection_test.rs::chunks_after_overflow_do_not_grow_the_frame
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:153-157
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:189-209
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
+negative_control_runs:
+  remote_outbound_framing::bugReviveRejectedChunkTest:
+    ears_ids: [EARS-RFR-008]
+    breaks: [remote_outbound_framing::rejectedBufferIsFrozen]
+    mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:185-209
+  remote_outbound_framing::bugWriteOversizeFrameTest:
+    ears_ids: [EARS-RFR-008]
+    breaks: [remote_outbound_framing::framesFitLane]
+    mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
+  remote_framing::bugDiscardCompleteAtEofTest:
+    ears_ids:
+    - EARS-RFR-006
+    breaks:
+    - remote_framing::endDrainsCompleteFrames
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
+  remote_framing::bugSettleAtLengthOnlyTest:
+    ears_ids:
+    - EARS-RFR-006
+    breaks:
+    - remote_framing::endedInputSettles
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-88
+  remote_framing::bugAcceptUnconfiguredMagicTest:
+    ears_ids:
+    - EARS-RFR-002
+    breaks:
+    - remote_framing::acceptedConnectionMagic
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
+  remote_framing::bugRouteUnknownStreamTest:
+    ears_ids:
+    - EARS-RFR-003
+    breaks:
+    - remote_framing::recognizedStream
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:337-348
+  remote_framing::bugUseLargeLimitForOrdinaryTest:
+    ears_ids:
+    - EARS-RFR-004
+    breaks:
+    - remote_framing::boundedFrame
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-131
+  remote_framing::bugEmitPartialFrameTest:
+    ears_ids:
+    - EARS-RFR-005
+    breaks:
+    - remote_framing::completeFramesOnly
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:118-131
+  remote_framing::bugKeepInputAfterTruncationTest:
+    ears_ids:
+    - EARS-RFR-006
+    breaks:
+    - remote_framing::closedInputReleased
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:82-105
+  remote_framing::bugReadDuringEmissionTest:
+    ears_ids:
+    - EARS-RFR-007
+    breaks:
+    - remote_framing::emissionIsExclusive
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
+source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: grab streamId from connection header
+  scenarios:
+  - SCN-RFR-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: grab streamId from connection header in single chunk
+  scenarios:
+  - SCN-RFR-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: reject invalid magic
+  scenarios:
+  - SCN-RFR-003
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: include streamId in each frame
+  scenarios:
+  - SCN-RFR-002
+  - SCN-RFR-005
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: parse frames from random chunks
+  scenarios:
+  - SCN-RFR-005
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: reject a frame that exceeds the maximum frame size
+  scenarios:
+  - SCN-RFR-004
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: reject a frame with a negative declared length
+  scenarios:
+  - SCN-RFR-004
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: accept a frame at exactly the maximum frame size
+  scenarios:
+  - SCN-RFR-004
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: accept, on the large-message stream, a frame over the ordinary maximum but within the large maximum
+  scenarios:
+  - SCN-RFR-004
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: reject, on the ordinary stream, a frame over the ordinary maximum even though it is within the large maximum
+  scenarios:
+  - SCN-RFR-004
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: report truncated frames
+  scenarios:
+  - SCN-RFR-006
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: work with empty stream
+  scenarios:
+  - SCN-RFR-006
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: use default PEKK magic
+  scenarios:
+  - SCN-RFR-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: accept custom magic
+  scenarios:
+  - SCN-RFR-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: reject wrong magic
+  scenarios:
+  - SCN-RFR-003
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  case: accept legacy AKKA magic
+  scenarios:
+  - SCN-RFR-001
+gaps:
+- id: GAP-RFR-001
+  issue: '#179'
+  reason: TcpFramingSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-framing*.json に登録した。設定済み magic の受理（EARS-RFR-001）を破る Quint の負の対照 run は段 1A の仕様に無く、追加を #179 で追跡する。
+  ears_ids:
+  - EARS-RFR-001

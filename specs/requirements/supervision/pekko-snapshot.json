@@ -1,0 +1,218 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "ensure that employee stays dead after max restarts within time range"
+        },
+        {
+          "line": 90,
+          "name": "ensure that employee is immortal without max restarts and time range"
+        },
+        {
+          "line": 114,
+          "name": "ensure that employee restarts after number of crashes not within time range"
+        },
+        {
+          "line": 172,
+          "name": "ensure that employee is not restarted after max retries"
+        },
+        {
+          "line": 223,
+          "name": "ensure that employee is not restarted within time range"
+        }
+      ],
+      "lines": 278
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala": {
+      "cases": [
+        {
+          "line": 769,
+          "name": "restart manager and workers in AllForOne"
+        },
+        {
+          "line": 792,
+          "name": "send notification to supervisor when permanent failure"
+        },
+        {
+          "line": 817,
+          "name": "resume children after Resume"
+        },
+        {
+          "line": 834,
+          "name": "suspend children while failing"
+        },
+        {
+          "line": 863,
+          "name": "handle failure in creation when supervision strategy returns Resume and Restart"
+        },
+        {
+          "line": 916,
+          "name": "survive being stressed"
+        }
+      ],
+      "lines": 943
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala": {
+      "cases": [
+        {
+          "line": 45,
+          "name": "restart a crashing actor and its dispatcher for any dispatcher"
+        },
+        {
+          "line": 86,
+          "name": "be able to create named children in its constructor"
+        },
+        {
+          "line": 101,
+          "name": "be able to recreate child when old child is Terminated"
+        },
+        {
+          "line": 125,
+          "name": "not be able to recreate child when old child is alive"
+        },
+        {
+          "line": 143,
+          "name": "be able to create a similar kid in the fault handling strategy"
+        },
+        {
+          "line": 164,
+          "name": "have access to the failing child’s reference in supervisorStrategy"
+        }
+      ],
+      "lines": 181
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala": {
+      "cases": [
+        {
+          "line": 234,
+          "name": "not restart child more times than permitted"
+        },
+        {
+          "line": 242,
+          "name": "restart properly when same instance is returned"
+        },
+        {
+          "line": 294,
+          "name": "not restart temporary actor"
+        },
+        {
+          "line": 302,
+          "name": "start server for nested supervisor hierarchy"
+        },
+        {
+          "line": 308,
+          "name": "kill single actor OneForOne"
+        },
+        {
+          "line": 313,
+          "name": "call-kill-call single actor OneForOne"
+        },
+        {
+          "line": 320,
+          "name": "kill single actor AllForOne"
+        },
+        {
+          "line": 325,
+          "name": "call-kill-call single actor AllForOne"
+        },
+        {
+          "line": 332,
+          "name": "kill multiple actors OneForOne 1"
+        },
+        {
+          "line": 337,
+          "name": "kill multiple actors OneForOne 2"
+        },
+        {
+          "line": 342,
+          "name": "call-kill-call multiple actors OneForOne"
+        },
+        {
+          "line": 356,
+          "name": "kill multiple actors AllForOne"
+        },
+        {
+          "line": 366,
+          "name": "call-kill-call multiple actors AllForOne"
+        },
+        {
+          "line": 384,
+          "name": "one-way kill single actor OneForOne"
+        },
+        {
+          "line": 391,
+          "name": "one-way call-kill-call single actor OneForOne"
+        },
+        {
+          "line": 403,
+          "name": "restart killed actors in nested supervisor hierarchy"
+        },
+        {
+          "line": 421,
+          "name": "attempt restart when exception during restart"
+        },
+        {
+          "line": 462,
+          "name": "not lose system messages when a NonFatal exception occurs when processing a system message"
+        },
+        {
+          "line": 512,
+          "name": "creating a top-level actor"
+        },
+        {
+          "line": 518,
+          "name": "creating a normal child actor"
+        },
+        {
+          "line": 529,
+          "name": "creating a top-level router"
+        },
+        {
+          "line": 535,
+          "name": "creating a router"
+        },
+        {
+          "line": 548,
+          "name": "supervise exceptions on child actor initialize"
+        },
+        {
+          "line": 574,
+          "name": "restarts a child infinitely if maxNrOfRetries = -1 and withinTimeRange = Duration.Inf"
+        },
+        {
+          "line": 591,
+          "name": "treats maxNrOfRetries = -1 as maxNrOfRetries = 1 if withinTimeRange is non-infinite Duration"
+        },
+        {
+          "line": 603,
+          "name": "treats withinTimeRange = Duration.Inf as a single infinite restart window"
+        },
+        {
+          "line": 616,
+          "name": "respects maxNrOfRetries with withinTimeRange whose toMillis exceeds Int.MaxValue (OneForOneStrategy)"
+        },
+        {
+          "line": 629,
+          "name": "respects maxNrOfRetries with withinTimeRange whose toMillis exceeds Int.MaxValue (AllForOneStrategy)"
+        }
+      ],
+      "lines": 642
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "be able to kill the middle actor and see itself and its child restarted"
+        }
+      ],
+      "lines": 51
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala": {
+      "lines": 679
+    }
+  },
+  "ref": "v2.0.0"
+}

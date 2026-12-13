@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
+  "source": "crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "closed_mailbox_routing_replay_test",
+  "test": "closed_child_matches_quint",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/closed_mailbox_routing_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

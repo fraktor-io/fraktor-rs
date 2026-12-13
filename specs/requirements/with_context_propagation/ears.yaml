@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: with_context_propagation
+domain_code: SWC
+requirements:
+- id: EARS-SWC-001
+  parent: SRS-SWC-001
+  pattern: ubiquitous
+  text: SourceWithContext および FlowWithContext は、常に map や filter などの変換前後で要素と紐づく文脈を入れ替えずに保持しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/SourceWithContext.scala:109-155
+- id: EARS-SWC-002
+  parent: SRS-SWC-001
+  pattern: ubiquitous
+  text: FlowWithContextOps の mapConcat は、常に展開された各要素へ元の文脈を複製して付与しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:120-165
+- id: EARS-SWC-003
+  parent: SRS-SWC-001
+  pattern: ubiquitous
+  text: FlowWithContextOps の grouped および sliding は、常に出力要素列と出力文脈列の長さを一致させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:250-340
+- id: EARS-SWC-004
+  parent: SRS-SWC-001
+  pattern: ubiquitous
+  text: alsoTo と alsoToContext は、常に要素側 Sink へ文脈を混入させずに要素と文脈を分離配送しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala:149-164
+- id: EARS-SWC-005
+  parent: SRS-SWC-001
+  pattern: ubiquitous
+  text: FlowWithContext の unsafeDataVia は、常に入力順を保ち入力ごとに正確に 1 要素を出力する内部フロー変換後に元の文脈との対を維持しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala:130-143

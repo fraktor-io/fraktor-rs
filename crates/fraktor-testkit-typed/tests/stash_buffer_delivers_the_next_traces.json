@@ -1,0 +1,3 @@
+{
+"unstashSomeTest":[{"action":"init","buffer":[],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1,2],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1,2,3],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"call(1, [])","buffer":[2,3],"delivered":[2],"overflows":0,"requested":1,"reactions":[]},{"action":"clear","buffer":[],"delivered":[2],"overflows":0,"requested":1,"reactions":[]}]
+}

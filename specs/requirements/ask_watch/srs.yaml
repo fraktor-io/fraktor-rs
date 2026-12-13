@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: ask_watch
+domain_code: SAW
+requirements:
+- id: SRS-SAW-000
+  parent: null
+  title: Pekko v2.0.0 との Flow.ask・Flow.watch 互換
+  description: parallelism 個までの応答待ち、上流の順の放出、応答の失敗と型違いの監督、対象の終了の失敗と名前、取り消しが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1517-1560
+- id: SRS-SAW-001
+  parent: SRS-SAW-000
+  title: 順序つきの応答待ち
+  description: 応答待ちを parallelism 個に抑え、応答を上流の順に要求の範囲で放出すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1517-1535
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1355-1495
+- id: SRS-SAW-002
+  parent: SRS-SAW-000
+  title: 応答の失敗と監督
+  description: Status.Failure・タイムアウト・型違いを監督の判断に渡し、Stop なら失敗し Resume なら飛ばすこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1399-1407
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1458-1486
+  - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-625
+- id: SRS-SAW-003
+  parent: SRS-SAW-000
+  title: 対象の監視と取り消し
+  description: 対象の終了で名前つきの WatchedActorTerminatedException により失敗し、取り消しで応答待ちを捨てること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1609-1637
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1530-1534

@@ -1,0 +1,155 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala": {
+      "cases": [
+        {
+          "line": 85,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 90,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 142,
+          "name": "works in number example for mergePreferred"
+        },
+        {
+          "line": 157,
+          "name": "works in number example for mergePrioritized"
+        },
+        {
+          "line": 171,
+          "name": "works in number example for mergePrioritizedN"
+        },
+        {
+          "line": 188,
+          "name": "works in number example for merge sorted"
+        },
+        {
+          "line": 205,
+          "name": "works in number example for merge"
+        }
+      ],
+      "lines": 217
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala": {
+      "cases": [
+        {
+          "line": 127,
+          "name": "work with one-way merge"
+        }
+      ],
+      "lines": 167
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "prefer selected input more than others"
+        },
+        {
+          "line": 64,
+          "name": "eventually pass through all elements without corrupting the ordering"
+        },
+        {
+          "line": 87,
+          "name": "disallow multiple preferred inputs"
+        },
+        {
+          "line": 104,
+          "name": "disallow multiple outputs"
+        }
+      ],
+      "lines": 123
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "stream data from all sources"
+        },
+        {
+          "line": 50,
+          "name": "stream data with priority"
+        },
+        {
+          "line": 80,
+          "name": "stream data when only one source produces"
+        },
+        {
+          "line": 109,
+          "name": "stream data with priority when only two sources produce"
+        },
+        {
+          "line": 149,
+          "name": "get Priority from graph"
+        }
+      ],
+      "lines": 189
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala": {
+      "cases": [
+        {
+          "line": 40,
+          "name": "stream data from all sources"
+        },
+        {
+          "line": 63,
+          "name": "stream data with priority"
+        },
+        {
+          "line": 93,
+          "name": "stream data when only one source produces"
+        },
+        {
+          "line": 122,
+          "name": "stream data with priority when only two sources produce"
+        }
+      ],
+      "lines": 170
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSequenceSpec.scala": {
+      "cases": [],
+      "lines": 96
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSortedSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "work in the nominal case"
+        }
+      ],
+      "lines": 62
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala": {
+      "cases": [
+        {
+          "line": 77,
+          "name": "work with one-way merge"
+        },
+        {
+          "line": 91,
+          "name": "work with n-way merge"
+        },
+        {
+          "line": 171,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 176,
+          "name": "work with one delayed failed and one nonempty publisher"
+        }
+      ],
+      "lines": 211
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/MergeLatest.scala": {
+      "lines": 98
+    }
+  },
+  "ref": "v2.0.0"
+}

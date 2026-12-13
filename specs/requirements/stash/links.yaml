@@ -1,0 +1,261 @@
+# SPDX-License-Identifier: Apache-2.0
+# stash の結び（#2088）。読むのは tools/requirements-trace/requirements_trace.py。
+# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+domain: stash
+domain_code: STASH
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/bounded_stash.qnt
+      invariant_root: invariant
+      # 空の stash に対する unstashAll も MBT は再生する。
+      step_action: replayStep
+      model_internal: [init]
+    - spec: crates/fraktor-actor/specs/classic_stash_protocol.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, quiesce]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+# この領域が全部のケースを受け持つ台帳（ledger/nodes.yaml）のノード。
+# typed Stash 系の原典ケースは、対応する仕様に other_domain で結ぶ。
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+
+scenarios:
+  SCN-STASH-001:
+    quint_runs: [bounded_stash::overflowDropsTheOldestTest]
+    quint_invariants: [bounded_stash::stashWithinCapacity, bounded_stash::noLossNoDuplication, bounded_stash::deadLettersAreOldestOnOverflow]
+    quint_actions: [bounded_stash::tell, bounded_stash::stashNext, bounded_stash::unstashAll]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_dead_letters_on_unstash_overflow_via_dispatcher
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_dead_letters_on_unstash_overflow_via_mailbox
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_resolves_stash_capacity_through_dispatcher_aliases
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:217-251
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:122-136
+  SCN-STASH-002:
+    quint_runs: [bounded_stash::stopReturnsTheStashInOrderTest]
+    quint_invariants: [bounded_stash::noLossNoDuplication]
+    quint_actions: [bounded_stash::tell, bounded_stash::stashNext, bounded_stash::stop]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_stop_counts_the_queued_backlog_against_the_mailbox_capacity
+      - crates/fraktor-actor/tests/context_stash_test.rs::a_stop_releases_the_stash_and_a_new_actor_does_not_inherit_it
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:93-101
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:133-136
+  SCN-STASH-003:
+    quint_runs: [bounded_stash::overflowedTerminatedIsReceivedOnceTest]
+    quint_invariants: [bounded_stash::overflowedTerminatedCanBeReceived, bounded_stash::noLossNoDuplication]
+    quint_actions: [bounded_stash::stashTerminated, bounded_stash::tell, bounded_stash::unstashAll, bounded_stash::handleOne, bounded_stash::resendTerminated]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/context_stash_test.rs::an_unstashed_terminated_is_received_again
+      - crates/fraktor-actor/tests/context_stash_test.rs::two_stashed_terminated_for_one_target_are_received_again_once
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:265-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:186-190
+  SCN-STASH-004:
+    quint_runs: [bounded_stash::stashOverflowRejectsAtCapacityTest]
+    quint_invariants: [bounded_stash::stashWithinCapacity, bounded_stash::overflowReportsError]
+    quint_actions: [bounded_stash::tell, bounded_stash::stashNext, bounded_stash::stashOverflow]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_overflows_at_the_twenty_first_stash_via_dispatcher
+      - crates/fraktor-actor/tests/actor_with_bounded_stash_spec.rs::bounded_stash_overflows_at_the_twenty_first_stash_via_mailbox
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:174-189
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:138-150
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:164-172
+  SCN-STASH-005:
+    quint_runs: [bounded_stash::doubleStashRejectedTest]
+    quint_invariants: [bounded_stash::doubleStashReportsError, bounded_stash::noLossNoDuplication]
+    quint_actions: [bounded_stash::tell, bounded_stash::stashTwice]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:174-189
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:48-60
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:141-147
+  SCN-STASH-006:
+    quint_runs: [bounded_stash::preRestartUnstashesAllTest]
+    quint_invariants: [bounded_stash::noLossNoDuplication]
+    quint_actions: [bounded_stash::tell, bounded_stash::stashNext, bounded_stash::preRestart, bounded_stash::handleOne]
+    mbt_replays: [mbt-replays/bounded-stash.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/context_stash_test.rs::a_restart_returns_the_stash_to_the_new_instance_before_later_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:83-91
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:217-226
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:149-184
+
+  SCN-STASH-007:
+    quint_runs: [classic_stash_protocol::stashMessagesTest]
+    quint_invariants: [classic_stash_protocol::greetingSwitch]
+    quint_actions: [classic_stash_protocol::sendGreetings, classic_stash_protocol::receiveNext]
+    mbt_replays: [mbt-replays/classic-stash-greeting.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/classic_stash_protocol_mbt_test.rs::stashes_messages
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:30-45
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:121-127
+  SCN-STASH-008:
+    quint_runs: [classic_stash_protocol::supportProtocolsTest]
+    quint_invariants: [classic_stash_protocol::protocolOrder]
+    quint_actions: [classic_stash_protocol::sendProtocol, classic_stash_protocol::receiveNext]
+    mbt_replays: [mbt-replays/classic-stash-protocol.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/classic_stash_protocol_mbt_test.rs::supports_protocols
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:62-77
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:129-139
+
+# 壊した版で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+negative_control_runs:
+  classic_stash_protocol::staleGreetingTest:
+    ears_ids: [EARS-STASH-008]
+    breaks: [classic_stash_protocol::greetingSwitch]
+    mbt_replays: [mbt-replays/classic-stash-greeting-stale.json]
+  classic_stash_protocol::appendedProtocolTest:
+    ears_ids: [EARS-STASH-009]
+    breaks: [classic_stash_protocol::protocolOrder]
+    mbt_replays: [mbt-replays/classic-stash-protocol-append.json]
+  bounded_stash::bugOffByOneCapacityTest:
+    ears_ids: [EARS-STASH-001]
+    breaks: [bounded_stash::stashWithinCapacity]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugNewestDroppedTest:
+    ears_ids: [EARS-STASH-002]
+    breaks: [bounded_stash::deadLettersAreOldestOnOverflow]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugStopDropsStashTest:
+    ears_ids: [EARS-STASH-003]
+    breaks: [bounded_stash::noLossNoDuplication]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugOverflowLosesTerminatedRegistrationTest:
+    ears_ids: [EARS-STASH-004]
+    breaks: [bounded_stash::overflowedTerminatedCanBeReceived]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugStashOverflowNoErrorTest:
+    ears_ids: [EARS-STASH-005]
+    breaks: [bounded_stash::overflowReportsError]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugDoubleStashAllowedTest:
+    ears_ids: [EARS-STASH-006]
+    breaks: [bounded_stash::doubleStashReportsError, bounded_stash::noLossNoDuplication]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+  bounded_stash::bugPreRestartSkipsUnstashTest:
+    ears_ids: [EARS-STASH-007]
+    breaks: [bounded_stash::noLossNoDuplication]
+    mbt_replays: [mbt-replays/bounded-stash-mutants.json]
+
+# 原典のケース。台帳のノードの id とケースの名前で名指しする（ledger/nodes.yaml 自体は変更しない）。
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    case: end up in DeadLetters in case of a capacity violation when configured via dispatcher
+    scenarios: [SCN-STASH-001, SCN-STASH-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    case: end up in DeadLetters in case of a capacity violation when configured via mailbox
+    scenarios: [SCN-STASH-001, SCN-STASH-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    case: throw a StashOverflowException in case of a stash capacity violation when configured via dispatcher
+    scenarios: [SCN-STASH-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    case: throw a StashOverflowException in case of a stash capacity violation when configured via mailbox
+    scenarios: [SCN-STASH-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala
+    case: get stash capacity from aliased dispatchers
+    scenarios: [SCN-STASH-001, SCN-STASH-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+    case: stash messages
+    scenarios: [SCN-STASH-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+    case: support protocols
+    scenarios: [SCN-STASH-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+    case: throw an IllegalStateException if the same messages is stashed twice
+    scenarios: [SCN-STASH-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+    case: process stashed messages after restart
+    scenarios: [SCN-STASH-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala
+    case: re-receive unstashed Terminated messages
+    scenarios: [SCN-STASH-003]
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala
+    case: enforce capacity
+    other_domain:
+      domain: stash_buffer
+      spec: crates/fraktor-actor-typed/specs/stash_buffer.qnt
+      contract: stash-buffer-overflow
+      reason: typed StashBuffer の容量・FIFO・clear・unstash 振る舞いは stash_buffer.qnt が持つ（#1805・#1935 で不変条件と性能を整備済み）
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala
+    case: process elements in the right order
+    other_domain:
+      domain: stash_buffer
+      spec: crates/fraktor-actor-typed/specs/stash_buffer.qnt
+      contract: stash-buffer-fifo
+      reason: typed StashBuffer の FIFO 順序を stash_buffer.qnt の firstInFirstOut が検証する（#1805）
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashSpec.scala
+    case: signal PostStop to the latest unstashed behavior on failure
+    other_domain:
+      domain: stash_unstash_failure
+      spec: crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt
+      reason: typed unstash 中の失敗時 PostStop 配送先は stash_unstash_failure.qnt が持つ（負の対照と PreRestart は #1906 で追跡中）
+
+# 契約 ID は公開 API 台帳と証拠プロファイルで共通。観測値と順序はプロファイルの scope に置く。
+public_contracts:
+  stash-buffer-fifo:
+    pekko_sources:
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:80-92
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:106-125
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/StashBuffer.scala:121-146
+      - docs/src/main/paradox/typed/stash.md:54-55
+  stash-buffer-overflow:
+    pekko_sources:
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala:65-78
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:71-89
+      - docs/src/main/paradox/typed/stash.md:46-51
+  stash-buffer-lending:
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:132-157
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:172-184
+    difference: docs/pekko-differences/1312.yaml
+    approval: partial
+    compatibility_counted: false
+    pending_operations:
+      - api: exists
+        approval: pending
+        rust_observation: 貸出中の先頭に達した再読は位置 0 で panic する。配送は 0 件。外側の exists が戻ると [1, 2] が残る。
+        issue: https://github.com/fraktor-io/fraktor-rs/issues/2587
+    approved_operations:
+      - api: unstash(1)
+        scope: 同じバッファの exists の述語が参照している先頭を、その述語の中で取り出す場合に限る。
+        approval: オーナー承認
+        difference: docs/pekko-differences/2587-stash-take-lent-head.yaml
+        compatibility_counted: false
+        quint: crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#takeLentHeadTest
+        mbt: mbt-replays/stash-buffer-lending.json
+        rust_observation: 貸出中の先頭を取り出そうとすると位置 0 で panic する。配送は 0 件。外側の exists が戻ると [1, 2] が残り、次の unstash(1) は 1 を配送して [2] を残す。
+        issue: https://github.com/fraktor-io/fraktor-rs/issues/2587
+
+implementation_properties:
+  take-head-in-order:
+    contract: stash-buffer-fifo
+    rule: 取り出しごとに現在の先頭を選び、指定された回数の範囲でメッセージを渡す。
+    quint:
+      - crates/fraktor-actor-typed/specs/stash_buffer.qnt#takeStep
+  reject-before-inserting:
+    contract: stash-buffer-overflow
+    rule: 空きの有無を判定し、満杯なら格納列を書き換えずに拒否を記録する。
+    quint:
+      - crates/fraktor-actor-typed/specs/stash_buffer.qnt#add
+  mark-lent-until-return:
+    contract: stash-buffer-lending
+    rule: コールバックの間だけ要素を貸出中として扱い、貸出中の要素を配送しない。返却先がまだあれば元の位置に戻す。
+    quint:
+      - crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#lentWhileLoaned
+      - crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#takenNeverLent
+      - crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#giveBack

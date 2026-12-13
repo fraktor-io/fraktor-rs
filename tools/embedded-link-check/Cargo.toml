@@ -1,0 +1,26 @@
+# The embedded binary of the link check of `library_extension!` (#1013):
+# the real fraktor-actor without std, linked for thumbv7em-none-eabihf with
+# cortex-m-rt's `link.x`, as a board links it. check.py links it with and
+# without `-Tfraktor-ext.x`; see README.md.
+[package]
+name = "embedded-link-check"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Links fraktor-actor for a Cortex-M board and shows where library_extension! registrations land."
+
+[dependencies]
+# The board's critical section, which fraktor-actor and portable-atomic
+# need on a target without 64-bit atomics.
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false }
+fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+
+# A board's release build. #852 measured the placement with LTO.
+[profile.release]
+lto = true
+
+# Outside the root workspace, so that fraktor-actor is built without std.
+[workspace]

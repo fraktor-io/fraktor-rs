@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `TestPublisher` manual and convenience probes (`StreamTestKit.scala:91-390`).
+
+use std::{
+  collections::VecDeque,
+  sync::{Condvar, Mutex},
+  time::{Duration, Instant},
+};
+
+use fraktor_stream_kernel::kernel::{
+  boundary::{Publisher, Subscriber, Subscription},
+  error::StreamError,
+  sync::{Arc, Weak},
+};
+
+use super::PublisherEvent;
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
+
+struct TestPublisherState<T> {
+  subscriber: Option<Arc<dyn Subscriber<T>>>,
+  events: VecDeque<PublisherEvent>,
+  pending_request: i64,
+}
+
+struct ProbeSubscription<T> {
+  publisher: Weak<TestPublisher<T>>,
+}
+
+impl<T: Send + 'static> Subscription for ProbeSubscription<T> {
+  fn request(&self, n: i64) {
+    if let Some(pub_ref) = self.publisher.upgrade() {
+      let mut guard = pub_ref.state.lock().unwrap_or_else(|e| e.into_inner());
+      guard.events.push_back(PublisherEvent::RequestMore(n));
+      pub_ref.notify.notify_all();
+    }
+  }
+
+  fn cancel(&self) {
+    if let Some(pub_ref) = self.publisher.upgrade() {
+      let mut guard = pub_ref.state.lock().unwrap_or_else(|e| e.into_inner());
+      guard.events.push_back(PublisherEvent::CancelSubscription);
+      pub_ref.notify.notify_all();
+    }
+  }
+}
+
+/// Probe implementing [`Publisher`] for driving test streams (`StreamTestKit.scala`).
+pub struct TestPublisher<T> {
+  auto_request: bool,
+  self_ref: Mutex<Option<Weak<Self>>>,
+  state: Mutex<TestPublisherState<T>>,
+  notify: Condvar,
+}
+
+impl<T: Send + 'static> TestPublisher<T> {
+  fn build(auto_request: bool) -> Arc<Self> {
+    let probe = Arc::new(Self {
+      auto_request,
+      self_ref: Mutex::new(None),
+      state: Mutex::new(TestPublisherState { subscriber: None, events: VecDeque::new(), pending_request: 0 }),
+      notify: Condvar::new(),
+    });
+    let weak = Arc::downgrade(&probe);
+    *probe.self_ref.lock().unwrap_or_else(|e| e.into_inner()) = Some(weak);
+    probe
+  }
+
+  /// Creates a manual probe (`TestPublisher.manualProbe`) that sends without auto-acquiring demand.
+  #[must_use]
+  pub fn manual_probe() -> Arc<Self> {
+    Self::build(false)
+  }
+
+  /// Creates a convenience probe (`TestPublisher.probe`) that acquires demand before `send_next`.
+  #[must_use]
+  pub fn probe() -> Arc<Self> {
+    Self::build(true)
+  }
+
+  /// Expects a `Subscribe` event.
+  pub fn expect_subscription(&self) {
+    match self.expect_event() {
+      | PublisherEvent::Subscribe => {},
+      | other => panic!("expected Subscribe, got {other:?}"),
+    }
+  }
+
+  /// Pops the next [`PublisherEvent`], waiting up to `DEFAULT_TIMEOUT` for asynchronous signals.
+  pub fn expect_event(&self) -> PublisherEvent {
+    let deadline = Instant::now() + DEFAULT_TIMEOUT;
+    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+      if let Some(event) = guard.events.pop_front() {
+        return event;
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      assert!(!remaining.is_zero(), "expected PublisherEvent, but timed out waiting");
+      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
+      guard = next_guard;
+    }
+  }
+
+  /// Expects a [`PublisherEvent`] matching `pf`, panicking if `pf` returns `None`.
+  pub fn expect_event_pf<R>(&self, pf: impl FnOnce(&PublisherEvent) -> Option<R>) -> R {
+    let event = self.expect_event();
+    pf(&event).unwrap_or_else(|| panic!("expected PublisherEvent matching partial function, got {event:?}"))
+  }
+
+  /// Expects `RequestMore(n)` and adds `n` to `pending_request` (`TestPublisherSubscriberSpec.scala:72-82`).
+  pub fn expect_request(&self) -> i64 {
+    let deadline = Instant::now() + DEFAULT_TIMEOUT;
+    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+      if matches!(guard.events.front(), Some(PublisherEvent::Subscribe)) {
+        guard.events.pop_front();
+      }
+      if let Some(event) = guard.events.pop_front() {
+        return match event {
+          | PublisherEvent::RequestMore(n) => {
+            guard.pending_request = guard.pending_request.saturating_add(n);
+            n
+          },
+          | other => panic!("expected RequestMore, got {other:?}"),
+        };
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      assert!(!remaining.is_zero(), "expected RequestMore, but timed out waiting");
+      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
+      guard = next_guard;
+    }
+  }
+
+  /// Returns current `pending_request`.
+  #[must_use]
+  pub fn pending_request(&self) -> i64 {
+    self.state.lock().unwrap_or_else(|e| e.into_inner()).pending_request
+  }
+
+  /// Sends `element` to the attached subscriber.
+  ///
+  /// For convenience probes (`probe()`), if `pending_request == 0`, waits for `RequestMore` first
+  /// (matching Pekko `TestPublisher.Probe.sendNext`). Manual probes (`manual_probe()`) send directly.
+  pub fn send_next(&self, element: T) {
+    if self.auto_request && self.pending_request() == 0 {
+      self.expect_request();
+    }
+    let sub = {
+      let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+      if guard.pending_request > 0 {
+        guard.pending_request -= 1;
+      }
+      guard.subscriber.clone().expect("no subscriber attached to TestPublisher")
+    };
+    sub.on_next(element);
+  }
+
+  /// Sends `on_complete` to the attached subscriber.
+  pub fn send_complete(&self) {
+    let sub = {
+      let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+      guard.subscriber.take().expect("no subscriber attached to TestPublisher")
+    };
+    sub.on_complete();
+  }
+
+  /// Sends `on_error` to the attached subscriber.
+  pub fn send_error(&self, error: StreamError) {
+    let sub = {
+      let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+      guard.subscriber.take().expect("no subscriber attached to TestPublisher")
+    };
+    sub.on_error(error);
+  }
+}
+
+impl<T: Send + 'static> Publisher<T> for TestPublisher<T> {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+    let prev_subscriber = {
+      let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+      let prev = guard.subscriber.replace(subscriber.clone());
+      guard.events.push_back(PublisherEvent::Subscribe);
+      self.notify.notify_all();
+      prev
+    };
+    drop(prev_subscriber);
+    let weak = self.self_ref.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(publisher) = weak {
+      let sub: Box<dyn Subscription> = Box::new(ProbeSubscription { publisher });
+      subscriber.on_subscribe(Arc::from(sub));
+    }
+  }
+}

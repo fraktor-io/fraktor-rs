@@ -1,0 +1,7 @@
+category: 環境の違い（Rust のセルの drop は `finally` で囲めない）
+topic: 致命的な終了の stop でセルの drop が panic したときの終了の時点
+pekko_source: '`dungeon/FaultHandling.scala:247-276`、`ActorSystem.scala:1335-1363`'
+current_behavior: 原典は `postStop` の失敗を捕まえ、後の手を `finally` で全部走らせる。終了は `terminate` が戻ったあと非同期に進み、`whenTerminated` を完了させる。fraktor はセルの drop の panic で stop から巻き戻り、stop を囲む guard（`FatalOnUnwind`）が付けた致命の印で、次の駆動が stop をもう一度走らせて終える。それまで終了の Future は完了しない。仕様は `crates/fraktor-actor/specs/fatal_stop_unwind.qnt`
+issue: '#971、#983'
+resolution_plan: 直さない（環境の違い）
+status: —

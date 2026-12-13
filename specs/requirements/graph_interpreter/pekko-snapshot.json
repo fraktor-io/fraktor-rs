@@ -1,0 +1,140 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala": {
+      "cases": [
+        {
+          "line": 166,
+          "name": "read N and emit N before completing"
+        },
+        {
+          "line": 170,
+          "name": "read N should not emit if upstream completes before N is sent"
+        },
+        {
+          "line": 174,
+          "name": "read N should not emit if upstream fails before N is sent"
+        },
+        {
+          "line": 184,
+          "name": "read N should provide elements read if onComplete happens before N elements have been seen"
+        },
+        {
+          "line": 193,
+          "name": "emit all things before completing"
+        },
+        {
+          "line": 207,
+          "name": "emit properly after empty iterable"
+        },
+        {
+          "line": 213,
+          "name": "emit properly when using split iterator"
+        },
+        {
+          "line": 219,
+          "name": "invoke lifecycle hooks in the right order"
+        },
+        {
+          "line": 301,
+          "name": "not allow push from constructor"
+        },
+        {
+          "line": 314,
+          "name": "not allow pull from constructor"
+        },
+        {
+          "line": 327,
+          "name": "give a good error message if in handler missing"
+        },
+        {
+          "line": 348,
+          "name": "give a good error message if out handler missing"
+        },
+        {
+          "line": 375,
+          "name": "give a good error message if out handler missing with downstream boundary"
+        },
+        {
+          "line": 400,
+          "name": "give a good error message if handler missing with downstream publisher"
+        },
+        {
+          "line": 426,
+          "name": "give a good error message if handler missing when stage is an island"
+        },
+        {
+          "line": 452,
+          "name": "give a good error message if sub source is pushed twice"
+        }
+      ],
+      "lines": 461
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala": {
+      "cases": [
+        {
+          "line": 101,
+          "name": "propagate cancel if enqueued immediately after pull"
+        },
+        {
+          "line": 111,
+          "name": "propagate complete if enqueued immediately after push"
+        },
+        {
+          "line": 121,
+          "name": "propagate failure if enqueued immediately after push"
+        }
+      ],
+      "lines": 133
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala": {
+      "cases": [],
+      "lines": 128
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala": {
+      "cases": [],
+      "lines": 1205
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala": {
+      "cases": [],
+      "lines": 433
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "include GraphInterpreter.processPush(Connection)"
+        }
+      ],
+      "lines": 44
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSpec.scala": {
+      "cases": [],
+      "lines": 626
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala": {
+      "cases": [
+        {
+          "line": 119,
+          "name": "work with a massive chain of batches by overflowing to the heap"
+        }
+      ],
+      "lines": 137
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala": {
+      "cases": [],
+      "lines": 197
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala": {
+      "cases": [],
+      "lines": 266
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Supervision.scala": {
+      "lines": 106
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala": {
+      "lines": 985
+    }
+  },
+  "ref": "v2.0.0"
+}

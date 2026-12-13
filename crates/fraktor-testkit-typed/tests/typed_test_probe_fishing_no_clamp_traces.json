@@ -1,0 +1,3 @@
+{
+"bugNoClampTest":[{"action":"init","lastResult":[],"lastVerdict":"none","blocks":[],"lastWithin":"none"},{"action":"enter(0, 20)","lastResult":[],"lastVerdict":"none","blocks":[{"end":{"#bigint":"20"},"min":{"#bigint":"0"}}],"lastWithin":"none"},{"action":"bugNoClamp(40)","lastResult":[],"lastVerdict":"none","blocks":[{"end":{"#bigint":"20"},"min":{"#bigint":"0"}},{"end":{"#bigint":"40"},"min":{"#bigint":"0"}}],"lastWithin":"none"}]
+}

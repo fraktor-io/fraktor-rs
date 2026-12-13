@@ -1,0 +1,722 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "split aggregator by size"
+        },
+        {
+          "line": 50,
+          "name": "split aggregator by size and harvest"
+        },
+        {
+          "line": 67,
+          "name": "split aggregator by custom weight condition"
+        },
+        {
+          "line": 81,
+          "name": "resume and reset aggregate state when aggregate throws"
+        },
+        {
+          "line": 97,
+          "name": "restart and reset aggregate state when aggregate throws"
+        },
+        {
+          "line": 113,
+          "name": "resume when allocate throws and drop failing element"
+        },
+        {
+          "line": 133,
+          "name": "resume when harvest throws and drop failing aggregate"
+        },
+        {
+          "line": 151,
+          "name": "resume when harvest throws on upstream finish and complete"
+        },
+        {
+          "line": 239,
+          "name": "split aggregator by gap for slow upstream"
+        },
+        {
+          "line": 283,
+          "name": "split aggregator by total duration"
+        },
+        {
+          "line": 324,
+          "name": "down stream back pressure should not miss data on completion with pull on start"
+        },
+        {
+          "line": 378,
+          "name": "drop current aggregate when timer predicate throws and supervision is Resume"
+        }
+      ],
+      "lines": 401
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/EagerFutureSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 36,
+          "name": "work with an already-completed future"
+        },
+        {
+          "line": 45,
+          "name": "work when the future completes after elements arrive"
+        },
+        {
+          "line": 56,
+          "name": "handle an empty stream with an already-completed future"
+        },
+        {
+          "line": 66,
+          "name": "handle an empty stream with a pending future"
+        },
+        {
+          "line": 78,
+          "name": "propagate failure when the future fails"
+        },
+        {
+          "line": 87,
+          "name": "propagate upstream failure"
+        },
+        {
+          "line": 97,
+          "name": "propagate upstream failure when the future is still pending"
+        },
+        {
+          "line": 109,
+          "name": "propagate upstream failure when element was buffered and future resolves later"
+        },
+        {
+          "line": 121,
+          "name": "work with Sink.fold on a non-empty stream"
+        },
+        {
+          "line": 130,
+          "name": "work with Sink.fold on an empty stream"
+        },
+        {
+          "line": 140,
+          "name": "not throw NeverMaterializedException on empty stream (unlike futureSink)"
+        },
+        {
+          "line": 150,
+          "name": "materialize inner sink immediately when the future is already completed (even with no elements yet)"
+        },
+        {
+          "line": 162,
+          "name": "cancel upstream when inner sink cancels"
+        },
+        {
+          "line": 171,
+          "name": "propagate failure when the future fails late"
+        },
+        {
+          "line": 181,
+          "name": "fail the materialized value on abrupt termination before future completion"
+        }
+      ],
+      "lines": 193
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "produce one element from already successful Future"
+        },
+        {
+          "line": 40,
+          "name": "produce error from already failed Future"
+        },
+        {
+          "line": 47,
+          "name": "fails flow from already failed Future even no demands"
+        },
+        {
+          "line": 54,
+          "name": "produce one element when Future is completed"
+        },
+        {
+          "line": 67,
+          "name": "produce one element when Future is completed but not before request"
+        },
+        {
+          "line": 79,
+          "name": "produce elements with multiple subscribers"
+        },
+        {
+          "line": 97,
+          "name": "allow cancel before receiving element"
+        }
+      ],
+      "lines": 112
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "work in the simple case with a completed future"
+        },
+        {
+          "line": 59,
+          "name": "work in the simple case with a late future"
+        },
+        {
+          "line": 78,
+          "name": "fail properly when future is a completed failed future"
+        },
+        {
+          "line": 96,
+          "name": "fail properly when future is late completed failed future"
+        },
+        {
+          "line": 118,
+          "name": "handle upstream failure when future is pre-completed"
+        },
+        {
+          "line": 137,
+          "name": "handle upstream failure when future is late-completed"
+        },
+        {
+          "line": 160,
+          "name": "propagate upstream failure when future is pre-completed"
+        },
+        {
+          "line": 177,
+          "name": "propagate upstream failure when future is late-completed"
+        },
+        {
+          "line": 198,
+          "name": "handle early upstream error when flow future is pre-completed"
+        },
+        {
+          "line": 221,
+          "name": "handle early upstream error when flow future is late-completed"
+        },
+        {
+          "line": 248,
+          "name": "handle closed downstream when flow future is pre completed"
+        },
+        {
+          "line": 268,
+          "name": "handle closed downstream when flow future is completed after downstream cancel"
+        },
+        {
+          "line": 297,
+          "name": "handle early downstream failure when flow future is pre-completed"
+        },
+        {
+          "line": 316,
+          "name": "handle early downstream failure when flow future is late completed"
+        },
+        {
+          "line": 344,
+          "name": "handle early upstream completion when flow future is pre-completed"
+        },
+        {
+          "line": 362,
+          "name": "handle early upstream completion when flow future is late-completed"
+        },
+        {
+          "line": 384,
+          "name": "fails properly on materialization failure with a completed future"
+        },
+        {
+          "line": 400,
+          "name": "fails properly on materialization failure with a late future"
+        },
+        {
+          "line": 420,
+          "name": "propagate flow failures with a completed future"
+        },
+        {
+          "line": 440,
+          "name": "propagate flow failures with a late future"
+        },
+        {
+          "line": 464,
+          "name": "allow flow to handle downstream completion with a completed future"
+        },
+        {
+          "line": 482,
+          "name": "allow flow to handle downstream completion with a late future"
+        },
+        {
+          "line": 504,
+          "name": "abrupt termination before future completion"
+        },
+        {
+          "line": 528,
+          "name": "default to false"
+        }
+      ],
+      "lines": 538
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapWithResourceSpec.scala": {
+      "cases": [
+        {
+          "line": 91,
+          "name": "can read contents from a file"
+        },
+        {
+          "line": 124,
+          "name": "continue when Strategy is Resume and exception happened"
+        },
+        {
+          "line": 151,
+          "name": "close and open stream again when Strategy is Restart"
+        },
+        {
+          "line": 177,
+          "name": "work with ByteString as well"
+        },
+        {
+          "line": 215,
+          "name": "use dedicated blocking-io-dispatcher by default"
+        },
+        {
+          "line": 234,
+          "name": "allow overriding the default dispatcher"
+        },
+        {
+          "line": 259,
+          "name": "fail when create throws exception"
+        },
+        {
+          "line": 277,
+          "name": "fail when close throws exception"
+        },
+        {
+          "line": 293,
+          "name": "not close the resource twice when read fails"
+        },
+        {
+          "line": 310,
+          "name": "not close the resource twice when read fails and then close fails"
+        },
+        {
+          "line": 329,
+          "name": "will close the resource when upstream complete"
+        },
+        {
+          "line": 350,
+          "name": "will close the resource when upstream fail"
+        },
+        {
+          "line": 371,
+          "name": "will close the resource when downstream cancel"
+        },
+        {
+          "line": 392,
+          "name": "will close the resource when downstream fail"
+        },
+        {
+          "line": 413,
+          "name": "will close the resource on abrupt materializer termination"
+        },
+        {
+          "line": 438,
+          "name": "will close the autocloseable resource when upstream complete"
+        },
+        {
+          "line": 458,
+          "name": "will close the autocloseable resource when upstream fail"
+        },
+        {
+          "line": 478,
+          "name": "will close the autocloseable resource when downstream cancel"
+        },
+        {
+          "line": 499,
+          "name": "will close the autocloseable resource when downstream fail"
+        },
+        {
+          "line": 519,
+          "name": "will close the autocloseable resource on abrupt materializer termination"
+        },
+        {
+          "line": 546,
+          "name": "continue with autoCloseable when Strategy is Resume and exception happened"
+        },
+        {
+          "line": 575,
+          "name": "close and open stream with autocloseable again when Strategy is Restart"
+        },
+        {
+          "line": 602,
+          "name": "stop stream with autoCloseable when Strategy is Stop and exception happened"
+        }
+      ],
+      "lines": 634
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazyFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 40,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 53,
+          "name": "provide attributes to inner flow"
+        },
+        {
+          "line": 68,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 81,
+          "name": "provide attributes to inner flow"
+        },
+        {
+          "line": 96,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 109,
+          "name": "complete without creating internal flow when there was no elements in the stream"
+        },
+        {
+          "line": 128,
+          "name": "complete without creating internal flow when the stream failed with no elements"
+        },
+        {
+          "line": 147,
+          "name": "fail the flow when the factory function fails"
+        },
+        {
+          "line": 161,
+          "name": "fail the flow when the future is initially failed"
+        },
+        {
+          "line": 175,
+          "name": "fail the flow when the future is failed after the fact"
+        },
+        {
+          "line": 192,
+          "name": "work for a single element when the future is completed after the fact"
+        },
+        {
+          "line": 212,
+          "name": "fail the flow when the future materialization fails"
+        },
+        {
+          "line": 228,
+          "name": "fail the flow when there was elements but the inner flow failed"
+        },
+        {
+          "line": 243,
+          "name": "fail the mat val when the stream is abruptly terminated before it got materialized"
+        },
+        {
+          "line": 262,
+          "name": "provide attributes to inner flow"
+        }
+      ],
+      "lines": 275
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySinkSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "provide attributes to inner sink"
+        }
+      ],
+      "lines": 49
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LazySourceSpec.scala": {
+      "cases": [
+        {
+          "line": 45,
+          "name": "work like a normal source, happy path"
+        },
+        {
+          "line": 50,
+          "name": "never construct the source when there was no demand"
+        },
+        {
+          "line": 63,
+          "name": "fail correctly when factory function fails"
+        },
+        {
+          "line": 74,
+          "name": "work like a normal source, happy path, already completed future"
+        },
+        {
+          "line": 80,
+          "name": "work like a normal source, happy path, completing future"
+        },
+        {
+          "line": 87,
+          "name": "never construct the source when there was no demand"
+        },
+        {
+          "line": 102,
+          "name": "fail correctly when factory function fails"
+        },
+        {
+          "line": 110,
+          "name": "fail correctly when factory function returns a failed future"
+        },
+        {
+          "line": 122,
+          "name": "fail correctly when factory function returns a future that fails"
+        },
+        {
+          "line": 133,
+          "name": "work like a normal source, happy path"
+        },
+        {
+          "line": 139,
+          "name": "never construct the source when there was no demand"
+        },
+        {
+          "line": 154,
+          "name": "fail the materialized value when downstream cancels without ever consuming any element"
+        },
+        {
+          "line": 160,
+          "name": "stop consuming when downstream has cancelled"
+        },
+        {
+          "line": 174,
+          "name": "materialize when the source has been created"
+        },
+        {
+          "line": 192,
+          "name": "fail stage when upstream fails"
+        },
+        {
+          "line": 211,
+          "name": "fail when lazy source is failed"
+        },
+        {
+          "line": 217,
+          "name": "fail correctly when factory function fails"
+        },
+        {
+          "line": 224,
+          "name": "fail correctly when materialization of inner source fails"
+        },
+        {
+          "line": 243,
+          "name": "propagate downstream cancellation cause when inner source has been materialized"
+        },
+        {
+          "line": 262,
+          "name": "provide attributes to inner source"
+        },
+        {
+          "line": 276,
+          "name": "work like a normal source, happy path"
+        },
+        {
+          "line": 282,
+          "name": "work like a normal source, happy path, already completed future"
+        },
+        {
+          "line": 288,
+          "name": "never construct the source when there was no demand"
+        },
+        {
+          "line": 306,
+          "name": "fail the materialized value when downstream cancels without ever consuming any element"
+        },
+        {
+          "line": 313,
+          "name": "stop consuming when downstream has cancelled"
+        },
+        {
+          "line": 327,
+          "name": "materialize when the source has been created"
+        },
+        {
+          "line": 347,
+          "name": "fail stage when upstream fails"
+        },
+        {
+          "line": 370,
+          "name": "fail correctly when factory function fails"
+        },
+        {
+          "line": 378,
+          "name": "fail correctly when factory function returns a failed future"
+        },
+        {
+          "line": 386,
+          "name": "fail correctly when factory function returns a future that fails"
+        },
+        {
+          "line": 395,
+          "name": "fail correctly when materialization of inner source fails"
+        },
+        {
+          "line": 420,
+          "name": "propagate downstream cancellation cause when inner source has been materialized"
+        },
+        {
+          "line": 441,
+          "name": "provide attributes to inner source"
+        }
+      ],
+      "lines": 454
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceAsyncSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 83,
+          "name": "unfold data from a resource"
+        },
+        {
+          "line": 113,
+          "name": "close resource successfully right after open"
+        },
+        {
+          "line": 132,
+          "name": "wait for pending read before closing resource when stream is cancelled"
+        },
+        {
+          "line": 166,
+          "name": "fail when create throws exception"
+        },
+        {
+          "line": 176,
+          "name": "fail when create returns failed future"
+        },
+        {
+          "line": 186,
+          "name": "fail when close throws exception"
+        },
+        {
+          "line": 199,
+          "name": "fail when close returns failed future"
+        },
+        {
+          "line": 212,
+          "name": "continue when Strategy is Resume and read throws"
+        },
+        {
+          "line": 231,
+          "name": "continue when Strategy is Resume and read returns failed future"
+        },
+        {
+          "line": 250,
+          "name": "close and open stream again when Strategy is Restart and read throws"
+        },
+        {
+          "line": 275,
+          "name": "close and open stream again when Strategy is Restart and read returns failed future"
+        },
+        {
+          "line": 300,
+          "name": "fail stream when restarting and close throws"
+        },
+        {
+          "line": 314,
+          "name": "fail stream when restarting and close returns failed future"
+        },
+        {
+          "line": 328,
+          "name": "fail stream when restarting and start throws"
+        },
+        {
+          "line": 345,
+          "name": "fail stream when restarting and start returns failed future"
+        },
+        {
+          "line": 362,
+          "name": "use dedicated blocking-io-dispatcher by default"
+        },
+        {
+          "line": 376,
+          "name": "close resource when stream is abruptly terminated"
+        },
+        {
+          "line": 400,
+          "name": "close resource when stream is quickly cancelled"
+        },
+        {
+          "line": 413,
+          "name": "close resource when stream is quickly cancelled reproducer 2"
+        },
+        {
+          "line": 431,
+          "name": "close the resource when reading an element returns a failed future"
+        },
+        {
+          "line": 447,
+          "name": "close the resource when reading an element throws"
+        }
+      ],
+      "lines": 464
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/UnfoldResourceSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 62,
+          "name": "read contents from a file"
+        },
+        {
+          "line": 90,
+          "name": "continue when Strategy is Resume and exception happened"
+        },
+        {
+          "line": 112,
+          "name": "close and open stream again when Strategy is Restart"
+        },
+        {
+          "line": 133,
+          "name": "work with ByteString as well"
+        },
+        {
+          "line": 163,
+          "name": "use dedicated blocking-io-dispatcher by default"
+        },
+        {
+          "line": 180,
+          "name": "fail when create throws exception"
+        },
+        {
+          "line": 196,
+          "name": "fail when close throws exception"
+        },
+        {
+          "line": 211,
+          "name": "not close the resource twice when close fails during completion"
+        },
+        {
+          "line": 235,
+          "name": "not close the resource twice when close fails during downstream cancel"
+        },
+        {
+          "line": 259,
+          "name": "not close the resource twice when read fails"
+        },
+        {
+          "line": 274,
+          "name": "not close the resource twice when read fails and then close fails"
+        }
+      ],
+      "lines": 297
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala": {
+      "lines": 101
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala": {
+      "lines": 773
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala": {
+      "lines": 103
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala": {
+      "lines": 165
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala": {
+      "lines": 182
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FutureFlow.scala": {
+      "lines": 161
+    }
+  },
+  "ref": "v2.0.0"
+}

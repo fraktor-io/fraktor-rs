@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: kill_switch
+domain_code: SKS
+requirements:
+- id: EARS-SKS-001
+  parent: SRS-SKS-001
+  pattern: event_driven
+  text: KillSwitch の shutdown が呼ばれたとき、稼働中の流れは上流を取り消して下流を完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:77-78
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:223
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:267
+- id: EARS-SKS-002
+  parent: SRS-SKS-001
+  pattern: unwanted
+  text: もし shutdown か abort が既に呼ばれた後に再び shutdown か abort が呼ばれた場合、KillSwitch は最初の結果を保って後の呼び出しを無視しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-181
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:223
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:231
+- id: EARS-SKS-003
+  parent: SRS-SKS-001
+  pattern: event_driven
+  text: SharedKillSwitch が既に shutdown か abort された後に流れを materialize したとき、その流れは開始と同時にその結果で完了か失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:183-193
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:67-70
+- id: EARS-SKS-004
+  parent: SRS-SKS-002
+  pattern: ubiquitous
+  text: KillSwitch の流れは、常に終わりの遷移を高々1回だけ行い、正常に完了した後に残った知らせで状態を変えないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:311-314
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:195-197
+- id: EARS-SKS-005
+  parent: SRS-SKS-002
+  pattern: ubiquitous
+  text: KillSwitch は、常に聞き手の callback を共有の状態のロックの外で呼ばなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:71-73
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-181
+- id: EARS-SKS-006
+  parent: SRS-SKS-001
+  pattern: event_driven
+  text: SharedKillSwitch の shutdown か abort が呼ばれたとき、SharedKillSwitch はその時点で登録されているすべての流れへ知らせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-181
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:301-302
+- id: EARS-SKS-007
+  parent: SRS-SKS-001
+  pattern: event_driven
+  text: KillSwitch の abort が呼ばれたとき、稼働中の流れは上流を取り消して下流をその例外で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:77-79
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:231
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:280

@@ -1,0 +1,402 @@
+# SPDX-License-Identifier: Apache-2.0
+# supervision の結び（#2083）。読むのは tools/requirements-trace/requirements_trace.py。
+# 形は docs/design/srs-ears-gherkin-pilot.md の 4 節。シナリオから EARS への結びは scenarios.feature の
+# タグが正で、ここには書かない。
+domain: supervision
+domain_code: SUP
+quint:
+  spec: crates/fraktor-actor/specs/restart_window.qnt
+  invariant_root: invariant
+  step_action: step
+  # 要求に結ばない模型の補助（初期化・時刻進行・step の入れ物）。
+  model_internal: [init, initWith, tick, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+# この領域が全部のケースを受け持つ台帳（ledger/nodes.yaml）のノード。
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala
+
+scenarios:
+  SCN-SUP-001:
+    quint_runs: [staysDeadAfterMaxRestartsWithinWindowTest]
+    quint_invariants: [windowBoundaryAndResetMatchPekko, deadStaysDead]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/restart_strategy_spec.rs::stops_after_max_restarts_within_time_range
+      - crates/fraktor-actor/tests/supervisor_spec.rs::not_restart_child_more_times_than_permitted
+      - crates/fraktor-actor/tests/supervisor_spec.rs::respects_max_nr_of_retries_with_within_time_range_whose_to_millis_exceeds_int_max_value_one_for_one_strategy
+      - crates/fraktor-actor/tests/supervisor_spec.rs::respects_max_nr_of_retries_with_within_time_range_whose_to_millis_exceeds_int_max_value_all_for_one_strategy
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:64-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-88
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:616-640
+  SCN-SUP-002:
+    quint_runs: [immortalWithoutMaxOrWindowTest]
+    quint_invariants: [immortalNeverStops]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/restart_strategy_spec.rs::restarts_one_hundred_times_without_limits
+      - crates/fraktor-actor/tests/supervisor_spec.rs::restarts_a_child_infinitely_if_max_nr_of_retries_is_minus_1_and_within_time_range_is_duration_inf
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:90-112
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:574-589
+  SCN-SUP-003:
+    quint_runs: [restartsAfterWindowExpiresTest]
+    quint_invariants: [windowBoundaryAndResetMatchPekko]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/restart_strategy_spec.rs::restarts_after_time_range_expires
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:72-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:114-170
+  SCN-SUP-004:
+    quint_runs: [stopsAfterMaxRetriesWithoutWindowTest]
+    quint_invariants: [lifetimeBoundWithoutWindow, deadStaysDead]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/restart_strategy_spec.rs::stops_after_max_retries_without_time_range
+      - crates/fraktor-actor/tests/supervisor_spec.rs::treats_within_time_range_duration_inf_as_a_single_infinite_restart_window
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:172-221
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:603-614
+  SCN-SUP-005:
+    quint_runs: [windowOnlyDefaultsToOneRetryTest]
+    quint_invariants: [windowOnlyDefaultsToOne, deadStaysDead]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/restart_strategy_spec.rs::stops_and_notifies_parent_with_only_time_range
+      - crates/fraktor-actor/tests/supervisor_spec.rs::treats_max_nr_of_retries_minus_1_as_1_if_within_time_range_is_non_infinite_duration
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:223-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:591-601
+  SCN-SUP-006:
+    quint_runs: [boundaryIsInclusiveTest]
+    quint_invariants: [windowBoundaryAndResetMatchPekko, deadStaysDead]
+    quint_actions: [crash]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:72-86
+  SCN-SUP-007:
+    quint_runs: [zeroRetriesStopsImmediatelyTest, stoppedChildStopsOnlyOnceTest]
+    quint_invariants: [zeroRetriesNeverRestarts, deadStaysDead]
+    quint_actions: [crash, stopAgain]
+    mbt_replays: [mbt-replays/restart-window.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:667-677
+
+# 壊した版（Mode）で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+negative_control_runs:
+  strictWindowBoundaryViolatesInvariantTest:
+    ears_ids: [EARS-SUP-001]
+    breaks: [windowBoundaryAndResetMatchPekko]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+  noWindowResetViolatesInvariantTest:
+    ears_ids: [EARS-SUP-003]
+    breaks: [windowBoundaryAndResetMatchPekko]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+  windowOnlyUnlimitedViolatesInvariantTest:
+    ears_ids: [EARS-SUP-005]
+    breaks: [windowOnlyDefaultsToOne]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+  zeroRetriesAllowsOneViolatesInvariantTest:
+    ears_ids: [EARS-SUP-006]
+    breaks: [zeroRetriesNeverRestarts]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+  resetWithoutWindowViolatesInvariantTest:
+    ears_ids: [EARS-SUP-004]
+    breaks: [lifetimeBoundWithoutWindow]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+  immortalCapsAtOneViolatesInvariantTest:
+    ears_ids: [EARS-SUP-002]
+    breaks: [immortalNeverStops]
+    mbt_excluded_reason: immortalCapsAtOneViolatesInvariantTest は quint test で不変条件違反を確認する。対応する MBT の変異 fixture は未登録。
+  deadRevivesViolatesInvariantTest:
+    ears_ids: [EARS-SUP-007]
+    breaks: [deadStaysDead]
+    mbt_excluded_reason: deadRevivesViolatesInvariantTest は quint test で不変条件違反を確認する。対応する MBT の変異 fixture は未登録。
+  stopTwiceViolatesInvariantTest:
+    ears_ids: [EARS-SUP-008]
+    breaks: [deadStaysDead]
+    mbt_replays: [mbt-replays/restart-window-mutants.json]
+
+# 原典のケース。台帳のノードの id とケースの名前で名指しする（台帳を2つに割らない）。
+source_cases:
+  # RestartStrategySpec.scala (5 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    case: ensure that employee stays dead after max restarts within time range
+    scenarios: [SCN-SUP-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    case: ensure that employee is immortal without max restarts and time range
+    scenarios: [SCN-SUP-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    case: ensure that employee restarts after number of crashes not within time range
+    scenarios: [SCN-SUP-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    case: ensure that employee is not restarted after max retries
+    scenarios: [SCN-SUP-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala
+    case: ensure that employee is not restarted within time range
+    scenarios: [SCN-SUP-005]
+
+  # SupervisorSpec.scala (28 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: not restart child more times than permitted
+    scenarios: [SCN-SUP-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: restart properly when same instance is returned
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 同じ個体の preRestart・postRestart・postStop の順序を oneForOneSameInstanceRestartHooksTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: not restart temporary actor
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 上限 0 の子の停止を temporaryActorNotRestartedTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: start server for nested supervisor hierarchy
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 初期状態が入れ子の監督階層を定義する。起動直後の ping への応答は原典の試験が確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: kill single actor OneForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 単一の子の再起動を oneForOneSameInstanceRestartHooksTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: call-kill-call single actor OneForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 単一の子の再起動は oneForOneSameInstanceRestartHooksTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: kill single actor AllForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 失敗した子を起点とする AllForOne の再起動を allForOneSiblingBulkRestartTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: call-kill-call single actor AllForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: AllForOne の再起動は allForOneSiblingBulkRestartTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: kill multiple actors OneForOne 1
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 失敗した子だけの再起動を oneForOneMultipleChildrenIsolatedTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: kill multiple actors OneForOne 2
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 失敗した子だけの再起動を oneForOneMultipleChildrenIsolatedTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: call-kill-call multiple actors OneForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 失敗した子と兄弟の切り分けは oneForOneMultipleChildrenIsolatedTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: kill multiple actors AllForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 兄弟も含む一括再起動を allForOneSiblingBulkRestartTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: call-kill-call multiple actors AllForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 兄弟も含む一括再起動は allForOneSiblingBulkRestartTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: one-way kill single actor OneForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 子の失敗に対する再起動は oneForOneSameInstanceRestartHooksTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: one-way call-kill-call single actor OneForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 子の失敗に対する再起動は oneForOneSameInstanceRestartHooksTest が扱う。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: restart killed actors in nested supervisor hierarchy
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 入れ子の AllForOne での連鎖再起動を nestedAllForOneCascadeRestartTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: attempt restart when exception during restart
+    other_domain:
+      domain: post_restart_supervision
+      spec: crates/fraktor-actor/specs/post_restart_supervision.qnt
+      reason: preRestart・再生成・postRestart 中の例外に対する再起動試行と失敗原因の扱いは post_restart_supervision.qnt（および failure_cause.qnt）が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: not lose system messages when a NonFatal exception occurs when processing a system message
+    gaps: [GAP-SUP-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: creating a top-level actor
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: トップレベルの生成前チェック失敗を preCreationTopLevelActorAndRouterTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: creating a normal child actor
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: 子の生成前チェック失敗を preCreationChildActorAndRouterTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: creating a top-level router
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: トップレベルのルーターの生成前チェック失敗を preCreationTopLevelActorAndRouterTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: creating a router
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: 子ルーターの生成前チェック失敗を preCreationChildActorAndRouterTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: supervise exceptions on child actor initialize
+    other_domain:
+      domain: post_restart_supervision
+      spec: crates/fraktor-actor/specs/post_restart_supervision.qnt
+      reason: 子アクター初期化（StartFailure / ActorInitializationException）時の監督と再生成リトライは post_restart_supervision.qnt が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: restarts a child infinitely if maxNrOfRetries = -1 and withinTimeRange = Duration.Inf
+    scenarios: [SCN-SUP-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: treats maxNrOfRetries = -1 as maxNrOfRetries = 1 if withinTimeRange is non-infinite Duration
+    scenarios: [SCN-SUP-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: treats withinTimeRange = Duration.Inf as a single infinite restart window
+    scenarios: [SCN-SUP-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: respects maxNrOfRetries with withinTimeRange whose toMillis exceeds Int.MaxValue (OneForOneStrategy)
+    scenarios: [SCN-SUP-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
+    case: respects maxNrOfRetries with withinTimeRange whose toMillis exceeds Int.MaxValue (AllForOneStrategy)
+    scenarios: [SCN-SUP-001]
+
+  # SupervisorHierarchySpec.scala (6 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: restart manager and workers in AllForOne
+    other_domain:
+      domain: supervisor_strategy
+      spec: crates/fraktor-actor/specs/supervisor_strategy.qnt
+      reason: 管理役と配下の一括再起動を nestedOneForOneBossCascadeRestartTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: send notification to supervisor when permanent failure
+    gaps: [GAP-SUP-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: resume children after Resume
+    other_domain:
+      domain: actor_termination
+      spec: crates/fraktor-actor/specs/actor_termination.qnt
+      reason: 親の faultResume による子孫への Resume 伝播（resumeChildren）と全生存アクターの suspend 解除（settledMeansResumed）は actor_termination.qnt（aResumeAnswersThePerpetratorsFailureTest）が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: suspend children while failing
+    other_domain:
+      domain: supervisor_failure_suspend
+      spec: crates/fraktor-actor/specs/supervisor_failure_suspend.qnt
+      reason: >-
+        deciderStartsDuringSuspendTest と descendantsSuspendBeforeDecisionTest を
+        mbt-replays/supervisor-failure-suspend.json で再生する。
+        Rust の suspend_children_while_failing は判断中に応答せず Resume 後に応答することを確認する。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: handle failure in creation when supervision strategy returns Resume and Restart
+    other_domain:
+      domain: post_restart_supervision
+      spec: crates/fraktor-actor/specs/post_restart_supervision.qnt
+      reason: 生成失敗（インスタンス未確立）時の Resume / Restart 指令による Create 変換と再試行は post_restart_supervision.qnt が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
+    case: survive being stressed
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: 監督指令が交錯する状態からの復旧と終了を stressHierarchyResumeRestartStopShutdownTest で確かめる。
+
+  # SupervisorMiscSpec.scala (6 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: restart a crashing actor and its dispatcher for any dispatcher
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: Pinned と共有ディスパッチャでの再起動後の応答を dispatcherPinnedAndSharedRestartTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: be able to create named children in its constructor
+    other_domain:
+      domain: constructor_children
+      spec: crates/fraktor-actor/specs/constructor_children.qnt
+      reason: コンストラクタ内での名前付き子アクター作成と再起動時のクリーンアップは constructor_children.qnt が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: be able to recreate child when old child is Terminated
+    other_domain:
+      domain: death_watch
+      spec: crates/fraktor-actor/specs/death_watch.qnt
+      reason: 終了した同名子の再作成と UID 世代識別は death_watch.qnt（SCN-DW-014）が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: not be able to recreate child when old child is alive
+    other_domain:
+      domain: constructor_children
+      spec: crates/fraktor-actor/specs/constructor_children.qnt
+      reason: 生存中の同名子の重複作成拒否（InvalidActorNameException）は constructor_children.qnt が持つ
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: be able to create a similar kid in the fault handling strategy
+    other_domain:
+      domain: supervisor_misc_lifecycle
+      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
+      reason: handleChildTerminated での同名子の再作成を childTerminatedRecreateThenParentStopTest で確かめる。
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
+    case: have access to the failing child’s reference in supervisorStrategy
+    other_domain:
+      domain: failure_cause
+      spec: crates/fraktor-actor/specs/failure_cause.qnt
+      reason: supervisorStrategy 判定時の失敗子参照（sender）と原因の伝播は failure_cause.qnt が持つ
+
+  # SupervisorTreeSpec.scala (1 case)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala
+    case: be able to kill the middle actor and see itself and its child restarted
+    other_domain:
+      domain: failure_cause
+      spec: crates/fraktor-actor/specs/failure_cause.qnt
+      reason: 親の再起動に伴う生存中の子アクターの連鎖再起動（preRestart / finishRecreate）は failure_cause.qnt が持つ
+
+# 原典のケースをまだ Quint に結べない理由。
+gaps:
+  - id: GAP-SUP-005
+    kind: missing-in-quint
+    issue: "#724"
+    note: システムメッセージ処理中の NonFatal 例外（decider 送出）で後続システムメッセージを失わない振る舞いがどの .qnt にも無い
+  - id: GAP-SUP-008
+    kind: partial-in-quint
+    issue: "#2509"
+    note: >-
+      death_watch.qnt の restartSilentUntilRetryLimitTest は上限超過で外部監視者への通知を再生する。
+      SupervisorHierarchySpec.scala:792-815 のように監督自身が監視する経路を Quint と MBT に追加する。

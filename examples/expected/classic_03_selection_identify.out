@@ -1,0 +1,7 @@
+/user/serviceA/aggregator received ping-local
+/user/serviceB/worker2 received ping-sibling
+/user/serviceB/worker1 received ping-wildcard
+/user/serviceB/worker2 received ping-wildcard
+identify(1): found /user/another
+identify(2): not found
+terminated: /user/another

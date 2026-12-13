@@ -1,0 +1,3 @@
+{
+"hashingResumesAfterFailedMappingTest":[{"action":"initWith(\"hashing\")","delivered":[],"poolStopped":false,"stoppedLogs":0,"burstLost":false},{"action":"sendKey","delivered":[0],"poolStopped":false,"stoppedLogs":0,"burstLost":false},{"action":"failKey","delivered":[],"poolStopped":false,"stoppedLogs":0,"burstLost":false},{"action":"sendKey","delivered":[],"poolStopped":false,"stoppedLogs":0,"burstLost":false}]
+}

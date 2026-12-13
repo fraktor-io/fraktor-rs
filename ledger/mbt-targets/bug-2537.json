@@ -1,0 +1,18 @@
+{
+  "issue": 2537,
+  "behavior": "typed の system_actor_of で作った actor は、処理に失敗すると停止監督で一度ログを出して終了し、後続のメッセージは dead letters に届く。",
+  "spec": "crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
+  "module": "system_actor_supervision",
+  "run": "laterMessageBecomesDeadLetterTest",
+  "replay": "system-actor-supervision",
+  "evidence": {
+    "operation": "ActorSystem::system_actor_of で actor を生成し、失敗を起こす。失敗の直後と終了の確認後に後続のメッセージを送る。",
+    "observation": "PostStop と終了、停止監督のエラーログ1件、後続のメッセージの dead letters への到達を照合する。監督を付けない変異は、失敗の段で PreRestart と生存を予測する。",
+    "pending": {
+      "reach": "公開 API を通る fixture 再生を含む CI のジョブを待つ。",
+      "quint": "停止の不変条件と負の対照を検査する CI のジョブを待つ。",
+      "rust": "監督を付けない変異を退ける Rust の再生を含む CI のジョブを待つ。",
+      "before_fix": "修正前の公開 API に対し、PostStop を期待した試験が PreRestart を観測して落ちた。実行結果は PR 本文に記載し、CI の固定 URL は無い。"
+    }
+  }
+}

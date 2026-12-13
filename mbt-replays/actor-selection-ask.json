@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_selection_ask.qnt",
+  "source": "crates/fraktor-actor/tests/actor_selection_ask_mbt.rs",
+  "package": "fraktor-actor",
+  "target": "actor_selection_ask_mbt",
+  "test": "replies_across_clock_replacement",
+  "job": "quint",
+  "step": "ActorSelection ask and resolve_one MBT"
+}

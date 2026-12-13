@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_lifecycle.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/lazy_dispatcher_executor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/dispatch/lazy_dispatcher_executor.rs",
+    "crates/fraktor-actor-kernel/src/kernel/dispatch/pool_attachment.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": ["dispatcher-lifecycle-mutants"],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::lazy_dispatcher_executor::tests::lazy_dispatcher_executor_mbt_test::dispatcher_lifecycle_replays_on_the_dispatcher",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

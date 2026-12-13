@@ -1,0 +1,860 @@
+# SPDX-License-Identifier: Apache-2.0
+# ask 領域の結び（#2091）。読むのは tools/requirements-trace/requirements_trace.py。
+# 複数の .qnt を持つため、シンボル名は <spec stem>::<symbol> で修飾する。
+domain: ask
+domain_code: ASK
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/ask_start.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-actor/specs/ask_pipe_timeout.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-actor/specs/actor_selection_ask.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-actor/specs/temporary_reply.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-actor/specs/pipe_to_and_forward.qnt
+      model_internal: [init, step, idle]
+    - spec: crates/fraktor-actor/specs/temp_container.qnt
+      model_internal: [init, step, idle, bugFinish]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala
+
+scenarios:
+  SCN-ASK-001:
+    quint_runs:
+      - ask_start::positiveTimeoutRepliedTest
+      - ask_start::positiveTimeoutExpiresTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions: [ask_start::askPositive, ask_start::stop, ask_start::reply, ask_start::expire]
+    mbt_replays: [mbt-replays/ask-start.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::send_request_to_actor_and_wrap_the_answer_in_future
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:375-381
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:34-39
+  SCN-ASK-002:
+    quint_runs:
+      - ask_start::deadLettersFailAtOnceTest
+      - ask_start::emptyReferenceFailsAtOnceTest
+      - ask_start::stoppedRecipientFailsBeforeTheTimeoutIsCheckedTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions: [ask_start::askPositive, ask_start::askZero, ask_start::stop]
+    mbt_replays: [mbt-replays/ask-start.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::return_broken_promises_on_dead_letters
+      - crates/fraktor-actor/tests/ask_spec.rs::return_broken_promises_on_empty_local_actor_refs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:372-374
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:41-59
+  SCN-ASK-003:
+    # 停止済み ActorRef への期限0は SCN-ASK-002 の
+    # stoppedRecipientFailsBeforeTheTimeoutIsCheckedTest（dead letter が1件）で確認する。
+    quint_runs:
+      - ask_start::zeroTimeoutIsNotSentTest
+      - ask_start::negativeTimeoutIsNotSentTest
+      - ask_start::selectionZeroAfterTerminationIsNotSentTest
+      - ask_start::selectionNegativeAfterTerminationIsNotSentTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions:
+      - ask_start::askZero
+      - ask_start::askNegative
+      - ask_start::selectZero
+      - ask_start::selectNegative
+      - ask_start::terminateSystem
+    # ask_start_mbt_test.rs の RUNS で zeroTimeoutIsNotSentTest と
+    # selectionZeroAfterTerminationIsNotSentTest を再生する。
+    mbt_replays: [mbt-replays/ask-start.json]
+    mbt_excluded_reason: >-
+      ask_start::negativeTimeoutIsNotSentTest と
+      ask_start::selectionNegativeAfterTerminationIsNotSentTest は Quint のみ。
+      Rust の Duration は負の値を表せないため、再生関数の RUNS に含まれない。
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::return_broken_promises_on_0_timeout
+      - crates/fraktor-actor/tests/actor_selection_ask_spec.rs::selection_ask_with_zero_timeout_does_not_deliver_message
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:376-377
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:458-459
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:72-92
+  SCN-ASK-004:
+    quint_runs:
+      - ask_start::unsupportedRecipientFailsAtOnceWithoutSendingTest
+      - ask_start::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions: [ask_start::askPositive, ask_start::selectPositive]
+    mbt_excluded_reason: >-
+      ask_start::unsupportedRecipientFailsAtOnceWithoutSendingTest と
+      ask_start::selectionUnsupportedAnchorFailsAtOnceWithoutSendingTest は Quint のみ。
+      再生関数の RUNS に含まれず、Pekko の未対応参照や未対応アンカーに当たる fixture がない。
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:382-382
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:465-465
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:61-70
+  SCN-ASK-005:
+    quint_runs:
+      - ask_start::selectionAfterTerminationIsRefusedTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions: [ask_start::selectPositive, ask_start::terminateSystem]
+    mbt_replays: [mbt-replays/ask-start.json]
+    # 原典では予約時に IllegalStateException が送出される。Rust の ask は失敗済みの Future を返す。
+    # docs/decisions/scala-java-to-rust-correspondence.md:36 の裁定に従い、
+    # AskError::Failed の原因は ScheduleError::SchedulerShutDown となる（#1646）。
+    # resolve_one は同じ原因を ResolveOneError::Refused で返す（#1799）。
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_selection_ask_spec.rs::r9_selection_ask_and_resolve_one_after_system_termination_fail_at_once_as_the_scheduler_has_shut_down
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:461-463
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:682-685
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:181-185
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:225-238
+  SCN-ASK-006:
+    quint_runs:
+      - ask_start::selectionPositiveRepliedTest
+      # ActorSelection モデルは resolveOne の識別結果と Fraktor の時計差し替え時の挙動も検証する。
+      - actor_selection_ask::repliesAcrossClockReplacementTest
+      - actor_selection_ask::identifyAfterZeroWaitTest
+      - actor_selection_ask::timedAskDeadlineExpiredTest
+      - actor_selection_ask::resolveMissingActorNotFoundTest
+    quint_invariants: [ask_start::invariant, actor_selection_ask::invariant]
+    quint_actions:
+      - ask_start::selectPositive
+      - ask_start::reply
+      - actor_selection_ask::askTimed
+      - actor_selection_ask::askTimedShort
+      - actor_selection_ask::askUntimed
+      - actor_selection_ask::resolve
+      - actor_selection_ask::resolveMissing
+      - actor_selection_ask::replaceClock
+      - actor_selection_ask::replyUntimed
+      - actor_selection_ask::pollTimed
+      - actor_selection_ask::replyTimed
+      - actor_selection_ask::expireTimed
+      - actor_selection_ask::pollResolve
+      - actor_selection_ask::deliverIdentify
+      - actor_selection_ask::deliverMissingIdentify
+    # ask-start は selectionPositiveRepliedTest、actor-selection-ask は
+    # repliesAcrossClockReplacementTest の登録。残り3本の再生関数は下に直接記す。
+    mbt_replays: [mbt-replays/ask-start.json, mbt-replays/actor-selection-ask.json]
+    rust_tests:
+      # actor_selection_ask::identifyAfterZeroWaitTest
+      # Rust 対照 resolved-before-identify はこの run の PollResolve で発散する。
+      - crates/fraktor-actor/tests/actor_selection_ask_mbt.rs::identify_after_zero_wait
+      # actor_selection_ask::timedAskDeadlineExpiredTest
+      - crates/fraktor-actor/tests/actor_selection_ask_mbt.rs::timed_ask_deadline_expired
+      # actor_selection_ask::resolveMissingActorNotFoundTest
+      - crates/fraktor-actor/tests/actor_selection_ask_mbt.rs::resolve_missing_actor_not_found
+      - crates/fraktor-actor/tests/ask_spec.rs::work_for_actor_selection
+      - crates/fraktor-actor/tests/actor_selection_ask_spec.rs::selection_ask_keeps_each_reply_address_across_clock_replacement
+      - crates/fraktor-actor/tests/actor_selection_ask_spec.rs::resolve_one_completes_identify_queued_before_clock_replacement
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:128-136
+      # resolveOne が Identify の結果を解釈する根拠。時計の差し替えは Fraktor の試験・再生で確認する。
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:75-82
+  SCN-ASK-007:
+    quint_runs:
+      - temp_container::replyThroughSelectionTest
+      - temp_container::endedAskIsUnregisteredTest
+    quint_invariants:
+      - temp_container::registeredWhilePending
+      - temp_container::noEndedAskIsReached
+      - temp_container::onlyANameReaches
+    quint_actions:
+      - temp_container::ask
+      - temp_container::finish
+      - temp_container::selectName
+    mbt_replays: [mbt-replays/temp-container.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::work_when_reply_uses_actor_selection
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:138-151
+  SCN-ASK-008:
+    quint_runs: [temp_container::otherElementsGoToDeadLettersTest]
+    quint_invariants:
+      - temp_container::registeredWhilePending
+      - temp_container::onlyANameReaches
+    quint_actions:
+      - temp_container::ask
+      - temp_container::selectWildcard
+      - temp_container::selectParent
+      - temp_container::selectMissing
+      - temp_container::selectGrandchild
+      - temp_container::selectContainer
+    mbt_replays: [mbt-replays/temp-container.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::throw_ask_timeout_exception_on_using_wildcard
+      - crates/fraktor-actor/tests/ask_spec.rs::throw_ask_timeout_exception_on_using_parent_dots
+      - crates/fraktor-actor/tests/ask_spec.rs::send_to_dead_letter_when_child_does_not_exist
+      - crates/fraktor-actor/tests/ask_spec.rs::send_dead_letter_when_answering_to_grandchild
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:153-225
+  SCN-ASK-009:
+    quint_runs:
+      - temporary_reply::askStopFromSystemTest
+      - temporary_reply::askStopFromContextTest
+      - temporary_reply::askStopAfterReplyTest
+      - temporary_reply::askUnwatchBeforeStopTest
+      - temporary_reply::askReplyFailureTest
+    quint_invariants:
+      - temporary_reply::timerInvariant
+      - temporary_reply::transitionInvariant
+      - temporary_reply::noticeInvariant
+      - temporary_reply::systemInvariant
+    quint_actions:
+      - temporary_reply::watch
+      - temporary_reply::unwatch
+      - temporary_reply::reply
+      - temporary_reply::replyFailure
+      - temporary_reply::stopFromSystem
+      - temporary_reply::stopFromContext
+    mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::allow_watching_the_promise_actor_and_send_terminated_when_completes
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-246
+  SCN-ASK-010:
+    quint_runs:
+      - temporary_reply::askReplyAfterReplyTest
+      - temporary_reply::askReplyFailureAfterReplyTest
+    quint_invariants:
+      - temporary_reply::askDeadLetterInvariant
+      - temporary_reply::transitionInvariant
+    quint_actions: [temporary_reply::reply, temporary_reply::replyFailure]
+    mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_reply_after_end_test.rs::a_message_to_the_address_of_an_answered_ask_goes_to_dead_letters_once
+      - crates/fraktor-actor/tests/ask_reply_after_end_test.rs::a_message_to_the_address_of_a_stopped_ask_goes_to_dead_letters_once
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
+  SCN-ASK-011:
+    quint_runs: [temporary_reply::askStopAfterReplyTest]
+    quint_invariants: [temporary_reply::noticeInvariant, temporary_reply::transitionInvariant]
+    quint_actions: [temporary_reply::watch, temporary_reply::reply, temporary_reply::stopFromContext, temporary_reply::stopFromSystem]
+    mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
+    # 通常 ask の再生は deadline と timer_key が固定 0。下の Rust 試験は期限を
+    # 過ぎても通知が1回で応答が変わらないことを観測する。予約の有無は直接読まない。
+    # Reply のときだけ通知を欠く対照は GAP-ASK-008。Gather の Rust 変異とは別経路。
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/pattern/ask_future_test.rs::a_reply_before_a_long_deadline_gives_one_notice_and_cancels_the_deadline
+      - crates/fraktor-actor/tests/ask_spec.rs::allow_watching_the_promise_actor_and_send_terminated_when_completes
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
+  SCN-ASK-012:
+    quint_runs:
+      - ask_pipe_timeout::pipeThenExpireTest
+      - ask_pipe_timeout::expireThenPipeTest
+      - ask_pipe_timeout::replyThenExpireTest
+      - ask_pipe_timeout::expireThenReplyTest
+      - ask_pipe_timeout::pipeThenFailTest
+      - ask_pipe_timeout::failThenPipeTest
+    quint_invariants: [ask_pipe_timeout::invariant]
+    quint_actions:
+      - ask_pipe_timeout::pipeFirst
+      - ask_pipe_timeout::pipeSecond
+      - ask_pipe_timeout::reply
+      - ask_pipe_timeout::failReply
+      - ask_pipe_timeout::expire
+    mbt_replays: [mbt-replays/ask-pipe-timeout.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_status_ask_spec.rs::pipe_to_sends_status_failure_when_the_ask_expires
+      - crates/fraktor-actor/tests/actor_status_ask_spec.rs::pipe_to_after_the_ask_expired_sends_status_failure
+      - crates/fraktor-actor/tests/actor_status_ask_spec.rs::pipe_to_sends_only_the_reply_when_the_deadline_passes_after_it
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:727-745
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  SCN-ASK-013:
+    quint_runs:
+      - ask_pipe_timeout::terminateThenExpireTest
+      - ask_pipe_timeout::expireThenTerminateTest
+      - ask_pipe_timeout::terminateThenFailTest
+    quint_invariants: [ask_pipe_timeout::invariant]
+    quint_actions:
+      - ask_pipe_timeout::pipeFirst
+      - ask_pipe_timeout::pipeSecond
+      - ask_pipe_timeout::reply
+      - ask_pipe_timeout::failReply
+      - ask_pipe_timeout::expire
+      - ask_pipe_timeout::terminate
+    mbt_replays: [mbt-replays/ask-pipe-timeout.json]
+    # termination-keeps-deadline は terminateThenExpireTest を変異させる Rust 再生。
+    # Expire で失敗配送数の差を検出する。同じ変異を単独で走らせる Quint の run はない。
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/pattern/ask_pipe_timeout_mbt_test.rs::an_ask_rejects_each_mutant_of_its_pipe
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:389-392
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-626
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1093
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  SCN-ASK-014:
+    quint_runs:
+      - pipe_to_and_forward::pipeToActorRefSuccessAndSenderTest
+      - pipe_to_and_forward::pipeToStoppedTargetDeadLettersTest
+    quint_invariants: [pipe_to_and_forward::pipeSuccessDeliversValueAndSender]
+    quint_actions:
+      - pipe_to_and_forward::startPipeStep
+      - pipe_to_and_forward::completePipeSuccessWith
+      - pipe_to_and_forward::stopActorStep
+    mbt_replays: [mbt-replays/pipe-to-and-forward.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_actor_sends_value
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_actor_keeps_sender
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::java_form_pipes_to_actor
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::java_form_pipes_to_actor_with_sender
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-47
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:29-60
+  SCN-ASK-015:
+    quint_runs: [pipe_to_and_forward::pipeToActorRefFailureTest]
+    quint_invariants: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    quint_actions:
+      - pipe_to_and_forward::startPipeStep
+      - pipe_to_and_forward::completePipeFailureWith
+    mbt_replays: [mbt-replays/pipe-to-and-forward.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_actor_sends_failure
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:34-35
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:35-39
+  SCN-ASK-016:
+    quint_runs: [pipe_to_and_forward::pipeToSelectionSuccessFailureAndSenderTest]
+    quint_invariants:
+      - pipe_to_and_forward::pipeSuccessDeliversValueAndSender
+      - pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender
+    quint_actions:
+      - pipe_to_and_forward::startPipeStep
+      - pipe_to_and_forward::completePipeSuccessWith
+      - pipe_to_and_forward::completePipeFailureWith
+    mbt_replays: [mbt-replays/pipe-to-and-forward.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_selection_sends_value
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_selection_sends_failure
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::pipe_to_selection_keeps_sender
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::java_form_pipes_to_selection
+      - crates/fraktor-actor/tests/pipe_to_spec.rs::java_form_pipes_to_selection_with_sender
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:37-52
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:66-102
+  SCN-ASK-017:
+    quint_runs:
+      - pipe_to_and_forward::forwardOnTellTest
+      - pipe_to_and_forward::forwardOnAskWithPipeToTest
+      - pipe_to_and_forward::stopChainHolderDeadLettersTest
+      - pipe_to_and_forward::allActionsReachableTest
+    quint_invariants:
+      - pipe_to_and_forward::validForwardHop
+      - pipe_to_and_forward::chainHolderAlive
+      - pipe_to_and_forward::stopDeadLettersChainMessage
+      - pipe_to_and_forward::askReplyPipedWithoutSender
+      - pipe_to_and_forward::forwardPreservesOriginalSender
+      - pipe_to_and_forward::replyReachesOriginalSender
+    quint_actions:
+      - pipe_to_and_forward::sendTellChainStep
+      - pipe_to_and_forward::sendAskChain
+      - pipe_to_and_forward::forwardHopWith
+      - pipe_to_and_forward::replierReply
+      - pipe_to_and_forward::stopActorStep
+      - pipe_to_and_forward::pipeAskReply
+    mbt_replays: [mbt-replays/pipe-to-and-forward.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/forward_actor_spec.rs::forward_actor_reference_when_invoking_forward_on_tell
+      - crates/fraktor-actor/tests/forward_actor_spec.rs::forward_actor_reference_when_invoking_forward_on_ask
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:155-162
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:26-36
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:45-60
+  SCN-ASK-018:
+    quint_runs:
+      - temporary_reply::clockExpiresTest
+      - temporary_reply::clockCancelsTest
+      - temporary_reply::replyAtDeadlineTest
+      - temporary_reply::stopFromSystemTest
+      - temporary_reply::stopFromContextTest
+      - temporary_reply::stopReplyWithoutWatcherTest
+      - temporary_reply::stopReplyAfterTimeoutTest
+      - temporary_reply::gatherReplyFailureTest
+    quint_invariants: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    quint_actions: [temporary_reply::replaceClock, temporary_reply::advance, temporary_reply::reply, temporary_reply::replyAt, temporary_reply::replyFailure, temporary_reply::stopFromSystem, temporary_reply::stopFromContext]
+    # clockCancelsTest は返信の前後の timerKey 1 → 0 を Rust の予約表と照合する。
+    mbt_replays:
+      - mbt-replays/temporary-reply-clock-rebase.json
+      - mbt-replays/temporary-reply-stop.json
+      - mbt-replays/temporary-reply-death-watch.json
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
+  SCN-ASK-019:
+    quint_runs:
+      - temporary_reply::raceSecondRouteeWinsTest
+      - temporary_reply::raceFirstRouteeWinsLoserExpiresTest
+      - temporary_reply::raceBothExpireTest
+      - temporary_reply::raceStopFirstRouteeBlocksSecondTest
+    quint_invariants: [temporary_reply::raceInvariant, temporary_reply::gatherDeadLetterInvariant]
+    quint_actions: [temporary_reply::replyFrom, temporary_reply::stopRoutee, temporary_reply::advance]
+    mbt_replays: [mbt-replays/temporary-reply-race.json]
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
+  SCN-ASK-020:
+    quint_excluded_reason: >-
+      真の空リスト専用の run はない。onlySeveralRouteesTest と onlyNoRouteeTest は
+      SCN-ASK-023 の非空リストを再生する。
+    rust_tests:
+      - crates/fraktor-actor/tests/scatter_gather_first_completed_spec.rs::empty_pool_replies_immediately_without_dead_lettering_the_request
+    # Rust 試験は時計を進める前の失敗1件、原因の文面、dead letter 0件を照合する。
+    # 予約を作らず戻る順序は scatter_gather_routees.rs:55-69 にある。
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-64
+  SCN-ASK-021:
+    quint_runs:
+      - temporary_reply::watchReplyTest
+      - temporary_reply::watchTimeoutTest
+      - temporary_reply::unwatchBeforeTimeoutTest
+      - temporary_reply::unwatchBeforeReplyTest
+    quint_invariants: [temporary_reply::noticeInvariant]
+    quint_actions: [temporary_reply::watch, temporary_reply::unwatch, temporary_reply::reply, temporary_reply::advance, temporary_reply::replaceClock]
+    mbt_replays: [mbt-replays/temporary-reply-death-watch.json]
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:632-644
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
+  SCN-ASK-022:
+    quint_runs:
+      - temporary_reply::deadlineSystemEndsPendingTest
+      - temporary_reply::deadlineSystemAfterExpiryTest
+    quint_invariants: [temporary_reply::systemInvariant, temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    quint_actions: [temporary_reply::terminateDeadlineSystem, temporary_reply::reply, temporary_reply::advance, temporary_reply::watch]
+    mbt_replays: [mbt-replays/temporary-reply-termination.json]
+    # RemoteDeadline fixture は routee 側の予約表を読み、監視者と結果の受取先を集約側に残す。
+    # Rust の deadline-system-keeps-deadline は deadlineSystemEndsPendingTest の
+    # TerminateDeadlineSystem で、正常の timer_key 0 に対する変異の1を退ける独立した対照。
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-626
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1093
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
+  SCN-ASK-023:
+    quint_runs: [temporary_reply::onlySeveralRouteesTest, temporary_reply::onlyNoRouteeTest]
+    quint_invariants: [temporary_reply::timerInvariant]
+    quint_actions: [temporary_reply::advance]
+    mbt_replays: [mbt-replays/temporary-reply-no-routee.json]
+    # Fraktor の no_routee_mbt は Several または NoRoutee だけを含む非空のリストを再生する。
+    # 即時の NoRoutees と Pekko の未完了の差は GAP-ASK-009（#2597）。
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
+  SCN-ASK-024:
+    quint_runs:
+      - temporary_reply::terminateLeavesDeadlineTest
+      - temporary_reply::terminateThenReplyTest
+      - temporary_reply::terminateAfterReplyTest
+    quint_invariants: [temporary_reply::systemInvariant, temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    quint_actions: [temporary_reply::terminate, temporary_reply::reply, temporary_reply::advance, temporary_reply::watch]
+    mbt_replays: [mbt-replays/temporary-reply-termination.json]
+    # RemoteRoutee fixture は routee 側に依頼元と監視者を残す。
+    # Rust の terminate-closes-address は terminateLeavesDeadlineTest の
+    # Terminate で、正常の Pending に対する変異の Stopped を退ける。
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+  SCN-ASK-025:
+    quint_runs:
+      - ask_start::namedSenderExpiresTest
+      - ask_start::namedSenderDeadLettersFailAtOnceTest
+      - ask_start::namedSenderZeroTimeoutIsNotSentTest
+      - ask_start::namedSenderRepliedTest
+      - ask_start::selectionNamedSenderExpiresTest
+      - ask_start::selectionNamedSenderZeroIsNotSentTest
+      - ask_start::selectionNamedSenderAfterTerminationIsRefusedTest
+      - ask_start::unsupportedRecipientNamesSenderTest
+    quint_invariants: [ask_start::invariant]
+    quint_actions:
+      - ask_start::nameSender
+      - ask_start::askPositive
+      - ask_start::askZero
+      - ask_start::selectPositive
+      - ask_start::selectZero
+      - ask_start::expire
+      - ask_start::reply
+      - ask_start::terminateSystem
+    mbt_replays: [mbt-replays/ask-start.json]
+    mbt_excluded_reason: >-
+      ask_start::unsupportedRecipientNamesSenderTest は Quint のみ。
+      Pekko の未対応参照に当たる fixture がなく、再生関数の RUNS に含まれない（SCN-ASK-004 と同じ）。
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::include_sender_information_in_ask_timeout
+      - crates/fraktor-actor-kernel/src/kernel/pattern/ask_future_test.rs::an_ask_from_a_sender_names_it_in_each_failure
+      - crates/fraktor-actor-kernel/src/kernel/pattern/ask_future_test.rs::a_selection_ask_from_a_sender_names_it_in_each_failure
+      - crates/fraktor-actor-kernel/src/kernel/pattern/ask_future_test.rs::the_sender_of_an_ask_does_not_send_the_question
+      - crates/fraktor-actor-kernel/src/kernel/pattern/explicit_ask_test.rs::an_explicit_ask_from_a_sender_names_it_in_each_failure
+      - crates/fraktor-actor-kernel/src/kernel/pattern/explicit_ask_test.rs::a_selection_explicit_ask_from_a_sender_names_it_in_each_failure
+      - crates/fraktor-actor-kernel/src/kernel/pattern/explicit_ask_test.rs::the_reply_to_an_explicit_ask_from_a_sender_still_completes_it
+      - crates/fraktor-actor/tests/actor_status_ask_spec.rs::ask_with_status_from_a_sender_names_it_when_it_expires
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:94-97
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:112-113
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:160-163
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:225-227
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:283-285
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:290-294
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:348-357
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:365-382
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:392-393
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:449-466
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:474-475
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:728-735
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:111-118
+
+negative_control_runs:
+  ask_start::bugZeroTimeoutSendsTest:
+    ears_ids: [EARS-ASK-003]
+    # Rust の zero-timeout-sends は zeroTimeoutIsNotSentTest の AskZero で発散する。
+    breaks: [ask_start::invariant]
+    mbt_replays: [mbt-replays/ask-start-mutants.json]
+  ask_start::bugNegativeTimeoutSendsTest:
+    ears_ids: [EARS-ASK-003]
+    breaks: [ask_start::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の Duration に負値がなく、Rust の変異8本に入らない。
+  ask_start::bugUnsupportedRecipientSendsToDeadLettersTest:
+    ears_ids: [EARS-ASK-004]
+    breaks: [ask_start::invariant]
+    mbt_excluded_reason: Quint のみ。未対応の参照を作る Rust fixture がなく、Rust の変異8本に入らない。
+  ask_start::bugStoppedCheckedAfterTimeoutTest:
+    ears_ids: [EARS-ASK-002]
+    breaks: [ask_start::invariant]
+    mbt_replays: [mbt-replays/ask-start-mutants.json]
+  ask_start::bugDeadLettersWaitTest:
+    ears_ids: [EARS-ASK-002]
+    breaks: [ask_start::invariant]
+    mbt_replays: [mbt-replays/ask-start-mutants.json]
+  ask_start::bugSelectionAfterTerminationWaitsTest:
+    ears_ids: [EARS-ASK-005]
+    breaks: [ask_start::invariant]
+    mbt_replays: [mbt-replays/ask-start-mutants.json]
+  ask_start::bugExpiredAskDropsSenderTest:
+    ears_ids: [EARS-ASK-019]
+    # Rust の sender-never-named は namedSenderExpiresTest の Expire、
+    # terminated-recipient-drops-sender は namedSenderDeadLettersFailAtOnceTest の AskPositive、
+    # zero-timeout-drops-sender は selectionNamedSenderZeroIsNotSentTest の SelectZero で
+    # failureNamesSender が食い違う。
+    breaks: [ask_start::invariant]
+    mbt_replays: [mbt-replays/ask-start-mutants.json]
+  temp_container::bugFinishKeepsTheAddressTest:
+    ears_ids: [EARS-ASK-007]
+    breaks: [temp_container::noEndedAskIsReached]
+    mbt_replays: [mbt-replays/temp-container-mutants.json]
+  temp_container::bugParentReachesTheAddressTest:
+    ears_ids: [EARS-ASK-008]
+    breaks: [temp_container::onlyANameReaches]
+    mbt_replays: [mbt-replays/temp-container-mutants.json]
+  pipe_to_and_forward::bugForwardOverwritesSenderTest:
+    ears_ids: [EARS-ASK-016]
+    breaks: [pipe_to_and_forward::forwardPreservesOriginalSender]
+    mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
+  pipe_to_and_forward::bugPipeDropsFailureTest:
+    ears_ids: [EARS-ASK-015]
+    breaks: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
+  pipe_to_and_forward::bugPipeRawFailureTest:
+    ears_ids: [EARS-ASK-015]
+    breaks: [pipe_to_and_forward::pipeFailureWrapsStatusFailureAndSender]
+    mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
+  pipe_to_and_forward::bugPipeDropsSenderTest:
+    ears_ids: [EARS-ASK-014]
+    breaks: [pipe_to_and_forward::pipeSuccessDeliversValueAndSender]
+    mbt_replays: [mbt-replays/pipe-to-and-forward-mutants.json]
+  actor_selection_ask::clockReplacementBugExpiresTimedAskTest:
+    ears_ids: [EARS-ASK-006]
+    # Rust の clock-expires-the-ask は repliesAcrossClockReplacementTest の PollTimed で発散する。
+    breaks: [actor_selection_ask::invariant]
+    mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
+  actor_selection_ask::sharedSenderBugBreaksInvariantTest:
+    ears_ids: [EARS-ASK-006]
+    # Rust の shared-sender は repliesAcrossClockReplacementTest の AskUntimed で発散する。
+    breaks: [actor_selection_ask::invariant]
+    mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
+  actor_selection_ask::lateReplyAfterExpiryBugBreaksInvariantTest:
+    ears_ids: [EARS-ASK-006]
+    breaks: [actor_selection_ask::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異3本は期限後の返信を変異させない。
+  actor_selection_ask::missingTargetBugIdentifiesTargetTest:
+    ears_ids: [EARS-ASK-006]
+    breaks: [actor_selection_ask::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異3本は不在対象への誤同定を変異させない。
+  actor_selection_ask::liveTargetBugReturnsNotFoundTest:
+    ears_ids: [EARS-ASK-006]
+    breaks: [actor_selection_ask::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の resolved-before-identify は配送前の成功を変異させる。生存対象の誤拒否は Quint のみ。
+  ask_pipe_timeout::doubleCompleteReplyViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異6本に応答の二重完了はない。
+  ask_pipe_timeout::replyAfterTimeoutViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
+  ask_pipe_timeout::expireAfterFailViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の expiry-after-reply-piped は成功応答後の変異。失敗応答後の発火は Quint のみ。
+  ask_pipe_timeout::failDropsPipedViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
+  ask_pipe_timeout::pipeAfterFailSilentViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の pipe-after-expiry-silent は期限切れ後の変異。失敗応答後の配送欠落は Quint のみ。
+  ask_pipe_timeout::failDeliveredAsReplyViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異6本に失敗応答を成功値として配送する変異はない。
+  temporary_reply::bugDoubleReplyViolatesInvariantTest:
+    ears_ids: [EARS-ASK-001, EARS-ASK-009]
+    breaks: [temporary_reply::timerInvariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異20本に通常 ask の二重完了はない。
+  temporary_reply::bugDoubleFailureOverwritesReplyViolatesInvariantTest:
+    ears_ids: [EARS-ASK-009]
+    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    mbt_excluded_reason: Quint のみ。Rust の変異20本に失敗応答で既存結果を上書きする変異はない。
+  temporary_reply::bugFailureAsRepliedViolatesInvariantTest:
+    ears_ids: [EARS-ASK-009]
+    breaks: [temporary_reply::transitionInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugDropLateAskReplyViolatesInvariantTest:
+    ears_ids: [EARS-ASK-010]
+    breaks: [temporary_reply::askDeadLetterInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugStopSkipsWatcherNoticeViolatesInvariantTest:
+    ears_ids: [EARS-ASK-009]
+    # 通常 ask の StopFromSystem で通知を欠く対照。
+    breaks: [temporary_reply::noticeInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugDoubleReplyBreaksInvariantTest:
+    ears_ids: [EARS-ASK-017]
+    breaks: [temporary_reply::timerInvariant]
+    mbt_excluded_reason: >-
+      Quint のみ。Rust の変異20本に単一 routee の二重完了はない。
+      予約付きの Gather が一度応答したあと、二度目の応答で replies が2件となる。
+      EARS-ASK-017 の完了時に結果を一度だけ確定する条件を破る。
+      開始時の無予約や、期限を所有する系の終了はこの対照の対象外。
+  temporary_reply::bugSkipWatcherNoticeBreaksInvariantTest:
+    ears_ids: [EARS-ASK-009]
+    breaks: [temporary_reply::noticeInvariant]
+    # Rust の context-stop-skips-watcher-notice は remote routee の
+    # stopFromContextTest を変異させる。StopFromContext で正常の通知1件と変異の0件を照合する。
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugAskLateReplyDroppedBreaksInvariantTest:
+    ears_ids: [EARS-ASK-010]
+    breaks: [temporary_reply::askDeadLetterInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugRaceSecondRouteeOverwritesWinnerTest:
+    ears_ids: [EARS-ASK-018]
+    breaks: [temporary_reply::raceInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugRaceSecondRouteeDoubleCompletesTest:
+    ears_ids: [EARS-ASK-018]
+    breaks: [temporary_reply::timerInvariant, temporary_reply::raceInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugRaceLoserDeadLetteredTest:
+    ears_ids: [EARS-ASK-018]
+    breaks: [temporary_reply::gatherDeadLetterInvariant]
+    mbt_excluded_reason: Quint のみ。Rust の race 変異は勝者の上書き、二重完了、重複応答の欠落。敗者の初回返信を deadLetters に送る変異は Quint のみ。
+  temporary_reply::bugRaceDuplicateReplyDroppedTest:
+    ears_ids: [EARS-ASK-018]
+    breaks: [temporary_reply::gatherDeadLetterInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: send request to actor and wrap the answer in Future
+    line: 34
+    scenarios: [SCN-ASK-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: return broken promises on DeadLetters
+    line: 41
+    scenarios: [SCN-ASK-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: return broken promises on EmptyLocalActorRefs
+    line: 50
+    scenarios: [SCN-ASK-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: return broken promises on 0 timeout
+    line: 72
+    scenarios: [SCN-ASK-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: include target information in AskTimeout
+    line: 94
+    gaps: [GAP-ASK-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: include timeout information in AskTimeout
+    line: 103
+    gaps: [GAP-ASK-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: include sender information in AskTimeout
+    line: 111
+    scenarios: [SCN-ASK-025]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: include message class information in AskTimeout
+    line: 120
+    gaps: [GAP-ASK-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: work for ActorSelection
+    line: 128
+    scenarios: [SCN-ASK-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: work when reply uses actor selection
+    line: 138
+    scenarios: [SCN-ASK-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: throw AskTimeoutException on using *
+    line: 153
+    scenarios: [SCN-ASK-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: throw AskTimeoutException on using ..
+    line: 169
+    scenarios: [SCN-ASK-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: send to DeadLetter when child does not exist
+    line: 190
+    scenarios: [SCN-ASK-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: send DeadLetter when answering to grandchild
+    line: 209
+    scenarios: [SCN-ASK-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: allow watching the promiseActor and send Terminated() when completes
+    line: 227
+    scenarios: [SCN-ASK-009]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: encode target name in temporary actor name
+    line: 248
+    gaps: [GAP-ASK-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
+    case: proper path when promise actor terminated
+    line: 268
+    gaps: [GAP-ASK-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work
+    line: 29
+    scenarios: [SCN-ASK-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: signal failure
+    line: 35
+    scenarios: [SCN-ASK-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: pick up an implicit sender()
+    line: 41
+    scenarios: [SCN-ASK-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work in Java form
+    line: 49
+    scenarios: [SCN-ASK-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work in Java form with sender()
+    line: 55
+    scenarios: [SCN-ASK-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work
+    line: 66
+    scenarios: [SCN-ASK-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: signal failure
+    line: 73
+    scenarios: [SCN-ASK-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: pick up an implicit sender()
+    line: 80
+    scenarios: [SCN-ASK-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work in Java form
+    line: 89
+    scenarios: [SCN-ASK-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
+    case: work in Java form with sender()
+    line: 96
+    scenarios: [SCN-ASK-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala
+    case: forward actor reference when invoking forward on tell
+    line: 45
+    scenarios: [SCN-ASK-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala
+    case: forward actor reference when invoking forward on ask
+    line: 56
+    scenarios: [SCN-ASK-017]
+
+gaps:
+  - id: GAP-ASK-001
+    kind: missing-in-quint
+    issue: "#2582"
+    note: AskTimeoutException のメッセージに宛先パス情報を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
+  - id: GAP-ASK-002
+    kind: missing-in-quint
+    issue: "#2582"
+    note: AskTimeoutException のメッセージにタイムアウト時間情報を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
+  - id: GAP-ASK-004
+    kind: missing-in-quint
+    issue: "#2582"
+    note: AskTimeoutException のメッセージにメッセージ型名を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
+  - id: GAP-ASK-005
+    kind: missing-in-quint
+    issue: "#2583"
+    note: 一時返信アクター名への宛先名エンコード規則（ActorRef・ActorSelection）はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
+  - id: GAP-ASK-006
+    kind: missing-in-quint
+    issue: "#2583"
+    note: 返信完了後に一時返信先のパスを読んで宛先名が含まれることを確かめる run が無い（Rust 側は ask_spec.rs で検証）
+  - id: GAP-ASK-007
+    kind: negative-control-gap
+    ears_ids: [EARS-ASK-013]
+    issue: "#2590"
+    note: >-
+      ask_pipe_timeout.qnt:129-134 の terminateThenExpireTest は、終了が先なら
+      Expire 後も Pending で失敗配送が0件のまま、後続の応答が各 pipeTo 宛先に1件届くことを確かめる。
+      同:136-140 の expireThenTerminateTest は、期限切れが先なら TimedOut と失敗配送1件を保ち、
+      後続の応答で結果が変わらないことを確かめる。同:77-83 の invariant は結果と各宛先の配送種別・件数の整合を
+      確かめるため、終了後に誤って TimedOut へ遷移して失敗を1件届けても成立する。
+      ask_pipe_timeout_mbt_test.rs:291-306 の Rust 対照 termination-keeps-deadline は
+      terminateThenExpireTest を変異させ、Expire の失敗配送数が変異側の (1, 0) と
+      Rust 側の (0, 0) で異なることを検出する。終了後の期限発火を禁じる性質と、
+      その性質を破る名前付き Quint run を #2590 で追跡する。
+  - id: GAP-ASK-008
+    kind: negative-control-gap
+    ears_ids: [EARS-ASK-011]
+    issue: "#2593"
+    note: >-
+      temporary_reply.qnt:513-517 の askStopAfterReplyTest は、監視登録済みの通常 ask が
+      Reply で完了すると通知が1件になることを確かめる。ask_future_test.rs:460-469 は
+      元の期限を過ぎても通知1件と最初の応答が保たれることを観測する。
+      Reply 時だけ通知を欠く通常 ask の名前付き Quint 負の対照は未整備。
+      StopFromSystem で通知を欠く既存の対照は EARS-ASK-009 の明示停止を扱う。
+      temporary_reply_mbt_test.rs:925-932 の Rust 変異 reply-skips-watcher-notice は
+      Gather の watchReplyTest を使い、通常 ask の対照は #2593 で追跡する。
+  - id: GAP-ASK-009
+    kind: implementation-gap
+    ears_ids: [EARS-ASK-017]
+    issue: "#2597"
+    note: >-
+      SCN-ASK-023 の非空リストについて、Pekko v2.0.0 の
+      ScatterGatherFirstCompleted.scala:65-75 は直下の ActorRefRoutee と ActorSelectionRoutee だけに
+      問い合わせる。該当する要素がなければ集約用 promise は未完了のままで、結果配送は0件。
+      Fraktor の scatter_gather_routees.rs:55-69 は Several または NoRoutee だけのリストに
+      期限予約を作る前に失敗を返す。temporary_reply_mbt_test.rs:446-454,585-599,639-649,791-795 の
+      no_routee_mbt は即時の NoRoutees 1件と予約0件を現状の観測として照合する。

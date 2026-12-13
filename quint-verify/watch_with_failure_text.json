@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/watch_with_failure_text.qnt",
+  "main": "watch_with_failure_text",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The serialization extension published during actor system startup.
+
+use alloc::{format, vec::Vec};
+
+use crate::kernel::{actor::extension::Extension, bytes::ByteBuffer, message::Message, sync::Arc};
+
+use super::{
+  serialization_builder::Bindings, serializer_registry::SerializerRegistry, DeserializeContext, NullSerializer,
+  SerializableType, SerializableTypes, SerializationError, SerializationErrorKind, Serializer, SerializerId,
+};
+
+/// Resolves serializers and routes messages through them on behalf of an actor system.
+///
+/// The extension owns its bindings and the serializers they refer to. It is
+/// available through [`SerializationExtension`](super::SerializationExtension).
+pub struct Serialization {
+  types: SerializableTypes,
+  bindings: Bindings,
+  registry: SerializerRegistry,
+}
+
+impl Serialization {
+  pub(super) fn new(types: SerializableTypes, bindings: Bindings, registry: SerializerRegistry) -> Self {
+    Self { types, bindings, registry }
+  }
+
+  /// Returns the registered names used for bindings and manifests.
+  pub fn types(&self) -> &SerializableTypes {
+    &self.types
+  }
+
+  /// Returns the type bindings in resolution order.
+  pub fn bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)] {
+    &self.bindings
+  }
+
+  /// Looks up the serializer with the given wire identifier.
+  pub fn serializer_by_identity(&self, id: SerializerId) -> Option<Arc<dyn Serializer>> {
+    self.registry.get(id).cloned()
+  }
+
+  /// Finds a serializer bound to the given concrete type.
+  pub fn serializer_for(&self, ty: &SerializableType) -> Result<Arc<dyn Serializer>, SerializationError> {
+    self
+      .bindings
+      .iter()
+      .find(|(bound, _)| bound.type_id == ty.type_id)
+      .map(|(_, serializer)| Arc::clone(serializer))
+      .ok_or_else(|| Self::unbound(ty.name()))
+  }
+
+  /// Finds a serializer for this message, routing absent values to [`NullSerializer`].
+  pub fn find_serializer_for(&self, message: &Message) -> Result<Arc<dyn Serializer>, SerializationError> {
+    if NullSerializer::is_null_message(message) {
+      return Ok(self.serializer_by_identity(SerializerId::NULL).expect("the null serializer is always registered"));
+    }
+    let ty =
+      self.types.by_type_id(message.payload_type_id()).ok_or_else(|| Self::unbound(message.payload_type_name()))?;
+    self.serializer_for(ty)
+  }
+
+  /// Finds the serializer for the message and writes its payload.
+  pub fn serialize(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    self.find_serializer_for(message)?.to_binary(message)
+  }
+
+  /// Reads bytes with the serializer identified by `id`.
+  ///
+  /// String-manifest serializers receive `manifest` unchanged. Other serializers
+  /// receive `None` as the type hint. Class-name resolution is tracked by #1759 W4.
+  pub fn deserialize(&self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError> {
+    let serializer = self.reader(id, manifest)?;
+    Self::read_bytes(serializer, bytes, manifest, &mut DeserializeContext { serialization: self })
+  }
+
+  /// Reads the remaining bytes from a buffer using the serializer identified by `id`.
+  ///
+  /// A serializer with a buffer interface reads directly at the cursor.
+  /// Otherwise the byte-array interface receives the remaining bytes with the
+  /// same manifest handling as [`deserialize`](Self::deserialize).
+  pub fn deserialize_buffer(
+    &self,
+    buffer: &mut ByteBuffer,
+    id: SerializerId,
+    manifest: &str,
+  ) -> Result<Message, SerializationError> {
+    let serializer = self.reader(id, manifest)?;
+    let cx = &mut DeserializeContext { serialization: self };
+    if let Some(serializer) = serializer.as_byte_buffer() {
+      return serializer.from_binary_buffer(buffer, manifest, cx);
+    }
+    Self::read_bytes(serializer, buffer.take_remaining(), manifest, cx)
+  }
+
+  fn reader(&self, id: SerializerId, manifest: &str) -> Result<&dyn Serializer, SerializationError> {
+    self.registry.get(id).map(|serializer| serializer.as_ref()).ok_or_else(|| {
+      SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!("Cannot find serializer with id [{}] (manifest [{manifest}]).", id.value()),
+      )
+    })
+  }
+
+  fn read_bytes(
+    serializer: &dyn Serializer,
+    bytes: &[u8],
+    manifest: &str,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    match serializer.as_string_manifest() {
+      | Some(serializer) => serializer.from_binary_with_manifest(bytes, manifest, cx),
+      | None => serializer.from_binary(bytes, None, cx),
+    }
+  }
+
+  fn unbound(name: &str) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::NotSerializable,
+      format!("No configured serialization-bindings for class [{name}]"),
+    )
+  }
+}
+
+impl Extension for Serialization {}

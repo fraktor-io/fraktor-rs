@@ -1,0 +1,7 @@
+category: 環境の違い（Rust では値を2か所に渡すのに `Clone` が要る。オーナー承認 2026-12-08）
+topic: '`BehaviorTestKit` の `spawn_message_adapter` の子の inbox'
+pekko_source: '`actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:175-189`（元の入力を子の inbox にも送る）'
+current_behavior: '**違う点**：原典は、adapter に届いた元の入力を、子の inbox にも記録する（同じ参照を2か所に渡す）。fraktor は記録しない（値を2か所に渡すには `Clone` が要り、`spawn_message_adapter` に `Clone` の縛りを足さないため）。**同じ点**：`spawn_message_adapter`（および `spawn_message_adapter_named`）は `Clone` を求めず `U: Send + ''static` の入力を受け取る。変換した値は自分の inbox に届く。`SpawnedAdapter`・`SpawnedAnonymousAdapter` の効果は記録される。子は入力の型の test kit として `child_test_kit`・`child_inbox` で引ける（`spawn_message_adapter_child_is_a_test_kit_of_the_input_type`）。原典の Spec と文書に、adapter の子の inbox の元の入力を見る使い方は0件（`BehaviorTestKitSpec.scala:343-360`・`BehaviorTestKitTest.java:305-316` は子の inbox を見ない。#1989 のコメント）。本番の口（`schedule_once`・`spawn_message_adapter`）は原典と同じに保つ、とオーナーが 2026-12-08 に承認した（オーナー直接承認、#2031）'
+issue: '#2031'
+resolution_plan: 環境の違いとして確定（オーナー承認 2026-12-08）
+status: —

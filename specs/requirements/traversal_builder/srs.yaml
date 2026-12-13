@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: traversal_builder
+domain_code: STB
+requirements:
+  - id: SRS-STB-000
+    parent: null
+    title: Pekko v2.0.0 との TraversalBuilder 配線・Traversal 構築および materialized value 合成互換
+    description: グラフ配線・相対スロット解決・Keep 合成・Transform 副作用保持・isAsync による島と属性の入れ子構築が Apache Pekko v2.0.0 の TraversalBuilder・Materialization・PhasedFusingActorMaterializer と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:51-205
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Materialization.scala:23-32
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
+  - id: SRS-STB-001
+    parent: SRS-STB-000
+    title: 相対スロット配線とビルダー完了条件
+    description: 未配線出力ポートが残る間の traversal 取得を拒否し、全出力ポート配線後に完了ビルダーへ遷移し、線形連結の既定相対配線 -1 と複合埋込時の先頭再配線を保つこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:816-881
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:1312-1330
+  - id: SRS-STB-002
+    parent: SRS-STB-000
+    title: Keep・Transform・Compose による materialized value スタック評価順序と副作用保持
+    description: Keep.left・Keep.right・Keep.both・Keep.none の逆順連結スタック評価により最終 materialized value を 1 値へ収束させ、最終値が破棄される場合でも Transform の副作用を 1 回実行すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:153-184
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:739-748
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Materialization.scala:23-32
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:590
+  - id: SRS-STB-003
+    parent: SRS-STB-000
+    title: isAsync 属性による EnterIsland・ExitIsland と PushAttributes・PopAttributes の入れ子構築
+    description: isAsync が真の属性を付与するときは PushAttributes と PopAttributes の内側に EnterIsland と ExitIsland を対称に配置すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:856-869

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/child_order.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/child_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::stage4a::child_order_mbt_test::rust_rejects_the_trace_that_asks_past_the_first_refusal"
+}

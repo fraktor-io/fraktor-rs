@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "source": "crates/fraktor-actor/tests/system_termination_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "system_termination_mbt_test",
+  "test": "system_termination_runs_replay_on_the_system",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/system_termination_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

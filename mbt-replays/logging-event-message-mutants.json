@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/logging_event_message.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/logging_event_message_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "logging_event_message_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_fixtures/logging_event_message.py",
+  "role": "negative",
+  "test": "logging_event_message_rejects_each_mutant",
+  "fixtures": [
+    "crates/fraktor-testkit-typed/tests/logging_event_message_warning_leaves_out_no_cause_traces.json",
+    "crates/fraktor-testkit-typed/tests/logging_event_message_missing_error_converted_to_null_traces.json",
+    "crates/fraktor-testkit-typed/tests/logging_event_message_missing_read_as_null_in_matching_traces.json",
+    "crates/fraktor-testkit-typed/tests/logging_event_message_custom_sees_missing_as_empty_traces.json"
+  ]
+}

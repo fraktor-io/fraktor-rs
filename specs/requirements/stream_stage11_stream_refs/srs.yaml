@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage11_stream_refs
+domain_code: SRF
+requirements:
+- id: SRS-SRF-000
+  parent: null
+  title: Pekko v2.0.0 との StreamRefs（SourceRef・SinkRef・StreamRefResolver）互換
+  description: SourceRef と SinkRef の受信段・送信段のプロトコル（握手、順序番号つきの要素、累積要求、完了・失敗・取り消しの交換、相手の停止と期限、購読タイムアウト）、単回の実体化、StreamRefResolver
+    の直列化が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/StreamRefs.scala:24-47
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefsProtocol.scala:24-87
+- id: SRS-SRF-001
+  parent: SRS-SRF-000
+  title: SourceRef 受信段（SourceRefStageImpl）
+  description: 受信段は握手で Running に入り、順序番号を検証して受理し、ウォーターマークで累積要求を出し、下流の取り消しを Ack か期限で終え、相手の Terminated の後は期限で失敗する。取り出した要素の処理中と停止後の扱い（Rust
+    固有の異常遷移の観点。2026-12-10 オーナー承認。振る舞いは原典と同じで、拡張ではない）を含む。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:47-109
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:118-571
+- id: SRS-SRF-002
+  parent: SRS-SRF-000
+  title: SinkRef 送信段（SinkRefStageImpl）
+  description: 送信段は最初の相手を接続先とし、累積要求の範囲で順序番号つきの要素を送り、接続前の完了・失敗を接続後に送り、自分の最終信号の後は相手の Terminated を待って止まる。onPush の再入と停止後の扱い（Rust
+    固有の異常遷移の観点。2026-12-10 オーナー承認。振る舞いは原典と同じで、拡張ではない）を含む。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:34-346
+- id: SRS-SRF-003
+  parent: SRS-SRF-000
+  title: 単回の実体化・StreamRefResolver・両端の同時終了
+  description: SourceRef と SinkRef は1回だけ実体化でき、StreamRefResolver は既定のアドレスを補って同じアクターへ解決し、下流の取り消しと上流の完了が交差しても両端は期限か Terminated
+    で止まる。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:34-43
+  - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44

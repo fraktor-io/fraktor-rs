@@ -1,0 +1,138 @@
+{
+  "retainsOldValueTest": [
+    {
+      "input": "ready",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "watch_old",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "refuse",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": []
+    },
+    {
+      "input": "drain_filler",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "queue_notice",
+      "queuedNotices": 1,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "consume_notice",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler",
+        "old"
+      ]
+    }
+  ],
+  "unwatchClearsOldValueTest": [
+    {
+      "input": "ready",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "watch_old",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "refuse",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": []
+    },
+    {
+      "input": "drain_filler",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "unwatch",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "queue_notice",
+      "queuedNotices": 1,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "consume_notice",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler",
+        "new"
+      ]
+    }
+  ],
+  "callingThreadDeliversTest": [
+    {
+      "input": "ready",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "watch_old",
+      "queuedNotices": 0,
+      "refused": 0,
+      "received": []
+    },
+    {
+      "input": "refuse",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": []
+    },
+    {
+      "input": "drain_filler",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler"
+      ]
+    },
+    {
+      "input": "calling_thread",
+      "queuedNotices": 0,
+      "refused": 1,
+      "received": [
+        "filler",
+        "old",
+        "direct"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "main": "bounded_blocking_queue",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

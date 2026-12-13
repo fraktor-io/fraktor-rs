@@ -1,0 +1,7 @@
+category: 原典でも `ConcurrentModificationException` になり得る
+topic: '`BoundedBlockingQueue` の背後のキューの呼び出しの中からの再入'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-160・214-242・265-276`（ロックを持ったまま `backing.remove`・`contains`・`containsAll`・`removeAll`・`retainAll` と背後のキューの反復子を呼ぶ）'
+current_behavior: ロックを持つ呼び手は再入できるが、背後のキューの1回の呼び出しの中（背後のキュー自身の処理や要素の `equals`）から同じキューを呼ぶと panic する。原典では、背後のキューを反復している呼び出し（`removeAll`・`retainAll`・反復子の `remove`）の中で同じキューを変えると、`java.util` の反復子が `ConcurrentModificationException` を投げ得る。Rust では同じ背後のキューへの可変の参照を2つ同時に持てないので、変えるかどうかによらず拒む（`bounded_blocking_queue_reentry_test.rs` の `a_call_from_inside_an_element_equality_panics`）
+issue: '#1767'
+resolution_plan: 直さない（原典でも例外になり得る形）
+status: —

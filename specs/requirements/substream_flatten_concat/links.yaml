@@ -1,0 +1,455 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_flatten_concat
+domain_code: SFC
+quint:
+  spec: crates/fraktor-stream-kernel/specs/substream_flatten_concat.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala
+scenarios:
+  SCN-SFC-001:
+    quint_runs:
+    - flattenMergeBreadthAndDrainTest
+    quint_invariants:
+    - activeSourcesWithinCapacity
+    - stopDrainsAllInflightSources
+    - noReentrantDoublePush
+    quint_actions:
+    - downstreamPull
+    - attachSubSinkSource
+    - onUpstreamFinish
+    - emitFromActiveSource
+    mbt_replays:
+    - mbt-replays/stream-substream-flatten-concat.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-246
+  SCN-SFC-002:
+    quint_runs:
+    - flattenConcatNullFutureAndOrderTest
+    quint_invariants:
+    - concatPreservesHeadOrder
+    - noNullEmittedFromFutureSource
+    - noReentrantDoublePush
+    quint_actions:
+    - selectConcatOrderMode
+    - downstreamPull
+    - addPendingFutureSource
+    - attachSubSinkSource
+    - inflightFutureSuccessNullCompletesSlot
+    - emitFromActiveSource
+    - onUpstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-substream-flatten-concat.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-120
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-212
+  SCN-SFC-003:
+    quint_runs:
+    - stopCancelsAllInflightTest
+    quint_invariants:
+    - stopDrainsAllInflightSources
+    quint_actions:
+    - addPendingFutureSource
+    - attachSubSinkSource
+    - stopOrFailCancelsAllInflight
+    mbt_replays:
+    - mbt-replays/stream-substream-flatten-concat.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
+  SCN-SFC-004:
+    quint_runs:
+    - dropQueuedInflightOnCancelTest
+    quint_invariants:
+    - stopDrainsAllInflightSources
+    quint_actions:
+    - addPendingFutureSource
+    - attachSubSinkSource
+    - dropQueuedInflightOnCancel
+    mbt_replays:
+    - mbt-replays/stream-substream-flatten-concat.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
+negative_control_runs:
+  bugExceedCapacityTest:
+    ears_ids:
+    - EARS-SFC-001
+    breaks:
+    - activeSourcesWithinCapacity
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
+      Rust 負の対照へ接続する
+  bugConcatEmitsOutOfOrderTest:
+    ears_ids:
+    - EARS-SFC-002
+    breaks:
+    - concatPreservesHeadOrder
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
+      Rust 負の対照へ接続する
+  bugPushNullOnFutureNullTest:
+    ears_ids:
+    - EARS-SFC-003
+    breaks:
+    - noNullEmittedFromFutureSource
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
+      Rust 負の対照へ接続する
+  bugStopLeaksInflightTest:
+    ears_ids:
+    - EARS-SFC-004
+    breaks:
+    - stopDrainsAllInflightSources
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
+      Rust 負の対照へ接続する
+  bugReentrantDoublePushTest:
+    ears_ids:
+    - EARS-SFC-005
+    breaks:
+    - noReentrantDoublePush
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7D（#1895）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: work together with SplitWhen
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: on onError on master stream cancel the current open substream and signal error
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: on onError on master stream cancel the currently opening substream and signal
+    error
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: 'on onError on opening substream, cancel the master stream and signal error '
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: 'on onError on open substream, cancel the master stream and signal error '
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: on cancellation cancel the current open substream and the master stream
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: on cancellation cancel the currently opening substream and the master stream
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
+  case: pass along early cancellation
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: concat single upstream elements to its downstream
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: can cancel other upstream sources
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: can cancel other upstream sources with error
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: lazy materialization other sources
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala
+  case: work in example
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: 'work with value presented sources with parallelism: $i'
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: 'work with generated value presented sources with parallelism: $i '
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: 'work with generated value sequenced sources with parallelism: $i '
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: work with value presented failed sources
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: treat Success(null) future inner sources as completion-without-element
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: propagate inner-source failure queued behind a Success(null) pending future
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: emit completed future queued behind a Success(null) pending future
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: work with value presented sources when demands slow
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala
+  case: can do pre materialization when parallelism > 1, parallelism is $parallelism
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work in the nominal case
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work in the nominal case with flattenMerge
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: not be held back by one slow stream
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: respect breadth
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: propagate early failure from main stream
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: propagate late failure from main stream
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: propagate failure from map function
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: bubble up substream exceptions
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: bubble up substream materialization exception
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: cancel substreams when failing from main stream
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: cancel substreams when failing from substream
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: cancel substreams when failing map function
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: cancel substreams when being cancelled
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work with many concurrently queued events
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: propagate attributes to inner streams
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work with optimized Source.single
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work with optimized Source.single when slow demand
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work with mix of Source.single and other sources when slow demand
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: 'work with value presented sources with breadth: $b'
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: 'work with generated value presented sources with breadth: $b '
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: work with value presented failed sources
+  scenarios:
+  - SCN-SFC-003
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: treat Success(null) future inner sources as completion-without-element
+  scenarios:
+  - SCN-SFC-002
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: avoid pre-materialization for value-presented sources, breadth = $breadth
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: only materialize non-value-presented inner sources, breadth = $breadth
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: close JavaStream-backed inner sources on exhaustion
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
+  case: close JavaStream-backed inner sources on downstream cancel
+  scenarios:
+  - SCN-SFC-004
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala
+  case: merge all upstream elements to its downstream
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala
+  case: 'merge all elements of the first completed source to its downstream '
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala
+  case: merge single upstream elements to its downstream
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala
+  case: works in merge numbers example
+  scenarios:
+  - SCN-SFC-001
+  gaps:
+  - GAP-SFC-001
+gaps:
+- id: GAP-SFC-001
+  kind: unported-stage7
+  issue: '#1895'
+  note: 段 7A は順方向仕様鎖と Quint のみ。Rust 実装・Lean 4 証明・Spec 移植は段 7D で実施

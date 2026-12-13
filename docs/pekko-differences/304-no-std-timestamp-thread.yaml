@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: 壁時計・スレッド・時間帯の無いホストでのログの時刻とスレッド名
+pekko_source: '`event/Logging.scala:742-747`、`util/Helpers.scala` の `timestamp`'
+current_behavior: 事象の時刻とスレッド名は実行ホスト（`ExecutionHost::wall_clock_millis`・`current_thread_name`・`utc_offset_seconds`、fraktor-actor-port 0.2.0）から取る。std のホストは原典どおり epoch ミリ秒・スレッド名・OS の時間帯を返す。それらを持たない `no_std` のホストでは `None` になり、`StdOutLogger` の行の時刻とスレッド名は空になり、時間帯の無いホストでは UTC で書く
+issue: '#304'
+resolution_plan: 直さない（環境の違い）
+status: —

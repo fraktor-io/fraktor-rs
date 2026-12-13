@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: linear_transform_fold
+domain_code: SLT
+requirements:
+- id: EARS-SLT-001
+  parent: SRS-SLT-001
+  pattern: event_driven
+  text: Filter や Collect で要素が一致しないとき、ステージは出力せずに即座に上流へ再 pull しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:93-147
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:231-278
+- id: EARS-SLT-002
+  parent: SRS-SLT-001
+  pattern: event_driven
+  text: CollectFirst が最初の一致要素を放出したとき、ステージは追加要素を放出せず即座に完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
+- id: EARS-SLT-003
+  parent: SRS-SLT-002
+  pattern: event_driven
+  text: Scan が上流要素を処理するとき、ステージは最初の要素より前に初期値 zero を必ず放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
+- id: EARS-SLT-004
+  parent: SRS-SLT-002
+  pattern: event_driven
+  text: Fold が正常完了するとき、ステージは空ストリームを含めて蓄積値をちょうど 1 回放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
+- id: EARS-SLT-005
+  parent: SRS-SLT-002
+  pattern: event_driven
+  text: Reduce が要素 0 件のまま上流完了を受けるとき、ステージは正常完了せず失敗終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
+- id: EARS-SLT-006
+  parent: SRS-SLT-002
+  pattern: event_driven
+  text: StatefulMap が上流完了を受け onComplete が Some を返すとき、ステージは末尾要素を放出してから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2540

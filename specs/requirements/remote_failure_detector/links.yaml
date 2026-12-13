@@ -1,0 +1,409 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_failure_detector
+domain_code: RFD
+quint:
+  spec: crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+scenarios:
+  SCN-RFD-001:
+    quint_runs:
+    - firstResponseGraceAndSyntheticHeartbeatTest
+    quint_invariants:
+    - sendDoesNotCountAsReceipt
+    - syntheticWaitsForGrace
+    - exactAvailabilityBoundary
+    quint_actions:
+    - watch
+    - sendHeartbeat
+    - advance
+    - checkAvailability
+    - expectedFirstHeartbeat
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-118
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:132-166
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-203
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:207-240
+  SCN-RFD-002:
+    quint_runs:
+    - inFlightDoesNotResetElapsedTest
+    quint_invariants:
+    - sendDoesNotCountAsReceipt
+    - exactAvailabilityBoundary
+    quint_actions:
+    - sendHeartbeat
+    - advance
+    - checkAvailability
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-203
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:131-141
+  SCN-RFD-003:
+    quint_runs:
+    - bootstrappedHistoryAndBoundedFifoTest
+    quint_invariants:
+    - historyUsesRecentHealthyIntervals
+    quint_actions:
+    - receiveHeartbeat
+    - advance
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-118
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:254-294
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:98-116
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:194-210
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:230-241
+  SCN-RFD-004:
+    quint_runs:
+    - strictCutoffWithPauseAndDeviationFloorTest
+    quint_invariants:
+    - exactAvailabilityBoundary
+    quint_actions:
+    - advance
+    - checkAvailability
+    - receiveHeartbeat
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:131-141
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:166-191
+  SCN-RFD-005:
+    quint_runs:
+    - lateHeartbeatRecoversWithoutTrainingOnOutageTest
+    quint_invariants:
+    - historyUsesRecentHealthyIntervals
+    - exactAvailabilityBoundary
+    quint_actions:
+    - receiveHeartbeat
+    - checkAvailability
+    - advance
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:143-163
+  SCN-RFD-006:
+    quint_runs:
+    - registryResetAndStopCleanupTest
+    quint_invariants:
+    - watcherCleanup
+    - historyUsesRecentHealthyIntervals
+    quint_actions:
+    - resetRegistry
+    - unwatch
+    - watch
+    - stopWatcher
+    - stoppedIdle
+    - receiveHeartbeat
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:32-89
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:139-150
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:268-288
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+    - remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala:117-145
+  SCN-RFD-007:
+    quint_runs:
+    - terminationCallbackDefersWatchChangesTest
+    quint_invariants:
+    - publicationIsSerialized
+    - watcherCleanup
+    quint_actions:
+    - beginTermination
+    - reentrantWatch
+    - finishTermination
+    - handleDeferred
+    - unwatch
+    - watch
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-207
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:170-205
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:242-280
+negative_control_runs:
+  bugSendStartsDetectorTest:
+    ears_ids:
+    - EARS-RFD-001
+    breaks:
+    - sendDoesNotCountAsReceipt
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+  bugSyntheticBeforeGraceTest:
+    ears_ids:
+    - EARS-RFD-002
+    breaks:
+    - syntheticWaitsForGrace
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+    - remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala:207-240
+  bugRecordOutageInHistoryTest:
+    ears_ids:
+    - EARS-RFD-006
+    breaks:
+    - historyUsesRecentHealthyIntervals
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:143-163
+  bugEvictNewestSampleTest:
+    ears_ids:
+    - EARS-RFD-004
+    breaks:
+    - historyUsesRecentHealthyIntervals
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:275-294
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:194-210
+  bugAcceptAtThresholdTest:
+    ears_ids:
+    - EARS-RFD-005
+    breaks:
+    - exactAvailabilityBoundary
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-226
+  bugIgnoreMinDeviationTest:
+    ears_ids:
+    - EARS-RFD-005
+    breaks:
+    - exactAvailabilityBoundary
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-226
+  bugIgnoreAcceptablePauseTest:
+    ears_ids:
+    - EARS-RFD-005
+    breaks:
+    - exactAvailabilityBoundary
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-203
+    - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:166-191
+  bugReentrantUnwatchDuringPublicationTest:
+    ears_ids:
+    - EARS-RFD-007
+    breaks:
+    - publicationIsSerialized
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:152-161
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:195-207
+  bugKeepUnexecutedHeartbeatOnStopTest:
+    ears_ids:
+    - EARS-RFD-009
+    breaks:
+    - watcherCleanup
+    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:139-161
+    - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: use good enough cumulative distribution function
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: handle outliers without losing precision or hitting exceptions
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: return realistic phi values
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: return phi value of 0.0 on startup for each address, when no heartbeats
+  scenarios:
+  - SCN-RFD-001
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: return phi based on guess when only one heartbeat
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: return phi value using first interval after second heartbeat
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: mark node as monitored after a series of successful heartbeats
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: mark node as dead if heartbeat are missed
+  scenarios:
+  - SCN-RFD-002
+  - SCN-RFD-004
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: mark node as available if it starts heartbeat again after being marked dead due to detection of failure
+  scenarios:
+  - SCN-RFD-005
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: accept some configured missing heartbeats
+  scenarios:
+  - SCN-RFD-004
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: fail after configured acceptable missing heartbeats
+  scenarios:
+  - SCN-RFD-004
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: use maxSampleSize heartbeats
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: calculate correct mean and variance
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: have 0.0 variance for one sample
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala
+  case: be capped by the specified maxSampleSize
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+  - GAP-RFD-002
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: mark node as available after a series of successful heartbeats
+  scenarios:
+  - SCN-RFD-003
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: mark node as dead if heartbeat are missed
+  scenarios:
+  - SCN-RFD-002
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: accept some configured missing heartbeats
+  scenarios:
+  - SCN-RFD-004
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: fail after configured acceptable missing heartbeats
+  scenarios:
+  - SCN-RFD-004
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: mark node as available after explicit removal of connection
+  scenarios:
+  - SCN-RFD-006
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/FailureDetectorRegistrySpec.scala
+  case: mark node as available after explicit removal of connection and receiving heartbeat again
+  scenarios:
+  - SCN-RFD-006
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: have correct interaction when watching
+  scenarios:
+  - SCN-RFD-006
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated when missing heartbeats
+  scenarios:
+  - SCN-RFD-002
+  - SCN-RFD-007
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated when missing first heartbeat
+  scenarios:
+  - SCN-RFD-001
+  gaps:
+  - GAP-RFD-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala
+  case: generate AddressTerminated for new watch after broken connection that was re-established and broken again
+  gaps:
+  - GAP-RFD-001
+gaps:
+- id: GAP-RFD-001
+  issue: '#179'
+  reason: '段 3 の #179 で原典 Spec を移植し、時計とタイマを差し替えた RemoteWatcher の実経路 MBT と負の対照を作る。 複数アドレスの監視に加え、最後の解除の直後に同じアドレスを監視し直して、解除前の
+    ExpectedFirstHeartbeat が新しい監視を開始しうる経路を扱う。再接続の後の再切断で AddressTerminated を再び通知する原典ケースは、通知を見るシナリオと
+    Quint の run が無いので、この GAP で扱う。'
+  ears_ids:
+  - EARS-RFD-001
+  - EARS-RFD-002
+  - EARS-RFD-003
+  - EARS-RFD-004
+  - EARS-RFD-005
+  - EARS-RFD-006
+  - EARS-RFD-007
+  - EARS-RFD-008
+  - EARS-RFD-009
+- id: GAP-RFD-002
+  issue: '#179'
+  reason: このモデルでは2標本と1つの閾値で判定の境界を確かめる。原典の Double の φ 値、標本数全域での統計、数値範囲の扱いは段 3 の数値試験と Lean 4 で検証する。
+  ears_ids:
+  - EARS-RFD-003
+  - EARS-RFD-004
+  - EARS-RFD-005

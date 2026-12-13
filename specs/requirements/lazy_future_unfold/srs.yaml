@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: lazy_future_unfold
+domain_code: SLF
+requirements:
+- id: SRS-SLF-000
+  parent: null
+  title: Pekko v2.0.0 との Future/Lazy・UnfoldResource・MapWithResource・AggregateWithBoundary
+    互換
+  description: LazySource/Flow/Sink の遅延生成と未開始キャンセル時の NeverMaterializedException、EagerFutureSink、リソース解放保証、AggregateWithBoundary
+    が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:31-101
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:34-165
+- id: SRS-SLF-001
+  parent: SRS-SLF-000
+  title: Lazy・Future 系ステージの遅延生成と未開始終了
+  description: Lazy 系は初回トリガまでファクトリを呼ばず、未開始終了時は NeverMaterializedException で失敗し、EagerFutureSink
+    は要素前でも内部 Sink を materialize すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:31-101
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FutureFlow.scala:76-161
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:510-773
+- id: SRS-SLF-002
+  parent: SRS-SLF-000
+  title: UnfoldResource・MapWithResource のリソース寿命保証と AggregateWithBoundary
+  description: 生成成功時のみ close を高々 1 回呼び、非同期読取進行中は完了を待ってから close し、AggregateWithBoundary
+    は境界到達時に集約結果を放出すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala:30-103
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:34-165
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:30-182

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: basic_sources_sinks
+domain_code: SBS
+requirements:
+- id: SRS-SBS-000
+  parent: null
+  title: Pekko v2.0.0 との基本 Source・基本 Sink 互換
+  description: Empty/Failed/Single/Repeat/Maybe/Never/Iterator 系 Source と Head/Last/TakeLast/Seq/Collection/Fold/Foreach/Ignore/Cancelled/Never
+    系 Sink が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/EmptySource.scala:25-40
+  - stream/src/main/scala/org/apache/pekko/stream/impl/FailedSource.scala:27-46
+  - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-315
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:131-278
+- id: SRS-SBS-001
+  parent: SRS-SBS-000
+  title: 基本 Source（Single・Maybe・Iterator・Empty・Failed・Never）
+  description: SingleSource の 1 回放出、MaybeSource の Promise 完了・下流キャンセル・異常停止処理、IteratorSource
+    の要求駆動放出が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-315
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
+- id: SRS-SBS-002
+  parent: SRS-SBS-000
+  title: 基本 Sink（Head・HeadOption・Last・TakeLast・Seq・Never）
+  description: Head の初回キャンセルと空失敗、TakeLast の末尾容量上限、NeverSink の無 pull 待機が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:131-278
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:442-510

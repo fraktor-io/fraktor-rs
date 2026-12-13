@@ -1,0 +1,27 @@
+{
+  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
+  "source": "crates/fraktor-actor/tests/serialization_extension_creation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "serialization_extension_creation_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "serialization_extension_replays_positive_runs",
+  "negative_controls": [
+    "serialization-extension-creation-mutants"
+  ],
+  "fixture": "crates/fraktor-actor/tests/serialization_extension_creation_traces.json",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs",
+    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_builder.rs",
+    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_extension.rs",
+    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_value.rs",
+    "crates/fraktor-actor-kernel/src/kernel/serialization/serializer_registry.rs",
+    "crates/fraktor-actor-kernel-domain/src/serialization/serializer_id_verdict.rs"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "emit received messages to the stream and ack"
+        },
+        {
+          "line": 60,
+          "name": "fail when consumer does not await ack"
+        },
+        {
+          "line": 88,
+          "name": "complete after receiving Status.Success"
+        },
+        {
+          "line": 108,
+          "name": "fail after receiving Status.Failure"
+        },
+        {
+          "line": 128,
+          "name": "not buffer elements after receiving Status.Success"
+        }
+      ],
+      "lines": 158
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala": {
+      "lines": 106
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

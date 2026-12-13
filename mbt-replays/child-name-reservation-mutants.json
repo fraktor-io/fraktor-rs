@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/child_name_reservation.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/child_name_reservation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::child_name_reservation_mbt_test::child_name_reservation_rejects_the_quint_mutants",
+  "fixtures": [
+    "crates/fraktor-actor/tests/child_name_reservation_stop_frees_name_traces.json",
+    "crates/fraktor-actor/tests/child_name_reservation_termination_keeps_name_traces.json",
+    "crates/fraktor-actor/tests/child_name_reservation_duplicate_accepted_traces.json",
+    "crates/fraktor-actor/tests/child_name_reservation_children_by_creation_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,8 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "cancellation_lifecycle_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "cancellation_lifecycle_runs_replay"
+}

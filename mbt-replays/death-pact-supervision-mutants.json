@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/death_pact_supervision.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/death_pact_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::actor::death_pact_supervision_mbt_test::rust_rejects_traces_that_publish_an_unhandled_terminated"
+}

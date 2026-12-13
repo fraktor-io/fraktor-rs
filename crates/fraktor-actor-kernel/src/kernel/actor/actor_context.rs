@@ -1,0 +1,997 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The view an actor gets while it handles one message.
+
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::WeakActorSystem;
+use crate::kernel::actor::logging::{ActorLogClass, Mdc};
+use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
+use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::ActorHandle;
+use crate::kernel::actor::Actor;
+use crate::kernel::actor::ActorCreationError;
+use crate::kernel::actor::ActorSelection;
+use crate::kernel::actor::BehaviorStack;
+use crate::kernel::actor::DeathPactException;
+use crate::kernel::actor::DebugSettings;
+use crate::kernel::actor::DeliveryToken;
+use crate::kernel::actor::FunctionRef;
+use crate::kernel::actor::Props;
+use crate::kernel::actor::ReceiveTimeoutSetting;
+use crate::kernel::actor::Running;
+use crate::kernel::actor::StashOverflowException;
+use crate::kernel::actor::Terminated;
+use crate::kernel::actor::TimerScheduler;
+use crate::kernel::actor::TimerSchedulerImpl;
+use crate::kernel::actor::WatchNotice;
+use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::event::EventStream;
+use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
+use crate::kernel::message::{Envelope, Message};
+use crate::kernel::sync::Arc;
+use crate::kernel::sync::LockCell;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::actor_path;
+use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::executor::FsmClockSource;
+use crate::kernel::executor::FsmTimerRequest;
+/// What an actor may do while it handles a message: address itself, name its
+/// sender, send messages, start children, swap behaviour, and stop itself after
+/// a reply.
+///
+/// Mirrors `org.apache.pekko.actor.ActorContext`. Pekko keeps the context on
+/// the actor and lets it be read at any time; the port lends it out only for
+/// the duration of one `receive` call, as the ownership model decides.
+///
+/// The context borrows the executor for the duration of the call. The executor
+/// takes the running actor out of its table before it builds this context, so
+/// the actor may start a child or stop itself through the context without
+/// borrowing the actor table twice. The context also borrows the running
+/// actor's behaviour stack, which `change_behavior`, `push_behavior`, and
+/// `pop_behavior` update while a frame runs.
+use alloc::string;
+use core::any::Any;
+use core::mem;
+use core::time::Duration;
+pub struct ActorContext<'a> {
+  self_ref: &'a ActorRef,
+  sender: ActorRef,
+  shared: &'a SharedTables,
+  stack: &'a mut BehaviorStack,
+  local: &'a mut CellLocalState,
+  current_message: Option<(Message, u64)>,
+  delivery_mdc: Option<Arc<LockCell<Mdc>>>,
+  death_pact: Option<DeathPactException>,
+}
+
+impl<'a> ActorContext<'a> {
+  pub(crate) fn new(
+    self_ref: &'a ActorRef,
+    sender: ActorRef,
+    shared: &'a SharedTables,
+    stack: &'a mut BehaviorStack,
+    local: &'a mut CellLocalState,
+  ) -> Self {
+    Self { self_ref, sender, shared, stack, local, current_message: None, delivery_mdc: None, death_pact: None }
+  }
+
+  /// Ends the context and gives back the sender it was lent together with any
+  /// [`DeathPactException`] recorded by [`unhandled`](Self::unhandled).
+  pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactException>) {
+    (self.sender, self.death_pact)
+  }
+
+  /// Returns a handle to the actor that is handling the message.
+  pub fn self_ref(&self) -> ActorRef {
+    self.self_ref.clone()
+  }
+
+  /// Returns a handle to the parent that supervises this actor, or dead letters
+  /// when no parent is registered.
+  ///
+  /// Mirrors `org.apache.pekko.actor.ActorContext.parent`.
+  pub fn parent(&self) -> ActorRef {
+    self.shared.parent_of(self.self_ref).unwrap_or_else(|| self.dead_letters())
+  }
+
+  /// Returns a selection for `path`, anchored at the root guardian of its
+  /// address.
+  ///
+  /// Mirrors `ActorContext.actorSelection(path: ActorPath)`.
+  pub fn actor_selection(&self, path: &ActorPath) -> ActorSelection {
+    self.shared.actor_selection(path.clone())
+  }
+
+  /// Returns a selection for the string `path`, resolving a relative path
+  /// from this actor.
+  ///
+  /// Mirrors `ActorContext.actorSelection(path: String)`: a path starting
+  /// with `/` and the empty path are anchored at the root guardian, any other
+  /// relative path at this actor, an absolute path at the root guardian of
+  /// its address, and a malformed path selects dead letters.
+  pub fn actor_selection_from_string(&self, path: &str) -> ActorSelection {
+    self.shared.actor_selection_from_string(self.self_ref, path)
+  }
+
+  /// Returns a handle to the actor that sent the message being handled.
+  pub fn sender(&self) -> ActorRef {
+    self.sender.clone()
+  }
+
+  /// Sends a message to `target`, naming this actor as the sender.
+  pub fn tell<M: Any + Send + Sync>(&mut self, target: &ActorRef, message: M) {
+    let sender = self.self_ref();
+    target.send_message(Message::new(message), sender);
+  }
+
+  /// Reports `message` as one this actor did not handle.
+  ///
+  /// Mirrors `org.apache.pekko.actor.Actor.unhandled`, which an actor calls
+  /// from `receive` for a message its behaviour does not cover:
+  ///
+  /// - when `message` is a [`Terminated`](crate::kernel::actor::Terminated), records a
+  ///   [`DeathPactException`] for the terminated actor and unwinds immediately without publishing
+  ///   an [`UnhandledMessage`](crate::kernel::actor::UnhandledMessage), so the supervisor decides
+  ///   with [`FailureKind::DeathPact`](crate::kernel::actor::supervision::FailureKind::DeathPact) (which
+  ///   stops under the default decider);
+  /// - for any other message, publishes `UnhandledMessage(message, sender(), self)` on the event
+  ///   stream through the executor and offers a `Warning` to the event sink.
+  ///
+  /// # Panics
+  ///
+  /// Panics with the [`DeathPactException`] message when `message` is a
+  /// [`Terminated`](crate::kernel::actor::Terminated).
+  pub fn unhandled<M: Any + Send + Sync>(&mut self, message: M) {
+    let message = Message::new(message);
+    if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      let exception = DeathPactException::new(terminated.target().clone());
+      let text = String::from(exception.message());
+      self.death_pact = Some(exception);
+      panic!("{text}");
+    }
+    let sender = self.sender();
+    let recipient = self.self_ref();
+    self.shared.publish_unhandled(message, sender, recipient);
+  }
+
+  /// Returns the dead letters handle of the system.
+  ///
+  /// Mirrors `context.system.deadLetters`. An actor that reports a message
+  /// it dropped on purpose names this handle as the sender of the report,
+  /// which is the port's convention for a report with no real sender.
+  pub fn dead_letters(&self) -> ActorRef {
+    self.shared.dead_letters()
+  }
+
+  /// Returns the system this actor runs in, as a non-owning handle.
+  ///
+  /// Mirrors `ActorContext.system`, which Pekko keeps available to every
+  /// actor whatever test kit the build depends on. An actor may read the
+  /// system's dead letters or resolve a path through the handle, or hand it
+  /// to a `TestActorRef` that a test reads from its own thread afterwards.
+  ///
+  /// The context itself is lent for one `receive` call, so unlike Pekko's
+  /// thread-safe `ActorContext.system`, the handle is taken on the actor's
+  /// thread. The handle it returns is `Send + Sync` and may be kept.
+  pub fn system(&self) -> WeakActorSystem {
+    self.shared.weak_system()
+  }
+
+  /// Resolves `path` to a handle, as the system's own resolution
+  /// does, reached from inside an actor that is running in the system.
+  #[cfg(feature = "test-support")]
+  #[doc(hidden)]
+  pub fn resolve_actor_ref(&self, path: &actor_path::ActorPath) -> ActorRef {
+    self.shared.resolve_actor_ref(path)
+  }
+
+  /// Starts an actor a test wraps, attaching `handle` to its cell.
+  ///
+  /// Mirrors the creation `TestActorRef` performs from inside an
+  /// actor: the call goes through the same executor entry as the one a
+  /// test thread reaches through a non-owning handle, so the checks
+  /// and the choice of strategy do not depend on the entry. A
+  /// supervisor that is omitted places the actor below the user
+  /// guardian, not below this actor.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when the name, the parent's state,
+  /// or the configuration is refused.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the supervisor is an actor that has not started yet.
+  #[cfg(feature = "test-support")]
+  #[doc(hidden)]
+  pub fn try_spawn_test_actor(
+    &mut self,
+    supervisor: Option<&ActorRef>,
+    props: Props,
+    name: Option<&str>,
+    handle: ActorHandle,
+  ) -> Result<ActorRef, ActorCreationError> {
+    self.shared.try_spawn_test_actor(supervisor, props, name, handle)
+  }
+
+  /// Publishes `event` on the event stream of the system.
+  ///
+  /// Mirrors `context.system.eventStream.publish(event)`, which is how an
+  /// actor reports a [`Dropped`](crate::kernel::actor::Dropped) message.
+  pub fn publish_event<E: Any + Send + Sync>(&mut self, event: E) {
+    self.shared.publish_event(event);
+  }
+
+  /// Returns the event stream of the system, if one is set.
+  /// Returns the `pekko.actor.debug` settings of the system.
+  pub(crate) fn debug_settings(&self) -> DebugSettings {
+    self.shared.debug_settings()
+  }
+
+  /// Returns the class of the running actor, as Pekko's `clazz(actor)`.
+  pub fn actor_log_class(&self) -> Option<ActorLogClass> {
+    self.shared.actor_log_class(self.self_ref)
+  }
+
+  /// Records the diagnostic context of a `DiagnosticActorLogging` actor's
+  /// logger for the message being handled, which the actor may change as it
+  /// handles the message.
+  pub(crate) fn set_delivery_mdc(&mut self, mdc: Arc<LockCell<Mdc>>) {
+    self.delivery_mdc = Some(mdc);
+  }
+
+  /// Returns the diagnostic context of the message being handled, when the
+  /// actor is a `DiagnosticActorLogging` one.
+  pub(crate) fn delivery_mdc(&self) -> Option<Mdc> {
+    self.delivery_mdc.as_ref().map(|mdc| {
+      mdc.try_with(|mdc| mdc.clone()).unwrap_or_else(|| panic!("already borrowed: re-entrant or concurrent use"))
+    })
+  }
+
+  /// Returns the system's event stream, if the system has one.
+  pub fn event_stream(&self) -> Option<EventStream> {
+    self.shared.event_stream()
+  }
+
+  /// Replaces the current behaviour with `behavior`; the frames below it stay.
+  ///
+  /// Mirrors `context.become(behavior, discardOld = true)`, which is
+  /// `behavior :: behaviorStack.tail`: only the current head is dropped and the
+  /// frames below it remain. `become` is a reserved word in Rust, so the method
+  /// is named for what it does. The new behaviour answers the next message; a
+  /// later `pop_behavior` reaches the frame that was below the replaced head.
+  pub fn change_behavior<F>(&mut self, behavior: F)
+  where
+    F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static,
+  {
+    self.stack.change(Box::new(behavior));
+  }
+
+  /// Installs `behavior` above the current behaviour without dropping it.
+  ///
+  /// Mirrors `context.become(behavior, discardOld = false)`. A later
+  /// `pop_behavior` restores the behaviour below.
+  pub fn push_behavior<F>(&mut self, behavior: F)
+  where
+    F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static,
+  {
+    self.stack.push(Box::new(behavior));
+  }
+
+  /// Drops the top behaviour, restoring the one below it.
+  ///
+  /// Mirrors `context.unbecome()`. Called from the frame that is running, it
+  /// drops that frame once it returns, so the next message reaches the
+  /// behaviour below it (or the initial `receive`).
+  pub fn pop_behavior(&mut self) {
+    self.stack.pop();
+  }
+
+  /// Runs the behaviour of `initial` for one message.
+  ///
+  /// The top frame of the stack runs when there is one; otherwise the initial
+  /// `Actor::receive` runs. The frame is taken out of the stack before it runs,
+  /// so it may call `change_behavior`, `push_behavior`, or `pop_behavior` on
+  /// the same stack through this context, and the stack it leaves behind is the
+  /// one Pekko holds after the same calls.
+  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
+    if initial.retains_message_during_receive() {
+      self.current_message = Some((message.clone(), self.shared.next_delivery_id()));
+    }
+    if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
+      self.current_message = None;
+      self.delivery_mdc = None;
+      return Err(error);
+    }
+    let running = self.stack.take_running();
+    // The taken frame goes back even when the behaviour fails or panics: a
+    // failure of one delivery must not silently drop the behaviour the
+    // actor switched to, as Pekko's stack keeps the head it ran. The
+    // guard restores it on error/unwind as on the normal return, and the
+    // failure itself is handled exactly as before.
+    let mut restore = RunningRestore::new(self.stack as *mut BehaviorStack, running);
+    let result = match restore.running() {
+      | Running::Frame { frame, .. } => frame(self, message),
+      | Running::Receive => initial.receive(self, message),
+    };
+    drop(restore);
+    self.current_message = None;
+    self.delivery_mdc = None;
+    result
+  }
+
+  /// Puts the message being handled aside, with its sender, until
+  /// `unstash_all`.
+  ///
+  /// Mirrors `UnrestrictedStash.stash()`, which Pekko's `Stash` and the stash
+  /// of `AbstractFSMWithStash` provide. The stash belongs to the actor, not to
+  /// the behaviour, so it survives `change_behavior` and a state change.
+  ///
+  /// A restart returns the stash to the front of the mailbox before the old
+  /// instance's `pre_restart`, so the new instance handles it, as
+  /// `UnrestrictedStash.preRestart` does. A stop sends the stash to dead
+  /// letters with each message's original sender, as Pekko's mailbox clean-up
+  /// does after `UnrestrictedStash.postStop`; so does a stash that the stop
+  /// hook or a restart whose replacement fails returned to the mailbox. The
+  /// executor publishes a `DeadLetter` event for those messages.
+  /// Terminating the system releases every stash with the other queues.
+  /// The stash capacity comes from the actor's dispatcher and mailbox
+  /// definitions in the system's
+  /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings): when a
+  /// capacity is set and the stash is full, `stash` panics with
+  /// [`StashOverflowException`], as Pekko's throw reaches the supervisor;
+  /// [`try_stash`](Self::try_stash) answers with the error instead.
+  ///
+  /// # Panics
+  ///
+  /// Panics outside the handling of a message. Panics as well when the message
+  /// being handled is still the newest entry of the stash, as Pekko throws
+  /// `IllegalStateException("Can't stash the same message ... more than once")`.
+  /// Pekko compares the delivery with the last stashed one, so a delivery may
+  /// stash again after `unstash_all` has emptied the stash; the port does the
+  /// same.
+  pub fn stash(&mut self) {
+    if let Err(overflow) = self.try_stash() {
+      panic!("{overflow}");
+    }
+  }
+
+  /// Returns every stashed message to the front of this actor's mailbox, in
+  /// the order they were stashed.
+  ///
+  /// Mirrors `UnrestrictedStash.unstashAll()`, which prepends the stash to the
+  /// mailbox: the stashed messages are handled before any message that is
+  /// still queued for this actor, and after the current one returns. The port
+  /// keeps one queue per shard, so they also go ahead of messages queued for
+  /// other actors of the same shard; Pekko's per-actor mailboxes promise no
+  /// order between actors.
+  ///
+  /// A stashed `Terminated` is queued again as a DeathWatch notice, as Pekko's
+  /// `enqueueFirst` does: the actor receives it again, and an `unwatch` of its
+  /// target before it is handled cancels it. Notices for one target share one
+  /// record, as Pekko keys `terminatedQueued` by the target, so the first one
+  /// handled consumes it and the others are dropped.
+  /// If the notice overflows a bounded deque and goes to dead letters, the
+  /// record lets the actor receive a later `Terminated` for the same target.
+  pub fn unstash_all(&mut self) {
+    let stash = mem::take(&mut self.local.stash);
+    self.shared.unstash_envelopes(self.self_ref, &mut self.local.death_watch, self.local.capacities, stash);
+  }
+
+  /// Puts the message being handled aside, as [`stash`](Self::stash)
+  /// does, answering with [`StashOverflowException`] when the stash is
+  /// already at the capacity the actor's definitions set.
+  ///
+  /// Mirrors catching Pekko's `StashOverflowException` around `stash()`:
+  /// the original's overflow actor counts the calls and reacts to the
+  /// exception itself, which a panic cannot do in this port because
+  /// `receive` has no return value and a panic becomes a supervisor
+  /// decision. The state does not change when this answers with the
+  /// error. The double-stash contract of [`stash`](Self::stash) still
+  /// panics, as it is a contract violation rather than a capacity one.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StashOverflowException`] when the stash is at capacity.
+  ///
+  /// # Panics
+  ///
+  /// Panics outside the handling of a message, and on a double stash,
+  /// as [`stash`](Self::stash) documents.
+  pub fn try_stash(&mut self) -> Result<(), StashOverflowException> {
+    let (message, delivery) = self.current_message.clone().expect("Can't stash outside of message handling");
+    assert!(
+      self.local.stash.last().is_none_or(|(last, _)| *last != delivery),
+      "Can't stash the same message more than once",
+    );
+    let (_, stash_capacity) = self.local.capacities;
+    if !stash_capacity.allows(self.local.stash.len()) {
+      return Err(StashOverflowException::new(stash_capacity.bound().unwrap_or(0)));
+    }
+    let sender = self.sender();
+    self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));
+    Ok(())
+  }
+
+  /// Registers a function on this actor's cell and returns its handle.
+  ///
+  /// Mirrors `ActorCell.addFunctionRef`: the reference lives below this
+  /// actor's path, runs `handler` for each message sent to it with the
+  /// message's sender, ends when this actor ends, and can be removed
+  /// with [`remove_function_ref`](Self::remove_function_ref).
+  pub fn add_function_ref<H>(&mut self, handler: H) -> FunctionRef
+  where
+    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
+  {
+    let parent = self.self_ref();
+    self.shared.add_function_ref(&parent, handler)
+  }
+
+  /// Registers a function on this actor's cell with an optional name suffix
+  /// and returns its handle.
+  ///
+  /// Mirrors `ActorCell.addFunctionRef(f, name)`: when `name` is non-empty,
+  /// the generated path segment includes `-{name}`.
+  pub fn add_function_ref_with_name<H>(&mut self, name: &str, handler: H) -> FunctionRef
+  where
+    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
+  {
+    let parent = self.self_ref();
+    self.shared.add_function_ref_with_name(&parent, name, handler)
+  }
+
+  /// Removes a function reference this actor created with
+  /// [`add_function_ref`](Self::add_function_ref).
+  ///
+  /// Mirrors `ActorCell.removeFunctionRef`: the reference's watchers
+  /// receive `Terminated` and later messages to it go to dead letters.
+  /// Removing one's own reference again changes nothing.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `target` is a function reference of another actor, as
+  /// the original's `require` fails the actor in that case.
+  pub fn remove_function_ref(&mut self, target: &FunctionRef) {
+    let parent = self.self_ref();
+    self.shared.remove_function_ref(&parent, target);
+  }
+
+  /// Removes `target` if it is a live function reference created by this actor.
+  ///
+  /// Mirrors the `FunctionRef` branch of Pekko's `ActorContextAdapter.stop`:
+  /// when `target` is a direct child function reference of this actor, it is
+  /// removed and stopped (notifying watchers and sending later messages to
+  /// dead letters) and this method returns `true`. Otherwise it returns
+  /// `false` without changing anything.
+  pub fn try_remove_function_ref(&mut self, target: &ActorRef) -> bool {
+    let parent = self.self_ref();
+    self.shared.try_remove_function_ref(&parent, target)
+  }
+
+  /// Registers the function reference `watcher` to receive the
+  /// `Terminated` of `target` as a message to its function.
+  ///
+  /// Mirrors `FunctionRef.watch`, lent through the context because the
+  /// handle itself holds no executor reference.
+  /// The registration survives the notice until
+  /// [`function_ref_unwatch`](Self::function_ref_unwatch) or the
+  /// reference's own stop.
+  pub fn function_ref_watch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
+    self.shared.function_ref_watch(watcher, target)
+  }
+
+  /// Stops the function reference `watcher` from watching `target`.
+  ///
+  /// Mirrors `FunctionRef.unwatch`, which is idempotent.
+  pub fn function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
+    self.shared.function_ref_unwatch(watcher, target)
+  }
+
+  /// Returns whether the function reference `watcher` watches `target`.
+  ///
+  /// Mirrors `FunctionRef.isWatching`.
+  pub fn function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
+    self.shared.function_ref_is_watching(watcher, target)
+  }
+
+  /// Starts a child of this actor with `props` and `strategy` and returns its
+  /// handle.
+  ///
+  /// Pekko classic uses the parent's strategy for every child. Fraktor also
+  /// accepts a strategy at creation. If this actor has a recorded parent,
+  /// `strategy` alone determines the directive and its all-for-one scope,
+  /// even when this actor has its own decider or all-for-one strategy.
+  ///
+  /// If this actor was created at the top level by the actor system, the
+  /// first applicable strategy decides its child's failure, in this order:
+  ///
+  /// 1. An all-for-one strategy, checking this actor's before the supplied one.
+  /// 2. This actor's custom decider.
+  /// 3. The supplied custom decider on initialization failure or escalation.
+  /// 4. The supplied strategy's policy, without invoking its custom decider.
+  ///
+  /// Children created with [`actor_of`](Self::actor_of) inherit this actor's
+  /// supervisor strategy for all failures.
+  pub fn actor_of_with_strategy(&mut self, props: Props, strategy: SupervisorStrategy) -> ActorRef {
+    let parent = self.self_ref();
+    self.shared.spawn_child(&parent, props, None, strategy)
+  }
+
+  /// Starts a routee that this pool head adds while it runs.
+  pub(crate) fn spawn_pool_routee(&mut self, props: Props) -> ActorRef {
+    let head = self.self_ref();
+    self.shared.spawn_pool_routee(&head, props)
+  }
+
+  /// Starts an anonymous child of this actor using this actor's strategy.
+  ///
+  /// Mirrors `ActorContext.actorOf(props)`: the kernel generates a name such
+  /// as `$a`, and the child is placed under the strategy that this actor
+  /// reports through `Actor::supervisor_strategy`.
+  pub fn actor_of_anonymous(&mut self, props: Props) -> ActorRef {
+    let parent = self.self_ref();
+    self.shared.spawn_anonymous_child(&parent, props)
+  }
+
+  /// Starts a child of this actor under `name`, using this actor's strategy.
+  ///
+  /// Mirrors `ActorContext.actorOf(props, name)`. The child is placed under the
+  /// strategy that this actor reports through
+  /// `Actor::supervisor_strategy`. A name that a live child of this actor
+  /// already uses is refused with
+  /// [`InvalidActorNameException`](crate::kernel::actor::InvalidActorNameException), and a name is
+  /// reusable once the child that held it has stopped and this actor has
+  /// learned of it. Once the name checks pass, the recipe's dispatcher and
+  /// mailbox are verified against the system configuration; a refusal leaves
+  /// the name free, so the same name can be retried at once with a valid
+  /// recipe. The child's `pre_start` runs in the child's own run, after this
+  /// call has returned. The name is checked as
+  /// given; the port does not treat any prefix specially, so a caller that
+  /// wants a generated name must generate one, as Pekko's
+  /// `context.actorOf(props)` does.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when the name is taken by a live child of
+  /// this actor, when this actor is terminating or terminated, or when the
+  /// configuration is refused.
+  pub fn actor_of(&mut self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
+    let parent = self.self_ref();
+    self.shared.spawn_named_child(&parent, props, name)
+  }
+
+  /// Returns the handle of this actor's live child named `name`, if any.
+  ///
+  /// Mirrors `ActorContext.child(name)`. A child that has stopped and
+  /// whose end this actor has handled is no longer in the table, so the
+  /// answer is `None` for it, as it is for a name no child ever held.
+  pub fn child(&self, name: &str) -> Option<ActorRef> {
+    self.shared.child_of(self.self_ref, name)
+  }
+
+  /// Returns the handles of this actor's children, ordered by name.
+  ///
+  /// Mirrors `ActorContext.children`, which reads the child table Pekko keeps
+  /// as a `TreeMap` keyed by name. A child that has been asked to stop stays
+  /// in the list, and [`child`](Self::child) still finds it, until this actor
+  /// has handled its end; a name whose creation was refused is never listed.
+  /// Function references are not children here, as in Pekko.
+  ///
+  /// The list is a copy taken at the call, so the context can be used mutably
+  /// (for example to `stop` each child) while walking it.
+  #[must_use]
+  pub fn children(&self) -> Vec<ActorRef> {
+    self.shared.children_of(self.self_ref)
+  }
+
+  /// Publishes a warning that names this actor as its source.
+  ///
+  /// Mirrors `log.warning(...)` of an FSM subclass: the executor builds
+  /// a `Warning` whose source is this actor's path and offers it to the
+  /// event stream and the event sink.
+  pub(crate) fn publish_warning(&self, message: &str) {
+    let source = self.self_ref();
+    self.shared.publish_warning(&source, message);
+  }
+
+  /// Publishes an error without a cause that names this actor as its source.
+  ///
+  /// Mirrors `log.error(...)` of an FSM subclass: the executor builds
+  /// an `Error` without a cause (`Error.NoCause`) whose source is this
+  /// actor's path and offers it to the event stream and the event sink.
+  pub(crate) fn publish_error(&self, message: &str) {
+    let source = self.self_ref();
+    self.shared.publish_error(&source, message);
+  }
+
+  /// Returns whether the event stream's log level admits the debug level.
+  ///
+  /// Mirrors `LoggingAdapter.isDebugEnabled`, which a logger reads before it
+  /// formats a debug line, so a line that would not be published is not
+  /// built.
+  pub(crate) fn is_debug_enabled(&self) -> bool {
+    self.event_stream().and_then(|stream| stream.log_level()).is_some_and(|level| level >= LogLevel::Debug)
+  }
+
+  /// Publishes a debug event that names this actor as its source, when
+  /// the event stream's log level admits the debug level.
+  ///
+  /// Mirrors `log.debug(...)` of a `LoggingFSM`: the actor's logging
+  /// adapter publishes only while `isDebugEnabled`, so a system whose
+  /// `pekko.loglevel` is above `DEBUG` publishes nothing. The event goes to
+  /// the event stream and the event sink, as the executor's other debug
+  /// events do, with this actor's class.
+  pub(crate) fn log_debug(&self, message: &str) {
+    if !self.is_debug_enabled() {
+      return;
+    }
+    let source = self.self_ref();
+    self.shared.publish_debug(&source, message);
+  }
+
+  /// Returns the monotonic elapsed time from the system clock, when available.
+  #[must_use]
+  pub fn monotonic_time(&self) -> Option<Duration> {
+    self.shared.fsm_clock_source().now_opt()
+  }
+
+  /// Returns the time source a handler reads to record when it asked
+  /// for a timer, so the deadline counts from the call.
+  pub(crate) fn fsm_clock_source(&self) -> FsmClockSource {
+    self.shared.fsm_clock_source()
+  }
+
+  /// Returns the tick duration of the system's scheduler.
+  ///
+  /// The timers this actor arms are measured against it, as Pekko's
+  /// scheduler rejects a delay whose ticks do not fit in an `Int`.
+  pub(crate) fn scheduler_tick_duration(&self) -> Duration {
+    self.shared.scheduler_tick_duration()
+  }
+  /// Registers a named FSM timer of this actor with the executor.
+  ///
+  /// The request carries the monotonic time the handler asked for the
+  /// timer, when it recorded it: the deadline counts from there.
+  ///
+  /// Returns the registration failure (a system with no monotonic
+  /// clock) to the caller instead of panicking on it.
+  pub(crate) fn schedule_fsm_named_timer(
+    &mut self,
+    name: &str,
+    request: FsmTimerRequest,
+  ) -> Result<(), string::String> {
+    let key = self.self_ref.key();
+    self.shared.schedule_fsm_named_timer(key, name, request)
+  }
+
+  /// Registers the state timer of this actor with the executor.
+  ///
+  /// Returns the registration failure to the caller, as
+  /// [`schedule_fsm_named_timer`](Self::schedule_fsm_named_timer) does.
+  pub(crate) fn schedule_fsm_state_timer(
+    &mut self,
+    generation: u64,
+    delay: Duration,
+    instance_id: u64,
+  ) -> Result<(), string::String> {
+    let key = self.self_ref.key();
+    self.shared.schedule_fsm_state_timer(key, generation, delay, instance_id)
+  }
+
+  /// Registers one more state timer of this actor with the executor,
+  /// beside the reservation that already stands.
+  #[cfg(feature = "test-support")]
+  pub(crate) fn schedule_fsm_state_timer_additional(
+    &mut self,
+    generation: u64,
+    delay: Duration,
+    instance_id: u64,
+  ) -> Result<(), string::String> {
+    let key = self.self_ref.key();
+    self.shared.schedule_fsm_state_timer_additional(key, generation, delay, instance_id)
+  }
+
+  /// Cancels a named FSM timer of this actor in the executor. The
+  /// timer is the one the instance `instance_id` armed: a restarted
+  /// instance's timers of the same name are separate rows.
+  pub(crate) fn cancel_fsm_named_timer(&mut self, name: &str, instance_id: u64) {
+    let key = self.self_ref.key();
+    self.shared.cancel_fsm_named_timer(key, name, instance_id);
+  }
+
+  /// Cancels the state timer of this actor in the executor.
+  pub(crate) fn cancel_fsm_state_timer(&mut self) {
+    let key = self.self_ref.key();
+    self.shared.cancel_fsm_state_timer(key);
+  }
+
+  /// Registers this actor as a watcher of `target` and returns `target`'s
+  /// handle.
+  ///
+  /// Mirrors `ActorContext.watch(ref)`, which returns `ref` so a caller can
+  /// watch and keep the handle in one expression. The watcher receives a
+  /// `Terminated` for `target` once it stops. Watching this actor itself does
+  /// nothing, as Pekko's `watch` does.
+  pub fn watch(&mut self, target: &ActorRef) -> ActorRef {
+    self.watch_inner(target, None);
+    target.clone()
+  }
+
+  // The `watch` above panics when the pair already carries a custom
+  // message from `watch_with`, as Pekko's `checkWatchingSame` throws.
+
+  /// Registers this actor as a watcher of `target`, with `message` as
+  /// the notice instead of the plain [`Terminated`](crate::kernel::actor::Terminated).
+  ///
+  /// Mirrors `ActorContext.watchWith(ref, message)`, which returns `ref`.
+  /// One (watcher, target) pair carries one notice: calling `watch_with`
+  /// with a different message for a target this actor already watches,
+  /// or calling [`watch`](Self::watch) for a target watched with a
+  /// custom message, is a contract violation and panics, as Pekko's
+  /// `checkWatchingSame` throws `IllegalStateException`. Repeating the
+  /// same registration is idempotent. Two messages are the same when they
+  /// have one type and are equal by its `PartialEq`, as Pekko compares
+  /// them with `!=`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the pair already carries a different notice.
+  pub fn watch_with<M: Any + Send + Sync + PartialEq>(&mut self, target: &ActorRef, message: M) -> ActorRef {
+    self.watch_inner(target, Some(WatchNotice::new(message)));
+    target.clone()
+  }
+
+  /// Watches `target` as [`watch_with`](Self::watch_with) does, keeping the
+  /// `Display` text of `message`.
+  ///
+  /// The failure of a second registration renders each message as Pekko
+  /// renders its `toString`: with this text, where `watch_with` renders a
+  /// message of a type it cannot print by the name of the type.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`watch_with`](Self::watch_with) does.
+  pub fn watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(
+    &mut self,
+    target: &ActorRef,
+    message: M,
+  ) -> ActorRef {
+    self.watch_inner(target, Some(WatchNotice::with_display(message)));
+    target.clone()
+  }
+
+  fn watch_inner(&mut self, target: &ActorRef, notice: Option<WatchNotice>) {
+    let watcher = self.self_ref();
+    if target == &watcher {
+      return;
+    }
+    if self.shared.is_user_guardian(&watcher) {
+      self.shared.watch_as_user_guardian(target, notice);
+      return;
+    }
+    let key = target.watch_key();
+    if let Some((_, previous)) = self.local.death_watch.watching_entry(&key) {
+      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref());
+      return;
+    }
+    // The registration goes in before the watch is sent, so a target that
+    // answers at once (a function reference) still finds it and hands the
+    // notice to `receive` instead of dropping it.
+    self.local.death_watch.insert_watching(key, target.clone(), notice.map(WatchNotice::into_message));
+    self.shared.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
+  }
+
+  /// Returns whether this actor watches `target`.
+  ///
+  /// Mirrors `ActorContext.isWatching(ref)`.
+  pub fn is_watching(&self, target: &ActorRef) -> bool {
+    let watcher = self.self_ref();
+    if self.shared.is_user_guardian(&watcher) {
+      return self.shared.is_watching(&watcher, target);
+    }
+    self.local.death_watch.is_watching(&target.watch_key())
+  }
+
+  /// Stops this actor from watching `target`.
+  ///
+  /// Mirrors `ActorContext.unwatch(ref)`, which returns `ref`. Removing a watch
+  /// that was never registered changes nothing, as Pekko's `unwatch` is
+  /// idempotent. Cancels a DeathWatch notice that is still queued for delivery
+  /// to this actor.
+  pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
+    let watcher = self.self_ref();
+    if self.shared.is_user_guardian(&watcher) {
+      self.shared.unwatch(&watcher, target);
+      return target.clone();
+    }
+    let key = target.watch_key();
+    let watching = (target != &watcher).then(|| self.local.death_watch.remove_watching(&key)).flatten();
+    let notice = self.local.death_watch.take_terminated(&key);
+    self.shared.account_for_removed_notice(notice.as_ref());
+    if watching.is_some() {
+      self.shared.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
+    }
+    target.clone()
+  }
+
+  /// Returns a no-op reference with the same identity as a stopped local actor.
+  ///
+  /// Mirrors the colliding reference the original UidClash case watches in
+  /// `postRestart`: `old`'s identifier, generation, and path over a delivery
+  /// entity that ignores ordinary messages and does not answer a watch.
+  ///
+  /// # Panics
+  /// Panics if `old` is live or does not address an actor on this shard.
+  pub fn stopped_noop_ref(&self, old: &ActorRef) -> ActorRef {
+    self.shared.stopped_noop_ref(old)
+  }
+
+  /// Returns the scheduler of the actor system this actor runs in.
+  ///
+  /// Mirrors `ActorContext.system.scheduler`.
+  pub fn scheduler(&self) -> Arc<dyn Scheduler> {
+    self.shared.scheduler()
+  }
+
+  /// Returns the default task executor for scheduled tasks on this system.
+  pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
+    self.shared.default_task_executor()
+  }
+
+  /// Returns this actor's timer scheduler.
+  ///
+  /// Mirrors `org.apache.pekko.actor.Timers.timers`. Timers scheduled through
+  /// this handle are cancelled automatically before `pre_restart` and
+  /// `post_stop`, and stale deliveries from superseded generations or prior
+  /// actor incarnations are discarded before reaching `receive`.
+  pub fn timers(&mut self) -> &mut dyn TimerScheduler {
+    let self_ref = self.self_ref.clone();
+    let shared = self.shared;
+    self.local.timers.get_or_insert_with(|| {
+      TimerSchedulerImpl::new(
+        self_ref,
+        shared.dead_letters(),
+        shared.scheduler(),
+        shared.default_task_executor(),
+        shared.not_influence_check(),
+      )
+    })
+  }
+
+  /// Returns whether `target` no longer has a running actor behind it.
+  ///
+  /// Mirrors `ActorRef.isTerminated` from inside an actor: a handle reports
+  /// false while its actor runs and true once the actor has stopped. A handle
+  /// to a restarted actor keeps reporting false after the restart. A handle of
+  /// another system, or the reply address of an `ask`, has no cell here and
+  /// reports true, the same limit `watch` documents.
+  pub fn is_terminated(&self, target: &ActorRef) -> bool {
+    self.shared.is_actor_terminated(target)
+  }
+
+  /// Asks `target` to stop.
+  ///
+  /// Mirrors `ActorContext.stop(ref)`. An actor with a mailbox processes
+  /// `Terminate` in its own run, after its current message. A child stopped
+  /// here is still alive for the rest of the current delivery and its name
+  /// stays reserved until it stops. This actor marks its own children in its
+  /// table when asking them to stop. A temporary ask or scatter-gather reply
+  /// address handles `Terminate` immediately.
+  pub fn stop(&mut self, target: &ActorRef) {
+    self.shared.stop_from_context(self.self_ref, target);
+  }
+
+  /// Sets the receive timeout of this actor.
+  ///
+  /// Mirrors `ActorContext.setReceiveTimeout`. Callable from `pre_start`,
+  /// `post_restart`, and `receive`, as in Pekko.
+  pub fn set_receive_timeout(&mut self, timeout: ReceiveTimeoutSetting) {
+    if matches!(timeout, ReceiveTimeoutSetting::Finite(_)) {
+      self.shared.require_receive_timeout_clock();
+    }
+    let key = self.self_ref.key();
+    self.shared.set_receive_timeout(key, timeout);
+  }
+
+  /// Returns the receive timeout this actor set last.
+  ///
+  /// Mirrors `ActorContext.receiveTimeout`.
+  pub fn receive_timeout(&self) -> ReceiveTimeoutSetting {
+    self.shared.receive_timeout_setting(self.self_ref.key())
+  }
+
+  /// Ensures this actor has a parent table entry before its constructor runs.
+  pub(crate) fn ensure_parent_entry(&self) {
+    let self_ref = self.self_ref();
+    self.shared.ensure_parent_entry(self_ref);
+  }
+
+  /// Records the strategy this actor applies to its children.
+  pub(crate) fn register_parent_strategy(&mut self, strategy: SupervisorStrategy) {
+    let self_ref = self.self_ref();
+    self.shared.register_parent_strategy(self_ref, strategy);
+  }
+
+  /// Stops this actor and then sends `message` to `reply_to`.
+  ///
+  /// Mirrors a `context.stop(self)` followed by a reply piped from a background
+  /// computation. The sending order is the contract: the actor finishes the
+  /// step it is on, every watcher is sent its `DeathWatchNotification`, then
+  /// the termination callbacks run, and only after them does `reply_to`
+  /// receive the message. The notices are only sent at that point: a cell
+  /// watcher is not guaranteed to have finished handling its `Terminated`
+  /// before or after the reply arrives, because the two run in their own
+  /// mailboxes.
+  pub fn stop_and_reply_after_termination<M: Any + Send + Sync>(&mut self, reply_to: ActorRef, message: M) {
+    let self_ref = self.self_ref();
+    self.local.deferred_replies.push(DeferredReply { reply_to, message: Message::new(message) });
+    self.shared.stop(&self_ref);
+  }
+
+  pub(crate) fn forward(&mut self, target: &ActorRef, message: Message) {
+    let sender = self.sender();
+    target.send_message(message, sender);
+  }
+}
+
+/// Holds the behaviour head [`ActorContext::run_behavior`] took out of
+/// the stack and puts it back when the delivery ends, on a panic as on
+/// a return.
+///
+/// The stack is named through a raw pointer because the running frame
+/// receives the whole context, stack included, while it runs: the
+/// guard must not hold a borrow of the stack across that call. The
+/// pointer stays valid because the guard is dropped before the context
+/// it was taken from, and the stack outlives both.
+struct RunningRestore {
+  stack: *mut BehaviorStack,
+  running: mem::ManuallyDrop<Running>,
+}
+
+impl RunningRestore {
+  fn new(stack: *mut BehaviorStack, running: Running) -> Self {
+    Self { stack, running: mem::ManuallyDrop::new(running) }
+  }
+
+  fn running(&mut self) -> &mut Running {
+    &mut self.running
+  }
+}
+
+impl Drop for RunningRestore {
+  fn drop(&mut self) {
+    // SAFETY: `drop` runs once and `self.running` is never accessed after this take.
+    let running = unsafe { mem::ManuallyDrop::take(&mut self.running) };
+    // SAFETY: the pointer names the stack of the context this guard
+    // was taken from, which outlives the guard, and no other borrow
+    // of that stack is alive here.
+    unsafe { &mut *self.stack }.finish_running(running);
+  }
+}

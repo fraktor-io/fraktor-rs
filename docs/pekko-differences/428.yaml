@@ -1,0 +1,7 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: '`asByteBuffersUnsafe` が返す値で「書き込める」を確かめていない'
+pekko_source: '`ByteStringSpec.scala:2286-2288`、`ByteString.scala:2850-2854`'
+current_behavior: 原典の `asByteBuffersUnsafe` は JVM の `ByteBuffer` で `hasArray` と `!isReadOnly`（裏配列への書込可能ビュー）を返すが、Rust の共有不変借用規則上、共有される `Arc<[u8]>` への書込可能ビューは作れない。fraktor の `as_non_empty_byte_slices` が返す `&[u8]` 自体が裏配列へのゼロコピー配列参照を満たすため、近似 API は設けず環境の違いとして扱う。テスト（`byte_string_spec.rs:1067-1086`）はゼロコピー backing slice の同一性・非空（`hasRemaining`）・件数一致を検証し、台帳 `actor-tests:ByteStringSpec` の群1（43件）に含める
+issue: '#428'
+resolution_plan: 直さない（環境の違い）
+status: —

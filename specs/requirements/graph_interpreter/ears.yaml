@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_interpreter
+domain_code: SGI
+requirements:
+  - id: EARS-SGI-001
+    parent: SRS-SGI-001
+    pattern: ubiquitous
+    text: execute は、常に fuzzing の有無にかかわらず 1 回の呼び出しでイベントキューから取り出すイベント数を eventLimit 以下に抑え、非 fuzzing モードでは FIFO 順序で取り出し、未処理イベントが残る状態では isSuspended を真に保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:344-345
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:280-316
+  - id: EARS-SGI-002
+    parent: SRS-SGI-001
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に chaseCounter が 0 より大きく対応スロットが空の条件でのみ push または pull を追従し、追従回数を ChaseLimit 以下に保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:241-241
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:502-502
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-882
+  - id: EARS-SGI-003
+    parent: SRS-SGI-001
+    pattern: event_driven
+    text: 追従中の push に complete もしくは fail が重なったか、追従中の pull に cancel が重なったとき、GraphInterpreter は追従スロットを空にして接続をイベントキューへ戻さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
+  - id: EARS-SGI-004
+    parent: SRS-SGI-002
+    pattern: event_driven
+    text: 実行中ハンドラが失敗したとき、GraphInterpreter は reportStageError で当該ステージを failStage し追従中の chasedPush と chasedPull をキューへ戻し、init 中の preStart 失敗時は logic.failStage 後に後続ステージの初期化を継続しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:364-371
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:509-564
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-110
+  - id: EARS-SGI-005
+    parent: SRS-SGI-002
+    pattern: event_driven
+    text: 監督対応ステージで処理失敗が発生したとき、GraphInterpreter は Decider の Resume なら失敗要素を破棄して要求を継続し、Restart なら状態を初期化して継続し、Stop なら上流をキャンセルして下流へ失敗を伝搬しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-99
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
+  - id: EARS-SGI-006
+    parent: SRS-SGI-002
+    pattern: state_driven
+    text: 単一島の GraphInterpreter が実行中の間、GraphInterpreter は全ハンドラ呼び出しを高々 1 つの activeStage で直列実行し上流失敗を下流へ伝搬しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:246-246
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-728
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-103
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-64
+  - id: EARS-SGI-007
+    parent: SRS-SGI-003
+    pattern: event_driven
+    text: init で各ステージの preStart が完了したかイベント処理後に pendingFinalizations が正になったとき、GraphInterpreter は開始済みかつ shutdownCounter が 0 の未終了ステージのみを postStop で 1 回ずつ終了させなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:260-262
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:358-376
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-104
+  - id: EARS-SGI-008
+    parent: SRS-SGI-003
+    pattern: event_driven
+    text: postStop の実行が失敗したとき、GraphInterpreter は例外を隔離して終了条件を満たした残余ステージの終了のみを継続し、明示的な finish 呼び出し時には残余ステージ停止と全接続ペイロード消去を含む参照解放を完了させなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:860-868
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:112-124
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:110-128
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:318-429
+  - id: EARS-SGI-009
+    parent: SRS-SGI-003
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に全実行中ステージが終了しイベントキューが空になった条件でのみ isCompleted を真にし、終了済みステージへの二重 postStop を防がなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:344-349
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:756-779
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:387-429
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:219-241

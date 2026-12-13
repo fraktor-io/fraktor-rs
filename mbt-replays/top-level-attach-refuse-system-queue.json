@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
+  "source": "crates/fraktor-actor/tests/top_level_attach_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "top_level_attach_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "test": "top_level_attach_rejects_a_refused_system_queue_failure",
+  "fixture": "crates/fraktor-actor/tests/top_level_attach_refuse_system_queue_traces.json"
+}

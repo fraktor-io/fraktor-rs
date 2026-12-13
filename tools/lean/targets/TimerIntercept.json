@@ -1,0 +1,9 @@
+{
+  "rust_paths": [],
+  "lean_paths": [
+    "tools/lean/TimerIntercept.lean",
+    "tools/lean/TimerIntercept/*"
+  ],
+  "axioms_file": null,
+  "extract": null
+}

@@ -1,0 +1,17 @@
+{
+  "issue": 2532,
+  "behavior": "弱いシステム参照から同じ拡張 ID を登録すると、待機できるホストでは実行文脈 ID の有無にかかわらず、後続の呼び出しが公開済みのインスタンスか保持された失敗を受け取る。ファクトリが巻き戻っても、失敗を保持して待ち手を起こす。",
+  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "module": "extension_registry",
+  "run": "unwoundRegistrationTest",
+  "replay": "extension-registry",
+  "evidence": {
+    "operation": "実行文脈 ID が無く panic を捕捉しないホストで弱参照から登録を始め、別の登録が待ちに入ってからファクトリを巻き戻す",
+    "observation": "作成側は元の panic を受け、待ち手と後の登録・取得は同じ ExtensionCreationPanicked を受ける",
+    "pending": {
+      "before_fix": "下見のパッチを beabb96b9 に当て、6 件通過・5 件失敗を再現した",
+      "quint": "Apalache で正仕様の不変条件と、匿名の拒否・失敗の保存漏れ・通知漏れの変異の反例を確認した。CI の記録はまだない",
+      "rust": "extension-registry-mutants が queue と unwind の段で正負の応答を照合する。CI の記録はまだない"
+    }
+  }
+}

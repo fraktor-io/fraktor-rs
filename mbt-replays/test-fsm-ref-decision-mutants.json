@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref_decision.qnt",
+  "source": "crates/fraktor-actor/tests/test_fsm_ref_decision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "test_fsm_ref_decision_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "queued_restart_replay_rejects_an_early_mailbox_turn",
+  "fixture": "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/queued_restart_traces.json"
+}

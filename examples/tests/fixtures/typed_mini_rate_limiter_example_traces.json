@@ -1,0 +1,3 @@
+{
+"refillTest":[{"action":"init","seen":[]},{"action":"tick","seen":[]},{"action":"acquire(1)","seen":[[1,1]]},{"action":"acquire(2)","seen":[[1,1]]},{"action":"acquire(3)","seen":[[1,1]]},{"action":"acquire(4)","seen":[[1,1],[0,4]]},{"action":"tick","seen":[[1,1],[0,4],[1,2]]},{"action":"tick","seen":[[1,1],[0,4],[1,2],[1,3]]},{"action":"tick","seen":[[1,1],[0,4],[1,2],[1,3]]},{"action":"acquire(5)","seen":[[1,1],[0,4],[1,2],[1,3],[1,5]]}]
+}

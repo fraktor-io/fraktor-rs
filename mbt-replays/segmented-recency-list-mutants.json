@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/segmented_recency_list.qnt",
+  "source": "crates/fraktor-actor/tests/segmented_recency_list_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "segmented_recency_list_mbt_test",
+  "test": "segmented_recency_list_rejects_mutant_traces",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-actor/tests/segmented_recency_list_demotes_newest_traces.json",
+    "crates/fraktor-actor/tests/segmented_recency_list_skips_rebalance_traces.json",
+    "crates/fraktor-actor/tests/segmented_recency_list_reverses_expiry_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture"
+}

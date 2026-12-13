@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# language: ja
+機能: Hub（MergeHub・BroadcastHub・PartitionHub）
+  Pekko v2.0.0 の原典コードとテストから順方向に起こした受け入れシナリオ（reverse-draft）。
+
+  @SCN-SHB-001 @EARS-SHB-001 @status:reverse-draft
+  シナリオ: MergeHub が2つの生産者の要素を1つの消費者へ流す
+    前提 MergeHub の消費者が稼働している
+    もし 2つの生産者が materialize され、登録が処理されて要素を送り、一方が完了する
+    ならば 消費者は要素を受け取り、完了した生産者は登録から外れる
+
+  @SCN-SHB-002 @EARS-SHB-001 @EARS-SHB-003 @status:reverse-draft
+  シナリオ: 総バッファが満杯の間の新しい生産者は即座に完了し、排水は空になってから完了する
+    前提 MergeHub の総バッファが要素で満杯である
+    もし 新しい生産者を materialize し、排水を始め、要素を読み切って生産者が完了する
+    ならば 新しい生産者は登録されず、ハブは空になった後に完了する
+
+  @SCN-SHB-003 @EARS-SHB-002 @status:reverse-draft
+  シナリオ: MergeHub の消費者が取り消すと登録待ちを含む生産者が取り消される
+    前提 MergeHub に登録済みの生産者と Register がまだ処理されていない生産者がいる
+    もし 消費者が取り消す
+    ならば どちらの生産者も取り消され、バッファの要素は捨てられる
+
+  @SCN-SHB-004 @EARS-SHB-004 @EARS-SHB-005 @EARS-SHB-007 @status:reverse-draft
+  シナリオ: BroadcastHub で最も遅い消費者が速さを決める
+    前提 BroadcastHub に2つの消費者が登録され Initialize を受けている
+    もし 上流が要素を出し、速い消費者だけが先に読む
+    ならば 先頭は遅い消費者の位置に留まり、バッファの上限を超えて上流から受け取らない
+
+  @SCN-SHB-005 @EARS-SHB-006 @status:reverse-draft
+  シナリオ: BroadcastHub の完了と失敗が登録待ちと後から来た消費者に届く
+    前提 BroadcastHub に稼働中の消費者と登録待ちの消費者がいる
+    もし 上流が完了して消費者が読み切りハブが止まった後に新しい消費者が来るか、上流が失敗する
+    ならば どの消費者も同じ完了か失敗を受け取る
+
+  @SCN-SHB-006 @EARS-SHB-005 @EARS-SHB-007 @status:reverse-draft
+  シナリオ: BroadcastHub で登録と取り消しが重なっても新しい消費者は先頭から読む
+    前提 BroadcastHub の消費者が1つ稼働し、別の消費者の登録が処理待ちである
+    もし 稼働中の消費者が取り消した後に登録が処理される
+    ならば 新しい消費者は動いた先頭から読み始める
+
+  @SCN-SHB-007 @EARS-SHB-008 @EARS-SHB-009 @status:reverse-draft
+  シナリオ: PartitionHub が保留の要素を最初の消費者へ渡し、選ばれた消費者へ配り、負の添字を捨てる
+    前提 PartitionHub に消費者がいないまま要素が1つ届いている
+    もし 2つの消費者が登録し、要素を2つ目へ配り、負の添字の要素を出す
+    ならば 保留の要素は最初の消費者へ渡り、負の添字の要素は捨てられる
+
+  @SCN-SHB-008 @EARS-SHB-009 @status:reverse-draft
+  シナリオ: PartitionHub の消費者が外れるとそのキューは消える
+    前提 PartitionHub の2つの消費者のキューに要素がある
+    もし 消費者が順に外れる
+    ならば 外れた消費者のキューは空になり、要素は配られない
+
+  @SCN-SHB-009 @EARS-SHB-010 @status:reverse-draft
+  シナリオ: PartitionHub の失敗が登録中の消費者と後から来た消費者に届く
+    前提 PartitionHub の消費者のキューに読み残しの要素がある
+    もし 上流が失敗し、その後に新しい消費者が来る
+    ならば どの消費者も同じ失敗で終わり、このモデルでは読み残しの要素を飛ばす（原典は飛ばす場合があると定める）
+
+  @SCN-SHB-010 @EARS-SHB-011 @status:reverse-draft
+  シナリオ: PartitionHub の正常完了では消費者が読み残しを読み切ってから完了する
+    前提 PartitionHub の消費者のキューに読み残しの要素がある
+    もし 上流が完了し、消費者が残りを読み、止まった後に新しい消費者が来る
+    ならば 消費者は残りの要素を受け取ってから完了し、後から来た消費者は即座に完了する

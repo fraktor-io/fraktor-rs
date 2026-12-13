@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: hub
+domain_code: SHB
+requirements:
+- id: SRS-SHB-000
+  parent: null
+  title: Pekko v2.0.0 との Hub 互換
+  description: MergeHub・BroadcastHub・PartitionHub の生産者と消費者の受け入れ、背圧、要素の配り方、完了と失敗の伝え方が
+    Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:227-430
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:576-992
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1296-1480
+- id: SRS-SHB-001
+  parent: SRS-SHB-000
+  title: MergeHub の生産者の受け入れと排水
+  description: 新しい生産者を排水中・停止後・総バッファ満杯では受け入れず、消費者が止まれば登録待ちを含む生産者を取り消し、排水は空になってから完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:227-362
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
+- id: SRS-SHB-002
+  parent: SRS-SHB-000
+  title: BroadcastHub の配信と終わり
+  description: 最も遅い消費者が速さを決め、各消費者は隙間なく受け取り、ハブの終わりは登録待ちを含むすべての消費者に届き、消費者の callback
+    はロックの外で呼ぶこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:576-871
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:879-992
+- id: SRS-SHB-003
+  parent: SRS-SHB-000
+  title: PartitionHub の振り分けと背圧
+  description: 要素は partitioner が選んだ登録中の消費者にだけ配り、負の添字は捨て、バッファが満杯なら上流を止めること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1296-1480

@@ -1,0 +1,125 @@
+name: Bug PR MBT
+run-name: >-
+  ${{ github.event_name == 'merge_group'
+    && format('Bug PR MBT merge group {0}', github.event.merge_group.head_ref)
+    || format('Bug PR MBT #{0} head={1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+
+# A PR that closes a bug issue names the MBT route it changed, per issue, in
+# its body (#924, docs/design/qnt-gap-check.md (2)). The body is written when
+# the PR is opened, and `edited` is not subscribed (#1251): review bots edit
+# PR bodies many times, and each edit would start a run that changes no MBT
+# line. A base change starts no run either (#1411); the merge group run reads
+# the body on top of the current main. After a body edit or a label change
+# on the issue, re-run this workflow's latest run on the PR; it reads the body
+# and the labels again. ci.yml's `jobs=bug-pr-mbt` judges any PR on a branch.
+# On a PR, a triage that reads no git history runs first: a PR with no `bug`
+# label, no closed `bug` issue and no MBT line in its body ends there, before
+# the full checkout (#1453). The job still runs, because a job's `if` cannot
+# read the labels of the issues the PR closes. A merge group is always judged.
+# The MBT step reports and succeeds; scripts/bug_pr_mbt.py --enforce is the
+# form for requiring it. The shift-left step (scripts/bug_pr_shift_left.py)
+# fails the job when a closed bug has no stage or no check.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+# The runs of one PR form one group: one in progress and at most one pending.
+# A newer run replaces the pending one before any of its jobs starts, so no
+# cancelled check run stays on the head (#1154); the run that stays reads the
+# body when it starts. A merge group run and a re-run, which keeps the head of
+# its first attempt, each have a group of their own, so a re-run never
+# replaces the current head's pending run.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'merge_group'
+      && format('bug-pr-mbt-merge-group-{0}', github.event.merge_group.head_sha)
+      || github.run_attempt != '1' && format('bug-pr-mbt-rerun-{0}', github.run_id)
+      || format('bug-pr-mbt-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    name: Bug PR MBT evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # A fault in the triage or in its checkout leaves `judge` unset, and the
+      # full judgement runs.
+      - uses: actions/checkout@v6
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          path: triage
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Triage by labels and the body
+        id: triage
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 triage/scripts/bug_pr_mbt.py --repo "$GITHUB_REPOSITORY" triage --number "$PR_NUMBER" --expect-head "$PR_HEAD" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v6
+        if: steps.triage.outputs.judge != 'false'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Judge the MBT evidence of each closed bug issue
+        if: steps.triage.outputs.judge != 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            args=(merge-group --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
+          else
+            args=(pr --number "$PR_NUMBER" --base "$PR_BASE" --expect-head "$PR_HEAD")
+          fi
+          python3 scripts/bug_pr_mbt.py --repo "$GITHUB_REPOSITORY" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The same PR body names, per closed bug, the earliest stage that could
+      # have caught it and the check added there (docs/design/bug-shift-left.md).
+      # Unlike the MBT evidence, this step fails when the section is missing;
+      # a PR it cannot read is reported as a warning, and a newer run judges it.
+      # SHIFT_LEFT_SINCE is when the step came in: the PRs opened before it
+      # are not judged, so a new rule does not stop the PRs already open. A PR
+      # the triage finds no bug in closes no bug issue, so it is skipped too.
+      - name: Judge the shift-left section of each closed bug issue
+        if: steps.triage.outputs.judge != 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          SHIFT_LEFT_SINCE: "2026-12-06T12:00:00Z"
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            args=(merge-group --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
+          else
+            args=(pr --number "$PR_NUMBER" --base "$PR_BASE" --expect-head "$PR_HEAD")
+          fi
+          python3 scripts/bug_pr_shift_left.py --since "$SHIFT_LEFT_SINCE" --repo "$GITHUB_REPOSITORY" --enforce --annotate "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

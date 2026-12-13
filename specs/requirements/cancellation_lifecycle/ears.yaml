@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: cancellation_lifecycle
+domain_code: SCL
+requirements:
+- id: EARS-SCL-001
+  parent: SRS-SCL-001
+  pattern: ubiquitous
+  text: cancelStage は、常に CompleteStage で完了し FailStage で失敗し PropagateFailure で正常原因のみ完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:461-536
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:932-951
+- id: EARS-SCL-002
+  parent: SRS-SCL-001
+  pattern: event_driven
+  text: AfterDelay の遅延満了前に別経路でステージが完了したとき、ステージは遅延タイマー満了時に元の完了結果を上書きしないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:552
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
+- id: EARS-SCL-003
+  parent: SRS-SCL-002
+  pattern: event_driven
+  text: DoOnCancel が下流キャンセルを受けるとき、ステージは正常原因か異常原因かを正しく分類してコールバックを 1 回だけ呼び出さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala:46-55
+- id: EARS-SCL-004
+  parent: SRS-SCL-002
+  pattern: event_driven
+  text: DoOnFirst が複数の要素を受信するとき、ステージは初回成功後または Resume 後には再実行せず Restart による再初期化後のみ再実行しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:34-77
+- id: EARS-SCL-005
+  parent: SRS-SCL-002
+  pattern: event_driven
+  text: Sink.onComplete が終端信号を受けるとき、ステージは最初の完了または失敗のみをコールバックへ高々 1 回通知しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala:33-105

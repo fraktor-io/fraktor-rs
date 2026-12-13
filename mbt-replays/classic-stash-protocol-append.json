@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_stash_protocol.qnt",
+  "source": "crates/fraktor-actor/tests/classic_stash_protocol_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "classic_stash_protocol_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "rejects_reinsertion_after_the_mailbox_backlog",
+  "fixture": "crates/fraktor-actor/tests/classic_stash_protocol_append_traces.json"
+}

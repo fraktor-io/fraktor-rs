@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# Dependency license policy for cargo-deny (#2675).
+# Checks licenses only (`cargo deny check licenses`); advisories, bans, and sources
+# are intentionally omitted. See docs/guides/porting-and-design.md §9.
+
+[graph]
+# Resolve all optional features so GPL-only dependencies behind non-default
+# features are never omitted from license checks.
+all-features = true
+
+[licenses]
+# Owner-approved SPDX allow-list (6 licenses):
+# Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, Unicode-3.0, MPL-2.0.
+# GPL / LGPL / AGPL standalone licenses are intentionally excluded.
+# Dual-licensed crates such as `MIT OR Apache-2.0 OR LGPL-2.1-or-later` pass
+# because an allowed branch (`MIT` or `Apache-2.0`) satisfies the expression.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    # MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り
+    # 自分たちのコードに及ばない（docs/guides/porting-and-design.md 9 節）。
+    "MPL-2.0",
+]
+confidence-threshold = 0.8
+# Check `[dev-dependencies]` as well so GPL-only test/bench crates are rejected.
+include-dev = true
+# One shared deny.toml is applied across all tracked Cargo.lock files in this
+# repository; smaller tool workspaces do not use every allowed license.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Internal unpublished helper/tool crates (`publish = false`) may omit a
+# `[package].license` field; their external dependencies are still checked.
+ignore = true

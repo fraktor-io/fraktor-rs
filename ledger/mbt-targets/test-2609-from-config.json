@@ -1,0 +1,17 @@
+{
+  "issue": 2609,
+  "behavior": "FromConfig に戦略を渡し deployment の /router1 を RoundRobinPool 3体に設定する（RoutingSpec.scala:33-35,172-183）。利用者の監督戦略が対象 routee の障害を受け取り、Escalate の後でヘッドの親が同じ障害を受け取る",
+  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
+  "module": "pool_routee_supervision",
+  "run": "suppliedFromConfigEscalatesTest",
+  "replay": "pool-routee-supervision-supplied-from-config",
+  "evidence": {
+    "operation": "GetRoutees の応答から先頭 routee を選んで Kill を送る",
+    "observation": "対象 routee の ActorKilledException が監督戦略から試験アクターに1回届き、親がヘッドを発生元とする ActorKilledException を1件記録する",
+    "pending": {
+      "quint": "正の run と2種類の変異 run の CI ジョブが未記録",
+      "rust": "既定戦略への置換（戦略からの報告0・親のエラー1）と Resume（報告1・親のエラー0）を killFirst で識別する再生の CI ジョブが未記録",
+      "reach": "実経路を通る正の再生の CI ジョブが未記録"
+    }
+  }
+}

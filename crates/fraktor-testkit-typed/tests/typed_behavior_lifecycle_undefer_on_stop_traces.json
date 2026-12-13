@@ -1,0 +1,3 @@
+{
+"bugUndeferOnStopTest":[{"action":"init","actor":{"alive":false,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"bugUndeferOnStop","actor":{"alive":false,"factoryCalls":2,"postStops":0,"handled":0,"unhandled":0}}]
+}

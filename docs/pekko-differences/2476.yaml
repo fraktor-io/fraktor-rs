@@ -1,0 +1,7 @@
+category: '環境の違い（Rust で `T: Send` だけのまま `&T` を 2 つのスレッドで共有できない）'
+topic: typed のイベントストリームの事象（`DeadLetter`・`UnhandledMessage`・`Dropped`）の `with_message` の閉包の中で、同じ事象の別の読みが終わるのを待つ
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:564,594`・`Actor.scala:297`（事象はメッセージを普通の参照 `message: Any` で持ち、どの購読者もいつでも、同時にでも、入れ子でも読める）'
+current_behavior: '`with_message` は、typed のメッセージの封筒（`CarriedMessage<T>`）からメッセージを貸し出し、ロックを持たずに閉包を呼び、終わったら戻す。封筒は「在中・貸出中・空」の 3 状態を持ち、貸出中の封筒を読む別の購読者は、ロックの外で戻るのを待ってから読むので、同じ事象を 2 つの購読者が同時に読んでも両方が `Some` を受け取る（`crates/fraktor-testkit-typed/tests/event_stream_concurrent_reading_test.rs`、MBT `crates/fraktor-actor-typed/specs/event_message_lending.qnt`）。空の封筒（`Behaviors::unhandled()` が出す `UnhandledMessage`）は待たずに `None`。型が違う読みは、貸出中でも待たずに `None`。ただし `with_message` の閉包を実行している間、その事象はロックを持っているのと同じ扱いで、閉包の中から同じ事象の別の読みが終わるのを待つと止まったまま戻らない（原典はどれも読める）。当たるのは、(1) 同じ事象の `with_message` を、型が合う `T` でその閉包の中から呼び直す（同じスレッドの入れ子）、(2) 閉包の中で、同じ事象を読む別のスレッドを待つ（別のスレッドを通した待ち）、(3) 2 つのスレッドが 2 つの事象を互いに逆の順に入れ子で読む、の 3 つ。直す前の main（a775794e9）では (2)・(3) の内側の読みが `None` を返して止まらず、この PR では止まることを実測した（PR #2561 のレビュー）。`no_std` ではスレッドを区別できず、入れ子の呼び出しと別のスレッドの読みを見分けられない。`T: Sync` を求めずに `&T` を共有する手は無く、公開 API に `T: Sync` を足す案はオーナーが採らなかった（承認 ID：オーナー承認（同じスレッドの入れ子）・オーナー承認（1 つの規則への拡張）、#2476）。契約は `with_message` の rustdoc に書いた'
+issue: '#2476'
+resolution_plan: 直さない（環境の違い、オーナー承認：オーナー承認
+status: —

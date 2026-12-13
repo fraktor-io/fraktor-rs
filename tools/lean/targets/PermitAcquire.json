@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/executor/permit_acquire_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/PermitAcquire.lean",
+    "tools/lean/PermitAcquire/*"
+  ],
+  "axioms_file": "PermitAcquire/Axioms.lean",
+  "extract": null
+}

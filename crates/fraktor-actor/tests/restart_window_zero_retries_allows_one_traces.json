@@ -1,0 +1,3 @@
+{
+"zeroRetriesStopsImmediatelyTest":[{"action":"initWith","w":{"maxRetries":{"tag":"Bounded","value":0},"window":{"tag":"Within","value":4},"now":1,"count":0,"windowStart":0,"windowStarted":false,"alive":true,"restarts":0,"stops":0}},{"action":"crash","w":{"maxRetries":{"tag":"Bounded","value":0},"window":{"tag":"Within","value":4},"now":1,"count":1,"windowStart":0,"windowStarted":false,"alive":true,"restarts":1,"stops":0}}]
+}

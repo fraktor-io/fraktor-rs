@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: supervision
+domain_code: SUP
+requirements:
+  - id: EARS-SUP-001
+    parent: SRS-SUP-001
+    pattern: event_driven
+    text: 再起動回数の上限と時間窓がともに設定された子アクターが時間窓の境界（経過時間が窓長以下）内で上限を超えて失敗したとき、監督は再起動を許可せず子アクターを停止させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:64-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-88
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:616-640
+  - id: EARS-SUP-002
+    parent: SRS-SUP-002
+    pattern: ubiquitous
+    text: 再起動回数の上限と時間窓のどちらも設定されていない子アクターは、常に失敗しても停止せず再起動を許可されなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:90-112
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:574-589
+  - id: EARS-SUP-003
+    parent: SRS-SUP-001
+    pattern: event_driven
+    text: 前回の時間窓開始からの経過時間が時間窓の長さを超えてから子アクターが失敗したとき、監督は再起動回数を 1 に初期化して新しい時間窓を開始し再起動を許可しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:72-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:114-170
+  - id: EARS-SUP-004
+    parent: SRS-SUP-002
+    pattern: event_driven
+    text: 時間窓を持たず再起動回数の上限のみが設定された子アクターが累計の上限を超えて失敗したとき、監督は経過時間にかかわらず回数を初期化せず子アクターを停止させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:172-221
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:603-614
+  - id: EARS-SUP-005
+    parent: SRS-SUP-001
+    pattern: event_driven
+    text: 再起動回数の上限を省略して時間窓のみが設定された子アクターが同じ時間窓内で 2 回目の失敗を起こしたとき、監督は既定の上限 1 回を超えたとみなして子アクターを停止させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:223-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:591-601
+  - id: EARS-SUP-006
+    parent: SRS-SUP-003
+    pattern: unwanted
+    text: もし再起動回数の上限が 0 の子アクターが失敗した場合、監督は 1 回も再起動を許可せず直ちに子アクターを停止させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-62
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:305-306
+  - id: EARS-SUP-007
+    parent: SRS-SUP-003
+    pattern: state_driven
+    text: 子アクターが再起動不許可により停止した状態の間、監督は子アクターを再び生存状態へ戻さず停止状態のまま保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-88
+  - id: EARS-SUP-008
+    parent: SRS-SUP-003
+    pattern: state_driven
+    text: 子アクターが再起動不許可により停止した状態の間、監督は同じ子アクターの停止回数を 1 回までに保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:56-86
+      - actor-tests/src/test/scala/org/apache/pekko/actor/RestartStrategySpec.scala:42-88

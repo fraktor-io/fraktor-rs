@@ -1,0 +1,570 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// Ported from Pekko v2.0.0 (9fbd2283b1cf701c90a1223bf621942c191db61f),
+// actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala.
+//
+// The cases that spawn actors run them in the system of an `ActorTestKit`
+// and probe them, as the original's `ScalaTestWithActorTestKit` does. The
+// original runs every case under five decorations of the behavior under test
+// (`NormalActorContextSpec`, `TransformMessagesActorContextSpec`,
+// `DeferredActorContextSpec`, `NestedDeferredActorContextSpec`,
+// `InterceptActorContextSpec`); each test here runs the case under every
+// decoration but `transformMessages`, which waits for #1311, so the ledger does
+// not count these tests yet. A case that waits for another bundle is not here:
+// `canonicalize behaviors` waits for the probe of unhandled messages (#1396),
+// `return the right context info` for the typed `context.system` (#1363), the
+// supervised cases and those that expect a log for supervision (#1397) and
+// `LoggingTestKit` (#1395), `schedule a message` for T3 (#1335), and
+// `create a named adapter` for T2 (#1334)
+// (docs/design/issue-1273-behavior-actor-context-specs.md). The receive
+// timeouts came with `set_receive_timeout` (#2625).
+
+use std::{
+  convert::Infallible,
+  panic::{self, AssertUnwindSafe},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::actor::{supervision::ActorError, InvalidMessageException};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal},
+  context::ActorContext,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+
+// An ActorContext must "be usable from Behavior.interpretMessage".
+#[test]
+fn an_actor_context_must_be_usable_from_behavior_interpret_message() {
+  // The original only compiles this behavior and never runs it.
+  fn behavior() -> Behavior<String> {
+    Behaviors::try_receive(|ctx: &mut dyn ActorContext<String>, message: String| {
+      behavior().interpret_message(ctx, message)
+    })
+  }
+  assert!(behavior().is_alive());
+}
+
+// `ActorSpecMessages`, the messages these cases use.
+#[derive(Clone, Debug)]
+enum Command {
+  Ping,
+  Stop,
+  StopRef(ActorRef<Infallible>),
+  Watch(ActorRef<Command>),
+  UnWatch(ActorRef<Command>),
+  SetTimeout(Duration),
+  ReceiveTimeout,
+}
+
+#[derive(Debug, PartialEq)]
+enum Event {
+  Pong,
+  Missed,
+  ReceivedSignal(Signal),
+  ChildMade(ActorRef<Command>),
+  TimeoutSet,
+  GotReceiveTimeout,
+}
+
+/// The subclasses of `ActorContextSpec` whose decoration fraktor has.
+#[derive(Clone, Copy, Debug)]
+enum Decoration {
+  Normal,
+  Deferred,
+  NestedDeferred,
+  Intercept,
+  TransformMessages,
+}
+
+const DECORATIONS: [Decoration; 5] = [
+  Decoration::Normal,
+  Decoration::Deferred,
+  Decoration::NestedDeferred,
+  Decoration::Intercept,
+  Decoration::TransformMessages,
+];
+
+impl Decoration {
+  /// `ActorContextSpec.decoration`.
+  fn decorate<T: Send + 'static>(self, behavior: Behavior<T>) -> Behavior<T> {
+    match self {
+      | Self::Normal => behavior,
+      | Self::Deferred => Behaviors::setup(move |_: &mut dyn ActorContext<T>| behavior.clone()),
+      | Self::NestedDeferred => Behaviors::setup(move |_: &mut dyn ActorContext<T>| {
+        let behavior = behavior.clone();
+        Behaviors::setup(move |_: &mut dyn ActorContext<T>| behavior.clone())
+      }),
+      | Self::Intercept => Behaviors::intercept(|| Tap, behavior),
+      | Self::TransformMessages => behavior.transform_messages(Some),
+    }
+  }
+
+  /// The test kit of one subclass, its system named after the subclass.
+  fn test_kit(self) -> ActorTestKit {
+    ActorTestKit::new(&format!("{self:?}ActorContextSpec"))
+  }
+}
+
+/// `InterceptActorContextSpec.tap`.
+struct Tap;
+
+impl<T: Send + 'static> BehaviorInterceptor<T> for Tap {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    message: T,
+    target: &ReceiveTarget<'_, T>,
+  ) -> Result<Behavior<T>, ActorError> {
+    target.apply(ctx, message)
+  }
+}
+
+/// `Behaviors.receivePartial(onMessage).receiveSignal(onSignal)`: a message
+/// `on_message` returns `None` for is unhandled.
+fn receive_partial_with_signal<T: 'static>(
+  on_message: impl Fn(&mut dyn ActorContext<T>, T) -> Option<Behavior<T>> + Send + Sync + 'static,
+  on_signal: impl Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static,
+) -> Behavior<T> {
+  Behaviors::receive_with_signal(
+    move |context, message| on_message(context, message).unwrap_or_else(Behaviors::unhandled),
+    on_signal,
+  )
+}
+
+/// `probe.expectMessageType[ChildMade].ref`.
+fn expect_child_made(probe: &TestProbe<Event>) -> ActorRef<Command> {
+  match probe.receive_message() {
+    | Event::ChildMade(child) => child,
+    | other => panic!("Expected ChildMade, found {other:?}"),
+  }
+}
+
+/// A child that stops on `Stop`.
+fn stopping_child(decoration: Decoration) -> Behavior<Command> {
+  decoration
+    .decorate(Behaviors::receive_partial(|_, command| matches!(command, Command::Stop).then(Behaviors::stopped)))
+}
+
+#[test]
+fn an_actor_context_must_signal_post_stop_after_voluntary_termination() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let reply = probe.actor_ref().clone();
+    let behavior = decoration.decorate(receive_partial_with_signal(
+      |_, command| matches!(command, Command::Stop).then(Behaviors::stopped),
+      move |_, signal| {
+        reply.tell(Event::ReceivedSignal(signal.clone()));
+        Behaviors::same()
+      },
+    ));
+
+    let actor = kit.spawn(behavior);
+    actor.tell(Command::Stop);
+    probe.expect_message(Event::ReceivedSignal(Signal::PostStop));
+  }
+}
+
+#[test]
+fn an_actor_context_must_stop_a_child_actor() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let reply = probe.actor_ref().clone();
+
+    let child: Behavior<Command> = decoration.decorate(Behaviors::empty());
+    let parent = decoration.decorate(Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {
+      let child_ref = context.spawn_anonymous(child.clone());
+      context.watch(&child_ref);
+      reply.tell(Event::ChildMade(child_ref));
+      let reply = reply.clone();
+      receive_partial_with_signal(
+        |context, command| match command {
+          | Command::StopRef(actor) => {
+            context.stop(&actor);
+            Some(Behaviors::same())
+          },
+          | _ => None,
+        },
+        move |_, signal| {
+          reply.tell(Event::ReceivedSignal(signal.clone()));
+          Behaviors::stopped()
+        },
+      )
+    }));
+    let parent_ref = kit.spawn(parent);
+    let child_ref = expect_child_made(&probe);
+    parent_ref.tell(Command::StopRef(child_ref.to_nothing()));
+    probe.expect_terminated_within(&child_ref, kit.test_kit_settings().default_timeout());
+  }
+}
+
+#[test]
+fn an_actor_context_must_not_stop_non_child_actor() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let reply = probe.actor_ref().clone();
+    let victim = kit.spawn(Behaviors::empty::<Command>());
+    let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, command| match command {
+      | Command::Ping => {
+        reply.tell(Event::Pong);
+        Some(Behaviors::same())
+      },
+      | Command::StopRef(actor) => {
+        let thrown = panic::catch_unwind(AssertUnwindSafe(|| {
+          context.stop(&actor);
+          reply.tell(Event::Pong);
+        }));
+        assert!(thrown.is_err(), "stopping a non-child did not fail");
+        reply.tell(Event::Missed);
+        Some(Behaviors::same())
+      },
+      | _ => None,
+    })));
+    actor.tell(Command::Ping);
+    probe.expect_message(Event::Pong);
+    actor.tell(Command::StopRef(victim.to_nothing()));
+    probe.expect_message(Event::Missed);
+    actor.tell(Command::Ping);
+    probe.expect_message(Event::Pong);
+  }
+}
+
+#[test]
+fn an_actor_context_must_watch_a_child_actor_before_its_termination() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let reply = probe.actor_ref().clone();
+    let child = stopping_child(decoration);
+    kit.spawn(decoration.decorate(Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {
+      let child_ref = context.spawn(child.clone(), "A");
+      context.watch(&child_ref);
+      reply.tell(Event::ChildMade(child_ref));
+      let on_message = reply.clone();
+      let on_signal = reply.clone();
+      receive_partial_with_signal(
+        move |_, command| {
+          matches!(command, Command::Ping).then(|| {
+            on_message.tell(Event::Pong);
+            Behaviors::same()
+          })
+        },
+        move |_, signal| {
+          on_signal.tell(Event::ReceivedSignal(signal.clone()));
+          Behaviors::same()
+        },
+      )
+    })));
+    let child_ref = expect_child_made(&probe);
+    child_ref.tell(Command::Stop);
+    probe.expect_terminated_within(&child_ref, kit.test_kit_settings().default_timeout());
+  }
+}
+
+/// The parent of `watch a child actor after its termination` and `unwatch a
+/// child actor before its termination`: it watches and unwatches what it is
+/// told to, and reports every signal.
+fn watching_parent(decoration: Decoration, probe: ActorRef<Event>) -> Behavior<Command> {
+  let child = stopping_child(decoration);
+  decoration.decorate(Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {
+    let child_ref = context.spawn(child.clone(), "A");
+    probe.tell(Event::ChildMade(child_ref));
+    let on_message = probe.clone();
+    let on_signal = probe.clone();
+    receive_partial_with_signal(
+      move |context, command| match command {
+        | Command::Watch(actor) => {
+          context.watch(&actor);
+          on_message.tell(Event::Pong);
+          Some(Behaviors::same())
+        },
+        | Command::UnWatch(actor) => {
+          context.unwatch(&actor);
+          on_message.tell(Event::Pong);
+          Some(Behaviors::same())
+        },
+        | _ => None,
+      },
+      move |_, signal| {
+        on_signal.tell(Event::ReceivedSignal(signal.clone()));
+        Behaviors::same()
+      },
+    )
+  }))
+}
+
+#[test]
+fn an_actor_context_must_watch_a_child_actor_after_its_termination() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let actor = kit.spawn(watching_parent(decoration, probe.actor_ref().clone()));
+    let child_ref = expect_child_made(&probe);
+    actor.tell(Command::Watch(child_ref.clone()));
+    probe.expect_message(Event::Pong);
+    child_ref.tell(Command::Stop);
+    probe.expect_terminated_within(&child_ref, kit.test_kit_settings().default_timeout());
+    actor.tell(Command::Watch(child_ref.clone()));
+    probe.expect_terminated_within(&child_ref, kit.test_kit_settings().default_timeout());
+  }
+}
+
+#[test]
+fn an_actor_context_must_unwatch_a_child_actor_before_its_termination() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Event>();
+    let actor = kit.spawn(watching_parent(decoration, probe.actor_ref().clone()));
+    let child_ref = expect_child_made(&probe);
+    actor.tell(Command::Watch(child_ref.clone()));
+    probe.expect_message(Event::Pong);
+    actor.tell(Command::UnWatch(child_ref.clone()));
+    probe.expect_message(Event::Pong);
+    child_ref.tell(Command::Stop);
+    probe.expect_no_message_within(kit.test_kit_settings().dilated(Duration::from_millis(40)));
+  }
+}
+
+#[test]
+fn an_actor_context_must_return_right_info_about_children() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let probe = kit.create_test_probe::<Vec<ActorRef<Infallible>>>();
+    let reply = probe.actor_ref().clone();
+    let actor = kit.spawn(decoration.decorate(Behaviors::receive(move |context, message: String| {
+      match message.as_str() {
+        | "create" => {
+          let _child: ActorRef<Infallible> = context.spawn(Behaviors::empty(), "B");
+          reply.tell(context.child("B").into_iter().collect());
+        },
+        | "all" => reply.tell(context.children()),
+        | name => reply.tell(context.child(name).into_iter().collect()),
+      }
+      Behaviors::same()
+    })));
+    actor.tell(String::from("create"));
+    let children = probe.receive_message();
+    actor.tell(String::from("A"));
+    probe.expect_message(Vec::new());
+    actor.tell(String::from("all"));
+    probe.expect_message(children.clone());
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].path().name(), "B");
+  }
+}
+
+#[test]
+fn an_actor_context_must_not_have_problems_stopping_already_stopped_child() {
+  let kit = ActorTestKit::new("ActorContextSpec");
+  let probe = kit.create_test_probe::<Event>();
+  let reply = probe.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<Command>| {
+    let child: ActorRef<Command> = context.spawn_anonymous(Behaviors::empty());
+    reply.tell(Event::ChildMade(child));
+    let reply = reply.clone();
+    Behaviors::receive_partial(move |context, command| match command {
+      | Command::StopRef(actor) => {
+        context.stop(&actor);
+        reply.tell(Event::Pong);
+        Some(Behaviors::same())
+      },
+      | _ => None,
+    })
+  }));
+  let child = expect_child_made(&probe);
+  actor.tell(Command::StopRef(child.to_nothing()));
+  probe.expect_message(Event::Pong);
+  actor.tell(Command::StopRef(child.to_nothing()));
+  probe.expect_message(Event::Pong);
+}
+
+// An ActorContext must "set small receive timeout" (ActorContextSpec.scala:578-595).
+#[test]
+fn an_actor_context_must_set_small_receive_timeout() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let timeout = kit.test_kit_settings().dilated(Duration::from_nanos(1));
+    let probe = kit.create_test_probe::<Event>();
+    let reply = probe.actor_ref().clone();
+    let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, command| match command {
+      | Command::ReceiveTimeout => {
+        reply.tell(Event::GotReceiveTimeout);
+        Some(Behaviors::same())
+      },
+      | Command::SetTimeout(duration) => {
+        context.set_receive_timeout(duration, Command::ReceiveTimeout);
+        reply.tell(Event::TimeoutSet);
+        Some(Behaviors::same())
+      },
+      | _ => None,
+    })));
+    actor.tell(Command::SetTimeout(timeout));
+    probe.expect_message(Event::TimeoutSet);
+    probe.expect_message(Event::GotReceiveTimeout);
+  }
+}
+
+/// `Duration(duration)` of the durations "set large receive timeout" sends.
+fn parse_duration(text: &str) -> Duration {
+  match text {
+    | "1 minute" => Duration::from_secs(60),
+    | other => panic!("unexpected duration {other}"),
+  }
+}
+
+// An ActorContext must "set large receive timeout" (ActorContextSpec.scala:597-622).
+#[test]
+fn an_actor_context_must_set_large_receive_timeout() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let settings = kit.test_kit_settings();
+    let scheduled_after = settings.dilated(Duration::from_secs(1));
+    let probe = kit.create_test_probe::<String>();
+    let reply = probe.actor_ref().clone();
+    let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, message: String| {
+      match message.as_str() {
+        | "schedule" => {
+          context.schedule_once(scheduled_after, &reply, String::from("scheduled"));
+        },
+        | "ping" => reply.tell(String::from("pong")),
+        | "receive timeout" => reply.tell(String::from("received timeout")),
+        | duration => {
+          context.set_receive_timeout(settings.dilated(parse_duration(duration)), String::from("receive timeout"));
+          reply.tell(String::from("timeout set"));
+        },
+      }
+      Some(Behaviors::same())
+    })));
+    actor.tell(String::from("1 minute"));
+    probe.expect_message(String::from("timeout set"));
+    actor.tell(String::from("schedule"));
+    probe.expect_message(String::from("scheduled"));
+    actor.tell(String::from("ping"));
+    probe.expect_message(String::from("pong"));
+  }
+}
+
+// An ActorContext must "create a named adapter" (ActorContextSpec.scala:639-660).
+#[test]
+fn an_actor_context_must_create_a_named_adapter() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let messages = kit.create_test_probe::<(ActorRef<String>, String)>();
+    let probe = kit.create_test_probe::<ActorRef<String>>();
+    let messages_ref = messages.actor_ref().clone();
+    let probe_ref = probe.actor_ref().clone();
+    let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, message: String| {
+      if message == "message" {
+        messages_ref.tell((context.self_ref(), "received message".to_owned()));
+        Some(Behaviors::same())
+      } else {
+        probe_ref.tell(context.spawn_message_adapter_named(|s: String| s, &message));
+        Some(Behaviors::same())
+      }
+    })));
+    let adapter_name = "hello";
+    actor.tell(adapter_name.to_owned());
+    let adapter = probe.receive_message();
+    assert!(
+      adapter.path().name().contains(adapter_name),
+      "adapter path name `{}` must include `{adapter_name}`",
+      adapter.path().name()
+    );
+    adapter.tell("message".to_owned());
+    messages.expect_message((actor, "received message".to_owned()));
+  }
+}
+
+// An ActorContext must "not allow null messages" (ActorContextSpec.scala:662-669).
+//
+// Pekko's `actor ! null` throws before delivery. A Rust message cannot be
+// null, so the test sends `None` through `try_tell`, which refuses it with
+// the same exception.
+#[test]
+fn an_actor_context_must_not_allow_null_messages() {
+  for decoration in DECORATIONS {
+    let kit = decoration.test_kit();
+    let actor: ActorRef<String> = kit.spawn(decoration.decorate(Behaviors::empty()));
+    let error = actor.try_tell(None).expect_err("a None message is refused");
+    assert_eq!(error, InvalidMessageException::null_message());
+    assert_eq!(error.to_string(), "[null] is not an allowed message");
+  }
+}
+
+// #1967 (1/2): Behaviors::with_timers must run on the real ActorSystem via
+// ActorContextAdapter (Pekko ActorContextImpl.scala:117-126, TimerSchedulerImpl.scala).
+#[test]
+fn an_actor_context_with_timers_delivers_single_timer_in_real_system() {
+  let kit = ActorTestKit::new("RealSystemTimersSpec");
+  let delay = kit.test_kit_settings().dilated(Duration::from_millis(10));
+  let probe = kit.create_test_probe::<String>();
+  let reply = probe.actor_ref().clone();
+
+  let _actor = kit.spawn(Behaviors::with_timers(move |timers| {
+    timers.start_single_timer("k", String::from("tick"), delay);
+    let reply = reply.clone();
+    Behaviors::receive_message(move |msg: String| {
+      reply.tell(msg);
+      Behaviors::same()
+    })
+  }));
+
+  probe.expect_message(String::from("tick"));
+}
+
+// #1967 (2/2): ActorContext::schedule_once must schedule on the real
+// ActorSystem via ActorContextAdapter (Pekko ActorContextAdapter.scala:139).
+#[test]
+fn an_actor_context_schedule_once_delivers_message_in_real_system() {
+  let kit = ActorTestKit::new("RealSystemScheduleOnceSpec");
+  let delay = kit.test_kit_settings().dilated(Duration::from_millis(10));
+  let probe = kit.create_test_probe::<String>();
+  let reply = probe.actor_ref().clone();
+
+  let _actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let _cancellable = context.schedule_once(delay, &reply, String::from("scheduled"));
+    Behaviors::empty()
+  }));
+
+  probe.expect_message(String::from("scheduled"));
+}
+
+// #1967: a cancelled `schedule_once` sends nothing, as the reservation of
+// Pekko's `ActorContextAdapter.scheduleOnce` (ActorContextAdapter.scala:139)
+// drops its message once cancelled.
+#[test]
+fn an_actor_context_schedule_once_cancelled_sends_nothing_in_real_system() {
+  let kit = ActorTestKit::new("RealSystemScheduleOnceCancelSpec");
+  let settings = kit.test_kit_settings();
+  let cancelled_delay = settings.dilated(Duration::from_millis(20));
+  let after_delay = settings.dilated(Duration::from_millis(40));
+  let probe = kit.create_test_probe::<String>();
+  let reply = probe.actor_ref().clone();
+
+  let _actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let cancellable = context.schedule_once(cancelled_delay, &reply, String::from("cancelled"));
+    assert!(cancellable.cancel());
+    context.schedule_once(after_delay, &reply, String::from("after"));
+    Behaviors::empty()
+  }));
+
+  probe.expect_message(String::from("after"));
+  probe.expect_no_message_within(settings.dilated(Duration::from_millis(40)));
+}

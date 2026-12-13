@@ -1,0 +1,3 @@
+{
+"typeFilterSkipsWrappedFailureTest":[{"action":"init","counted":[],"verdicts":[]},{"action":"armType(1, true)","counted":[[0,0]],"verdicts":[]},{"action":"publishFailure(true)","counted":[[0,1]],"verdicts":[]},{"action":"finish","counted":[[0,1]],"verdicts":[[0,"ok"]]}]
+}

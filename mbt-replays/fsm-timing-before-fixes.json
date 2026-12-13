@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/fsm_timing_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "fsm_timing_mbt_test",
+  "test": "fsm_timing_rejects_the_shapes_before_the_fixes",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/fsm_timing_traces.json",
+  "generator": "scripts/fsm_timing_traces.py",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt"
+}

@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_timer_examples
+domain_code: TTE
+quint:
+  specs:
+  - spec: crates/fraktor-actor-typed/specs/typed_timer_buncher_example.qnt
+    model_internal:
+    - step
+    - init
+  - spec: crates/fraktor-actor-typed/specs/typed_tail_chopping_example.qnt
+    model_internal:
+    - step
+  - spec: crates/fraktor-actor-typed/specs/typed_mini_rate_limiter_example.qnt
+    model_internal:
+    - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-TTE-001:
+    quint_runs:
+    - typed_timer_buncher_example::maxSizeOneTest
+    - typed_timer_buncher_example::fullBatchTest
+    quint_actions:
+    - typed_timer_buncher_example::add
+    - typed_timer_buncher_example::tick
+    quint_invariants:
+    - typed_timer_buncher_example::noInitialFlush
+    - typed_timer_buncher_example::deadlineTracksPending
+    mbt_replays:
+    - mbt-replays/typed-timer-buncher-example.json
+    rust_tests:
+    - examples/tests/typed_timer_patterns_mbt_test.rs::typed_timer_buncher_replays
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:209-239
+  SCN-TTE-002:
+    quint_runs:
+    - typed_tail_chopping_example::primaryTest
+    - typed_tail_chopping_example::backupTest
+    - typed_tail_chopping_example::timeoutTest
+    quint_actions:
+    - typed_tail_chopping_example::tick
+    - typed_tail_chopping_example::reply
+    quint_invariants:
+    - typed_tail_chopping_example::oneOutcome
+    - typed_tail_chopping_example::timeoutAfterBackup
+    mbt_replays:
+    - mbt-replays/typed-tail-chopping-example.json
+    rust_tests:
+    - examples/tests/typed_timer_patterns_mbt_test.rs::typed_tail_chopping_replays
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:32-66
+  SCN-TTE-003:
+    quint_runs:
+    - typed_mini_rate_limiter_example::refillTest
+    quint_actions:
+    - typed_mini_rate_limiter_example::acquire
+    - typed_mini_rate_limiter_example::tick
+    quint_invariants:
+    - typed_mini_rate_limiter_example::queueBounded
+    - typed_mini_rate_limiter_example::noQueuedPermitWhenAvailable
+    mbt_replays:
+    - mbt-replays/typed-mini-rate-limiter-example.json
+    rust_tests:
+    - examples/tests/typed_timer_patterns_mbt_test.rs::typed_mini_rate_limiter_replays
+    pekko_sources: []
+negative_control_runs:
+  typed_timer_buncher_example::maxSizeOneTest:
+    ears_ids:
+    - EARS-TTE-001
+    breaks:
+    - typed_timer_buncher_example::noInitialFlush
+    mbt_replays:
+    - mbt-replays/typed-timer-buncher-example-mutant.json
+  typed_tail_chopping_example::backupTest:
+    ears_ids:
+    - EARS-TTE-002
+    breaks:
+    - typed_tail_chopping_example::oneOutcome
+    mbt_replays:
+    - mbt-replays/typed-tail-chopping-example-mutant.json
+  typed_mini_rate_limiter_example::refillTest:
+    ears_ids:
+    - EARS-TTE-003
+    breaks:
+    - typed_mini_rate_limiter_example::queueBounded
+    mbt_replays:
+    - mbt-replays/typed-mini-rate-limiter-example-mutant.json
+source_cases:
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala
+  case: contain a sample for scheduling messages to self
+  line: 186
+  scenarios:
+  - SCN-TTE-001

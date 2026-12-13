@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_timer_examples
+domain_code: TTE
+requirements:
+- id: EARS-TTE-001
+  parent: SRS-TTE-001
+  pattern: event_driven
+  text: 空の Buncher が項目を受け取るとき、Buncher はタイマーを開始し、次の項目で件数が上限に達するか期限を迎えたときにバッチを送らなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:209-239
+- id: EARS-TTE-002
+  parent: SRS-TTE-002
+  pattern: event_driven
+  text: 最初の応答を受け取るとき、TailChopping はその応答を返して停止しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:32-66
+- id: EARS-TTE-003
+  parent: SRS-TTE-003
+  pattern: state_driven
+  text: 待機枠が二件埋まっている状態の間、rate limiter は次の要求を拒否し、補充ごとに先頭の一件だけに許可を渡さなければならない。
+  status: reverse-draft
+  sources: []

@@ -1,0 +1,161 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala": {
+      "cases": [
+        {
+          "line": 45,
+          "name": "surface upstream failure to late subscribers without subscriptions"
+        },
+        {
+          "line": 53,
+          "name": "propagate upstream failure to active and late subscribers"
+        },
+        {
+          "line": 63,
+          "name": "propagate upstream failure to all active subscribers"
+        },
+        {
+          "line": 75,
+          "name": "complete late subscribers after completed upstream without subscriptions"
+        },
+        {
+          "line": 82,
+          "name": "complete active and late subscribers after completed upstream"
+        },
+        {
+          "line": 92,
+          "name": "complete multiple active subscribers after completed upstream"
+        },
+        {
+          "line": 103,
+          "name": "keep remaining subscribers running when one of multiple subscriptions cancels before upstream completes"
+        },
+        {
+          "line": 128,
+          "name": "deliver the same elements to concurrent active subscribers"
+        },
+        {
+          "line": 156,
+          "name": "bound subscriber lag while readers join and the oldest readers cancel"
+        },
+        {
+          "line": 189,
+          "name": "shut down late subscribers normally after buffered active subscribers drain a completed upstream"
+        },
+        {
+          "line": 218,
+          "name": "shut down normally when the last subscriber fails downstream"
+        },
+        {
+          "line": 232,
+          "name": "fail with SubscriptionTimeoutException on subscriber timeout"
+        },
+        {
+          "line": 247,
+          "name": "continue accepting subscribers after WarnTermination timeout"
+        },
+        {
+          "line": 269,
+          "name": "fail active and late subscribers on abrupt materializer shutdown"
+        }
+      ],
+      "lines": 286
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "start as empty"
+        },
+        {
+          "line": 37,
+          "name": "become nonempty after enqueueing"
+        },
+        {
+          "line": 44,
+          "name": "become full after size elements are enqueued"
+        },
+        {
+          "line": 51,
+          "name": "become empty after enqueueing and tail drop"
+        },
+        {
+          "line": 59,
+          "name": "become empty after enqueueing and head drop"
+        },
+        {
+          "line": 67,
+          "name": "drop head properly"
+        },
+        {
+          "line": 74,
+          "name": "drop tail properly"
+        },
+        {
+          "line": 81,
+          "name": "become non-full after tail dropped from full buffer"
+        },
+        {
+          "line": 89,
+          "name": "become non-full after head dropped from full buffer"
+        },
+        {
+          "line": 97,
+          "name": "work properly with full-range filling/draining cycles"
+        },
+        {
+          "line": 110,
+          "name": "work when indexes wrap around at Int.MaxValue"
+        },
+        {
+          "line": 139,
+          "name": "default to one billion for maxFixedBufferSize"
+        },
+        {
+          "line": 143,
+          "name": "produce BoundedBuffers when capacity > max-fixed-buffer-size"
+        },
+        {
+          "line": 147,
+          "name": "produce FixedSizeBuffers when capacity < max-fixed-buffer-size"
+        },
+        {
+          "line": 152,
+          "name": "produce FixedSizeBuffers when max-fixed-buffer-size < BoundedBufferSize"
+        }
+      ],
+      "lines": 161
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala": {
+      "cases": [
+        {
+          "line": 132,
+          "name": "keep cursor reads linear when equally paced readers consume an element"
+        },
+        {
+          "line": 155,
+          "name": "track the oldest readers across joining, removal, growth and wraparound"
+        },
+        {
+          "line": 210,
+          "name": "pass the stress test"
+        }
+      ],
+      "lines": 294
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala": {
+      "lines": 243
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala": {
+      "lines": 246
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala": {
+      "lines": 186
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala": {
+      "lines": 281
+    }
+  },
+  "ref": "v2.0.0"
+}

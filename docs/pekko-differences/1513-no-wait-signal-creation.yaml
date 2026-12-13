@@ -1,0 +1,7 @@
+category: 環境の違い（呼び手を止めて待つ手段を host が渡さない `no_std`。写していないのではない）
+topic: 待機シグナルの無い host でのスレッドプール dispatcher の executor の並行生成
+pekko_source: '`actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-53`（`LazyExecutorServiceDelegate` の `lazy val executor`。生成中のほかの呼び手はモニタで待つ）'
+current_behavior: 'executor の生成中に別の呼び手が来たとき、呼び手を止めて待てる host（std・tokio の host と kernel の試験の host）では、原典の `lazy val` と同じく生成が終わるまで待ち、同じ executor を使う（`LazyDispatcherExecutor::executor_for`、判定は `CreationJoin::of`）。`ExecutionHost::new_wait_signal` か `context_id` が `None` の host（std を外したバンドルの `NoopExecutionHost`）は待てないので、呼び手は自分でも factory の `create` を呼び、世代と lifecycle の判定で先に入れた 1 つだけを使い、もう 1 つはすぐ shutdown する。そのため factory の `create` が生成 1 回あたり 2 回以上呼ばれ得る。`context_id` を返さない host では、factory の中からの再入も見分けられない（PR #2410 より前と同じ）。再現と回帰の試験は `tools/no-std-reentry-verify/tests/lazy_executor_without_wait_signal.rs`・`dispatcher_creation_racing_mbt.rs`。オーナーの承認（オーナー承認、2026-12-11）、前例は #730・#1925、旧実装 j5ik2o/fraktor-rs の INV-SCH-1 と同じ形'
+issue: '#1513'
+resolution_plan: 直さない（環境の違い）
+status: —

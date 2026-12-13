@@ -1,0 +1,89 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "emit received messages to the stream"
+        },
+        {
+          "line": 51,
+          "name": "buffer when needed"
+        },
+        {
+          "line": 69,
+          "name": "terminate when the stream is cancelled"
+        },
+        {
+          "line": 81,
+          "name": "not fail when 0 buffer space and demand is signalled"
+        },
+        {
+          "line": 94,
+          "name": "signal buffered elements and complete the stream after receiving Status.Success"
+        },
+        {
+          "line": 110,
+          "name": "signal buffered elements and complete the stream after receiving a Status.Success companion"
+        },
+        {
+          "line": 126,
+          "name": "signal buffered elements and complete the stream after receiving a Status.Success with CompletionStrategy.Draining"
+        },
+        {
+          "line": 143,
+          "name": "not signal buffered elements but complete immediately the stream after receiving a Status.Success with CompletionStrategy.Immediately"
+        },
+        {
+          "line": 167,
+          "name": "not buffer elements after receiving Status.Success"
+        },
+        {
+          "line": 186,
+          "name": "complete and materialize the stream after receiving completion message"
+        },
+        {
+          "line": 197,
+          "name": "fail the stream when receiving failure message"
+        },
+        {
+          "line": 209,
+          "name": "set actor name equal to stage name"
+        },
+        {
+          "line": 221,
+          "name": "be possible to run immediately, reproducer of #26714"
+        },
+        {
+          "line": 232,
+          "name": "materialize even when the stream supervisor is not yet started"
+        },
+        {
+          "line": 253,
+          "name": "push directly without buffer round-trip when buffer is empty and demand exists"
+        },
+        {
+          "line": 271,
+          "name": "ignore PoisonPill and not emit it as a data element"
+        },
+        {
+          "line": 288,
+          "name": "ignore Kill and not emit it as a data element"
+        },
+        {
+          "line": 305,
+          "name": "not fail when messages are sent after stream completion"
+        }
+      ],
+      "lines": 318
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala": {
+      "lines": 203
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala": {
+      "lines": 1152
+    }
+  },
+  "ref": "v2.0.0"
+}

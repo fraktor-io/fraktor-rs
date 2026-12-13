@@ -1,0 +1,18 @@
+{
+  "issue": 1306,
+  "behavior": "任意の anchor から作る選択（ActorSelection::from_path）は、anchor の世代が生きている間だけその世代に届く。止まった世代の参照から作った選択は、子へ下る・anchor 自身へ送る・子から .. で親へ上る、のどれも、後から同じパスにできた世代に届かず dead letters に届く",
+  "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
+  "module": "selection_incarnation",
+  "run": "selectionFromAStoppedHandleReachesDeadLettersTest",
+  "replay": "selection-incarnation",
+  "evidence": {
+    "operation": "/user/anchor の世代 1 の参照と、その子の参照を持ったまま世代 1 を止め、同じ名前で子を持つ世代 2 を作ってから、from_path(世代 1, \"child\")・from_path(世代 1, \"\")・from_path(世代 1 の子, \"..\") に送る",
+    "observation": "世代 2 は受け取らず、DeadLetter が出る。世代 1 が生きている間は世代 1 に届く",
+    "pending": {
+      "reach": "selection_incarnation_matches_quint_spec の CI の run の記録はまだない",
+      "quint": "stepBugParent は invariant を破る（bugParentReachesTheLaterIncarnationTest）。CI の記録はない",
+      "rust": "rust_rejects_traces_that_deliver_to_a_later_incarnation が stepBugParent を delivered の食い違いで退ける。CI の記録はまだない",
+      "before_fix": "ActorTree::parent_of の直しを外した版では、from_path(止まった子, \"..\") が後の世代の親に届く（a_selection_from_a_stopped_anchor_does_not_reach_a_later_incarnation_of_its_parent）"
+    }
+  }
+}

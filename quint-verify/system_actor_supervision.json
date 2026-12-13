@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/system_actor_supervision.qnt",
+  "main": "system_actor_supervision",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 4,
+  "full_timeout_sec": 90
+}

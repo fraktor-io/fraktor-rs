@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/terminate_from_receive.qnt",
+  "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "terminate_from_receive_replay_test",
+  "test": "terminate_from_receive_replay",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/terminate_from_receive_traces.json",
+  "generator": "scripts/terminate_from_receive_traces.py"
+}

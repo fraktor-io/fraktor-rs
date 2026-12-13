@@ -1,0 +1,19 @@
+{
+  "issue": 2279,
+  "tracking_issue": 2279,
+  "behavior": "同じ系の同じ ID は同じ回路遮断器を返す。ID の設定は default にフォールバックし、許可例外は既定の失敗判定で成功として数える。",
+  "spec": "crates/fraktor-actor/specs/circuit_breaker_registry.qnt",
+  "module": "circuit_breaker_registry",
+  "run": "sameIdSameSystemTest",
+  "replay": "circuit-breaker-registry",
+  "evidence": {
+    "operation": "Quint の正の 8 トレースと 7 変異を CircuitBreaker::lookup から再生する。",
+    "observation": "同じ ID の開閉状態、例外の戻り値と通知、時計設定後の再取得、本体と独自判定が食い違う呼び出し、保留中の許可例外、共有時計によるリセット、有限時間の境界でそれぞれの変異を退ける。",
+    "pending": {
+      "reach": "CI のジョブ URL は PR 起票後に確定する。",
+      "quint": "CI のジョブ URL は PR 起票後に確定する。",
+      "rust": "CI のジョブ URL は PR 起票後に確定する。",
+      "before_fix": "時計の設定後の再試行は修正前の Rust で失敗することを確認した。元の仕様とレビューで追加した経路の 7 変異を試験に同梱した。"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+{
+"bugWriteOversizeFrameTest":[{"action":"init","outbound":{"attempts":0,"dropped":0,"lane":2,"writes":[]}},{"action":"pushWith(38, false)","outbound":{"attempts":1,"dropped":0,"lane":2,"writes":[{"tag":"Header","value":2},{"tag":"Frame","value":38}]}}]
+}

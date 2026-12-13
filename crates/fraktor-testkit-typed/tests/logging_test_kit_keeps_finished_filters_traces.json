@@ -1,0 +1,3 @@
+{
+"removedFilterTest":[{"action":"init","counted":[],"verdicts":[]},{"action":"arm(\"\", 1, true)","counted":[[0,0]],"verdicts":[]},{"action":"finish","counted":[[0,0]],"verdicts":[[0,"timeout"]]},{"action":"publish(\"a\", true)","counted":[[0,1]],"verdicts":[[0,"timeout"]]},{"action":"arm(\"\", 1, true)","counted":[[0,1],[1,0]],"verdicts":[[0,"timeout"]]},{"action":"publish(\"a\", true)","counted":[[0,1],[1,1]],"verdicts":[[0,"timeout"]]},{"action":"finish","counted":[[0,1],[1,1]],"verdicts":[[0,"timeout"],[1,"ok"]]}]
+}

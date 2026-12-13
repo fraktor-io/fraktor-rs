@@ -1,0 +1,352 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: attributes_resolution
+domain_code: SAR
+quint:
+  spec: crates/fraktor-stream-kernel/specs/attributes_resolution.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/MaterializerWithAttributesSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDispatcherSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/StreamDispatcherSpec.scala
+scenarios:
+  SCN-SAR-001:
+    quint_runs:
+    - nestedScopePushPopAndFromMaterializerTest
+    quint_invariants:
+    - mostSpecificWinsOverDefault
+    - leastSpecificMatchesTail
+    - nameConcatOutermostFirst
+    - fromMaterializerInnerOverridesOuter
+    quint_actions:
+    - pushGraphAttributes
+    - pushStageAttributes
+    - fromMaterializerMerge
+    - popAttributes
+    mbt_replays:
+    - mbt-replays/stream-attributes-resolution.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
+    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::most_specific_and_least_specific_lookup_order
+    - crates/fraktor-stream-testkit/tests/from_materialization_spec.rs::flow_from_materializer_inner_attributes_override_outer_and_propagates_failure
+    - crates/fraktor-stream-testkit/tests/materializer_with_attributes_spec.rs::materializer_with_attributes_applies_default_attributes_to_streams
+    - crates/fraktor-stream-testkit/tests/flow_section_spec.rs::nested_sections_isolate_dispatcher_and_name_scopes
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:126-226
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:331-347
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:567-572
+  SCN-SAR-002:
+    quint_runs:
+    - asyncBoundaryOnlyAndMandatoryQueryTest
+    quint_invariants:
+    - mandatoryAlwaysPresentAfterDefaults
+    - isAsyncMatchesBoundaryOrDispatcher
+    quint_actions:
+    - pushGraphAsyncBoundaryOnly
+    - queryMissingMandatory
+    mbt_replays:
+    - mbt-replays/stream-attributes-resolution.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/attributes_resolution_mbt_test.rs::attributes_resolution_runs_replay
+    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::is_async_detects_async_boundary_or_dispatcher_only
+    - crates/fraktor-stream-testkit/tests/attributes_spec.rs::mandatory_attribute_lookup_and_missing_error
+    - crates/fraktor-stream-testkit/tests/runnable_graph_spec.rs::runnable_graph_attribute_operations_preserve_type_and_mat_value
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:81-92
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:153-163
+negative_control_runs:
+  bugAndPrependsWrongOrderTest:
+    ears_ids:
+    - EARS-SAR-001
+    - EARS-SAR-002
+    - EARS-SAR-006
+    - EARS-SAR-007
+    breaks:
+    - mostSpecificWinsOverDefault
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugPopFailsToRestoreParentScopeTest:
+    ears_ids:
+    - EARS-SAR-006
+    breaks:
+    - mostSpecificWinsOverDefault
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が PopAttributes 復元漏れによる不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugGetFirstReturnsHeadTest:
+    ears_ids:
+    - EARS-SAR-001
+    breaks:
+    - leastSpecificMatchesTail
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugMandatoryMissingFromDefaultsTest:
+    ears_ids:
+    - EARS-SAR-003
+    breaks:
+    - mandatoryAlwaysPresentAfterDefaults
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugNameLiftedInnermostFirstTest:
+    ears_ids:
+    - EARS-SAR-004
+    breaks:
+    - nameConcatOutermostFirst
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugIsAsyncIgnoresDispatcherTest:
+    ears_ids:
+    - EARS-SAR-005
+    breaks:
+    - isAsyncMatchesBoundaryOrDispatcher
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugOuterOverridesFromMaterializerInnerTest:
+    ears_ids:
+    - EARS-SAR-008
+    breaks:
+    - fromMaterializerInnerOverridesOuter
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: give access to the least specific attribute
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: give access to the most specific attribute value
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: return a mandatory value without allocating a some
+  scenarios:
+  - SCN-SAR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: be appended with addAttributes
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: be replaced withAttributes directly on a stage
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: be overridable on a module basis
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: keep the outermost attribute as the least specific
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on fromGraph(single-source-stage) Source behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on Source.fromGraph source behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: not replace stage specific attributes with attributes on surrounding composite source
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on Sink.fromGraph source behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: use the initial attributes for dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: use an explicit attribute on the stage to select dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: use the most specific dispatcher when another one is defined on a surrounding composed graph
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: not change dispatcher from one defined on a surrounding graph
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: change dispatcher when defined directly on top of the async boundary
+  scenarios:
+  - SCN-SAR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: change dispatcher when defined on the async call
+  scenarios:
+  - SCN-SAR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on fromGraph(flow-stage) Flow behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: handle attributes on a composed flow
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: get input buffer size from surrounding .addAttributes (closest)
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: get input buffer size from surrounding .addAttributes (wrapping)
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: get input buffer size from async(dispatcher, inputBufferSize)
+  scenarios:
+  - SCN-SAR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on fromGraph(sink-stage) Sink behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: make the attributes on Flow.fromGraph source behave the same as the stage itself
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: be defaults and not used when more specific attributes are found
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: allow for specifying a custom default dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: use the default-io-dispatcher by default
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
+  case: allow for specifying a custom default io-dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: expose materializer
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: expose attributes
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: propagate materialized value
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: propagate attributes
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: propagate attributes when nested
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: preserve attributes of inner source
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: give priority to attributes of inner source
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: handle factory failure
+  gaps:
+  - GAP-SAR-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: handle materialization failure
+  gaps:
+  - GAP-SAR-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: preserve attributes of inner flow
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: give priority to attributes of inner flow
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: preserve attributes of inner sink
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala
+  case: give priority to attributes of inner sink
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/MaterializerWithAttributesSpec.scala
+  case: apply its attributes to streams it materializes
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/MaterializerWithAttributesSpec.scala
+  case: let attributes on the stream override the materializer default attributes
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala
+  case: suitably override attribute handling methods
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala
+  case: allow conversion from scala to java
+  gaps:
+  - GAP-SAR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RunnableGraphSpec.scala
+  case: allow conversion from java to scala
+  gaps:
+  - GAP-SAR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  case: have an op with a different dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  case: have a nested flow with a different dispatcher
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  case: have multiple levels of nesting
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  case: include name in toString
+  gaps:
+  - GAP-SAR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala
+  case: have an op section with a different dispatcher and name
+  scenarios:
+  - SCN-SAR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/StreamDispatcherSpec.scala
+  case: be the same as the default blocking io dispatcher for actors
+  gaps:
+  - GAP-SAR-004
+gaps:
+- id: GAP-SAR-001
+  issue: '#179'
+  ears_ids:
+  - EARS-SAR-006
+  description: >-
+    AttributesSpec.scala:379-398 は Pekko v2.0.0 で pendingUntilFixed。
+    Rust の Source::from_publisher は渡された属性を使わず、周囲の InputBuffer が反映されるかは未検証。
+- id: GAP-SAR-002
+  issue: '#179'
+  description: >-
+    FlowSectionSpec.scala:69-76 は Pekko v2.0.0 で pending。
+    nested_sections_isolate_dispatcher_and_name_scopes は属性の名前を検証する。合成した Flow の文字列表現は未検証。
+- id: GAP-SAR-003
+  issue: '#179'
+  description: >-
+    RunnableGraphSpec.scala:37-45 は Scala DSL と Java DSL の相互変換後に実体化できることを確認する。
+    Rust は単一 DSL。台帳の RunnableGraphTest.java の条件付き除外に対応する実体化の代替試験が残っている。
+- id: GAP-SAR-004
+  issue: '#256'
+  description: 'StreamDispatcherSpec.scala および FlowDispatcherSpec.scala のカスタム／blocking-io dispatcher 検証は #256（dispatcher 基盤）依存'
+- id: GAP-SAR-005
+  issue: '#179'
+  description: >-
+    from_materialization_spec.rs は Source・Flow・Sink のファクトリのエラーを検証する。
+    FromMaterializationSpec.scala:104-124,204-224,302-318 が確認する元のエラーの伝播と、
+    ファクトリが返したグラフの materialized value 変換中に起きる失敗の検証が残っている。

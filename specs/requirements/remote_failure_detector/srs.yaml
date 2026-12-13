@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_failure_detector
+domain_code: RFD
+requirements:
+- id: SRS-RFD-000
+  parent: null
+  title: Phi Accrual による到達性の判定
+  description: 受信した heartbeat の間隔から疑いの値を計算する。監視開始の猶予と、対象を解除した後の監視再開を扱う。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:33-66
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-166
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:182-226
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:83-101
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+- id: SRS-RFD-001
+  parent: SRS-RFD-000
+  title: 初回応答と受信時刻
+  description: 送信後は応答を待ち、受信時刻が存在するまでは到達可能かつ未監視とする。最初の応答が来ないときは猶予後に監視を始める。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-166
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:182-203
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-193
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:305-324
+- id: SRS-RFD-002
+  parent: SRS-RFD-000
+  title: 履歴と疑いの値
+  description: 有効な heartbeat の間隔を有限の窓で保持する。平均、標準偏差の下限、許容停止時間を使って疑いの値を求め、閾値と比較する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:138-166
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-226
+  - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:254-294
+- id: SRS-RFD-003
+  parent: SRS-RFD-000
+  title: 到達不能の通知と監視の解除
+  description: 到達不能を通知した対象からの応答を無視する。監視の解除やレジストリのリセットで古い検知器を捨て、次の監視を初期状態から開始する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:139-150
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:179-207
+  - remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala:239-288
+  - remote/src/main/scala/org/apache/pekko/remote/DefaultFailureDetectorRegistry.scala:32-89

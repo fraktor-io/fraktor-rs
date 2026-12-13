@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/frequency_list.qnt",
+  "source": "crates/fraktor-actor/tests/frequency_list_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "frequency_list_mbt_test",
+  "test": "frequency_list_rejects_each_quint_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "role": "negative",
+  "fixtures": [
+    "crates/fraktor-actor/tests/frequency_list_no_promotion_traces.json",
+    "crates/fraktor-actor/tests/frequency_list_stale_reverse_recency_traces.json",
+    "crates/fraktor-actor/tests/frequency_list_no_aging_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

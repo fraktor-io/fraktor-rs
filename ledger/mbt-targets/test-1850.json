@@ -1,0 +1,19 @@
+{
+  "issue": 1850,
+  "tracking_issue": 1850,
+  "behavior": "Kill は Error(\"Kill\") を 1 回ログし（他停止は 0 回）、Identify は running 中に identified・停止後は unidentified で応答する契約を test_actor_auto_receive.qnt の invariant に組み込み、欠落変異を not(invariant) で退ける（Pekko v2.0.0 ActorCell.scala:587-599・FaultHandling.scala:404-422）",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "module": "test_actor_auto_receive",
+  "run": "killStopsTheWatchedTargetTest",
+  "replay": "test-actor-auto-receive",
+  "evidence": {
+    "operation": "test_actor_auto_receive.qnt の Kill 無ログ変異（sendKillBugSilent）と Identify 無応答変異（sendIdentifyBugNoReply）を実行し、fixture を test_actor_auto_receive_mbt_test で本物の TestProbe に再生する",
+    "observation": "修正前は両変異とも旧 invariant を破らず通過した。修正後は killLogsOneError と identifyAnswered を含む invariant が両変異を not(invariant) で退け、Rust MBT も kill_is_silent と identify_is_a_message の両変異を拒否する",
+    "pending": {
+      "reach": "test_actor_auto_receive_replays_the_selected_runs が正の 6 run を本物の TestProbe で再生し、手元の cargo test（8/8）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で 2 変異とも invariant を破らないことを Fail First で確認し、修正後は 16 本の quint test・quint run（1000 traces）・quint verify（6 秒）を手元で通した。CI の run の記録はまだない",
+      "rust": "test_actor_auto_receive_rejects_the_silent_kill と test_actor_auto_receive_rejects_the_queued_identify を含む 8 本が手元の cargo test で通ったが、CI の run の記録はまだない",
+      "before_fix": "修正前の test_actor_auto_receive.qnt では killErrors と identified/unidentified が invariant 外で、Fail First の 2 本（failFirst_KillSilent・failFirst_IdentifyNoReply）とも旧 invariant を破らなかった。CI の run の記録はまだない"
+    }
+  }
+}

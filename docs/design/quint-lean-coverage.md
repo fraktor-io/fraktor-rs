@@ -1,0 +1,93 @@
+# Quint → Lean 不変条件・遷移対応表（#1701）
+
+振る舞いのマスターである Quint（`crates/*/specs/*.qnt`、うち `quint-verify/*.json` 登録済み）の不変条件・遷移と、`tools/lean/` 配下の Lean 4 定理との対応を記録する正本である。
+
+## 運用とマージキュー安全設計
+
+- 既定検査 `uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7` は `scripts/check_fast_gates.sh`（CI `Fast gates`）で実行する。
+- 既定 `--check` は**本表に記載された全エントリ**に対して以下を機械検査する。
+  1. 形式整合（必須セクション・列数・種別 `val`/`action`/`def`・状態 `L`/`P`/`M`/`?`）と重複禁止（同一 `.qnt` + 種別 + 項目名の二重登録、同一 Lean 定理の二重登録を拒否）。
+  2. 実在整合（`.qnt` ファイルと宣言、`L` 行の `.lean` ファイル・定理名・`sorry`/`admit` ゼロ、`P` 行および Quint 外 Lean モジュールの Rust/ツールパス実在）。
+  3. 追跡・根拠整合（`P`/`?` 行の GitHub issue 参照、`M` 行の非空理由、`--max-p` による `P` 基準値上限チェック）。
+- **マージキュー安全根拠（PR #1710 の学び）**：既定 `--check` は、並行 PR が新しく追加した未登録の `.qnt`・`quint-verify/*.json`・`tools/lean/**/*.lean` をエラーにしない（未登録件数は情報出力のみ）。これにより、個別の Quint/Lean PR が本表を同時に触らなくてもマージキュー合流時の偽失敗を起こさない。網羅集計や未登録棚卸しは定期監査時に `--report` または `--strict-unregistered` で確認する。
+
+### 状態凡例
+
+| 状態 | 意味 | 必須項目 |
+|---|---|---|
+| `L` | Lean 4 で証明済み（`sorry`/`admit` なし） | `tools/lean/...lean::theorem` |
+| `P` | Lean 4 証明予定（純粋判定・値オブジェクト・状態遷移規則） | 対象 Rust パス＋追跡 issue（`#N` または URL） |
+| `M` | Lean 対象外（並行・ロック・I/O・スケジューラ駆動など。Quint/MBT で検証） | 対象外とする理由（非空） |
+| `?` | 境界仕分け待ち | 追跡 issue（`#N` または URL） |
+
+## Quint → Lean 対応表
+
+| .qnt | 種別 | 項目名 | 状態 | Lean 定理 / Rust 対象 | 追跡 / 根拠 |
+|---|---|---|---|---|---|
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `action` | `requestWith` | L | `tools/lean/RestartHistory/Proofs.lean::request_permission_refines`, `tools/lean/RestartHistory/Proofs.lean::retries_in_window_okay_refines` | Aeneas 抽出＋洗練証明（#1687） |
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `belowOneDenies` | L | `tools/lean/RestartHistory/Proofs.lean::below_one_denies` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `noLimitNoWindowPermits` | L | `tools/lean/RestartHistory/Proofs.lean::no_limit_no_window_permits` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `plainCountsEveryRequest` | L | `tools/lean/RestartHistory/Proofs.lean::plain_counts_every_request` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `insideWindowCounts` | L | `tools/lean/RestartHistory/Proofs.lean::inside_window_counts` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `expiredWindowReopens` | L | `tools/lean/RestartHistory/Proofs.lean::expired_window_reopens` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/token_bucket.qnt` | `action` | `offerWith` | L | `tools/lean/TokenBucket/Proofs.lean::offer_step`, `tools/lean/TokenBucket/Proofs.lean::tail_exact` | Aeneas 抽出＋遷移証明（#1148） |
+| `crates/fraktor-actor/specs/token_bucket.qnt` | `val` | `invariant` | L | `tools/lean/TokenBucket/Proofs.lean::offer_qnt_invariants`, `tools/lean/TokenBucket/Proofs.lean::offer_keeps_state` | Aeneas 抽出＋不変条件証明 |
+| `crates/fraktor-actor/specs/receive_timeout.qnt` | `action` | `init` | L | `tools/lean/ReceiveTimeout/Proofs.lean::new_refines` | Aeneas 抽出＋初期化証明（#1704） |
+| `crates/fraktor-actor/specs/receive_timeout.qnt` | `action` | `setTimeout` | L | `tools/lean/ReceiveTimeout/Proofs.lean::set_receive_timeout_refines` | Aeneas 抽出＋遷移証明（#1704） |
+| `crates/fraktor-actor/specs/receive_timeout.qnt` | `action` | `stop` | L | `tools/lean/ReceiveTimeout/Proofs.lean::cancel_task_refines` | Aeneas 抽出＋遷移証明（#1704） |
+| `crates/fraktor-actor/specs/receive_timeout.qnt` | `val` | `scheduledOnlyWhenFinite` | L | `tools/lean/ReceiveTimeout/Proofs.lean::scheduled_refines` | Aeneas 抽出＋不変条件証明（#1704） |
+| `crates/fraktor-actor/specs/resizable_pool.qnt` | `val` | `startsAtLowerBound` | L | `tools/lean/ResizerBounds/Proofs.lean::starts_at_lower_bound` | Aeneas 抽出＋境界証明（#1771） |
+| `crates/fraktor-actor/specs/resizable_pool.qnt` | `val` | `withinUpperBound` | L | `tools/lean/ResizerBounds/Proofs.lean::clamp_size_within_bounds` | Aeneas 抽出＋境界証明（#1771） |
+| `crates/fraktor-actor/specs/event_stream_subscriptions.qnt` | `action` | `startLoggers` | L | `tools/lean/LoggerInit/Proofs.lean::decide_refines`, `tools/lean/LoggerInit/Proofs.lean::decide_satisfies_spec` | Aeneas 抽出＋判定証明（#1925） |
+| `crates/fraktor-actor/specs/event_stream_subscriptions.qnt` | `val` | `onlyAnsweringLoggersStart` | L | `tools/lean/LoggerInit/Proofs.lean::only_answering_loggers_start`, `tools/lean/LoggerInit/Proofs.lean::only_timed_out_warns`, `tools/lean/LoggerInit/Proofs.lean::start_and_warn_mutually_exclusive` | Aeneas 抽出＋不変条件証明（#1925） |
+| `crates/fraktor-actor/specs/execution_permit.qnt` | `val` | `InvDeadlineWaitNeverBlocksOnPermit` | L | `tools/lean/StartWait/Proofs.lean::busy_permit_never_blocks_and_sleeps`, `tools/lean/StartWait/Proofs.lean::timed_out_when_unstarted_and_open_at_deadline` | 純粋ポーリング判定証明（#2008） |
+| `crates/fraktor-actor/specs/execution_permit.qnt` | `action` | `callCallingThread` | M | - | ①スレッド・ロック・並行スケジューラ駆動（Quint/MBT で検証） |
+| `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `def` | `fromDuration` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::zero_duration_is_immediate`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::positive_duration_is_finite` | Quint は (秒, ナノ秒) が (0, 0)、(1, 0)、(0, 1)、(2, 3) の 4 入力を検査。Lean は秒が `u64` の範囲で、ナノ秒が 0 以上 10 億未満の全入力を証明（#2442） |
+| `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `def` | `isImmediate` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_immediate`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_finite`, `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::is_immediate_on_infinite` | Aeneas 抽出＋3 変種の即時判定（#2442） |
+| `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `val` | `zeroPushTimeout` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::zero_is_immediate` | Aeneas で抽出した `ZERO` の値（#2442） |
+| `crates/fraktor-actor/specs/bounded_push_wait.qnt` | `val` | `infinitePushTimeout` | L | `tools/lean/BoundedPushWait/PushTimeoutProofs.lean::infinite_is_infinite` | Aeneas で抽出した `INFINITE` の値（#2442） |
+| `crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt` | `action` | `receive` | L | `tools/lean/TimerIntercept/Proofs.lean::decide_matches_spec`, `tools/lean/TimerIntercept/Proofs.lean::decide_delivers_and_removes_once` | Aeneas 抽出＋世代照合証明（#1967） |
+| `crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt` | `val` | `noStaleDelivery` | L | `tools/lean/TimerIntercept/Proofs.lean::decide_never_delivers_stale` | Aeneas 抽出＋不変条件証明（#1967） |
+| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `val` | `invI3DefaultStopsDeathPact` | P | `crates/fraktor-actor-kernel/src/kernel/actor/supervision` | #1702 |
+| `crates/fraktor-actor/specs/death_pact_supervision.qnt` | `action` | `supervisorDecide` | P | `crates/fraktor-actor-kernel/src/kernel/actor/supervision` | #1702 |
+| `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` | `val` | `invariant` | L | `tools/lean/AskPipeTimeout/Proofs.lean::init_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_pipe_first_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_pipe_second_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_reply_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_fail_reply_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_expire_preserves_invariant`, `tools/lean/AskPipeTimeout/Proofs.lean::rust_terminate_preserves_invariant` | 初期状態と全遷移での不変条件保存（#1703） |
+| `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` | `action` | `expire` | L | `tools/lean/AskPipeTimeout/Proofs.lean::expire_refines` | 期限切れの遷移の精緻化（#1703） |
+| `crates/fraktor-actor/specs/fsm_termination.qnt` | `val` | `oncePerReason` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs` | #1705 |
+| `crates/fraktor-actor/specs/fsm_transition.qnt` | `val` | `nextStateDataClearedAfterTransition` | P | `crates/fraktor-actor-kernel/src/kernel/actor/fsm_transition.rs` | #1705 |
+| `crates/fraktor-actor/specs/closed_mailbox_routing.qnt` | `val` | `closedWatchAnswered` | P | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs` | #1706 |
+| `crates/fraktor-actor/specs/closed_mailbox_routing.qnt` | `val` | `lettersMatchSent` | P | `crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs` | #1706 |
+| `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `val` | `invariant` | P | `crates/fraktor-testkit/src` | #1707（Veil カーネル証明候補 #2062） |
+| `crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt` | `action` | `publishAfterStop` | M | - | ①テストキット実行時の購読・イベント配信順序（Quint/MBT で検証） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `arrive` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::attach_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `leave` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::detach_refines`, `tools/lean/DispatcherLifecycle/Proofs.lean::on_idle_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `fire` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::shutdown_timer_fired_refines`, `tools/lean/DispatcherLifecycle/Proofs.lean::shut_if_idle_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `dropTimer` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::schedule_refused_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `use` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::ensure_executor_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `terminate` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::terminate_refines` | Aeneas 抽出＋洗練証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `val` | `invariant` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::invariant_init`, `tools/lean/DispatcherLifecycle/Proofs.lean::invariant_step` | Quint の step に対する帰納的不変条件（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `val` | `noShutdownWithInhabitants` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::rust_shutdown_only_when_idle` | Aeneas 抽出＋不変条件証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `val` | `noCreateWithoutInhabitant` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::rust_creates_only_for_an_inhabitant` | Aeneas 抽出＋不変条件証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `val` | `noStranded` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::rust_inhabitant_gets_an_executor` | Aeneas 抽出＋不変条件証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `val` | `idleExecutorIsScheduled` | L | `tools/lean/DispatcherLifecycle/Proofs.lean::rust_last_detach_schedules` | Aeneas 抽出＋不変条件証明（#1513） |
+| `crates/fraktor-actor/specs/dispatcher_lifecycle.qnt` | `action` | `closeScheduler` | M | - | ①スケジューラの close と run-on-close の実行（`invariant_step` が遷移の不変条件を、MBT `lazy_dispatcher_executor_mbt_test.rs` が実 scheduler を検証） |
+| `crates/fraktor-stream-kernel/specs/actor_ref_sink.qnt` | `def` | `matchesAcknowledgement` | M | - | 返信の分類と設定の形（ACK なし・同型・返信型の指定）の照合で、数値の値比較は持たない（値比較は `numeric_ack_values.qnt` の `matchesValue`）。MBT `actor_ref_sink_mbt_test.rs` が公開 Sink で照合する（#1898） |
+| `crates/fraktor-stream-kernel/specs/numeric_ack_rounding.qnt` | `def` | `acknowledges` | M | - | 固定の Long の ACK と Float の返信の受理判定。MBT `numeric_ack_rounding_mbt_test.rs` が公開 Sink で照合し、二重丸めの変異は負の対照 `numeric_ack_rounding_rejects_rounding_through_double` が落とす。受理判定そのものは Lean の定理ではない。判定が使う直接の丸めの性質は Quint 外の `IntegerRounding.lean::binary32Rounds`（#1898） |
+| `crates/fraktor-stream-kernel/specs/numeric_ack_values.qnt` | `def` | `matchesValue` | M | - | 値の類（NaN・±0・3つの型で表せる有限値）と9通りの型の組の受理判定。MBT `numeric_ack_values_mbt_test.rs` が公開 Sink で照合し、負の対照2つ（NaN が自身と一致する変異、精度をまたぐ ±0 を区別する変異）を落とす。Quint の類から `NumericAck` への対応は Lean の定理ではない。全ビットの値比較は Quint 外の `Matches.lean::extractedMatches`（`specMatches` は原典の `equalsNumNum` を写した定義で、この def の翻訳ではない）（#1898） |
+
+## Quint 外の Lean 証明モジュール
+
+`.qnt` を経由せず Rust 実装（原典 Pekko v2.0.0 やツール判定器）から直接 Aeneas/Lean 4 で証明しているモジュールである。
+
+| Lean ファイル | 定理名 | 対象 Rust パス | 根拠 |
+|---|---|---|---|
+| `tools/lean/ChildSelection/Proofs.lean` | `pick_eq` | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs` | Pekko `Children.getSingleChild` の値オブジェクト選択規則 |
+| `tools/lean/ChildSelection/Proofs.lean` | `pick_from_eq` | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs` | 終了済み親セルからの選択拒否規則 |
+| `tools/lean/FraktorBits/Proofs.lean` | `ceiling_spec` | `crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs` | 2 の冪乗切り上げの純粋ビット演算証明（#1148） |
+| `tools/lean/StreamNumericAck/Matches.lean` | `extractedMatches` | `crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs` | 抽出した `NumericAck::matches` が全ビットで原典の数値の値比較 `specMatches`（`BoxesRunTime.equalsNumNum`）を判定する証明。同じ個体の比較は対象外（#1898） |
+| `tools/lean/StreamNumericAck/IntegerRounding.lean` | `binary32Rounds` | `crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs` | 全 i64 を binary32 へ1回だけ最近接偶数で丸める証明（#1898） |
+| `tools/lean/RoundUp/Proofs.lean` | `round_up_spec` | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs` | スケジューラ tick 切り上げの純粋計算証明 |
+| `tools/lean/RoundUpModel.lean` | `roundUp_on_grid` | `crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs` | `round_up` 参照モデルの格子整列証明 |
+| `tools/lean/ledger-domain/LedgerDomain/Goal.lean` | `goal_complete_iff` | `tools/ledger-domain/src/lib.rs` | 台帳ゴール完了判定器の純粋判定証明 |
+| `tools/lean/ledger-domain/LedgerDomain/Done.lean` | `green_done_has_no_ignored_tests` | `tools/ledger-domain/src/lib.rs` | 台帳 done 判定の無視テスト除外証明 |
+| `tools/lean/syn-check/SynCheck/Properties.lean` | `firstForeign_some` | `tools/syn-check/judge/src/lib.rs` | `lock-callback` 判定器の外部型検出証明 |
+| `tools/lean/syn-check/SynCheck/Refine.lean` | `is_closure_trait_spec` | `tools/syn-check/judge/src/lib.rs` | `syn-check` 判定器ループの洗練証明 |

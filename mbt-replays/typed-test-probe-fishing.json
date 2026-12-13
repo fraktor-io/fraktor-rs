@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/typed_test_probe_fishing.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_test_probe_fishing_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_test_probe_fishing_mbt_test",
+  "test": "typed_test_probe_fishing_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_test_probe_fishing_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-test-probe-fishing-ignore-collects",
+    "typed-test-probe-fishing-timeout-forgets-seen",
+    "typed-test-probe-fishing-panic-keeps-end",
+    "typed-test-probe-fishing-no-clamp"
+  ]
+}

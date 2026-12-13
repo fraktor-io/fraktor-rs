@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Temporary reply address for a single routee ask inside tail-chopping.
+
+use alloc::{boxed::Box, format};
+use core::time::Duration;
+
+use fraktor_actor_port::sync::LockFactory;
+
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
+use crate::kernel::actor::{ActorKilledException, DeadLetter, Status, SuppressedDeadLetter};
+use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::executor::{ShardBoundary, SharedTables};
+use crate::kernel::message::{Envelope, Message};
+use crate::kernel::pattern::{ReplyOutcome, ReplySink, TemporaryReply};
+use crate::kernel::routing::TailChoppingRequest;
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+
+struct TailChoppingSink {
+  request: LockCell<Option<Arc<TailChoppingRequest>>>,
+  dead_letters: ActorRef,
+}
+
+impl ReplySink for TailChoppingSink {
+  fn deliver(&self, outcome: ReplyOutcome, notify: &mut dyn FnMut()) {
+    let message = match outcome {
+      | ReplyOutcome::Reply(message) => message,
+      | ReplyOutcome::TimedOut(cause) => Message::new(Status::failure(cause)),
+      | ReplyOutcome::Stopped => Message::new(Status::failure(ActorKilledException::new("Stopped"))),
+    };
+    let request = self.request.with(Option::take);
+    match request {
+      | Some(request) => request.complete_with(message, notify),
+      | None => notify(),
+    }
+  }
+
+  fn guard(&self, notice: &mut dyn FnMut()) {
+    let catcher =
+      self.dead_letters.dead_letters_owner().and_then(Weak::upgrade).and_then(|system| system.failure_catcher());
+    match catcher {
+      | Some(catcher) => drop(catcher.run(notice)),
+      | None => notice(),
+    }
+  }
+}
+
+type PendingTailReply = TemporaryReply<TailChoppingSink>;
+
+/// Temporary reply address passed as sender when tail-chopping asks one routee.
+pub(crate) struct TailChoppingReply {
+  pending: Arc<PendingTailReply>,
+  dead_letters: ActorRef,
+}
+
+impl TailChoppingReply {
+  pub(crate) fn start(system: &Arc<SharedTables>, request: &Arc<TailChoppingRequest>) -> ActorRef {
+    let sink = TailChoppingSink {
+      request: LockCell::new(SpinLockFactory.new_lock(), "TailChoppingSink::request", Some(Arc::clone(request))),
+      dead_letters: request.dead_letters().clone(),
+    };
+    let pending = Arc::new(TemporaryReply::new(sink));
+    let dead_letters = system.dead_letters();
+    let id = next_actor_id();
+    let path =
+      ActorPath::from_root(dead_letters.path().root().clone()).with_child("temp").with_child(&format!("tail-${id}"));
+    let route_pending = Arc::downgrade(&pending);
+    let boundary: Box<dyn ShardBoundary> = Box::new(Self { pending, dead_letters });
+    let route: Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
+      Box::new(move |message, recipient| Self::route_system_message(&route_pending, message, recipient));
+    let route: SystemRoute = Arc::from(route);
+    ActorRef::for_temporary_reply(id, Arc::new(path), Arc::from(boundary), route)
+  }
+
+  fn route_system_message(pending: &Weak<PendingTailReply>, message: SystemMessage, recipient: ActorRef) {
+    match message {
+      | SystemMessage::Terminate => {
+        if let Some(boundary) = recipient.boundary() {
+          boundary.close();
+        }
+      },
+      | message => TemporaryReply::route_system_message(pending.upgrade().as_deref(), message, recipient),
+    }
+  }
+}
+
+impl ShardBoundary for TailChoppingReply {
+  fn post(&self, envelope: Envelope) {
+    let (recipient, message, sender) = envelope.into_parts();
+    let success = message.downcast_ref::<Status>().and_then(Status::value).cloned();
+    let Err(ReplyOutcome::Reply(rejected)) = self.pending.try_finish(ReplyOutcome::Reply(success.unwrap_or(message)))
+    else {
+      return;
+    };
+    if rejected.is::<DeadLetter>() || rejected.is::<SuppressedDeadLetter>() {
+      return;
+    }
+    if let Some(recipient) = recipient {
+      self.dead_letters.tell(DeadLetter::from_message(rejected, sender, recipient), self.dead_letters.clone());
+    }
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {
+    self.pending.stop();
+  }
+}

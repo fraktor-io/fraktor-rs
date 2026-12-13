@@ -1,0 +1,18 @@
+# 種別	前の名前	後の名前
+# #931 S6b の2つ目（#946）：adaptor の試験を fraktor-actor-adaptor-std へ動かした
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::channel_boundary::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::channel_boundary::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::condvar_signal::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::condvar_signal::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::random_id_generator::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::random_id_generator::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::revolver_scheduler_driver::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::revolver_scheduler_driver::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::std_lock_factory::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::std_lock_factory::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::system_host_dns_configuration::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::system_host_dns_configuration::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::windows_adapter::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_adapter::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::windows_ip_helper::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_ip_helper::*
+source	crates/fraktor-actor/src/adaptor/channel_boundary_test.rs::*	crates/fraktor-actor-adaptor-std/src/channel_boundary_test.rs::*
+source	crates/fraktor-actor/src/adaptor/condvar_signal_test.rs::*	crates/fraktor-actor-adaptor-std/src/condvar_signal_test.rs::*
+source	crates/fraktor-actor/src/adaptor/random_id_generator_test.rs::*	crates/fraktor-actor-adaptor-std/src/random_id_generator_test.rs::*
+source	crates/fraktor-actor/src/adaptor/revolver_scheduler_driver_test.rs::*	crates/fraktor-actor-adaptor-std/src/revolver_scheduler_driver_test.rs::*
+source	crates/fraktor-actor/src/adaptor/std_lock_factory_test.rs::*	crates/fraktor-actor-adaptor-std/src/std_lock_factory_test.rs::*
+source	crates/fraktor-actor/src/adaptor/system_host_dns_configuration_test.rs::*	crates/fraktor-actor-adaptor-std/src/system_host_dns_configuration_test.rs::*
+source	crates/fraktor-actor/src/adaptor/windows_adapter_test.rs::*	crates/fraktor-actor-adaptor-std/src/windows_adapter_test.rs::*
+source	crates/fraktor-actor/src/adaptor/windows_ip_helper_test.rs::*	crates/fraktor-actor-adaptor-std/src/windows_ip_helper_test.rs::*

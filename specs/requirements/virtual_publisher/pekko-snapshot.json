@@ -1,0 +1,317 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "produce exactly one element"
+        },
+        {
+          "line": 56,
+          "name": "produce element"
+        },
+        {
+          "line": 66,
+          "name": "product elements with Array"
+        },
+        {
+          "line": 78,
+          "name": "reject later subscriber"
+        },
+        {
+          "line": 95,
+          "name": "complete immediately"
+        },
+        {
+          "line": 109,
+          "name": "merge from many inputs"
+        },
+        {
+          "line": 145,
+          "name": "combine from many inputs with simplified API"
+        },
+        {
+          "line": 166,
+          "name": "combine many sources into one"
+        },
+        {
+          "line": 181,
+          "name": "combine single source with MergeLatest should emit wrapped elements"
+        },
+        {
+          "line": 188,
+          "name": "combine single source with MergeLatest should emit all wrapped elements"
+        },
+        {
+          "line": 195,
+          "name": "combine single source with ZipWithN should apply zipper function"
+        },
+        {
+          "line": 202,
+          "name": "combine single source with Merge should still work (type-preserving)"
+        },
+        {
+          "line": 209,
+          "name": "combine single source with Concat should still work (type-preserving)"
+        },
+        {
+          "line": 216,
+          "name": "combine single source with Interleave should still work (type-preserving)"
+        },
+        {
+          "line": 223,
+          "name": "combine single source with wrapped Merge (.named) should still work"
+        },
+        {
+          "line": 234,
+          "name": "combine single source with wrapped MergeLatest (.named) should emit wrapped elements"
+        },
+        {
+          "line": 241,
+          "name": "combine single source with MergeSequence should still work (type-preserving)"
+        },
+        {
+          "line": 251,
+          "name": "combine single source with MergePrioritized should still work (type-preserving)"
+        },
+        {
+          "line": 258,
+          "name": "combine single source materialized value should be a singleton list"
+        },
+        {
+          "line": 267,
+          "name": "combine empty sources list should produce empty source"
+        },
+        {
+          "line": 275,
+          "name": "combine from two inputs with simplified API"
+        },
+        {
+          "line": 297,
+          "name": "combine using Concat strategy two inputs with simplified API"
+        },
+        {
+          "line": 304,
+          "name": "combine using Concat strategy 3 inputs with simplified API"
+        },
+        {
+          "line": 313,
+          "name": "combine from two inputs with combinedMat and take a materialized value"
+        },
+        {
+          "line": 355,
+          "name": "repeat as long as it takes"
+        },
+        {
+          "line": 361,
+          "name": "reject null element at construction time"
+        },
+        {
+          "line": 366,
+          "name": "repeat example"
+        },
+        {
+          "line": 378,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 387,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 398,
+          "name": "emit inclusive and exclusive ranges"
+        },
+        {
+          "line": 403,
+          "name": "emit stepped and empty ranges"
+        },
+        {
+          "line": 408,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 416,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 430,
+          "name": "generate a finite fibonacci sequence"
+        },
+        {
+          "line": 440,
+          "name": "terminate with a failure if there is an exception thrown"
+        },
+        {
+          "line": 454,
+          "name": "generate a finite fibonacci sequence asynchronously"
+        },
+        {
+          "line": 464,
+          "name": "generate an unbounded fibonacci sequence"
+        },
+        {
+          "line": 474,
+          "name": "be able to iterate properly"
+        },
+        {
+          "line": 480,
+          "name": "be able to generate an empty sequence"
+        },
+        {
+          "line": 486,
+          "name": "properly iterate"
+        },
+        {
+          "line": 491,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 499,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 507,
+          "name": "fail stream when iterator throws"
+        },
+        {
+          "line": 523,
+          "name": "use decider when iterator throws"
+        },
+        {
+          "line": 587,
+          "name": "complete when iterator factory throws and decider resumes"
+        },
+        {
+          "line": 595,
+          "name": "restart iterator factory when iterator factory throws and decider restarts"
+        },
+        {
+          "line": 609,
+          "name": "fail when restarted iterator factory throws again"
+        },
+        {
+          "line": 625,
+          "name": "properly zipN"
+        },
+        {
+          "line": 634,
+          "name": "properly zipWithN"
+        },
+        {
+          "line": 643,
+          "name": "continuously generate the same sequence"
+        },
+        {
+          "line": 655,
+          "name": "throw an exception in case of empty iterator"
+        },
+        {
+          "line": 669,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 674,
+          "name": "Apply a viaFlow with optional elements using optionalVia"
+        },
+        {
+          "line": 689,
+          "name": "ignore elements it outputs and only signal the completion of the processing"
+        },
+        {
+          "line": 696,
+          "name": "materialize the source and connect it to a publisher"
+        },
+        {
+          "line": 708,
+          "name": "allow for multiple downstream materialized sources"
+        },
+        {
+          "line": 722,
+          "name": "survive cancellations of downstream materialized sources"
+        },
+        {
+          "line": 734,
+          "name": "propagate failures to downstream materialized sources"
+        },
+        {
+          "line": 750,
+          "name": "correctly propagate materialization failures"
+        },
+        {
+          "line": 756,
+          "name": "materialize into source"
+        },
+        {
+          "line": 765,
+          "name": "work as empty source when the future source completes with null"
+        },
+        {
+          "line": 773,
+          "name": "work with a successful future"
+        },
+        {
+          "line": 782,
+          "name": "work with a failed future"
+        },
+        {
+          "line": 791,
+          "name": "work with a delayed future"
+        },
+        {
+          "line": 807,
+          "name": "not cancel substream twice"
+        },
+        {
+          "line": 817,
+          "name": "fail when the future completes with null"
+        },
+        {
+          "line": 825,
+          "name": "work with a successful future"
+        },
+        {
+          "line": 834,
+          "name": "work with a failed future source"
+        },
+        {
+          "line": 843,
+          "name": "work with a delayed future source"
+        },
+        {
+          "line": 859,
+          "name": "be able to concat with flatten"
+        },
+        {
+          "line": 873,
+          "name": "produce one element when Some"
+        },
+        {
+          "line": 881,
+          "name": "complete immediately when None"
+        },
+        {
+          "line": 890,
+          "name": "map and filter elements"
+        },
+        {
+          "line": 904,
+          "name": "retry when exceptions occur"
+        },
+        {
+          "line": 922,
+          "name": "should retry on a failed source"
+        }
+      ],
+      "lines": 955
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala": {
+      "lines": 773
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala": {
+      "lines": 554
+    }
+  },
+  "ref": "v2.0.0"
+}

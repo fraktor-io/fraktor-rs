@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Unit tests for [`DispatchSettings`](super::DispatchSettings).
+//!
+//! Mirrors the capacity resolution Pekko's `Mailboxes` performs,
+//! including the alias chains of `ActorWithBoundedStashSpec`.
+
+use core::num::NonZeroUsize;
+
+use super::super::{
+  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
+};
+use super::{DispatchSettings, DEFAULT_MAILBOX_ID};
+use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+
+use alloc::format;
+use core::time::Duration;
+fn limited(bound: usize) -> CapacityLimit {
+  CapacityLimit::Limited(NonZeroUsize::new(bound).expect("a positive bound"))
+}
+
+#[test]
+fn capacity_limit_from_count_reads_zero_as_unlimited() {
+  assert_eq!(CapacityLimit::from_count(0), CapacityLimit::Unlimited);
+  assert_eq!(CapacityLimit::from_count(3), limited(3));
+  assert!(CapacityLimit::Unlimited.allows(usize::MAX));
+  assert!(limited(1).allows(0));
+  assert!(!limited(1).allows(1));
+}
+
+#[test]
+fn undefined_names_resolve_to_none_not_an_error() {
+  let settings = DispatchSettings::new();
+  assert_eq!(settings.resolve_dispatcher("missing"), Ok(None));
+  assert_eq!(settings.resolve_mailbox("missing"), Ok(None));
+  assert_eq!(
+    settings.resolve_capacities(Some("missing"), None),
+    Ok((CapacityLimit::Unlimited, CapacityLimit::Unlimited))
+  );
+}
+
+#[test]
+fn bounded_capacity_names_resolve_to_a_bounded_mailbox_of_that_capacity() {
+  let mut settings = DispatchSettings::new();
+  settings.define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(30, 40));
+  for (name, capacity) in [("bounded-capacity:1", 1), ("bounded-capacity:+7", 7), ("bounded-capacity:5:9", 5)] {
+    assert_eq!(
+      settings.resolve_mailbox(name),
+      Ok(Some(MailboxDefinition::new(Some(limited(capacity)), None).with_push_timeout(PushTimeout::ZERO))),
+      "{name}"
+    );
+    assert_eq!(settings.mailbox_kind(name).map(MailboxKind::semantics), Some(MailboxSemantics::Bounded), "{name}");
+    assert_eq!(settings.resolve_push_timeout(None, Some(name)), Ok(PushTimeout::ZERO), "{name}");
+  }
+}
+
+#[test]
+fn builtin_bounded_mailbox_inherits_default_capacity_and_push_timeout() {
+  let settings = DispatchSettings::new();
+  assert_eq!(
+    settings.resolve_mailbox("bounded"),
+    Ok(Some(MailboxDefinition::new(Some(limited(1000)), None).with_push_timeout(PushTimeout::DEFAULT)))
+  );
+  assert_eq!(settings.mailbox_kind("bounded").map(MailboxKind::semantics), Some(MailboxSemantics::Bounded));
+  assert_eq!(settings.resolve_push_timeout(None, Some("bounded")), Ok(PushTimeout::DEFAULT));
+
+  let mut custom_default = DispatchSettings::new();
+  let half_sec = PushTimeout::from_duration(Duration::from_millis(500));
+  custom_default.define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(12, 0).with_push_timeout(half_sec));
+  assert_eq!(
+    custom_default.resolve_mailbox("bounded"),
+    Ok(Some(MailboxDefinition::new(Some(limited(12)), None).with_push_timeout(half_sec)))
+  );
+  assert_eq!(custom_default.resolve_push_timeout(None, Some("bounded")), Ok(half_sec));
+  assert_eq!(custom_default.resolve_push_timeout(None, Some("bounded-capacity:4")), Ok(PushTimeout::ZERO));
+}
+
+#[test]
+fn malformed_bounded_capacity_names_are_undefined() {
+  let settings = DispatchSettings::new();
+  for name in [
+    "bounded-capacity:",
+    "bounded-capacity:x",
+    "bounded-capacity: 3",
+    "bounded-capacity:-1",
+    "bounded-capacity:0",
+    "bounded-capacity:2147483648",
+  ] {
+    assert_eq!(settings.resolve_mailbox(name), Ok(None), "{name}");
+    assert_eq!(settings.mailbox_kind(name).map(MailboxKind::semantics), None, "{name}");
+  }
+}
+
+#[test]
+fn builtin_mailbox_definitions_include_special_queue_names() {
+  let settings = DispatchSettings::new();
+  let default_bound = Some(limited(1000));
+  for (name, capacity, push_timeout) in [
+    ("bounded", default_bound, Some(PushTimeout::DEFAULT)),
+    ("pekko.actor.mailbox.bounded-queue-based", default_bound, Some(PushTimeout::DEFAULT)),
+    ("pekko.actor.mailbox.unbounded-deque-based", None, None),
+    ("pekko.actor.mailbox.bounded-deque-based", default_bound, Some(PushTimeout::DEFAULT)),
+    ("pekko.actor.mailbox.unbounded-control-aware-queue-based", None, None),
+    ("pekko.actor.mailbox.bounded-control-aware-queue-based", default_bound, Some(PushTimeout::DEFAULT)),
+    ("pekko.actor.mailbox.logger-queue", None, None),
+  ] {
+    let mut expected = MailboxDefinition::new(capacity, None);
+    expected.push_timeout = push_timeout;
+    assert_eq!(settings.resolve_mailbox(name), Ok(Some(expected)), "{name}");
+  }
+}
+
+#[test]
+fn aliases_resolve_through_two_steps() {
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("d1", MailboxDefinition::bounded(10, 20));
+  settings.alias_dispatcher("a1", "d1");
+  settings.alias_dispatcher("a2", "a1");
+  assert_eq!(settings.resolve_dispatcher("a2"), Ok(Some(MailboxDefinition::bounded(10, 20))));
+}
+
+#[test]
+fn alias_cycle_and_unknown_target_and_depth_are_errors() {
+  let mut settings = DispatchSettings::new();
+  settings.alias_dispatcher("x", "y");
+  settings.alias_dispatcher("y", "x");
+  assert!(matches!(settings.resolve_dispatcher("x"), Err(DispatchResolutionError::AliasCycle { .. })));
+  let mut settings = DispatchSettings::new();
+  settings.alias_dispatcher("x", "missing");
+  assert!(matches!(settings.resolve_dispatcher("x"), Err(DispatchResolutionError::AliasTargetUnknown { .. })));
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("d0", MailboxDefinition::bounded(1, 1));
+  for i in 0..25 {
+    settings.alias_dispatcher(&format!("a{i}"), &format!("a{}", i + 1));
+  }
+  settings.alias_dispatcher("a25", "d0");
+  assert!(matches!(settings.resolve_dispatcher("a0"), Err(DispatchResolutionError::AliasTooDeep { .. })));
+}
+
+#[test]
+fn stash_capacity_falls_back_but_mailbox_capacity_does_not() {
+  // Re-review N1 of #192: the dispatcher defines a bounded mailbox of
+  // 10, the mailbox defines only a stash capacity of 20. The original
+  // gives the actor an unlimited mailbox and a stash capacity of 20.
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("d", MailboxDefinition::bounded(10, 99));
+  settings.define_mailbox("m", MailboxDefinition::new(None, Some(limited(20))));
+  assert_eq!(settings.resolve_capacities(Some("d"), Some("m")), Ok((CapacityLimit::Unlimited, limited(20))));
+  // Without the mailbox, both capacities come from the dispatcher.
+  assert_eq!(settings.resolve_capacities(Some("d"), None), Ok((limited(10), limited(99))));
+  // The stash capacity alone falls back mailbox -> dispatcher.
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("d", MailboxDefinition::new(None, Some(limited(7))));
+  settings.define_mailbox("m", MailboxDefinition::new(Some(limited(3)), None));
+  assert_eq!(settings.resolve_capacities(Some("d"), Some("m")), Ok((limited(3), limited(7))));
+}
+
+#[test]
+fn later_registration_wins_between_definition_and_alias() {
+  // A name is either a definition or an alias: defining a name drops
+  // its alias, and aliasing a name drops its definition, in both
+  // orders and for both kinds.
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher("t", MailboxDefinition::bounded(3, 3));
+  settings.define_dispatcher("d", MailboxDefinition::new(None, None));
+  settings.alias_dispatcher("d", "t");
+  assert_eq!(settings.resolve_dispatcher("d"), Ok(Some(MailboxDefinition::bounded(3, 3))));
+  settings.define_dispatcher("d", MailboxDefinition::bounded(7, 7));
+  assert_eq!(settings.resolve_dispatcher("d"), Ok(Some(MailboxDefinition::bounded(7, 7))));
+
+  // Mailboxes have no aliases in the original (re-review 2, low 1 of #192).
+  let mut settings = DispatchSettings::new();
+  settings.define_mailbox("m", MailboxDefinition::bounded(3, 3));
+  settings.define_mailbox("m", MailboxDefinition::bounded(7, 7));
+  assert_eq!(settings.resolve_mailbox("m"), Ok(Some(MailboxDefinition::bounded(7, 7))));
+  assert_eq!(settings.resolve_mailbox("t"), Ok(None));
+}
+
+#[test]
+fn mailbox_kinds_follow_dispatcher_aliases_and_preserve_definitions() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("d1", MailboxDefinition::bounded(4, 8))
+    .set_dispatcher_mailbox_kind("d1", MailboxKind::BoundedControlAware)
+    .alias_dispatcher("a1", "d1")
+    .set_mailbox_kind("m1", MailboxKind::UnboundedDeque)
+    .define_mailbox("m1", MailboxDefinition::bounded(5, 6));
+
+  assert_eq!(settings.resolve_dispatcher("d1"), Ok(Some(MailboxDefinition::bounded(4, 8))));
+  assert_eq!(settings.resolve_mailbox("m1"), Ok(Some(MailboxDefinition::bounded(5, 6))));
+  assert_eq!(settings.mailbox_kind("m1").map(MailboxKind::semantics), Some(MailboxSemantics::UnboundedDeque));
+  let (terminal, _) = settings.resolve_dispatcher_with_fallback("a1", |_| false).unwrap().unwrap();
+  assert_eq!(
+    settings.dispatcher_mailbox_kind(terminal).map(MailboxKind::semantics),
+    Some(MailboxSemantics::BoundedControlAware)
+  );
+
+  // Aliasing drops a previously registered dispatcher mailbox kind.
+  settings.define_dispatcher("d2", MailboxDefinition::default()).alias_dispatcher("d1", "d2");
+  let (terminal, _) = settings.resolve_dispatcher_with_fallback("d1", |_| false).unwrap().unwrap();
+  assert!(settings.dispatcher_mailbox_kind(terminal).is_none());
+}
+
+#[test]
+fn omitted_and_empty_dispatcher_take_stash_from_default_dispatcher_and_mailbox_capacity_from_default_mailbox() {
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher(DEFAULT_DISPATCHER_ID, MailboxDefinition::bounded(11, 13));
+  for dispatcher in [None, Some("")] {
+    assert_eq!(
+      settings.resolve_capacities(dispatcher, None),
+      Ok((CapacityLimit::Unlimited, limited(13))),
+      "{dispatcher:?}"
+    );
+  }
+  assert_eq!(settings.resolve_capacities(Some(DEFAULT_DISPATCHER_ID), None), Ok((limited(11), limited(13))));
+
+  let mut with_default_mailbox = settings.clone();
+  with_default_mailbox.define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(30, 40));
+  for dispatcher in [None, Some("")] {
+    for mailbox in [None, Some(""), Some(DEFAULT_MAILBOX_ID)] {
+      assert_eq!(
+        with_default_mailbox.resolve_capacities(dispatcher, mailbox),
+        Ok((limited(30), limited(13))),
+        "{dispatcher:?}, {mailbox:?}"
+      );
+    }
+  }
+  assert_eq!(
+    with_default_mailbox.resolve_capacities(Some(DEFAULT_DISPATCHER_ID), None),
+    Ok((limited(11), limited(13)))
+  );
+  assert_eq!(
+    with_default_mailbox.resolve_capacities(Some(DEFAULT_DISPATCHER_ID), Some(DEFAULT_MAILBOX_ID)),
+    Ok((limited(30), limited(13)))
+  );
+
+  let mut aliased = DispatchSettings::new();
+  aliased
+    .define_dispatcher("target", MailboxDefinition::bounded(17, 19))
+    .alias_dispatcher(DEFAULT_DISPATCHER_ID, "target");
+  for dispatcher in [None, Some("")] {
+    assert_eq!(
+      aliased.resolve_capacities(dispatcher, None),
+      Ok((CapacityLimit::Unlimited, limited(19))),
+      "{dispatcher:?}"
+    );
+  }
+  assert_eq!(aliased.resolve_capacities(Some(DEFAULT_DISPATCHER_ID), None), Ok((limited(17), limited(19))));
+}
+
+#[test]
+fn registered_empty_dispatcher_counts_as_a_named_dispatcher() {
+  // The port's contract for a registered "" name, not the original's.
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher(DEFAULT_DISPATCHER_ID, MailboxDefinition::bounded(11, 13))
+    .define_dispatcher("", MailboxDefinition::bounded(3, 5));
+  assert_eq!(settings.resolve_capacities(Some(""), None), Ok((limited(3), limited(5))));
+  assert_eq!(settings.resolve_capacities(None, None), Ok((CapacityLimit::Unlimited, limited(13))));
+
+  let mut aliased = DispatchSettings::new();
+  aliased.define_dispatcher("head", MailboxDefinition::bounded(3, 5)).alias_dispatcher("", "head");
+  assert_eq!(aliased.resolve_capacities(Some(""), None), Ok((limited(3), limited(5))));
+}
+
+#[test]
+fn stash_capacity_falls_back_to_default_mailbox_at_tail() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("d", MailboxDefinition::new(None, None))
+    .define_mailbox("custom", MailboxDefinition::new(None, None))
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::new(None, Some(limited(40))));
+
+  for (dispatcher, mailbox) in [
+    (None, None),
+    (Some(""), None),
+    (Some("d"), None),
+    (Some("d"), Some("")),
+    (Some("d"), Some(DEFAULT_MAILBOX_ID)),
+    (Some("d"), Some("custom")),
+  ] {
+    assert_eq!(
+      settings.resolve_capacities(dispatcher, mailbox),
+      Ok((CapacityLimit::Unlimited, limited(40))),
+      "{dispatcher:?}, {mailbox:?}"
+    );
+  }
+
+  // Explicit Unlimited stops fallback before default-mailbox.
+  let mut explicit_unlimited = DispatchSettings::new();
+  explicit_unlimited
+    .define_dispatcher("d", MailboxDefinition::new(None, Some(CapacityLimit::Unlimited)))
+    .define_mailbox("custom", MailboxDefinition::new(None, Some(CapacityLimit::Unlimited)))
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::new(None, Some(limited(40))));
+  assert_eq!(
+    explicit_unlimited.resolve_capacities(Some("d"), Some(DEFAULT_MAILBOX_ID)),
+    Ok((CapacityLimit::Unlimited, CapacityLimit::Unlimited))
+  );
+  assert_eq!(
+    explicit_unlimited.resolve_capacities(Some("d"), Some("custom")),
+    Ok((CapacityLimit::Unlimited, CapacityLimit::Unlimited))
+  );
+}
+
+#[test]
+fn explicit_default_mailbox_prefers_dispatcher_for_stash_capacity() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("d", MailboxDefinition::new(None, Some(limited(20))))
+    .define_dispatcher("d_no_stash", MailboxDefinition::new(None, None))
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::new(None, Some(limited(40))));
+
+  assert_eq!(
+    settings.resolve_capacities(Some("d"), Some(DEFAULT_MAILBOX_ID)),
+    Ok((CapacityLimit::Unlimited, limited(20)))
+  );
+  assert_eq!(settings.resolve_capacities(Some("d"), None), Ok((CapacityLimit::Unlimited, limited(20))));
+  assert_eq!(settings.resolve_capacities(Some("d"), Some("")), Ok((CapacityLimit::Unlimited, limited(20))));
+  assert_eq!(
+    settings.resolve_capacities(Some("d_no_stash"), Some(DEFAULT_MAILBOX_ID)),
+    Ok((CapacityLimit::Unlimited, limited(40)))
+  );
+}
+
+#[test]
+fn bounded_default_mailbox_override_controls_mailbox_capacity_per_get_mailbox_type() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("d", MailboxDefinition::bounded(10, 20))
+    .define_dispatcher("d_no_cap", MailboxDefinition::new(None, None))
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(30, 40));
+
+  // Explicit default-mailbox uses default-mailbox's mailbox_capacity (does not inherit dispatcher's 10)
+  // while stash_capacity still prefers dispatcher (20 over 40).
+  assert_eq!(settings.resolve_capacities(Some("d"), Some(DEFAULT_MAILBOX_ID)), Ok((limited(30), limited(20))));
+  // Omitted / empty mailbox uses dispatcher's mailbox_capacity (10).
+  assert_eq!(settings.resolve_capacities(Some("d"), None), Ok((limited(10), limited(20))));
+  assert_eq!(settings.resolve_capacities(Some("d"), Some("")), Ok((limited(10), limited(20))));
+  // Omitted / empty mailbox falls back to bounded default-mailbox when dispatcher sets no capacity.
+  assert_eq!(settings.resolve_capacities(Some("d_no_cap"), None), Ok((limited(30), limited(40))));
+  assert_eq!(settings.resolve_capacities(Some("d_no_cap"), Some("")), Ok((limited(30), limited(40))));
+}
+
+#[test]
+fn custom_mailbox_stash_falls_back_in_three_steps_without_inheriting_default_mailbox_capacity() {
+  let mut settings = DispatchSettings::new();
+  settings
+    .define_dispatcher("d_with_stash", MailboxDefinition::bounded(10, 20))
+    .define_dispatcher("d_no_stash", MailboxDefinition::new(Some(limited(10)), None))
+    .define_mailbox("m_bounded_no_stash", MailboxDefinition::new(Some(limited(2)), None))
+    .define_mailbox("m_unbounded_no_stash", MailboxDefinition::new(None, None))
+    .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(30, 40));
+
+  // custom -> dispatcher -> default-mailbox
+  assert_eq!(
+    settings.resolve_capacities(Some("d_with_stash"), Some("m_bounded_no_stash")),
+    Ok((limited(2), limited(20)))
+  );
+  assert_eq!(
+    settings.resolve_capacities(Some("d_no_stash"), Some("m_bounded_no_stash")),
+    Ok((limited(2), limited(40)))
+  );
+  // Custom unbounded mailbox does not inherit default-mailbox's mailbox_capacity.
+  assert_eq!(
+    settings.resolve_capacities(Some("d_no_stash"), Some("m_unbounded_no_stash")),
+    Ok((CapacityLimit::Unlimited, limited(40)))
+  );
+}
+
+// `Mailboxes.lookupConfigurator` (`Mailboxes.scala:221-225`) reads a
+// `bounded-capacity:<N>` id before any configuration.
+#[test]
+fn a_bounded_capacity_id_is_a_bounded_mailbox_of_that_capacity() {
+  let mut settings = DispatchSettings::new();
+  settings.define_mailbox("bounded-capacity:5", MailboxDefinition::new(Some(limited(9)), None));
+  let definition = settings.resolve_mailbox("bounded-capacity:5").expect("the id resolves");
+  assert_eq!(definition, Some(MailboxDefinition::new(Some(limited(5)), None).with_push_timeout(PushTimeout::ZERO)));
+  assert!(matches!(settings.mailbox_kind("bounded-capacity:5"), Some(MailboxKind::Bounded)));
+  assert_eq!(settings.resolve_capacities(None, Some("bounded-capacity:5")).map(|(mailbox, _)| mailbox), Ok(limited(5)));
+}
+
+#[test]
+fn a_bounded_capacity_id_without_a_positive_count_names_no_mailbox() {
+  let settings = DispatchSettings::new();
+  for id in ["bounded-capacity:", "bounded-capacity:0", "bounded-capacity:-1", "bounded-capacity:abc"] {
+    assert_eq!(settings.resolve_mailbox(id), Ok(None), "{id}");
+    assert!(settings.mailbox_kind(id).is_none(), "{id}");
+  }
+}
+
+// actor-typed's `reference.conf` defines `pekko.actor.typed.default-mailbox`
+// as a `SingleConsumerOnlyUnboundedMailbox`.
+#[test]
+fn the_typed_default_mailbox_is_a_builtin_unbounded_mailbox() {
+  let settings = DispatchSettings::new();
+  let id = "pekko.actor.typed.default-mailbox";
+  assert_eq!(settings.resolve_mailbox(id), Ok(Some(MailboxDefinition::default())));
+  assert!(matches!(settings.mailbox_kind(id), Some(MailboxKind::Unbounded)));
+}

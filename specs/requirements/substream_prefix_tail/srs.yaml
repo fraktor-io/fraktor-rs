@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_prefix_tail
+domain_code: SPT
+requirements:
+- id: SRS-SPT-000
+  parent: null
+  title: Pekko v2.0.0 との PrefixAndTail・FlatMapPrefix 互換
+  description: 先頭 n 件の蓄積（負値クランプと非負制約）、tail サブストリーム引き渡しと購読タイムアウト、NestedMaterializationCancellationPolicy による早期下流キャンセルの保留と即失敗、および突然終了時の matPromise 失敗完了が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:269-380
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:28-203
+- id: SRS-SPT-001
+  parent: SRS-SPT-000
+  title: 先頭カウンタ境界・早期キャンセル保留適用・matPromise 解決・タイムアウト閉鎖・二重 materialize 防止
+  description: 先頭残数は 0..=n に収まり、保留された早期下流キャンセルは materializeFlow 時に必ず適用され、FlatMapPrefix 終了時に matPromise が未解決のまま残らず、CancelTermination タイムアウトで tail を閉じ、再入による二重 materialize を防ぐこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:282-375
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:40-150

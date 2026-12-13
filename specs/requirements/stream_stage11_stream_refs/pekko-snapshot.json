@@ -1,0 +1,137 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala": {
+      "cases": [
+        {
+          "line": 229,
+          "name": "send messages via remoting"
+        },
+        {
+          "line": 242,
+          "name": "fail when remote source failed"
+        },
+        {
+          "line": 256,
+          "name": "complete properly when remote source is empty"
+        },
+        {
+          "line": 269,
+          "name": "respect back-pressure from (implied by target Sink)"
+        },
+        {
+          "line": 295,
+          "name": "receive timeout if subscribing too late to the source ref"
+        },
+        {
+          "line": 316,
+          "name": "not receive subscription timeout when got subscribed"
+        },
+        {
+          "line": 330,
+          "name": "not receive timeout while data is being sent"
+        },
+        {
+          "line": 344,
+          "name": "pass cancellation upstream across remoting after elements passed through"
+        },
+        {
+          "line": 362,
+          "name": "pass cancellation upstream across remoting before elements has been emitted"
+        },
+        {
+          "line": 379,
+          "name": "pass failure upstream across remoting before elements has been emitted"
+        },
+        {
+          "line": 396,
+          "name": "pass failure upstream across remoting after elements passed through"
+        },
+        {
+          "line": 414,
+          "name": "handle concurrent cancel and failure"
+        },
+        {
+          "line": 449,
+          "name": "not die to a slow and eager subscriber"
+        },
+        {
+          "line": 484,
+          "name": "not allow materializing multiple times"
+        },
+        {
+          "line": 495,
+          "name": "not allow concurrent materialization"
+        },
+        {
+          "line": 518,
+          "name": "receive elements via remoting"
+        },
+        {
+          "line": 531,
+          "name": "fail origin if remote Sink gets a failure"
+        },
+        {
+          "line": 546,
+          "name": "receive hundreds of elements via remoting"
+        },
+        {
+          "line": 560,
+          "name": "receive timeout if subscribing too late to the sink ref"
+        },
+        {
+          "line": 579,
+          "name": "not receive timeout if subscribing is already done to the sink ref"
+        },
+        {
+          "line": 597,
+          "name": "not receive timeout while data is being sent"
+        },
+        {
+          "line": 614,
+          "name": "respect back -pressure from (implied by origin Sink)"
+        },
+        {
+          "line": 626,
+          "name": "trigger local shutdown on remote shutdown"
+        },
+        {
+          "line": 641,
+          "name": "not allow materializing multiple times"
+        },
+        {
+          "line": 653,
+          "name": "not allow concurrent materialization"
+        },
+        {
+          "line": 677,
+          "name": "serialize and deserialize SourceRefs"
+        },
+        {
+          "line": 687,
+          "name": "serialize and deserialize SinkRefs"
+        }
+      ],
+      "lines": 699
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala": {
+      "lines": 346
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala": {
+      "lines": 571
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala": {
+      "lines": 45
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefsProtocol.scala": {
+      "lines": 87
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/StreamRefs.scala": {
+      "lines": 47
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

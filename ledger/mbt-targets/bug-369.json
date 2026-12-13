@@ -1,0 +1,21 @@
+{
+  "issue": 369,
+  "behavior": "受理した名前付きタイマのメッセージは dead letters から機械に届き、タイマを始めた要求の送り手へは転送しない",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "namedPayloadOnlyAtMachineTest",
+  "replay": "fsm-timing-fix-runs",
+  "evidence": {
+    "operation": "要求者からのメッセージで機械が単発のタイマを始め、その期限まで時計を進めて走らせる",
+    "observation": "機械が読む送り手は dead letters で、要求者は何も受け取らない",
+    "reach": {
+      "fixture_key": "named_dispatch"
+    },
+    "pending": {
+      "reach": "再生 fsm-timing-fix-runs の fixture の `named_dispatch` が namedPayloadOnlyAtMachineTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 M31（印の送り手を Starter にする）と M32（受理した中身を Starter にも送る）は、quint run で不変条件 namedDispatchMatches を破り、namedPayloadOnlyAtMachineTest を落とす。CI の記録はまだない",
+      "rust": "再生 fsm-timing-before-fixes が fixture の `m31` を退ける。acceptNamed の段で、M31 は送り手が要求者、M32 は要求者への転送があると期待し、機械はどちらもしない（fixture の `m32` も同じ試験が退ける）。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#493 の前）の fsm.rs は offer_event_forwarding で受理したタイマのメッセージを印の送り手へ転送した（#369 の本文）。M31・M32 はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

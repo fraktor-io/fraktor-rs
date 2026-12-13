@@ -1,0 +1,15 @@
+{
+  "spec": "tools/quint-shards-domain/specs/quint_shards.qnt",
+  "source": "tools/quint-shards-domain/tests/quint_shards_replay_test.rs",
+  "layer": "domain",
+  "target_crate": "quint-shards-domain",
+  "mode": "fixture",
+  "manifest": "tools/quint-shards-domain/Cargo.toml",
+  "target": "quint_shards_replay_test",
+  "job": "check",
+  "step": "quint shards domain (#2620)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "quint_shards_replay_rejects_the_accepts_unreceived_plan_mutant",
+  "fixture": "tools/quint-shards-domain/tests/quint_shards_accepts_unreceived_plan_traces.json"
+}

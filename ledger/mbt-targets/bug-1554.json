@@ -1,0 +1,18 @@
+{
+  "issue": 1554,
+  "behavior": "ActorEventBus（ManagedActorClassification）は classifier ごとの購読者を ActorRef::compare_to（Pekko の ActorRef.compareTo）の順に持ち、publish はその順に送る。compare_to が等しい購読者は1つと数える",
+  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "module": "actor_event_bus_order",
+  "run": "publishIsInTheOrderTest",
+  "replay": "actor-event-bus-order",
+  "evidence": {
+    "operation": "名前の順と作った順が逆の4つの function ref を、2つの classifier へ subscribe と unsubscribe で足し引きし、そのたびに classifier ごとに1件ずつ publish する",
+    "observation": "購読者は subscribe の順によらず compare_to の順に受け、同じ組の2度目の subscribe は false を返して何も足さず、2つの classifier の集合は互いに影響しない",
+    "pending": {
+      "reach": "actor_event_bus_order_matches_quint_spec の再生は手元の cargo test（--include-ignored）で通したが、CI の run の記録はまだない",
+      "quint": "stepBugSubscriptionOrder で invariant が破れることを手元の quint run で、bugSubscriptionOrderBreaksTheOrderTest で not(invariant) を手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "rust_rejects_traces_that_publish_in_subscription_order が stepBugSubscriptionOrder の版を bugSubscribe の段の walks の違いで退けることを手元の cargo test で通したが、CI の run の記録はまだない",
+      "before_fix": "Subscriptions を修正前の形（組を subscribe の順に積む）に戻すと、正の再生 actor_event_bus_order_matches_quint_spec が State invariant failed で落ちることを手元で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala": {
+      "cases": [
+        {
+          "line": 84,
+          "name": "classify messages that do not influence the timeout"
+        },
+        {
+          "line": 90,
+          "name": "get timeout"
+        },
+        {
+          "line": 105,
+          "name": "carry the configured timeout duration"
+        },
+        {
+          "line": 122,
+          "name": "reschedule timeout after regular receive"
+        },
+        {
+          "line": 144,
+          "name": "be able to turn off timeout if desired"
+        },
+        {
+          "line": 167,
+          "name": "not receive timeout message when not specified"
+        },
+        {
+          "line": 180,
+          "name": "get timeout while receiving NotInfluenceReceiveTimeout messages"
+        },
+        {
+          "line": 202,
+          "name": "get timeout while receiving only NotInfluenceReceiveTimeout messages"
+        },
+        {
+          "line": 220,
+          "name": "get timeout while receiving NotInfluenceReceiveTimeout messages scheduled with Timers"
+        },
+        {
+          "line": 244,
+          "name": "be able to turn on timeout in NotInfluenceReceiveTimeout message handler"
+        },
+        {
+          "line": 260,
+          "name": "be able to turn off timeout in NotInfluenceReceiveTimeout message handler"
+        },
+        {
+          "line": 278,
+          "name": "remove / change existing timeout while handling a NotInfluenceReceiveTimeout message"
+        },
+        {
+          "line": 297,
+          "name": "work correctly if the timeout is changed multiple times while handling a NotInfluenceReceiveTimeout message"
+        },
+        {
+          "line": 330,
+          "name": "get the timeout when scheduled immediately on restart"
+        },
+        {
+          "line": 343,
+          "name": "Will cancel receive timeout task if stopped"
+        }
+      ],
+      "lines": 352
+    },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala": {
+      "cases": [
+        {
+          "line": 91,
+          "name": "be usable from Behavior.interpretMessage"
+        },
+        {
+          "line": 100,
+          "name": "canonicalize behaviors"
+        },
+        {
+          "line": 136,
+          "name": "correctly wire the lifecycle hook"
+        },
+        {
+          "line": 159,
+          "name": "signal post stop after voluntary termination"
+        },
+        {
+          "line": 179,
+          "name": "restart and stop a child actor"
+        },
+        {
+          "line": 227,
+          "name": "stop a child actor"
+        },
+        {
+          "line": 255,
+          "name": "reset behavior upon restart"
+        },
+        {
+          "line": 281,
+          "name": "not reset behavior upon resume"
+        },
+        {
+          "line": 307,
+          "name": "stop upon stop"
+        },
+        {
+          "line": 349,
+          "name": "not stop non-child actor"
+        },
+        {
+          "line": 375,
+          "name": "watch a child actor before its termination"
+        },
+        {
+          "line": 407,
+          "name": "watch a child actor after its termination"
+        },
+        {
+          "line": 443,
+          "name": "unwatch a child actor before its termination"
+        },
+        {
+          "line": 483,
+          "name": "terminate upon not handling Terminated"
+        },
+        {
+          "line": 535,
+          "name": "return the right context info"
+        },
+        {
+          "line": 550,
+          "name": "return right info about children"
+        },
+        {
+          "line": 578,
+          "name": "set small receive timeout"
+        },
+        {
+          "line": 597,
+          "name": "set large receive timeout"
+        },
+        {
+          "line": 625,
+          "name": "schedule a message"
+        },
+        {
+          "line": 639,
+          "name": "create a named adapter"
+        },
+        {
+          "line": 662,
+          "name": "not allow null messages"
+        },
+        {
+          "line": 671,
+          "name": "not have problems stopping already stopped child"
+        }
+      ],
+      "lines": 722
+    },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala": {
+      "cases": [
+        {
+          "line": 60,
+          "name": "silently discard a stale ReceiveTimeout after cancelReceiveTimeout"
+        }
+      ],
+      "lines": 106
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala": {
+      "lines": 366
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala": {
+      "lines": 155
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala": {
+      "lines": 385
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala": {
+      "lines": 753
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/FSM.scala": {
+      "lines": 1026
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala": {
+      "lines": 450
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala": {
+      "lines": 534
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala": {
+      "lines": 104
+    }
+  },
+  "ref": "v2.0.0"
+}

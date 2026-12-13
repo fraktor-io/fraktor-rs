@@ -1,0 +1,19 @@
+{
+  "issue": 1953,
+  "tracking_issue": 1953,
+  "behavior": "BoundedBlockingQueue に比べ方（with_identity、Arc なら Arc::ptr_eq）を渡すと、反復子の remove は原典の eq と同じく、next が返したのと同じオブジェクトの最初の要素を消す。snapshot のあとに同じオブジェクトを取り出して入れ直しても消し、同じ値の別のオブジェクトは消さない",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt",
+  "module": "bounded_blocking_queue_iterator",
+  "run": "reinsertedSameObjectIsRemovedTest",
+  "replay": "bounded-blocking-queue-iterator",
+  "evidence": {
+    "operation": "with_identity(Arc::ptr_eq) を渡した容量 2 のキューに Arc を1つ put し、iterator の next で受け取り、poll で取り出して同じ Arc を put し直し、反復子の remove を呼ぶ",
+    "observation": "入れ直した同じ Arc が消え、キューは空になる",
+    "pending": {
+      "reach": "再生 bounded-blocking-queue-iterator が正の run 3本を本物のキューで再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "removeTakesTheSameObject は手元の quint run（2000 本×12 手）で破れない。bug*Test の2本は各欠陥で expect(not(invariant)) を示す。CI の記録はまだない",
+      "rust": "再生 bounded-blocking-queue-iterator-mutants が変異2つ（by_insert_only・by_value）を remove の手の食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "with_identity を足す前の形（通し番号だけで比べる）は by_insert_only の変異と同じで、正の run reinsertedSameObjectIsRemovedTest の再生が remove の手で落ちることを手元で確かめた"
+    }
+  }
+}

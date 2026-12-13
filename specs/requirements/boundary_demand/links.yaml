@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: boundary_demand
+domain_code: SBD
+quint:
+  spec: crates/fraktor-stream-kernel/specs/boundary_demand.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+
+scenarios:
+  SCN-SBD-001:
+    quint_runs: [singleSourceRequestOneDeliverAndCompleteTest]
+    quint_invariants: [outputNoDeliveryWithoutDemand]
+    quint_actions: [outRequestAny, outDeliverNext, outCompleteUpstream]
+    mbt_replays: [mbt-replays/stream-boundary-demand.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-594
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
+  SCN-SBD-002:
+    quint_runs: [inputBoundaryPrefetchAndBatchReplenishTest]
+    quint_invariants: [inputBufferNeverOverruns, inputRequestedMatchesBufferBudget]
+    quint_actions: [inReceiveSubscribe, inReceiveNext, inDequeueToStage, inCompleteUpstream, inCancelDownstream]
+    mbt_replays: [mbt-replays/stream-boundary-demand.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-175
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-248
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:279-299
+  SCN-SBD-003:
+    quint_runs: [outputDemandSaturatesAndDecrementsOnDeliveryTest]
+    quint_invariants: [outputDemandWithinBounds, outputNoDeliveryAfterCancel]
+    quint_actions: [outRequestAny, outDeliverNext, outCancelDownstream]
+    mbt_replays: [mbt-replays/stream-boundary-demand.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:589-603
+  SCN-SBD-004:
+    quint_runs: [nonPositiveRequestCancelsAndFailsTest]
+    quint_invariants: [outputNonPositiveRequestFailsAndCancels]
+    quint_actions: [outRequestNonPositive, inCancelDownstream]
+    mbt_replays: [mbt-replays/stream-boundary-demand.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
+      - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-588
+
+negative_control_runs:
+  bugInputBufferOverrunTest:
+    ears_ids: [EARS-SBD-001]
+    breaks: [inputBufferNeverOverruns]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugOverRequestBeyondBufferTest:
+    ears_ids: [EARS-SBD-002]
+    breaks: [inputRequestedMatchesBufferBudget]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDeliverWithoutDemandTest:
+    ears_ids: [EARS-SBD-003]
+    breaks: [outputNoDeliveryWithoutDemand]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDemandOverflowWrapsNegativeTest:
+    ears_ids: [EARS-SBD-004]
+    breaks: [outputDemandWithinBounds]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDeliverAfterCancelTest:
+    ears_ids: [EARS-SBD-005]
+    breaks: [outputNoDeliveryAfterCancel]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugNonPositiveRequestLeavesOpenTest:
+    ears_ids: [EARS-SBD-006]
+    breaks: [outputNonPositiveRequestFailsAndCancels]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+
+source_cases:
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+    case: produce element
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: properly update pendingRequest in expectRequest
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#toStrict"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#toStrict with failing source"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#toStrict when subscription was already obtained"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextOrError with right element"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextOrError with right exception"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextOrError fail if the next element is not the expected one"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectError"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectError fail if no error signalled"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectComplete should fail if error signalled"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectComplete should fail if next element signalled"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextOrComplete with right element"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextOrComplete with completion"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextPF should pass with right element"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextPF should fail with wrong element"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextWithTimeoutPF should fail after timeout when element delayed"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextChainingPF should pass with right element"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextChainingPF should allow to chain test methods"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextChainingPF should fail with wrong element"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextChainingPF should fail after timeout when element delayed"
+    gaps: [GAP-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextN given a number of elements"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextN given specific elements"
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala
+    case: "#expectNextN given specific elements for java list"
+    gaps: [GAP-SBD-001]
+
+gaps:
+  - id: GAP-SBD-001
+    kind: missing-in-quint
+    issue: "#179"
+    note: >-
+      stream_test_kit_spec.rs の probe_to_strict_with_failing_source_panics、
+      probe_expect_next_or_error_with_right_element_and_error、probe_expect_error_returns_same_error_instance
+      で 3 ケースを試験済み。boundary_demand.qnt の対象は境界の要求数で、Probe のアサーションはモデル化されていない。
+      誤った要素・終端信号の拒否、指定時間での失敗、Java List ヘルパの扱いも未解決。

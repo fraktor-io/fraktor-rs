@@ -1,0 +1,19 @@
+{
+  "issue": 1879,
+  "tracking_issue": 1879,
+  "behavior": "Pool ルータのカスタム supervisorStrategy による単独 Restart（親へエスカレートせず失敗 routee だけ再起動）と routee Stop 時の Terminated 除去・全 routee 停止時のルータ自動停止を pool_routee_supervision.qnt と MBT 再生に組み込み、3 つの負の対照を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 RoutedActorCell.scala:195・RouterConfig.scala:180-182）",
+  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
+  "module": "pool_routee_supervision",
+  "run": "customStopRemovesAndStopsRouterTest",
+  "replay": "pool-routee-supervision-custom-stop",
+  "evidence": {
+    "operation": "DefaultEscalate・CustomRestart・CustomStop の 3 戦略を init から非決定に選ぶ pool_routee_supervision 仕様で quint test / quint run / quint verify を実行し、pool_routee_supervision_mbt_test で正の再生 3 本と負の対照 5 本を本物の RoundRobin Pool に再生する",
+    "observation": "CustomRestart は失敗 routee だけを単独再起動（escalated=0, restarted=1）し、CustomStop は失敗 routee を除去し全滅で routerStopped=true となる。CustomRestartEscalates・CustomStopKeepsRoutee・CustomStopKeepsRouterAlive の 3 変異は Quint の invariant と Rust MBT の双方で破れる",
+    "pending": {
+      "reach": "pool_routee_supervision_mbt_test の正の再生 3 本（poolEscalatesTest・customRestartTest・customStopRemovesAndStopsRouterTest）を手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "quint test（8 本）・quint run（1000 samples x 20 steps）・heavy-queue-quint-verify を手元で通した。CI の run の記録はまだない",
+      "rust": "負の対照の再生 3 本（custom-restart-escalates・custom-stop-keeps-routee・custom-stop-keeps-router-alive）が本物の Pool 実装との差で退けられることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の pool_routee_supervision.qnt は既定の Escalate のみで、カスタム Restart・Stop 除去・全滅時ルータ自動停止の遷移と不変条件が無かった。CI の run の記録はまだない"
+    }
+  }
+}

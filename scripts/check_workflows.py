@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Lint the trigger, concurrency and shell shapes of .github/workflows that broke CI before.
+
+- edited: a workflow that subscribes `pull_request` `edited` runs on every
+  body or title edit, which review bots make many times. Every job gates on
+  `github.event.changes.base`, so an edit starts no job (#697, #728, #1154).
+- bot-events: a workflow started by `issue_comment`, `pull_request_review` or
+  `pull_request_review_comment` gets one run per bot comment. Its
+  workflow-level concurrency group names the PR by the number that event
+  carries (`issue.number` for comments), so the runs of one PR fold
+  into one (#1249, #1189).
+- windows-shell: a multi-line `run` on a Windows runner, or on a runner the
+  matrix leaves unknown until the run, sets `shell: bash`
+  (on the step, the job's defaults or the workflow's defaults). pwsh, the
+  default there, does not stop at a failing line, so only the last line
+  decides the step (#1034).
+- skipped-needs: a job whose direct need survives a skipped ancestor (its
+  `if` holds `always()` or `cancelled()`) holds one of them too. GitHub skips a
+  job without them when any ancestor was skipped, however its direct needs
+  ended, so the survivor runs and the job after it is skipped. #2434 made
+  quint-parts need pr-ci-jobs, which runs only on pull_request, and the quint
+  job was skipped in every merge group and push to main (#2477). A job whose
+  direct needs all lack these functions is skipped with them in plain sight,
+  and is left alone.
+- check-pr: every step of ci.yml's check job is one scripts/check_pr.sh runs
+  too or one listed as CI-only with the reason, and every cargo command of the
+  job is among the calls of `check_pr.sh --all`, so a combination merge_group
+  builds is built before the push (#1956, check_workflows_check_pr.py).
+
+These are the CI design bugs (type 3) of the shift-left classification of item 2226.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_workflows_check_pr  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+# The PR number each bot event carries; a group keyed by another event's number is empty for it.
+BOT_EVENT_KEYS = {
+    "issue_comment": "github.event.issue.number",
+    "pull_request_review": "github.event.pull_request.number",
+    "pull_request_review_comment": "github.event.pull_request.number",
+}
+PR_EVENTS = ("pull_request", "pull_request_target")
+
+
+@dataclass(frozen=True)
+class Violation:
+    path: str
+    rule: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.path}: [{self.rule}] {self.message}"
+
+
+def triggers(workflow: dict) -> dict:
+    on = workflow.get(True, workflow.get("on")) or {}
+    if isinstance(on, str):
+        return {on: None}
+    if isinstance(on, list):
+        return {name: None for name in on}
+    return on
+
+
+def types_of(trigger) -> list:
+    return list((trigger or {}).get("types") or []) if isinstance(trigger, dict) else []
+
+
+def edited_violations(path: str, workflow: dict) -> list[Violation]:
+    on = triggers(workflow)
+    if not any("edited" in types_of(on.get(event)) for event in PR_EVENTS if event in on):
+        return []
+    return [
+        Violation(
+            path,
+            "edited",
+            f"job `{name}` は `pull_request` の `edited` で起動するのに、`if:` が `github.event.changes.base` を見ない。本文の編集のたびに走る",
+        )
+        for name, job in (workflow.get("jobs") or {}).items()
+        if "github.event.changes.base" not in str((job or {}).get("if", ""))
+    ]
+
+
+def bot_event_violations(path: str, workflow: dict) -> list[Violation]:
+    concurrency = workflow.get("concurrency")
+    group = concurrency.get("group", "") if isinstance(concurrency, dict) else str(concurrency or "")
+    return [
+        Violation(
+            path,
+            "bot-events",
+            f"{event} で起動するのに、workflow の concurrency の group が `{key}` を含まない。ボットのコメントのたびに run が溜まる",
+        )
+        for event, key in BOT_EVENT_KEYS.items()
+        if event in triggers(workflow) and key not in group
+    ]
+
+
+def default_shell(scope: dict) -> str | None:
+    return ((scope.get("defaults") or {}).get("run") or {}).get("shell")
+
+
+MATRIX_REF = re.compile(r"\$\{\{\s*matrix\.([\w-]+)\s*\}\}")
+
+
+def runners(job: dict) -> list[str] | None:
+    """The runner labels of a job, each `${{ matrix.<key> }}` replaced by the values the matrix gives it.
+
+    None when the matrix cannot be read statically (an expression, or an axis that is not a list).
+    """
+    runs_on = str(job.get("runs-on", ""))
+    keys = sorted(set(MATRIX_REF.findall(runs_on)))
+    if not keys:
+        return [runs_on]
+    matrix = (job.get("strategy") or {}).get("matrix")
+    if not isinstance(matrix, dict):
+        return None
+    axes = {key: matrix.get(key) for key in keys}
+    if any(values is not None and not isinstance(values, list) for values in axes.values()):
+        return None
+    combinations = []
+    if any(axes.values()):
+        combinations = [dict(zip(keys, values)) for values in itertools.product(*(axes[key] or [None] for key in keys))]
+    combinations += [entry for entry in matrix.get("include") or [] if isinstance(entry, dict)]
+    # An entry missing a key may be completed by an `include`; it is not resolved here, so the runner is unknown.
+    if not combinations or any(combination.get(key) is None for combination in combinations for key in keys):
+        return None
+    return [MATRIX_REF.sub(lambda match: str(combination[match[1]]), runs_on) for combination in combinations]
+
+
+def windows_shell_violations(path: str, workflow: dict) -> list[Violation]:
+    found = []
+    for name, job in (workflow.get("jobs") or {}).items():
+        job = job or {}
+        labels = runners(job)
+        if labels is not None and not any("windows" in label.lower() for label in labels):
+            continue
+        for index, step in enumerate(job.get("steps") or []):
+            script = step.get("run")
+            if not isinstance(script, str) or len(script.strip().splitlines()) < 2:
+                continue
+            shell = step.get("shell") or default_shell(job) or default_shell(workflow)
+            if shell != "bash":
+                label = step.get("name") or f"steps[{index}]"
+                found.append(
+                    Violation(
+                        path,
+                        "windows-shell",
+                        f"job `{name}` の step `{label}` は Windows で複数行の run を {shell or 'pwsh（既定）'} で動かす。途中の行の失敗を見落とすので `shell: bash` にする",
+                    )
+                )
+    return found
+
+
+SURVIVES_SKIP = re.compile(r"\b(?:always|cancelled)\s*\(")
+
+
+def needs_of(job: dict) -> list[str]:
+    needs = job.get("needs") or []
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def skipped_needs_violations(path: str, workflow: dict) -> list[Violation]:
+    jobs = {name: job or {} for name, job in (workflow.get("jobs") or {}).items()}
+
+    def survives_skip(name: str) -> bool:
+        return bool(SURVIVES_SKIP.search(str(jobs[name].get("if", ""))))
+
+    def conditional_ancestors(name: str) -> list[str]:
+        seen, stack = set(), needs_of(jobs[name])
+        while stack:
+            need = stack.pop()
+            if need in jobs and need not in seen:
+                seen.add(need)
+                stack.extend(needs_of(jobs[need]))
+        return sorted(ancestor for ancestor in seen if "if" in jobs[ancestor])
+
+    found = []
+    for name, job in jobs.items():
+        if survives_skip(name):
+            continue
+        for need in needs_of(job):
+            if need in jobs and survives_skip(need) and (skippable := conditional_ancestors(need)):
+                found.append(
+                    Violation(
+                        path,
+                        "skipped-needs",
+                        f"job `{name}` の `if:` に `!cancelled()` か `always()` が無い。`{need}` は {', '.join(f'`{a}`' for a in skippable)} が skipped でも走るが、`{name}` は祖先の skipped を受けて丸ごと skipped になる（#2477）",
+                    )
+                )
+                break
+    return found
+
+
+def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
+    return check_workflows_check_pr.check_pr_violations(
+        path, workflow, lambda rule, message: Violation(path, rule, message)
+    )
+
+
+RULES = (
+    edited_violations,
+    bot_event_violations,
+    windows_shell_violations,
+    skipped_needs_violations,
+    check_pr_violations,
+)
+
+
+def lint(path: str, text: str) -> list[Violation]:
+    workflow = yaml.safe_load(text) or {}
+    return [violation for rule in RULES for violation in rule(path, workflow)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("paths", nargs="*", type=Path, help="workflow files (default: .github/workflows/*.yml)")
+    args = parser.parse_args(argv)
+    paths = args.paths or sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+    violations = [v for path in paths for v in lint(path.as_posix(), path.read_text(encoding="utf-8"))]
+    for violation in violations:
+        print(violation, file=sys.stderr)
+    print(f"workflow lint: {len(paths)} files, {len(violations)} violations")
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

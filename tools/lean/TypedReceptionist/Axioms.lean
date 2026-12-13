@@ -1,0 +1,20 @@
+import HeavyQueueGuard
+import TypedReceptionist.Proofs
+
+open TypedReceptionist.Proofs
+
+#print axioms register_updates_service_and_publishes
+#print axioms deregister_preserves_subscription_and_requires_known_service
+#print axioms deregister_refines_registry
+#print axioms subscribe_preserves_the_service_set
+#print axioms service_termination_removes_the_service_and_publishes
+#print axioms subscriber_termination_removes_the_subscription_silently
+#print axioms either_role_keeps_the_entry
+#print axioms merge_collects_roles
+#print axioms roles_across_keys_hold_a_role_held_under_any_key
+#print axioms register_watches_an_actor_without_a_service
+#print axioms subscribe_watches_an_actor_without_a_subscription
+#print axioms other_commands_add_no_watch
+#print axioms the_last_service_ends_the_service_watch
+#print axioms erase_refs_represents_set
+#print axioms same_instances_iff_equal_sets

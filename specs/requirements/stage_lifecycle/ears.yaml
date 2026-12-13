@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stage_lifecycle
+domain_code: SSL
+requirements:
+  - id: EARS-SSL-001
+    parent: SRS-SSL-001
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に各ステージの preStart を高々 1 回だけ実行しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1684
+  - id: EARS-SSL-002
+    parent: SRS-SSL-001
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に各ステージの postStop を高々 1 回だけ実行しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1690-1690
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:756-762
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:860-868
+  - id: EARS-SSL-003
+    parent: SRS-SSL-001
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に preStart 完了済みのステージに対してのみ postStop による終了処理を行わなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1690
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
+  - id: EARS-SSL-004
+    parent: SRS-SSL-002
+    pattern: state_driven
+    text: 未閉鎖のポートが残っているか keepGoing が有効な状態の間、GraphInterpreter はステージを終了予定または終了済みに遷移させないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:904-905
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:826-857
+  - id: EARS-SSL-005
+    parent: SRS-SSL-001
+    pattern: state_driven
+    text: ステージが未開始または終了済みの状態の間、GraphInterpreter は外部ポートイベントのハンドラを呼ばないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1690
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
+  - id: EARS-SSL-006
+    parent: SRS-SSL-002
+    pattern: event_driven
+    text: ステージが failStage を実行したとき、GraphInterpreter は全入力ポートを閉じ未閉鎖かつ下流未キャンセルの出力ポートを失敗かつ閉鎖状態へ遷移させなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-975
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-916
+  - id: EARS-SSL-007
+    parent: SRS-SSL-003
+    pattern: state_driven
+    text: 出力ポートに保留中の Emitting ハンドラが存在する状態の間、GraphInterpreter は completeStage が呼ばれても保留要素の送出完了まで出力ポートを閉鎖しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:910-914
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:970-974
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1247
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:193-205
+  - id: EARS-SSL-008
+    parent: SRS-SSL-003
+    pattern: event_driven
+    text: 保留中の Emitting ハンドラがある状態で failStage が呼ばれたとき、GraphInterpreter は保留送出を打ち切って出力ポートを失敗かつ閉鎖状態にし終了処理へ遷移させなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:957-979
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-916
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala:137-197

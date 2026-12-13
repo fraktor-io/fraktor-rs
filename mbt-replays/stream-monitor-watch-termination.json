@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "monitor_watch_termination_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "monitor_watch_termination_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1896
+}

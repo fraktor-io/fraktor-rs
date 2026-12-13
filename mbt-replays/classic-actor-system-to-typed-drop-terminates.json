@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/classic_actor_system_to_typed.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/classic_actor_system_to_typed_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "classic_actor_system_to_typed_mbt_test",
+  "test": "classic_actor_system_to_typed_rejects_termination_on_adapter_drop",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/classic_actor_system_to_typed_drop_terminates_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

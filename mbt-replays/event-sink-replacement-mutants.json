@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_sink_replacement.qnt",
+  "source": "crates/fraktor-actor/tests/event_sink_replacement_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "event_sink_replacement_replay_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "event_sink_replacement_replay_rejects_the_drops_under_the_lock_mutant",
+  "fixture": "crates/fraktor-actor/tests/event_sink_replacement_drops_under_the_lock_traces.json"
+}

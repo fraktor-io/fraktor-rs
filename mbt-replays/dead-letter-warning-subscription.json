@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt",
+  "source": "crates/fraktor-testkit/src/fraktorspec/dead_letter_warning_subscription_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "dead-letter-warning-subscription-mutants"
+  ],
+  "test": "fraktorspec::fraktor_spec::tests::dead_letter_warning_subscription_mbt_test::dead_letter_warning_subscription_matches_quint_spec"
+}

@@ -1,0 +1,3 @@
+{
+"directlyRoundedFloatAcknowledgesTest":[{"action":"init","sentElements":0,"completeSent":0,"lastReply":0},{"action":"targetReplies(LOWER_FLOAT)","sentElements":0,"completeSent":0,"lastReply":4611686018427387904},{"action":"targetReplies(UPPER_FLOAT)","sentElements":1,"completeSent":0,"lastReply":4611686568183201792},{"action":"targetReplies(LOWER_FLOAT)","sentElements":1,"completeSent":0,"lastReply":4611686018427387904},{"action":"targetReplies(UPPER_FLOAT)","sentElements":1,"completeSent":1,"lastReply":4611686568183201792}]
+}

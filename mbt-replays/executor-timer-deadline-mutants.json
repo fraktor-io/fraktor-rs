@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/executor_timer_deadline.qnt",
+  "source": "crates/fraktor-actor/tests/executor_timer_deadline_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "executor_timer_deadline_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/executor_timer_deadline_traces.py",
+  "role": "negative",
+  "test": "executor_timer_deadline_rejects_each_mutant",
+  "fixture": "crates/fraktor-actor/tests/executor_timer_deadline_traces.json"
+}

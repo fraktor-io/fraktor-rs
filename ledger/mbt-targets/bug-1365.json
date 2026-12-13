@@ -1,0 +1,18 @@
+{
+  "issue": 1365,
+  "behavior": "ルーターの選択の関数（利用者の RoutingLogic::select）と、差し替えたルーターが持っていた利用者の routee の drop は、ルーターのロックの外で動く。選択の中から同じルーターへ送ると、その1通も選ばれて届く",
+  "spec": "crates/fraktor-actor/specs/router_select_reentry.qnt",
+  "module": "router_select_reentry",
+  "run": "aSelectionThatSendsAgainDeliversBothTest",
+  "replay": "router-select-reentry",
+  "evidence": {
+    "operation": "生きているアクターの頭の mailbox の上に RoutedEndpoint を組み、route_message で直に配送し、選択の中から同じ endpoint へもう1通送る。利用者の routee を足し、set_routees で空にする",
+    "observation": "選択の関数と routee の drop が走る間、呼び手は endpoint のロックを持たない。入れ子の送信も選ばれて届き、空にした routee はそれぞれ1回 drop される",
+    "pending": {
+      "reach": "router_select_reentry_mbt の CI の run の記録はまだない。手元では router_select_reentry_mbt と router_select_reentry_mbt_rejects_each_mutant が通った",
+      "quint": "変異 select-under-the-lock と drop-under-the-lock は noUserCodeUnderTheLock を破る。手元の確認だけで CI の記録はない",
+      "rust": "router_select_reentry_mbt_rejects_each_mutant が 3 つの変異を退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "route_message を修正前の形（ロックの中で select_delivery）に戻すと、router_select_reentry_mbt が落ちることを手元で確かめた。custom_router_lock_test の再入の試験も Timeout で落ちる"
+    }
+  }
+}

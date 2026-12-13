@@ -1,0 +1,74 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "return Finished when stream is completed"
+        },
+        {
+          "line": 37,
+          "name": "return Finished when stream is cancelled from downstream"
+        },
+        {
+          "line": 44,
+          "name": "return Failed when stream fails, and propagate the error"
+        },
+        {
+          "line": 53,
+          "name": "return Initialized for an empty stream"
+        },
+        {
+          "line": 61,
+          "name": "return Received after receiving a message"
+        },
+        {
+          "line": 72,
+          "name": "return Received after receiving a StreamState message"
+        },
+        {
+          "line": 81,
+          "name": "return Failed when stream is abruptly terminated"
+        }
+      ],
+      "lines": 91
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "complete future when stream is completed"
+        },
+        {
+          "line": 38,
+          "name": "complete future when stream is cancelled from downstream"
+        },
+        {
+          "line": 44,
+          "name": "fail future when stream is failed"
+        },
+        {
+          "line": 52,
+          "name": "complete the future for an empty stream"
+        },
+        {
+          "line": 58,
+          "name": "complete future for graph"
+        },
+        {
+          "line": 78,
+          "name": "fail future when stream abruptly terminated"
+        }
+      ],
+      "lines": 89
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/FlowMonitor.scala": {
+      "lines": 77
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    }
+  },
+  "ref": "v2.0.0"
+}

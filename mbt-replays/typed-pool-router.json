@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_pool_router.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_pool_router_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_pool_router_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "typed-pool-router-skips-on-removal",
+    "typed-pool-router-keeps-stopped-routees",
+    "typed-pool-router-outlives-last-child",
+    "typed-pool-router-keeps-key-owner",
+    "typed-pool-router-loses-logic-on-failure"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_pool_router_mbt_test",
+  "test": "typed_pool_router_replays_the_runs",
+  "job": "check",
+  "step": "cargo test"
+}

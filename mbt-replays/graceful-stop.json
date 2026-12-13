@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/graceful_stop.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/graceful_stop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "graceful-stop-mutants"
+  ],
+  "test": "kernel_crate::kernel::pattern::graceful_stop::tests::graceful_stop_mbt_test::a_graceful_stop_follows_each_run_of_its_model"
+}

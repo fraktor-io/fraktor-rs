@@ -1,0 +1,12 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: 直列化器の構築子の選択と拡張生成中の再入
+pekko_source: 'Serialization.scala:376-432、ActorSystem.scala:1203-1217、SerializeSpec.scala:321,598'
+current_behavior: >-
+  原典の look for various constructors は反射で構築子を選ぶ。fraktor は名前で登録済みのファクトリを選び、
+  ファクトリに系と型の登録表を貸す。系を使う場合と使わない場合を serialization_contract_test.rs の
+  string_manifest_and_nested_bytes_follow_the_wire_request で実行する。
+  生成中の SerializationExtension への再入は、原典の creation-timeout を待たず同じ IllegalStateException の文面で起動を止める。
+  承認はオーナー承認（J1 E1）とオーナー裁定（D1・D2・J5）。
+issue: '#1759'
+resolution_plan: 型でファクトリを受け取り、系が生成時の再入を検出する。
+status: —

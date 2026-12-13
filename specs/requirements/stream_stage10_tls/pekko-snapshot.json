@@ -1,0 +1,373 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala": {
+      "cases": [
+        {
+          "line": 242,
+          "name": "encrypt plaintext pushed before cancelling its output with $protocol"
+        },
+        {
+          "line": 317,
+          "name": "send the accepted response after a TLS 1.3 peer half-closes during the drain with $closing"
+        },
+        {
+          "line": 323,
+          "name": "stop draining when a TLS 1.2 peer closes during the drain with $closing"
+        }
+      ],
+      "lines": 331
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala": {
+      "cases": [
+        {
+          "line": 91,
+          "name": "expose async boundary and input buffer attributes for the production path"
+        },
+        {
+          "line": 99,
+          "name": "name ports according to the plaintext and cipher sides"
+        },
+        {
+          "line": 106,
+          "name": "be wrapped in its own async island via Attributes.asyncBoundary"
+        },
+        {
+          "line": 118,
+          "name": "decode cipher payloads delivered as one-byte fragments (BUFFER_UNDERFLOW recovery)"
+        },
+        {
+          "line": 137,
+          "name": "batch many small plaintext writes into fewer transport chunks"
+        },
+        {
+          "line": 166,
+          "name": "flush batched small plaintext writes without waiting for upstream completion"
+        },
+        {
+          "line": 187,
+          "name": "flush large plaintext writes without waiting for upstream completion"
+        },
+        {
+          "line": 207,
+          "name": "deliver the benchmark burst without losing bytes"
+        },
+        {
+          "line": 224,
+          "name": "deliver the cold-handshake benchmark payload without waiting for stream completion"
+        },
+        {
+          "line": 239,
+          "name": "complete repeated cold-handshake benchmark payloads after downstream early cancellation"
+        },
+        {
+          "line": 256,
+          "name": "complete repeated benchmark bursts after downstream early cancellation"
+        },
+        {
+          "line": 275,
+          "name": "deliver all bytes when plainOut downstream is slow (backpressure)"
+        },
+        {
+          "line": 297,
+          "name": "give each materialization its own SSLEngine (no shared state)"
+        },
+        {
+          "line": 314,
+          "name": "complete cleanly when source is empty (CompletedImmediately variant)"
+        }
+      ],
+      "lines": 340
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala": {
+      "cases": [
+        {
+          "line": 121,
+          "name": "reliably cancel subscriptions when cipherIn (TransportIn) fails early"
+        },
+        {
+          "line": 151,
+          "name": "reliably cancel subscriptions when plainIn (UserIn) fails early"
+        },
+        {
+          "line": 181,
+          "name": "round-trip alternating empty and non-empty ByteString inputs exactly"
+        },
+        {
+          "line": 195,
+          "name": "round-trip a fragmented large payload exactly"
+        },
+        {
+          "line": 202,
+          "name": "complete without payload when both sides are EagerClose"
+        },
+        {
+          "line": 211,
+          "name": "complete when plainIn finishes immediately under EagerClose/IgnoreComplete"
+        },
+        {
+          "line": 220,
+          "name": "pass data before and after NegotiateNewSession (TLS 1.2 renegotiation)"
+        },
+        {
+          "line": 259,
+          "name": "round-trip $protocol records larger than the TCP pool buffers"
+        },
+        {
+          "line": 570,
+          "name": "flush accepted plaintext on output cancellation with $closing before the batch timer fires"
+        },
+        {
+          "line": 588,
+          "name": "grow the transport buffer while draining accepted plaintext on output cancellation with $closing"
+        },
+        {
+          "line": 607,
+          "name": "drain a partially sent large message on output cancellation with $closing"
+        },
+        {
+          "line": 645,
+          "name": "close without waiting for peer handshake input while draining cancelled plaintext"
+        },
+        {
+          "line": 664,
+          "name": "keep draining accepted plaintext after a TLS 1.3 KeyUpdate received $order output cancellation"
+        },
+        {
+          "line": 687,
+          "name": "stop draining when a TLS 1.2 engine needs to wrap during output cancellation"
+        },
+        {
+          "line": 702,
+          "name": "stop draining when the transport output is cancelled"
+        },
+        {
+          "line": 715,
+          "name": "complete without truncation when the transport output is cancelled before the initial handshake"
+        },
+        {
+          "line": 728,
+          "name": "report transport output cancellation without closing the established engine inbound"
+        },
+        {
+          "line": 741,
+          "name": "complete when transport output cancels before a deferred initial close is pushed"
+        },
+        {
+          "line": 759,
+          "name": "report transport output cancellation after the engine outbound has closed"
+        },
+        {
+          "line": 779,
+          "name": "report cancellation after transport input completes without closing inbound ($engine, buffered=$bufferedInput)"
+        },
+        {
+          "line": 810,
+          "name": "preserve an unwrap failure during transport output cancellation ($engine)"
+        },
+        {
+          "line": 835,
+          "name": "drain accepted plaintext when transport input completes during cancellation with $closing"
+        },
+        {
+          "line": 852,
+          "name": "terminate when both outputs are cancelled with $closing and silent transport input"
+        },
+        {
+          "line": 863,
+          "name": "fail transport when upstream fails during delayed cancellation"
+        },
+        {
+          "line": 884,
+          "name": "preserve the accepted batch when upstream completes during delayed cancellation"
+        },
+        {
+          "line": 902,
+          "name": "close promptly on output cancellation during the initial handshake"
+        },
+        {
+          "line": 914,
+          "name": "drain only the current session before a queued renegotiation on output cancellation"
+        },
+        {
+          "line": 935,
+          "name": "complete when inbound closes before a deferred user batch runs"
+        },
+        {
+          "line": 948,
+          "name": "flush deferred cipher bytes before completing after inbound close"
+        },
+        {
+          "line": 969,
+          "name": "wrap pending engine output before completing after inbound close"
+        },
+        {
+          "line": 982,
+          "name": "grow an empty transport buffer and return only unique pooled buffers after termination"
+        },
+        {
+          "line": 1013,
+          "name": "return to a pooled output buffer after a handshake lowers the capacity requirement"
+        },
+        {
+          "line": 1048,
+          "name": "flush deferred cipher bytes before retrying an overflow without growing the buffer"
+        },
+        {
+          "line": 1084,
+          "name": "share one allocation between the three initial transport buffers"
+        },
+        {
+          "line": 1107,
+          "name": "avoid querying session sizes for an ordinary partial record"
+        },
+        {
+          "line": 1123,
+          "name": "grow inbound buffers after session sizes increase (application size $applicationSize)"
+        }
+      ],
+      "lines": 1176
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala": {
+      "cases": [
+        {
+          "line": 447,
+          "name": "work in mode ${commPattern.name} while sending ${scenario.name}"
+        },
+        {
+          "line": 481,
+          "name": "emit an error if the TLS handshake fails certificate checks"
+        },
+        {
+          "line": 510,
+          "name": "abort the transport when session verification fails"
+        },
+        {
+          "line": 534,
+          "name": "reliably cancel subscriptions when TransportIn fails early"
+        },
+        {
+          "line": 559,
+          "name": "reliably cancel subscriptions when UserIn fails early"
+        },
+        {
+          "line": 582,
+          "name": "complete if TLS connection is truncated"
+        },
+        {
+          "line": 615,
+          "name": "verify hostname"
+        },
+        {
+          "line": 646,
+          "name": "pass through data"
+        }
+      ],
+      "lines": 659
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportBackpressureSpec.scala": {
+      "cases": [
+        {
+          "line": 131,
+          "name": "wait for ciphertext demand when peer data arrives mid-flight with $protocol"
+        }
+      ],
+      "lines": 149
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala": {
+      "cases": [
+        {
+          "line": 265,
+          "name": "complete without truncation before the initial handshake ($engine, $protocol)"
+        },
+        {
+          "line": 276,
+          "name": "report cancellation with no buffered input and preserve session validity ($engine, $protocol, $closing)"
+        },
+        {
+          "line": 291,
+          "name": "stop when the plaintext output cancels while the truncation report waits ($engine, $protocol, $closing)"
+        },
+        {
+          "line": 304,
+          "name": "report cancellation during renegotiation of an established session ($engine)"
+        },
+        {
+          "line": 323,
+          "name": "report cancellation after the plaintext input completes ($engine, $protocol)"
+        },
+        {
+          "line": 340,
+          "name": "report a truncated session when buffered inbound records cannot all be delivered ($engine, $protocol)"
+        },
+        {
+          "line": 362,
+          "name": "still deliver a single buffered record before reporting truncation ($engine, $protocol)"
+        },
+        {
+          "line": 380,
+          "name": "cancel plaintext input before waiting to deliver buffered input ($engine, $protocol)"
+        },
+        {
+          "line": 396,
+          "name": "finish an already initiated close handshake after transport output cancellation ($engine, $protocol)"
+        },
+        {
+          "line": 411,
+          "name": "report truncation when transport output is cancelled without demand for close_notify ($engine, $protocol)"
+        },
+        {
+          "line": 427,
+          "name": "stop waiting for the peer close when both outputs are cancelled ($engine, $protocol)"
+        },
+        {
+          "line": 439,
+          "name": "report cancellation of a partial record without waiting for more ciphertext ($engine, $protocol)"
+        },
+        {
+          "line": 454,
+          "name": "assemble a partial record while the transport output stays open ($engine, $protocol)"
+        },
+        {
+          "line": 472,
+          "name": "report a truncated session when the buffered records outnumber the plaintext demand ($engine, $protocol)"
+        },
+        {
+          "line": 494,
+          "name": "deliver every buffered record while the transport output stays open ($engine, $protocol)"
+        },
+        {
+          "line": 519,
+          "name": "cancel its read side when plaintext arrives after the transport output was cancelled ($protocol)"
+        }
+      ],
+      "lines": 541
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TlsEngineSelectionSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "ignore blank system properties and use the configured value"
+        },
+        {
+          "line": 32,
+          "name": "let non-blank system properties override the configured value"
+        }
+      ],
+      "lines": 37
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/SslTlsOptions.scala": {
+      "lines": 295
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsEngineHelpers.scala": {
+      "lines": 90
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala": {
+      "lines": 1303
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala": {
+      "lines": 224
+    }
+  },
+  "ref": "v2.0.0"
+}

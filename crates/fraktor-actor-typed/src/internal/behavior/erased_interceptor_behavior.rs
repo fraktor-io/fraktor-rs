@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Type-erased interface for an intercepted behavior whose inner message type
+//! may differ from its outer message type `O`.
+
+use alloc::boxed::Box;
+use core::{any::Any, fmt};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+
+use crate::{
+  behavior::{AnyBehaviorInterceptor, Behavior, Signal},
+  context::ActorContext,
+  internal::supervision::SupervisorSignal,
+};
+
+/// Object-safe interface implemented by [`InterceptorBehavior`](crate::internal::behavior::InterceptorBehavior)
+/// so [`Behavior<O>`] can hold interceptors with arbitrary inner message type `I`.
+pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
+  /// Starts the nested behavior if it is deferred, returning `Some(replaced)`
+  /// when the nested behavior changed or `None` when it is unchanged.
+  fn start_nested(&self, ctx: &mut dyn ActorContext<O>) -> Result<Option<Behavior<O>>, ActorError>;
+
+  /// Delivers a statically typed outer message `O` to the interceptor.
+  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<Behavior<O>, ActorError>;
+
+  /// Delivers a type-erased message, routing through `around_receive` when it
+  /// matches `O` or bypassing directly to the nested behavior otherwise.
+  fn receive_any(&self, ctx: &mut dyn ActorContext<O>, message: Box<dyn Any + Send>)
+    -> Result<Behavior<O>, ActorError>;
+
+  /// Delivers a signal through `around_signal`.
+  fn receive_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<O>, ActorError>;
+
+  /// Delivers an internal supervision signal through `around_supervisor_signal`.
+  fn receive_supervisor_signal(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    signal: SupervisorSignal,
+  ) -> Result<Behavior<O>, ActorError>;
+
+  /// Returns whether `predicate` holds for this interceptor or any interceptor
+  /// nested beneath it in the behavior stack.
+  fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool;
+
+  /// Formats this intercepted behavior for `Debug`.
+  fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result;
+}

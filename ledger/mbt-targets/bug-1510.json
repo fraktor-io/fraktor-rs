@@ -1,0 +1,18 @@
+{
+  "issue": 1510,
+  "behavior": "Subscribers（Listeners）は購読者を ActorRef::compare_to（Pekko の ActorRef.compareTo）の順に持ち、WithSubscribers と broadcast はその順に走査する。compare_to が等しい購読者は1つと数える",
+  "spec": "crates/fraktor-actor/specs/listeners_order.qnt",
+  "module": "listeners_order",
+  "run": "listenersAreWalkedInTheOrderTest",
+  "replay": "listeners-order",
+  "evidence": {
+    "operation": "compare_to の順と、パスの文字列の順と、id の順がそれぞれ違う5つのハンドルを、Subscribers に Subscribe と Unsubscribe で足し引きし、そのたびに WithSubscribers で走査する",
+    "observation": "走査は登録の順によらず compare_to の順になり、同じハンドルの2度目の Subscribe は何も足さない",
+    "pending": {
+      "reach": "listeners_order_matches_quint_spec の再生は手元の cargo test（--include-ignored）で通したが、CI の run の記録はまだない",
+      "quint": "stepBugRegistrationOrder で invariant が破れることを手元の quint run で、bugRegistrationOrderBreaksTheOrderTest で not(invariant) を手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "rust_rejects_traces_that_walk_in_registration_order が stepBugRegistrationOrder の版を bugListen の段の walk の違いで退けることを手元の cargo test で通したが、CI の run の記録はまだない",
+      "before_fix": "Subscribers::add を修正前の形（登録順に push）に戻すと、正の再生 listeners_order_matches_quint_spec が State invariant failed で落ちることを手元で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

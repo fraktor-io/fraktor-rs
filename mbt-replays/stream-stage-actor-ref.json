@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stage_actor_ref.qnt",
+  "source": "crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/stage_actor_ref_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/stage_actor_ref_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-stage-actor-ref-mutants",
+    "stream-stage-actor-ref-skip-kill-warning"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "fraktor_stream_kernel",
+  "job": "check",
+  "step": "cargo test",
+  "test": "kernel::stage_actor::stage_actor_mailbox::tests::stage_actor_ref_mbt_test::stage_actor_ref_runs_replay_on_interpreter"
+}

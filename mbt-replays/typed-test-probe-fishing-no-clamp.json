@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/typed_test_probe_fishing.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_test_probe_fishing_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_test_probe_fishing_mbt_test",
+  "test": "typed_test_probe_fishing_rejects_an_unclamped_inner_block",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_test_probe_fishing_no_clamp_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

@@ -1,0 +1,77 @@
+[workspace]
+members = [
+    "crates/fraktor-actor",
+    "crates/fraktor-actor-adaptor-std",
+    "crates/fraktor-actor-adaptor-tokio",
+    "crates/fraktor-actor-kernel",
+    "crates/fraktor-actor-kernel-domain",
+    "crates/fraktor-actor-port",
+    "crates/fraktor-actor-typed",
+    "crates/fraktor-actor-typed-domain",
+    "crates/fraktor-remote-kernel",
+    "crates/fraktor-remote-kernel-domain",
+    "crates/fraktor-remote-port",
+    "crates/fraktor-stream",
+    "crates/fraktor-stream-adaptor-deflate",
+    "crates/fraktor-stream-adaptor-std",
+    "crates/fraktor-stream-adaptor-zstd",
+    "crates/fraktor-stream-kernel",
+    "crates/fraktor-stream-kernel-domain",
+    "crates/fraktor-stream-port",
+    "crates/fraktor-stream-testkit",
+    "crates/fraktor-testkit",
+    "crates/fraktor-testkit-typed",
+    "examples",
+]
+resolver = "2"
+
+[workspace.lints.rust]
+dropping_copy_types = "deny"
+
+[workspace.lints.clippy]
+bool_comparison = "deny"
+clone_on_copy = "deny"
+cmp_null = "deny"
+dbg_macro = "deny"
+empty_enums = "deny"
+eq_op = "deny"
+from_over_into = "deny"
+if_same_then_else = "deny"
+len_without_is_empty = "deny"
+manual_assert = "deny"
+manual_let_else = "deny"
+manual_map = "deny"
+manual_ok_or = "deny"
+manual_strip = "deny"
+match_like_matches_macro = "deny"
+naive_bytecount = "deny"
+needless_bool = "deny"
+needless_borrow = "deny"
+no_effect = "deny"
+print_stdout = "deny"
+redundant_field_names = "deny"
+redundant_pattern = "deny"
+redundant_static_lifetimes = "deny"
+todo = "deny"
+trivially_copy_pass_by_ref = "deny"
+unimplemented = "deny"
+unnecessary_struct_initialization = "deny"
+unnecessary_to_owned = "deny"
+unnecessary_wraps = "deny"
+unreachable = "deny"
+unused_async = "deny"
+unused_self = "deny"
+wrong_self_convention = "deny"
+
+# The tests build fraktor-actor at opt-level 1 (#813). ActorSystemSpec case 11
+# creates and stops 3 x 50000 top-level actors on one thread and must answer
+# within 20 seconds, as the original does; unoptimized, it took 13.7 seconds on
+# a hosted runner and timed out on a slower one. At opt-level 1 it took 3.5 to
+# 4.0 seconds, and the build and run of the workspace tests together took no
+# longer (measured in run 47173686580 of #814).
+[profile.test.package.fraktor-actor]
+opt-level = 1
+
+# The kernel's code, which case 11 runs, moved to its own crate (#950).
+[profile.test.package.fraktor-actor-kernel]
+opt-level = 1

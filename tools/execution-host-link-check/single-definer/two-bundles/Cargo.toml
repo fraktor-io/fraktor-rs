@@ -1,0 +1,6 @@
+# A graph with two versions of the single-definer bundle, as one with two
+# releases of fraktor-actor on the same port would be. Both declare the same
+# `links`, so Cargo must refuse to resolve it. No Cargo.lock: none can exist.
+[workspace]
+members = ["user"]
+resolver = "2"

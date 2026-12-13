@@ -1,0 +1,24 @@
+{
+  "issue": 1205,
+  "behavior": "ActorSystem::actor_of は ref をすぐ返し、user guardian の番で開始する。Pool の routee の拒否は生成の拒否ではなく guardian の失敗になり、系が止まる。キューの失敗は初期化の失敗になる",
+  "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
+  "module": "top_level_attach",
+  "run": "routeeRefusalFailsTheGuardianTest",
+  "replay": "top-level-attach",
+  "evidence": {
+    "operation": "routee の path の deployment が未登録の dispatcher を指す系で、routee 1つの Pool を try_actor_of で /user/top に付け、系を回す前にメッセージを1通送り、系を回す",
+    "observation": "try_actor_of は ref を返す。系を回すまで何も失敗しない。回すと head は始まらずに止まり、送ったメッセージは dead letters に行き、user guardian の失敗で系が止まる",
+    "rust": {
+      "target": "bug-1205",
+      "replay": "top-level-attach-refuse-pool",
+      "fixture_key": "routeeRefusalReturnsTheHandleTest",
+      "detail": "RefusePool の変異では attachPoolWith(true) で ref が返らない（修正前の同期の拒否）。実装は ref を返すので再生が退けた"
+    },
+    "pending": {
+      "reach": "CI の check ジョブで top_level_attach_replays_its_runs を通した記録を、PR の CI の後に足す",
+      "quint": "RefusePool の変異で routeeRefusalFailsTheGuardian が破れることを手元の quint run で確かめた。CI の記録はまだない",
+      "rust": "変異の再生 top_level_attach_rejects_a_refused_pool の CI の記録はまだない",
+      "before_fix": "修正前の実装（段1の PR #1329 の head）では try_actor_of が Err を返し、正の run の再生が attachPoolWith(true) の段で失敗する。CI での実測はしていない（probe ブランチを使わない決まり）"
+    }
+  }
+}

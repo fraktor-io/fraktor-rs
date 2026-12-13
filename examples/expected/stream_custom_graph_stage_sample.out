@@ -1,0 +1,5 @@
+before-exec: running_stages=3 suspended=true
+after-exec: processed=9 completed=true filter_counts=(1, 1)
+collected: [(2, 2), (4, 6), (6, 12)]
+lifecycle: ["filter-sum:pre_start", "filter-sum:post_stop"]
+detacher: before_pull=(true, true, false) delivered=Some(100) after_pull=(false, true, true)

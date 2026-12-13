@@ -1,0 +1,17 @@
+{
+  "issue": 2474,
+  "behavior": "未定義の初期状態で initialize が失敗した後は、失敗後に開始して取り消さなかったタイマーだけが残る。",
+  "spec": "crates/fraktor-actor/specs/fsm_failed_initialize_timers.qnt",
+  "module": "fsm_failed_initialize_timers",
+  "run": "stopAfterAFailedInitializeKeepsLaterTimersTest",
+  "replay": "fsm-failed-initialize-timers",
+  "evidence": {
+    "operation": "構築中の開始、未定義状態での初期化、再登録と取消を経て FSM を起動・停止する。",
+    "observation": "起動時と停止後の executor の名前付き予約を照合する。",
+    "pending": {
+      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugKeepsTimersTest、bugStopEndsLaterTimersTest が破る不変条件を検査する。CI ジョブは未公開。",
+      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+    }
+  }
+}

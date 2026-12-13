@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The facts every log event carries.
+
+use crate::kernel::actor::logging::log_level::LogLevel;
+use crate::kernel::actor::logging::ActorLogClass;
+use crate::kernel::actor::logging::LogMarker;
+use crate::kernel::actor::logging::Mdc;
+use crate::kernel::actor::logging::MdcValue;
+
+/// The facts that every log event carries.
+///
+/// Mirrors `org.apache.pekko.event.Logging.LogEvent`. Like Pekko's, an event
+/// records the wall-clock time and the thread of its creation, which the
+/// execution host gives; a host without them leaves both `None`. The kind of
+/// a cause is reported as its name, which is what
+/// `org.apache.pekko.event.Logging.LogEventWithCause` lets a filter compare.
+use core::any::TypeId;
+pub trait LogEvent {
+  /// Returns the severity of this event.
+  fn level(&self) -> LogLevel;
+
+  /// Returns the source of this event.
+  fn log_source(&self) -> &str;
+
+  /// Returns the numeric class of the source of this event.
+  fn log_class(&self) -> i32;
+
+  /// Returns the concrete type of the source actor when known. The default is `None`.
+  fn actor_log_class(&self) -> Option<ActorLogClass> {
+    None
+  }
+
+  /// Returns the explicit logger name set on this event, if any.
+  ///
+  /// Mirrors the custom logger name set via `ActorContext.setLoggerName` on a
+  /// typed actor. When `None`, consumers fall back to [`LogEvent::actor_log_class`]
+  /// or [`LogEvent::log_source`].
+  fn logger_name(&self) -> Option<&str> {
+    None
+  }
+
+  /// Returns the message of this event, or `None` when the event has none.
+  ///
+  /// Mirrors `LogEvent.message`, which "may be any object or null"
+  /// (Logging.scala:765). The failure log passes `cause.getMessage`, so a
+  /// failure without a message is logged with `None`.
+  fn message(&self) -> Option<&str>;
+
+  /// Returns the extra values added to the diagnostic context.
+  fn mdc(&self) -> &Mdc;
+
+  /// Returns the name of the cause, or `None` when the event has no cause.
+  fn cause_name(&self) -> Option<&str>;
+
+  /// Returns the message of the cause, or `None` when the event carries
+  /// none.
+  ///
+  /// Mirrors `LogEventWithCause.cause.getMessage`, which Pekko's
+  /// `ErrorFilter` matches a filter's text against as well as the
+  /// event's own message. The default is `None`, so an event kind that
+  /// carries no cause message answers as it did before.
+  fn cause_message(&self) -> Option<&str> {
+    None
+  }
+
+  /// Returns the milliseconds since the Unix epoch this event was made at,
+  /// or `None` when the host has no wall clock.
+  ///
+  /// Mirrors `LogEvent.timestamp`. The default is `None`.
+  fn timestamp(&self) -> Option<i64> {
+    None
+  }
+
+  /// Returns the name of the thread this event was made on, or `None` when
+  /// the host cannot name it.
+  ///
+  /// Mirrors `LogEvent.thread.getName`. The default is `None`.
+  fn thread_name(&self) -> Option<&str> {
+    None
+  }
+  /// Returns the marker this event carries, if any.
+  ///
+  /// Mirrors `LogEventWithMarker.marker`. The default is `None`, so an
+  /// unmarked event kind or external implementor answers as it did before.
+  fn marker(&self) -> Option<&LogMarker> {
+    None
+  }
+
+  /// Returns the name of the marker this event carries, if any.
+  ///
+  /// Mirrors `LogEventWithMarker.marker.name`.
+  fn marker_name(&self) -> Option<&str> {
+    self.marker().map(LogMarker::name)
+  }
+
+  /// Returns the value of the marker property named `key`, if any.
+  ///
+  /// Mirrors `LogEventWithMarker.marker.properties.get(key)`.
+  fn marker_property(&self, key: &str) -> Option<&MdcValue> {
+    self.marker().and_then(|marker| marker.properties().get(key))
+  }
+
+  /// Returns the `TypeId` of the concrete cause value, when the event carries
+  /// one.
+  ///
+  /// Pekko's `LogEventWithCause.cause` is a `Throwable`, so a filter compares
+  /// the runtime class of the cause (`ClassTag.runtimeClass`). The port keeps
+  /// the cause value itself, and this answers with its exact type. The default
+  /// is `None`, so an event kind that carries no cause value answers as it did
+  /// before.
+  fn cause_type_id(&self) -> Option<TypeId> {
+    None
+  }
+}

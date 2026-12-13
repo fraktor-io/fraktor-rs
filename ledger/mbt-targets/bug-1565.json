@@ -1,0 +1,21 @@
+{
+  "issue": 1565,
+  "behavior": "Pinned の dispatcher のアクターを止めると、その実行器の slot は預かった切符と一緒に dispatcher の実行器の表から外れ、slot の番号は次の実行器に使い回されない",
+  "spec": "crates/fraktor-actor/specs/dispatcher_pool_slots.qnt",
+  "module": "dispatcher_pool_slots",
+  "run": "removedSlotsLeaveTheTableTest",
+  "replay": "dispatcher-pool-slots",
+  "evidence": {
+    "operation": "Pinned の実行器を 1 つ足し、切符を預け、外し、外した slot に切符を預け、次の実行器を足して切符を預ける",
+    "observation": "外した slot は表に無く、預けた切符も残らない。外した後に預けた切符は預からない。次の実行器は新しい slot を得る",
+    "reach": {
+      "fixture_key": "removedSlotsLeaveTheTableTest",
+      "detail": "#1843 の merge group の kernel-no-std で、dispatcher_pool_slots_replay が本物の DispatcherPool で各段の slot の有無と預かった切符の数をモデルと比べて通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47917227027/job/146970313924"
+    },
+    "pending": {
+      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "rust": "負の対照（dispatcher-pool-slots-keeps-removed-slots）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

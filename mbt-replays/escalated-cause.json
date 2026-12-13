@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "source": "crates/fraktor-actor/tests/escalate_supervision_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "escalate_supervision_replay_test",
+  "test": "an_escalated_failure_keeps_the_childs_cause",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/escalate_supervision_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

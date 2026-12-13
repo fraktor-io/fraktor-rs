@@ -1,0 +1,3 @@
+{
+"bugPublishDeliversStaleBreaksInvariantTest":[{"action":"init","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}},{"action":"subscribe(Present({ who: A1 }), At)","observed":{"delivered":{"#set":[]},"mutated":true,"outcome":{"tag":"Changed","value":{"value":true}}}},{"action":"bugPublishDeliversStale(At, A3)","observed":{"delivered":{"#set":[{"tag":"A1","value":{"#tup":[]}},{"tag":"A3","value":{"#tup":[]}}]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}}]
+}

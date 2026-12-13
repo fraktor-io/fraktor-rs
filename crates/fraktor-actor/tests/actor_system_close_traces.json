@@ -1,0 +1,4 @@
+{
+"closeDrivesToTheEndTest":[{"log":[]},{"log":["hook"]},{"log":["hook","answer"]},{"log":["hook","answer","hookDone","terminated"]},{"log":["hook","answer","hookDone","terminated","closeOk"]}],
+"closeTimesOutTest":[{"log":[]},{"log":["hook"]},{"log":["hook"]},{"log":["hook","closeTimedOut"]}]
+}

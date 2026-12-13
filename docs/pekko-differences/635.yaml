@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: 境界の `close` が panic したときの終了
+pekko_source: '`ActorSystem.scala:1093`（`registerOnTermination(stopScheduler())`）、`ActorSystem.scala:1335-1364`（`TerminationCallbacks` は callback を `andThen` でつなぐ）'
+current_behavior: 原典は閉じる処理を終了 callback として一度だけ走らせ、失敗してもログに残して終了を完了させ、`terminate` は例外を投げない。std では原典どおりにする。catcher のある系（std の `ChannelBoundary` は既定の catcher `UnwindCatcher` を返す）では、境界の `close` を一度だけ catcher の下で呼び、panic を EventStream の `Error` に出して終了を最後まで進め、呼び手には伝えない。`no_std` の核は `catch_unwind` を持たず、catcher を返さない境界の上で catcher を渡さない系では、`close` の panic が呼び手まで巻き戻る。この場合も `close` は一度だけ試し、終了後の配送は系の側で捨て、終了の future は完了する。ただし巻き戻りの途中では境界の掃除（`poll`）を飛ばすので、`close` の時点でまだ境界にある配送は、次の駆動が取り出して捨てるまで（駆動が来なければ境界が捨てられるまで）境界に残る（`crates/fraktor-actor/tests/boundary_close_failure_test.rs`）
+issue: '#635'
+resolution_plan: 直さない（環境の違い）
+status: —

@@ -1,0 +1,58 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/protobuf/ArteryControlFormats.proto": {
+      "lines": 102
+    },
+    "remote/src/main/resources/reference.conf": {
+      "lines": 1328
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/MessageSerializer.scala": {
+      "lines": 114
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala": {
+      "lines": 1145
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala": {
+      "lines": 857
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala": {
+      "lines": 582
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala": {
+      "lines": 144
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala": {
+      "lines": 362
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala": {
+      "cases": [
+        {
+          "line": 77,
+          "name": "be able to encode and decode headers with compressed literals"
+        },
+        {
+          "line": 107,
+          "name": "be able to encode and decode headers with uncompressed literals"
+        },
+        {
+          "line": 140,
+          "name": "be able to encode and decode headers with mixed literals"
+        },
+        {
+          "line": 197,
+          "name": "be able to encode and decode headers with mixed literals and payload"
+        },
+        {
+          "line": 226,
+          "name": "produce an identical copy"
+        }
+      ],
+      "lines": 250
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala": {
+      "lines": 266
+    }
+  },
+  "ref": "v2.0.0"
+}

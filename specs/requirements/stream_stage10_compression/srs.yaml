@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_compression
+domain_code: SCO
+requirements:
+- id: SRS-SCO-000
+  parent: null
+  title: Pekko v2.0.0 との Compression（gzip・deflate・zstd の圧縮・復号・設定検証）互換
+  description: 圧縮ステージの finish と close、gzip と deflate の復号の member 境界と打ち切り、zstd の設定検証と native 文脈の解放が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Compression.scala:35-221
+- id: SRS-SCO-001
+  parent: SRS-SCO-000
+  title: 圧縮ステージの finish と資源の解放
+  description: 上流完了で finish の出力を放出してから完了し、停止時に圧縮器の文脈と辞書をちょうど1回閉じること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/CompressionUtils.scala:31-63
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdCompressor.scala:42-114
+- id: SRS-SCO-002
+  parent: SRS-SCO-000
+  title: gzip と deflate の復号
+  description: gzip は member の境界でだけ完了して途中の打ち切りと壊れたヘッダや trailer で失敗し、連結した member を続けて復号し、deflate は途中の打ち切りでも完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressorBase.scala:42-62
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala:29-73
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressor.scala:28-38
+- id: SRS-SCO-003
+  parent: SRS-SCO-000
+  title: zstd の設定と辞書の検証
+  description: level・windowLog・辞書の切り出し範囲を原典と同じ範囲で検証すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/ZstdCompressionSettings.scala:37-44
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDictionaryImpl.scala:32-36
+- id: SRS-SCO-004
+  parent: SRS-SCO-000
+  title: zstd の復号と文脈の解放
+  description: zstd の復号ステージは残りの入力と zstd が抱える出力を復号し終えてから frame の境界でだけ完了し、frame の途中の終わりで失敗し、文脈をちょうど1回閉じること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala:52-139
+  - stream/src/main/scala/org/apache/pekko/stream/ZstdDecompressionSettings.scala:36-39

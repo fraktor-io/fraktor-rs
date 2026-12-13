@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "basic_sources_sinks_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "basic_sources_sinks_runs_replay",
+  "selection_tracking_issue": 1889
+}

@@ -1,0 +1,17 @@
+{
+  "issue": 1925,
+  "behavior": "start_default_loggers は、原典の addLogger と同じくロガーごとに InitializeLogger を ask して logger-startup-timeout まで返事を待つ。返事が無ければ原典の文面の Warning を publish し、返事が LoggerInitialized でなければ LoggerInitializationException を原因に持つ ConfigurationException を返し、loggers とログの水準を更新しない",
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "module": "event_stream_subscriptions",
+  "run": "silentLoggerIsNotStartedTest",
+  "replay": "event-stream-subscriptions-silent-logger",
+  "evidence": {
+    "operation": "function reference のロガーを Info で始めた後、返事をしない形にして Debug で始め直し、Debug を publish する",
+    "observation": "始め直しは失敗し、Warning が1件出て、ログの水準は Info のまま、Debug はロガーに届かない",
+    "pending": {
+      "quint": "bugStartWithoutWaitingBreaksTheInvariantTest で not(invariant) を手元の quint test で確かめた。CI の記録はまだない",
+      "rust": "再生 event-stream-subscriptions-mutants が変異 start-without-waiting を StartSilentLogger の段の start の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "add_logger を返事を待たずに購読させる形に戻すと、event_stream_test の返事をしない・違う返事・途中で失敗の3件と #1844 の試験が blocking-api の有無の両方で落ちることを手元で確かめた。CI の記録はまだない"
+    }
+  }
+}

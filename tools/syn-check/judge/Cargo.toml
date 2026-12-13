@@ -1,0 +1,8 @@
+[package]
+name = "syn-check-judge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rules of syn-check written as data, and the small engine that reads them. Aeneas translates the engine to Lean (tools/lean/syn-check)."
+
+[dependencies]

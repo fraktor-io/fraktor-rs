@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "source": "crates/fraktor-actor/tests/death_watch_debug_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "death_watch_debug_mbt_test",
+  "test": "death_watch_debug_replays_watch_changes_and_disabled_logging",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/death_watch_debug_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

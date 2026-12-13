@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/consistent_hashing_router.qnt",
+  "main": "consistent_hashing_router",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

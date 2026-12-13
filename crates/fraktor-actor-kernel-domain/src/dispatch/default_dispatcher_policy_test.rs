@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use super::{ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag};
+
+#[test]
+fn pinned_registration_sets_pinned_even_for_default_id() {
+  assert_eq!(DefaultDispatcherPolicy::kind_after_registration(true, None, true), DispatcherKindTag::Pinned);
+  assert_eq!(
+    DefaultDispatcherPolicy::kind_after_registration(true, Some(DispatcherKindTag::Default), true),
+    DispatcherKindTag::Pinned
+  );
+  assert_eq!(DefaultDispatcherPolicy::kind_after_registration(false, None, true), DispatcherKindTag::Pinned);
+}
+
+#[test]
+fn shared_registration_restores_default_for_default_id_and_fork_join_for_others() {
+  assert_eq!(
+    DefaultDispatcherPolicy::kind_after_registration(true, Some(DispatcherKindTag::Pinned), false),
+    DispatcherKindTag::Default
+  );
+  assert_eq!(
+    DefaultDispatcherPolicy::kind_after_registration(false, Some(DispatcherKindTag::Pinned), false),
+    DispatcherKindTag::ForkJoin
+  );
+  assert_eq!(
+    DefaultDispatcherPolicy::kind_after_registration(false, Some(DispatcherKindTag::Balancing), false),
+    DispatcherKindTag::Balancing
+  );
+}
+
+#[test]
+fn resolve_kind_prefers_configured_kind_over_implicit_default() {
+  assert_eq!(
+    DefaultDispatcherPolicy::resolve_kind(true, false, Some(DispatcherKindTag::Pinned)),
+    Some(DispatcherKindTag::Pinned)
+  );
+  assert_eq!(DefaultDispatcherPolicy::resolve_kind(true, false, None), Some(DispatcherKindTag::Default));
+  assert_eq!(DefaultDispatcherPolicy::resolve_kind(false, true, None), Some(DispatcherKindTag::ForkJoin));
+  assert_eq!(DefaultDispatcherPolicy::resolve_kind(false, false, None), None);
+}
+
+#[test]
+fn pinned_default_is_never_overridden_by_bootstrap_context() {
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(true, false, true));
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, false, true));
+  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(true, true, false));
+  assert!(!DefaultDispatcherPolicy::allows_bootstrap_override(false, true, false));
+  assert!(DefaultDispatcherPolicy::allows_bootstrap_override(false, false, false));
+}
+
+#[test]
+fn actor_placement_chooses_dedicated_pinned_when_default_is_pinned() {
+  assert_eq!(DefaultDispatcherPolicy::actor_placement(true, false), ActorExecutorPlacement::SharedPoolSlot);
+  assert_eq!(DefaultDispatcherPolicy::actor_placement(true, true), ActorExecutorPlacement::SharedPoolSlot);
+  assert_eq!(DefaultDispatcherPolicy::actor_placement(false, true), ActorExecutorPlacement::DedicatedPinnedExecutor);
+  assert_eq!(DefaultDispatcherPolicy::actor_placement(false, false), ActorExecutorPlacement::Manual);
+}

@@ -1,0 +1,19 @@
+{
+  "issue": 1869,
+  "tracking_issue": 1869,
+  "behavior": "debug.lifecycle 有効時に親が子を受け持ったステップでは now supervising を必ず出力し、restarting・restarted・stopping・stopped のライフサイクルログも双方向不変条件で縛る（Pekko v2.0.0 ActorCell.scala:674-675,712-719・FaultHandling.scala:99,206,270-271,290）",
+  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "module": "death_watch_debug",
+  "run": "supervisionOrderTest",
+  "replay": "death-watch-debug-supervision",
+  "evidence": {
+    "operation": "death_watch_debug.qnt の NoSupervise・LogWhileStopping・MissingLifecycleLog 変異と lifecycleRestartAndStopTest を実行し、fixture を death_watch_debug_mbt_test で本物の ActorSystem に再生する",
+    "observation": "修正前は NoSupervise が旧 invariant を破らず通過していた。修正後は双方向 supervisionInvariant により NoSupervise・LogWhileStopping・MissingLifecycleLog のすべてが not(invariant) で破れ、Rust MBT も正の 5 run の一致と 4 種の変異拒否を確認する",
+    "pending": {
+      "reach": "death_watch_debug_replays_the_parent_supervise_turn が supervisionOrderTest・supervisionDisabledTest・lifecycleRestartAndStopTest を本物の ActorSystem で再生し、手元の cargo test（6/6）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で NoSupervise が invariant を破らないことを Fail First で確認し、修正後は 9 本の quint test・quint run（1000 traces）・quint verify（5 秒）を手元で通した。CI の run の記録はまだない",
+      "rust": "death_watch_debug_rejects_a_parent_without_its_supervise_turn と death_watch_debug_rejects_missing_lifecycle_logs を含む 6 本が手元の cargo test で通ったが、CI の run の記録はまだない",
+      "before_fix": "修正前の death_watch_debug.qnt の supervisionInvariant は片方向の含意のみで、Fail First（failFirst_NoSupervise）が旧 invariant を破らず失敗した。CI の run の記録はまだない"
+    }
+  }
+}

@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// `TracingLogger` behaviour that `Slf4jLoggerSpec` does not check (#1219).
+
+use std::slice;
+mod support {
+  mod captured_event;
+  mod tracing_capture;
+
+  pub(super) use captured_event::CapturedEvent;
+  pub(super) use tracing_capture::TracingCapture;
+}
+
+use std::{
+  sync::{Arc, Mutex},
+  thread,
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::TracingLogger;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    logging::{
+      Error, Info, LogClass, LogLevel, LogMarker, LogMarkerAdapter, LogPublisher, LoggerInitialized, Mdc, MdcValue,
+      Warning,
+    },
+    supervision::{ActorError, FailureCause},
+    Props, UnhandledMessage,
+  },
+  event::EventClass,
+  message::Message,
+};
+use fraktor_testkit::fraktorspec::FraktorSpec;
+use support::{CapturedEvent, TracingCapture};
+use tracing_core::metadata::Level;
+
+fn start(system_name: &str) -> (FraktorSpec, &'static TracingCapture) {
+  let capture = TracingCapture::install();
+  let mut spec = FraktorSpec::new(system_name);
+  let logger = spec.system_mut().actor_of(Props::new(TracingLogger::new));
+  spec.system().event_stream().start_default_loggers(&[logger], LogLevel::Info).expect("the loggers start");
+  (spec, capture)
+}
+
+#[test]
+fn a_message_that_is_not_a_log_event_is_unhandled() {
+  TracingCapture::install();
+  let mut spec = FraktorSpec::new("TracingLoggerUnhandled");
+  let seen: Arc<Mutex<Vec<UnhandledMessage>>> = Arc::new(Mutex::new(Vec::new()));
+  let sink = Arc::clone(&seen);
+  let listener = spec.system_mut().function_ref("unhandled", move |_sender: Option<&ActorRef>, message: Message| {
+    if let Some(unhandled) = message.downcast_ref::<UnhandledMessage>() {
+      sink.lock().unwrap().push(unhandled.clone());
+    }
+  });
+  spec.system().event_stream().subscribe(Some(listener), EventClass::of::<UnhandledMessage>());
+  let logger = spec.system_mut().actor_of(Props::new(TracingLogger::new));
+  spec
+    .system()
+    .event_stream()
+    .start_default_loggers(slice::from_ref(&logger), LogLevel::Info)
+    .expect("the loggers start");
+
+  logger.tell(String::from("not a log event"), spec.system().dead_letters());
+  logger.tell(LoggerInitialized, spec.system().dead_letters());
+
+  let is_ours = |unhandled: &UnhandledMessage| {
+    unhandled.message().downcast_ref::<String>().is_some_and(|text| text == "not a log event")
+  };
+  spec
+    .await_cond(|| seen.lock().unwrap().iter().any(is_ours) && seen.lock().unwrap().len() >= 2, Duration::from_secs(5));
+  let seen = seen.lock().unwrap();
+  assert_eq!(seen.len(), 2, "the stray messages are unhandled, the logger's own LoggerInitialized is not");
+  assert!(seen.iter().all(|unhandled| unhandled.recipient() == &logger));
+  assert!(seen.iter().any(|unhandled| unhandled.message().is::<LoggerInitialized>()));
+  drop(seen);
+  spec.terminate();
+}
+
+#[test]
+fn a_str_value_in_the_diagnostic_context_is_its_text() {
+  const SOURCE: &str = "TracingLoggerStrMdc";
+  let (mut spec, capture) = start("TracingLoggerStrMdc");
+  let mut mdc = Mdc::new();
+  mdc.insert(String::from("user"), MdcValue::new("alice"));
+  mdc.insert(String::from("count"), MdcValue::from(3_i32));
+  let mut log = LogPublisher::new(&spec.system().event_stream(), SOURCE, LogClass::new(0));
+  log.set_mdc(Some(&mdc));
+  log.log::<&str>(LogLevel::Info, "with a str", &[]);
+
+  let pick = |event: &CapturedEvent| event.field("pekkoSource") == Some(SOURCE);
+  spec.await_cond(|| !capture.events(pick).is_empty(), Duration::from_secs(5));
+  let event = capture.events(pick).remove(0);
+  assert_eq!(event.level, Level::INFO);
+  assert_eq!(event.target, SOURCE);
+  assert_eq!(
+    event.names(),
+    [
+      "message",
+      "count",
+      "pekkoAddress",
+      "pekkoSource",
+      "pekkoTimestamp",
+      "pekkoUid",
+      "sourceActorSystem",
+      "sourceThread",
+      "user"
+    ]
+  );
+  assert_eq!(event.field("user"), Some("alice"));
+  assert_eq!(event.field("count"), Some("3"));
+  spec.terminate();
+}
+
+/// Pekko puts a marker's properties in SLF4J's MDC (`Slf4jLogger.scala:137-143`),
+/// apart from the message, the marker and the cause, and puts `pekkoSource`
+/// after them: a property named `message` is a second field of that name, and
+/// one named `pekkoSource` gives way to the logger's (#1354).
+#[test]
+fn a_marker_property_named_like_a_field_of_the_event() {
+  const SOURCE: &str = "TracingLoggerMarkerNames";
+  let (mut spec, capture) = start("TracingLoggerMarkerNames");
+  let mut properties = Mdc::new();
+  properties.insert(String::from("message"), MdcValue::from("from the marker"));
+  properties.insert(String::from("pekkoSource"), MdcValue::from("from the marker"));
+  LogMarkerAdapter::new(spec.system().event_stream(), SOURCE, LogClass::new(0))
+    .info(LogMarker::with_properties("named", properties), "the message");
+
+  let pick = |event: &CapturedEvent| event.field("pekkoSource") == Some(SOURCE);
+  spec.await_cond(|| !capture.events(pick).is_empty(), Duration::from_secs(5));
+  let event = capture.events(pick).remove(0);
+  assert_eq!(
+    event.names(),
+    [
+      "message",
+      "marker",
+      "message",
+      "pekkoAddress",
+      "pekkoSource",
+      "pekkoTimestamp",
+      "pekkoUid",
+      "sourceActorSystem",
+      "sourceThread"
+    ]
+  );
+  assert_eq!(event.fields[0].1, "the message");
+  assert_eq!(event.fields[2].1, "from the marker");
+  spec.terminate();
+}
+
+#[test]
+fn source_thread_and_pekko_timestamp_capture_event_origin() {
+  const SOURCE: &str = "TracingLoggerOriginThread";
+  let (mut spec, capture) = start("TracingLoggerOriginThread");
+  let stream = spec.system().event_stream();
+  thread::Builder::new()
+    .name(String::from("custom-log-producer-thread"))
+    .spawn(move || {
+      LogPublisher::new(&stream, SOURCE, LogClass::new(0)).log::<&str>(LogLevel::Info, "from custom thread", &[]);
+    })
+    .expect("spawn producer thread")
+    .join()
+    .expect("join producer thread");
+
+  let pick = |event: &CapturedEvent| event.field("pekkoSource") == Some(SOURCE);
+  spec.await_cond(|| !capture.events(pick).is_empty(), Duration::from_secs(5));
+  let event = capture.events(pick).remove(0);
+  assert_eq!(event.field("sourceThread"), Some("custom-log-producer-thread"));
+  let ts = event.field("pekkoTimestamp").expect("event carries pekkoTimestamp");
+  assert_eq!(ts.len(), 15, "UTC timestamp format HH:mm:ss.SSSUTC: {ts}");
+  assert!(ts.ends_with("UTC"), "UTC suffix: {ts}");
+  spec.terminate();
+}
+
+#[test]
+fn event_mdc_overrides_source_thread_and_pekko_timestamp() {
+  const SOURCE: &str = "TracingLoggerMdcOverrideOrigin";
+  let (mut spec, capture) = start("TracingLoggerMdcOverrideOrigin");
+  let mut mdc = Mdc::new();
+  mdc.insert(String::from("sourceThread"), MdcValue::new("override-thread"));
+  mdc.insert(String::from("pekkoTimestamp"), MdcValue::new("override-ts"));
+  let mut log = LogPublisher::new(&spec.system().event_stream(), SOURCE, LogClass::new(0));
+  log.set_mdc(Some(&mdc));
+  log.log::<&str>(LogLevel::Info, "overridden origin", &[]);
+
+  let pick = |event: &CapturedEvent| event.field("pekkoSource") == Some(SOURCE);
+  spec.await_cond(|| !capture.events(pick).is_empty(), Duration::from_secs(5));
+  let event = capture.events(pick).remove(0);
+  assert_eq!(event.field("sourceThread"), Some("override-thread"));
+  assert_eq!(event.field("pekkoTimestamp"), Some("override-ts"));
+  spec.terminate();
+}
+
+/// `Slf4jLogger` logs a missing message of an event with a cause as the
+/// cause's message, and otherwise as `null` (`Slf4jLogger.scala:94-127`).
+#[test]
+fn a_missing_message_is_logged_as_the_cause_message_or_null() {
+  let (mut spec, capture) = start("TracingLoggerMissingMessage");
+  let stream = spec.system().event_stream();
+  let caused = FailureCause::from_actor_error(ActorError::message("boom"));
+  stream.publish(Error::with_failure_cause(&caused, String::from("caused"), 0, "x").without_message());
+  stream.publish(Error::with_cause_name("IllegalStateException", String::from("silent"), 0, "x").without_message());
+  stream.publish(Warning::new(String::from("uncaused"), 0, "x").without_message());
+  stream.publish(Info::new(String::from("info"), 0, "x").without_message());
+  stream.publish(Info::new(String::from("empty"), 0, ""));
+
+  let message_of = |source: &str| {
+    capture
+      .events(|event: &CapturedEvent| event.field("pekkoSource") == Some(source))
+      .first()
+      .map(|event| event.field("message").map(String::from))
+  };
+  spec.await_cond(|| message_of("empty").is_some(), Duration::from_secs(5));
+  assert_eq!(
+    ["caused", "silent", "uncaused", "info", "empty"].map(message_of),
+    [
+      Some(Some(String::from("boom"))),
+      Some(Some(String::from("null"))),
+      Some(Some(String::from("null"))),
+      Some(Some(String::from("null"))),
+      Some(Some(String::new())),
+    ]
+  );
+  spec.terminate();
+}

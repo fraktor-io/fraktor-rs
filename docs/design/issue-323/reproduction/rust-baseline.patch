@@ -1,0 +1,168 @@
+--- a/crates/fraktor-actor/src/kernel/executor/executor_value_test.rs
++++ b/crates/fraktor-actor/src/kernel/executor/executor_value_test.rs
+@@ -4485,6 +4485,165 @@
+     }
+   }
+
++  #[test]
++  fn issue323_probe() {
++    use crate::adaptor::UnwindCatcher;
++    use crate::kernel::actor::{ActorContext, dispatch_settings::{DispatchSettings, MailboxDefinition}};
++    use crate::kernel::dispatch::{Mailbox, RestartCause};
++    use super::super::ActorCell;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    fn closed_probe_message(id: &'static str) -> SystemMessage {
++      SystemMessage::Recreate {
++        cause: RestartCause { cause_name: "Issue323Probe", message: id.into(), cause_type: "&str" },
++      }
++    }
++
++    struct Probe {
++      mailbox: Arc<Mutex<Option<Arc<Mailbox<ActorCell>>>>>,
++      stops: Arc<AtomicUsize>,
++      received: Arc<Mutex<Vec<&'static str>>>,
++      mixed: bool,
++      fail_hook: bool,
++    }
++    impl Actor for Probe {
++      fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) {
++        self.received.lock().unwrap().push(*message.downcast_ref::<&'static str>().unwrap());
++        context.stash();
++      }
++
++      fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) {
++        self.stops.fetch_add(1, Ordering::SeqCst);
++        if self.mixed {
++          let mailbox = self.mailbox.lock().unwrap().as_ref().unwrap().clone();
++          assert!(Mailbox::system_send(&mailbox, SystemMessage::Create).is_ok());
++          assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
++        }
++        context.unstash_all();
++        assert!(!self.fail_hook, "probe post_stop failure after unstash");
++      }
++    }
++
++    for (name, mixed, fail_hook, late_during_cleanup) in [
++      ("baseline", false, false, false),
++      ("mixed", true, false, false),
++      ("failedHook", true, true, false),
++      ("duringCleanup", true, false, true),
++    ] {
++      let (mut executor, bus, ignored_steps) = executor_with_steps();
++      executor.set_failure_catcher(Arc::new(UnwindCatcher));
++      let mut settings = DispatchSettings::new();
++      settings.define_dispatcher("bounded3", MailboxDefinition::bounded(3, 20));
++      executor.set_dispatch_settings(settings);
++      let slot = Arc::new(Mutex::new(None));
++      let stops = Arc::new(AtomicUsize::new(0));
++      let received = Arc::new(Mutex::new(Vec::new()));
++      let (hook_slot, hook_stops, hook_received) = (slot.clone(), stops.clone(), received.clone());
++      let owner = executor.try_spawn_user(Props::new(move || Probe {
++        mailbox: hook_slot.clone(), stops: hook_stops.clone(), received: hook_received.clone(), mixed, fail_hook,
++      }).with_dispatcher("bounded3"), None).unwrap();
++      let sender = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
++      let observed = Arc::new(Mutex::new(Vec::new()));
++      let records = observed.clone();
++      let orig_sender = sender.clone();
++      let watched = owner.clone();
++      let late_slot = slot.clone();
++      let dead_letters_shared = executor.dead_letters_shared.clone();
++      let dead_letters = executor.dead_letters.clone();
++      let expected_dead_letters = dead_letters.clone();
++      let collector = executor.function_ref("probe323", move |_: &ActorRef, message: Message| {
++        let Some(event) = AnyDeadLetter::from_message(&message) else { return; };
++        if let Some(text) = event.message().downcast_ref::<&'static str>() {
++          if event.sender() != &orig_sender && event.recipient() != &watched { return; }
++          assert!(matches!(event, AnyDeadLetter::DeadLetter(_)));
++          assert_eq!(event.sender(), &orig_sender);
++          assert_eq!(event.recipient(), &watched);
++          records.lock().unwrap().push(*text);
++        } else if let Some(system) = event.message().downcast_ref::<SystemMessage>() {
++          if event.sender() != &watched && event.recipient() != &watched { return; }
++          assert_eq!(event.sender(), &watched);
++          let id = match system {
++            SystemMessage::Resume { caused_by_failure: false } => "batch1",
++            SystemMessage::Resume { caused_by_failure: true } => "batch2",
++            SystemMessage::Recreate { cause } => {
++              assert_eq!(cause.cause_name, "Issue323Probe");
++              assert_eq!(cause.cause_type, "&str");
++              match cause.message.as_str() {
++                "closed" => "closed",
++                "afterRun" => "afterRun",
++                _ => panic!("unexpected probe cause: {:?}", cause),
++              }
++            }
++            SystemMessage::Create => "queued1",
++            SystemMessage::Suspend => "queued2",
++            SystemMessage::Terminate => "suppressed:batchStop",
++            _ => panic!("unexpected system dead letter"),
++          };
++          if matches!(system, SystemMessage::Terminate) {
++            assert!(matches!(event, AnyDeadLetter::Suppressed(_)));
++            assert_eq!(event.recipient(), &expected_dead_letters);
++          } else {
++            assert!(matches!(event, AnyDeadLetter::DeadLetter(_)));
++            assert_eq!(event.recipient(), &watched);
++          }
++          records.lock().unwrap().push(id);
++          if late_during_cleanup && id == "queued1" {
++            let mailbox = late_slot.lock().unwrap().as_ref().unwrap().clone();
++            let rejected = Mailbox::system_send(&mailbox, closed_probe_message("closed")).unwrap_err();
++            dead_letters_shared.route_system_undeliverable(rejected, watched.clone(), &dead_letters);
++          }
++        }
++      });
++      bus.subscribe(Some(collector.clone()), EventClass::of::<DeadLetter>()).unwrap();
++      bus.subscribe(Some(collector), EventClass::of::<SuppressedDeadLetter>()).unwrap();
++      executor.run_until_idle();
++      let mailbox = executor.entry(&owner).unwrap().mailbox.clone();
++      *slot.lock().unwrap() = Some(mailbox.clone());
++      for text in ["a", "b", "c"] { owner.tell(text, sender.clone()); }
++      executor.run_until_idle();
++      for text in ["late1", "late2"] { owner.tell(text, sender.clone()); }
++      executor.stop(&owner);
++      let resume = SystemMessage::Resume { caused_by_failure: false };
++      assert!(Mailbox::system_send(&mailbox, resume).is_ok());
++      if mixed {
++        assert!(Mailbox::system_send(&mailbox, SystemMessage::Resume { caused_by_failure: true }).is_ok());
++        assert!(Mailbox::system_send(&mailbox, SystemMessage::Terminate).is_ok());
++      }
++      executor.run_until_idle();
++      assert_eq!(stops.load(Ordering::SeqCst), 1);
++      assert_eq!(*received.lock().unwrap(), ["a", "b", "c"]);
++      let mut expected = if mixed {
++        std::vec!["b","a","batch1","batch2","suppressed:batchStop","queued1","queued2","c","late1","late2"]
++      } else {
++        std::vec!["b","a","batch1","c","late1","late2"]
++      };
++      let mut candidate = if mixed {
++        std::vec!["b","a","queued1","queued2","c","late1","late2","batch1","batch2","suppressed:batchStop"]
++      } else {
++        std::vec!["b","a","c","late1","late2","batch1"]
++      };
++      if late_during_cleanup {
++        let after_queue_one = expected.iter().position(|label| *label == "queued1").unwrap() + 1;
++        expected.insert(after_queue_one, "closed");
++        candidate.insert(3, "closed");
++      }
++      let actual = observed.lock().unwrap().clone();
++      assert_eq!(actual, expected, "{name}");
++      for id in &candidate {
++        assert_eq!(actual.iter().filter(|seen| *seen == id).count(), 1, "{name} {id}");
++      }
++      assert_ne!(actual, candidate, "{name}");
++      std::println!("{name} observed {actual:?}, Pekko expectation {candidate:?}");
++      let rejected = Mailbox::system_send(&mailbox, closed_probe_message("afterRun")).unwrap_err();
++      executor.route_closed_system_message(rejected, owner.clone());
++      expected.push("afterRun");
++      assert_eq!(*observed.lock().unwrap(), expected, "{name} after close");
++      std::println!("{name} plus post-close {:?}", *observed.lock().unwrap());
++      *slot.lock().unwrap() = None;
++      drop(ignored_steps);
++    }
++  }
++
+   // Issue #297, design section 7.2, fourth case, and section 5.1 with
+   // decision 6: the stop-time clean-up routes what is left in the order
+   // "overflow -> system messages -> stash -> queued envelopes".

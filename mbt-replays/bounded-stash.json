@@ -1,0 +1,14 @@
+{
+  "spec": "crates/fraktor-actor/specs/bounded_stash.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/bounded_stash_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "role": "positive",
+  "negative_controls": ["bounded-stash-mutants"],
+  "test": "kernel_crate::kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

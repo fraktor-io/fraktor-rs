@@ -1,0 +1,18 @@
+{
+  "issue": 1791,
+  "behavior": "DWN 処理後に unwatch で terminatedQueued から消去された Terminated を receiveTerminated が無視せず捨てることを watchCycles 保存則の noTerminatedWithoutWatch で縛る",
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "unwatchRewatchWitnessTest",
+  "replay": "death-watch",
+  "evidence": {
+    "operation": "w が停止済み x を watch して deliverDWN 後に unwatch し、ReceiveUnwatchedTerminated 変異で receiveTerminated が terminatedQueued 判定を無視して配送する。正の再生 unwatchRewatchWitnessTest は unwatch 後の再 watch による正当配送を確かめる",
+    "observation": "receiveUnwatchedTerminatedTest で receiveTerminated(\"w\") の直後に deliveredCount + inWatching + inQueued <= watchCycles が破れ not(noTerminatedWithoutWatch) and not(invariant) となる",
+    "pending": {
+      "reach": "unwatchRewatchWitnessTest の再生（death_watch_runs_replay_on_the_executor）を手元と Spark check_pr で通した。CI の URL で埋める",
+      "quint": "quint test の receiveUnwatchedTerminatedTest と quint run の ReceiveUnwatchedTerminated 変異で invariant 違反を手元で確認した。CI の URL で埋める",
+      "rust": "unwatch で取り消された Terminated を receiveTerminated で捨てる挙動は既存 death_watch_spec.rs（discard_terminated_when_unwatched_between_sysmsg_and_processing）が検証し、仕様の負の対照は receiveUnwatchedTerminatedTest が担う",
+      "before_fix": "仕様の穴の修正のため製品コードは変えていない。修正前 HEAD の death_watch.qnt で receiveTerminated の queued = true 変異が quint run を通過したことを確認し、修正後は receiveUnwatchedTerminatedTest で破れることを示す"
+    }
+  }
+}

@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: receive_timeout
+domain_code: RT
+requirements:
+  - id: EARS-RT-001
+    parent: SRS-RT-001
+    pattern: event_driven
+    text: メッセージの処理中に受信タイムアウトの設定を変更したとき、アクターセルはその処理の後の検査で有限設定なら新しい期限を予約し未指定または無限設定なら予約済みタスクを取り消さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:90-103
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:244-327
+  - id: EARS-RT-002
+    parent: SRS-RT-001
+    pattern: state_driven
+    text: 受信タイムアウトが未指定または無限でその設定をメッセージ処理の後の検査で確かめ終え子終了フックによる未検査の変更も無い状態の間、アクターセルはタイムアウト期限を予約しない状態に保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-72
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:167-178
+  - id: EARS-RT-003
+    parent: SRS-RT-002
+    pattern: event_driven
+    text: タイムアウトに影響する通常メッセージを処理したとき、アクターセルは処理の前に既存の期限を取り消し有限設定が有効なら処理の後の検査で新しい期限を予約し直さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:122-142
+  - id: EARS-RT-004
+    parent: SRS-RT-002
+    pattern: event_driven
+    text: NotInfluenceReceiveTimeout メッセージを設定変更なしで処理したとき、アクターセルは有限設定が有効なら既存の予約済みまたは発火済みのタスクと期限を変更せず維持しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:180-218
+  - id: EARS-RT-005
+    parent: SRS-RT-003
+    pattern: ubiquitous
+    text: アクターセルは、常に1回の期限予約につき ReceiveTimeout メッセージの発火を最大1回に制限しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
+  - id: EARS-RT-006
+    parent: SRS-RT-003
+    pattern: ubiquitous
+    text: アクターセルは、常に発火したすべての ReceiveTimeout メッセージを送信元なし（noSender）で送信しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:355-359
+  - id: EARS-RT-007
+    parent: SRS-RT-003
+    pattern: ubiquitous
+    text: アクターセルは、常に発火してメールボックスへ積まれた ReceiveTimeout メッセージを設定変更後も破棄せず配送済み・キュー残留・停止時破棄の合計を発火数と一致させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-78
+  - id: EARS-RT-008
+    parent: SRS-RT-004
+    pattern: event_driven
+    text: アクターが停止したとき、アクターセルは受信タイムアウトの設定と予約済みタスクを取り消し未処理の ReceiveTimeout をメールボックスごと破棄して空にしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:160-185
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:343-350
+  - id: EARS-RT-009
+    parent: SRS-RT-004
+    pattern: event_driven
+    text: アクターが失敗後に再起動を完了したとき、生成処理（コンストラクタ・factory）とライフサイクルフック（既定の postRestart が呼ぶ preStart を含む）が受信タイムアウト設定を変えない場合、アクターセルは受信タイムアウト設定とメールボックスの残留 ReceiveTimeout を保持したまま有限設定なら期限を予約し直さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:287-291
+  - id: EARS-RT-010
+    parent: SRS-RT-005
+    pattern: event_driven
+    text: 子アクターの終了フックを実行したとき、子終了が保留中の再起動・生成・停止を完了させない場合、親アクターセルはフック内の設定変更の有無にかかわらず既存のタイムアウトタスクと期限をその場では変更せず次のメッセージ処理時の検査まで保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-72
+  - id: EARS-RT-011
+    parent: SRS-RT-006
+    pattern: unwanted
+    text: もし preStart で 0 遅延の受信タイムアウトを設定したアクターへ起動前から PoisonPill が積まれていてそれが最初に処理されるメッセージである場合、アクターセルは PoisonPill 処理前後の 2 回の 0 遅延タイムアウト送信をいずれも配信せず deadLetters へ破棄しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:671-673
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:223-227
+  - id: EARS-RT-012
+    parent: SRS-RT-006
+    pattern: event_driven
+    text: ディスパッチャが 0 遅延の送信を投入順に実行し起動前に他のメッセージが積まれていない環境で、StateTimeout のハンドラがアクターを停止しない FSM アクターが 0 遅延の StateTimeout と 0 遅延の受信タイムアウトを同時に設定して起動したとき、アクターセルは StateTimeout を ReceiveTimeout より先に配送し既に送信済みの 0 遅延 ReceiveTimeout も続けて配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-702
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-913
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:671-673
+  - id: EARS-RT-013
+    parent: SRS-RT-007
+    pattern: event_driven
+    text: typed のアクターが classic の ReceiveTimeout を処理するとき、そのアクターは保持している通知があれば、受信タイムアウトが発火した時点のものではなく処理する時点で保持している通知を behavior に渡さなければならない。
+    status: reverse-draft
+    sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala:578-595
+  - id: EARS-RT-014
+    parent: SRS-RT-007
+    pattern: event_driven
+    text: typed の behavior が受信タイムアウトを解除したとき、そのアクターは保持していた通知を捨て、次に通知を設定し直すまでのあいだに処理する classic の ReceiveTimeout（解除の前に積まれていたものを含む）を behavior に渡さずに捨てなければならない。
+    status: reverse-draft
+    sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala:60-104
+  - id: EARS-RT-015
+    parent: SRS-RT-007
+    pattern: unwanted
+    text: もし typed のアクターが classic の ReceiveTimeout をメールボックスに残したまま停止した場合、そのアクターはその ReceiveTimeout を behavior に渡さずに終わらなければならない。
+    status: reverse-draft
+    sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107

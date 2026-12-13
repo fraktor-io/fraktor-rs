@@ -1,0 +1,14 @@
+round_robin_pool: $a:job-1, $b:job-2, $c:job-3, $a:job-4
+pool_adjust_size: initial=3 grown=4 shrunk=2
+broadcast_envelope: count=2 replies=$a:davy-jones, $b:davy-jones
+broadcast_poison_pill: router_stopped=true
+round_robin_group: w1:g-1, w2:g-2, w3:g-3, w1:g-4
+group_manage_routees: before=3 added=4 removed=3
+random_pool: received=6 all_valid=true
+random_group: received=6 all_valid=true
+broadcast_pool: $a:alert, $b:alert, $c:alert
+broadcast_group: w1:alert, w2:alert, w3:alert
+smallest_mailbox_pool: sm:task-1, sm:task-2, sm:task-3
+smallest_mailbox_logic: chosen=sm-idle
+scatter_gather_pool: fast:ping
+scatter_gather_group: sg-fast:ping

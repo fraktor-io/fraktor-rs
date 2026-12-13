@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/linear_transform_fold.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "linear_transform_fold_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "linear_transform_fold_runs_replay",
+  "selection_tracking_issue": 1889
+}

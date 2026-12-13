@@ -1,0 +1,41 @@
+{
+  "rust_paths": [
+    "crates/fraktor-stream-kernel-domain/src/async_slots.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/async_callback_phase.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/async_invoke_decision.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/directive_cache.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/head_slot.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/in_flight_budget.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/map_async_parallelism_error.rs",
+    "crates/fraktor-stream-kernel-domain/src/async_slots/ordered_emit_decision.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/StreamAsyncSlots.lean",
+    "tools/lean/StreamAsyncSlots/*"
+  ],
+  "axioms_file": "StreamAsyncSlots/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "start_from": "crate::async_slots::map_async_parallelism::MapAsyncParallelism::validate,crate::async_slots::map_async_parallelism::MapAsyncParallelism::get,crate::async_slots::in_flight_budget::InFlightBudget::new,crate::async_slots::in_flight_budget::InFlightBudget::held,crate::async_slots::in_flight_budget::InFlightBudget::has_room,crate::async_slots::in_flight_budget::InFlightBudget::take,crate::async_slots::in_flight_budget::InFlightBudget::release,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_invoke,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_start,crate::async_slots::async_callback_phase::AsyncCallbackPhase::on_stop,crate::async_slots::async_callback_phase::AsyncCallbackPhase::runs_handler,crate::async_slots::ordered_emit_decision::OrderedEmitDecision::decide,crate::async_slots::directive_cache::DirectiveCache::new,crate::async_slots::directive_cache::DirectiveCache::needs_evaluation,crate::async_slots::directive_cache::DirectiveCache::resolve",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "StreamAsyncSlots.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/StreamAsyncSlots/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/StreamAsyncSlots/Funs.lean"
+      }
+    ]
+  }
+}

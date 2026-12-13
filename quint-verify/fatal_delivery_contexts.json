@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/fatal_delivery_contexts.qnt",
+  "main": "fatal_delivery_contexts",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 600
+}

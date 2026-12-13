@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use super::{IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta, WireLocality};
+
+#[test]
+fn materialize_and_not_used_each_push_one_value_and_reject_overflow() {
+  for operation in [MatOpKind::MaterializeAtomic, MatOpKind::PushNotUsed] {
+    assert_eq!(MatStackDelta::apply_delta(0, operation), Some(1), "{operation:?}");
+    assert_eq!(MatStackDelta::apply_delta(u32::MAX - 1, operation), Some(u32::MAX), "{operation:?}");
+    assert_eq!(MatStackDelta::apply_delta(u32::MAX, operation), None, "{operation:?}");
+  }
+}
+
+#[test]
+fn pop_and_transform_require_one_value_but_only_pop_decreases_depth() {
+  assert_eq!(MatStackDelta::apply_delta(0, MatOpKind::Pop), None);
+  assert_eq!(MatStackDelta::apply_delta(1, MatOpKind::Pop), Some(0));
+  assert_eq!(MatStackDelta::apply_delta(0, MatOpKind::Transform), None);
+  assert_eq!(MatStackDelta::apply_delta(1, MatOpKind::Transform), Some(1));
+  assert_eq!(MatStackDelta::apply_delta(u32::MAX, MatOpKind::Transform), Some(u32::MAX));
+}
+
+#[test]
+fn compose_requires_two_values_and_leaves_one_result() {
+  assert_eq!(MatStackDelta::apply_delta(0, MatOpKind::Compose), None);
+  assert_eq!(MatStackDelta::apply_delta(1, MatOpKind::Compose), None);
+  assert_eq!(MatStackDelta::apply_delta(2, MatOpKind::Compose), Some(1));
+}
+
+#[test]
+fn every_keep_kind_combines_two_materialized_values_into_one() {
+  for keep in [KeepKind::Left, KeepKind::Right, KeepKind::Both, KeepKind::None] {
+    assert_eq!(KeepPlan::linear_stack_effect(0, keep), None, "{keep:?}");
+    assert_eq!(KeepPlan::linear_stack_effect(1, keep), None, "{keep:?}");
+    assert_eq!(KeepPlan::linear_stack_effect(2, keep), Some(1), "{keep:?}");
+    assert_eq!(KeepPlan::linear_stack_effect(u32::MAX, keep), Some(u32::MAX - 1), "{keep:?}");
+  }
+}
+
+#[test]
+fn parent_island_slots_skip_the_space_used_by_each_child() {
+  let parent = IslandCursor::new(7, 10);
+  assert_eq!(parent.local_in_slot(9), None);
+  assert_eq!(parent.local_in_slot(10), Some(0));
+  assert_eq!(parent.local_in_slot(11), Some(1));
+
+  let parent = parent.exit_to_parent(2).unwrap().exit_to_parent(3).unwrap();
+  assert_eq!(parent.island_id, 7);
+  assert_eq!(parent.local_in_slot(14), None);
+  assert_eq!(parent.local_in_slot(15), Some(0));
+  assert_eq!(parent.local_in_slot(16), Some(1));
+}
+
+#[test]
+fn island_cursor_rejects_child_slot_overflow() {
+  let parent = IslandCursor::new(1, 0).exit_to_parent(u32::MAX - 1).unwrap();
+  assert_eq!(parent.local_in_slot(u32::MAX), Some(1));
+  let full = parent.exit_to_parent(1).unwrap();
+
+  assert_eq!(full.local_in_slot(u32::MAX), Some(0));
+  assert_eq!(full.exit_to_parent(0), Some(full));
+  assert_eq!(full.exit_to_parent(1), None);
+}
+
+#[test]
+fn a_wire_requires_a_boundary_only_when_it_crosses_islands() {
+  assert_eq!(WireLocality::classify(0, 0), WireLocality::SameIslandFused);
+  assert_eq!(WireLocality::classify(u32::MAX, u32::MAX), WireLocality::SameIslandFused);
+  assert_eq!(WireLocality::classify(0, u32::MAX), WireLocality::CrossIslandBoundary);
+  assert_eq!(WireLocality::classify(u32::MAX, 0), WireLocality::CrossIslandBoundary);
+}

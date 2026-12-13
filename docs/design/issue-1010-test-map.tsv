@@ -1,0 +1,28 @@
+# 種別	前の名前	後の名前
+# #931 S6c（#1010）：port と adaptor-std を責務ごとのまとまりに分けた
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::channel_boundary::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::boundary::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::condvar_signal::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::dispatch::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::random_id_generator::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::id::random_id_generator::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::revolver_scheduler_driver::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::scheduler::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::std_lock_factory::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::sync::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::system_host_dns_configuration::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::dns::system_host_dns_configuration::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_adapter::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::dns::windows_adapter::*
+ran	unittests src/lib.rs [fraktor_actor_adaptor_std]::windows_ip_helper::*	unittests src/lib.rs [fraktor_actor_adaptor_std]::dns::windows_ip_helper::*
+ran	unittests src/lib.rs [fraktor_actor_port]::execution_host::*	unittests src/lib.rs [fraktor_actor_port]::host::*
+ran	unittests src/lib.rs [fraktor_actor_port]::id_generation_error::*	unittests src/lib.rs [fraktor_actor_port]::id::id_generation_error::*
+ran	unittests src/lib.rs [fraktor_actor_port]::nameserver_address_parser::*	unittests src/lib.rs [fraktor_actor_port]::dns::nameserver_address_parser::*
+ran	unittests src/lib.rs [fraktor_actor_port]::resolv_conf_parser::*	unittests src/lib.rs [fraktor_actor_port]::dns::resolv_conf_parser::*
+ran	unittests src/lib.rs [fraktor_actor_port]::resolv_conf::*	unittests src/lib.rs [fraktor_actor_port]::dns::resolv_conf::*
+source	crates/fraktor-actor-adaptor-std/src/channel_boundary_test.rs::*	crates/fraktor-actor-adaptor-std/src/boundary_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/condvar_signal_test.rs::*	crates/fraktor-actor-adaptor-std/src/dispatch_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/random_id_generator_test.rs::*	crates/fraktor-actor-adaptor-std/src/id/random_id_generator_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/revolver_scheduler_driver_test.rs::*	crates/fraktor-actor-adaptor-std/src/scheduler_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/std_lock_factory_test.rs::*	crates/fraktor-actor-adaptor-std/src/sync_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/system_host_dns_configuration_test.rs::*	crates/fraktor-actor-adaptor-std/src/dns/system_host_dns_configuration_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/windows_adapter_test.rs::*	crates/fraktor-actor-adaptor-std/src/dns/windows_adapter_test.rs::*
+source	crates/fraktor-actor-adaptor-std/src/windows_ip_helper_test.rs::*	crates/fraktor-actor-adaptor-std/src/dns/windows_ip_helper_test.rs::*
+source	crates/fraktor-actor-port/src/execution_host_test.rs::*	crates/fraktor-actor-port/src/host_test.rs::*
+source	crates/fraktor-actor-port/src/id_generation_error_test.rs::*	crates/fraktor-actor-port/src/id/id_generation_error_test.rs::*
+source	crates/fraktor-actor-port/src/nameserver_address_parser_test.rs::*	crates/fraktor-actor-port/src/dns/nameserver_address_parser_test.rs::*
+source	crates/fraktor-actor-port/src/resolv_conf_parser_test.rs::*	crates/fraktor-actor-port/src/dns/resolv_conf_parser_test.rs::*
+source	crates/fraktor-actor-port/src/resolv_conf_test.rs::*	crates/fraktor-actor-port/src/dns/resolv_conf_test.rs::*

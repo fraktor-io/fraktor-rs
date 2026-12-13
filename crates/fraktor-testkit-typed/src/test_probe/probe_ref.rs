@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The reference a test probe hands out.
+
+use core::any::{Any, TypeId};
+
+use fraktor_actor_kernel::kernel::{actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef};
+use fraktor_actor_typed::{actor_ref::ActorRef, internal::actor_ref::ActorRefImpl};
+
+use crate::test_probe::probe_command::ProbeCommand;
+
+/// The `ActorRef[M]` of a test probe: it sends each message to the probe's
+/// actor as a [`ProbeCommand::Message`].
+pub(crate) struct ProbeRef<M: 'static> {
+  actor: ActorRef<ProbeCommand<M>>,
+}
+
+impl<M: Send + 'static> ProbeRef<M> {
+  /// Wraps `actor`, the probe's actor in the kernel system.
+  pub(crate) fn new(actor: ActorRef<ProbeCommand<M>>) -> Self {
+    Self { actor }
+  }
+}
+
+impl<M: Send + 'static> ActorRefImpl<M> for ProbeRef<M> {
+  fn tell(&self, message: M) {
+    self.actor.tell(ProbeCommand::Message(message));
+  }
+
+  fn tell_any(&self, message: Box<dyn Any + Send>) {
+    let typed = if TypeId::of::<M>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let wrapped: Box<dyn Any + Send> = Box::new(message);
+      *wrapped.downcast::<M>().expect("M is Box<dyn Any + Send>")
+    } else {
+      match message.downcast::<M>() {
+        | Ok(typed) => *typed,
+        | Err(_) => {
+          panic!("ProbeRef expecting {} received a message of an incompatible type", core::any::type_name::<M>())
+        },
+      }
+    };
+    self.tell(typed);
+  }
+
+  fn path(&self) -> &ActorPath {
+    self.actor.path()
+  }
+
+  fn uid(&self) -> i32 {
+    self.actor.uid()
+  }
+
+  fn classic_ref(&self) -> Option<ClassicActorRef> {
+    self.actor.classic_ref()
+  }
+}

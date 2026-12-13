@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-testkit/specs/watch_handle.qnt",
+  "source": "crates/fraktor-testkit/src/coroner/watch_handle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "coroner::watch_handle::tests::watch_handle_mbt_test::rust_rejects_traces_whose_cancel_overrides_the_outcome"
+}

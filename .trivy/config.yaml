@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+timeout: 5m
+pkg:
+  include-dev-deps: true
+secret:
+  config: .trivy/secret.yaml
+scan:
+  offline: true
+  disable-telemetry: true
+  skip-version-check: true
+  skip-dirs:
+    - '**/target' # Rust build output.
+    - '**/node_modules' # Installed dependencies are covered by the npm lockfiles.
+    - 'pekko' # Local checkout of the upstream source.
+    - '**/.git' # Git metadata.

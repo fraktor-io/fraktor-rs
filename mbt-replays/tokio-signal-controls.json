@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/tokio_signal.qnt",
+  "source": "crates/fraktor-actor-adaptor-tokio/src/tokio_signal_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-adaptor-tokio/src/dispatch.rs"
+  ],
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "fraktor_actor_adaptor_tokio",
+  "test": "dispatch::tests::tokio_signal_mbt_test::tokio_signal_rejects_negative_control_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

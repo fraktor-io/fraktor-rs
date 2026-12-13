@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A behavior wrapped in an interceptor.
+
+use alloc::{boxed::Box, sync::Arc};
+use core::{
+  any::{Any, TypeId},
+  fmt,
+};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+
+use crate::{
+  behavior::{
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PreStartTarget, ReceiveTarget, Signal, SignalTarget,
+  },
+  context::ActorContext,
+  internal::{
+    behavior::{ErasedInterceptorBehavior, InterceptorDecision},
+    context::ErasedContextView,
+    supervision::SupervisorSignal,
+  },
+};
+
+/// An interceptor and the behavior it intercepts.
+///
+/// Mirrors `org.apache.pekko.actor.typed.internal.InterceptorImpl[O, I]`. Each
+/// result is started and then de-duplicated: when the started behavior
+/// already holds an interceptor that is the same as this one, it is returned
+/// as it is; otherwise this interceptor wraps it again.
+pub(crate) struct InterceptorBehavior<O: Send + 'static, I: Send + 'static = O> {
+  interceptor: Arc<dyn BehaviorInterceptor<O, I>>,
+  nested: Behavior<I>,
+}
+
+impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
+  pub(crate) fn new(interceptor: Arc<dyn BehaviorInterceptor<O, I>>, nested: Behavior<I>) -> Self {
+    Self { interceptor, nested }
+  }
+
+  /// Returns this interceptor over `nested`.
+  pub(crate) fn replace_nested(&self, nested: Behavior<I>) -> Self {
+    Self::new(self.interceptor.clone(), nested)
+  }
+
+  fn rewrap_boxed(&self, nested: &Behavior<I>) -> Box<dyn Any + Send> {
+    Box::new(Behavior::intercepted(Arc::new(self.replace_nested(nested.clone()))))
+  }
+
+  /// Starts the intercepted behavior through the interceptor.
+  ///
+  /// Mirrors `InterceptorImpl.preStart`.
+  pub(crate) fn pre_start(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let started = self.interceptor.around_start(ctx, &PreStartTarget::new(&self.nested, Some(&rewrap)))?;
+    self.deduplicate(started, ctx)
+  }
+
+  fn deduplicate(&self, result: Behavior<I>, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let started = if let Some(erased) = ctx.as_erased_context() {
+      let mut view = ErasedContextView::<I>::with_nested(
+        erased,
+        &self.nested,
+        Some(&rewrap),
+        TypeId::of::<O>() != TypeId::of::<I>(),
+      );
+      result.start(&mut view)?
+    } else if TypeId::of::<O>() == TypeId::of::<I>() {
+      let same_typed: Behavior<O> = *(Box::new(result) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals I");
+      let started_o = same_typed.start(ctx)?;
+      *(Box::new(started_o) as Box<dyn Any>).downcast::<Behavior<I>>().expect("O equals I")
+    } else {
+      panic!("ActorContext must support erased context view for heterogeneous deduplicate");
+    };
+    if matches!(
+      InterceptorDecision::decide_deduplicate(started.is_unhandled(), started.is_same(), started.is_alive(), false),
+      InterceptorDecision::ReturnUnwrapped
+    ) {
+      return Ok(started.into_special_or_terminal::<O>());
+    }
+    let interceptor = self.interceptor.as_ref();
+    let duplicate = started.exists_interceptor_in_stack(&|other| interceptor.is_same(other));
+    match InterceptorDecision::decide_deduplicate(false, false, true, duplicate) {
+      | InterceptorDecision::ReturnUnwrapped => {
+        let boxed: Box<dyn Any> = Box::new(started);
+        match boxed.downcast::<Behavior<O>>() {
+          | Ok(same_typed) => Ok(*same_typed),
+          | Err(_) => panic!(
+            "duplicate interceptor matched across incompatible outer/inner message types ({} vs {})",
+            core::any::type_name::<O>(),
+            core::any::type_name::<I>(),
+          ),
+        }
+      },
+      | _ => Ok(Behavior::intercepted(Arc::new(self.replace_nested(started)))),
+    }
+  }
+}
+
+impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for InterceptorBehavior<O, I> {
+  fn start_nested(&self, ctx: &mut dyn ActorContext<O>) -> Result<Option<Behavior<O>>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let started = if let Some(erased) = ctx.as_erased_context() {
+      let mut view = ErasedContextView::<I>::with_nested(
+        erased,
+        &self.nested,
+        Some(&rewrap),
+        TypeId::of::<O>() != TypeId::of::<I>(),
+      );
+      self.nested.clone().start(&mut view)?
+    } else if TypeId::of::<O>() == TypeId::of::<I>() {
+      let same_typed: Behavior<O> =
+        *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals I");
+      let started_o = same_typed.start(ctx)?;
+      *(Box::new(started_o) as Box<dyn Any>).downcast::<Behavior<I>>().expect("O equals I")
+    } else {
+      panic!("ActorContext must support erased context view for heterogeneous start");
+    };
+    if started.is_instance(&self.nested) {
+      Ok(None)
+    } else {
+      Ok(Some(Behavior::intercepted(Arc::new(self.replace_nested(started)))))
+    }
+  }
+
+  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let result = self.interceptor.around_receive(ctx, message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?;
+    self.deduplicate(result, ctx)
+  }
+
+  fn receive_any(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let accepts_any = TypeId::of::<O>() == TypeId::of::<Box<dyn Any + Send>>();
+    let type_matches = (*message).type_id() == TypeId::of::<O>();
+    let result = match InterceptorDecision::decide_message_routing(accepts_any, type_matches) {
+      | InterceptorDecision::Intercept => {
+        let typed_message = if accepts_any {
+          let wrapped: Box<dyn Any + Send> = Box::new(message);
+          *wrapped.downcast::<O>().expect("O is Box<dyn Any + Send>")
+        } else {
+          *message.downcast::<O>().expect("message type matched O")
+        };
+        self.interceptor.around_receive(ctx, typed_message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))?
+      },
+      | _ => self.interceptor.around_bypassed_message(ctx, message, &self.nested, Some(&rewrap))?,
+    };
+    self.deduplicate(result, ctx)
+  }
+
+  fn receive_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let result = self.interceptor.around_signal(ctx, signal, &SignalTarget::new(&self.nested, Some(&rewrap)))?;
+    self.deduplicate(result, ctx)
+  }
+
+  fn receive_supervisor_signal(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    signal: SupervisorSignal,
+  ) -> Result<Behavior<O>, ActorError> {
+    let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
+    let result = self.interceptor.around_supervisor_signal(ctx, signal, &self.nested, Some(&rewrap))?;
+    self.deduplicate(result, ctx)
+  }
+
+  fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
+    let view = AnyBehaviorInterceptor::new(
+      self.interceptor.as_ref(),
+      self.interceptor.supervisor_matcher(),
+      self.interceptor.transform_messages_info(),
+    );
+    if predicate(&view) {
+      return true;
+    }
+    self.nested.exists_interceptor_in_stack(predicate)
+  }
+
+  fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(formatter, "Interceptor({:?})", self.nested)
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/parent_cell.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/single_child.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/uid_selector.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ChildSelection.lean",
+    "tools/lean/ChildSelection/*"
+  ],
+  "axioms_file": null,
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel",
+    "start_from": "crate::kernel::actor::actor_ref::single_child::SingleChild::pick_from,crate::kernel::actor::actor_ref::uid_selector::UidSelector::from_raw,crate::kernel::actor::actor_ref::uid_selector::UidSelector::ANY,crate::kernel::actor::actor_ref::actor_uid::ActorUid::new,crate::kernel::actor::actor_ref::actor_uid::ActorUid::UNDEFINED,crate::kernel::actor::actor_ref::parent_cell::ParentCell::from_current",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-kernel"
+    ],
+    "llbc_name": "ChildSelection.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "ChildSelection.lean",
+        "committed": "tools/lean/ChildSelection/Generated.lean"
+      }
+    ]
+  }
+}

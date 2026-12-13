@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: virtual_publisher
+domain_code: SVP
+quint:
+  spec: crates/fraktor-stream-kernel/specs/virtual_publisher.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes: []
+
+scenarios:
+  SCN-SVP-001:
+    quint_runs: [subscribeBeforeRegisterAttachesOnceTest]
+    quint_invariants: [atMostOneRealSubscriber, realSubscriberRequiresPublisher, inertAfterRealSubscription]
+    quint_actions: [userSubscribeFirst, registerPublisherAfterSubscribe, userSubscribeRejected]
+    mbt_replays: [mbt-replays/stream-virtual-publisher.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-516
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:78-93
+  SCN-SVP-002:
+    quint_runs: [registerBeforeSubscribeAttachesOnceTest]
+    quint_invariants: [atMostOneRealSubscriber, realSubscriberRequiresPublisher, inertAfterRealSubscription]
+    quint_actions: [registerPublisherFirst, userSubscribeAfterRegister, userSubscribeRejected]
+    mbt_replays: [mbt-replays/stream-virtual-publisher.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-516
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:78-93
+  SCN-SVP-003:
+    quint_runs: [cancelTimeoutBeforeRegisterRejectsLaterUserTest]
+    quint_invariants: [noRealSubscriberAfterCancelTimeout]
+    quint_actions: [timeoutCancelEmpty, registerPublisherAfterSubscribe, userSubscribeRejected]
+    mbt_replays: [mbt-replays/stream-virtual-publisher.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
+  SCN-SVP-004:
+    quint_runs: [cancelTimeoutAfterRegisterRejectsLaterUserTest]
+    quint_invariants: [noRealSubscriberAfterCancelTimeout]
+    quint_actions: [registerPublisherFirst, timeoutCancelWithPublisher, userSubscribeRejected]
+    mbt_replays: [mbt-replays/stream-virtual-publisher.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
+  SCN-SVP-005:
+    quint_runs: [warnTimeoutAllowsSubsequentSubscriptionTest]
+    quint_invariants: [realSubscriberRequiresPublisher, inertAfterRealSubscription]
+    quint_actions: [registerPublisherFirst, timeoutWarn, userSubscribeAfterRegister]
+    mbt_replays: [mbt-replays/stream-virtual-publisher.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+
+negative_control_runs:
+  bugAcceptSecondSubscriberTest:
+    ears_ids: [EARS-SVP-001]
+    breaks: [atMostOneRealSubscriber]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugSubscribeAfterCancelTimeoutTest:
+    ears_ids: [EARS-SVP-002]
+    breaks: [noRealSubscriberAfterCancelTimeout]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDeliverOnSubscribeWithoutPublisherTest:
+    ears_ids: [EARS-SVP-003]
+    breaks: [realSubscriberRequiresPublisher]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugKeepPublisherStateAfterSubscribeTest:
+    ears_ids: [EARS-SVP-004]
+    breaks: [inertAfterRealSubscription]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+
+source_cases:
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+    case: produce element
+    scenarios: [SCN-SVP-001, SCN-SVP-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+    case: reject later subscriber
+    scenarios: [SCN-SVP-001, SCN-SVP-002]
+
+gaps: []

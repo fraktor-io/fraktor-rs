@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_window.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/restart_window_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixtures": [
+    "crates/fraktor-actor/tests/restart_window_strict_window_boundary_traces.json",
+    "crates/fraktor-actor/tests/restart_window_no_window_reset_traces.json",
+    "crates/fraktor-actor/tests/restart_window_window_only_unlimited_traces.json",
+    "crates/fraktor-actor/tests/restart_window_zero_retries_allows_one_traces.json",
+    "crates/fraktor-actor/tests/restart_window_reset_without_window_traces.json",
+    "crates/fraktor-actor/tests/restart_window_stop_twice_traces.json"
+  ],
+  "test": "kernel_crate::kernel::actor::supervision::restart_limit::tests::restart_window_mbt_test::restart_window_rejects_each_broken_mode"
+}

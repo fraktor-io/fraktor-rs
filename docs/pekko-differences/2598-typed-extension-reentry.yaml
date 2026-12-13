@@ -1,0 +1,7 @@
+category: 環境の違い（同じ文脈の再入で待ち続けない。オーナー承認 2026-12-13）
+topic: typed の拡張の生成中に、同じ文脈から同じ拡張の取得へ再入する
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala:132-137`（生成中ならラッチを待つ。同じスレッドの再入は自分のラッチを待って止まる）'
+current_behavior: '`WeakActorSystem::register_typed_extension_with` は、呼び手と生成中の持ち主の文脈 ID が両方わかり、かつ異なるときだけ完了を待つ（`ExtensionCaller::may_wait_for_typed_owner`）。同じ文脈の再入は待たずに `ExtensionInProgress` で戻る。文脈 ID が無いときも再入と区別できないので待たない（#2598 の受入条件 2）'
+issue: '#2598'
+resolution_plan: 直さない（環境の違い）
+status: —

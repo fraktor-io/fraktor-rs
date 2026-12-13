@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: monitor_watch_termination
+domain_code: SMW
+quint:
+  spec: crates/fraktor-stream-kernel/specs/monitor_watch_termination.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+scenarios:
+  SCN-SMW-001:
+    quint_runs:
+    - emptyStreamInitializedTest
+    - receiveThenFinishTest
+    quint_invariants:
+    - monitorMatchesPhase
+    - watchMatchesPhase
+    - callbackSeesCompletedFuture
+    quint_actions:
+    - idle
+    - receive
+    - upstreamFinish
+    - invokeWatchCallback
+    - exitWatchCallback
+    - postStop
+    mbt_replays:
+    - mbt-replays/stream-monitor-watch-termination.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:146-149
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:199-208
+  SCN-SMW-002:
+    quint_runs:
+    - downstreamCancelTest
+    - downstreamCancelWithCauseTest
+    quint_invariants:
+    - monitorMatchesPhase
+    - watchMatchesPhase
+    quint_actions:
+    - receive
+    - downstreamCancel
+    - downstreamCancelWithCause
+    - postStop
+    mbt_replays:
+    - mbt-replays/stream-monitor-watch-termination.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:158-166
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:217-220
+  SCN-SMW-003:
+    quint_runs:
+    - upstreamFailureTest
+    quint_invariants:
+    - monitorMatchesPhase
+    - watchMatchesPhase
+    - watchCompletedOnce
+    quint_actions:
+    - receive
+    - upstreamFail
+    - invokeWatchCallback
+    - postStop
+    - exitWatchCallback
+    mbt_replays:
+    - mbt-replays/stream-monitor-watch-termination.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:151-154
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:210-213
+  SCN-SMW-004:
+    quint_runs:
+    - abruptTerminationTest
+    quint_invariants:
+    - monitorMatchesPhase
+    - watchMatchesPhase
+    - watchCompletedOnce
+    quint_actions:
+    - receive
+    - abruptTermination
+    - invokeWatchCallback
+    - exitWatchCallback
+    mbt_replays:
+    - mbt-replays/stream-monitor-watch-termination.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:222-227
+negative_control_runs:
+  bugReceiveKeepsInitializedTest:
+    ears_ids:
+    - EARS-SMW-001
+    breaks:
+    - monitorMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPostStopOverwritesMonitorTest:
+    ears_ids:
+    - EARS-SMW-006
+    breaks:
+    - monitorMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugFailureReportsFinishedTest:
+    ears_ids:
+    - EARS-SMW-007
+    breaks:
+    - monitorMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugFinishFailsWatchTest:
+    ears_ids:
+    - EARS-SMW-002
+    breaks:
+    - watchMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugCancelCauseCompletesSuccessTest:
+    ears_ids:
+    - EARS-SMW-008
+    breaks:
+    - watchMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugAbruptLeavesWatchPendingTest:
+    ears_ids:
+    - EARS-SMW-003
+    breaks:
+    - watchMatchesPhase
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPostStopRecompletesWatchTest:
+    ears_ids:
+    - EARS-SMW-004
+    breaks:
+    - watchCompletedOnce
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugNotifyBeforeCompleteTest:
+    ears_ids:
+    - EARS-SMW-005
+    breaks:
+    - callbackSeesCompletedFuture
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Finished when stream is completed
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Finished when stream is cancelled from downstream
+  scenarios:
+  - SCN-SMW-002
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Failed when stream fails, and propagate the error
+  scenarios:
+  - SCN-SMW-003
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Initialized for an empty stream
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Received after receiving a message
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Received after receiving a StreamState message
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMonitorSpec.scala
+  case: return Failed when stream is abruptly terminated
+  scenarios:
+  - SCN-SMW-004
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: complete future when stream is completed
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: complete future when stream is cancelled from downstream
+  scenarios:
+  - SCN-SMW-002
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: fail future when stream is failed
+  scenarios:
+  - SCN-SMW-003
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: complete the future for an empty stream
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: complete future for graph
+  scenarios:
+  - SCN-SMW-001
+  gaps:
+  - GAP-SMW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchTerminationSpec.scala
+  case: fail future when stream abruptly terminated
+  scenarios:
+  - SCN-SMW-004
+  gaps:
+  - GAP-SMW-001
+gaps:
+- id: GAP-SMW-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施

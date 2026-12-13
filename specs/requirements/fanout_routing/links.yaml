@@ -1,0 +1,346 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_routing
+domain_code: FOR
+quint:
+  spec: crates/fraktor-stream-kernel/specs/fanout_routing.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+  - mutantStep
+  - initBcast
+  - initBalance
+  - initPartition
+  - initWireTap
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToAllSpec.scala
+scenarios:
+  SCN-FOR-001:
+    quint_runs:
+    - broadcastSyncPullPushTest
+    - broadcastNonEagerCancelContinuesTest
+    quint_invariants:
+    - bcastNeverPullsBeforeAllRunningPulled
+    - bcastEagerCancelRespectsNonEagerMask
+    quint_actions:
+    - bcastPull0
+    - bcastPull1
+    - bcastPush
+    - bcastCancel1
+    mbt_replays:
+    - mbt-replays/stream-fanout-routing.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::cancel_upstream_when_downstreams_cancel
+    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::continue_to_remaining_outputs_when_a_non_eager_output_cancels
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:678-748
+  SCN-FOR-002:
+    quint_runs:
+    - balanceWaitForAllReleasesOnCancelTest
+    - partitionOobFailsStageTest
+    quint_invariants:
+    - balanceWaitForAllRespected
+    quint_actions:
+    - balPull0
+    - balCancel1
+    - partPushOob
+    mbt_replays:
+    - mbt-replays/stream-fanout-routing.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/fraktor-stream-testkit/tests/graph_balance_spec.rs::support_waiting_for_demand_from_all_non_cancelled_downstream_subscriptions
+    - crates/fraktor-stream-testkit/tests/graph_partition_spec.rs::must_fail_stage_if_partitioner_outcome_is_out_of_bound
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:873-1078
+  SCN-FOR-003:
+    quint_runs:
+    - wireTapIgnoresTapCancelTest
+    quint_invariants:
+    - wireTapNeverCancelsMainOnTapClose
+    quint_actions:
+    - wireTapTapCancel
+    - wireTapMainPull
+    mbt_replays:
+    - mbt-replays/stream-fanout-routing.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanout_routing_mbt_test.rs::fanout_routing_runs_replay
+    - crates/fraktor-stream-testkit/tests/graph_wire_tap_spec.rs::wire_tap_must_continue_if_tap_sink_cancels
+    - crates/fraktor-stream-testkit/tests/graph_wire_tap_spec.rs::wire_tap_keeps_only_the_latest_undemanded_element
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:784-838
+negative_control_runs:
+  bugBroadcastPullsWithOneMissingTest:
+    ears_ids:
+    - EARS-FOR-001
+    breaks:
+    - bcastNeverPullsBeforeAllRunningPulled
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugBroadcastIgnoresEagerCancelTest:
+    ears_ids:
+    - EARS-FOR-002
+    breaks:
+    - bcastEagerCancelRespectsNonEagerMask
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugBalanceDropsWaitForAllTest:
+    ears_ids:
+    - EARS-FOR-003
+    breaks:
+    - balanceWaitForAllRespected
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugWireTapCancelsMainTest:
+    ears_ids:
+    - EARS-FOR-004
+    breaks:
+    - wireTapNeverCancelsMainOnTapClose
+    mbt_replays:
+    - mbt-replays/stream-fanout-routing-mutants.json
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: broadcast to other subscriber
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: work with one-way broadcast
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: work with n-way broadcast
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: work with 22-way broadcast
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: produce to other even though downstream cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: produce to downstream even though other cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: cancel upstream when downstreams cancel
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: pass along early cancellation
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: alsoTo must broadcast
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: cancel if alsoTo side branch cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: cancel if alsoTo main branch cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: continue to remaining outputs when a non-eager output cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala
+  case: reject nonEagerCancelOutputs when eagerCancel is false
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: balance between subscribers which signal demand
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: support waiting for demand from all downstream subscriptions
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: support waiting for demand from all non-cancelled downstream subscriptions
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: work with one-way merge
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: work with 5-way balance
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: balance between all three outputs
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: fairly balance between three outputs
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: produce to second even though first cancels
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: produce to first even though second cancels
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: cancel upstream when all downstreams cancel if eagerCancel is false
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: cancel upstream when any downstream cancel if eagerCancel is true
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: not push output twice
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala
+  case: not dequeue from empty outlet buffer
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: partition to three subscribers
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: complete stage after upstream completes
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: remember first pull even though first element targeted another out
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: cancel upstream when all downstreams cancel if eagerCancel is false
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: cancel upstream when any downstream cancel if eagerCancel is true
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: handle upstream completes and downstream cancel
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: handle upstream completes and downstream pulls
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: work with merge
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: stage completion is waiting for pending output
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: must fail stage if partitioner outcome is out of bound
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: partition to three subscribers, with Resume supervision
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: partition to three subscribers, with Restart supervision
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: support supervision for PartitionOutOfBoundsException
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: divertTo must send matching elements to the sink
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala
+  case: divertTo must cancel when any of the downstreams cancel
+  scenarios:
+  - SCN-FOR-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala
+  case: wireTap must broadcast to the tap
+  scenarios:
+  - SCN-FOR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala
+  case: wireTap must drop elements while the tap has no demand, buffering up to one
+    element
+  scenarios:
+  - SCN-FOR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala
+  case: wireTap must cancel if main sink cancels
+  scenarios:
+  - SCN-FOR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala
+  case: wireTap must continue if tap sink cancels
+  scenarios:
+  - SCN-FOR-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: cancel the stream when side sink cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: forward elements to both downstreams
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: continue main stream when side sink cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: continue main stream when side sink fails
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: cancel side sink when main downstream cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: forward elements to both downstreams before side cancels
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: complete normally when upstream completes
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: handle side sink cancelling before any element is emitted
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: propagate upstream failure to both downstreams
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: backpressure when side sink is slow
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala
+  case: handle side sink cancelling while pending element exists
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToAllSpec.scala
+  case: publish elements to all its downstream
+  scenarios:
+  - SCN-FOR-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToAllSpec.scala
+  case: publish elements to its only downstream
+  scenarios:
+  - SCN-FOR-001
+gaps: []

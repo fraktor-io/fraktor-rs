@@ -1,0 +1,25 @@
+[package]
+name = "deadline-kernel"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The kernel of the deadline link controls: refers to the host symbol, and with blocking-api to the deadline symbol."
+
+[features]
+# The kernel crate's feature of S10 (the cfg fraktor_blocking_api of S7-S9):
+# it builds the ask's deadline and the system start's reference to the
+# deadline timer.
+blocking-api = []
+# The knobs below are not features of the real kernel. Each replaces the
+# system start's call of `deadline_timer` (the real kernel's
+# `ActorSystem::start`) under blocking-api, for a row of control (iii).
+# No reference at the start: the kernel before this round.
+start-reference-none = []
+# A `#[used]` static that holds the accessor's address.
+start-reference-used-static = []
+# The accessor's address, through `black_box`, at the start, without a call.
+start-reference-address = []
+
+[dependencies]
+fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }

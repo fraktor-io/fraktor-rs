@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/traversal_builder.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/traversal_builder_keep_left_selects_right_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "traversal_builder_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "traversal_builder_rejects_broken_modes"
+}

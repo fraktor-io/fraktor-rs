@@ -1,0 +1,8 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/supervision_recovery.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "supervision_recovery_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "supervision_recovery_runs_replay"
+}

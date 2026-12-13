@@ -1,0 +1,206 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala": {
+      "cases": [
+        {
+          "line": 154,
+          "name": "end up in DeadLetters in case of a capacity violation when configured via dispatcher"
+        },
+        {
+          "line": 159,
+          "name": "end up in DeadLetters in case of a capacity violation when configured via mailbox"
+        },
+        {
+          "line": 164,
+          "name": "throw a StashOverflowException in case of a stash capacity violation when configured via dispatcher"
+        },
+        {
+          "line": 169,
+          "name": "throw a StashOverflowException in case of a stash capacity violation when configured via mailbox"
+        },
+        {
+          "line": 174,
+          "name": "get stash capacity from aliased dispatchers"
+        }
+      ],
+      "lines": 179
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala": {
+      "cases": [
+        {
+          "line": 121,
+          "name": "stash messages"
+        },
+        {
+          "line": 129,
+          "name": "support protocols"
+        },
+        {
+          "line": 141,
+          "name": "throw an IllegalStateException if the same messages is stashed twice"
+        },
+        {
+          "line": 149,
+          "name": "process stashed messages after restart"
+        },
+        {
+          "line": 186,
+          "name": "re-receive unstashed Terminated messages"
+        }
+      ],
+      "lines": 192
+    },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashBufferSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "answer empty correctly"
+        },
+        {
+          "line": 42,
+          "name": "append and drop"
+        },
+        {
+          "line": 65,
+          "name": "enforce capacity"
+        },
+        {
+          "line": 80,
+          "name": "process elements in the right order"
+        },
+        {
+          "line": 94,
+          "name": "answer 'exists' and 'contains' correctly"
+        },
+        {
+          "line": 106,
+          "name": "unstash to returned behaviors"
+        },
+        {
+          "line": 129,
+          "name": "undefer returned behaviors when unstashing"
+        },
+        {
+          "line": 152,
+          "name": "be able to stash while unstashing"
+        },
+        {
+          "line": 186,
+          "name": "unstash at most the number of messages in the buffer"
+        },
+        {
+          "line": 221,
+          "name": "clear"
+        },
+        {
+          "line": 231,
+          "name": "be able to clear while unstashing"
+        },
+        {
+          "line": 261,
+          "name": "fail quick on invalid start behavior"
+        },
+        {
+          "line": 267,
+          "name": "answer thruthfully about its capacity"
+        }
+      ],
+      "lines": 274
+    },
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/StashSpec.scala": {
+      "cases": [
+        {
+          "line": 221,
+          "name": "support unstash all"
+        },
+        {
+          "line": 242,
+          "name": "support unstash a few at a time"
+        },
+        {
+          "line": 331,
+          "name": "work with initial Behaviors.same"
+        },
+        {
+          "line": 349,
+          "name": "work with intermediate Behaviors.same"
+        },
+        {
+          "line": 371,
+          "name": "work with supervised initial Behaviors.same"
+        },
+        {
+          "line": 394,
+          "name": "work with supervised intermediate Behaviors.same"
+        },
+        {
+          "line": 419,
+          "name": "work with Behaviors.same when switching Behavior while unstashing one"
+        },
+        {
+          "line": 477,
+          "name": "signal PostStop to the latest unstashed behavior on failure"
+        },
+        {
+          "line": 483,
+          "name": "signal PostStop to the latest unstashed behavior on failure with stop supervision"
+        },
+        {
+          "line": 517,
+          "name": "signal PreRestart to the latest unstashed behavior on failure with restart supervision"
+        },
+        {
+          "line": 527,
+          "name": "signal PreRestart to the latest unstashed behavior on failure with restart supervision and slow stopping child"
+        },
+        {
+          "line": 539,
+          "name": "signal PreRestart to the latest unstashed behavior on failure with backoff supervision"
+        },
+        {
+          "line": 553,
+          "name": "signal PreRestart to the latest unstashed behavior on failure with backoff supervision and slow stopping child"
+        },
+        {
+          "line": 565,
+          "name": "handle resume correctly on failure unstashing"
+        },
+        {
+          "line": 612,
+          "name": "be possible in combination with setup"
+        },
+        {
+          "line": 636,
+          "name": "deal with unhandled the same way as normal unhandled"
+        },
+        {
+          "line": 673,
+          "name": "deal with initial stop"
+        },
+        {
+          "line": 688,
+          "name": "deal with stop"
+        },
+        {
+          "line": 712,
+          "name": "work with initial same"
+        }
+      ],
+      "lines": 731
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala": {
+      "lines": 295
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/StashBuffer.scala": {
+      "lines": 172
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Stash.scala": {
+      "lines": 284
+    },
+    "docs/src/main/paradox/typed/stash.md": {
+      "lines": 63
+    }
+  },
+  "ref": "v2.0.0"
+}

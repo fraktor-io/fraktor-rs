@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: boundary_demand
+domain_code: SBD
+requirements:
+  - id: SRS-SBD-000
+    parent: null
+    title: Pekko v2.0.0 との島境界バックプレッシャおよび要求数管理互換
+    description: BatchingActorInputBoundary の入力バッファ・バッチ補充と ActorOutputBoundary の要求数加算・飽和・キャンセル・不正要求拒否が Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:153-325
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:426-607
+      - stream/src/main/scala/org/apache/pekko/stream/ActorMaterializer.scala:259-265
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:30-85
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamTestKitSpec.scala:31-209
+  - id: SRS-SBD-001
+    parent: SRS-SBD-000
+    title: 入力境界バッファ容量とバッチ補充の予算整合
+    description: 入力境界は購読時にバッファ容量分を先行要求し、max(1, size/2) 件の取り出しごとに補充することで、未到着分と保持数の合計がバッファ容量を超えないこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:162-175
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-248
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:295-299
+  - id: SRS-SBD-002
+    parent: SRS-SBD-000
+    title: 出力境界の要求先行配送・飽和・キャンセルおよび非正要求拒否
+    description: 出力境界は要求数以上に要素を配送せず、要求加算の溢れを上限値（Long.MaxValue）で飽和させ配送ごとに要求数を 1 減算し、キャンセル後に配送せず、1 未満の要求でキャンセルと失敗を通知すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-535
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-603
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82

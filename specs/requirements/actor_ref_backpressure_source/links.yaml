@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_backpressure_source
+domain_code: SAP
+quint:
+  spec: crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+scenarios:
+  SCN-SAP-001:
+    quint_runs:
+    - ownedOutOfTypeElementFollowsDemandTest
+    - emitAndAckEachElementTest
+    - drainWaitsForPendingPushTest
+    - noAckForElementsAfterCompletionTest
+    - reentrantTellAfterAckIsAcceptedTest
+    quint_invariants:
+    - ackExactlyOncePerEmittedElement
+    - everyDispatchPushesBeforeAck
+    - emittedWithinDemand
+    - emittedInSendOrderWithoutDuplicates
+    - drainingCompletesOnlyWithoutPending
+    - atMostOneUnackedElementWhileRunning
+    quint_actions:
+    - tellElement
+    - tellControl
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    - reentrantTell
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-backpressure-source.json
+    - mbt-replays/stream-actor-ref-backpressure-source-ack-before-push.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::emit_received_messages_to_the_stream_and_ack
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::complete_after_receiving_status_success
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::not_buffer_elements_after_receiving_status_success
+    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-97
+  SCN-SAP-002:
+    quint_runs:
+    - secondElementBeforeAckFailsTest
+    quint_invariants:
+    - overrunFailureOnlyOnSecondUnackedElement
+    - atMostOneUnackedElementWhileRunning
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - handleCurrent
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-backpressure-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::fail_when_consumer_does_not_await_ack
+    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:73-76
+  SCN-SAP-003:
+    quint_runs:
+    - failureMessageFailsStageTest
+    - immediateCompletionTest
+    quint_invariants:
+    - noEmissionAfterStop
+    quint_actions:
+    - tellElement
+    - tellControl
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-backpressure-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_spec.rs::fail_after_receiving_status_failure
+    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-72
+  SCN-SAP-004:
+    quint_runs:
+    - cancelDropsPendingWithoutAckTest
+    quint_invariants:
+    - noEmissionAfterStop
+    - stopReleasesRefAndQueuedWork
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - handleCurrent
+    - cancelDownstream
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-backpressure-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs::actor_ref_backpressure_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
+  SCN-SAP-005:
+    quint_runs:
+    - sharedOutOfTypeElementFollowsDemandTest
+    quint_invariants:
+    - emittedWithinDemand
+    - emittedInSendOrderWithoutDuplicates
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-backpressure-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_backpressure_source_delivers_owned_out_of_type_value
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:62-97
+negative_control_runs:
+  bugAckBeforeClearingPendingTest:
+    ears_ids:
+    - EARS-SAP-001
+    - EARS-SAP-002
+    breaks:
+    - overrunFailureOnlyOnSecondUnackedElement
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugAckWithoutPushTest:
+    ears_ids:
+    - EARS-SAP-001
+    breaks:
+    - ackExactlyOncePerEmittedElement
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugOverwritePendingElementTest:
+    ears_ids:
+    - EARS-SAP-002
+    breaks:
+    - atMostOneUnackedElementWhileRunning
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugDrainCompletesWithPendingTest:
+    ears_ids:
+    - EARS-SAP-003
+    breaks:
+    - drainingCompletesOnlyWithoutPending
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugImmediateFlushesPendingTest:
+    ears_ids:
+    - EARS-SAP-004
+    breaks:
+    - emittedWithinDemand
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugAckDroppedPendingOnCancelTest:
+    ears_ids:
+    - EARS-SAP-005
+    breaks:
+    - ackExactlyOncePerEmittedElement
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+  case: emit received messages to the stream and ack
+  scenarios:
+  - SCN-SAP-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+  case: fail when consumer does not await ack
+  scenarios:
+  - SCN-SAP-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+  case: complete after receiving Status.Success
+  scenarios:
+  - SCN-SAP-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+  case: fail after receiving Status.Failure
+  scenarios:
+  - SCN-SAP-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
+  case: not buffer elements after receiving Status.Success
+  scenarios:
+  - SCN-SAP-001
+gaps: []

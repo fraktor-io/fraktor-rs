@@ -1,0 +1,3 @@
+{
+"receiveErrThenPostStopOkTest":[{"action":"init","phase":"Deferred","startFailed":false,"receiveFailed":false,"signalErr":false,"propagatedErr":false},{"action":"startOk","phase":"Running","startFailed":false,"receiveFailed":false,"signalErr":false,"propagatedErr":false},{"action":"receiveOk","phase":"Running","startFailed":false,"receiveFailed":false,"signalErr":false,"propagatedErr":false},{"action":"receiveErr","phase":"Running","startFailed":false,"receiveFailed":true,"signalErr":false,"propagatedErr":false},{"action":"postStopOk","phase":"Stopped","startFailed":false,"receiveFailed":true,"signalErr":false,"propagatedErr":false}]
+}

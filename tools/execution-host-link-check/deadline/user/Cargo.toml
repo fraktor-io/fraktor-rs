@@ -1,0 +1,54 @@
+[package]
+name = "deadline-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The binaries of the deadline link controls: each links the kernel and the hosts its features name."
+autobins = false
+
+[features]
+# The kernel's ask with a deadline (the kernel crate's blocking-api of S10).
+blocking-api = ["deadline-kernel/blocking-api"]
+# The hosts the binary links. More than one mixes providers.
+with-deadlines = ["dep:deadline-host-with-deadlines"]
+host-only = ["dep:deadline-host-only"]
+old-host = ["dep:deadline-old-host"]
+# The binary calls a function of host A, so that the linker takes host A's
+# object before it resolves the host symbol.
+host-only-first = ["host-only"]
+old-host-first = ["old-host"]
+# Host B defines its symbols through another version of the port.
+with-deadlines-on-port-v0-99-0 = ["with-deadlines", "deadline-host-with-deadlines?/port-v0-99-0"]
+# Host A is defined in the binary itself (src/hosts.rs).
+host-only-in-binary = []
+own-with-deadlines-in-binary = []
+# The kernel's knobs for the mechanisms of control (iii).
+start-reference-none = ["deadline-kernel/start-reference-none"]
+start-reference-used-static = ["deadline-kernel/start-reference-used-static"]
+start-reference-address = ["deadline-kernel/start-reference-address"]
+
+[dependencies]
+deadline-kernel = { path = "../kernel" }
+fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }
+deadline-host-with-deadlines = { path = "../host-with-deadlines", optional = true }
+deadline-host-only = { path = "../host-only", optional = true }
+deadline-old-host = { path = "../old-host", optional = true }
+marker-probe-a = { path = "../marker-probe-a" }
+marker-probe-b = { path = "../marker-probe-b" }
+
+# Asks with a deadline, after naming the host it runs on.
+[[bin]]
+name = "ask"
+path = "src/bin/ask.rs"
+required-features = ["blocking-api"]
+
+# Names the host it runs on, starts a system, and never asks.
+[[bin]]
+name = "no_ask"
+path = "src/bin/no_ask.rs"
+
+# Compares the addresses of two identical marker statics of two crates.
+[[bin]]
+name = "marker_probe"
+path = "src/bin/marker_probe.rs"

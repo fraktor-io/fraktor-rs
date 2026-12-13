@@ -1,0 +1,7 @@
+type	serializer_id	api	value	fragments_hex	before_position_remaining_hex	after_position_remaining_hex	public_result	settled_rust_kind
+java.lang.Integer	19	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.ClassCastException	ClassCast
+java.lang.Long	18	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.ClassCastException	ClassCast
+java.lang.Boolean	35	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.IllegalArgumentException	IllegalArgument
+java.lang.String	20	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.ClassCastException	ClassCast
+org.apache.pekko.util.ByteString	21	Serializer.toBinary(Object)	new Object()	-	-	-	throw:java.lang.ClassCastException	ClassCast
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.ClassCastException	ClassCast

@@ -1,0 +1,326 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tcp
+domain_code: STC
+quint:
+  spec: crates/fraktor-stream-kernel/specs/io_tcp.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+scenarios:
+  SCN-STC-001:
+    quint_runs:
+    - halfCloseAfterWriteAckTest
+    - downstreamCancelThenUpstreamFinishTest
+    - peerClosedDuringPendingCloseTest
+    - fullCloseCancelDuringWriteDefersCloseTest
+    - upstreamFinishThenCancelSendsCloseTest
+    quint_invariants:
+    - singleWriteInFlight
+    - closeOnlyAfterWritesDrained
+    - confirmedCloseOnlyInHalfClose
+    quint_actions:
+    - connected
+    - pushBytes
+    - upstreamFinish
+    - writeAck
+    - peerClosed
+    - closedEvent
+    - downstreamCancel
+    mbt_replays:
+    - mbt-replays/stream-io-tcp.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:354-441
+  SCN-STC-002:
+    quint_runs:
+    - fullCloseTest
+    - upstreamFinishBeforeConnectTest
+    quint_invariants:
+    - noCommandBeforeConnection
+    - confirmedCloseOnlyInHalfClose
+    quint_actions:
+    - selectFullClose
+    - connected
+    - pushBytes
+    - writeAck
+    - upstreamFinish
+    - closedEvent
+    mbt_replays:
+    - mbt-replays/stream-io-tcp.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:316-331
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:403-424
+  SCN-STC-003:
+    quint_runs:
+    - failureAbortsConnectionTest
+    - connectFailureFailsPromiseTest
+    - remoteAbortFailsStageTest
+    quint_invariants:
+    - bindingPromiseCompletedOnce
+    quint_actions:
+    - connected
+    - pushBytes
+    - abortOnFailure
+    - connectFails
+    - connectionLost
+    mbt_replays:
+    - mbt-replays/stream-io-tcp.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:309-315
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:390-517
+negative_control_runs:
+  bugSecondWriteBeforeAckTest:
+    ears_ids:
+    - EARS-STC-001
+    breaks:
+    - singleWriteInFlight
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugCloseWithWriteInFlightTest:
+    ears_ids:
+    - EARS-STC-002
+    breaks:
+    - closeOnlyAfterWritesDrained
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugConfirmedCloseInFullCloseTest:
+    ears_ids:
+    - EARS-STC-003
+    breaks:
+    - confirmedCloseOnlyInHalfClose
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugCloseMissingConnectionTest:
+    ears_ids:
+    - EARS-STC-004
+    breaks:
+    - noCommandBeforeConnection
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugConnectFailKeepsPromisePendingTest:
+    ears_ids:
+    - EARS-STC-005
+    breaks:
+    - bindingPromiseCompletedOnce
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: be able to write a sequence of ByteStrings
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: be able to read a sequence of ByteStrings
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: fail the materialized future when the connection fails
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work when client closes write, then remote closes write
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work when remote closes write, then client closes write
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work when client closes read, then client closes write
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work when client closes write, then client closes read
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work when client closes read, then server closes write, then client closes write
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: shut everything down if client signals error
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: shut everything down if client signals error after remote has closed write
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: shut down both streams when connection is aborted remotely
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: materialize correctly when used in multiple flows
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: properly half-close by default
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: properly full-close if requested
+  scenarios:
+  - SCN-STC-002
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: not throw a NullPointerException when full-close is requested and upstream finishes before the connection is established
+    (#3255)
+  scenarios:
+  - SCN-STC-002
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: Echo should work even if server is in full close mode
+  scenarios:
+  - SCN-STC-002
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: handle when connection actor terminates unexpectedly
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: provide full exceptions when connection attempt fails because name cannot be resolved
+  scenarios:
+  - SCN-STC-003
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: be able to implement echo
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: work with a chain of echoes
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: bind and unbind correctly
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: not shut down connections after the connection stream cancelled
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: handle single connection when connection flow is immediately cancelled
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: shut down properly even if some accepted connection Flows have not been subscribed to
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: not thrown on unbind after system has been shut down
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: show host and port in bind exception message
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala
+  case: allow for TLS
+  scenarios:
+  - SCN-STC-001
+  gaps:
+  - GAP-STC-001
+  - GAP-STC-002
+gaps:
+- id: GAP-STC-001
+  kind: unported-stage10
+  issue: '#1900'
+  note: 段 10A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 10B 以降（#1900）で実施
+- id: GAP-STC-002
+  kind: cross-issue-dependency
+  issue: '#1390'
+  note: TcpSpec は actor 側の IO(Tcp)（#1390）と、段 10B の前に決める std・tokio の選択に依存する
+- id: GAP-STC-003
+  kind: rust-negative-control-pending
+  issue: '#1900'
+  ears_ids:
+  - EARS-STC-006
+  note: Abort の送信は接続 actor への命令の観察で、Quint では abortOnFailure の到達だけを示す。負の対照は段 10B の Rust 試験（TcpSpec の 347・378 行）で置く

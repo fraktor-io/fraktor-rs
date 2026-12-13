@@ -1,0 +1,7 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: 上限が無制限のときのファイルディスクリプタの上限の値
+pekko_source: ''
+current_behavior: プロセスの rlimit を書き換えず、soft（`rlim_cur`）を `u64` で返す。macOS で soft が無制限なら 9223372036854775807 をそのまま返し、報告にも同じ整数を表示する。原典の JVM は HotSpot の `MaxFDLimit` で soft を上げるので、同じ環境でも値が違う
+issue: '#340'
+resolution_plan: 直さない（環境の違い）
+status: —

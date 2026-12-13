@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_handshake
+domain_code: RHS
+requirements:
+- id: EARS-RHS-001
+  parent: SRS-RHS-001
+  pattern: event_driven
+  text: 下流から最初に pull されたとき、送信レーンは相手の UID が既知でも、通常メッセージより先に自分の UniqueAddress と宛先 Address を含む HandshakeReq を1件送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:133-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:191-198
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-87
+- id: EARS-RHS-002
+  parent: SRS-RHS-001
+  pattern: state_driven
+  text: ハンドシェイクの完了待ちの間、送信レーンは通常メッセージを流さず、再送タイマの tick 時に下流の需要があれば HandshakeReq を再送しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:85-90
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-115
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:146-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:213-219
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:99-125
+- id: EARS-RHS-003
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: 正しい宛先を持つ HandshakeReq を受け取ったとき、受信レーンは相手の UniqueAddress の確定が成功してから自分の UniqueAddress を HandshakeRsp に入れて制御レーンで返さなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:45-46
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-278
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-314
+  - remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:68-92
+- id: EARS-RHS-004
+  parent: SRS-RHS-002
+  pattern: unwanted
+  text: もし HandshakeReq の宛先が自分の正規 Address と一致しない場合、受信レーンは UID を確定せず HandshakeRsp も送らずに、要求を破棄しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-302
+  - remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeDenySpec.scala:39-55
+- id: EARS-RHS-005
+  parent: SRS-RHS-001
+  pattern: unwanted
+  text: もし送信レーンがハンドシェイクを完了する前に期限に達した場合、送信レーンはハンドシェイクを失敗させ、再送をやめ、完了通知の listener を外して、以後の完了通知でレーンの状態を変えないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:82-88
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-109
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-219
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:89-97
+- id: EARS-RHS-006
+  parent: SRS-RHS-003
+  pattern: state_driven
+  text: 完了通知の処理の間、送信レーンは再入した pull の需要を保持し、通知の処理が終わってから送出に使わなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:85-109
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:133-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:242-244
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:304-314
+- id: EARS-RHS-007
+  parent: SRS-RHS-003
+  pattern: unwanted
+  text: もし隔離によって失効した UID の HandshakeReq または HandshakeRsp を受け取った場合、段 1B の受信側はその UID の再登録を拒み、HandshakeReq への応答を抑止しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-219
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-989
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
+- id: EARS-RHS-008
+  parent: SRS-RHS-002
+  pattern: unwanted
+  text: もし送信元 UID が未確定の相手または隔離した相手から通常メッセージを受け取った場合、受信側はメッセージを破棄して次の入力を待たなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+  - remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:95-113
+- id: EARS-RHS-009
+  parent: SRS-RHS-003
+  pattern: event_driven
+  text: 再挿入の間隔が経過して通常メッセージを受け取ったとき、送信レーンは出力が可能なら HandshakeReq を先に送り、生存確認が出力を使っていれば再挿入タイマーだけを再設定し、保留した通常メッセージを次の pull で送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:111-144
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-172
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:206-210
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:128-150
+- id: EARS-RHS-010
+  parent: SRS-RHS-003
+  pattern: event_driven
+  text: 利用されていない完了済みのレーンで生存確認の時刻を迎えたとき、送信側は制御レーンにだけ設けたタイマ（間隔はアイドル隔離時間の 10 分の 1 と再送間隔のうち長い方）を使い、需要があって保留メッセージがなければ HandshakeReq を送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:175-188
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:211-212
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:849-880
+  - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:152-165
+- id: EARS-RHS-011
+  parent: SRS-RHS-001
+  pattern: event_driven
+  text: 初回の pull で既知の相手を確認するか、待機中に完了通知を処理したとき、送信レーンはハンドシェイクを完了し、期限と再送のタイマを解除しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:85-95
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:146-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:200-204
+- id: EARS-RHS-012
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: ハンドシェイクの登録を完了したとき、受信側は以前に登録した別の UID（隔離した UID を含む）を置き換えた場合にだけ最終利用時刻を更新しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-288
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-326
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-209
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:211-221
+- id: EARS-RHS-013
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: 制御レーンで相手のアドレスから HandshakeRsp を受け取ったとき、受信側は応答の UID を確かめる前に、ハンドシェイクを完了する処理より先に最終利用時刻を更新しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-263
+- id: EARS-RHS-014
+  parent: SRS-RHS-003
+  pattern: event_driven
+  text: ハンドシェイクの完了前か完了の処理の途中に再挿入の間隔が経過したとき、送信レーンはその経過を保ち、完了後の最初の通常メッセージを処理する時点で出力が可能なら、先に HandshakeReq を送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:116-130
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-172
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:206-215
+- id: EARS-RHS-015
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: 送信レーンが止まっている間に相手から自分宛の HandshakeReq を受け取ったとき、受信側は相手の UID を登録し、HandshakeRsp を返さなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:232-287
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:784-786
+- id: EARS-RHS-016
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: HandshakeReq に応答するとき、受信側は要求が届いたストリームにかかわらず、HandshakeRsp を制御ストリームで送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:278-285
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:750-752
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:333-340
+- id: EARS-RHS-017
+  parent: SRS-RHS-003
+  pattern: state_driven
+  text: 相手の UID が未登録の間、受信側はどの UID の通常メッセージも配送せず、UID 0 も他の UID と同じく登録と置き換えの対象としなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+- id: EARS-RHS-018
+  parent: SRS-RHS-002
+  pattern: event_driven
+  text: 別の正規アドレスの相手から自分と数値が同じ UID のハンドシェイクを受け取ったとき、受信側は相手アドレスとの照合を続け、UID の所有者を登録済みの remote association と照合しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-285
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:784-798
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1184-1204

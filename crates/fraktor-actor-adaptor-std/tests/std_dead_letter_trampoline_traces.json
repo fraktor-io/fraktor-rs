@@ -1,0 +1,8 @@
+{
+"nestedRunsAreFlattenedTest":[{"action":"initWith(Fixed)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runNesting","s":{"events":[11,12,21,22,31,32],"dropped":[],"panics":0}},{"action":"runFlat","s":{"events":[11,12,21,22,31,32,41,42],"dropped":[],"panics":0}}],
+"panicDropsQueuedAndRecoversTest":[{"action":"initWith(Fixed)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runPanicking","s":{"events":[11],"dropped":[2],"panics":1}},{"action":"runFlat","s":{"events":[11,31,32],"dropped":[2],"panics":1}}],
+"droppedJobRunsAgainFromDropTest":[{"action":"initWith(Fixed)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runPanickingReentrantDrop","s":{"events":[11,31,32],"dropped":[2],"panics":1}},{"action":"runFlat","s":{"events":[11,31,32,41,42],"dropped":[2],"panics":1}}],
+"nestedRunsInlineViolatesInvariantTest":[{"action":"initWith(NestedRunsInline)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runNesting","s":{"events":[11,21,22,31,32,12],"dropped":[],"panics":0}}],
+"stuckAfterPanicViolatesInvariantTest":[{"action":"initWith(StuckAfterPanic)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runPanicking","s":{"events":[11],"dropped":[2],"panics":1}},{"action":"runFlat","s":{"events":[11],"dropped":[2],"panics":1}}],
+"dropInsideBorrowViolatesInvariantTest":[{"action":"initWith(DropInsideBorrow)","s":{"events":[],"dropped":[],"panics":0}},{"action":"runPanickingReentrantDrop","s":{"events":[11],"dropped":[2],"panics":1}}]
+}

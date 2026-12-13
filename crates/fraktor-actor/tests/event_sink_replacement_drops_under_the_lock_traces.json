@@ -1,0 +1,3 @@
+{
+"replaceAReenteringSinkTest":[{"action":"init","log":[]},{"action":"install","log":["install:1"]},{"action":"finish","log":["install:1","return"]},{"action":"install","log":["install:1","return","install:2"]},{"action":"dropRetired","log":["install:1","return","install:2","drop:1"]},{"action":"reenter","log":["install:1","return","install:2","drop:1","blocked"]},{"action":"finish","log":["install:1","return","install:2","drop:1","blocked","return"]}]
+}

@@ -1,0 +1,3 @@
+{
+"backupTest":[{"action":"init","seen":["primary"]},{"action":"tick","seen":["primary"]},{"action":"tick","seen":["primary","backup"]},{"action":"reply(\"backup\")","seen":["primary","backup","backup-reply"]},{"action":"reply(\"primary\")","seen":["primary","backup","backup-reply","primary-reply"]},{"action":"tick","seen":["primary","backup","backup-reply","primary-reply"]},{"action":"tick","seen":["primary","backup","backup-reply","primary-reply"]}]
+}

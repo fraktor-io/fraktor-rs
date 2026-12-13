@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: virtual_publisher
+domain_code: SVP
+requirements:
+  - id: SRS-SVP-000
+    parent: null
+    title: Pekko v2.0.0 との VirtualPublisher（Sink.asPublisher(fanout = false)）互換
+    description: 仮の Publisher における購読者接続・実 Publisher 登録・購読タイムアウトの競合解決が Apache Pekko v2.0.0 の VirtualPublisher と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:473-536
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:88-109
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:78-93
+  - id: SRS-SVP-001
+    parent: SRS-SVP-000
+    title: 購読と実 Publisher 登録の順序非依存な単一接続
+    description: 利用者の subscribe と島の registerPublisher はどちらが先でも購読者を 1 回だけ実 Publisher へ接続し、完了後は Inert へ遷移して 2 人目以降の購読者を拒否すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-516
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:78-93
+  - id: SRS-SVP-002
+    parent: SRS-SVP-000
+    title: 購読タイムアウト時の打ち切りと警告動作
+    description: CancelTermination による購読タイムアウトで CancellingSubscriber が購読枠を取得した場合は後の利用者購読を受け付けず（利用者が先に CAS で枠を取得した場合は後続の registerPublisher で接続される競合結果を保持し）、WarnTermination は警告のみで後続の購読を妨げないこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104

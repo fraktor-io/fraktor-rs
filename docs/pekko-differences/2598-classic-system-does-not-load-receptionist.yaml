@@ -1,0 +1,7 @@
+category: 意図した違い（issue の制約。オーナー承認 2026-12-13）
+topic: typed をリンクした classic 単独の系は、typed の拡張（受付）を起動時に読み込まない
+pekko_source: '`actor-typed/src/main/resources/reference.conf:21,36`（受付を typed の library-extensions に入れ、`LoadTypedExtensions` を classic の library-extensions に入れる）、`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorSystemAdapter.scala:174-182`（「When on the classpath typed extensions will be loaded for classic ActorSystems as well.」）、`actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ExtensionsSpec.scala:205-221`'
+current_behavior: 起動時に準備するのは、setup に `ExtensionPreparation` を持つ系だけ。typed のコンストラクタは受付の準備を入れる（受付の配線は #2596）。classic 単独の系は準備を選ばない限り最初の取得で作り、拡張の起動順・生成期限・失敗の扱いは今のまま。#2598 の受付条件が全系への自動登録と `library_extension!` の一律登録を禁じるため
+issue: '#2598'
+resolution_plan: 直さない（issue の制約）
+status: —

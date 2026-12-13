@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/bits.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/FraktorBits.lean",
+    "tools/lean/FraktorBits/*"
+  ],
+  "axioms_file": null,
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel",
+    "start_from": "crate::kernel::collections::frequency_sketch::bits::Bits::ceiling_power_of_two,crate::kernel::collections::frequency_sketch::bits::Bits::is_power_of_two,crate::kernel::collections::frequency_sketch::bits::Bits::power_of_two_exponent",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-kernel"
+    ],
+    "llbc_name": "Generated.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "Generated.lean",
+        "committed": "tools/lean/FraktorBits/Generated.lean"
+      }
+    ]
+  }
+}

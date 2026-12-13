@@ -1,0 +1,105 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CancellationStrategySpec.scala": {
+      "cases": [],
+      "lines": 287
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "be invoked once on normal cancellation"
+        },
+        {
+          "line": 47,
+          "name": "be invoked once on stream completed"
+        },
+        {
+          "line": 64,
+          "name": "Not be invoked on empty source"
+        },
+        {
+          "line": 77,
+          "name": "be invoked once on downstream cancellation with no more elements needed"
+        },
+        {
+          "line": 95,
+          "name": "be invoked once on downstream cancellation on failure"
+        }
+      ],
+      "lines": 118
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "can only invoke on first"
+        },
+        {
+          "line": 43,
+          "name": "will not invoke on empty stream"
+        },
+        {
+          "line": 53,
+          "name": "fail the stream when f throws and supervision is Stop"
+        },
+        {
+          "line": 63,
+          "name": "fail the stream when f throws and no supervision attribute is set (default Stop)"
+        },
+        {
+          "line": 72,
+          "name": "resume drops the first element, does not retry f, and passes the rest through"
+        },
+        {
+          "line": 88,
+          "name": "restart re-arms so f is retried on the next element"
+        },
+        {
+          "line": 105,
+          "name": "restart and continue with pass-through once f succeeds on retry"
+        }
+      ],
+      "lines": 126
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "invoke callback on normal completion"
+        },
+        {
+          "line": 45,
+          "name": "yield the first error"
+        },
+        {
+          "line": 57,
+          "name": "invoke callback for an empty stream"
+        },
+        {
+          "line": 68,
+          "name": "invoke callback after transform and foreach steps "
+        },
+        {
+          "line": 92,
+          "name": "yield error on abrupt termination"
+        }
+      ],
+      "lines": 106
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Attributes.scala": {
+      "lines": 1049
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala": {
+      "lines": 59
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala": {
+      "lines": 77
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

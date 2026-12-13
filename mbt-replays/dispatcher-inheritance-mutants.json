@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_inheritance.qnt",
+  "source": "crates/fraktor-actor/tests/dispatcher_inheritance_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "dispatcher_inheritance_mbt_test",
+  "test": "dispatcher_inheritance_rejects_broken_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_inheritance_missing_builtins_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture"
+}

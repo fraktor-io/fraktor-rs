@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/tail_chopping_router.qnt",
+  "source": "crates/fraktor-actor/tests/tail_chopping_router_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "tail_chopping_router_mbt_test",
+  "test": "tail_chopping_router_rejects_broken_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/tail_chopping_router_duplicate_delivery_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture"
+}

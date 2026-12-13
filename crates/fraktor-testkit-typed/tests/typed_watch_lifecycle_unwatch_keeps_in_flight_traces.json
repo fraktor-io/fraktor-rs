@@ -1,0 +1,3 @@
+{
+"bugUnwatchKeepsInFlightTest":[{"action":"init","watcher":{"alive":false,"delivered":[]}},{"action":"spawnWatcher(true, false)","watcher":{"alive":true,"delivered":[]}},{"action":"tell(\"watchA\")","watcher":{"alive":true,"delivered":[]}},{"action":"bugUnwatchKeepsInFlight","watcher":{"alive":true,"delivered":["a"]}}]
+}

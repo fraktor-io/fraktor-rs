@@ -1,0 +1,24 @@
+{
+  "issue": 1291,
+  "behavior": "system_actor_of と、WeakActorSystem::try_spawn_child で /user・/system を親にした生成は ref をすぐ返し、guardian の番で開始する。キューの失敗は初期化の失敗になり、Pool の routee の拒否は親の guardian の失敗になって系が止まる",
+  "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
+  "module": "top_level_attach",
+  "run": "systemQueueFailureFailsInitializationTest",
+  "replay": "top-level-attach",
+  "evidence": {
+    "operation": "create_queue が投げる mailbox の Props を system_actor_of で /system/top に付け、系を回す前にメッセージを1通送り、系を回す",
+    "observation": "system_actor_of は ref を返す。系を回すまで何も失敗しない。回すと ActorInitializationException が1回 log され、アクターは始まらずに止まり、送ったメッセージは dead letters に行く",
+    "rust": {
+      "target": "bug-1291",
+      "replay": "top-level-attach-refuse-system-queue",
+      "fixture_key": "systemQueueFailureReturnsTheHandleTest",
+      "detail": "refuse_system_queue の変異では attachSystemWith(true) で ref が返らない（修正前の同期の拒否）。実装は ref を返すので再生が退けた"
+    },
+    "pending": {
+      "reach": "CI の check ジョブで top_level_attach_replays_its_runs を通した記録を、PR の CI の後に足す",
+      "quint": "quint test の system の4つの run を手元で通した。CI の記録はまだない",
+      "rust": "変異の再生 top_level_attach_rejects_a_refused_system_queue_failure を手元の cargo test で通した。CI の記録はまだない",
+      "before_fix": "kernel の3つのファイルを main の版に戻すと、正の再生 top_level_attach_replays_its_runs が attachSystemWith(true) の段（returned が false）で落ち、負の対照が退けなくなることを手元で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

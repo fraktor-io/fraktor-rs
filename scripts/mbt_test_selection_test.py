@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Tests of mbt_test_selection.py on recorded lists and a stand-in cargo."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mbt_registry  # noqa: E402
+import mbt_test_selection as selection  # noqa: E402
+from mbt_registry_fixture import write_registry  # noqa: E402
+
+SCRIPT = Path(__file__).resolve().parent / "mbt_test_selection.py"
+RECEIVE = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
+STASH = "crates/fraktor-actor/specs/bounded_stash.qnt"
+PERMIT = "crates/fraktor-actor/specs/execution_permit.qnt"
+STASH_TEST = "kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec"
+
+REPLAYS = {
+    RECEIVE: {
+        "terminate-from-receive": {
+            "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+            "package": "fraktor-actor",
+            "target": "terminate_from_receive_replay_test",
+            "test": "terminate_from_receive_replay",
+            "job": "check",
+            "step": "cargo test",
+        }
+    },
+    STASH: {
+        "bounded-stash": {
+            "source": "crates/fraktor-actor-kernel/src/kernel/executor/bounded_stash_mbt_test.rs",
+            "package": "fraktor-actor",
+            "target": "fraktor_actor",
+            "test": STASH_TEST,
+            "job": "quint",
+            "step": "quint-connect MBT",
+        }
+    },
+    PERMIT: {
+        "execution-permit-no-std": {
+            "source": "tools/no-std-reentry-verify/tests/execution_permit_mbt.rs",
+            "manifest": "tools/no-std-reentry-verify/Cargo.toml",
+            "target": "execution_permit_mbt",
+            "test": "same_thread_reentry_is_reused",
+            "job": "no-std-reentry",
+            "step": "no-std reentry verify (#689)",
+        }
+    },
+}
+TARGETS = {"targets": {"bug-708": {"replay": "terminate-from-receive"}}, "retired": {}}
+
+
+def binary(
+    target,
+    *,
+    mode="normal",
+    compiled=(),
+    ignored=(),
+    selected=None,
+    package="fraktor-actor",
+    manifest="crates/fraktor-actor/Cargo.toml",
+):
+    compiled, ignored = sorted(compiled), sorted(ignored)
+    if selected is None:
+        selected = [t for t in compiled if (t in ignored) == (mode == "ignored")]
+    return {
+        "package": package,
+        "manifest": manifest,
+        "target": target,
+        "kinds": ["test"],
+        "listed": True,
+        "mode": mode,
+        "compiled": compiled,
+        "ignored": ignored,
+        "selected": sorted(selected),
+    }
+
+
+def record(job, step, binaries, command=("cargo", "test", "--workspace"), error=None):
+    return {"job": job, "step": step, "command": list(command), "error": error, "binaries": binaries}
+
+
+class CheckTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "repo"
+        self.lists = Path(directory.name) / "lists"
+        (self.root / "ledger").mkdir(parents=True)
+        self.lists.mkdir()
+        self.replays = json.loads(json.dumps(REPLAYS))
+        write_registry(self.root, mbt_registry.TARGETS_FILE, TARGETS)
+        self.count = 0
+
+    def write(self, *records):
+        write_registry(self.root, mbt_registry.REPLAYS_FILE, self.replays)
+        for item in records:
+            self.count += 1
+            (self.lists / f"{self.count}.json").write_text(json.dumps(item))
+
+    def check(self, job):
+        return selection.check(self.root, job, self.lists)
+
+    def receive_record(self, **kwargs):
+        return record("check", "cargo test", [binary("terminate_from_receive_replay_test", **kwargs)])
+
+    def test_selected_in_the_normal_run(self):
+        self.write(self.receive_record(compiled=["terminate_from_receive_replay"]))
+        failures, known, selected = self.check("check")
+        self.assertEqual(failures, [])
+        self.assertEqual(known, [])
+        self.assertEqual(len(selected), 1)
+        self.assertIn("`bug-708`", selected[0])
+
+    def test_a_mutant_replay_names_the_target_it_covers(self):
+        targets = {
+            "bug-708": {"replay": "normal", "evidence": {"rust": {"target": "bug-708", "replay": "mutant"}}},
+            "other": {"replay": "other", "evidence": {"rust": {"target": "bug-708", "replay": "mutant"}}},
+        }
+        write_registry(self.root, mbt_registry.TARGETS_FILE, {"targets": targets})
+        self.assertEqual(selection.targets_by_replay(self.root)["mutant"], ["bug-708"])
+
+    def test_an_ignored_test_in_the_normal_run_fails(self):
+        self.write(
+            self.receive_record(compiled=["terminate_from_receive_replay"], ignored=["terminate_from_receive_replay"])
+        )
+        failures, _, _ = self.check("check")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("#[ignore] で通常の実行から外れる", failures[0])
+        self.assertIn("`terminate-from-receive`", failures[0])
+        self.assertIn("`bug-708`", failures[0])
+        self.assertIn("step `cargo test`", failures[0])
+
+    def test_a_test_a_feature_leaves_out_fails(self):
+        self.write(self.receive_record(compiled=["terminate_from_receive_replay_rejects_each_mutant"]))
+        failures, _, _ = self.check("check")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("ビルドに含まれない", failures[0])
+
+    def test_a_target_a_feature_leaves_out_fails(self):
+        self.write(record("check", "cargo test", [binary("other_test", compiled=["terminate_from_receive_replay"])]))
+        failures, _, _ = self.check("check")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("target `terminate_from_receive_replay_test` を組まない", failures[0])
+
+    def test_a_missing_list_fails(self):
+        self.write()
+        failures, _, _ = self.check("check")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("step `cargo test` の一覧がない", failures[0])
+
+    def test_a_list_of_another_step_does_not_count(self):
+        self.write(
+            record(
+                "check",
+                "cargo test (other)",
+                [binary("terminate_from_receive_replay_test", compiled=["terminate_from_receive_replay"])],
+            )
+        )
+        failures, _, _ = self.check("check")
+        self.assertIn("step `cargo test` の一覧がない", failures[0])
+
+    def test_a_failed_list_fails(self):
+        self.write(record("check", "cargo test", [], error="CalledProcessError: cargo failed"))
+        failures, _, _ = self.check("check")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("一覧を取れなかった: CalledProcessError: cargo failed", failures[0])
+
+    def test_the_ignored_run_selects_an_ignored_test(self):
+        self.write(
+            record(
+                "quint",
+                "quint-connect MBT",
+                [binary("fraktor_actor", mode="ignored", compiled=[STASH_TEST], ignored=[STASH_TEST])],
+            )
+        )
+        failures, _, selected = self.check("quint")
+        self.assertEqual(failures, [])
+        self.assertEqual(len(selected), 1)
+
+    def test_the_ignored_run_misses_a_test_without_ignore(self):
+        self.write(
+            record("quint", "quint-connect MBT", [binary("fraktor_actor", mode="ignored", compiled=[STASH_TEST])])
+        )
+        failures, _, _ = self.check("quint")
+        self.assertIn("--ignored の実行で #[ignore] が付いていない", failures[0])
+
+    def test_a_filter_that_leaves_out_the_test_fails(self):
+        self.write(
+            record(
+                "quint",
+                "quint-connect MBT",
+                [binary("fraktor_actor", mode="ignored", compiled=[STASH_TEST], ignored=[STASH_TEST], selected=[])],
+            )
+        )
+        failures, _, _ = self.check("quint")
+        self.assertIn("libtest のフィルタで外れる", failures[0])
+
+    def test_every_command_of_the_step_must_select_the_test(self):
+        manifest = {"package": "no-std-reentry-verify", "manifest": "tools/no-std-reentry-verify/Cargo.toml"}
+        step = "no-std reentry verify (#689)"
+        default = record(
+            "no-std-reentry",
+            step,
+            [binary("execution_permit_mbt", compiled=["same_thread_reentry_is_reused"], **manifest)],
+        )
+        with_std = record(
+            "no-std-reentry",
+            step,
+            [binary("execution_permit_mbt", compiled=[], **manifest)],
+            command=("cargo", "test", "--features", "std"),
+        )
+        self.write(default, with_std)
+        failures, _, _ = self.check("no-std-reentry")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("`cargo test --features std`: テストがビルドに含まれない", failures[0])
+
+    def test_the_lists_of_other_jobs_are_not_read(self):
+        self.write(
+            record(
+                "quint",
+                "cargo test",
+                [binary("terminate_from_receive_replay_test", compiled=["terminate_from_receive_replay"])],
+            )
+        )
+        failures, _, _ = self.check("check")
+        self.assertIn("一覧がない", failures[0])
+
+    def test_a_known_gap_is_reported_with_its_issue(self):
+        self.replays[RECEIVE]["terminate-from-receive"]["selection_tracking_issue"] = 999
+        self.write(
+            self.receive_record(compiled=["terminate_from_receive_replay"], ignored=["terminate_from_receive_replay"])
+        )
+        failures, known, _ = self.check("check")
+        self.assertEqual(failures, [])
+        self.assertIn("追跡 [#999]", known[0])
+
+    def test_a_known_gap_that_is_now_selected_is_reported(self):
+        self.replays[RECEIVE]["terminate-from-receive"]["selection_tracking_issue"] = 999
+        self.write(self.receive_record(compiled=["terminate_from_receive_replay"]))
+        _, known, _ = self.check("check")
+        self.assertIn("selection_tracking_issue #999 を外せる", known[0])
+
+    def test_a_replay_of_a_job_without_lists_is_rejected(self):
+        self.replays[STASH]["bounded-stash"]["job"] = "windows"
+        self.write()
+        with self.assertRaisesRegex(ValueError, "windows"):
+            self.check("check")
+
+    def test_a_row_without_its_unit_is_rejected(self):
+        del self.replays[RECEIVE]["terminate-from-receive"]["package"]
+        self.write()
+        with self.assertRaisesRegex(ValueError, "package か manifest"):
+            self.check("check")
+
+    def test_a_package_filter_leaves_out_the_replays_of_other_packages(self):
+        self.write()
+        self.assertEqual(selection.check(self.root, "check", self.lists, ["fraktor-testkit"]), ([], [], []))
+
+    def test_a_package_filter_keeps_the_replays_of_its_packages(self):
+        self.write()
+        failures, _, _ = selection.check(self.root, "check", self.lists, ["fraktor-actor"])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("step `cargo test` の一覧がない", failures[0])
+
+    def test_a_package_filter_keeps_the_replays_run_by_manifest(self):
+        self.write()
+        failures, _, _ = selection.check(self.root, "no-std-reentry", self.lists, ["fraktor-testkit"])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("`execution-permit-no-std`", failures[0])
+
+    def test_the_command_takes_the_packages_to_check(self):
+        self.write()
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            "--root",
+            str(self.root),
+            "--lists",
+            str(self.lists),
+            "--job",
+            "check",
+            "check",
+        ]
+        environment = {**os.environ, "GITHUB_STEP_SUMMARY": ""}
+        narrowed = subprocess.run(
+            [*command, "--package", "fraktor-testkit"], capture_output=True, text=True, env=environment
+        )
+        self.assertEqual(narrowed.returncode, 0, narrowed.stderr)
+        whole = subprocess.run(
+            [*command, "--package", "fraktor-testkit", "--package", "fraktor-actor"],
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        self.assertEqual(whole.returncode, 1)
+
+    def test_the_command_exits_non_zero_on_a_gap(self):
+        self.write()
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--root",
+                str(self.root),
+                "--lists",
+                str(self.lists),
+                "--job",
+                "check",
+                "check",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GITHUB_STEP_SUMMARY": ""},
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::MBT test selection: 再生 `terminate-from-receive`", result.stderr)
+
+    def test_the_replays_of_the_repository_name_collecting_jobs(self):
+        replays = selection.load_replays(selection.ROOT)
+        self.assertTrue(replays)
+        self.assertEqual({r.job for r in replays} - set(selection.COLLECTING_JOBS), set())
+
+
+class SplitCommandTests(unittest.TestCase):
+    def test_the_positional_test_name_is_the_first_libtest_filter(self):
+        cases = {
+            ("cargo", "test", "-p", "fraktor-actor", "--lib", "_mbt_test::", "--", "--ignored"): [
+                "_mbt_test::",
+                "--ignored",
+            ],
+            ("cargo", "test", "-j", "2", "--features", "std", "replay"): ["replay"],
+            ("cargo", "test", "-j2", "--locked", "--manifest-path", "a/Cargo.toml", "--features", "std"): [],
+            ("cargo", "test", "-p", "fraktor-actor", "--test", "actor_selection_ask_mbt", "--", "--ignored"): [
+                "--ignored"
+            ],
+            ("cargo", "test", "--package=fraktor-actor", "--workspace"): [],
+        }
+        for command, libtest in cases.items():
+            with self.subTest(command=command):
+                cargo_args, libtest_args = selection.split_command(list(command))
+                self.assertEqual(libtest_args, libtest)
+                self.assertEqual(cargo_args, list(command[2 : command.index("--")] if "--" in command else command[2:]))
+
+
+FAKE_LIBTEST = textwrap.dedent("""\
+    #!{python}
+    import sys
+    TESTS = {{"replay::normal": False, "replay::slow_mbt_test": True, "other::unit": False}}
+    args = [a for a in sys.argv[1:] if a not in ("--list", "--format", "terse")]
+    if "--list" not in sys.argv:
+        print("running", *sys.argv[1:])
+        sys.exit(0)
+    ignored = "--ignored" in args
+    filters = [a for a in args if not a.startswith("--")]
+    for name, is_ignored in TESTS.items():
+        if (not ignored or is_ignored) and (not filters or any(f in name for f in filters)):
+            print(f"{{name}}: test")
+""")
+
+FAKE_CARGO = textwrap.dedent("""\
+    #!{python}
+    import json, sys
+    if "--no-run" not in sys.argv:
+        print("cargo ran", *sys.argv[1:])
+        sys.exit({status})
+    for target, executable in (("lib_target", "{libtest}"), ("plain", "{plain}")):
+        print(json.dumps({{"reason": "compiler-artifact", "manifest_path": "{manifest}",
+                          "target": {{"name": target, "kind": ["lib"]}}, "profile": {{"test": True}},
+                          "executable": executable}}))
+    print(json.dumps({{"reason": "build-finished", "success": True}}))
+""")
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name)
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        self.root = self.base / "repo"
+        crate = self.root / "crates/sample"
+        crate.mkdir(parents=True)
+        (crate / "Cargo.toml").write_text('[package]\nname = "sample"\n\n[[test]]\nname = "plain"\nharness = false\n')
+        self.lists = self.base / "lists"
+
+    def install(self, cargo_status=0):
+        libtest = self.bin / "libtest"
+        libtest.write_text(FAKE_LIBTEST.format(python=sys.executable))
+        cargo = self.bin / "cargo"
+        cargo.write_text(
+            FAKE_CARGO.format(
+                python=sys.executable,
+                status=cargo_status,
+                libtest=libtest,
+                plain=self.bin / "missing",
+                manifest=self.root / "crates/sample/Cargo.toml",
+            )
+        )
+        for path in (libtest, cargo):
+            path.chmod(0o755)
+
+    def run_wrapped(self, *command):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--root",
+                str(self.root),
+                "--lists",
+                str(self.lists),
+                "--job",
+                "quint",
+                "run",
+                "--step",
+                "mbt",
+                "--",
+                *command,
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"},
+        )
+
+    def only_record(self):
+        files = list(self.lists.glob("*.json"))
+        self.assertEqual(len(files), 1)
+        return json.loads(files[0].read_text())
+
+    def test_the_ignored_run_selects_the_filtered_ignored_tests(self):
+        self.install()
+        result = self.run_wrapped("cargo", "test", "-p", "sample", "--lib", "--", "_mbt_test", "--ignored")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("cargo ran test -p sample --lib -- _mbt_test --ignored", result.stdout)
+        record = self.only_record()
+        self.assertIsNone(record["error"])
+        self.assertEqual(record["command"], ["cargo", "test", "-p", "sample", "--lib", "--", "_mbt_test", "--ignored"])
+        lib, plain = record["binaries"]
+        self.assertEqual(
+            (lib["package"], lib["manifest"], lib["target"]), ("sample", "crates/sample/Cargo.toml", "lib_target")
+        )
+        self.assertEqual(lib["mode"], "ignored")
+        self.assertEqual(lib["selected"], ["replay::slow_mbt_test"])
+        self.assertEqual(lib["compiled"], ["other::unit", "replay::normal", "replay::slow_mbt_test"])
+        self.assertEqual(
+            plain,
+            {
+                "package": "sample",
+                "manifest": "crates/sample/Cargo.toml",
+                "target": "plain",
+                "kinds": ["lib"],
+                "listed": False,
+            },
+        )
+
+    def test_the_positional_test_name_filters_the_list(self):
+        self.install()
+        self.run_wrapped("cargo", "test", "-p", "sample", "--lib", "slow", "--", "--ignored")
+        self.assertEqual(self.only_record()["binaries"][0]["selected"], ["replay::slow_mbt_test"])
+
+    def test_a_positional_test_name_that_matches_nothing_selects_nothing(self):
+        self.install()
+        self.run_wrapped("cargo", "test", "-p", "sample", "--lib", "other::", "--", "--ignored")
+        self.assertEqual(self.only_record()["binaries"][0]["selected"], [])
+
+    def test_the_normal_run_leaves_out_ignored_tests(self):
+        self.install()
+        self.run_wrapped("cargo", "test", "--workspace")
+        lib = self.only_record()["binaries"][0]
+        self.assertEqual(lib["mode"], "normal")
+        self.assertEqual(lib["selected"], ["other::unit", "replay::normal"])
+
+    def test_the_command_status_is_kept(self):
+        self.install(cargo_status=3)
+        self.assertEqual(self.run_wrapped("cargo", "test").returncode, 3)
+
+    def test_a_failed_list_is_recorded_and_the_command_still_runs(self):
+        self.install()
+        (self.bin / "libtest").unlink()
+        result = self.run_wrapped("cargo", "test")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("cargo ran test", result.stdout)
+        self.assertIn("::error::MBT test selection", result.stderr)
+        record = self.only_record()
+        self.assertEqual(record["binaries"], [])
+        self.assertIn("libtest", record["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

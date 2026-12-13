@@ -1,0 +1,494 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "work with a single Source and Sink"
+        },
+        {
+          "line": 50,
+          "name": "work with two Flows"
+        },
+        {
+          "line": 67,
+          "name": "work with two Flows wired in opposite order"
+        },
+        {
+          "line": 83,
+          "name": "work with two Flows wired in an irregular order"
+        },
+        {
+          "line": 100,
+          "name": "work with a Flow appended to its imported self"
+        },
+        {
+          "line": 121,
+          "name": "work with a nested Flow chain"
+        },
+        {
+          "line": 140,
+          "name": "work with a nested Flow chain used twice (appended to self)"
+        },
+        {
+          "line": 164,
+          "name": "work with a Flow wired to self"
+        },
+        {
+          "line": 174,
+          "name": "work with a two Flows wired back to self"
+        },
+        {
+          "line": 187,
+          "name": "work with Flow appended to self then wired back to self"
+        },
+        {
+          "line": 200,
+          "name": "be able to be used with a composite source"
+        },
+        {
+          "line": 213,
+          "name": "be able to be used with a composite sink"
+        },
+        {
+          "line": 226,
+          "name": "be able to be joined with a composite flow"
+        },
+        {
+          "line": 247,
+          "name": "be able to use a linear flow with composite source and sink"
+        },
+        {
+          "line": 264,
+          "name": "be able to add a flow to an empty composite and join to itself"
+        },
+        {
+          "line": 275,
+          "name": "be able to embed a composite sink in a linear traversal"
+        },
+        {
+          "line": 290,
+          "name": "be able to embed a composite flow in a linear traversal"
+        },
+        {
+          "line": 305,
+          "name": "be able to embed a composite sink with an irregular wiring"
+        },
+        {
+          "line": 329,
+          "name": "be able to embed a composite flow multiple times appended to self"
+        },
+        {
+          "line": 347,
+          "name": "be able to embed a composite flow multiple times appended to self alternating with linear flow"
+        },
+        {
+          "line": 373,
+          "name": "be able to embed a composite flow wrapped in linear, if the input port is of the second flow"
+        },
+        {
+          "line": 405,
+          "name": "properly materialize empty builder"
+        },
+        {
+          "line": 415,
+          "name": "properly propagate materialized value with Keep.left"
+        },
+        {
+          "line": 424,
+          "name": "keep mapped materialized value of empty builder"
+        },
+        {
+          "line": 437,
+          "name": "properly propagate materialized value with Keep.right"
+        },
+        {
+          "line": 446,
+          "name": "properly propagate materialized value with Keep.both"
+        },
+        {
+          "line": 455,
+          "name": "properly propagate materialized value with Keep.left with Flow in middle"
+        },
+        {
+          "line": 465,
+          "name": "properly propagate materialized value with Keep.right with Flow in middle (1)"
+        },
+        {
+          "line": 475,
+          "name": "properly propagate materialized value with Keep.right with composite Flow in middle"
+        },
+        {
+          "line": 485,
+          "name": "properly propagate materialized value with Keep.right with composite Source as start"
+        },
+        {
+          "line": 498,
+          "name": "properly propagate materialized value with Keep.right with composite Sink as end"
+        },
+        {
+          "line": 509,
+          "name": "properly propagate materialized value with Keep.both and all composite"
+        },
+        {
+          "line": 522,
+          "name": "properly propagate materialized value with Keep.right with Flow in middle (2)"
+        },
+        {
+          "line": 532,
+          "name": "properly propagate materialized value with Keep.both with Flow in middle (1)"
+        },
+        {
+          "line": 542,
+          "name": "properly propagate materialized value with Keep.both with Flow in middle (2)"
+        },
+        {
+          "line": 552,
+          "name": "properly map materialized value"
+        },
+        {
+          "line": 563,
+          "name": "properly map materialized value (nested)"
+        },
+        {
+          "line": 577,
+          "name": "properly set attributes for whole chain"
+        },
+        {
+          "line": 590,
+          "name": "properly accumulate attributes in chain"
+        },
+        {
+          "line": 604,
+          "name": "overwrite last attributes until a new module is added"
+        },
+        {
+          "line": 620,
+          "name": "propagate attributes to embedded linear sink and source"
+        },
+        {
+          "line": 635,
+          "name": "propagate attributes to embedded linear flow"
+        },
+        {
+          "line": 653,
+          "name": "propagate attributes to embedded composite sink"
+        },
+        {
+          "line": 670,
+          "name": "propagate attributes to embedded composite source"
+        },
+        {
+          "line": 694,
+          "name": "propagate attributes to embedded composite flow"
+        },
+        {
+          "line": 714,
+          "name": "properly append a Source to empty linear"
+        },
+        {
+          "line": 728,
+          "name": "properly append a Sink to empty linear"
+        },
+        {
+          "line": 742,
+          "name": "properly append a Flow to empty linear"
+        },
+        {
+          "line": 760,
+          "name": "properly append a composite Source to empty linear"
+        },
+        {
+          "line": 774,
+          "name": "properly append a composite Sink to empty linear"
+        },
+        {
+          "line": 788,
+          "name": "properly append a composite Flow to empty linear"
+        },
+        {
+          "line": 806,
+          "name": "properly nest islands and attributes"
+        },
+        {
+          "line": 826,
+          "name": "properly nest flow with islands"
+        },
+        {
+          "line": 850,
+          "name": "properly nest flow with island inside another island"
+        },
+        {
+          "line": 875,
+          "name": "properly nest flow with islands starting from linear enclosing a composite"
+        },
+        {
+          "line": 897,
+          "name": "properly nest flow containing composite with islands"
+        }
+      ],
+      "lines": 922
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "work with a single Source and Sink"
+        },
+        {
+          "line": 51,
+          "name": "work with a nested Source and Sink"
+        },
+        {
+          "line": 65,
+          "name": "work with a remapped Source and Sink"
+        },
+        {
+          "line": 79,
+          "name": "work with two Flows"
+        },
+        {
+          "line": 99,
+          "name": "work with two Flows wired in opposite order"
+        },
+        {
+          "line": 119,
+          "name": "work with two Flows wired in an irregular order"
+        },
+        {
+          "line": 139,
+          "name": "work with a Flow wired to its imported self"
+        },
+        {
+          "line": 161,
+          "name": "work with a nested Flow chain"
+        },
+        {
+          "line": 184,
+          "name": "work with a nested Flow chain, imported"
+        },
+        {
+          "line": 209,
+          "name": "work with a Flow wired to self"
+        },
+        {
+          "line": 219,
+          "name": "properly materialize empty builder"
+        },
+        {
+          "line": 229,
+          "name": "properly propagate materialized value with Keep.left"
+        },
+        {
+          "line": 238,
+          "name": "keep mapped materialized value of empty builder"
+        },
+        {
+          "line": 252,
+          "name": "properly propagate materialized value with Keep.right"
+        },
+        {
+          "line": 261,
+          "name": "properly propagate materialized value with Keep.both"
+        },
+        {
+          "line": 270,
+          "name": "properly propagate materialized value with Keep.left with Flow in middle"
+        },
+        {
+          "line": 282,
+          "name": "properly propagate materialized value with Keep.right with Flow in middle (1)"
+        },
+        {
+          "line": 294,
+          "name": "properly propagate materialized value with Keep.right with Flow in middle (2)"
+        },
+        {
+          "line": 306,
+          "name": "properly propagate materialized value with Keep.both with Flow in middle (1)"
+        },
+        {
+          "line": 318,
+          "name": "properly propagate materialized value with Keep.both with Flow in middle (2)"
+        },
+        {
+          "line": 330,
+          "name": "properly map materialized value"
+        },
+        {
+          "line": 343,
+          "name": "properly map materialized value (nested)"
+        },
+        {
+          "line": 359,
+          "name": "properly set attributes for whole chain"
+        },
+        {
+          "line": 373,
+          "name": "overwrite last attributes until embedded in other builder"
+        },
+        {
+          "line": 395,
+          "name": "propagate attributes to embedded flow"
+        },
+        {
+          "line": 415,
+          "name": "properly track embedded island and its attributes"
+        },
+        {
+          "line": 435,
+          "name": "properly ignore redundant island assignment"
+        },
+        {
+          "line": 455,
+          "name": "mark only the assigned output as wired when a submodule still has other unwired outputs"
+        },
+        {
+          "line": 495,
+          "name": "find Source.empty via TraversalBuilder with isEmptySource"
+        },
+        {
+          "line": 500,
+          "name": "find javadsl Source.empty via TraversalBuilder with isEmptySource"
+        },
+        {
+          "line": 506,
+          "name": "find scaldsl Source.empty via TraversalBuilder with isEmptySource"
+        },
+        {
+          "line": 511,
+          "name": "find Source.single via TraversalBuilder"
+        },
+        {
+          "line": 522,
+          "name": "find Source.single via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 533,
+          "name": "find Source.empty via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 541,
+          "name": "find javadsl Source.empty via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 550,
+          "name": "find Source.future via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 564,
+          "name": "find Source.iterable via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 577,
+          "name": "find Source.iterable via TraversalBuilder with getValuePresentedSource (Seq input)"
+        },
+        {
+          "line": 590,
+          "name": "find Source.fromIterator via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 603,
+          "name": "find Source.range via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 613,
+          "name": "find Source.repeat via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 624,
+          "name": "find Source.javaStreamSource via TraversalBuilder with getValuePresentedSource"
+        },
+        {
+          "line": 637,
+          "name": "find Source.failed via TraversalBuilder with getValuePresentedSource"
+        }
+      ],
+      "lines": 650
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "expose the materialized value as source"
+        },
+        {
+          "line": 54,
+          "name": "expose the materialized value as source multiple times"
+        },
+        {
+          "line": 83,
+          "name": "allow exposing the materialized value as port"
+        },
+        {
+          "line": 89,
+          "name": "allow exposing the materialized value as port even if wrapped and the final materialized value is Unit"
+        },
+        {
+          "line": 95,
+          "name": "work properly with nesting and reusing"
+        },
+        {
+          "line": 123,
+          "name": "work also when the source’s module is copied"
+        },
+        {
+          "line": 132,
+          "name": "work also when the source’s module is copied and the graph is extended before using the matValSrc"
+        },
+        {
+          "line": 143,
+          "name": "perform side-effecting transformations even when not used as source"
+        },
+        {
+          "line": 159,
+          "name": "produce NotUsed when not importing materialized value"
+        },
+        {
+          "line": 166,
+          "name": "produce NotUsed when starting from Flow.via"
+        },
+        {
+          "line": 170,
+          "name": "produce NotUsed when starting from Flow.via with transformation"
+        },
+        {
+          "line": 179,
+          "name": "ignore materialized values for a graph with no materialized values exposed"
+        },
+        {
+          "line": 198,
+          "name": "ignore materialized values for a graph with no materialized values exposed, but keep side-effects"
+        },
+        {
+          "line": 220,
+          "name": "with Identity Flow optimization even if ports are wired in an arbitrary higher nesting level"
+        },
+        {
+          "line": 245,
+          "name": "not ignore materialized value of identity flow which is optimized away"
+        },
+        {
+          "line": 258,
+          "name": "build more complicated graph with flows optimized for identity flows"
+        },
+        {
+          "line": 277,
+          "name": "provide a new materialized value for each materialization"
+        }
+      ],
+      "lines": 298
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala": {
+      "lines": 1037
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala": {
+      "lines": 1426
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Materialization.scala": {
+      "lines": 33
+    }
+  },
+  "ref": "v2.0.0"
+}

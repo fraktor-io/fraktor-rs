@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: zip_unzip_alignment
+domain_code: ZUA
+requirements:
+- id: EARS-ZUA-001
+  parent: SRS-ZUA-001
+  pattern: ubiquitous
+  text: Zip ステージは、常に全入力から 1 件ずつ要素が揃ったときにのみ結合結果を放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1293-1362
+- id: EARS-ZUA-002
+  parent: SRS-ZUA-001
+  pattern: event_driven
+  text: ZipAll で片側の入力のみが完了したとき、ZipAll ステージは完了せず他方が完了するまでデフォルト補完で継続しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3235-3260
+- id: EARS-ZUA-003
+  parent: SRS-ZUA-002
+  pattern: state_driven
+  text: ZipLatest で全入力からの初回要素が未揃いの状態の間、ZipLatest ステージは要素を放出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1111-1163
+- id: EARS-ZUA-004
+  parent: SRS-ZUA-002
+  pattern: state_driven
+  text: Unzip で稼働中の下流出力に未要求が残る状態の間、Unzip ステージは上流を pull せず全下流出力がキャンセルされたときにのみステージをキャンセルしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1202-1238

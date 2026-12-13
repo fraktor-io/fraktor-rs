@@ -1,0 +1,18 @@
+{
+  "issue": 1455,
+  "behavior": "期限つきの ask の結果を pipe_to した宛先は、期限が切れると Status::failure（原因は AskTimeoutException）を1回受け取る。期限の前に pipe した宛先には、誰も ask を待っていなくても期限のタイマが送り、期限の後に pipe した宛先にはその場で送る。返事と期限切れのどちらが先でも、送るのは先に決まった方の1回だけ",
+  "spec": "crates/fraktor-actor/specs/ask_pipe_timeout.qnt",
+  "module": "ask_pipe_timeout",
+  "run": "pipeThenExpireTest",
+  "replay": "ask-pipe-timeout",
+  "evidence": {
+    "operation": "返事をしない宛先へ、手で進める時計と期限のタイマで期限 1 秒の ask を送り、1つ目の宛先へ pipe_to する。ask を触らずに時計を期限の先へ進め、期限のタイマの判定を走らせる。続けて2つ目の宛先へ pipe_to し、最後に返事を送る",
+    "observation": "1つ目の宛先は期限で AskTimeoutException の Status::failure を1回受け取り、2つ目の宛先は pipe_to の時点で同じものを1回受け取る。後の返事はどちらにも届かない",
+    "pending": {
+      "quint": "変異 expiry-drops-the-piped・pipe-after-expiry-silent・reply-after-expiry-piped・expiry-after-reply-piped は Rust の再生の側で仕様を書き換えて作り、仕様の run にはしていない。CI の記録はまだない",
+      "rust": "再生 ask-pipe-timeout-mutants が、各変異の run を Expire・PipeFirst・Reply の段で、宛先の受け取った数の食い違いとして退ける。ask の時計と期限のタイマは手で進めるもの（kernel::tests::MANUAL_ASK_TIMER）で、壁時計に頼らない。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "ask_protocol.rs の修正（期限切れで pending を送る・期限後の pipe に送る・pipe でタイマを張る）を外した手元の版で、正の再生の pipeThenExpireTest・expireThenPipeTest・expireThenReplyTest が落ち、変異の試験は修正前の振る舞いを表す expiry-drops-the-piped と pipe-after-expiry-silent を退けられずに落ちることを確かめた。CI の記録はない",
+      "reach": "正の再生（ask-pipe-timeout）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

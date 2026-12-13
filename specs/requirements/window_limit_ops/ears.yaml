@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: window_limit_ops
+domain_code: SWL
+requirements:
+- id: EARS-SWL-001
+  parent: SRS-SWL-001
+  pattern: unwanted
+  text: もし grouped・sliding 等のウィンドウ幅やステップに 0 以下が渡された場合、ステージは構築時に拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:800
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:893-894
+- id: EARS-SWL-002
+  parent: SRS-SWL-001
+  pattern: event_driven
+  text: GroupedWeighted の積算重みが minWeight 以上に達したとき、ステージはグループを放出して重みを 0 へ戻さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
+- id: EARS-SWL-003
+  parent: SRS-SWL-001
+  pattern: event_driven
+  text: GroupedAdjacentByWeighted でキー変化または maxWeight 超過が起きるとき、ステージは現在グループを放出して新グループを開始しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:70-185
+- id: EARS-SWL-004
+  parent: SRS-SWL-001
+  pattern: event_driven
+  text: Sliding が上流完了を受けるとき、ステージはバッファ長が 0 より大きく n 未満の場合のみ未完ウィンドウを放出して完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
+- id: EARS-SWL-005
+  parent: SRS-SWL-002
+  pattern: event_driven
+  text: LimitWeighted の残予算が負になったとき、ステージは StreamLimitReachedException で即座に失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:855-890
+  - stream/src/main/scala/org/apache/pekko/stream/StreamLimitReachedException.scala:16
+- id: EARS-SWL-006
+  parent: SRS-SWL-002
+  pattern: event_driven
+  text: Take が指定件数 n の送出を終えたとき、ステージは追加要素を放出せず即座に完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-381
+- id: EARS-SWL-007
+  parent: SRS-SWL-002
+  pattern: event_driven
+  text: Intersperse が開始と完了を経るとき、ステージは空ストリームを含めて指定された start と end を確実に放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797

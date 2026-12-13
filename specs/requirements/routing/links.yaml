@@ -1,0 +1,642 @@
+# SPDX-License-Identifier: Apache-2.0
+# routing 領域の結び（#2090）。読むのは tools/requirements-trace/requirements_trace.py。
+# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+domain: routing
+domain_code: ROU
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/pool_routee_supervision.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, initWith, initRestartInPool, initGrownRestartsAlone, suppliedDone, step]
+    - spec: crates/fraktor-actor/specs/resizable_pool.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, initWith, initManagementCounts, initFlagNeverCleared, initNoClamp, initStopsWhenEmpty, initNoInitialResize, step]
+    - spec: crates/fraktor-actor/specs/routed_startup.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/router_select_reentry.qnt
+      invariant_root: invariant
+      step_action: step
+      # MaxRoutees は有限モデルを探索するための上限。
+      model_internal: [init, step, routeeCountBounded]
+    - spec: crates/fraktor-actor/specs/router_mailbox_selection.qnt
+      invariant_root: invariant
+      step_action: step
+      extra_invariants: [refusedRouteeLeavesNoPool]
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/deploy_fallback.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/listeners_order.qnt
+      invariant_root: invariant
+      step_action: step
+      # bugRegistrationOrderInOrderIsUnseenTest は壊れた実装でも昇順登録では隠れることを示す対照説明用 run
+      model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+# この領域が原典の全ケースを引き受ける routing ノード（ledger/nodes.yaml）。
+# MetricsBasedResizerSpec は #2383 で移植され、`optimal_size_exploring_resizer.qnt` が探索時の挙動を扱う。
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/BroadcastSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/RandomSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/SmallestMailboxSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala
+
+scenarios:
+  SCN-ROU-001:
+    quint_runs: [pool_routee_supervision::poolEscalatesTest]
+    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    quint_actions: [pool_routee_supervision::grow, pool_routee_supervision::failFirst, pool_routee_supervision::failLast]
+    mbt_replays: [mbt-replays/pool-routee-supervision.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/routing_spec.rs::default_to_all_for_one_always_escalate_strategy
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:180-182
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:185-204
+  SCN-ROU-002:
+    quint_runs:
+      - resizable_pool::resizeEveryOtherMessageTest
+      - resizable_pool::coalescedResizesTest
+      - resizable_pool::allActionsReachableTest
+      - resizable_pool::sectionPoolStartsAtLowerBoundTest
+    quint_invariants:
+      - resizable_pool::counterCountsNormalMessages
+      - resizable_pool::flagMatchesPendingResize
+      - resizable_pool::startsAtLowerBound
+    quint_actions: [resizable_pool::send, resizable_pool::sendManagement, resizable_pool::drain]
+    mbt_replays: [mbt-replays/resizable-pool.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/resizer_spec.rs::be_possible_to_define_programmatically
+      - crates/fraktor-actor/tests/resizer_spec.rs::grow_as_needed_under_pressure
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:138-213
+  SCN-ROU-003:
+    quint_runs: [resizable_pool::clampAdjustPoolSizeTest]
+    quint_invariants: [resizable_pool::withinUpperBound, resizable_pool::startsAtLowerBound]
+    quint_actions: [resizable_pool::adjustUp, resizable_pool::adjustDown]
+    mbt_replays: [mbt-replays/resizable-pool.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/resizer_spec.rs::clamp_adjust_pool_size_growth_to_upper_bound
+      - crates/fraktor-actor/tests/resizer_spec.rs::clamp_adjust_pool_size_shrink_to_lower_bound
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:359-372
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:252-282
+  SCN-ROU-004:
+    quint_runs: [resizable_pool::notTerminateWhenEmptyTest]
+    quint_invariants: [resizable_pool::headStaysAlive, resizable_pool::startsAtLowerBound]
+    quint_actions: [resizable_pool::stopAll, resizable_pool::send, resizable_pool::drain]
+    mbt_replays: [mbt-replays/resizable-pool.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/routing_spec.rs::not_terminate_when_resizer_is_used
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:249-250
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
+  SCN-ROU-005:
+    quint_runs: [routed_startup::startupHandoffTest]
+    quint_invariants: [routed_startup::invariant]
+    quint_actions:
+      - routed_startup::beginSend
+      - routed_startup::point
+      - routed_startup::sendBeforeCreate
+      - routed_startup::drainHead
+      - routed_startup::sendAfterDrain
+      - routed_startup::finishSend
+    mbt_replays: [mbt-replays/routed-startup.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_test.rs::routed_startup_matches_quint
+      - crates/fraktor-actor/tests/routing_spec.rs::start_in_line_for_context_actor_of
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:206-220
+  SCN-ROU-006:
+    quint_runs: [router_select_reentry::aSelectionThatSendsAgainDeliversBothTest]
+    quint_invariants: [router_select_reentry::noUserCodeUnderTheLock, router_select_reentry::nestedSendIsDelivered]
+    quint_actions: [router_select_reentry::route]
+    mbt_replays: [mbt-replays/router-select-reentry.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/custom_router_lock_test.rs::a_selection_that_tells_its_own_router_routes_both_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
+  SCN-ROU-007:
+    quint_runs: [router_select_reentry::clearingDropsEachRouteeTest]
+    quint_invariants: [router_select_reentry::noUserCodeUnderTheLock, router_select_reentry::clearRouteesDropsAll]
+    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::clearRoutees, router_select_reentry::route]
+    mbt_replays: [mbt-replays/router-select-reentry.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/custom_router_lock_test.rs::the_users_router_is_freed_with_the_system
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
+  SCN-ROU-008:
+    quint_runs: [router_mailbox_selection::selectsRouterMailboxesTest, router_mailbox_selection::refusedRouteeLeavesNoPoolTest]
+    quint_invariants: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    quint_actions: [router_mailbox_selection::create]
+    mbt_replays: [mbt-replays/router-mailbox-selection.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
+      - crates/fraktor-actor/tests/resizer_spec.rs::a_child_pool_whose_initial_resize_is_refused_is_a_configuration_error
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-708
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:739-762
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:157-200
+  SCN-ROU-009:
+    quint_runs: [listeners_order::listenersAreWalkedInTheOrderTest]
+    quint_invariants: [listeners_order::walkFollowsTheOrder]
+    quint_actions: [listeners_order::listen, listeners_order::deafen]
+    mbt_replays: [mbt-replays/listeners-order.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/listener_spec.rs::listen
+      - crates/fraktor-actor/tests/listener_spec.rs::subscribe_same_listener_twice_delivers_once_per_path
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:40-60
+      - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
+  SCN-ROU-010:
+    quint_runs:
+      - pool_routee_supervision::customRestartTest
+      - pool_routee_supervision::customStopRemovesAndStopsRouterTest
+    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    quint_actions:
+      - pool_routee_supervision::grow
+      - pool_routee_supervision::failFirst
+      - pool_routee_supervision::failLast
+      - pool_routee_supervision::idle
+    mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::pool_custom_restart_restarts_failed_routee_alone
+      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::pool_custom_stop_removes_routees_and_stops_router_when_empty
+      - crates/fraktor-actor/tests/routing_spec.rs::evict_terminated_routees
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:62-88
+  SCN-ROU-011:
+    quint_runs:
+      - resizable_pool::refusedResizeLeavesTheFlagTest
+      - resizable_pool::refusedInitialResizeTest
+      - resizable_pool::resizerThrowingAtStartTest
+      - resizable_pool::heldMessageAtStartReachesRouteeTest
+    quint_invariants:
+      - resizable_pool::flagMatchesPendingResize
+      - resizable_pool::startsAtLowerBound
+      - resizable_pool::refusedPoolIsNotCreated
+      - resizable_pool::messagesDeliveredWhenRoutable
+    quint_actions:
+      - resizable_pool::send
+      - resizable_pool::sendWhileHeadFull
+      - resizable_pool::drain
+    mbt_replays: [mbt-replays/resizable-pool.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/resizable_pool_mbt_test.rs::resizable_pool_replays_the_runs
+      - crates/fraktor-actor/tests/resizer_spec.rs::a_top_level_pool_whose_initial_resize_is_refused_does_not_start
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-325
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+  SCN-ROU-012:
+    quint_runs: [router_select_reentry::noRouteeForwardsToDeadLettersTest]
+    quint_invariants: [router_select_reentry::noRouteeForwardsToDeadLetters, router_select_reentry::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry::routeNoRoutee]
+    mbt_replays: [mbt-replays/router-select-reentry.json]
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-144
+  SCN-ROU-013:
+    quint_runs: [router_select_reentry::broadcastDeliversToAllRouteesAndSkipsDeadLettersWhenEmptyTest]
+    quint_invariants: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters, router_select_reentry::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::broadcast]
+    mbt_replays: [mbt-replays/router-select-reentry.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/scatter_gather_first_completed_spec.rs::group_broadcast_tell_reaches_each_routee_with_the_original_sender
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-132
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:62-90
+  SCN-ROU-014:
+    quint_runs: [router_select_reentry::removeRouteeShrinksPoolAndDropsRemovedRouteeTest]
+    quint_invariants: [router_select_reentry::removeRouteeDropsOneAndShrinksPool, router_select_reentry::noUserCodeUnderTheLock]
+    quint_actions: [router_select_reentry::addRoutee, router_select_reentry::removeRoutee, router_select_reentry::broadcast]
+    mbt_replays: [mbt-replays/router-select-reentry.json]
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:75-89
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:168-171
+
+  SCN-ROU-015:
+    quint_runs:
+      - deploy_fallback::givenPoolFillsUnsetFromPropsPoolTest
+      - deploy_fallback::givenFromConfigReplacesPoolTest
+      - deploy_fallback::givenGroupAndCustomReplaceTest
+      - deploy_fallback::noRouterKeepsPropsRouterTest
+      - deploy_fallback::consecutiveNamesTest
+      - deploy_fallback::pathScopeAndConfigTest
+      - deploy_fallback::givenBalancingPoolTakesOnlyTheStrategyTest
+      - deploy_fallback::givenHashingPoolTakesTheHashMappingTest
+      - deploy_fallback::resizerObjectsLayerKeyByKeyTest
+      - deploy_fallback::explicitZeroIsHeldTest
+      - deploy_fallback::exploringObjectsLayerKeyByKeyTest
+    quint_invariants: [deploy_fallback::givenSettingsWin, deploy_fallback::givenRouterLayers, deploy_fallback::mismatchedHashingThrows]
+    quint_actions: [deploy_fallback::withRouter, deploy_fallback::withDeploy]
+    mbt_replays: [mbt-replays/deploy-fallback.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::the_deployment_reads_back_what_was_layered
+      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::a_configuration_key_is_taken_from_the_deployment_that_holds_it
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Props.scala:198-203
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
+  SCN-ROU-016:
+    quint_runs:
+      - deploy_fallback::overridableInExplicitDeploymentTest
+      - deploy_fallback::overridableInConfigEvenWithExplicitDeploymentTest
+      - deploy_fallback::givenHashingGroupAndSectionHashingPoolTest
+      - deploy_fallback::sectionHashingPoolRefusesAPoolTest
+      - deploy_fallback::sectionNamesWinForPlainActorTest
+    quint_invariants: [deploy_fallback::sectionRouterWins, deploy_fallback::refusalHasACause, deploy_fallback::sectionNamesWin]
+    quint_actions: [deploy_fallback::withDeploy, deploy_fallback::spawnAt]
+    mbt_replays: [mbt-replays/deploy-fallback.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/configured_local_routing_spec.rs::be_overridable_in_explicit_deployment
+      - crates/fraktor-actor/tests/configured_local_routing_spec.rs::be_overridable_in_config_even_with_explicit_deployment
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:728-733
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:159-173
+
+  SCN-ROU-017:
+    quint_runs: [deploy_fallback::resizerSelectionTest]
+    quint_invariants: [deploy_fallback::resizerSelection]
+    quint_actions: [deploy_fallback::parseSection]
+    mbt_replays: [mbt-replays/deploy-fallback.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/actor/deploy/deployer_value_test.rs::a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it
+      - crates/fraktor-actor-kernel/src/kernel/actor/props_test.rs::the_exploring_resizer_is_enabled_only_by_enabled_on
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-305
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
+  # RoutingSpec.scala:155 と :164 はともに Rust の
+  # RouterConfig::new(PoolKind::RoundRobin, 1).with_supervisor_strategy(...) に対応する。
+  SCN-ROU-018:
+    quint_runs: [pool_routee_supervision::suppliedDirectEscalatesTest]
+    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy, pool_routee_supervision::suppliedStrategyReceivesKill, pool_routee_supervision::suppliedKillReachesParent]
+    quint_actions: [pool_routee_supervision::killFirst]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-direct.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::supplied_direct_pool_strategy_receives_kill_and_escalates
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-170
+  SCN-ROU-019:
+    quint_runs: [pool_routee_supervision::suppliedFromConfigEscalatesTest]
+    quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy, pool_routee_supervision::suppliedStrategyReceivesKill, pool_routee_supervision::suppliedKillReachesParent]
+    quint_actions: [pool_routee_supervision::killFirst]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-from-config.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs::supplied_from_config_pool_strategy_receives_kill_and_escalates
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183
+
+negative_control_runs:
+  pool_routee_supervision::suppliedFromConfigSwallowedTest:
+    ears_ids: [EARS-ROU-027]
+    breaks: [pool_routee_supervision::suppliedKillReachesParent]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-swallowed.json]
+  pool_routee_supervision::suppliedFromConfigDefaultTest:
+    ears_ids: [EARS-ROU-027]
+    breaks: [pool_routee_supervision::suppliedStrategyReceivesKill]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-default.json]
+  pool_routee_supervision::suppliedDirectSwallowedTest:
+    ears_ids: [EARS-ROU-026]
+    breaks: [pool_routee_supervision::suppliedKillReachesParent]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-swallowed.json]
+  pool_routee_supervision::suppliedDirectDefaultTest:
+    ears_ids: [EARS-ROU-026]
+    breaks: [pool_routee_supervision::suppliedStrategyReceivesKill]
+    mbt_replays: [mbt-replays/pool-routee-supervision-supplied-default.json]
+  deploy_fallback::bugFactorySeesKeptSectionTest:
+    ears_ids: [EARS-ROU-025]
+    breaks: [deploy_fallback::resizerSelection]
+    mbt_replays: [mbt-replays/deploy-fallback-factory-sees-kept.json]
+  deploy_fallback::bugBothEnabledNotRefusedTest:
+    ears_ids: [EARS-ROU-025]
+    breaks: [deploy_fallback::resizerSelection]
+    mbt_replays: [mbt-replays/deploy-fallback-both-enabled-not-refused.json]
+  deploy_fallback::bugWholeObjectTest:
+    ears_ids: [EARS-ROU-023]
+    breaks: [deploy_fallback::givenSettingsWin]
+    mbt_replays: [mbt-replays/deploy-fallback-nested-whole.json]
+  deploy_fallback::bugEmptyNameOverridesTest:
+    ears_ids: [EARS-ROU-023]
+    breaks: [deploy_fallback::givenSettingsWin]
+    mbt_replays: [mbt-replays/deploy-fallback-empty-name-overrides.json]
+  deploy_fallback::bugCodeBeatsSectionTest:
+    ears_ids: [EARS-ROU-024]
+    breaks: [deploy_fallback::sectionRouterWins]
+    mbt_replays: [mbt-replays/deploy-fallback-code-beats-section.json]
+  pool_routee_supervision::restartInPoolTest:
+    ears_ids: [EARS-ROU-001]
+    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    mbt_replays: [mbt-replays/pool-routee-supervision-restart-in-pool.json]
+  pool_routee_supervision::grownRestartsAloneTest:
+    ears_ids: [EARS-ROU-002]
+    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    mbt_replays: [mbt-replays/pool-routee-supervision-grown-restarts-alone.json]
+  pool_routee_supervision::customRestartEscalatesTest:
+    ears_ids: [EARS-ROU-015]
+    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    mbt_replays: [mbt-replays/pool-routee-supervision-custom-restart-escalates.json]
+  pool_routee_supervision::customStopKeepsRouteeTest:
+    ears_ids: [EARS-ROU-016]
+    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop-keeps-routee.json]
+  pool_routee_supervision::customStopKeepsRouterAliveTest:
+    ears_ids: [EARS-ROU-016]
+    breaks: [pool_routee_supervision::poolLifecycleMatchesStrategy]
+    mbt_replays: [mbt-replays/pool-routee-supervision-custom-stop-keeps-router-alive.json]
+  resizable_pool::bugManagementCountsTest:
+    ears_ids: [EARS-ROU-004]
+    breaks: [resizable_pool::counterCountsNormalMessages]
+    mbt_replays: [mbt-replays/resizable-pool-management-counts.json]
+  resizable_pool::bugFlagNeverClearedTest:
+    ears_ids: [EARS-ROU-005]
+    breaks: [resizable_pool::flagMatchesPendingResize]
+    mbt_replays: [mbt-replays/resizable-pool-flag-never-cleared.json]
+  resizable_pool::bugNoClampTest:
+    ears_ids: [EARS-ROU-006]
+    breaks: [resizable_pool::withinUpperBound]
+    mbt_replays: [mbt-replays/resizable-pool-no-clamp.json]
+  resizable_pool::bugStopsWhenEmptyTest:
+    ears_ids: [EARS-ROU-007]
+    breaks: [resizable_pool::headStaysAlive]
+    mbt_replays: [mbt-replays/resizable-pool-stops-when-empty.json]
+  resizable_pool::bugNoInitialResizeTest:
+    ears_ids: [EARS-ROU-003]
+    breaks: [resizable_pool::startsAtLowerBound]
+    mbt_replays: [mbt-replays/resizable-pool-no-initial-resize.json]
+  resizable_pool::bugSectionResizerDroppedTest:
+    ears_ids: [EARS-ROU-003]
+    breaks: [resizable_pool::startsAtLowerBound]
+    mbt_replays: [mbt-replays/resizable-pool-section-resizer-dropped.json]
+  resizable_pool::bugClearsRefusedFlagTest:
+    ears_ids: [EARS-ROU-019]
+    breaks: [resizable_pool::flagMatchesPendingResize]
+    mbt_replays: [mbt-replays/resizable-pool-clears-refused-flag.json]
+  resizable_pool::bugKeepsRefusedPoolTest:
+    ears_ids: [EARS-ROU-017]
+    breaks: [resizable_pool::refusedPoolIsNotCreated]
+    mbt_replays: [mbt-replays/resizable-pool-keeps-refused-pool.json]
+  resizable_pool::bugRoutesWhileStartingTest:
+    ears_ids: [EARS-ROU-018]
+    breaks: [resizable_pool::messagesDeliveredWhenRoutable]
+    mbt_replays: [mbt-replays/resizable-pool-routes-while-starting.json]
+  routed_startup::prematureRoutingTest:
+    ears_ids: [EARS-ROU-008]
+    breaks: [routed_startup::invariant]
+    mbt_replays: [mbt-replays/routed-startup-mutants.json]
+  routed_startup::staleBufferChoiceTest:
+    ears_ids: [EARS-ROU-009]
+    breaks: [routed_startup::invariant]
+    mbt_replays: [mbt-replays/routed-startup-mutants.json]
+  router_select_reentry::bugSelectUnderLockViolatesInvariantTest:
+    ears_ids: [EARS-ROU-010]
+    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
+  router_select_reentry::bugClearRouteesUnderLockViolatesInvariantTest:
+    ears_ids: [EARS-ROU-011]
+    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
+  router_select_reentry::bugNoRouteeSilentDropViolatesInvariantTest:
+    ears_ids: [EARS-ROU-020]
+    breaks: [router_select_reentry::noRouteeForwardsToDeadLetters]
+    mbt_replays: [mbt-replays/router-select-reentry-mutants.json]
+  router_select_reentry::bugBroadcastEmptyToDeadLettersViolatesInvariantTest:
+    ears_ids: [EARS-ROU-021]
+    breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
+    mbt_excluded_reason: 空の Broadcast を dead letters に送る変異は Quint で検査する。Rust の Broadcast 対照は routee がいるときの全配送欠落を退ける。
+  router_select_reentry::bugBroadcastOnlyOneRouteeViolatesInvariantTest:
+    ears_ids: [EARS-ROU-021]
+    breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
+    mbt_excluded_reason: 1体だけに配送する変異は Quint で検査する。Rust の Broadcast 対照は全配送欠落を退ける。
+  router_select_reentry::bugRemoveRouteeWithoutDropViolatesInvariantTest:
+    ears_ids: [EARS-ROU-022]
+    breaks: [router_select_reentry::removeRouteeDropsOneAndShrinksPool]
+    mbt_excluded_reason: 削除後も routee の参照を保持する変異は Quint で検査する。Rust は正の再生で解放を観測する。
+  router_select_reentry::bugRemoveRouteeUnderLockViolatesInvariantTest:
+    ears_ids: [EARS-ROU-022]
+    breaks: [router_select_reentry::noUserCodeUnderTheLock]
+    mbt_excluded_reason: 個別の routee をロック内で解放する変異は Quint で検査する。Rust のロック内解放の対照は一覧のクリアを対象にする。
+  listeners_order::bugRegistrationOrderBreaksTheOrderTest:
+    ears_ids: [EARS-ROU-014]
+    breaks: [listeners_order::walkFollowsTheOrder]
+    mbt_replays: [mbt-replays/listeners-order-registration-order.json]
+
+source_cases:
+  # RoutingSpec.scala (12 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: evict terminated routees
+    scenarios: [SCN-ROU-010]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: not terminate when resizer is used
+    scenarios: [SCN-ROU-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: use configured nr-of-instances when FromConfig
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: use configured nr-of-instances when router is specified
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: use specified resizer when resizer not configured
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: set supplied supervisorStrategy
+    scenarios: [SCN-ROU-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: set supplied supervisorStrategy for FromConfig
+    scenarios: [SCN-ROU-019]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: default to all-for-one-always-escalate strategy
+    scenarios: [SCN-ROU-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: start in-line for context.actorOf()
+    scenarios: [SCN-ROU-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: send message to connection
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: throw suitable exception when not configured
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
+    case: allow external configuration
+    gaps: [GAP-ROUTING-004]
+
+  # ResizerSpec.scala (13 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: load DefaultResizer from config when resizer is enabled
+    gaps: [GAP-ROUTING-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: load MetricsBasedResizer from config when optimal-size-exploring-resizer is enabled
+    gaps: [GAP-ROUTING-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: throws exception when both resizer and optimal-size-exploring-resizer is enabled
+    gaps: [GAP-ROUTING-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: return None if neither resizer is enabled which is default
+    gaps: [GAP-ROUTING-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: use settings to evaluate capacity
+    gaps: [GAP-ROUTING-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: use settings to evaluate rampUp
+    gaps: [GAP-ROUTING-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: use settings to evaluate backoff
+    gaps: [GAP-ROUTING-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: be possible to define programmatically
+    scenarios: [SCN-ROU-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: be possible to define in configuration
+    scenarios: [SCN-ROU-002]
+    gaps: [GAP-ROUTING-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: grow as needed under pressure
+    scenarios: [SCN-ROU-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: backoff
+    gaps: [GAP-ROUTING-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: clamp AdjustPoolSize growth to upperBound
+    scenarios: [SCN-ROU-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala
+    case: clamp AdjustPoolSize shrink to lowerBound
+    scenarios: [SCN-ROU-003]
+
+  # ConfiguredLocalRoutingSpec.scala (9 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: be picked up from Props
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: be overridable in config
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: use routees.paths from config
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: be overridable in explicit deployment
+    scenarios: [SCN-ROU-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: be overridable in config even with explicit deployment
+    scenarios: [SCN-ROU-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: fail with an exception if not correct
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: not get confused when trying to wildcard-configure children
+    gaps: [GAP-ROUTING-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: support custom router
+    gaps: [GAP-ROUTING-004]
+    # Rust の configured_local_routing_spec.rs::support_custom_router は設定経由の応答を検査する。対応する Quint の run はない。
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
+    case: load settings from config for local child router of system actor
+    gaps: [GAP-ROUTING-004]
+
+  # BroadcastSpec.scala (2 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/BroadcastSpec.scala
+    case: broadcast message using !
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/BroadcastSpec.scala
+    case: broadcast message using ?
+    gaps: [GAP-ROUTING-005]
+
+  # RandomSpec.scala (3 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RandomSpec.scala
+    case: be able to shut down its instance
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RandomSpec.scala
+    case: deliver messages in a random fashion
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RandomSpec.scala
+    case: deliver a broadcast message using the !
+    gaps: [GAP-ROUTING-005]
+
+  # RoundRobinSpec.scala (7 cases: "deliver messages in a round robin fashion" appears 3 times in Pool/Group/Logic)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    case: be able to shut down its instance
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    case: deliver messages in a round robin fashion
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    case: deliver a broadcast message using the !
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    case: be controlled with management messages
+    gaps: [GAP-ROUTING-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala
+    case: not shrink below 1 routee with AdjustPoolSize
+    gaps: [GAP-ROUTING-005]
+
+  # SmallestMailboxSpec.scala (1 case)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/SmallestMailboxSpec.scala
+    case: deliver messages to idle actor
+    gaps: [GAP-ROUTING-005]
+
+  # ScatterGatherFirstCompletedSpec.scala (3 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
+    case: deliver a broadcast message using the !
+    scenarios: [SCN-ROU-013]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
+    case: return response, even if one of the actors has stopped
+    gaps: [GAP-ROUTING-010]
+  - node: actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
+    case: without routees should reply immediately
+    other_domain:
+      domain: ask
+      spec: crates/fraktor-actor/specs/temporary_reply.qnt
+      reason: ask の SCN-ASK-020 が空リストでの即時失敗を Rust の試験に結ぶ。temporary_reply.qnt の onlyNoRouteeTest と onlySeveralRouteesTest が扱うのは非空リスト。
+
+  # ListenerSpec.scala (1 case)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala
+    case: listen
+    scenarios: [SCN-ROU-009]
+    gaps: [GAP-ROUTING-005]
+
+gaps:
+  - id: GAP-ROUTING-002
+    ears_ids: [EARS-ROU-012, EARS-ROU-013]
+    kind: negative-control-gap
+    issue: "#1541"
+    note: router_mailbox_selection.qnt に not(invariant) を検査する負の対照 run が無く、変異検査は mbt-replays/router-mailbox-selection-mutants.json 側のみ
+  - id: GAP-ROUTING-004
+    kind: missing-in-quint
+    issue: "#1267"
+    note: deployment 設定の nr-of-instances・routees.paths・FromConfig 解決・不正設定拒否・ワイルドカード解決・system 配下ルータ設定はどの .qnt にも無い
+  - id: GAP-ROUTING-005
+    kind: missing-in-quint
+    issue: "#1541"
+    note: Broadcast・Random・RoundRobin・SmallestMailbox の配信ロジック・管理メッセージ・停止連鎖・Listeners Gossip 配送・NoRouter 接続配送はどの .qnt にも無い
+  - id: GAP-ROUTING-006
+    kind: missing-in-quint
+    issue: "#1267"
+    note: resizable_pool.qnt は解決済みの設定で起動した Pool を扱う。deployment 設定からの DefaultResizer の読み込み、有効フラグの既定値、両 Resizer が有効なときの設定拒否は扱わない。
+  - id: GAP-ROUTING-007
+    kind: missing-in-quint
+    issue: "#1267"
+    note: optimal_size_exploring_resizer.qnt は生成後の探索を扱う。ResizerSpec.scala が検査する deployment の optimal-size-exploring-resizer の選択は扱わない。
+  - id: GAP-ROUTING-008
+    kind: missing-in-quint
+    issue: "#1267"
+    note: DefaultResizer の capacity・rampUp・backoff 評価式および縮小（backoff）遷移は resizable_pool.qnt に無い
+  - id: GAP-ROUTING-010
+    kind: missing-in-quint
+    issue: "#1541"
+    note: 停止済み routee がいる ScatterGather グループに Broadcast を ask し、生存 routee の応答を受ける経路は、Rust の group_broadcast_ask_gets_the_surviving_routees_response が検査する。router_select_reentry.qnt が扱うのは配送まで。

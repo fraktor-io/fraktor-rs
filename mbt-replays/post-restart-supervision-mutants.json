@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor/specs/post_restart_supervision.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/stage4a/post_restart_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "job": "kernel-no-std",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::stage4a::post_restart_supervision_mbt_test::post_restart_supervision_replay_rejects_each_broken_mode",
+  "fixtures": [
+    "crates/fraktor-actor/tests/post_restart_supervision_clears_fatal_traces.json",
+    "crates/fraktor-actor/tests/post_restart_supervision_overwrites_fatal_traces.json",
+    "crates/fraktor-actor/tests/post_restart_supervision_skips_final_hook_traces.json",
+    "crates/fraktor-actor/tests/post_restart_supervision_resumes_fatal_without_restart_traces.json",
+    "crates/fraktor-actor/tests/post_restart_supervision_omits_refused_retry_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

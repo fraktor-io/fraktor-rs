@@ -1,0 +1,30 @@
+[package]
+name = "fraktor-actor"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The bundle of the execution host link check: re-exports the kernel and links a host."
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-adaptor-std/execution-host"]
+# An empty feature until adaptor-tokio exists (design §2.8, S11).
+tokio = ["std"]
+# The knobs below are not features of the real bundle. Each takes one part of
+# the assembly away, or adds one, for a scenario of check.py.
+# Drops `extern crate fraktor_actor_adaptor_std as _;`: the control.
+no-link-anchor = []
+# Drops `adaptor::ChannelBoundary`, the bundle's other use of adaptor-std.
+no-channel-boundary = []
+# Drops the bundle's own host of a build without std: no crate defines one.
+no-default-host = []
+# Defines the bundle's own host also with std: two crates define one.
+force-default-host = []
+# Has adaptor-std define its host through another version of the port.
+adaptor-on-port-v0-99-0 = ["fraktor-actor-adaptor-std?/port-v0-99-0"]
+
+[dependencies]
+fraktor-actor-kernel = { path = "../kernel" }
+fraktor-actor-port = { path = "../../../crates/fraktor-actor-port" }
+fraktor-actor-adaptor-std = { path = "../adaptor-std", optional = true }

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/segmented_recency_list.qnt",
+  "source": "crates/fraktor-actor/tests/segmented_recency_list_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "segmented_recency_list_mbt_test",
+  "test": "segmented_recency_list_replays_pekko_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/segmented_recency_list_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": ["segmented-recency-list-mutants"]
+}

@@ -1,0 +1,172 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala": {
+      "cases": [
+        {
+          "line": 45,
+          "name": "forward actor reference when invoking forward on tell"
+        },
+        {
+          "line": 56,
+          "name": "forward actor reference when invoking forward on ask"
+        }
+      ],
+      "lines": 62
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "send request to actor and wrap the answer in Future"
+        },
+        {
+          "line": 41,
+          "name": "return broken promises on DeadLetters"
+        },
+        {
+          "line": 50,
+          "name": "return broken promises on EmptyLocalActorRefs"
+        },
+        {
+          "line": 61,
+          "name": "return broken promises on unsupported ActorRefs"
+        },
+        {
+          "line": 72,
+          "name": "return broken promises on 0 timeout"
+        },
+        {
+          "line": 83,
+          "name": "return broken promises on < 0 timeout"
+        },
+        {
+          "line": 94,
+          "name": "include target information in AskTimeout"
+        },
+        {
+          "line": 103,
+          "name": "include timeout information in AskTimeout"
+        },
+        {
+          "line": 111,
+          "name": "include sender information in AskTimeout"
+        },
+        {
+          "line": 120,
+          "name": "include message class information in AskTimeout"
+        },
+        {
+          "line": 128,
+          "name": "work for ActorSelection"
+        },
+        {
+          "line": 138,
+          "name": "work when reply uses actor selection"
+        },
+        {
+          "line": 153,
+          "name": "throw AskTimeoutException on using *"
+        },
+        {
+          "line": 169,
+          "name": "throw AskTimeoutException on using .."
+        },
+        {
+          "line": 190,
+          "name": "send to DeadLetter when child does not exist"
+        },
+        {
+          "line": 209,
+          "name": "send DeadLetter when answering to grandchild"
+        },
+        {
+          "line": 227,
+          "name": "allow watching the promiseActor and send Terminated() when completes"
+        },
+        {
+          "line": 248,
+          "name": "encode target name in temporary actor name"
+        },
+        {
+          "line": 268,
+          "name": "proper path when promise actor terminated"
+        }
+      ],
+      "lines": 292
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "work"
+        },
+        {
+          "line": 35,
+          "name": "signal failure"
+        },
+        {
+          "line": 41,
+          "name": "pick up an implicit sender()"
+        },
+        {
+          "line": 49,
+          "name": "work in Java form"
+        },
+        {
+          "line": 55,
+          "name": "work in Java form with sender()"
+        },
+        {
+          "line": 66,
+          "name": "work"
+        },
+        {
+          "line": 73,
+          "name": "signal failure"
+        },
+        {
+          "line": 80,
+          "name": "pick up an implicit sender()"
+        },
+        {
+          "line": 89,
+          "name": "work in Java form"
+        },
+        {
+          "line": 96,
+          "name": "work in Java form with sender()"
+        }
+      ],
+      "lines": 106
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala": {
+      "lines": 802
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala": {
+      "lines": 356
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala": {
+      "lines": 1368
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala": {
+      "lines": 450
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala": {
+      "lines": 534
+    },
+    "actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala": {
+      "lines": 749
+    },
+    "actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala": {
+      "lines": 122
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala": {
+      "lines": 233
+    }
+  },
+  "ref": "v2.0.0"
+}

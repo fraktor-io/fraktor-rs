@@ -1,0 +1,7 @@
+category: 環境の違い／設計上の選択（直さない）
+topic: タイマーの未停止時の単調時計と壁時計の差・停止後の飽和・報告時の採取
+pekko_source: '`KnownOpsInTimespanTimer.scala:29-46`、`PekkoConsoleReporter.scala:128-136`'
+current_behavior: '3つの公開値は PR #541 で停止前から直接返す形へ移行完了。残差 3 点は現行実装を維持する：①未停止の経過値は構築時の壁時計（`SystemTime::now()` の Unix epoch ナノ秒、0..=i64::MAX 飽和）の負数（環境の違い：Rust `std::time::Instant` に生整数がない制約。Pekko は任意原点の単調時計 `System.nanoTime`）、②停止後は単調差分を i64::MAX（約 292.47 年）で飽和してから平均と処理率を計算する（設計上の選択。Pekko は Long で折り返す）、③`ConsoleReporter` は同一報告内でタイマー単位に 1 回採取して各行を共有する（設計上の選択。Pekko は行ごとに読む）'
+issue: '#337'
+resolution_plan: '直さない（環境の違い／設計上の選択。オーナー決定 2026-12-01・案 A により PR #541 現行実装を維持）'
+status: —

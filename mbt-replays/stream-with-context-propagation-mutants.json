@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/with_context_propagation.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/with_context_propagation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/with_context_propagation_swap_ctx_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "with_context_propagation_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "with_context_propagation_rejects_swap_ctx_mutant"
+}

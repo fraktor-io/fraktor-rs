@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt",
+  "main": "actor_timers_real_system",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

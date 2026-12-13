@@ -1,0 +1,38 @@
+[package]
+name = "link-check-single-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "The user of the single-definer bundle: the main fixture's binaries."
+autobins = false
+
+[features]
+default = ["std"]
+std = ["fraktor-actor/std"]
+own-host = ["dep:fraktor-actor-port"]
+embedded = []
+
+[dependencies]
+fraktor-actor = { path = "../bundle", default-features = false }
+fraktor-actor-kernel = { path = "../../kernel" }
+fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port", optional = true }
+
+[[bin]]
+name = "example1"
+path = "../../user/src/bin/example1.rs"
+
+[[bin]]
+name = "example2"
+path = "../../user/src/bin/example2.rs"
+required-features = ["std"]
+
+[[bin]]
+name = "own_host"
+path = "../../user/src/bin/own_host.rs"
+required-features = ["own-host"]
+
+[[bin]]
+name = "embedded"
+path = "../../user/src/bin/embedded.rs"
+required-features = ["embedded"]

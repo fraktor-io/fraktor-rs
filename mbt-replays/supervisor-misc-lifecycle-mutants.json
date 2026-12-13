@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt",
+  "package": "fraktor-actor",
+  "target": "supervisor_misc_lifecycle_mbt_test",
+  "source": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_mbt_test.rs",
+  "test": "supervisor_misc_lifecycle_replay_rejects_each_broken_mode",
+  "job": "check",
+  "step": "cargo test"
+}

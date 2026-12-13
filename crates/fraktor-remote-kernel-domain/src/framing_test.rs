@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use super::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
+
+#[test]
+fn connection_header_is_magic_then_stream() {
+  // Pekko v2.0.0 TcpFraming.scala:38-60 writes the magic followed by one stream byte.
+  for (magic, stream, expected) in [
+    (TcpMagic::DEFAULT, StreamId::Control, *b"PEKK\x01"),
+    (TcpMagic::DEFAULT, StreamId::Ordinary, *b"PEKK\x02"),
+    (TcpMagic::LEGACY, StreamId::Large, *b"AKKA\x03"),
+  ] {
+    assert_eq!(magic.connection_header(stream), expected);
+  }
+}
+
+#[test]
+fn magic_is_accepted_only_when_configured() {
+  let custom = TcpMagic::new(*b"TEST");
+  assert!(TcpMagic::DEFAULT.is_accepted_by(&[TcpMagic::DEFAULT, TcpMagic::LEGACY]));
+  assert!(TcpMagic::LEGACY.is_accepted_by(&[TcpMagic::DEFAULT, TcpMagic::LEGACY]));
+  assert!(custom.is_accepted_by(&[custom, TcpMagic::LEGACY]));
+  assert!(!TcpMagic::new(*b"WRON").is_accepted_by(&[TcpMagic::DEFAULT, TcpMagic::LEGACY]));
+  assert!(!TcpMagic::DEFAULT.is_accepted_by(&[]));
+}
+
+#[test]
+fn stream_bytes_round_trip_and_unknown_streams_are_rejected() {
+  for stream in [StreamId::Control, StreamId::Ordinary, StreamId::Large] {
+    assert_eq!(StreamId::from_byte(stream.to_byte()), Some(stream));
+  }
+  assert_eq!(StreamId::from_byte(0), None);
+  assert_eq!(StreamId::from_byte(4), None);
+}
+
+#[test]
+fn large_limit_applies_only_to_the_large_stream() {
+  let limits = FrameLimits::DEFAULT;
+  assert_eq!(limits.limit_for(StreamId::Control), 262_144);
+  assert_eq!(limits.limit_for(StreamId::Ordinary), 262_144);
+  assert_eq!(limits.limit_for(StreamId::Large), 2_097_152);
+}
+
+#[test]
+fn envelope_capacity_includes_the_boundary_and_stays_rejected() {
+  let room = FrameLimits::remaining_after(Some(37), 35);
+  assert_eq!(room, Some(2));
+  assert_eq!(FrameLimits::remaining_after(room, 2), Some(0));
+  assert_eq!(FrameLimits::remaining_after(Some(0), 0), Some(0));
+  let rejected = FrameLimits::remaining_after(room, 3);
+  assert_eq!(rejected, None);
+  assert_eq!(FrameLimits::remaining_after(rejected, 0), None);
+  assert_eq!(FrameLimits::remaining_after(Some(usize::MAX), usize::MAX), Some(0));
+}
+
+#[test]
+fn frame_lengths_are_range_checked() {
+  assert_eq!(FrameLength::decode([0, 0, 0, 0], 10).map(FrameLength::value), Ok(0));
+  assert_eq!(FrameLength::decode([5, 0, 0, 0], 10).map(FrameLength::value), Ok(5));
+  assert_eq!(FrameLength::decode([0, 0, 4, 0], 262_144).map(FrameLength::value), Ok(262_144));
+  assert_eq!(FrameLength::decode([1, 0, 4, 0], 262_144), Err(FrameLengthError::TooLarge));
+  assert_eq!(FrameLength::decode([255, 255, 255, 255], u32::MAX), Err(FrameLengthError::Negative));
+  assert_eq!(FrameLength::decode([255, 255, 255, 127], u32::MAX).map(FrameLength::value), Ok(i32::MAX as u32));
+}
+
+#[test]
+fn frame_header_round_trips() {
+  for value in [0_u32, 1, 255, 256, 262_144, 0x0102_0304, i32::MAX as u32] {
+    assert_eq!(FrameLength::encode_header(value), value.to_le_bytes());
+    let decoded = FrameLength::decode(FrameLength::encode_header(value), u32::MAX).map(FrameLength::value);
+    assert_eq!(decoded, Ok(value));
+  }
+}

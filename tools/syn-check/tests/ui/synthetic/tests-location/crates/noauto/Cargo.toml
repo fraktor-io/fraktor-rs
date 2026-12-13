@@ -1,0 +1,14 @@
+[package]
+name = "noauto"
+version = "0.0.0"
+edition = "2024"
+# 自動検出を無効にする。根は [[bin]] が指す src/entry.rs だけで、src/lib.rs と src/main.rs は普通のモジュール。
+autolib = false
+autobins = false
+
+[[bin]]
+name = "entry"
+path = "src/entry.rs"
+
+# 対照の crate を単独で `cargo metadata --offline --no-deps` にかけられるようにする。
+[workspace]

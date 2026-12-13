@@ -1,0 +1,84 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala": {
+      "lines": 749
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala": {
+      "cases": [
+        {
+          "line": 119,
+          "name": "produce asked elements"
+        },
+        {
+          "line": 131,
+          "name": "produce asked elements (simple ask)"
+        },
+        {
+          "line": 143,
+          "name": "produce asked elements, when replies are org.apache.pekko.actor.Status.Success"
+        },
+        {
+          "line": 156,
+          "name": "produce future elements in order"
+        },
+        {
+          "line": 165,
+          "name": "signal ask timeout failure"
+        },
+        {
+          "line": 176,
+          "name": "signal ask failure"
+        },
+        {
+          "line": 185,
+          "name": "signal failure when target actor is terminated"
+        },
+        {
+          "line": 196,
+          "name": "a failure mid-stream must skip element with resume strategy"
+        },
+        {
+          "line": 231,
+          "name": "resume after ask failure"
+        },
+        {
+          "line": 245,
+          "name": "resume after multiple failures"
+        },
+        {
+          "line": 254,
+          "name": "should handle cancel properly"
+        }
+      ],
+      "lines": 270
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "pass through elements while actor is alive"
+        },
+        {
+          "line": 61,
+          "name": "signal failure when target actor is terminated"
+        },
+        {
+          "line": 72,
+          "name": "should handle cancel properly"
+        }
+      ],
+      "lines": 88
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

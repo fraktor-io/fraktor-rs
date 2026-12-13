@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stash
+domain_code: STASH
+requirements:
+  - id: EARS-STASH-001
+    parent: SRS-STASH-001
+    pattern: ubiquitous
+    text: 有界 Stash を持つアクターは、常に退避済みメッセージの件数を設定された stash 容量の上限以下に保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:181-189
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:138-150
+  - id: EARS-STASH-002
+    parent: SRS-STASH-002
+    pattern: unwanted
+    text: もし unstashAll により退避済みメッセージを戻す際に有界メールボックスの空き容量を超えた場合、システムはより新しい退避メッセージをメールボックス先頭へ残し、溢れた最古側のメッセージを新しい溢れから順に DeadLetters へ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:217-251
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:122-136
+  - id: EARS-STASH-003
+    parent: SRS-STASH-003
+    pattern: event_driven
+    text: >-
+      退避済みメッセージを持つアクターが停止するとき、システムはメールボックスに収まる退避済みメッセージを退避順にメールボックスの先頭へ戻し、
+      収まらなかった退避済みメッセージを退避した順序を逆にして DeadLetters へ配送した後、メールボックスの未処理分を先頭から DeadLetters へ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:93-101
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:133-136
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:148-150
+  - id: EARS-STASH-004
+    parent: SRS-STASH-004
+    pattern: event_driven
+    text: 退避された Terminated メッセージが unstashAll によりメールボックスから溢れて DeadLetters へ出たとき、システムは生存中のアクターに対する Terminated 再受信登録を維持し、再送された Terminated を 1 回だけ受信できるようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:265-276
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:83-98
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:186-190
+  - id: EARS-STASH-005
+    parent: SRS-STASH-001
+    pattern: unwanted
+    text: もし有界 Stash が満杯の状態でアクターが新しい受信メッセージを退避しようとした場合、システムは退避を拒み、容量超過エラーを通知しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:174-189
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala:138-150
+  - id: EARS-STASH-006
+    parent: SRS-STASH-005
+    pattern: unwanted
+    text: もしアクターが同じ受信メッセージに対して二度目の stash を呼んだ場合、システムは退避を拒み、二重退避エラーを通知しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:174-189
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:48-60
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:141-147
+  - id: EARS-STASH-007
+    parent: SRS-STASH-006
+    pattern: event_driven
+    text: 退避済みメッセージがメールボックスに収まる状態でアクターの preRestart が呼ばれたとき、システムは unstashAll で退避済みメッセージを先頭へ戻し、再起動後に処理できるようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:83-91
+      - actor/src/main/scala/org/apache/pekko/actor/Stash.scala:217-226
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:149-184
+  - id: EARS-STASH-008
+    parent: SRS-STASH-007
+    pattern: event_driven
+    text: アクターが bye を退避し、hello を受けて unstashAll と become を呼んだとき、切り替え後の振る舞いは bye を処理しなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:30-45
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:121-127
+  - id: EARS-STASH-009
+    parent: SRS-STASH-007
+    pattern: event_driven
+    text: 開いた振る舞いが close を受けて unstashAll と unbecome を呼んだとき、閉じた振る舞いは退避された open を待機中の write より先に処理しなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:62-77
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithStashSpec.scala:129-139

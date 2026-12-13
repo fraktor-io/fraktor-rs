@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_timers_timeout
+domain_code: STT
+requirements:
+- id: SRS-STT-000
+  parent: null
+  title: Pekko v2.0.0 との TimerGraphStageLogic・タイムアウト・Delay・GroupedWithin・TakeWithin・DropWithin・TickSource
+    互換
+  description: 世代番号付きステージタイマー、各種タイムアウト、keepAlive、Delay、GroupedWeightedWithin、TakeWithin/DropWithin、TickSource
+    の振る舞いが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1952-2102
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Timers.scala:54-307
+- id: SRS-STT-001
+  parent: SRS-STT-000
+  title: TimerGraphStageLogic の世代 ID 管理とキャンセル
+  description: タイマー再登録・キャンセル後に古い世代の通知が届いても onTimer を発火させないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1956-1985
+- id: SRS-STT-002
+  parent: SRS-STT-000
+  title: タイムアウト・GroupedWeightedWithin・TakeWithin の時間境界制御
+  description: タイムアウト満了で失敗終了し、GroupedWeightedWithin は空グループを放出せず上限到達でフラッシュし、TakeWithin
+    は期限満了後に放出を止めること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Timers.scala:54-305
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1881-2287
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:244-284

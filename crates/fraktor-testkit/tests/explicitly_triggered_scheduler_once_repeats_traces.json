@@ -1,0 +1,3 @@
+{
+"executeScheduledTaskOnlyOnceTest":[{"action":"init","schedulerAlive":true,"fired":0,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0},{"action":"scheduleOnce(1, 5)","schedulerAlive":true,"fired":0,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0},{"action":"timePasses(100)","schedulerAlive":true,"fired":1,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0},{"action":"timePasses(5)","schedulerAlive":true,"fired":2,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0}]
+}

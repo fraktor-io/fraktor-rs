@@ -1,0 +1,18 @@
+{
+  "issue": 938,
+  "behavior": "ActorSystem と WeakActorSystem の run_one・run_until_idle は、はじめに系の scheduler の車輪にある仕事のうち期限の来たものを撃ち、そのメッセージを宛先の mailbox の後ろに積む。run_until_idle は同じ呼び出しで配り終える。run_one は1回に1件だけを配るので、撃った仕事のメッセージは、同じ mailbox で先に待つメッセージが配られたあとの呼び出しで届く（別のアクターの mailbox との順は決めない）。まだ車輪に取り込まれていない仕事は、取り込んだ駆動から遅延を数えるので、取り込みの前に時計が期限を過ぎてもその呼び出しでは撃たれない（#1488、仕様の elapse はこの場合を外す）",
+  "spec": "crates/fraktor-actor/specs/system_scheduler_drive.qnt",
+  "module": "system_scheduler_drive",
+  "run": "scheduledWorkFiresOnRunUntilIdleTest",
+  "replay": "system-scheduler-drive",
+  "evidence": {
+    "operation": "手で進める時計の系で、scheduler() に 50 ms 先のメッセージを積んで一度駆動し、時計を 70 ms 進めて run_until_idle を呼ぶ。timers() のタイマーと run_one、WeakActorSystem の駆動でも同じ",
+    "observation": "その run_until_idle（または run_one）の中で仕事が撃たれ、アクターがメッセージを受け取る",
+    "pending": {
+      "reach": "再生 system-scheduler-drive が4本の run を本物の ActorSystem で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 drive_skips_scheduler は quint run で不変条件 drivesFireDueWork を、fired_after_delivery は idleLeavesNothing と runOneDeliversWhatFired を破る（手元、seed 0x938、2000 本×10 手）。bug action の bugDriveWithoutSchedulerTest・bugFireAfterDeliveryTest が expect(not(...)) で同じ不変条件の破れを示す。CI の記録はまだない",
+      "rust": "再生 system-scheduler-drive-mutants が、2つの変異の run を、駆動の段で本物の系が仕事を撃って配った食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#962 の前）は test-support の advance_scheduler_tick のほかに系の scheduler を進める口が無く、駆動は scheduler を進めなかった（#938 の本文）。変異 drive_skips_scheduler はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

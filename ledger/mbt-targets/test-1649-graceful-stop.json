@@ -1,0 +1,19 @@
+{
+  "issue": 1649,
+  "tracking_issue": 1649,
+  "behavior": "graceful_stop は一時の参照で対象を Watch してから停止のメッセージを送り、対象自身の Terminated なら true、ほかの返事・ほかの actor の Terminated なら Unwatch をちょうど1回送って false、期限なら Unwatch をちょうど1回送って AskTimedOut で確定する。確定のあと期限は残らず、呼び手が結果を読まずに捨てても期限は走って Unwatch を送る。結果は1回だけ決まる。既に止まった対象は Watch に Terminated で即答し、停止のメッセージを受け取らない（Pekko v2.0.0 GracefulStopSupport.scala:59-69・AskSupport.scala:727-745・PatternSpec.scala:37-58）",
+  "spec": "crates/fraktor-actor/specs/graceful_stop.qnt",
+  "module": "graceful_stop",
+  "run": "unreadExpireTest",
+  "replay": "graceful-stop",
+  "evidence": {
+    "operation": "本物の ActorSystem（death watch の debug ログを有効化）の actor に、手で進める時計と期限のタイマで graceful_stop_on をかけ、対象の停止・一時の参照へのほかの返事・ほかの actor の Terminated・期限・結果の破棄を run の順に起こす",
+    "observation": "対象の now watched by／no longer watched by のログ（Watch で足した数と Unwatch で外した数）、停止のメッセージの受信数、期限のタイマの残り、結果、Start の直後に一時の参照を見張った別の参照が受け取った一時の参照の Terminated の数（呼び手が future を捨てたあとの確定も見える）が、各段でモデルと一致する。8 つの変異（settle-keeps-deadline・other-reply-keeps-watch・expiry-keeps-watch・foreign-terminated-stops・expiry-after-stop・drop-cancels-deadline・unresolved-watcher・expiry-after-drop-decides-again）は、変えた段で本物の実装に退けられる",
+    "pending": {
+      "reach": "正の再生 graceful-stop（a_graceful_stop_follows_each_run_of_its_model）が unreadExpireTest の DropFuture・Expire の段まで本物の graceful_stop_on を進め、各段の観測（unwatches 1・deadlineArmed false・refEnds 1）がモデルと一致することを手元の cargo test（FRAKTOR_TEST_TIME_FACTOR=1.0・2.0）で確かめた。CI の job の記録はまだない",
+      "quint": "quint test（正の run 7・負の対照の run 4）、quint verify（max-steps 8 で [ok]、bugStep* の 4 変異で [violation]）を手元と Spark で通した。CI の記録はまだない",
+      "rust": "a_graceful_stop_follows_each_run_of_its_model と a_graceful_stop_rejects_each_mutant_of_its_model を手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前の SharedTables::resolve_actor_ref は /temp の子を引かず、一時の参照のパスが空の参照に解決された。正の再生の otherReplyTest と foreignTerminatedTest が OtherReply・ForeignTerminated の段で落ちることを手元で確かめた。この形は変異 unresolved-watcher として残し、正しい実装が OtherReply の段で退ける。CI の記録はない"
+    }
+  }
+}

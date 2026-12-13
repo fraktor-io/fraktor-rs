@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_quarantine
+domain_code: RQU
+requirements:
+- id: SRS-RQU-000
+  parent: null
+  title: Artery の検疫と接続の再利用
+  description: 相手の UID を単位に通常通信を遮断する。同じアドレスに別の稼働中の UID が現れたら、その世代との通信を再開できる。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-171
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-220
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-622
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+- id: SRS-RQU-001
+  parent: SRS-RQU-000
+  title: 検疫登録と通知
+  description: 現在の UID が一致する場合に検疫を登録し、通常の検疫と正常終了による検疫を区別して知らせる。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-619
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:916-939
+- id: SRS-RQU-002
+  parent: SRS-RQU-000
+  title: 通常通信の遮断と探索
+  description: 通常送信と検疫対象 UID の受信を止める。探索と制御の経路を使い、別 UID との接続を確立できる。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-341
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:468-476
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-83
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335
+- id: SRS-RQU-003
+  parent: SRS-RQU-000
+  title: 送信レーンの停止と登録の除去
+  description: 未使用の検疫済みレーンを停止し、登録の削除期限まで UID の検疫記録を保持する。除去済みの association は送信に再利用しない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-678
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:471-477
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:757-769

@@ -1,0 +1,13 @@
+{
+  "rust_paths": [
+    "examples/src/typed_timer_buncher.rs",
+    "examples/src/typed_tail_chopping.rs",
+    "examples/src/typed_mini_rate_limiter.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/TypedTimerExamples.lean",
+    "tools/lean/TypedTimerExamples/*"
+  ],
+  "axioms_file": null,
+  "extract": null
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1414,
+  "behavior": "閉じた後の登録で断った終了 callback を、系が executor を手放してから落とし、capture の Drop からの呼び返しが戻る",
+  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "module": "system_termination",
+  "run": "ordinaryTest",
+  "replay": "system-termination",
+  "evidence": {
+    "operation": "系を閉じた後に register_on_termination を呼び、断られた終了 callback の Drop が系へ呼び返す",
+    "observation": "断られた callback は executor のロックを外してから drop され、capture の Drop からの呼び返しがデッドロックせず戻る",
+    "pending": {
+      "reach": "正の再生（system-termination）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）",
+      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "rust": "負の対照（system_termination_replay_rejects_the_refused_callback_dropped_in_the_lock_mutant）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "before_fix": "修正前の失敗の証跡は負の対照の CI URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

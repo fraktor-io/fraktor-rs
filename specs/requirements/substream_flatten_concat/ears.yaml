@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_flatten_concat
+domain_code: SFC
+requirements:
+- id: EARS-SFC-001
+  parent: SRS-SFC-001
+  pattern: ubiquitous
+  text: FlattenMerge および FlattenConcat は、常に稼働中の SubSinkInlet・単一ソース・滞留非同期ソースの合計数を breadth または parallelism 以下に保ち、上限到達時はソース除去まで上流 pull を抑止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:60-64
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:107-111
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:233-246
+- id: EARS-SFC-002
+  parent: SRS-SFC-001
+  pattern: state_driven
+  text: FlattenConcat モードで先頭スロットの非同期ソースが未完了の状態の間、ステージは後続スロットのソース要素を下流へ先行送出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-70
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:87-115
+- id: EARS-SFC-003
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: 値提示された FutureSource が Success(null) で完了したとき、ステージは下流へ null 要素を送出せず当該スロットを空完了として解放しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:188-196
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:57-68
+- id: EARS-SFC-004
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: ステージが上流失敗・サブストリーム失敗・下流キャンセルまたは postStop で終了したとき、全稼働 SubSinkInlet とキュー内の滞留ソースは残さずキャンセルされなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:248-259
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:82-85
+- id: EARS-SFC-005
+  parent: SRS-SFC-001
+  pattern: event_driven
+  text: 非同期完了コールバックまたは SubSinkInlet の onPush から要素を送出するとき、ステージは下流要求が無い状態で二重 push を行わないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:78-83
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:217-224

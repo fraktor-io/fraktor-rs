@@ -1,0 +1,3 @@
+{
+"startedReadKeepsTheDeadlineTest":[{"action":"initWith(true, Period)","answer":"none","timeouts":{"#bigint":"0"}},{"action":"tick","answer":"none","timeouts":{"#bigint":"0"}},{"action":"startRead","answer":"none","timeouts":{"#bigint":"0"}},{"action":"finishRead","answer":"none","timeouts":{"#bigint":"0"}},{"action":"tick","answer":"none","timeouts":{"#bigint":"0"}},{"action":"tick","answer":"none","timeouts":{"#bigint":"1"}},{"action":"tick","answer":"none","timeouts":{"#bigint":"1"}}]
+}

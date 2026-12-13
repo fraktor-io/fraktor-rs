@@ -1,0 +1,24 @@
+{
+  "issue": 1292,
+  "behavior": "付けたアクター（actor_of・system_actor_of、組み込みの /user・/system を親にした生成）の独自の mailbox のキューは guardian の番で作り、それまでに送られたものは作ったキューへ順に移す。キューが投げたら初期化の失敗になり、文面は「failure while creating ActorCell」",
+  "spec": "crates/fraktor-actor/specs/top_level_attach.qnt",
+  "module": "top_level_attach",
+  "run": "queueIsBuiltInTheGuardianTurnTest",
+  "replay": "top-level-attach",
+  "evidence": {
+    "operation": "作ったキューを数える独自の mailbox の Props を try_actor_of で /user/top に付け、系を回す前にメッセージを1通送り、系を回す",
+    "observation": "try_actor_of が ref を返した時点ではキューは作られていない（0回）。系を回すと1回作られ、送ったメッセージが届く",
+    "rust": {
+      "target": "bug-1292",
+      "replay": "top-level-attach-build-at-attach",
+      "fixture_key": "queueIsBuiltInTheGuardianTurnTest",
+      "detail": "build_at_attach の変異では attachWith(false) の時点で queueBuilt が 1（修正前の呼び出し元で作る形）。実装は 0 なので再生が退けた"
+    },
+    "pending": {
+      "reach": "CI の check ジョブで top_level_attach_replays_its_runs を通した記録を、PR の CI の後に足す",
+      "quint": "quint test の queueIsBuiltInTheGuardianTurnTest を手元で通した。CI の記録はまだない",
+      "rust": "変異の再生 top_level_attach_rejects_a_queue_built_at_attach を手元の cargo test で通した。CI の記録はまだない",
+      "before_fix": "kernel を段1（文面）までの版に戻すと、正の再生 top_level_attach_replays_its_runs が attachWith(false) の段（queue_built が 1）で落ち、負の対照が退けなくなることを手元で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

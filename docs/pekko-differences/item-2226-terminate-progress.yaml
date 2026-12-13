@@ -1,0 +1,7 @@
+category: 環境の違い（呼んだ側が系を回す実行器）
+topic: '`ActorSystem::terminate()` のあとの終了の進み方'
+pekko_source: '`ActorSystem.scala:1120-1148`、`ActorRefProvider.scala:322-380`・`:450-490`'
+current_behavior: 原典の `terminate()` は終了を始めるだけで、`/user` の停止・`/system` の終了フック・root の停止は dispatcher のスレッドが進める。fraktor の `terminate()` も始めるだけである（S4）。ただし fraktor の実行器は、プールを持たない構成では、呼んだ側が `run_one`・`run_until_idle`・待ちで系を回して初めて進むので、`terminate()` のあとに誰も系を回さないと終了は進まない。既定の dispatcher がプール（`DispatcherPrerequisites` と、自分のスレッドで仕事を回す executor）で動く構成では、終了の要求がプールに内部タスクを渡し、プールのスレッドが内部タスクを流し終えたあとに系を settle するので、原典と同じくプールのスレッドが終了を進める（#2317）。終了フックが `/system` へ返す `TerminationHookDone` のように境界に届いた返信も、終了が要求されたあとは、プールのスレッドが run や内部タスクの drain を終えた所で境界から取り出して届ける（#2337）。プールに回す仕事が無いあいだにプールの外のスレッドが境界へ送った返信は、次にプールのスレッドが仕事を終えるか呼んだ側が系を回すまで待つ。既定の dispatcher にプールの executor が無い構成（名前付きの dispatcher だけにプールを登録した場合など）と、既定の executor が渡された仕事を渡した側のスレッドでその場で回す構成（`BootstrapSetup` の inline の実行文脈など）は、内部タスクを呼んだ側の駆動に残す（#1229）ので、プールを持たない構成と同じく呼んだ側が系を回して進める。std の `close()`・`drive_async`・`ActorSystem` の `Drop`・testkit の `shutdown` は自分で回す。同期で終わりまで回したい利用者と試験のために、拡張の `terminate_and_run()` を足した。`terminate()` が終了を始めるだけである点は原典と同じである。ただし、協調終了を無効にして自分で系を駆動する利用者には変わる点がある。前の `terminate()` は、その場でアクターの停止と系を閉じるまでを進めていたが、今は停止を求めて戻る。終了の完了を前提に次の処理へ進む呼び出し側は、`terminate()` のあとに系を駆動して `when_terminated()` の完了を確かめるか、`terminate_and_run()` を使う
+issue: '#1229'
+resolution_plan: 環境の違いとして確定
+status: —

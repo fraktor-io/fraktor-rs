@@ -1,0 +1,259 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: switch_map
+domain_code: SSM
+quint:
+  spec: crates/fraktor-stream-kernel/specs/switch_map.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+scenarios:
+  SCN-SSM-001:
+    quint_runs:
+    - lastSubstreamCompletesStageTest
+    quint_invariants:
+    - completesOnlyAfterLastSubstream
+    - neverBackpressuresUpstream
+    quint_actions:
+    - mainPush
+    - downstreamPull
+    - subPush
+    - mainFinish
+    - subFinish
+    mbt_replays:
+    - mbt-replays/stream-switch-map.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65-84
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
+  SCN-SSM-002:
+    quint_runs:
+    - switchCancelsPreviousTest
+    quint_invariants:
+    - singleLiveSubstream
+    - noStaleEmission
+    quint_actions:
+    - mainPush
+    - subPush
+    - staleEventDropped
+    - downstreamPull
+    mbt_replays:
+    - mbt-replays/stream-switch-map.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:59-63
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-115
+  SCN-SSM-003:
+    quint_runs:
+    - emptySourceSwitchTest
+    quint_invariants:
+    - singleLiveSubstream
+    - completesOnlyAfterLastSubstream
+    quint_actions:
+    - mainPush
+    - mainPushEmpty
+    - mainFinish
+    mbt_replays:
+    - mbt-replays/stream-switch-map.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
+  SCN-SSM-004:
+    quint_runs:
+    - mainFailureCancelsSubstreamTest
+    - substreamFailureBubblesUpTest
+    - downstreamCancelCancelsSubstreamTest
+    quint_invariants:
+    - stoppedCancelsSubstream
+    quint_actions:
+    - mainPush
+    - subPush
+    - mainFail
+    - subFail
+    - downstreamCancel
+    mbt_replays:
+    - mbt-replays/stream-switch-map.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
+  SCN-SSM-005:
+    quint_runs:
+    - staleCompletionKeepsCurrentTest
+    quint_invariants:
+    - singleLiveSubstream
+    - completesOnlyAfterLastSubstream
+    quint_actions:
+    - mainPush
+    - staleEventDropped
+    - mainFinish
+    - subFinish
+    mbt_replays:
+    - mbt-replays/stream-switch-map.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-120
+negative_control_runs:
+  bugSwitchKeepsPreviousTest:
+    ears_ids:
+    - EARS-SSM-001
+    breaks:
+    - singleLiveSubstream
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugEmitStaleElementTest:
+    ears_ids:
+    - EARS-SSM-002
+    breaks:
+    - noStaleEmission
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugCompleteWithActiveSubstreamTest:
+    ears_ids:
+    - EARS-SSM-003
+    breaks:
+    - completesOnlyAfterLastSubstream
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugFailWithoutCancelTest:
+    ears_ids:
+    - EARS-SSM-004
+    breaks:
+    - stoppedCancelsSubstream
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugNoRepullAfterSwitchTest:
+    ears_ids:
+    - EARS-SSM-005
+    breaks:
+    - neverBackpressuresUpstream
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugStaleFinishRemovesCurrentTest:
+    ears_ids:
+    - EARS-SSM-006
+    breaks:
+    - singleLiveSubstream
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: wait for the last substream to complete
+  scenarios:
+  - SCN-SSM-001
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: not wait for the previous / non-last substream to complete
+  scenarios:
+  - SCN-SSM-002
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: not behave differently for substreams Source.single(x) and Source(List(x))
+  scenarios:
+  - SCN-SSM-001
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: complete if upstream completes after last substream
+  scenarios:
+  - SCN-SSM-001
+  - SCN-SSM-003
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: propagate early failure from main stream
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: propagate late failure from main stream
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: propagate failure from map function
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: bubble up substream exceptions
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: bubble up substream materialization exception
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+  - GAP-SSM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: cancel substream when failing from main stream
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: cancel previous substream when failing map function
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: cancel substream when being cancelled
+  scenarios:
+  - SCN-SSM-004
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: cancel previous substream once a next substream arrives
+  scenarios:
+  - SCN-SSM-002
+  - SCN-SSM-005
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: propagate attributes to inner streams
+  scenarios:
+  - SCN-SSM-002
+  gaps:
+  - GAP-SSM-001
+  - GAP-SSM-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: respect backpressure when emitting items from substream that is faster than
+    downstream
+  scenarios:
+  - SCN-SSM-001
+  gaps:
+  - GAP-SSM-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
+  case: never backpressure to upstream
+  scenarios:
+  - SCN-SSM-001
+  gaps:
+  - GAP-SSM-001
+gaps:
+- id: GAP-SSM-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施
+- id: GAP-SSM-002
+  kind: cross-stage-dependency
+  issue: '#1895'
+  note: 部分ストリームの materialize（SubSinkInlet・subFusingMaterializer）と属性の継承は段 7（#1895）の
+    SubFlow 基盤に依存

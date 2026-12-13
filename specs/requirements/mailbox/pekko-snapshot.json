@@ -1,0 +1,502 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala": {
+      "cases": [
+        {
+          "line": 256,
+          "name": "get an unbounded message queue by default"
+        },
+        {
+          "line": 260,
+          "name": "get an unbounded deque message queue when it is only configured on the props"
+        },
+        {
+          "line": 267,
+          "name": "get a bounded message queue when it's only configured with RequiresMailbox"
+        },
+        {
+          "line": 271,
+          "name": "get an unbounded deque message queue when it's only mixed with Stash"
+        },
+        {
+          "line": 284,
+          "name": "get a bounded message queue when it's configured as mailbox"
+        },
+        {
+          "line": 288,
+          "name": "get an unbounded deque message queue when it's configured as mailbox"
+        },
+        {
+          "line": 292,
+          "name": "get a bounded control aware message queue when it's configured as mailbox"
+        },
+        {
+          "line": 296,
+          "name": "get an unbounded control aware message queue when it's configured as mailbox"
+        },
+        {
+          "line": 303,
+          "name": "get a bounded control aware message queue when it's only configured with RequiresMailbox"
+        },
+        {
+          "line": 310,
+          "name": "get an unbounded control aware message queue when it's only configured with RequiresMailbox"
+        },
+        {
+          "line": 317,
+          "name": "fail to create actor when an unbounded dequeu message queue is configured as mailbox overriding RequestMailbox"
+        },
+        {
+          "line": 322,
+          "name": "get an unbounded message queue when defined in dispatcher"
+        },
+        {
+          "line": 326,
+          "name": "fail to create actor when an unbounded message queue is defined in dispatcher overriding RequestMailbox"
+        },
+        {
+          "line": 331,
+          "name": "get a bounded message queue when it's configured as mailbox overriding unbounded in dispatcher"
+        },
+        {
+          "line": 335,
+          "name": "get a bounded message queue when defined in dispatcher"
+        },
+        {
+          "line": 339,
+          "name": "get a bounded message queue with 0 push timeout when defined in dispatcher"
+        },
+        {
+          "line": 347,
+          "name": "get an unbounded message queue when it's configured as mailbox overriding bounded in dispatcher"
+        },
+        {
+          "line": 351,
+          "name": "get an unbounded message queue overriding configuration on the props"
+        },
+        {
+          "line": 358,
+          "name": "get a bounded deque-based message queue if configured and required"
+        },
+        {
+          "line": 365,
+          "name": "fail with a unbounded deque-based message queue if configured and required"
+        },
+        {
+          "line": 370,
+          "name": "fail with a bounded deque-based message queue if not configured"
+        },
+        {
+          "line": 375,
+          "name": "get a bounded deque-based message queue if configured and required with Props"
+        },
+        {
+          "line": 384,
+          "name": "fail with a unbounded deque-based message queue if configured and required with Props"
+        },
+        {
+          "line": 393,
+          "name": "fail with a bounded deque-based message queue if not configured with Props"
+        },
+        {
+          "line": 400,
+          "name": "get a bounded deque-based message queue if configured and required with Props (dispatcher)"
+        },
+        {
+          "line": 407,
+          "name": "fail with a unbounded deque-based message queue if configured and required with Props (dispatcher)"
+        },
+        {
+          "line": 414,
+          "name": "fail with a bounded deque-based message queue if not configured with Props (dispatcher)"
+        },
+        {
+          "line": 421,
+          "name": "get a bounded deque-based message queue if configured and required with Props (mailbox)"
+        },
+        {
+          "line": 428,
+          "name": "fail with a unbounded deque-based message queue if configured and required with Props (mailbox)"
+        },
+        {
+          "line": 435,
+          "name": "fail with a bounded deque-based message queue if not configured with Props (mailbox)"
+        },
+        {
+          "line": 440,
+          "name": "get an unbounded message queue with a balancing dispatcher"
+        },
+        {
+          "line": 447,
+          "name": "get a bounded message queue with a balancing bounded dispatcher"
+        },
+        {
+          "line": 454,
+          "name": "get a bounded message queue with a requiring balancing bounded dispatcher"
+        }
+      ],
+      "lines": 461
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "deliver control messages first using an unbounded mailbox"
+        },
+        {
+          "line": 42,
+          "name": "deliver control messages first using a bounded mailbox"
+        }
+      ],
+      "lines": 73
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala": {
+      "cases": [
+        {
+          "line": 43,
+          "name": "create an unbounded mailbox"
+        },
+        {
+          "line": 49,
+          "name": "UnboundedMailbox.numberOfMessages should be consistent with queue size"
+        },
+        {
+          "line": 53,
+          "name": "BoundedMailbox.numberOfMessages should be consistent with queue size"
+        },
+        {
+          "line": 57,
+          "name": "create a bounded mailbox with 10 capacity and with push timeout"
+        },
+        {
+          "line": 78,
+          "name": "dequeue what was enqueued properly for unbounded mailboxes"
+        },
+        {
+          "line": 82,
+          "name": "dequeue what was enqueued properly for bounded mailboxes"
+        },
+        {
+          "line": 86,
+          "name": "dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout"
+        },
+        {
+          "line": 90,
+          "name": "dequeue what was enqueued properly for bounded mailboxes with pushTimeout"
+        },
+        {
+          "line": 259,
+          "name": "support custom mailboxType"
+        },
+        {
+          "line": 323,
+          "name": "support pathological ping-ponging for the unbounded case"
+        },
+        {
+          "line": 327,
+          "name": "support pathological ping-ponging for the bounded case"
+        }
+      ],
+      "lines": 331
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 58,
+          "name": "Order it's messages according to the specified comparator using an unbounded mailbox"
+        },
+        {
+          "line": 63,
+          "name": "Order it's messages according to the specified comparator using a bounded mailbox"
+        }
+      ],
+      "lines": 100
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 60,
+          "name": "using an unbounded mailbox"
+        },
+        {
+          "line": 66,
+          "name": "using a bounded mailbox"
+        }
+      ],
+      "lines": 107
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala": {
+      "cases": [
+        {
+          "line": 50,
+          "name": "not accept a null backing Queue"
+        },
+        {
+          "line": 56,
+          "name": "not accept a non-empty backing Queue"
+        },
+        {
+          "line": 64,
+          "name": "accept an empty backing Queue"
+        },
+        {
+          "line": 68,
+          "name": "get a positive maxCapacity"
+        },
+        {
+          "line": 74,
+          "name": "not accept a backing queue with lower capacity"
+        },
+        {
+          "line": 83,
+          "name": "check the backing queue size"
+        },
+        {
+          "line": 93,
+          "name": "reject null elements"
+        },
+        {
+          "line": 100,
+          "name": "call the backing queue if not full"
+        },
+        {
+          "line": 107,
+          "name": "signal notEmpty when an element is inserted"
+        },
+        {
+          "line": 113,
+          "name": "block when the queue is full"
+        },
+        {
+          "line": 124,
+          "name": "block until the backing queue has space"
+        },
+        {
+          "line": 144,
+          "name": "check the backing queue size before offering"
+        },
+        {
+          "line": 170,
+          "name": "call the backing queue if not empty"
+        },
+        {
+          "line": 178,
+          "name": "signal notFull when taking an element"
+        },
+        {
+          "line": 185,
+          "name": "block when the queue is empty"
+        },
+        {
+          "line": 201,
+          "name": "block until the backing queue is non-empty"
+        },
+        {
+          "line": 220,
+          "name": "check the backing queue size before polling"
+        },
+        {
+          "line": 247,
+          "name": "reject null elements"
+        },
+        {
+          "line": 254,
+          "name": "not block if the queue is full"
+        },
+        {
+          "line": 261,
+          "name": "call the backing queue if not full"
+        },
+        {
+          "line": 268,
+          "name": "signal notEmpty when the call succeeds"
+        },
+        {
+          "line": 276,
+          "name": "not block if the queue is not full"
+        },
+        {
+          "line": 282,
+          "name": "signal notEmpty if the queue is not full"
+        },
+        {
+          "line": 288,
+          "name": "block for at least the timeout if the queue is full"
+        },
+        {
+          "line": 310,
+          "name": "return false if the timeout is exceeded"
+        },
+        {
+          "line": 317,
+          "name": "block for less than the timeout when the queue becomes not full"
+        },
+        {
+          "line": 341,
+          "name": "check the backing queue size before offering"
+        },
+        {
+          "line": 369,
+          "name": "return null when the queue is empty"
+        },
+        {
+          "line": 374,
+          "name": "poll the backing queue"
+        },
+        {
+          "line": 380,
+          "name": "return the first element inserted"
+        },
+        {
+          "line": 387,
+          "name": "signal notEmpty when an element is removed"
+        },
+        {
+          "line": 396,
+          "name": "not block if the queue is not empty"
+        },
+        {
+          "line": 403,
+          "name": "signal notFull when an element is removed"
+        },
+        {
+          "line": 411,
+          "name": "block for at least the timeout if the queue is empty"
+        },
+        {
+          "line": 431,
+          "name": "immediately poll the backing queue"
+        },
+        {
+          "line": 438,
+          "name": "return null if the timeout is exceeded"
+        },
+        {
+          "line": 444,
+          "name": "block for less than the timeout when the queue becomes non-empty"
+        },
+        {
+          "line": 468,
+          "name": "return false when the queue is empty"
+        },
+        {
+          "line": 473,
+          "name": "return false when the queue does not contain the element"
+        },
+        {
+          "line": 479,
+          "name": "return true if the element was removed"
+        },
+        {
+          "line": 485,
+          "name": "signal notFull when an element is removed"
+        },
+        {
+          "line": 494,
+          "name": "return false when the queue is empty"
+        },
+        {
+          "line": 499,
+          "name": "return false when the queue does not contain the element"
+        },
+        {
+          "line": 505,
+          "name": "return true if the backing queue contains the element"
+        },
+        {
+          "line": 513,
+          "name": "remove all elements from the backing queue"
+        },
+        {
+          "line": 522,
+          "name": "return the first element in the queue"
+        },
+        {
+          "line": 528,
+          "name": "not remove from the queue"
+        },
+        {
+          "line": 537,
+          "name": "not accept a null argument"
+        },
+        {
+          "line": 544,
+          "name": "not accept the source queue as argument"
+        },
+        {
+          "line": 551,
+          "name": "not accept the backing queue as argument"
+        },
+        {
+          "line": 558,
+          "name": "remove all elements from the queue"
+        },
+        {
+          "line": 566,
+          "name": "add all elements to the target collection"
+        },
+        {
+          "line": 577,
+          "name": "return false if the queue contains a subset"
+        },
+        {
+          "line": 584,
+          "name": "returns true if the queue contains exactly all elements"
+        },
+        {
+          "line": 591,
+          "name": "returns true if the queue contains more elements"
+        },
+        {
+          "line": 601,
+          "name": "remove all elements from the argument collection"
+        },
+        {
+          "line": 612,
+          "name": "return false if no elements were removed"
+        },
+        {
+          "line": 623,
+          "name": "remove all elements not in the argument collection"
+        },
+        {
+          "line": 635,
+          "name": "return false if no elements were removed"
+        },
+        {
+          "line": 647,
+          "name": "not any elements if the queue is empty"
+        },
+        {
+          "line": 652,
+          "name": "disallow remove() before calling next()"
+        },
+        {
+          "line": 663,
+          "name": "disallow two subsequent remove()s"
+        }
+      ],
+      "lines": 916
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala": {
+      "lines": 195
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala": {
+      "lines": 1070
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
+      "lines": 322
+    },
+    "actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala": {
+      "lines": 299
+    }
+  },
+  "ref": "v2.0.0"
+}

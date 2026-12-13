@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_source
+domain_code: SAS
+requirements:
+- id: EARS-SAS-001
+  parent: SRS-SAS-001
+  pattern: ubiquitous
+  text: Source.actorRef は、常にバッファ内の要素数を maxBuffer 以下に保ち、受け取った順に重複なく下流の要求数の範囲で要素を元の型のまま放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:185-194
+- id: EARS-SAS-002
+  parent: SRS-SAS-001
+  pattern: event_driven
+  text: バッファが満杯の状態で要素を受け取ったとき、Source.actorRef は DropHead・DropTail・DropBuffer では古い要素を捨てて新しい要素を入れ、Fail では BufferOverflowException でステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:128-163
+- id: EARS-SAS-003
+  parent: SRS-SAS-001
+  pattern: event_driven
+  text: maxBuffer が 0 で下流の要求が無い状態で要素を受け取ったとき、Source.actorRef はその要素を捨てて失敗せずに動き続けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:164-177
+- id: EARS-SAS-004
+  parent: SRS-SAS-001
+  pattern: event_driven
+  text: バッファが空で下流の要求がある状態で要素を受け取ったとき、Source.actorRef はバッファを経由せずにその要素を直接放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:120-123
+- id: EARS-SAS-005
+  parent: SRS-SAS-002
+  pattern: event_driven
+  text: completionMatcher が CompletionStrategy.Draining を返すメッセージを受け取ったとき、Source.actorRef は以後の新しい要素を捨て、バッファ済みの要素をすべて放出してから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:103-105
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:114-119
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:191-193
+- id: EARS-SAS-006
+  parent: SRS-SAS-002
+  pattern: event_driven
+  text: completionMatcher が CompletionStrategy.Immediately を返すメッセージを受け取ったとき、Source.actorRef はバッファ済みの要素を放出せずに直ちに完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:106-107
+- id: EARS-SAS-007
+  parent: SRS-SAS-002
+  pattern: event_driven
+  text: failureMatcher に合うメッセージを受け取ったとき、Source.actorRef は completionMatcher より先にそれを評価し、その例外でステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:99-100
+- id: EARS-SAS-008
+  parent: SRS-SAS-003
+  pattern: unwanted
+  text: もし PoisonPill か Kill が送られた場合、Source.actorRef は警告を記録して無視し、要素として放出せず完了もしないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:76-87
+- id: EARS-SAS-009
+  parent: SRS-SAS-003
+  pattern: event_driven
+  text: ステージが完了・失敗・取り消しで停止したとき、Source.actorRef は FunctionRef の登録を外し、処理前のメッセージを捨て、以後に届いたメッセージを例外なく dead letters へ回さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:92-96
+- id: EARS-SAS-010
+  parent: SRS-SAS-003
+  pattern: ubiquitous
+  text: Source.actorRef は、常に Attributes の名前を実体化した ActorRef のパス名に含め、ストリーム監督者の起動前でも実体化できなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:67-75
+- id: EARS-SAS-011
+  parent: SRS-SAS-001
+  pattern: event_driven
+  text: Backpressure を指定して Source.actorRef を生成するとき、Source.actorRef はバッファの大きさにかかわらず生成を拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-761

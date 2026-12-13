@@ -1,0 +1,3 @@
+{
+"zeroBudgetTest":[{"action":"initWith(0)","state":{"additionalAttempts":{"#bigint":"0"},"now":{"#bigint":"0"},"phase":{"tag":"Unpolled","value":{"#tup":[]}},"startedAt":[],"waits":[]}},{"action":"start","state":{"additionalAttempts":{"#bigint":"0"},"now":{"#bigint":"0"},"phase":{"tag":"Attempting","value":{"#tup":[]}},"startedAt":[{"#bigint":"0"}],"waits":[]}},{"action":"reject","state":{"additionalAttempts":{"#bigint":"0"},"now":{"#bigint":"0"},"phase":{"tag":"Waiting","value":{"#tup":[]}},"startedAt":[{"#bigint":"0"}],"waits":[{"deadline":{"#bigint":"2"},"number":{"#bigint":"1"}}]}}]
+}

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bidi_coupled_flow
+domain_code: BCF
+requirements:
+- id: EARS-BCF-001
+  parent: SRS-BCF-001
+  pattern: ubiquitous
+  text: 標準の BidiFlow は、常に一方チャネルの完了時にも他方チャネルの独立稼働を維持しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
+- id: EARS-BCF-002
+  parent: SRS-BCF-002
+  pattern: event_driven
+  text: CoupledTerminationBidi のいずれかの入力が完了したとき、CoupledTerminationBidi ステージは即座に他方チャネルを含めてステージ全体を完了させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:35
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:44
+- id: EARS-BCF-003
+  parent: SRS-BCF-002
+  pattern: event_driven
+  text: CoupledTerminationBidi のいずれかのチャネルが失敗または通常下流キャンセルされたとき、CoupledTerminationBidi
+    ステージは失敗時は両チャネルを失敗終了させ通常キャンセル時は残る入力をキャンセルし残る出力を完了させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:34
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:36
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:43
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:45

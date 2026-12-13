@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/classic_actor_system_provider.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/classic_actor_system_provider_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "classic_actor_system_provider_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "classic_actor_system_provider_rejects_spawning_after_termination",
+  "fixture": "crates/fraktor-testkit-typed/tests/classic_actor_system_provider_spawns_after_terminate_traces.json"
+}

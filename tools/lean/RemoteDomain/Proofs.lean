@@ -1,0 +1,1004 @@
+import HeavyQueueGuard
+/-
+Proofs about `fraktor-remote-kernel-domain` (#2404, stage 1B) against the stage 1A Quint
+specifications under `crates/fraktor-remote-kernel/specs/`:
+
+| Theorem | Quint spec | Quint invariant / action / operator |
+|---|---|---|
+| `stream_id_round_trip` | `remote_framing.qnt` | `readStreamId`, `recognizedStream` |
+| `unknown_stream_rejected` | `remote_framing.qnt` | `beginEmitWith(true, true)`, `recognizedStream` |
+| `large_limit_only_for_large_stream` | `remote_framing.qnt` | `frameLimit` |
+| `envelope_capacity_conserved`, `envelope_exact_limit_accepted`, `envelope_oversize_rejected`, `rejected_envelope_stays_rejected` | `remote_outbound_framing.qnt` | `push`, `appendChunk`, `chunkCapacity`, `rejectedBufferIsFrozen` |
+| `frame_length_decode_spec`, `frame_length_decodes_little_endian` | `remote_framing.qnt` | `signedLength`, `recordLength`, `boundedFrame` |
+| `magic_matches_configuration` | `remote_framing.qnt` | `readMagicWith(_, _, true)`, `acceptedConnectionMagic` |
+| `le_word_round_trip` | `remote_envelope.qnt` | `word32` / `read32`, `fixedHeaderPreserved` |
+| `le_word_encode_spec`, `le_word_decode_spec`, `read_word_spec`, `word_from_digits`, `uid_from_digits`, `fixed_header_decode_spec`, `fixed_header_round_trip` | `remote_envelope.qnt` | `encodeFixed` / `readFixed`, `fixedHeaderPreserved` |
+| `fixed_header_rejects_short` | `remote_envelope.qnt` | `readableFixed`, `fixedHeaderAdmitted` |
+| `fixed_header_rejects_newer_version` | `remote_envelope.qnt` | `readableFixed` (`highestVersion`), `fixedHeaderAdmitted` |
+| `compressed_tag_round_trip` | `remote_envelope.qnt` | `compressedTag`, `isCompressed`, `compressedIndex` |
+| `wire_type_round_trip`, `wire_type_from_bits_total` | `remote_envelope.qnt` | `lengthDelimited`, `varint` (wire keys) |
+| `proto_key_decode_spec`, `delimited_length_width` | `remote_envelope.qnt` | `validPayload` (field keys and lengths) |
+| `varint_loop_progress`, `varint_decode_progress` | `remote_envelope.qnt` | `readableBody`, `payloadAdmitted` |
+| `scalar_progress`, `group_step_progress`, `group_end_in_input`, `group_key_rejects_beyond_depth`, `group_key_rejects_unmatched_end` | `remote_envelope.qnt` | `validPayload`, `payloadAdmitted` (unknown fields skipped) |
+| `control_manifest_round_trip`, `control_manifest_required_keys` | `remote_envelope.qnt` | `requiredOuter`, `validPayload` (manifests `d`-`i`) |
+| `timers_follow_phase` | `remote_handshake.qnt` | `timersMatchLanePhase` |
+| `first_pull_from_start_only` | `remote_handshake.qnt` | `firstPull`, `beginsWithRequest` |
+| `peer_known_completes_waiting_lane` | `remote_handshake.qnt` | `completeLane`, `timersMatchLanePhase` |
+| `deadline_only_while_armed` | `remote_handshake.qnt` | `timeoutWith(true)`, `terminalLaneClean` |
+| `callback_deadline_order`, `callback_return_priority` | `remote_handshake.qnt` | `timeout`, `reentrantPull`, `finishCallback`, `deadlineSettlesAtReturn` |
+| `user_input_disposition` | `remote_handshake.qnt` | `sendUser`, `acceptProbedInput`, `probedInputWaitsForPull` |
+| `stopped_lane_ends` | `remote_handshake.qnt` | `cancelLane`, `terminalLaneClean` |
+| `completion_requires_peer_and_destination` | `remote_handshake.qnt` | `receiveWith(_, _, true)`, `canonicalDestination` |
+| `retired_uid_never_registered` | `remote_handshake.qnt` | `publishCompletion(_, _, true, _)`, `retiredUidNotCompleted` |
+| `retired_uid_never_delivered` | `remote_handshake.qnt` | `receiveUser`, `retiredUidNotCompleted` |
+| `unregistered_peer_never_delivered`, `delivers_exact_peer` | `remote_handshake.qnt` | `receiveUser`, `deliveredFromPeer` |
+| `liveness_probe_interval_max`, `liveness_probe_only_on_control` | `remote_handshake.qnt` | `livenessInterval`, `livenessEnabled`, `livenessSettingsTest` |
+| `renews_only_on_replacement` | `remote_handshake.qnt` | `replacesPeer`, `renewsOnlyOnReplacement` |
+| `response_records_use` | `remote_handshake.qnt` | `receiveTouching(_, _, _, true)`, `responseRenews` |
+| `next_version_cyclic` | `remote_compression.qnt` | `nextVersion`, `cyclicVersions` |
+| `promote_keeps_window` | `remote_compression.qnt` | `promote(_, retain, true)`, `tableWindow`, `cyclicVersions` |
+| `confirm_without_advertisement_keeps_tables`, `confirm_other_version_keeps_tables`, `confirm_next_version_promotes` | `remote_compression.qnt` | `confirmWith` |
+| `select_loop_matches`, `select_matches_version` | `remote_compression.qnt` | `selectTable`, `lookupMatchesTable` |
+| `lookup_within_table` | `remote_compression.qnt` | `decompress(_, _, true)`, `lookupMatchesTable` |
+| `bucket_within_width`, `bucket_at_1024_is_mathematical_remainder` | `remote_compression.qnt` | `bucket`, `bucketBoundsTest` |
+-/
+import RemoteDomain.Types
+import RemoteDomain.Funs
+
+namespace RemoteDomain.Proofs
+
+open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
+
+abbrev StreamId := framing.stream_id.StreamId
+abbrev FrameLimits := framing.frame_limits.FrameLimits
+abbrev FrameLength := framing.frame_length.FrameLength
+abbrev TcpMagic := framing.tcp_magic.TcpMagic
+abbrev ControlManifest := envelope_header.control_manifest.ControlManifest
+abbrev HandshakePhase := handshake.handshake_phase.HandshakePhase
+abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
+abbrev TableVersion := compression_table.table_version.TableVersion
+abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
+abbrev WireType := envelope_header.wire_type.WireType
+abbrev TableSlot := compression_table.table_slot.TableSlot
+
+-- ============================================================================
+-- 1. Framing (`remote_framing.qnt`)
+-- ============================================================================
+
+/- Informal: each stream writes the byte that reads back as itself. -/
+theorem stream_id_round_trip (s : StreamId) :
+    ∃ b, framing.stream_id.StreamId.to_byte s = ok b ∧
+      framing.stream_id.StreamId.from_byte b = ok (some s) := by
+  cases s <;> exact ⟨_, rfl, rfl⟩
+
+/- Informal: the three literal arms are the only ones that return `some`. -/
+theorem unknown_stream_rejected (b : U8) (h1 : b.val ≠ 1) (h2 : b.val ≠ 2) (h3 : b.val ≠ 3) :
+    framing.stream_id.StreamId.from_byte b = ok none := by
+  unfold framing.stream_id.StreamId.from_byte
+  split
+  · exact absurd rfl h1
+  · exact absurd rfl h2
+  · exact absurd rfl h3
+  · rfl
+
+/- Informal: `limit_for` matches on the stream; only `Large` takes the large maximum. -/
+theorem large_limit_only_for_large_stream (limits : FrameLimits) :
+    framing.frame_limits.FrameLimits.limit_for limits .Large = ok limits.maximum_large_frame_size ∧
+      framing.frame_limits.FrameLimits.limit_for limits .Ordinary = ok limits.maximum_frame_size ∧
+      framing.frame_limits.FrameLimits.limit_for limits .Control = ok limits.maximum_frame_size := by
+  simp [framing.frame_limits.FrameLimits.limit_for]
+
+/- Informal: each accepted chunk transfers its byte count from remaining capacity to envelope
+length. The sum is preserved even when the chunk exhausts the remaining space. -/
+theorem envelope_capacity_conserved (room bytes : Usize) (size limit : Nat)
+    (fits : bytes.val ≤ room.val) (total : size + room.val = limit) :
+    framing.frame_limits.FrameLimits.remaining_after (some room) bytes ⦃ r =>
+      ∃ left, r = some left ∧ size + bytes.val + left.val = limit ⦄ := by
+  unfold framing.frame_limits.FrameLimits.remaining_after
+  simp only [UScalar.le_equiv, fits, ↓reduceIte]
+  step with UScalar.sub_spec as ⟨left, hleft, _⟩
+  exact ⟨left, rfl, by scalar_tac⟩
+
+/- Informal: writing exactly the available capacity succeeds with a zero remainder. -/
+theorem envelope_exact_limit_accepted (room : Usize) :
+    framing.frame_limits.FrameLimits.remaining_after (some room) room ⦃ r => r = some 0#usize ⦄ := by
+  apply WP.spec_mono (envelope_capacity_conserved room room 0 room.val (by rfl) (by simp))
+  rintro r ⟨left, rfl, hleft⟩
+  congr 1
+  scalar_tac
+
+/- Informal: a write that exceeds the available space is rejected before subtracting its size. -/
+theorem envelope_oversize_rejected (room bytes : Usize) (h : room.val < bytes.val) :
+    framing.frame_limits.FrameLimits.remaining_after (some room) bytes = ok none := by
+  simp [framing.frame_limits.FrameLimits.remaining_after, Nat.not_le.mpr h]
+
+/- Informal: rejection is an absorbing state, including for a later zero-byte chunk. -/
+theorem rejected_envelope_stays_rejected (bytes : Usize) :
+    framing.frame_limits.FrameLimits.remaining_after none bytes = ok none := by rfl
+
+/- Informal: the sign byte is checked first; past it every partial sum stays below `2^31`, and
+an accepted length passed `value ≤ limit`. -/
+theorem frame_length_decode_spec (bytes : Array U8 4#usize) (limit : U32) :
+    framing.frame_length.FrameLength.decode bytes limit ⦃ r =>
+      (∀ l, r = .Ok l → l.value.val ≤ limit.val) ∧
+      (128 ≤ (bytes.val[3]'(by scalar_tac)).val → r = .Err .Negative) ⦄ := by
+  unfold framing.frame_length.FrameLength.decode
+  step as ⟨ i, hi ⟩
+  split
+  · simp
+  · rename_i hlt
+    step*
+
+theorem frame_length_decodes_little_endian (bytes : Array U8 4#usize) (limit : U32)
+    (hSign : (bytes.val[3]'(by scalar_tac)).val < 128) :
+    let size := (bytes.val[0]'(by scalar_tac)).val + 256 * (bytes.val[1]'(by scalar_tac)).val +
+      65536 * (bytes.val[2]'(by scalar_tac)).val + 16777216 * (bytes.val[3]'(by scalar_tac)).val
+    framing.frame_length.FrameLength.decode bytes limit ⦃ r =>
+      (∀ l, r = .Ok l → l.value.val = size) ∧ ((∃ l, r = .Ok l) ↔ size ≤ limit.val) ⦄ := by
+  dsimp
+  unfold framing.frame_length.FrameLength.decode
+  step as ⟨ i, hi ⟩
+  have hNonnegative : ¬ (i ≥ 128#u8) := by scalar_tac
+  simp only [hNonnegative, ↓reduceIte]
+  repeat step
+  split <;> simp [UScalar.cast_val_eq, *] <;> scalar_tac
+
+/- Informal: induction on the entries left; the loop answers `true` only at a matching entry. -/
+theorem magic_loop_finds_configured (m : TcpMagic) (accepted : Slice TcpMagic) :
+    ∀ (n : Nat) (index : Usize), accepted.length - index.val = n →
+      framing.tcp_magic.TcpMagic.is_accepted_by_loop m accepted index ⦃ found =>
+        found = true → ∃ (i : Nat) (x : TcpMagic), accepted.val[i]? = some x ∧ x.word = m.word ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro index hn
+    rw [framing.tcp_magic.TcpMagic.is_accepted_by_loop]
+    have hnot : ¬ (index < Slice.len accepted) := by scalar_tac
+    simp [hnot]
+  | succ k ih =>
+    intro index hn
+    rw [framing.tcp_magic.TcpMagic.is_accepted_by_loop]
+    have hlt : index < Slice.len accepted := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    step as ⟨ tm, htm ⟩
+    split
+    · simp only [WP.spec_ok]
+      intro _
+      refine ⟨index.val, tm, ?_, ?_⟩
+      · rw [htm]
+        exact List.getElem?_eq_getElem _
+      · assumption
+    · step as ⟨ index1, hindex1 ⟩
+      exact ih index1 (by scalar_tac)
+
+/- Informal: the loop starts at index 0. -/
+theorem magic_accepted_is_configured (m : TcpMagic) (accepted : Slice TcpMagic) :
+    framing.tcp_magic.TcpMagic.is_accepted_by m accepted ⦃ found =>
+      found = true → ∃ (i : Nat) (x : TcpMagic), accepted.val[i]? = some x ∧ x.word = m.word ⦄ := by
+  unfold framing.tcp_magic.TcpMagic.is_accepted_by
+  exact magic_loop_finds_configured m accepted (accepted.length - (0#usize).val) 0#usize rfl
+
+theorem magic_loop_accepts_configured (m : TcpMagic) (accepted : Slice TcpMagic)
+    (j : Nat) (x : TcpMagic) (hj : accepted.val[j]? = some x) (hw : x.word = m.word) :
+    ∀ (n : Nat) (index : Usize), accepted.length - index.val = n → index.val ≤ j →
+      framing.tcp_magic.TcpMagic.is_accepted_by_loop m accepted index ⦃ found => found = true ⦄ := by
+  obtain ⟨hjBounds, hjValue⟩ := List.getElem?_eq_some_iff.mp hj
+  intro n
+  induction n with
+  | zero =>
+    intro index hn hindex
+    have : False := by scalar_tac
+    contradiction
+  | succ k ih =>
+    intro index hn hindex
+    rw [framing.tcp_magic.TcpMagic.is_accepted_by_loop]
+    have hlt : index < Slice.len accepted := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    step as ⟨ tm, htm ⟩
+    split
+    · simp
+    · rename_i hDifferent
+      have hBefore : index.val < j := by
+        by_contra! h
+        have hEq : index.val = j := Nat.le_antisymm hindex h
+        apply hDifferent
+        rw [htm]
+        simpa [hEq, hjValue] using hw
+      step as ⟨ index1, hindex1 ⟩
+      exact ih index1 (by scalar_tac) (by scalar_tac)
+
+theorem configured_magic_is_accepted (m : TcpMagic) (accepted : Slice TcpMagic)
+    (i : Nat) (x : TcpMagic) (hi : accepted.val[i]? = some x) (hw : x.word = m.word) :
+    framing.tcp_magic.TcpMagic.is_accepted_by m accepted ⦃ found => found = true ⦄ := by
+  unfold framing.tcp_magic.TcpMagic.is_accepted_by
+  exact magic_loop_accepts_configured m accepted i x hi hw _ 0#usize rfl (by simp)
+
+theorem magic_matches_configuration (m : TcpMagic) (accepted : Slice TcpMagic) :
+    framing.tcp_magic.TcpMagic.is_accepted_by m accepted ⦃ found =>
+      found = true ↔ ∃ (i : Nat) (x : TcpMagic), accepted.val[i]? = some x ∧ x.word = m.word ⦄ := by
+  by_cases h : ∃ (i : Nat) (x : TcpMagic), accepted.val[i]? = some x ∧ x.word = m.word
+  · obtain ⟨i, x, hi, hw⟩ := h
+    apply WP.spec_mono (configured_magic_is_accepted m accepted i x hi hw)
+    intro found hf
+    exact ⟨fun _ => ⟨i, x, hi, hw⟩, fun _ => hf⟩
+  · apply WP.spec_mono (magic_accepted_is_configured m accepted)
+    intro found hf
+    exact ⟨hf, fun hm => False.elim (h hm)⟩
+
+-- ============================================================================
+-- 2. Envelope header (`remote_envelope.qnt`)
+-- ============================================================================
+
+/- Informal: the four bytes are the base-256 digits of the word, so their weighted sum is the word. -/
+theorem le_word_round_trip (w : U32) :
+    envelope_header.le_word.LeWord.encode w ⦃ bytes =>
+      envelope_header.le_word.LeWord.decode bytes ⦃ back => back = w ⦄ ⦄ := by
+  unfold envelope_header.le_word.LeWord.encode
+  step*
+  unfold envelope_header.le_word.LeWord.decode
+  step*
+  simp [UScalar.cast_val_eq, *] at *
+  scalar_tac
+
+/- Informal: the length check comes first. -/
+theorem fixed_header_rejects_short (bytes : Slice U8) (h : bytes.length < 28) :
+    envelope_header.fixed_header.FixedHeader.decode bytes = ok (.Err .TooShort) := by
+  unfold envelope_header.fixed_header.FixedHeader.decode
+  have hlt : Slice.len bytes < envelope_header.fixed_header.FixedHeader.WIDTH := by
+    simp [envelope_header.fixed_header.FixedHeader.WIDTH]
+    scalar_tac
+  simp [hlt]
+
+/- Informal: past the length check, a version byte in `1..=127` is rejected. -/
+theorem fixed_header_rejects_newer_version (bytes : Slice U8) (h : 28 ≤ bytes.length)
+    (hv1 : 0 < (bytes.val[0]'(by scalar_tac)).val) (hv2 : (bytes.val[0]'(by scalar_tac)).val < 128) :
+    envelope_header.fixed_header.FixedHeader.decode bytes ⦃ r => r = .Err .UnsupportedVersion ⦄ := by
+  unfold envelope_header.fixed_header.FixedHeader.decode
+  have hnot : ¬ (Slice.len bytes < envelope_header.fixed_header.FixedHeader.WIDTH) := by
+    simp [envelope_header.fixed_header.FixedHeader.WIDTH]
+    scalar_tac
+  simp only [hnot, ↓reduceIte]
+  step as ⟨ version, hversion ⟩
+  subst hversion
+  have hgt : envelope_header.fixed_header.FixedHeader.HIGHEST_VERSION.val < (bytes.val[0]'(by scalar_tac)).val := by
+    simp [envelope_header.fixed_header.FixedHeader.HIGHEST_VERSION]
+    scalar_tac
+  simp [hgt, hv2]
+
+/- Informal: the four encoded bytes are the base-256 digits of the word. -/
+@[step]
+theorem le_word_encode_spec (w : U32) :
+    envelope_header.le_word.LeWord.encode w ⦃ b =>
+      ∃ b0 b1 b2 b3 : U8, b = Array.make 4#usize [b0, b1, b2, b3] ∧
+        b0.val = w.val % 256 ∧ b1.val = w.val / 256 % 256 ∧ b2.val = w.val / 65536 % 256 ∧
+        b3.val = w.val / 16777216 % 256 ⦄ := by
+  unfold envelope_header.le_word.LeWord.encode
+  step*
+
+/- Informal: the decoded word is the weighted sum of the four bytes. -/
+@[step]
+theorem le_word_decode_spec (b0 b1 b2 b3 : U8) :
+    envelope_header.le_word.LeWord.decode (Array.make 4#usize [b0, b1, b2, b3]) ⦃ w =>
+      w.val = b0.val + 256 * b1.val + 65536 * b2.val + 16777216 * b3.val ⦄ := by
+  unfold envelope_header.le_word.LeWord.decode
+  step*
+  simp [UScalar.cast_val_eq, *] at *
+  scalar_tac
+
+/-- The little-endian word of the four bytes from `o`. -/
+def leWordAt (bytes : List U8) (o : Nat) : Nat :=
+  (bytes[o]!).val + 256 * (bytes[o + 1]!).val + 65536 * (bytes[o + 2]!).val + 16777216 * (bytes[o + 3]!).val
+
+/- Informal: `read_word` decodes the four bytes from `offset`. -/
+@[step]
+theorem read_word_spec (bytes : Slice U8) (offset : Usize) (h : offset.val + 4 ≤ bytes.length) :
+    envelope_header.fixed_header.FixedHeader.read_word bytes offset ⦃ w =>
+      w.val = leWordAt bytes.val offset.val ⦄ := by
+  have h0 : offset.val < bytes.val.length := by scalar_tac
+  have h1 : offset.val + 1 < bytes.val.length := by scalar_tac
+  have h2 : offset.val + 2 < bytes.val.length := by scalar_tac
+  have h3 : offset.val + 3 < bytes.val.length := by scalar_tac
+  unfold leWordAt
+  rw [getElem!_pos bytes.val _ h0, getElem!_pos bytes.val _ h1, getElem!_pos bytes.val _ h2,
+    getElem!_pos bytes.val _ h3]
+  unfold envelope_header.fixed_header.FixedHeader.read_word
+  step*
+
+/- Informal: four bytes holding the base-256 digits of a word read back as that word. -/
+theorem word_from_digits (x w : U32) (b0 b1 b2 b3 : U8)
+    (h0 : b0.val = w.val % 256) (h1 : b1.val = w.val / 256 % 256) (h2 : b2.val = w.val / 65536 % 256)
+    (h3 : b3.val = w.val / 16777216 % 256)
+    (hx : x.val = b0.val + 256 * b1.val + 65536 * b2.val + 16777216 * b3.val) : x = w := by
+  apply UScalar.val_eq_imp
+  scalar_tac
+
+/- Informal: the digits of the low and high 32-bit words of a UID read back as the UID. -/
+theorem uid_from_digits (x u : U64) (lo hi : U32) (a0 a1 a2 a3 c0 c1 c2 c3 : U8)
+    (hlo : lo.val = u.val % 4294967296) (hhi : hi.val = u.val / 4294967296 % 4294967296)
+    (ha0 : a0.val = lo.val % 256) (ha1 : a1.val = lo.val / 256 % 256) (ha2 : a2.val = lo.val / 65536 % 256)
+    (ha3 : a3.val = lo.val / 16777216 % 256)
+    (hc0 : c0.val = hi.val % 256) (hc1 : c1.val = hi.val / 256 % 256) (hc2 : c2.val = hi.val / 65536 % 256)
+    (hc3 : c3.val = hi.val / 16777216 % 256)
+    (hx : x.val = a0.val + 256 * a1.val + 65536 * a2.val + 16777216 * a3.val +
+      4294967296 * (c0.val + 256 * c1.val + 65536 * c2.val + 16777216 * c3.val)) : x = u := by
+  apply UScalar.val_eq_imp
+  scalar_tac
+
+/- Informal: past the length and version checks, every field is read from its fixed offset. -/
+theorem fixed_header_decode_spec (bytes : Slice U8) (hl : 28 ≤ bytes.length)
+    (hv : (bytes.val[0]'(by scalar_tac)).val = 0 ∨ 128 ≤ (bytes.val[0]'(by scalar_tac)).val) :
+    envelope_header.fixed_header.FixedHeader.decode bytes ⦃ r => ∃ f, r = .Ok f ∧
+      f.version = bytes.val[0]'(by scalar_tac) ∧ f.flags = bytes.val[1]'(by scalar_tac) ∧
+      f.actor_ref_table_version = bytes.val[2]'(by scalar_tac) ∧
+      f.manifest_table_version = bytes.val[3]'(by scalar_tac) ∧
+      f.origin_uid.val = leWordAt bytes.val 4 + 4294967296 * leWordAt bytes.val 8 ∧
+      f.serializer.val = leWordAt bytes.val 12 ∧ f.sender_tag.val = leWordAt bytes.val 16 ∧
+      f.recipient_tag.val = leWordAt bytes.val 20 ∧ f.manifest_tag.val = leWordAt bytes.val 24 ⦄ := by
+  unfold envelope_header.fixed_header.FixedHeader.decode
+  have hnot : ¬ (Slice.len bytes < envelope_header.fixed_header.FixedHeader.WIDTH) := by
+    simp [envelope_header.fixed_header.FixedHeader.WIDTH]
+    scalar_tac
+  simp only [hnot, ↓reduceIte]
+  step as ⟨ version, hversion ⟩
+  split
+  · have hhigh : ¬ (version < 128#u8) := by
+      subst hversion
+      simp [envelope_header.fixed_header.FixedHeader.HIGHEST_VERSION] at *
+      scalar_tac
+    simp only [hhigh, ↓reduceIte]
+    step*
+  · step*
+
+/- Informal: `encode` writes each field at the offset `decode` reads it from, as base-256 digits,
+so `decode` returns the header; the version passes the check when it is `0` or a negative `Byte`. -/
+theorem fixed_header_round_trip (h : envelope_header.fixed_header.FixedHeader)
+    (hv : h.version.val = 0 ∨ 128 ≤ h.version.val) :
+    envelope_header.fixed_header.FixedHeader.encode h ⦃ bytes =>
+      envelope_header.fixed_header.FixedHeader.decode bytes.to_slice ⦃ r => r = .Ok h ⦄ ⦄ := by
+  unfold envelope_header.fixed_header.FixedHeader.encode
+  step*
+  apply WP.spec_mono (fixed_header_decode_spec _ (by simp) (by simpa using hv))
+  intro r hr
+  obtain ⟨ f, hf, h0, h1, h2, h3, h4, h5, h6, h7, h8 ⟩ := hr
+  subst hf
+  simp only [Array.val_to_slice, Array.make_val, leWordAt, List.getElem!_cons_succ, List.getElem!_cons_zero,
+    List.getElem_cons_succ, List.getElem_cons_zero] at h0 h1 h2 h3 h4 h5 h6 h7 h8
+  simp only [uid_low_post, uid_high_post, serializer_post, sender_post, recipient_post, manifest_post,
+    Array.make_val, List.getElem_cons_succ, List.getElem_cons_zero] at i3_post i4_post i5_post i6_post i7_post i8_post i9_post i10_post i11_post i12_post i13_post i14_post i15_post i16_post i17_post i18_post i19_post i20_post i21_post i22_post i23_post i24_post i25_post i26_post
+  have hlo : i.val = h.origin_uid.val % 4294967296 := by
+    rw [i_post]
+    simp [UScalar.cast_val_eq]
+  have hhi : i2.val = h.origin_uid.val / 4294967296 % 4294967296 := by
+    rw [i2_post]
+    simp [UScalar.cast_val_eq, i1_post]
+  have e4 := uid_from_digits _ _ _ _ _ _ _ _ _ _ _ _ hlo hhi uid_low_post1 uid_low_post2 uid_low_post3
+    uid_low_post4 uid_high_post1 uid_high_post2 uid_high_post3 uid_high_post4
+    (by rw [h4, i3_post, i4_post, i5_post, i6_post, i7_post, i8_post, i9_post, i10_post])
+  have e5 := word_from_digits _ _ _ _ _ _ serializer_post1 serializer_post2 serializer_post3 serializer_post4
+    (by rw [h5, i11_post, i12_post, i13_post, i14_post])
+  have e6 := word_from_digits _ _ _ _ _ _ sender_post1 sender_post2 sender_post3 sender_post4
+    (by rw [h6, i15_post, i16_post, i17_post, i18_post])
+  have e7 := word_from_digits _ _ _ _ _ _ recipient_post1 recipient_post2 recipient_post3 recipient_post4
+    (by rw [h7, i19_post, i20_post, i21_post, i22_post])
+  have e8 := word_from_digits _ _ _ _ _ _ manifest_post1 manifest_post2 manifest_post3 manifest_post4
+    (by rw [h8, i23_post, i24_post, i25_post, i26_post])
+  cases f
+  cases h
+  simp only at h0 h1 h2 h3 e4 e5 e6 e7 e8
+  subst h0 h1 h2 h3 e4 e5 e6 e7 e8
+  rfl
+
+/- Informal: `0xFF000000 + index` is at least `2^24`, and its low 16 bits are the index. -/
+theorem compressed_tag_round_trip (index : U16) :
+    envelope_header.header_tag.HeaderTag.compressed index ⦃ tag =>
+      envelope_header.header_tag.HeaderTag.is_compressed tag = ok true ∧
+      envelope_header.header_tag.HeaderTag.compressed_index tag ⦃ back => back = index ⦄ ⦄ := by
+  unfold envelope_header.header_tag.HeaderTag.compressed
+  step as ⟨ i, hi ⟩
+  have hiv : i.val = index.val := by
+    simp [hi, UScalar.cast_val_eq]
+    scalar_tac
+  have hmax : envelope_header.header_tag.HeaderTag.TYPE_MASK.val + i.val ≤ U32.max := by
+    simp [envelope_header.header_tag.HeaderTag.TYPE_MASK, hiv]
+    scalar_tac
+  step as ⟨ tag, htag ⟩
+  constructor
+  · simp [envelope_header.header_tag.HeaderTag.is_compressed]
+    simp [envelope_header.header_tag.HeaderTag.TYPE_MASK, UScalar.cast_val_eq, *] at *
+    scalar_tac
+  · unfold envelope_header.header_tag.HeaderTag.compressed_index
+    step*
+    apply UScalar.val_eq_imp
+    simp [envelope_header.header_tag.HeaderTag.TYPE_MASK, UScalar.cast_val_eq, *] at *
+    have hx : index.val < 65536 := by scalar_tac
+    rw [Nat.add_mod]
+    norm_num [Nat.mod_eq_of_lt hx]
+
+/- Informal: `from_bits` inverts `bits` on each of the four wire types. -/
+theorem wire_type_round_trip (w : WireType) :
+    ∃ b, envelope_header.wire_type.WireType.bits w = ok b ∧
+      envelope_header.wire_type.WireType.from_bits b = ok (some w) := by
+  cases w <;> exact ⟨_, rfl, rfl⟩
+
+/- Informal: `from_bits` is a total match. -/
+theorem wire_type_from_bits_total (b : U64) :
+    ∃ o, envelope_header.wire_type.WireType.from_bits b = ok o := by
+  unfold envelope_header.wire_type.WireType.from_bits
+  split <;> exact ⟨_, rfl⟩
+
+/- Informal: the tag uses the low 32 bits of the varint. Its upper 29 bits give a nonzero
+field number whenever decoding succeeds. -/
+theorem proto_key_decode_spec (raw : U64) :
+    envelope_header.proto_key.ProtoKey.decode raw ⦃ o =>
+      ∀ k, o = some k → 0 < k.field.val ∧ k.field.val ≤ 536870911 ∧
+        k.field.val = (raw.val % 2^32) / 8 ⦄ := by
+  unfold envelope_header.proto_key.ProtoKey.decode
+  simp only [lift, bind_ok]
+  step as ⟨ field, hfield ⟩
+  split
+  · simp
+  · rename_i hne
+    step as ⟨ r, hr ⟩
+    obtain ⟨ o, ho ⟩ := wire_type_from_bits_total r
+    rw [ho]
+    simp only [bind_ok]
+    cases o with
+    | none => simp
+    | some w =>
+      simp only [WP.spec_ok]
+      intro k hk
+      simp only [Option.some.injEq] at hk
+      subst k
+      simp [UScalar.cast_val_eq] at hfield
+      have hbound := Nat.mod_lt raw.val (by decide : 0 < 2^32)
+      refine ⟨?_, ?_, ?_⟩ <;> scalar_tac
+
+/- Informal: induction on the bytes a varint may still take; each step reads one byte inside the
+input, so a decoded varint ends past its start and within the input. -/
+theorem varint_loop_progress (bytes : Slice U8) :
+    ∀ (n : Nat) (value : U64) (shift : U32) (index width : Usize),
+      10 - width.val = n → shift.val = 7 * width.val →
+      envelope_header.varint.Varint.decode_loop bytes value shift index width ⦃ r =>
+        ∀ x, r = some x → index.val < x.next.val ∧ x.next.val ≤ bytes.length ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro value shift index width hn hs
+    rw [envelope_header.varint.Varint.decode_loop]
+    have hnot : ¬ (width < envelope_header.varint.Varint.MAX_WIDTH) := by
+      simp [envelope_header.varint.Varint.MAX_WIDTH]
+      scalar_tac
+    simp [hnot]
+  | succ k ih =>
+    intro value shift index width hn hs
+    rw [envelope_header.varint.Varint.decode_loop]
+    have hlt : width < envelope_header.varint.Varint.MAX_WIDTH := by
+      simp [envelope_header.varint.Varint.MAX_WIDTH]
+      scalar_tac
+    have hw : width.val < 10 := by
+      have h10 := hlt
+      simp [envelope_header.varint.Varint.MAX_WIDTH] at h10
+      scalar_tac
+    have hsh : shift.val < 64 := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    split
+    · simp
+    · step as ⟨ byte, hbyte ⟩
+      repeat step
+      split
+      · simp only [WP.spec_ok]
+        intro x hx
+        simp only [Option.some.injEq] at hx
+        subst hx
+        constructor <;> scalar_tac
+      · refine WP.spec_mono (ih _ _ _ _ ?_ ?_) ?_
+        · scalar_tac
+        · scalar_tac
+        · intro r hr x hx
+          have := hr x hx
+          constructor <;> scalar_tac
+
+/- Informal: decoding starts the loop at `start` with no byte read. -/
+theorem varint_decode_progress (bytes : Slice U8) (start : Usize) :
+    envelope_header.varint.Varint.decode bytes start ⦃ r =>
+      ∀ x, r = some x → start.val < x.next.val ∧ x.next.val ≤ bytes.length ⦄ := by
+  unfold envelope_header.varint.Varint.decode
+  exact varint_loop_progress bytes (10 - (0#usize).val) 0#u64 0#u32 start 0#usize rfl (by simp)
+
+abbrev ProtoKey := envelope_header.proto_key.ProtoKey
+
+/- Informal: a successful length-delimited field uses the low 32 bits and rejects lengths
+whose sign bit is set. -/
+theorem delimited_length_width (bytes : Slice U8) (key : ProtoKey) (raw : U64) (start : Usize)
+    (hin : start.val ≤ bytes.length) :
+    envelope_header.proto_field.ProtoField.delimited bytes key raw start ⦃ o =>
+      ∀ f, o = some f → f.value.val = raw.val % 2^32 ∧ f.value.val ≤ 2147483647 ⦄ := by
+  have hmod := Nat.mod_le (raw.val % 4294967296) (2 ^ System.Platform.numBits)
+  have h32 := Nat.mod_lt raw.val (by decide : 0 < 4294967296)
+  have h64 : raw.val % 4294967296 < 18446744073709551616 := Nat.lt_trans h32 (by decide)
+  have hmax : (IScalar.hcast .U64 core.num.I32.MAX : U64).val = 2147483647 := by decide
+  unfold envelope_header.proto_field.ProtoField.delimited
+  step*
+
+/- Informal: a value read after a key that lies within the input ends past the key and within
+the input. -/
+theorem scalar_progress (bytes : Slice U8) (key : ProtoKey) (after : Usize)
+    (hin : after.val ≤ bytes.length) :
+    envelope_header.proto_field.ProtoField.scalar bytes key after ⦃ r =>
+      ∀ f, r = some f → after.val < f.value_end.val ∧ f.value_end.val ≤ bytes.length ⦄ := by
+  unfold envelope_header.proto_field.ProtoField.scalar
+  simp only [envelope_header.proto_key.ProtoKey.impl.wire_type, bind_ok]
+  cases key.wire_type with
+  | Varint =>
+    simp only
+    step with varint_decode_progress bytes after as ⟨ o, ho ⟩
+    cases o with
+    | none => simp
+    | some v =>
+      have hv := ho v rfl
+      simp only [WP.spec_ok]
+      intro f hf
+      simp only [Option.some.injEq] at hf
+      subst hf
+      exact hv
+  | Fixed64 =>
+    unfold envelope_header.proto_field.ProtoField.fixed
+    step*
+  | LengthDelimited =>
+    simp only
+    step with varint_decode_progress bytes after as ⟨ o, ho ⟩
+    cases o with
+    | none => simp
+    | some length =>
+      have hl := ho length rfl
+      have hmod := Nat.mod_le (length.value.val % 4294967296) (2 ^ System.Platform.numBits)
+      simp only
+      unfold envelope_header.proto_field.ProtoField.delimited
+      step*
+      simp [*]
+      scalar_tac
+  | StartGroup => simp
+  | EndGroup => simp
+  | Fixed32 =>
+    unfold envelope_header.proto_field.ProtoField.fixed
+    step*
+
+/- Informal: a start-group key at the depth limit is refused, as protobuf-java's recursion limit. -/
+theorem group_key_rejects_beyond_depth (bytes : Slice U8) (o : Array U32 100#usize) (inner : ProtoKey)
+    (after : Usize) (h : inner.wire_type = .StartGroup) :
+    envelope_header.proto_field.ProtoField.group_key bytes o
+      envelope_header.proto_field.ProtoField.MAX_GROUP_DEPTH inner after = ok (none, o) := by
+  simp [envelope_header.proto_field.ProtoField.group_key, envelope_header.proto_key.ProtoKey.impl.wire_type, h]
+
+/- Informal: an end-group key closes only the group of its own field number. -/
+theorem group_key_rejects_unmatched_end (bytes : Slice U8) (o : Array U32 100#usize) (depth : Usize)
+    (inner : ProtoKey) (after : Usize) (h : inner.wire_type = .EndGroup) (hd : 0 < depth.val)
+    (hlt : depth.val ≤ 100) (hm : o.val[depth.val - 1]! ≠ inner.field) :
+    envelope_header.proto_field.ProtoField.group_key bytes o depth inner after ⦃ r => r.1 = none ⦄ := by
+  have hlen : depth.val - 1 < o.val.length := by
+    have hsize := o.property
+    scalar_tac
+  simp only [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hlen, Option.getD_some] at hm
+  unfold envelope_header.proto_field.ProtoField.group_key
+  simp only [envelope_header.proto_key.ProtoKey.impl.wire_type, envelope_header.proto_key.ProtoKey.impl.field, h,
+    bind_ok]
+  step*
+
+/- Informal: each step inside an open group (depth 1 to the limit, as the loop calls it) moves
+strictly forward and stays within the input. -/
+theorem group_step_progress (bytes : Slice U8) (o : Array U32 100#usize) (depth position : Usize)
+    (hd : 0 < depth.val) (hlt : depth.val ≤ 100) :
+    envelope_header.proto_field.ProtoField.group_step bytes o depth position ⦃ r =>
+      ∀ d p, r.1 = some (d, p) → position.val < p.val ∧ p.val ≤ bytes.length ∧ d.val ≤ 100 ⦄ := by
+  unfold envelope_header.proto_field.ProtoField.group_step
+  step with varint_decode_progress bytes position as ⟨ o', ho ⟩
+  cases o' with
+  | none => simp
+  | some read =>
+    have hr := ho read rfl
+    simp only
+    step with proto_key_decode_spec read.value as ⟨ k, hk ⟩
+    cases k with
+    | none => simp
+    | some inner =>
+      simp only
+      unfold envelope_header.proto_field.ProtoField.group_key
+      simp only [envelope_header.proto_key.ProtoKey.impl.wire_type, envelope_header.proto_key.ProtoKey.impl.field,
+        bind_ok]
+      have hin : read.next.val ≤ bytes.length := hr.2
+      cases inner.wire_type
+      all_goals first
+        | (simp only
+           step with scalar_progress bytes inner read.next hin as ⟨ f, hf ⟩
+           cases f with
+           | none => simp
+           | some field =>
+             have := hf field rfl
+             simp only [WP.spec_ok]
+             intro d p hp
+             simp only [Option.some.injEq, Prod.mk.injEq] at hp
+             obtain ⟨rfl, rfl⟩ := hp
+             refine ⟨?_, ?_, ?_⟩ <;> scalar_tac)
+        | (simp only [envelope_header.proto_field.ProtoField.MAX_GROUP_DEPTH]
+           step*)
+
+/- Informal: the remaining input length decreases on every successful step, even when a nested
+group increases the depth. The cursor advances and stays within the input. -/
+private theorem group_loop_end_in_input (bytes : Slice U8) :
+    ∀ (remaining : Nat) (o : Array U32 100#usize) (depth position : Usize),
+      bytes.length - position.val = remaining → position.val ≤ bytes.length → depth.val ≤ 100 →
+      envelope_header.proto_field.ProtoField.group_loop (some (depth, position)) bytes o ⦃ r =>
+        ∀ d p, r = some (d, p) → p.val ≤ bytes.length ⦄ := by
+  intro remaining
+  induction remaining using Nat.strong_induction_on with
+  | ind remaining ih =>
+    intro o depth position hremaining hpos hdepth
+    by_cases hzero : depth = 0#usize
+    · rw [envelope_header.proto_field.ProtoField.group_loop]
+      simp [hzero, hpos]
+    · rw [envelope_header.proto_field.ProtoField.group_loop]
+      simp [hzero]
+      have hpositive : 0 < depth.val := by scalar_tac
+      step with group_step_progress bytes o depth position hpositive hdepth as ⟨ state, slots, hstate ⟩
+      cases state with
+      | none => rw [envelope_header.proto_field.ProtoField.group_loop]; simp
+      | some pair =>
+        rcases pair with ⟨ depth', position' ⟩
+        obtain ⟨ hprogress, hpos', hdepth' ⟩ := hstate depth' position' rfl
+        exact ih (bytes.length - position'.val) (by scalar_tac) slots depth' position' rfl hpos' hdepth'
+
+/- Informal: the cursor after a skipped group still lies within the input. -/
+theorem group_end_in_input (bytes : Slice U8) (key : ProtoKey) (start : Usize)
+    (hstart : start.val ≤ bytes.length) :
+    envelope_header.proto_field.ProtoField.group bytes key start ⦃ r =>
+      ∀ field, r = some field → field.value_end.val ≤ bytes.length ⦄ := by
+  unfold envelope_header.proto_field.ProtoField.group
+  simp only [envelope_header.proto_key.ProtoKey.impl.field, bind_ok]
+  step as ⟨ slots, hslots ⟩
+  step with group_loop_end_in_input bytes (bytes.length - start.val) slots 1#usize start rfl hstart (by simp)
+    as ⟨ result, hresult ⟩
+  cases result with
+  | none => simp
+  | some pair =>
+    rcases pair with ⟨ depth, position ⟩
+    have hpos := hresult depth position rfl
+    simp [hpos]
+
+/- Informal: `from_byte` inverts `to_byte` on each of the six manifests. -/
+theorem control_manifest_round_trip (m : ControlManifest) :
+    ∃ b, envelope_header.control_manifest.ControlManifest.to_byte m = ok b ∧
+      envelope_header.control_manifest.ControlManifest.from_byte b = ok (some m) := by
+  cases m <;> exact ⟨_, rfl, rfl⟩
+
+/- Informal: the required key set contains exactly the bits at the wire keys in Quint's
+`requiredOuter`. The four sets use keys 10, 18, 16, and 24. -/
+theorem control_manifest_required_keys (m : ControlManifest) :
+    envelope_header.control_manifest.ControlManifest.required_outer m ⦃ keys =>
+      keys.bits.val = match m with
+        | .HandshakeReq => 2^10 + 2^18
+        | .HandshakeRsp => 2^10
+        | .ActorRefAdvertisement | .ManifestAdvertisement => 2^10 + 2^16 + 2^24
+        | .ActorRefAdvertisementAck | .ManifestAdvertisementAck => 2^10 + 2^16 ⦄ := by
+  cases m <;> unfold envelope_header.control_manifest.ControlManifest.required_outer <;>
+    simp only [envelope_header.key_set.KeySet.from_bits, lift, bind_ok] <;> step*
+
+-- ============================================================================
+-- 3. Handshake (`remote_handshake.qnt`)
+-- ============================================================================
+
+/- Informal: the timers are functions of the phase, as `timersMatchLanePhase` requires. -/
+theorem timers_follow_phase (p : HandshakePhase) :
+    (handshake.handshake_phase.HandshakePhase.retry_armed p = ok true ↔ p = .Waiting) ∧
+      (handshake.handshake_phase.HandshakePhase.deadline_armed p = ok true ↔ (p = .Start ∨ p = .Waiting)) := by
+  cases p <;>
+    simp [handshake.handshake_phase.HandshakePhase.deadline_armed,
+      handshake.handshake_phase.HandshakePhase.retry_armed]
+
+/- Informal: only the first pull from `Start` moves the lane; a known peer completes it. -/
+theorem first_pull_from_start_only (p : HandshakePhase) (known : Bool) :
+    (p = .Start →
+        handshake.handshake_phase.HandshakePhase.on_first_pull p known =
+          ok (some (if known then .Completed else .Waiting))) ∧
+      (p ≠ .Start → handshake.handshake_phase.HandshakePhase.on_first_pull p known = ok none) := by
+  cases p <;> cases known <;> simp [handshake.handshake_phase.HandshakePhase.on_first_pull]
+
+/- Informal: a waiting lane completes, and a completed lane arms neither timer. -/
+theorem peer_known_completes_waiting_lane :
+    handshake.handshake_phase.HandshakePhase.on_peer_known .Waiting = ok .Completed ∧
+      handshake.handshake_phase.HandshakePhase.deadline_armed .Completed = ok false ∧
+      handshake.handshake_phase.HandshakePhase.retry_armed .Completed = ok false := by
+  simp [handshake.handshake_phase.HandshakePhase.on_peer_known,
+    handshake.handshake_phase.HandshakePhase.deadline_armed,
+    handshake.handshake_phase.HandshakePhase.retry_armed]
+
+/- Informal: the deadline fires only in `Start` and `Waiting`, and `TimedOut` no longer runs. -/
+theorem deadline_only_while_armed (p : HandshakePhase) :
+    (handshake.handshake_phase.HandshakePhase.on_deadline p = ok (some .TimedOut) ↔
+        (p = .Start ∨ p = .Waiting)) ∧
+      handshake.handshake_phase.HandshakePhase.is_running .TimedOut = ok false := by
+  cases p <;>
+    simp [handshake.handshake_phase.HandshakePhase.on_deadline,
+      handshake.handshake_phase.HandshakePhase.deadline_armed,
+      handshake.handshake_phase.HandshakePhase.is_running]
+
+/- Informal: an earlier deadline stays pending. A fresh deadline is remembered only when the
+timer is armed and no first pull has been received. -/
+theorem callback_deadline_order (p : HandshakePhase) (demand deferred : Bool) :
+    handshake.handshake_phase.HandshakePhase.callback_deadline p demand deferred =
+      ok (deferred || (!demand && (match p with | .Start | .Waiting => true | _ => false))) := by
+  cases p <;> cases demand <;> cases deferred <;>
+    simp [handshake.handshake_phase.HandshakePhase.callback_deadline,
+      handshake.handshake_phase.HandshakePhase.deadline_armed]
+
+/- Informal: a pending deadline wins at callback return; only a first pull in Start can resume. -/
+theorem callback_return_priority (p : HandshakePhase) (demand deferred : Bool) :
+    handshake.handshake_phase.HandshakePhase.callback_action p demand deferred = ok
+      (match deferred, p, demand with
+       | true, _, _ => .TimeOut
+       | false, .Start, true => .FirstPull
+       | _, _, _ => .Continue) := by
+  cases p <;> cases demand <;> cases deferred <;>
+    simp [handshake.handshake_phase.HandshakePhase.callback_action]
+
+/- Informal: a completed lane can deliver only outside a callback with unconsumed demand.
+A probe or injection that took the demand leaves the message pending. -/
+theorem user_input_disposition (p : HandshakePhase) (callback demand probe inject : Bool) :
+    handshake.handshake_phase.HandshakePhase.input_disposition p callback demand probe inject = ok
+      (match p, callback, demand, probe, inject with
+       | .Completed, false, true, _, false => some .Deliver
+       | .Completed, false, true, _, true | .Completed, false, false, true, _ => some .Retain
+       | _, _, _, _, _ => none) := by
+  cases p <;> cases callback <;> cases demand <;> cases probe <;> cases inject <;>
+    simp [handshake.handshake_phase.HandshakePhase.input_disposition,
+      handshake.handshake_phase.HandshakePhase.passes_user_messages]
+
+/- Informal: a running lane stops, an ended one stays ended. -/
+theorem stopped_lane_ends (p : HandshakePhase) :
+    handshake.handshake_phase.HandshakePhase.on_stop p = ok none ↔ (p = .TimedOut ∨ p = .Stopped) := by
+  cases p <;>
+    simp [handshake.handshake_phase.HandshakePhase.on_stop,
+      handshake.handshake_phase.HandshakePhase.is_running]
+
+/- Informal: the result is a conjunction of the guards of `receiveWith(_, _, true)`. -/
+theorem completion_requires_peer_and_destination (kind : HandshakeKind) (control targets fromPeer : Bool)
+    (h : handshake.handshake_acceptance.HandshakeAcceptance.completes kind control targets fromPeer = ok true) :
+    fromPeer = true ∧ (kind = .Request → targets = true) ∧
+      (kind = .Response → control = true) := by
+  cases kind <;> cases control <;> cases targets <;> cases fromPeer <;>
+    simp [handshake.handshake_acceptance.HandshakeAcceptance.completes] at h ⊢
+
+/- Informal: `registers` negates the retired flag. -/
+theorem retired_uid_never_registered :
+    handshake.handshake_acceptance.HandshakeAcceptance.registers true = ok false := by
+  simp [handshake.handshake_acceptance.HandshakeAcceptance.registers]
+
+/- Informal: only a control-stream response from the peer's address records use on receipt. -/
+theorem response_records_use (kind : HandshakeKind) (control fromPeer : Bool) :
+    handshake.handshake_acceptance.HandshakeAcceptance.records_use kind control fromPeer = ok true ↔
+      kind = .Response ∧ control = true ∧ fromPeer = true := by
+  cases kind <;> cases control <;> cases fromPeer <;>
+    simp [handshake.handshake_acceptance.HandshakeAcceptance.records_use]
+
+/- Informal: a completion renews the timestamp exactly when a different UID replaces a registered
+or quarantined one. -/
+theorem renews_only_on_replacement (registered : Option U64) (anyRetired : Bool) (uid : U64) :
+    handshake.handshake_acceptance.HandshakeAcceptance.renews registered anyRetired uid = ok true ↔
+      ((∃ r, registered = some r ∧ r ≠ uid) ∨ (registered = none ∧ anyRetired = true)) := by
+  cases registered with
+  | none => cases anyRetired <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews]
+  | some r =>
+    by_cases h : r = uid <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews, h]
+    exact fun equal => h (UScalar.val_eq_imp r uid equal)
+
+/- Informal: `delivers` requires the origin not to be retired. -/
+theorem retired_uid_never_delivered (origin : U64) (peer : Option U64) :
+    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer true = ok false := by
+  cases peer <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+
+/- Informal: nothing is delivered before a peer UID is registered, whatever the origin UID. -/
+theorem unregistered_peer_never_delivered (origin : U64) (retired : Bool) :
+    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin none retired = ok false := by
+  simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+
+/- Informal: delivery succeeds exactly when the registered UID matches the origin and has not
+retired. The none and mismatched branches both return false. -/
+theorem delivers_exact_peer (origin : U64) (peer : Option U64) (retired : Bool) :
+    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer retired = ok true ↔
+      peer = some origin ∧ retired = false := by
+  cases peer with
+  | none => simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+  | some uid =>
+    by_cases h : origin = uid
+    · subst uid
+      cases retired <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+    · simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers, h, Ne.symm h]
+
+theorem liveness_probe_interval_max (quarantineIdle retry : U128) :
+    handshake.liveness_probe_interval.LivenessProbeInterval.nanos quarantineIdle retry ⦃ interval =>
+      interval.val = max (quarantineIdle.val / 10) retry.val ⦄ := by
+  unfold handshake.liveness_probe_interval.LivenessProbeInterval.nanos
+  step as ⟨ idleInterval, hIdle ⟩
+  split <;> simp [*] <;> scalar_tac
+
+theorem liveness_probe_only_on_control (stream : StreamId) :
+    handshake.liveness_probe_interval.LivenessProbeInterval.is_enabled stream = ok true ↔ stream = .Control := by
+  cases stream <;> simp [handshake.liveness_probe_interval.LivenessProbeInterval.is_enabled]
+
+-- ============================================================================
+-- 4. Compression tables (`remote_compression.qnt`)
+-- ============================================================================
+
+/- Informal: `127` wraps to `0` and every other version moves up by one. -/
+theorem next_version_cyclic (v : TableVersion) (h : v.value.val ≤ 127) :
+    compression_table.table_version.TableVersion.next v ⦃ n =>
+      n.value.val ≤ 127 ∧ n.value.val = (v.value.val + 1) % 128 ⦄ := by
+  unfold compression_table.table_version.TableVersion.next
+  split
+  · rename_i heq
+    have h127 : v.value.val = 127 := by
+      simp [heq, compression_table.table_version.TableVersion.MAX]
+    simp [compression_table.table_version.TableVersion.FIRST, h127]
+  · rename_i hne
+    have h126 : v.value.val < 127 := by
+      simp [compression_table.table_version.TableVersion.MAX] at hne
+      scalar_tac
+    step as ⟨ i, hi ⟩
+    constructor
+    · scalar_tac
+    · rw [hi, Nat.mod_eq_of_lt (by scalar_tac)]
+
+/- Informal: `promote` caps the count at `KEEP_OLD_TABLES`, the active version stays cyclic, and the
+advertisement ends. -/
+theorem promote_keeps_window (t : InboundTableVersions) (hc : t.old_count.val ≤ 3)
+    (ha : t.active.value.val ≤ 127) :
+    compression_table.inbound_table_versions.InboundTableVersions.promote t ⦃ p =>
+      p.old_count.val ≤ 3 ∧ p.active.value.val ≤ 127 ∧ p.advertising = false ⦄ := by
+  unfold compression_table.inbound_table_versions.InboundTableVersions.promote
+  split
+  · rename_i hlt
+    step as ⟨ c, hcount ⟩
+    step with next_version_cyclic t.active ha as ⟨ n, hn ⟩
+    step*
+    simp [compression_table.inbound_table_versions.InboundTableVersions.KEEP_OLD_TABLES] at hlt
+    constructor <;> scalar_tac
+  · step with next_version_cyclic t.active ha as ⟨ n, hn ⟩
+    step*
+
+/- Informal: without an advertisement in progress, an acknowledgement leaves the tables alone. -/
+theorem confirm_without_advertisement_keeps_tables (t : InboundTableVersions) (v : TableVersion)
+    (h : t.advertising = false) :
+    compression_table.inbound_table_versions.InboundTableVersions.confirm t v = ok t := by
+  simp [compression_table.inbound_table_versions.InboundTableVersions.confirm, h]
+
+/- Informal: the acknowledged version is compared with the next one, `(active + 1) % 128`; any
+other version leaves the tables alone. -/
+theorem confirm_other_version_keeps_tables (t : InboundTableVersions) (v : TableVersion)
+    (ha : t.active.value.val ≤ 127) (h : v.value.val ≠ (t.active.value.val + 1) % 128) :
+    compression_table.inbound_table_versions.InboundTableVersions.confirm t v ⦃ r => r = t ⦄ := by
+  unfold compression_table.inbound_table_versions.InboundTableVersions.confirm
+  split
+  · unfold compression_table.inbound_table_versions.InboundTableVersions.next_version
+    step with next_version_cyclic t.active ha as ⟨ n, hn1, hn2 ⟩
+    have hneq : ¬ (v.value = n.value) := by
+      intro e
+      apply h
+      rw [← hn2, e]
+    simp [compression_table.table_version.TableVersion.Insts.CoreCmpPartialEqTableVersion.eq, hneq]
+  · simp
+
+theorem confirm_next_version_promotes (t : InboundTableVersions) (v : TableVersion)
+    (hAdvertising : t.advertising = true) (hActive : t.active.value.val ≤ 127)
+    (hVersion : v.value.val = (t.active.value.val + 1) % 128) :
+    compression_table.inbound_table_versions.InboundTableVersions.confirm t v ⦃ r =>
+      r.active = v ∧ 0 < r.old_count.val ∧ r.old.val[0]? = some t.active ∧
+      r.advertising = false ∧ r.resends.val = 0 ⦄ := by
+  unfold compression_table.inbound_table_versions.InboundTableVersions.confirm
+  simp only [hAdvertising, ite_true]
+  unfold compression_table.inbound_table_versions.InboundTableVersions.next_version
+  step with next_version_cyclic t.active hActive as ⟨ next, hNext, hValid ⟩
+  have hEq : v.value = next.value := by scalar_tac
+  simp [compression_table.table_version.TableVersion.Insts.CoreCmpPartialEqTableVersion.eq, hEq]
+  unfold compression_table.inbound_table_versions.InboundTableVersions.promote
+  split
+  on_goal 1 => step as ⟨ c, hc ⟩
+  all_goals
+    step with next_version_cyclic t.active hActive as ⟨ active, _, hValue ⟩
+    have hValueEq : active.value = v.value := UScalar.val_eq_imp _ _ (hValue.trans hVersion.symm)
+    have hActiveEq : active = v := by cases active; cases v; congr 1
+    subst active
+    step*
+  simp [compression_table.inbound_table_versions.InboundTableVersions.KEEP_OLD_TABLES, *]
+
+/- Informal: induction on the old tables left; the loop returns `Old i` only for a retained entry
+with the queried version. -/
+theorem select_loop_matches (a : Array TableVersion 3#usize) (count : U8) (v : TableVersion)
+    (hc : count.val ≤ 3) :
+    ∀ (n : Nat) (index : U8), count.val - index.val = n →
+      compression_table.inbound_table_versions.InboundTableVersions.select_loop a count v index ⦃ r =>
+        r ≠ some .Active ∧ ∀ i, r = some (.Old i) → i.val < count.val ∧
+          ∃ x : TableVersion, a.val[i.val]? = some x ∧ x.value = v.value ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro index hn
+    rw [compression_table.inbound_table_versions.InboundTableVersions.select_loop]
+    have hnot : ¬ (index < count) := by scalar_tac
+    simp [hnot]
+  | succ k ih =>
+    intro index hn
+    rw [compression_table.inbound_table_versions.InboundTableVersions.select_loop]
+    have hlt : index < count := by scalar_tac
+    simp only [hlt, ↓reduceIte, lift, bind_ok]
+    have hb : (UScalar.cast .Usize index).val < 3 := by
+      rw [U8.cast_Usize_val_eq]
+      scalar_tac
+    step as ⟨ x, hx ⟩
+    simp only [compression_table.table_version.TableVersion.Insts.CoreCmpPartialEqTableVersion.eq, bind_ok]
+    split
+    · rename_i hMatch
+      simp only [WP.spec_ok]
+      refine ⟨by simp, ?_⟩
+      intro i hi
+      simp only [Option.some.injEq, compression_table.table_slot.TableSlot.Old.injEq] at hi
+      subst hi
+      refine ⟨by scalar_tac, x, ?_, of_decide_eq_true hMatch⟩
+      rw [hx]
+      simp [List.getElem?_eq_getElem (by scalar_tac : index.val < a.val.length)]
+    · step as ⟨ index1, hindex1 ⟩
+      exact ih index1 (by scalar_tac)
+
+/- Informal: the active table matches by its version; otherwise the loop over the old tables does. -/
+theorem select_matches_version (t : InboundTableVersions) (v : TableVersion) (hc : t.old_count.val ≤ 3) :
+    compression_table.inbound_table_versions.InboundTableVersions.select t v ⦃ r =>
+      (r = some .Active → t.active.value = v.value) ∧
+      ∀ i, r = some (.Old i) → i.val < t.old_count.val ∧
+        ∃ x : TableVersion, t.old.val[i.val]? = some x ∧ x.value = v.value ⦄ := by
+  unfold compression_table.inbound_table_versions.InboundTableVersions.select
+  simp only [compression_table.table_version.TableVersion.Insts.CoreCmpPartialEqTableVersion.eq, bind_ok]
+  split
+  · rename_i hMatch
+    simp [of_decide_eq_true hMatch]
+  · rename_i hne
+    have := select_loop_matches t.old t.old_count v hc (t.old_count.val - (0#u8).val) 0#u8 rfl
+    apply WP.spec_mono this
+    intro r hr
+    exact ⟨fun hact => absurd hact hr.1, hr.2⟩
+
+/- Informal: `lookup` returns the index itself, and only when it is below the table size. -/
+theorem lookup_within_table (index : U16) (len : Usize) :
+    compression_table.compression_index.CompressionIndex.lookup index len ⦃ r =>
+      ∀ p, r = some p → p.val = index.val ∧ p.val < len.val ⦄ := by
+  unfold compression_table.compression_index.CompressionIndex.lookup
+  step*
+
+/- Informal: a remainder by a positive width is below the width. -/
+theorem bucket_within_width (hash1 hash2 row : I32) (width : U32) (h : 0 < width.val) :
+    compression_table.count_min_bucket.CountMinBucket.index hash1 hash2 row width ⦃ b =>
+      b.val < width.val ⦄ := by
+  unfold compression_table.count_min_bucket.CountMinBucket.index
+  simp only [lift, bind_ok]
+  step with UScalar.rem_spec as ⟨ r, hr ⟩
+  scalar_tac
+
+theorem bucket_at_1024_is_mathematical_remainder (hash1 hash2 row : I32) :
+    compression_table.count_min_bucket.CountMinBucket.index hash1 hash2 row 1024#u32 ⦃ b =>
+      b.val = ((hash1.val + row.val * hash2.val) % 1024).toNat ⦄ := by
+  unfold compression_table.count_min_bucket.CountMinBucket.index
+  simp only [lift, bind_ok]
+  step with UScalar.rem_spec as ⟨ r, hr ⟩
+  have hm : (0 : Int) ≤ Int.bmod (hash1.val + Int.bmod (row.val * hash2.val) (2^32)) (2^32) % ((2^32 : Nat) : Int) :=
+    Int.emod_nonneg _ (by decide)
+  have hdiv : (1024 : Int) ∣ ((2^32 : Nat) : Int) := ⟨4194304, by decide⟩
+  have wrap (x : Int) : Int.bmod x (2^32) % 1024 = x % 1024 := calc
+    _ = (Int.bmod x (2^32) % ((2^32 : Nat) : Int)) % 1024 := (Int.emod_emod_of_dvd _ hdiv).symm
+    _ = (x % ((2^32 : Nat) : Int)) % 1024 := by rw [Int.bmod_emod]
+    _ = _ := Int.emod_emod_of_dvd _ hdiv
+  rw [hr]
+  simp only [IScalar.hcast_val_eq, core.num.I32.wrapping_mul_val_eq, core.num.I32.wrapping_add_val_eq]
+  change ((Int.bmod (hash1.val + Int.bmod (row.val * hash2.val) (2^32)) (2^32)) %
+    ((2^32 : Nat) : Int)).toNat % (1024 : Int).toNat = _
+  rw [← Int.toNat_emod (y := 1024) hm (by decide)]
+  congr 1
+  rw [Int.emod_emod_of_dvd _ hdiv, wrap, Int.add_emod, wrap, ← Int.add_emod]
+
+end RemoteDomain.Proofs

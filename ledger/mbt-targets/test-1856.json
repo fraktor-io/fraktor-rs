@@ -1,0 +1,19 @@
+{
+  "issue": 1856,
+  "tracking_issue": 1856,
+  "behavior": "同一状態への goto() 遷移（gotoSameState）でも onTransition と Transition(s, s) 通知が発火することを fsm_transition.qnt と fsm_transition_mbt_test に組み込み、通知省略変異を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:893-899・FSMTransitionSpec.scala:151）",
+  "spec": "crates/fraktor-actor/specs/fsm_transition.qnt",
+  "module": "fsm_transition",
+  "run": "gotoSameStateNotifiesListenersTest",
+  "replay": "fsm-transition",
+  "evidence": {
+    "operation": "fsm_transition::step から gotoSameState を実行し、quint-connect（fsm_transition_matches_quint_spec）で本物の Fsm に再生するとともに、gotoSameStateBugOmitsNotice 変異を Quint と fsm_transition_rejects_each_mutant で検証する",
+    "observation": "正常系では gotoSameState で on_transition(s, s) と全生存リスナーへの Transition(s, s) が一致し、通知省略変異は Quint の notifiedAreLiveListeners / invariant と Rust MBT の goto-same-state-omits-notice の双方で破れる",
+    "pending": {
+      "reach": "fsm_transition_matches_quint_spec が gotoSameState を含む 200 トレース×30 ステップを本物の Fsm で再生し、手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "gotoSameStateNotifiesListenersTest と bugGotoSameStateOmitsNoticeTest を含む quint test・quint run・quint verify を手元で通した。CI の run の記録はまだない",
+      "rust": "fsm_transition_rejects_each_mutant が goto-same-state-omits-notice 変異を本物の Fsm で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の fsm_transition.qnt は 2 状態トグルの tick と非通知の stay のみで、同一状態への goto 遷移が未記述だった。CI の run の記録はまだない"
+    }
+  }
+}

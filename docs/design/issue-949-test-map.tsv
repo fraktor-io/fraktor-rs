@@ -1,0 +1,34 @@
+# 種別	前の名前	後の名前
+# #931 S9（#949）：ask の protocol の中身を kernel へ動かし、返事の置き場所の中身を見る試験を一緒に動かした
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::ask_future::tests::dropping_unanswered_watched_ask_releases_the_reply_slot	unittests src/lib.rs [fraktor_actor]::kernel::pattern::ask_protocol::tests::dropping_unanswered_watched_ask_releases_the_reply_slot
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::ask_future::tests::ask_timeout_drops_pending_recipient_outside_the_reply_slot_lock	unittests src/lib.rs [fraktor_actor]::kernel::pattern::ask_protocol::tests::ask_timeout_drops_pending_recipient_outside_the_reply_slot_lock
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::ask_future::tests::waits_that_end_leave_no_wakers_behind	unittests src/lib.rs [fraktor_actor]::kernel::pattern::ask_protocol::tests::waits_that_end_leave_no_wakers_behind
+source	crates/fraktor-actor/src/adaptor/ask_future_test.rs::dropping_unanswered_watched_ask_releases_the_reply_slot	crates/fraktor-actor/src/kernel/pattern/ask_protocol_test.rs::dropping_unanswered_watched_ask_releases_the_reply_slot
+source	crates/fraktor-actor/src/adaptor/ask_future_test.rs::ask_timeout_drops_pending_recipient_outside_the_reply_slot_lock	crates/fraktor-actor/src/kernel/pattern/ask_protocol_test.rs::ask_timeout_drops_pending_recipient_outside_the_reply_slot_lock
+source	crates/fraktor-actor/src/adaptor/ask_future_test.rs::waits_that_end_leave_no_wakers_behind	crates/fraktor-actor/src/kernel/pattern/ask_protocol_test.rs::waits_that_end_leave_no_wakers_behind
+# kernel::util を解き、10モジュールを kernel 直下へ戻した（オーナーの承認）
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::byte_iterator::*	unittests src/lib.rs [fraktor_actor]::kernel::byte_iterator::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::byte_string::*	unittests src/lib.rs [fraktor_actor]::kernel::byte_string::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::double_linked_list::*	unittests src/lib.rs [fraktor_actor]::kernel::double_linked_list::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::frequency_list::*	unittests src/lib.rs [fraktor_actor]::kernel::frequency_list::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::frequency_sketch::*	unittests src/lib.rs [fraktor_actor]::kernel::frequency_sketch::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::immutable_int_map::*	unittests src/lib.rs [fraktor_actor]::kernel::immutable_int_map::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::message_buffer::*	unittests src/lib.rs [fraktor_actor]::kernel::message_buffer::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::pretty_duration::*	unittests src/lib.rs [fraktor_actor]::kernel::pretty_duration::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::recency_list::*	unittests src/lib.rs [fraktor_actor]::kernel::recency_list::*
+ran	unittests src/lib.rs [fraktor_actor]::kernel::util::segmented_recency_list::*	unittests src/lib.rs [fraktor_actor]::kernel::segmented_recency_list::*
+source	crates/fraktor-actor/src/kernel/util/byte_iterator/byte_iterator_value_test.rs::*	crates/fraktor-actor/src/kernel/byte_iterator/byte_iterator_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/byte_string/byte_string_builder_test.rs::*	crates/fraktor-actor/src/kernel/byte_string/byte_string_builder_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/byte_string/byte_string_input_stream_test.rs::*	crates/fraktor-actor/src/kernel/byte_string/byte_string_input_stream_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/byte_string/byte_string_value_test.rs::*	crates/fraktor-actor/src/kernel/byte_string/byte_string_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/double_linked_list/double_linked_list_mbt_test.rs::*	crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_mbt_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/double_linked_list/double_linked_list_value_test.rs::*	crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_list/frequency_list_value_test.rs::*	crates/fraktor-actor/src/kernel/frequency_list/frequency_list_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/bits_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/bits_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/fast_frequency_sketch_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/fast_frequency_sketch_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/frequency_sketch_mbt_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/frequency_sketch_mbt_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/frequency_sketch_value_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/frequency_sketch_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/string_hash_code_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/string_hash_code_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/frequency_sketch/string_hasher_test.rs::*	crates/fraktor-actor/src/kernel/frequency_sketch/string_hasher_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/recency_list/recency_list_value_test.rs::*	crates/fraktor-actor/src/kernel/recency_list/recency_list_value_test.rs::*
+source	crates/fraktor-actor/src/kernel/util/segmented_recency_list/segmented_recency_list_value_test.rs::*	crates/fraktor-actor/src/kernel/segmented_recency_list/segmented_recency_list_value_test.rs::*

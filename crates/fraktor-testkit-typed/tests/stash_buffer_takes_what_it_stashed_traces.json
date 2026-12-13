@@ -1,0 +1,3 @@
+{
+"stashWhileUnstashingTest":[{"action":"init","buffer":[],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1,2],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"call(0, [\"none\", \"stash\"])","buffer":[],"delivered":[1,2,3],"overflows":0,"requested":0,"reactions":["none","stash"]}]
+}

@@ -1,0 +1,8 @@
+interceptor: started 3 handlers
+pong: ping1 #1
+pong: ping1 #2
+pong: ping2 #1
+pong: ping3 #1
+pong: ping2 #2
+pong: ping1 #3
+interceptor: PostStop

@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// Replays the named runs of `specs/actor_selection_ask.qnt` on a real
+// selection ask and `resolve_one` (the quint job). The negative control
+// (#1160) replays the run of each of three mutants of the spec, without the
+// runs' expectations: the second ask reuses the first one's sender, a clock
+// replacement expires the timed ask, and a zero caller wait resolves the
+// selection before its `Identify` is delivered. The replay must stop at the
+// command the mutant changes, on the field it changes.
+
+use core::{result, time::Duration};
+use std::{
+  cell::RefCell,
+  env, fs,
+  io::{self, ErrorKind},
+  path::{Path, PathBuf},
+  process,
+  rc::Rc,
+  sync::Arc,
+};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::ResolveOneFuture;
+use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
+use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
+use fraktor_actor_port::Clock;
+use fraktor_testkit::{test_actors::echo_actor_props, test_kit::TestProbe, test_kit_extension::TestTimeFactor};
+use quint_connect::{quint_test, runner, Config, Driver, Result, State, Step};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+
+struct FixedClock(Duration);
+
+impl Clock for FixedClock {
+  fn monotonic(&self) -> Duration {
+    self.0
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag", content = "value")]
+enum AskResult {
+  NoAsk,
+  AwaitingReply,
+  WaitLimit,
+  DeadlineExpired,
+  Reply(String),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum ResolveResult {
+  NoResolve,
+  IdentifyQueued,
+  WaitLimitWithIdentifyQueued,
+  IdentifiedTarget,
+  ActorNotFound,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Observation {
+  timed: AskResult,
+  untimed: AskResult,
+  distinct_senders: bool,
+  resolution: ResolveResult,
+}
+
+struct PendingAsk {
+  future: AskFuture,
+  sender: ActorRef,
+  observed: AskResult,
+}
+
+impl PendingAsk {
+  fn poll(&mut self) -> Result {
+    self.observed = match self.future.try_await_result(Duration::ZERO) {
+      | Ok(reply) => AskResult::Reply(reply.downcast_ref::<String>().expect("expected reply payload").clone()),
+      | Err(AskError::WaitTimedOut) => {
+        assert!(!self.future.is_completed(), "an exhausted caller wait must leave the ask pending");
+        AskResult::WaitLimit
+      },
+      | Err(AskError::AskTimedOut(_)) => AskResult::DeadlineExpired,
+      | Err(error) => return Err(io::Error::other(format!("unexpected ask error {error:?}")).into()),
+    };
+    Ok(())
+  }
+
+  fn reply(&mut self, probe: &TestProbe, message: String) -> Result {
+    probe.send(&self.sender, message);
+    self.poll()
+  }
+
+  fn expire(&mut self) -> Result {
+    self.observed = match self.future.try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1))) {
+      | Err(AskError::AskTimedOut(_)) => {
+        assert!(self.future.is_completed(), "an expired ask must be completed");
+        AskResult::DeadlineExpired
+      },
+      | other => return Err(io::Error::other(format!("expected AskTimedOut on expire, got {other:?}")).into()),
+    };
+    Ok(())
+  }
+}
+
+struct SelectionAskDriver {
+  system: ActorSystem,
+  probe: TestProbe,
+  target: ActorRef,
+  timed: Option<PendingAsk>,
+  untimed: Option<PendingAsk>,
+  identify: Option<ResolveOneFuture>,
+  resolve_path: Option<ActorPath>,
+  resolution: ResolveResult,
+}
+
+impl SelectionAskDriver {
+  fn new() -> Self {
+    let mut system = ActorSystem::new("SelectionAskModel", Arc::new(ChannelBoundary::new()));
+    let probe = TestProbe::new(&mut system);
+    let target = system.actor_of_named(echo_actor_props(), "identify-target").expect("spawn identify target");
+    Self {
+      system,
+      probe,
+      target,
+      timed: None,
+      untimed: None,
+      identify: None,
+      resolve_path: None,
+      resolution: ResolveResult::NoResolve,
+    }
+  }
+
+  fn set_clock(&self, seconds: u64) {
+    self.system.set_clock(Arc::new(FixedClock(Duration::from_secs(seconds))));
+  }
+
+  fn start_ask(&mut self, question: &'static str, timeout: Option<Timeout>, expect_pending: bool) -> PendingAsk {
+    let selection = self.system.actor_selection(&self.probe.ref_handle().path());
+    let future = match timeout {
+      | Some(timeout) => selection.ask_with_timeout(question, timeout),
+      | None => selection.ask(question),
+    };
+    self.probe.expect_msg(&question);
+    let sender = self.probe.last_message().sender().clone();
+    if expect_pending {
+      assert!(!future.is_completed(), "the target is holding its reply");
+    }
+    PendingAsk { future, sender, observed: AskResult::AwaitingReply }
+  }
+
+  fn start_resolve(&mut self, timeout: Timeout) {
+    let path = self.target.path();
+    let future = self.system.actor_selection(&path).resolve_one(timeout);
+    assert!(!future.is_completed(), "Identify must start queued");
+    self.identify = Some(future);
+    self.resolve_path = Some(path);
+    self.resolution = ResolveResult::IdentifyQueued;
+  }
+
+  fn start_resolve_missing(&mut self, timeout: Timeout) {
+    let path = self.target.path().parent().with_child("missing-target");
+    let future = self.system.actor_selection(&path).resolve_one(timeout);
+    assert!(!future.is_completed(), "Identify for missing target must start queued");
+    self.identify = Some(future);
+    self.resolve_path = Some(path);
+    self.resolution = ResolveResult::IdentifyQueued;
+  }
+
+  fn poll_resolve(&mut self) {
+    let future = self.identify.as_ref().expect("resolve started");
+    let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
+    let error = future.try_await_result(Duration::ZERO).expect_err("zero caller wait must return ActorNotFound");
+    assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
+    assert!(!future.is_completed(), "zero caller wait must leave Identify pending");
+    self.resolution = ResolveResult::WaitLimitWithIdentifyQueued;
+  }
+
+  fn deliver_identify(&mut self) {
+    self.system.run_until_idle();
+    let future = self.identify.as_ref().expect("resolve started");
+    assert_eq!(future.try_await_result(Duration::ZERO), Ok(self.target.clone()));
+    self.resolution = ResolveResult::IdentifiedTarget;
+  }
+
+  fn deliver_missing_identify(&mut self) {
+    self.system.run_until_idle();
+    let future = self.identify.as_ref().expect("resolve started");
+    let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
+    assert!(future.is_completed(), "missing target Identify must complete after run_until_idle");
+    let error = future.try_await_result(Duration::ZERO).expect_err("missing target must fail with ActorNotFound");
+    assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
+    self.resolution = ResolveResult::ActorNotFound;
+  }
+}
+
+fn argument<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
+  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing trace argument {name}")))?;
+  Ok(T::deserialize(value.clone())?)
+}
+
+fn trace_timeout(step: &Step) -> Result<Timeout> {
+  Ok(Timeout::new(Duration::from_secs(argument(step, "seconds")?)))
+}
+
+fn trace_timeout_millis(step: &Step) -> Result<Timeout> {
+  Ok(Timeout::new(Duration::from_millis(argument(step, "millis")?)))
+}
+
+impl Driver for SelectionAskDriver {
+  type State = Observation;
+
+  fn config() -> Config {
+    Config { state: &["observed"], nondet: &["command"] }
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    match step.action_taken.as_str() {
+      | "Init" | "ReplaceClock" => self.set_clock(argument(step, "seconds")?),
+      | "AskTimed" => self.timed = Some(self.start_ask("timed", Some(trace_timeout(step)?), true)),
+      | "AskTimedShort" => self.timed = Some(self.start_ask("timed", Some(trace_timeout_millis(step)?), false)),
+      | "AskUntimed" => self.untimed = Some(self.start_ask("untimed", None, true)),
+      | "ReplyTimed" => {
+        self.timed.as_mut().expect("timed ask started").reply(&self.probe, argument(step, "message")?)?
+      },
+      | "ReplyUntimed" => {
+        self.untimed.as_mut().expect("untimed ask started").reply(&self.probe, argument(step, "message")?)?;
+      },
+      | "PollTimed" => self.timed.as_mut().expect("timed ask started").poll()?,
+      | "ExpireTimed" => self.timed.as_mut().expect("timed ask started").expire()?,
+      | "Resolve" => self.start_resolve(trace_timeout(step)?),
+      | "ResolveMissing" => self.start_resolve_missing(trace_timeout(step)?),
+      | "PollResolve" => self.poll_resolve(),
+      | "DeliverIdentify" => self.deliver_identify(),
+      | "DeliverMissingIdentify" => self.deliver_missing_identify(),
+      | other => return Err(io::Error::other(format!("unknown trace command {other}")).into()),
+    }
+    Ok(())
+  }
+}
+
+impl State<SelectionAskDriver> for Observation {
+  fn from_driver(driver: &SelectionAskDriver) -> Result<Self> {
+    let timed = driver.timed.as_ref();
+    let untimed = driver.untimed.as_ref();
+    Ok(Self {
+      timed: timed.map_or(AskResult::NoAsk, |ask| ask.observed.clone()),
+      untimed: untimed.map_or(AskResult::NoAsk, |ask| ask.observed.clone()),
+      distinct_senders: timed.zip(untimed).is_some_and(|(left, right)| left.sender != right.sender),
+      resolution: driver.resolution,
+    })
+  }
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "repliesAcrossClockReplacementTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn replies_across_clock_replacement() -> impl Driver {
+  SelectionAskDriver::new()
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "identifyAfterZeroWaitTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn identify_after_zero_wait() -> impl Driver {
+  SelectionAskDriver::new()
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "timedAskDeadlineExpiredTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn timed_ask_deadline_expired() -> impl Driver {
+  SelectionAskDriver::new()
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "resolveMissingActorNotFoundTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn resolve_missing_actor_not_found() -> impl Driver {
+  SelectionAskDriver::new()
+}
+
+/// The first command after which the replay differs from its model.
+#[derive(Debug)]
+struct Divergence {
+  command: String,
+  model: Observation,
+  rust: Observation,
+}
+
+#[derive(Debug, Default)]
+struct Watch {
+  command: String,
+  divergence: Option<Divergence>,
+}
+
+/// [`SelectionAskDriver`] with each state compared through [`Watched`], which
+/// keeps the first divergence.
+struct WatchedDriver {
+  driver: SelectionAskDriver,
+  watch: Rc<RefCell<Watch>>,
+}
+
+/// A state of the replay. The runner compares the model's state, which has
+/// no watch, with the replay's.
+#[derive(Debug)]
+struct Watched {
+  observation: Observation,
+  watch: Option<Rc<RefCell<Watch>>>,
+}
+
+impl<'de> Deserialize<'de> for Watched {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+    Observation::deserialize(deserializer).map(|observation| Self { observation, watch: None })
+  }
+}
+
+impl PartialEq for Watched {
+  fn eq(&self, other: &Self) -> bool {
+    let same = self.observation == other.observation;
+    let (model, rust) = if self.watch.is_some() { (other, self) } else { (self, other) };
+    if let (false, Some(watch)) = (same, rust.watch.as_ref()) {
+      let mut watch = watch.borrow_mut();
+      if watch.divergence.is_none() {
+        let command = watch.command.clone();
+        watch.divergence =
+          Some(Divergence { command, model: model.observation.clone(), rust: rust.observation.clone() });
+      }
+    }
+    same
+  }
+}
+
+impl Driver for WatchedDriver {
+  type State = Watched;
+
+  fn config() -> Config {
+    SelectionAskDriver::config()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    self.watch.borrow_mut().command.clone_from(&step.action_taken);
+    self.driver.step(step)
+  }
+}
+
+impl State<WatchedDriver> for Watched {
+  fn from_driver(driver: &WatchedDriver) -> Result<Self> {
+    Ok(Self { observation: Observation::from_driver(&driver.driver)?, watch: Some(Rc::clone(&driver.watch)) })
+  }
+}
+
+/// `source` without the `.expect(...)` of its runs: a mutant breaks what the
+/// runs expect, and `quint test` writes no trace for a run that fails.
+fn without_expects(source: &str) -> String {
+  let mut kept = String::new();
+  let mut rest = source;
+  while let Some(at) = rest.find(".expect(") {
+    kept.push_str(&rest[..at]);
+    let mut depth = 0_usize;
+    let mut end = rest.len();
+    for (offset, ch) in rest[at..].char_indices() {
+      match ch {
+        | '(' => depth += 1,
+        | ')' => {
+          depth -= 1;
+          if depth == 0 {
+            end = at + offset + 1;
+            break;
+          }
+        },
+        | _ => {},
+      }
+    }
+    rest = &rest[end..];
+  }
+  kept.push_str(rest);
+  kept
+}
+
+struct Mutant {
+  name: &'static str,
+  /// One-place changes of the spec; the last ones cut the run after the
+  /// command the mutant changes, where the rest of the run is not enabled.
+  edits: &'static [(&'static str, &'static str)],
+  run: &'static str,
+  at: &'static str,
+  differs: fn(&Observation, &Observation) -> bool,
+}
+
+const SPEC: &str = "specs/actor_selection_ask.qnt";
+
+const MUTANTS: [Mutant; 3] = [
+  // Both asks report the same sender.
+  Mutant {
+    name: "shared-sender",
+    edits: &[(
+      "{ ...observed, untimed: AwaitingReply, distinctSenders: observed.timed != NoAsk }",
+      "{ ...observed, untimed: AwaitingReply, distinctSenders: false }",
+    )],
+    run: "repliesAcrossClockReplacementTest",
+    at: "AskUntimed",
+    differs: |model, rust| model.distinct_senders != rust.distinct_senders,
+  },
+  // Replacing the clock with one past the timeout expires the timed ask.
+  Mutant {
+    name: "clock-expires-the-ask",
+    edits: &[
+      ("record(PollTimed, { ...observed, timed: WaitLimit })", "record(PollTimed, { ...observed, timed: DeadlineExpired })"),
+      (
+        "    .then(replyTimed)\n    .expect(invariant and observed.distinctSenders and observed.timed == Reply(TimedReply))",
+        "",
+      ),
+    ],
+    run: "repliesAcrossClockReplacementTest",
+    at: "PollTimed",
+    differs: |model, rust| model.timed != rust.timed,
+  },
+  // A zero caller wait resolves the selection before Identify is delivered.
+  Mutant {
+    name: "resolved-before-identify",
+    edits: &[
+      (
+        "record(PollResolve, { ...observed, resolution: WaitLimitWithIdentifyQueued })",
+        "record(PollResolve, { ...observed, resolution: IdentifiedTarget })",
+      ),
+      ("    .then(deliverIdentify)\n    .expect(invariant and observed.resolution == IdentifiedTarget)", ""),
+    ],
+    run: "identifyAfterZeroWaitTest",
+    at: "PollResolve",
+    differs: |model, rust| model.resolution != rust.resolution,
+  },
+];
+
+struct TempDir {
+  path: PathBuf,
+}
+
+impl TempDir {
+  fn new(prefix: &str) -> Self {
+    Self::new_in(&env::temp_dir(), prefix)
+  }
+
+  fn new_in(base: &Path, prefix: &str) -> Self {
+    Self { path: reserve_temp_dir_in(base, prefix) }
+  }
+
+  fn path(&self) -> &Path {
+    &self.path
+  }
+}
+
+impl Drop for TempDir {
+  fn drop(&mut self) {
+    drop(fs::remove_dir_all(&self.path));
+  }
+}
+
+fn reserve_temp_dir_in(base: &Path, prefix: &str) -> PathBuf {
+  let pid = process::id();
+  let mut attempt = 0_u32;
+  loop {
+    let dir = base.join(format!("{prefix}-{pid}-{attempt}"));
+    match fs::create_dir(&dir) {
+      | Ok(()) => return dir,
+      | Err(error) if error.kind() == ErrorKind::AlreadyExists => attempt += 1,
+      | Err(error) => panic!("create temporary directory {}: {error}", dir.display()),
+    }
+  }
+}
+
+/// Replays the run of `mutant` and returns the replay's result with the first
+/// divergence.
+fn replay_mutant(mutant: &Mutant) -> (Result, Option<Divergence>) {
+  let mut source = fs::read_to_string(SPEC).expect("read the spec");
+  for (from, to) in mutant.edits {
+    assert_eq!(source.matches(from).count(), 1, "the {} mutation names one place in the spec", mutant.name);
+    source = source.replacen(from, to, 1);
+  }
+  let dir = TempDir::new(&format!("fraktor-selection-ask-mutant-{}", mutant.name));
+  let spec = dir.path().join("actor_selection_ask.qnt");
+  fs::write(&spec, without_expects(&source)).expect("write the mutant");
+  let config = runner::Config {
+    test_name: format!("{} {}", mutant.run, mutant.name),
+    gen_config: runner::TestConfig {
+      spec: spec.to_str().expect("a UTF-8 temporary path").to_string(),
+      main: None,
+      test: mutant.run.to_string(),
+      max_samples: Some(1),
+      seed: "0x569".to_string(),
+    },
+  };
+  let watch = Rc::new(RefCell::new(Watch::default()));
+  let result = runner::run_test(WatchedDriver { driver: SelectionAskDriver::new(), watch: Rc::clone(&watch) }, config);
+  let divergence = watch.borrow_mut().divergence.take();
+  (result, divergence)
+}
+
+#[test]
+fn temp_dir_allocates_fresh_name_without_touching_existing_dir() {
+  let sandbox = TempDir::new("fraktor-selection-ask-mutant-collision");
+  let prefix = "fraktor-selection-ask-mutant-dup";
+  let existing = sandbox.path().join(format!("{prefix}-{}-0", process::id()));
+  fs::create_dir(&existing).expect("create pre-existing dir");
+  let sentinel = existing.join("sentinel.txt");
+  fs::write(&sentinel, "keep").expect("write sentinel");
+
+  let allocated_path = {
+    let allocated = TempDir::new_in(sandbox.path(), prefix);
+    assert_ne!(allocated.path(), existing);
+    assert!(allocated.path().is_dir());
+    assert_eq!(fs::read_to_string(&sentinel).expect("read sentinel"), "keep");
+    allocated.path().to_path_buf()
+  };
+
+  assert!(!allocated_path.exists());
+  assert!(existing.is_dir());
+  assert_eq!(fs::read_to_string(&sentinel).expect("sentinel survives drop"), "keep");
+}
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn the_selection_rejects_each_mutant_at_the_command_it_changes() {
+  let mut failures = Vec::new();
+  for mutant in &MUTANTS {
+    match replay_mutant(mutant) {
+      | (Err(_), Some(divergence))
+        if divergence.command == mutant.at && (mutant.differs)(&divergence.model, &divergence.rust) => {},
+      | (result, divergence) => failures.push(format!(
+        "{} ({}): expected a rejection after {} on the field it changes, got {result:?} with {divergence:?}",
+        mutant.name, mutant.run, mutant.at
+      )),
+    }
+  }
+  assert!(failures.is_empty(), "the selection does not reject these mutants as named:\n{}", failures.join("\n"));
+}

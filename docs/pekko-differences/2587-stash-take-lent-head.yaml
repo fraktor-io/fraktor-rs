@@ -1,0 +1,17 @@
+category: 環境の違い
+topic: 'typed StashBuffer の exists が読んでいる先頭を、同じバッファの unstash(1) で取り出す'
+pekko_source: >-
+  Pekko v2.0.0 の actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala。
+  [公開 API の実測](https://github.com/fraktor-io/fraktor-rs/issues/2587#issuecomment-7649402793)では、
+  [1, 2] の先頭を読む述語から unstash(1) を呼ぶと、内側が戻る前に対象の Behavior が 1 を 1 回受け取り、[2] が残る。
+current_behavior: >-
+  Rust では、外側の述語が参照している先頭の原本を内側の unstash に所有権付きで渡せない。
+  内側の呼び出しは位置 0 で panic し、配送は 0 件となる。巻き戻し可能な構成で panic を捕捉して外側の述語が戻ると、
+  [1, 2] が順序どおり残る。次の通常の unstash(1) は 1 を 1 回配送し、[2] が残る。
+  panic を捕捉できない場合は、その呼び出しから処理を継続できない。panic = "abort" の構成では実行が停止する。
+issue: '#2587'
+resolution_plan: >-
+  オーナー承認のオーナー回答 で、この取り出しだけを承認した。Pekko と一致するケースの件数から除外する。
+  crates/fraktor-testkit-typed/tests/stash_buffer_lending_mbt_test.rs の stash_buffer_lending_replays_the_selected_runs が、
+  実 ActorSystem で takeLentHeadTest の各段階の配送と残存順を照合する。同じ先頭を exists で再読する場合は #2587 で別途検証中。
+status: —

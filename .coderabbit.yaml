@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ja
+early_access: false
+enable_free_tier: true
+tone_instructions: >-
+  簡潔かつ具体的にレビューせよ。Pekko v2.0.0 互換性・形式検証の抜け・no_std と安全性の実害を最優先とし、Rust の所有権・借用およびクリーンな境界分離（port・kernel・kernel-domain・adaptor）を活かす設計を重視すること。rustfmt・clippy・syn-check・aislop の CI 検査と重複する書式・スタイル指摘は出力しないこと。
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_placeholder: "@coderabbitai summary"
+  review_status: true
+  commit_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  poem: false
+  abort_on_close: true
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - main
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+  labeling_instructions: []
+  path_filters:
+    - "!**/Generated.lean"
+    - "!**/Types.lean"
+    - "!**/Funs.lean"
+    - "!**/TypesExternal_Template.lean"
+    - "!**/FunsExternal_Template.lean"
+    - "!tools/lean/syn-check/SynCheck/Judge.lean"
+    - "!**/lake-manifest.json"
+    - "!Cargo.lock"
+    - "!target/**"
+    - "!_apalache-out/**"
+    - "!references/**"
+    - "!docs/baseline/**"
+    - "!.claude/**"
+    - "!.codex*/**"
+    - "!.gemini/**"
+    - "!.cursor/**"
+    - "!.opencode/**"
+    - "!.takt/**"
+    - "!.kiro/**"
+    - "!openspec/**"
+  path_instructions:
+    - path: "crates/**/src/**/*.rs"
+      instructions: |-
+        - Pekko v2.0.0 の意味論・境界条件との互換性を最優先で確認すること。
+        - `kernel` 層の非テスト本番コード（`*_test.rs`・`tests/`・`#[cfg(test)]` を除く）では `no_std`（`thumbv7em-none-eabihf`）互換性を維持し、`std` 直接依存や `parking_lot` の導入を禁止すること。
+        - `syn-check: allow` コメントの追加、後方互換シム、親子関係のない不要な再エクスポートを禁止すること。
+        - エラー表現は、回復不能エラー（プログラムバグ・不変条件違反）は panic、回復可能エラーは `Result`、値の欠如（nullable）は `Option` とすること。
+        - `Arc` 循環参照やロック保持中の外部 `drop`・コールバック実行がないか確認すること。
+    - path: "crates/**/specs/**/*.qnt"
+      instructions: |-
+        - Pekko v2.0.0 原典（`file:line`）の意味論と状態遷移・不変条件が一致しているか確認すること。
+        - 不変条件と負の対照（ミュータントが `[violation]` で落ちること）が定義され、Rust 固有の異常遷移（in-flight / deferred callback・未実行 `Drop`・コールバック再入）が漏れていないか確認すること。
+        - Apalache の探索が 48 秒目安に収まるモデル規模・状態空間になっているか確認すること。
+    - path: "tools/lean/**/*.lean"
+      instructions: |-
+        - `Generated.lean`・`Types.lean`・`Funs.lean`・`*_Template.lean`・`SynCheck/Judge.lean` 等の Aeneas 自動生成物を除き、`sorry`・`omega`・非標準公理（`axiom` の安易な追加）の使用を禁止すること（機械整数・配列長には `scalar_tac` や `agrind` を使う）。
+        - 定理の主張（`Spec.lean` / `Proofs.lean`）と Rust 抽出コードおよび元となる `.qnt` の不変条件・action の対応漏れがないか確認すること。
+    - path: "crates/**/tests/**/*.rs"
+      instructions: |-
+        - テストが実装の細部ではなく公開振る舞い・Pekko v2.0.0 互換性を検証しているか確認すること。
+        - typed `ActorContext` や actor 機能の試験では `BehaviorTestKit` のみのスタブ試験にとどまらず、実際の `ActorTestKit` / 実システム経路を通る試験があるか確認すること。
+    - path: "crates/**/src/**/*_test.rs"
+      instructions: |-
+        - テストが実装の細部ではなく公開振る舞い・Pekko v2.0.0 互換性を検証しているか確認すること。
+        - typed `ActorContext` や actor 機能の試験では `BehaviorTestKit` のみのスタブ試験にとどまらず、実際の `ActorTestKit` / 実システム経路を通る試験があるか確認すること。
+    - path: "**/*_mbt*.rs"
+      instructions: |-
+        - 負の対照テストが単なる `is_err()` 確認に終わらず、最初の発散段（ステップ）と期待・実測のモデル状態を照合しているか確認すること。
+        - Quint トレース再生が `BehaviorTestKit` 等のスタブだけでなく実システム経路で実行されているか確認すること。
+    - path: "**/*_replay*.rs"
+      instructions: |-
+        - 負の対照テストが単なる `is_err()` 確認に終わらず、最初の発散段（ステップ）と期待・実測のモデル状態を照合しているか確認すること。
+        - Quint トレース再生が `BehaviorTestKit` 等のスタブだけでなく実システム経路で実行されているか確認すること。
+    - path: "mbt-replays/**"
+      instructions: |-
+        - 登録エントリが実際に Quint トレースを再生する試験を指し、対応する負の対照（`negative_controls`）を備えているか確認すること。
+    - path: ".github/workflows/**"
+      instructions: |-
+        - `pull_request` の `edited` トリガがある場合は全ジョブの `if:` で `github.event.changes.base` を検査しているか確認すること。
+        - `issue_comment`・`pull_request_review`・`pull_request_review_comment` 等のボット起動イベントには PR 番号を含む `concurrency` グループが設定されているか確認すること。
+        - ワークフロー設計規則 A〜E（トリガ・concurrency・Windows 複数行 `run` の `shell: bash`・`check_pr.sh` との整合・権限最小化）に違反がないか確認すること。
+    - path: "**/*.{rs,qnt,lean,py}"
+      instructions: |-
+        - GPL・LGPL・AGPL のコード（OpenJDK の GPLv2 + Classpath Exception を含む）を写した、または Java から行の並び・変数名・分岐の形を保ったまま Rust に移した兆しを、「出どころを調べる候補」として指摘すること。断定はせず、書き手に Pekko v2.0.0 の `file:line` か公開 API の文書で出どころを示すよう求めること。基準は `docs/guides/porting-and-design.md` の 9 節。
+        - 兆しは次の 4 つ：Pekko v2.0.0 に無い JDK のクラス名・メソッド名・内部のフィールド名をそのまま使った型名・関数名・フィールド名、Pekko に無い JDK の実装の注釈を訳したような言い回し、`@author` の行・Oracle や Sun Microsystems の著作権の行・GPL や Classpath Exception の文言、出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈。
+        - Pekko v2.0.0 が呼んでいる JDK の公開 API の名前は、原典の `file:line` が示されていれば指摘しないこと。
+    - path: "**/{Cargo.toml,Cargo.lock,package.json,package-lock.json}"
+      instructions: |-
+        - 依存を足す差分と、既存の依存の版を上げる差分では、その crate やパッケージのライセンスを確かめ、GPL・LGPL・AGPL でしか使えないもの（`OR` で許容されるライセンスを選べない式）を指摘すること。`Cargo.lock` はレビューの対象外なので、新しく入る間接依存のライセンスが PR 本文に書かれていなければ、書くよう求めること。
+        - `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように許容ライセンスを選べる式と、改変しない MPL-2.0 の依存は指摘しないこと。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は指摘すること。基準は `docs/guides/porting-and-design.md` の 9 節。
+    - path: "patches/**"
+      instructions: |-
+        - 依存に手を入れるパッチを足す・替える差分では、パッチを当てる依存のライセンスを確かめ、MPL-2.0 の依存に当てるものを指摘すること。改変にあたるので、入れる前にオーナーに諮る必要がある。GPL・LGPL・AGPL でしか使えない依存に当てるものも指摘すること。基準は `docs/guides/porting-and-design.md` の 9 節。
+  tools:
+    clippy:
+      enabled: false
+    gitleaks:
+      enabled: true
+    ast-grep:
+      essential_rules: true
+    ruff:
+      enabled: true
+    yamllint:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+
+knowledge_base:
+  opt_out: false
+  learnings:
+    scope: auto
+  issues:
+    scope: auto
+  pull_requests:
+    scope: auto
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - files: "docs/guides/porting-and-design.md"
+        applyTo: "**/*"
+      - files: "docs/guides/testing-and-verification.md"
+        applyTo: "**/*"
+      - files: "docs/guides/lean-aeneas.md"
+        applyTo: "**/*"
+      - files: "docs/guides/github-workflow.md"
+        applyTo: "**/*"
+
+chat:
+  auto_reply: true

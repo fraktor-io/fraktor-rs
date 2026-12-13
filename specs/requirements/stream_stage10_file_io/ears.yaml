@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_file_io
+domain_code: SFI
+requirements:
+- id: EARS-SFI-001
+  parent: SRS-SFI-001
+  pattern: event_driven
+  text: 上流が完了したとき、FileSink はチャネルを閉じて書いたバイト数の IOResult で成功しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:87-90
+- id: EARS-SFI-002
+  parent: SRS-SFI-001
+  pattern: unwanted
+  text: もしファイルを開けないか書き込みか上流が失敗した場合、FileSink は取得済みのチャネルがあればそれを1回閉じて書けたバイト数つきの IOOperationIncompleteException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:56-85
+- id: EARS-SFI-003
+  parent: SRS-SFI-001
+  pattern: event_driven
+  text: 書き込み前の要素を持ったままステージが止まったとき、FileSink はチャネルを1回閉じて AbruptStageTerminationException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:92-98
+- id: EARS-SFI-004
+  parent: SRS-SFI-002
+  pattern: state_driven
+  text: emitMultiple で先読みのチャンクを送り終えるまでの間、FileSource は届いた pull で次の先読みをしないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:92-100
+- id: EARS-SFI-005
+  parent: SRS-SFI-002
+  pattern: event_driven
+  text: ファイルの終わりに達したとき、FileSource は全チャンクを送り終えてから完了し IOResult をちょうど1回成功させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:96-105
+- id: EARS-SFI-006
+  parent: SRS-SFI-002
+  pattern: event_driven
+  text: 下流が取り消したとき、FileSource はチャネルを閉じて失敗でない取り消しなら読んだ位置で成功させ失敗の取り消しなら IOOperationIncompleteException で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:135-149
+- id: EARS-SFI-007
+  parent: SRS-SFI-002
+  pattern: unwanted
+  text: もしファイルが無いかディレクトリか読めない場合、FileSource は失敗した IOResult を返して失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala:75-90
+- id: EARS-SFI-008
+  parent: SRS-SFI-000
+  pattern: ubiquitous
+  text: FileIO の段は、常に属性で別の dispatcher を指定されない限り blocking-io の dispatcher で走らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145-145

@@ -1,0 +1,18 @@
+{
+  "issue": 1355,
+  "behavior": "strategy を指定しない Pool では、routee の失敗（AdjustPoolSize で足した routee も含む）が router の親へ上がり、親の strategy が router を再起動すると routee が全員再起動する",
+  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt",
+  "module": "pool_routee_supervision",
+  "run": "poolEscalatesTest",
+  "replay": "pool-routee-supervision",
+  "evidence": {
+    "operation": "再起動を返す strategy の親の下に Round Robin の Pool（3 個）を作り、先頭の routee を失敗させ、AdjustPoolSize(1) で 1 個足し、足した routee と先頭の routee を順に失敗させる",
+    "observation": "失敗のたびに親の decider が 1 回呼ばれ、その時点の routee の全員（3 個、足した後は 4 個）が post_restart を通る。routee の数は保たれる",
+    "pending": {
+      "quint": "restartInPoolTest と grownRestartsAloneTest が修正前の 2 つの形（頭が既定の strategy で routee だけを再起動する、足した routee が自前の既定の strategy を持つ）で invariant が破れることを expect(not(invariant)) で示す。手元の quint test で通したが、CI の記録はまだない",
+      "rust": "再生 pool-routee-supervision-restart-in-pool と pool-routee-supervision-grown-restarts-alone が、それぞれ failFirst と failLast の段で修正後の実装との差を見て退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "手元で RouterHeadActor の supervisor_strategy を既定に戻した版では正の再生が failFirst（escalated 0、restarted 1）で、spawn_pool_routee を明示の既定の strategy に戻した版では failLast（escalated 1、restarted 1）で落ちることを確かめた。CI の記録はない",
+      "reach": "正の再生（pool-routee-supervision）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

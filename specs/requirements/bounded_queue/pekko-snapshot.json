@@ -1,0 +1,190 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "not drop elements if buffer is not full"
+        },
+        {
+          "line": 60,
+          "name": "drop elements if buffer is full"
+        },
+        {
+          "line": 79,
+          "name": "buffer size cannot be less than 1"
+        },
+        {
+          "line": 83,
+          "name": "raise exception if the queue is completed twice"
+        },
+        {
+          "line": 92,
+          "name": "raise exception if the queue is failed twice"
+        },
+        {
+          "line": 101,
+          "name": "return a QueueClosed result if completed"
+        },
+        {
+          "line": 112,
+          "name": "return a Failure result if queue failed"
+        },
+        {
+          "line": 124,
+          "name": "return a Failure result if stream failed"
+        },
+        {
+          "line": 135,
+          "name": "only flag elements as enqueued that will also be passed to downstream in the absence of cancellation or completion "
+        },
+        {
+          "line": 198,
+          "name": "deliver bursts of messages"
+        },
+        {
+          "line": 218,
+          "name": "provide info about number of messages"
+        },
+        {
+          "line": 231,
+          "name": "can be used to create create method"
+        }
+      ],
+      "lines": 245
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/QueueSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 52,
+          "name": "emit received messages to the stream"
+        },
+        {
+          "line": 69,
+          "name": "be reusable"
+        },
+        {
+          "line": 78,
+          "name": "reject elements when back-pressuring with maxBuffer=0"
+        },
+        {
+          "line": 88,
+          "name": "reject elements when completed"
+        },
+        {
+          "line": 99,
+          "name": "buffer when needed"
+        },
+        {
+          "line": 115,
+          "name": "not fail when 0 buffer space and demand is signalled"
+        },
+        {
+          "line": 126,
+          "name": "wait for demand when buffer is 0"
+        },
+        {
+          "line": 138,
+          "name": "finish offer and complete futures when stream completed"
+        },
+        {
+          "line": 152,
+          "name": "fail future immediately when stream is already cancelled"
+        },
+        {
+          "line": 158,
+          "name": "fail stream on buffer overflow in fail mode"
+        },
+        {
+          "line": 168,
+          "name": "remember pull from downstream to send offered element immediately"
+        },
+        {
+          "line": 182,
+          "name": "fail the second (concurrent) offer in backpressure mode with default maxConcurrentPulls"
+        },
+        {
+          "line": 199,
+          "name": "allow to wait `n` offer futures in backpressure mode with `n` maxConcurrentPulls"
+        },
+        {
+          "line": 221,
+          "name": "complete watching future with failure if stream failed"
+        },
+        {
+          "line": 230,
+          "name": "complete watching future with failure if materializer shut down"
+        },
+        {
+          "line": 239,
+          "name": "wait when buffer is full and backpressure is on"
+        },
+        {
+          "line": 258,
+          "name": "fail offer future when stream is completed"
+        },
+        {
+          "line": 270,
+          "name": "not share future across materializations"
+        },
+        {
+          "line": 293,
+          "name": "buffer is empty"
+        },
+        {
+          "line": 300,
+          "name": "buffer is full"
+        },
+        {
+          "line": 308,
+          "name": "buffer is full and element is pending"
+        },
+        {
+          "line": 317,
+          "name": "no buffer is used"
+        },
+        {
+          "line": 324,
+          "name": "no buffer is used and element is pending"
+        },
+        {
+          "line": 332,
+          "name": "some elements not yet delivered to stage"
+        },
+        {
+          "line": 344,
+          "name": "buffer is empty"
+        },
+        {
+          "line": 351,
+          "name": "buffer is full"
+        },
+        {
+          "line": 359,
+          "name": "buffer is full and element is pending"
+        },
+        {
+          "line": 368,
+          "name": "no buffer is used"
+        },
+        {
+          "line": 375,
+          "name": "no buffer is used and element is pending"
+        },
+        {
+          "line": 384,
+          "name": "materialize to a queue which is seamlessly translatable between scala and java DSL"
+        }
+      ],
+      "lines": 404
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala": {
+      "lines": 183
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala": {
+      "lines": 237
+    }
+  },
+  "ref": "v2.0.0"
+}

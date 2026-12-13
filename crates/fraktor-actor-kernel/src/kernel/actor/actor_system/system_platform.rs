@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The facts an actor system reads from its platform when it starts.
+
+use core::time::Duration;
+
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::sync::{Arc, Weak};
+use fraktor_actor_port::ThreadFactory;
+
+/// What an actor system takes from its shard boundary when it starts: the
+/// monotonic time it started at, and the factory of its threads.
+///
+/// Mirrors the `startTime` and `threadFactory` that Pekko's
+/// `ActorSystemImpl` fixes when it is created (`ActorSystem.scala:571`,
+/// `926-927`). The port has no wall clock, so the start is a reading of the
+/// boundary's monotonic time.
+#[derive(Clone)]
+pub(crate) struct SystemPlatform {
+  started_at: Option<Duration>,
+  thread_factory: Option<Arc<dyn ThreadFactory>>,
+}
+
+impl SystemPlatform {
+  /// Reads the start time and the thread factory of the system named `name`
+  /// from `boundary`.
+  pub(crate) fn read(boundary: &Weak<dyn ShardBoundary>, name: &str) -> Self {
+    let boundary = boundary.upgrade();
+    Self {
+      started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
+      thread_factory: boundary.and_then(|boundary| boundary.thread_factory(name)),
+    }
+  }
+
+  /// Returns the whole seconds from the start to `now`, or 0 when either
+  /// time is unknown.
+  pub(crate) fn uptime(&self, now: Option<Duration>) -> u64 {
+    match (self.started_at, now) {
+      | (Some(started_at), Some(now)) => now.saturating_sub(started_at).as_secs(),
+      | _ => 0,
+    }
+  }
+
+  /// Returns the factory of the system's threads, when its platform has
+  /// threads.
+  pub(crate) fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
+    self.thread_factory.clone()
+  }
+
+  /// Returns whether the platform supplies a monotonic clock.
+  pub(crate) fn has_clock(&self) -> bool {
+    self.started_at.is_some()
+  }
+}

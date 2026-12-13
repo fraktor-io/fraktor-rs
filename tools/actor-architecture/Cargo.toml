@@ -1,0 +1,12 @@
+[package]
+name = "actor-architecture"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dev-dependencies]
+archunit = "=0.0.4"
+syn = { version = "2", features = ["extra-traits", "full"] }
+
+[workspace]

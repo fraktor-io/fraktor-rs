@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_clock.qnt",
+  "source": "crates/fraktor-actor-adaptor-tokio/tests/tokio_clock_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "tokio-clock-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-adaptor-tokio/src/time.rs"
+  ],
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "tokio_clock_mbt_test",
+  "test": "tokio_clock_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_clock_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+# 実装のある機能で原典の Spec の移植が足りない一覧（docs/baseline/v2.0.0-spec-port-gaps.md）を
+# main から作り直す（#1263）。一覧を変えてよいのは、この作り直しだけ（#1416。ほかの PR が変えると
+# fast gates の ledger/tools/spec_port_gaps_guard.py が落とす）。
+#
+# - render（読むだけ）：原典を準備して一覧を作り直し、差があれば一覧を artifact に出す。
+# - publish（書き込む）：render が使った main のコミットをもう一度 checkout し（原典の準備も npm ci もしない）、artifact の一覧だけを置いて、
+#   題が spec_port_gaps_guard.REFRESH_TITLE の 1 コミットにし、run ごとに新しいブランチ
+#   chore/spec-port-gaps-refresh-<run id>-<試行> へ push する。前の run のブランチは消す（開いた作り直しの PR も閉じる）。
+#   既にあるブランチは更新しない（GITHUB_TOKEN の push は workflow を起こさないので、PR を開いたブランチを
+#   更新すると、新しい head に必須の検査が付かない）。差が無い run も、前の run のブランチは消す。
+# PR は作らない（GITHUB_TOKEN では PR を作れず、作れても CI が起きない）。PR は運用担当の定時の作業が、
+# この run が push したブランチから作る。PR とマージキューには付かない（必須のチェックにしない）。
+name: Spec port gaps
+
+on:
+  schedule:
+    # Weekly Monday 09:00 JST (Monday 00:00 UTC).
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-port-gaps
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Spec port gaps render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.render.outputs.changed }}
+      main: ${{ steps.pin.outputs.main }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      # 原典の準備（npm ci の install script）より前に、作り直す main のコミットを記録する。
+      - name: Pin the main commit
+        id: pin
+        run: echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v6
+      - name: Pekko source
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      - name: Render the list
+        id: render
+        shell: bash
+        run: |
+          set -uo pipefail
+          {
+            echo "## 原典の Spec の移植の不足（#1263・#1416）"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          uv run --with pyyaml python3 ledger/tools/spec_port_gaps.py render 2> errors.txt || status=$?
+          cat errors.txt >> "$GITHUB_STEP_SUMMARY"
+          rm -f errors.txt
+          case "$status" in
+            0) ;;
+            1) echo "::warning::既知の漏れの負の対照が一覧に載らない。ledger/tools/spec_port_gaps.py の KNOWN_MISSES を見る" ;;
+            *) echo "::error::一覧を作れない（終了コード ${status}）"; exit "$status" ;;
+          esac
+          if git diff --quiet -- docs/baseline/v2.0.0-spec-port-gaps.md; then
+            echo "main の一覧に差は無い。" >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.render.outputs.changed == 'true'
+        with:
+          name: spec-port-gaps
+          path: docs/baseline/v2.0.0-spec-port-gaps.md
+          retention-days: 7
+
+  publish:
+    name: Spec port gaps refresh branch
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # render が作り直した main のコミットの上に置く。その後に main が一覧を変えていれば、PR は消すのでなく競合する。
+          ref: ${{ needs.render.outputs.main }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.render.outputs.changed == 'true'
+        with:
+          name: spec-port-gaps
+          path: ${{ runner.temp }}/spec-port-gaps
+      - name: Push the refresh branch and drop the earlier ones
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ needs.render.outputs.changed }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          prefix=chore/spec-port-gaps-refresh-
+          branch="${prefix}${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          earlier=$(git ls-remote --heads "$remote" "refs/heads/${prefix}*" | awk '{print $2}')
+          if [ "$CHANGED" = true ]; then
+            title=$(python3 -c 'import sys; sys.path.insert(0, "ledger/tools"); import spec_port_gaps_guard as g; print(g.REFRESH_TITLE)')
+            cp "$RUNNER_TEMP/spec-port-gaps/v2.0.0-spec-port-gaps.md" docs/baseline/v2.0.0-spec-port-gaps.md
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git add -- docs/baseline/v2.0.0-spec-port-gaps.md
+            if git diff --cached --quiet; then
+              echo "render の後に main が同じ一覧になった。push しない。" >> "$GITHUB_STEP_SUMMARY"
+            else
+              git commit -q -m "$title" -m "定時の作り直し（.github/workflows/spec-port-gaps.yml、run ${GITHUB_RUN_ID}、main $(git rev-parse --short HEAD~1)）。"
+              git push "$remote" "HEAD:refs/heads/${branch}"
+              echo "差を ${branch} に push した。PR の題は「${title}」で始める。" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          for ref in $earlier; do
+            git push "$remote" --delete "${ref#refs/heads/}"
+            echo "前の run のブランチ ${ref#refs/heads/} を消した。" >> "$GITHUB_STEP_SUMMARY"
+          done

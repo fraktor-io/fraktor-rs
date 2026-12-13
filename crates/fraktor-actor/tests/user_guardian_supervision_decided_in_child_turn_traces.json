@@ -1,0 +1,4 @@
+{
+"deferredDecisionTest":[{"input":"ready","decided":false,"preRestart":false,"userStopping":false},{"input":"fail_child","decided":true,"preRestart":false,"userStopping":false}],
+"queuedKillTest":[{"input":"ready","decided":false,"preRestart":false,"userStopping":false},{"input":"fail_child","decided":true,"preRestart":false,"userStopping":false},{"input":"queue_kill","decided":true,"preRestart":false,"userStopping":false},{"input":"receive_kill","decided":true,"preRestart":false,"userStopping":true}]
+}

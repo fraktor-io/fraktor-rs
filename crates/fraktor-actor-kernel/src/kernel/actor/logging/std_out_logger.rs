@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Scala (https://www.scala-lang.org)
+//
+// Copyright EPFL and Lightbend, Inc.
+//
+// Licensed under Apache License 2.0
+// (http://www.apache.org/licenses/LICENSE-2.0).
+//
+// See the NOTICE file distributed with this work for
+// additional information regarding copyright ownership.
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The line format of a logger that prints to standard output.
+
+use alloc::string::String;
+
+use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
+use crate::kernel::text::helpers;
+
+/// Prints log events as lines in Pekko's standard output format.
+///
+/// Mirrors `org.apache.pekko.event.Logging.StdOutLogger`. Every line is
+///
+/// `[LEVEL] [<marker>][<timestamp>] [<thread>] [<source>]<mdc> <message>`
+///
+/// where the marker part is present only for an event with a marker, and an
+/// error with a cause appends the cause. The format methods have the
+/// original's behaviour as their default. The kernel has no standard output,
+/// so the implementor gives [`println`](Self::println), which Pekko's trait
+/// takes from `Console.out`.
+use alloc::format;
+pub trait StdOutLogger {
+  /// Writes `line` and a line break, as Scala's `println` writes to
+  /// `Console.out`.
+  fn println(&self, line: &str);
+
+  /// Returns the time `event` was made at, as `MM/dd/yyyy HH:mm:ss.SSS` in
+  /// the host's time zone.
+  ///
+  /// Mirrors `StdOutLogger.timestamp` (`Helpers.timestamp(event.timestamp)`).
+  /// An event made on a host without a wall clock has no time, and the text
+  /// is empty.
+  fn timestamp(&self, event: &dyn LogEvent) -> String {
+    event.timestamp().map_or_else(String::new, helpers::timestamp)
+  }
+
+  /// Prints `event` in the format of its level.
+  ///
+  /// Mirrors `StdOutLogger.print`. Pekko's `print` also takes an object that
+  /// is not a log event and prints a warning about it; the port's parameter
+  /// is a log event, so that case cannot arise.
+  fn print(&self, event: &dyn LogEvent) {
+    match event.level() {
+      | LogLevel::Error => self.error(event),
+      | LogLevel::Warning => self.warning(event),
+      | LogLevel::Info => self.info(event),
+      | LogLevel::Debug => self.debug(event),
+      | LogLevel::Off => {},
+    }
+  }
+
+  /// Prints an error event, with its cause when it has one.
+  ///
+  /// Mirrors `StdOutLogger.error`.
+  fn error(&self, event: &dyn LogEvent) {
+    let mut line = line("ERROR", &self.timestamp(event), event);
+    line.push_str(&stack_trace_for(event));
+    self.println(&line);
+  }
+
+  /// Prints a warning event. Mirrors `StdOutLogger.warning`.
+  fn warning(&self, event: &dyn LogEvent) {
+    self.println(&line("WARN", &self.timestamp(event), event));
+  }
+
+  /// Prints an informational event. Mirrors `StdOutLogger.info`.
+  fn info(&self, event: &dyn LogEvent) {
+    self.println(&line("INFO", &self.timestamp(event), event));
+  }
+
+  /// Prints a debug event. Mirrors `StdOutLogger.debug`.
+  fn debug(&self, event: &dyn LogEvent) {
+    self.println(&line("DEBUG", &self.timestamp(event), event));
+  }
+}
+
+/// Returns the line of `event` without the cause: the `ErrorFormat`,
+/// `WarningFormat`, `InfoFormat` and `DebugFormat` of `StdOutLogger`, and
+/// their `WithMarker` forms.
+///
+/// Pekko formats `event.message` with `%s` (Logging.scala:1020-1095), which
+/// writes a `null` message as `null`, so an event without a message is
+/// written the same way.
+fn line(level: &str, timestamp: &str, event: &dyn LogEvent) -> String {
+  let mut line = format!("[{level}] ");
+  if let Some(marker) = event.marker_name() {
+    line.push('[');
+    line.push_str(marker);
+    line.push(']');
+  }
+  line.push_str(&format!(
+    "[{timestamp}] [{}] [{}]{} {}",
+    event.thread_name().unwrap_or_default(),
+    event.log_source(),
+    format_mdc(event.mdc()),
+    event.message().unwrap_or("null"),
+  ));
+  line
+}
+
+/// Returns the cause part of an error line.
+///
+/// Mirrors `Logging.stackTraceFor`. An event without a cause adds nothing.
+/// A Rust cause carries no stack trace, so every cause is written the way
+/// Pekko writes a `NoStackTrace` one, ` (<cause class>: <cause message>)`,
+/// with the cause's name for its class. A cause whose message the event does
+/// not carry is written as ` (<cause name>)`, since the port's name of such a
+/// cause is its `Debug` text, which already holds what it says.
+fn stack_trace_for(event: &dyn LogEvent) -> String {
+  match (event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME), event.cause_message()) {
+    | (None, _) => String::new(),
+    | (Some(name), Some(message)) => format!(" ({name}: {message})"),
+    | (Some(name), None) => format!(" ({name})"),
+  }
+}
+
+/// Returns the diagnostic context as `[key:value]` for each entry.
+///
+/// Mirrors `StdOutLogger.formatMDC`. A string value is written as its text,
+/// as Scala's string interpolation writes it; another value as its `Debug`.
+fn format_mdc(mdc: &Mdc) -> String {
+  let mut text = String::new();
+  for (key, value) in mdc {
+    match value.downcast_ref::<String>() {
+      | Some(value) => text.push_str(&format!("[{key}:{value}]")),
+      | None => text.push_str(&format!("[{key}:{value:?}]")),
+    }
+  }
+  text
+}

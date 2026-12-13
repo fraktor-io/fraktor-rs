@@ -1,0 +1,4 @@
+{
+"hostWithFinalDotTest":[{"action":"init","observed":{"tag":"Idle","value":{"#tup":[]}}},{"action":"parseAddress(\"hostWithFinalDot\")","observed":{"tag":"Parsed","value":{"actorPath":false,"address":[],"input":["pekko://sys@host.example.:2552"],"name":"hostWithFinalDot"}}}],
+"encodedUserTest":[{"action":"init","observed":{"tag":"Idle","value":{"#tup":[]}}},{"action":"parseAddress(\"encodedUser\")","observed":{"tag":"Parsed","value":{"actorPath":false,"address":[],"input":["pekko://my%5Fsys@host:2552"],"name":"encodedUser"}}}]
+}

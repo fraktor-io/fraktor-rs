@@ -1,0 +1,3 @@
+{
+"resumePreservesStackTest":[{"action":"init","phase":"Constructing","incarnation":0,"lastDispatched":-1},{"action":"finishConstructWith(\"none\")","phase":"Idle","incarnation":0,"lastDispatched":-1},{"action":"beginReceiveWith(\"none\")","phase":"Receiving","incarnation":0,"lastDispatched":0},{"action":"becomeInReceiveWith(\"none\", 1, false)","phase":"Receiving","incarnation":0,"lastDispatched":0},{"action":"finishReceive","phase":"Idle","incarnation":0,"lastDispatched":0},{"action":"beginReceiveWith(\"none\")","phase":"Receiving","incarnation":0,"lastDispatched":1},{"action":"failAndResume","phase":"Idle","incarnation":0,"lastDispatched":1},{"action":"beginReceiveWith(\"none\")","phase":"Receiving","incarnation":0,"lastDispatched":0}]
+}

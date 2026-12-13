@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_try_receive_result.qnt",
+  "main": "typed_try_receive_result",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 45,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

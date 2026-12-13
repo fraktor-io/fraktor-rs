@@ -1,0 +1,37 @@
+{
+  "issue": 1180,
+  "behavior": "debug.lifecycle が有効なとき、監視者の追加と削除につき監視対象が Debug を1件ずつ出す",
+  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "module": "death_watch_debug",
+  "run": "registrationChangesTest",
+  "replay": "death-watch-debug",
+  "evidence": {
+    "operation": "debug.lifecycle を有効にした系で、監視者が同じ監視対象を2回 watch し、2回 unwatch し、もう一度 watch する。無効の系でも watch と unwatch をする",
+    "observation": "有効の系では、集合が変わった watch と unwatch のときだけ、監視対象のパスと型で now watched by と no longer watched by の Debug が1件ずつ出る。繰り返しと無効の系では出ない",
+    "reach": {
+      "fixture_key": "registrationChangesTest",
+      "detail": "registrationChangesTest と lifecycleDisabledTest を本物の系で再生し、各段の Debug の文面と型がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47490639812/job/145582332053"
+    },
+    "quint": {
+      "target": "bug-1180",
+      "run": "missingLogsTest",
+      "invariant": "Registered と Removed は、debug が有効で集合が変わったときに限り、またそのときは必ず出る",
+      "detail": "ログを出さない MissingLogs の版では addWatch と removeWatch の後で invariant が破れ、run の expect(not(invariant)) が通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47490639812/job/145582332090"
+    },
+    "rust": {
+      "target": "bug-1180",
+      "replay": "death-watch-debug-missing-logs",
+      "fixture_key": "missingLogsTest",
+      "detail": "missingLogsTest の痕跡は addWatch で Debug なしを期待するが、実装は now watched by Actor[...] を1件出すので再生が退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47490639812/job/145582332053"
+    },
+    "before_fix": {
+      "target": "bug-1180",
+      "commit": "8c610e84265869225c5e0533ae8f9481500f227c",
+      "detail": "修正前の実装では Debug が出ず、正の run の再生が addWatch の段で失敗し、負の対照も差が出ずに失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47485974278/job/145567586850"
+    }
+  }
+}

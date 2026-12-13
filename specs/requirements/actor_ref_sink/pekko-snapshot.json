@@ -1,0 +1,74 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 70,
+          "name": "send the elements to the ActorRef"
+        },
+        {
+          "line": 81,
+          "name": "send the elements to the ActorRef2"
+        },
+        {
+          "line": 97,
+          "name": "cancel stream when actor terminates"
+        },
+        {
+          "line": 110,
+          "name": "send message only when backpressure received"
+        },
+        {
+          "line": 134,
+          "name": "send message only when backpressure received with any ack message"
+        },
+        {
+          "line": 158,
+          "name": "keep on sending even after the buffer has been full"
+        },
+        {
+          "line": 180,
+          "name": "work with one element buffer"
+        },
+        {
+          "line": 207,
+          "name": "fail to materialize with zero sized input buffer"
+        },
+        {
+          "line": 218,
+          "name": "signal failure on abrupt termination"
+        },
+        {
+          "line": 238,
+          "name": "signal completion after last message has been acked"
+        }
+      ],
+      "lines": 263
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "send the elements to the ActorRef"
+        },
+        {
+          "line": 47,
+          "name": "cancel stream when actor terminates"
+        },
+        {
+          "line": 61,
+          "name": "sends error message if upstream fails"
+        }
+      ],
+      "lines": 69
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala": {
+      "lines": 117
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala": {
+      "lines": 82
+    }
+  },
+  "ref": "v2.0.0"
+}

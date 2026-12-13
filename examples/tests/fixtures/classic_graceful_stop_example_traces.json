@@ -1,0 +1,5 @@
+{
+"runningJobTest":[{"action":"init","seen":[],"deliveries":0},{"action":"job","seen":[],"deliveries":2},{"action":"job","seen":[],"deliveries":4}],
+"shutdownHandledTest":[{"action":"init","seen":[],"deliveries":0},{"action":"shutdown","seen":[],"deliveries":0},{"action":"deliverCoordinator","seen":[],"deliveries":1}],
+"gracefulStopTest":[{"action":"init","seen":[],"deliveries":0},{"action":"job","seen":[],"deliveries":2},{"action":"shutdown","seen":[],"deliveries":2},{"action":"lateJob","seen":[],"deliveries":2},{"action":"deliverCoordinator","seen":[],"deliveries":3},{"action":"deliverWorker","seen":["worker-stopped"],"deliveries":4},{"action":"deliverCoordinator","seen":["worker-stopped","refused"],"deliveries":5},{"action":"deliverCoordinator","seen":["worker-stopped","refused","coordinator-stopped","graceful-stop-true"],"deliveries":6}]
+}

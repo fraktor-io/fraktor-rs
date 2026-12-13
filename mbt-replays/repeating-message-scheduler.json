@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/repeating_message_scheduler.qnt",
+  "source": "crates/fraktor-actor/tests/repeating_message_scheduler_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "repeating_message_scheduler_mbt_test",
+  "test": "repeating_message_scheduler_matches_quint",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/repeating_message_scheduler_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

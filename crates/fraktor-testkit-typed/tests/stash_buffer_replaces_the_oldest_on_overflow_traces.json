@@ -1,0 +1,3 @@
+{
+"enforceCapacityTest":[{"action":"init","buffer":[],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1,2],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[1,2,3],"delivered":[],"overflows":0,"requested":0,"reactions":[]},{"action":"stash","buffer":[2,3,4],"delivered":[],"overflows":1,"requested":0,"reactions":[]},{"action":"call(0, [])","buffer":[],"delivered":[2,3,4],"overflows":1,"requested":0,"reactions":[]}]
+}

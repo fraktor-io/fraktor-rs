@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt",
+  "source": "crates/fraktor-actor/tests/fsm_timing_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "fsm_timing_mbt_test",
+  "test": "fsm_timer_boundaries_reject_pekko_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/fsm_timer_boundary_traces.json",
+  "generator": "scripts/fsm_timer_boundary_traces.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture"
+}

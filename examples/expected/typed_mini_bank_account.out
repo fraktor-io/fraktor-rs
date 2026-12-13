@@ -1,0 +1,6 @@
+opened acct-001 balance=100
+deposited 50 balance=150
+withdrawn 40 balance=110
+rejected withdraw 200 available=110
+balance=110
+closed acct-001 final_balance=110

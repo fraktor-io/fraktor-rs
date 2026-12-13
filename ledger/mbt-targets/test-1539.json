@@ -1,0 +1,19 @@
+{
+  "issue": 1539,
+  "tracking_issue": 1539,
+  "behavior": "become と unbecome の振る舞いのスタックは原典 ActorCell どおり：discardOld=true は先頭だけを替えて下の振る舞いを残し、false は上に積み、unbecome は先頭を外して深さ1なら初期の receive に戻る。コンストラクタの become は初期の receive の上に積まれず、再起動はスタックを捨てて初期化をやり直し、resume はスタックを保つ",
+  "spec": "crates/fraktor-actor/specs/hot_swap.qnt",
+  "module": "hot_swap",
+  "run": "replaceKeepsLowerFramesTest",
+  "replay": "hot-swap",
+  "evidence": {
+    "operation": "ガーディアンの下のアクターに、受信の中で become（push 1、push 2）、次の受信で become（discardOld=true で 3）、次の受信で unbecome をさせ、次のメッセージを送る",
+    "observation": "最後のメッセージは振る舞い 1 が受ける（3 だけが外れ、1 と初期の receive が残る）",
+    "pending": {
+      "reach": "再生 hot-swap が12本の正の run を本物のアクターで再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異6つ（discard_drops_all・push_replaces_top・ctor_always_pushes_init・restart_keeps_stack・dispatch_uses_init・resume_resets_stack）は、手元の quint run（seed 0x1539、5000 本×20 手）でどれも invariant を破り、bug*Test の run も同じ欠陥で expect(not(...)) を示す。CI の記録はまだない",
+      "rust": "再生 hot-swap-mutants が、各変異の run を、メッセージを受けた振る舞いの食い違い（再起動の数と停止は一致）として退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1539 は試験の issue）。変異は原典の行（ActorCell.scala:621-653、FaultHandling.scala:92-153）から外れた形で、修正前のコミットは無い"
+    }
+  }
+}

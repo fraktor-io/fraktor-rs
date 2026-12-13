@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/deploy_fallback.qnt",
+  "source": "crates/fraktor-actor/tests/deploy_fallback_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "deploy_fallback_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "deploy_fallback_replay_rejects_the_code_beats_section_mutant",
+  "fixture": "crates/fraktor-actor/tests/deploy_fallback_code_beats_section_traces.json"
+}

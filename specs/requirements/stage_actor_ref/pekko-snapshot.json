@@ -1,0 +1,61 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StageActorRefSpec.scala": {
+      "cases": [
+        {
+          "line": 47,
+          "name": "receive messages"
+        },
+        {
+          "line": 59,
+          "name": "be able to be replied to"
+        },
+        {
+          "line": 73,
+          "name": "yield the same 'self' ref each time"
+        },
+        {
+          "line": 91,
+          "name": "be watchable"
+        },
+        {
+          "line": 105,
+          "name": "be able to become"
+        },
+        {
+          "line": 122,
+          "name": "reply Terminated when terminated stage is watched"
+        },
+        {
+          "line": 140,
+          "name": "be un-watchable"
+        },
+        {
+          "line": 155,
+          "name": "ignore and log warnings for PoisonPill and Kill messages"
+        },
+        {
+          "line": 187,
+          "name": "run non-eager stage actor messages in the graph interpreter"
+        },
+        {
+          "line": 204,
+          "name": "keep eagerly materialized stage actors usable before stream demand"
+        },
+        {
+          "line": 218,
+          "name": "keep eagerly materialized stage actors attached to the stream supervisor"
+        }
+      ],
+      "lines": 371
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Stubbed typed actor system used by `BehaviorTestKit`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use fraktor_actor_kernel::kernel::actor::actor_path::{ActorPath, RootActorPath};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_typed::{actor_ref::ActorRef, actor_system::ActorSystemView, receptionist::ReceptionistCommand};
+
+use crate::behavior_test_kit::test_inbox::{next_uid, TestInbox};
+
+/// Default name used by [`StubbedActorContext`](crate::behavior_test_kit::StubbedActorContext)
+/// for its stubbed system.
+pub(crate) const DEFAULT_STUB_SYSTEM_NAME: &str = "StubbedActorContext";
+
+/// Stubbed actor system with no classic runtime behind it.
+///
+/// Mirrors `org.apache.pekko.actor.testkit.typed.internal.ActorSystemStub`.
+/// Its root address is always `pekko://<name>` (local scope, no host or port),
+/// its guardian path is `<root>/user`, and termination is tracked idempotently
+/// without invalidating its address or identity.
+pub struct ActorSystemStub {
+  name: String,
+  root_path: RootActorPath,
+  path: ActorPath,
+  terminated: AtomicBool,
+  receptionist_inbox: TestInbox<ReceptionistCommand>,
+}
+
+impl ActorSystemStub {
+  /// Creates a stubbed actor system named `name` with root address
+  /// `Address::new("pekko", name)`.
+  pub fn new(name: &str) -> Self {
+    let root_path = RootActorPath::new(Address::new("pekko", name));
+    let path = root_path.with_child("user");
+    let receptionist_inbox = TestInbox::at(root_path.with_child("receptionist"), next_uid());
+    Self { name: name.to_owned(), root_path, path, terminated: AtomicBool::new(false), receptionist_inbox }
+  }
+
+  /// Returns the name of this stubbed actor system.
+  ///
+  /// Mirrors `ActorSystemStub.name`.
+  pub fn name(&self) -> &str {
+    &self.name
+  }
+
+  /// Returns the root path of this stubbed actor system.
+  pub fn root_path(&self) -> &RootActorPath {
+    &self.root_path
+  }
+
+  /// Returns the root address of this stubbed actor system (`pekko://<name>`).
+  ///
+  /// Mirrors `ActorSystemStub.address`.
+  pub fn address(&self) -> &Address {
+    self.root_path.address()
+  }
+
+  /// Returns the path of the user guardian (`<root>/user`).
+  ///
+  /// Mirrors `ActorSystemStub.path`.
+  pub fn path(&self) -> &ActorPath {
+    &self.path
+  }
+
+  /// Marks this stubbed system as terminated.
+  ///
+  /// Mirrors `ActorSystemStub.terminate`; idempotent across repeated calls.
+  pub fn terminate(&self) {
+    self.terminated.store(true, Ordering::Release);
+  }
+
+  /// Terminates this stubbed system.
+  ///
+  /// Mirrors `ActorSystemStub.close`.
+  pub fn close(&self) {
+    self.terminate();
+  }
+
+  /// Returns whether this stubbed system has been terminated.
+  ///
+  /// Mirrors `ActorSystemStub.isTerminated`.
+  pub fn is_terminated(&self) -> bool {
+    self.terminated.load(Ordering::Acquire)
+  }
+
+  /// Returns the inbox collecting commands sent to this system's receptionist.
+  pub fn receptionist_inbox(&self) -> &TestInbox<ReceptionistCommand> {
+    &self.receptionist_inbox
+  }
+
+  /// Returns the receptionist reference that delivers to the stub's inbox.
+  pub fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
+    self.receptionist_inbox().actor_ref().clone()
+  }
+
+  /// Returns the tree description of this stubbed system.
+  ///
+  /// Mirrors `ActorSystemStub.printTree`.
+  pub fn print_tree(&self) -> &'static str {
+    "no tree for ActorSystemStub"
+  }
+}
+
+impl Default for ActorSystemStub {
+  fn default() -> Self {
+    Self::new(DEFAULT_STUB_SYSTEM_NAME)
+  }
+}
+
+impl ActorSystemView for ActorSystemStub {
+  fn name(&self) -> &str {
+    self.name()
+  }
+
+  fn address(&self) -> &Address {
+    self.address()
+  }
+
+  fn path(&self) -> &ActorPath {
+    self.path()
+  }
+
+  fn is_terminated(&self) -> bool {
+    self.is_terminated()
+  }
+
+  fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
+    self.receptionist()
+  }
+}

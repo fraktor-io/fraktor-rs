@@ -1,0 +1,39 @@
+{
+  "issue": 1181,
+  "behavior": "debug.lifecycle が有効なとき、親は子の Supervise を処理する番に now supervising を出す。pre_start で作った子なら親の started のあとに出し、親が止まりかけていれば出さない",
+  "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
+  "module": "death_watch_debug",
+  "run": "supervisionOrderTest",
+  "replay": "death-watch-debug-supervision",
+  "evidence": {
+    "operation": "debug.lifecycle を有効にした系で、pre_start で子を作る親を作り、メッセージで子をもう1つ作らせ、最後に自分を止めてから子を作るメッセージを送る。無効の系でも親を作り子を作らせる",
+    "observation": "有効の系では、親が started のあとに now supervising を出し、メッセージで作った子にも now supervising を1行出す。止めたあとに作った子には出さない。無効の系では出さない",
+    "reach": {
+      "target": "bug-1181",
+      "fixture_key": "supervisionOrderTest",
+      "detail": "check の death_watch_debug_replays_the_parent_supervise_turn が supervisionOrderTest と supervisionDisabledTest を本物の系で再生し、now supervising が親の started のあと、止めたあとの子には出ないことを含め、各段の Debug がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47577081226/job/145852767097"
+    },
+    "quint": {
+      "target": "bug-1181",
+      "run": "logWhileStoppingTest",
+      "invariant": "supervisionInvariant",
+      "detail": "止まりかけの親が子の now supervising を出す LogWhileStopping の版で、stopThenSpawn のあとに supervisionInvariant が破れることを、quint test の run が expect(not(...)) で示して通った。NoSupervise の版は noSuperviseTest が superviseWitness の欠けで示した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47577081226/job/145852767119"
+    },
+    "rust": {
+      "target": "bug-1181",
+      "replay": "death-watch-debug-no-supervise",
+      "fixture_key": "noSuperviseTest",
+      "detail": "startParentWithChild の段で、変異 NoSupervise は now supervising の無い出力を期待する。実装は出すため、death_watch_debug_rejects_a_parent_without_its_supervise_turn が再生を退けた。止まりかけの親が子にも出す LogWhileStopping は、stopThenSpawn の段で death_watch_debug_rejects_a_stopping_parent_that_logs_its_child が同じく退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47577081226/job/145852767097"
+    },
+    "before_fix": {
+      "target": "bug-1181",
+      "replay": "death-watch-debug-no-supervise",
+      "fixture_key": "noSuperviseTest",
+      "detail": "変異 NoSupervise は、親が子の Supervise の番に now supervising を出さない修正前の形を表し、startParentWithChild の段で now supervising の無い出力を期待する。実装は出すため、death_watch_debug_rejects_a_parent_without_its_supervise_turn がその段で再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47577081226/job/145852767097"
+    }
+  }
+}

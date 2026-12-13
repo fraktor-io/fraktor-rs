@@ -1,0 +1,3 @@
+{
+"bugPanicKeepsEndTest":[{"action":"init","lastResult":[],"lastVerdict":"none","blocks":[],"lastWithin":"none"},{"action":"enter(0, 40)","lastResult":[],"lastVerdict":"none","blocks":[{"end":{"#bigint":"40"},"min":{"#bigint":"0"}}],"lastWithin":"none"},{"action":"enter(0, 10)","lastResult":[],"lastVerdict":"none","blocks":[{"end":{"#bigint":"40"},"min":{"#bigint":"0"}},{"end":{"#bigint":"10"},"min":{"#bigint":"0"}}],"lastWithin":"none"},{"action":"bugPanicKeepsEnd","lastResult":[],"lastVerdict":"none","blocks":[{"end":{"#bigint":"40"},"min":{"#bigint":"0"}},{"end":{"#bigint":"10"},"min":{"#bigint":"0"}}],"lastWithin":"panicked"}]
+}

@@ -1,0 +1,11 @@
+[package]
+name = "ledger-domain"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "ledger-domain-verdicts"
+path = "src/main.rs"

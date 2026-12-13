@@ -1,0 +1,2096 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Replay PR events through the trigger and concurrency expressions of the PR workflows (#1411, #1453, #1457).
+
+No workflow starts a run on a PR title, body or base edit (#1411). A base
+change is caught by the merge group run instead: every required check is
+produced on `merge_group`, and ci.yml verifies that the group's base is on the
+first-parent chain of the head it tests.
+
+Security runs one job per run, and a push cancels only the run of an older
+head of the same PR; a re-run or a reopen never cancels the current head's
+run (#1453). Bug PR MBT skips the judgement only when its triage says the PR
+closes no bug (#1453).
+
+A PR to main that changes no Quint input leaves out quint's spec and fixture
+parts (#1457). Every other event runs them, and Fraktor CI Gate fails a merge
+group run that did not run and pass them. The gate before #1457 is replayed as
+the negative control.
+
+The check job warns when it takes more than half of its limit (#1543), from
+an env value that must equal its timeout-minutes.
+
+The fast gates run in a job of their own beside check's Rust steps (#2704).
+Fraktor CI Gate fails a run whose fast-gates job failed, was cancelled or was
+skipped, which ci.result counts as a pass; the gate before #2704 is replayed
+as the negative control.
+
+A push to main runs one CI at a time and a newer push replaces the waiting
+one; a call from main-pr-ci.yml and every other event take a group of their
+own (#1839). In a merge group, Fraktor CI Gate and quint-parts take a
+self-hosted runner (#1839).
+
+Each merge group cancels the unfinished merge group runs whose branch is gone
+and that were created before it (#1815). It leaves alone a run whose branch
+exists, a later run, a run of another event and a finished run, cancels
+nothing when the branches cannot be read, and reads each branch again before
+cancelling.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_quint_parts  # noqa: E402
+import quint_net_report  # noqa: E402
+from ci_quint_parts import SPEC_PARTS, choose, specs_output  # noqa: E402
+from gha_expr import evaluate  # noqa: E402
+from merge_group_sweep import GitHub, PollConfig, Run, runs_to_cancel, sweep  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+PR = 42
+PR_HEAD = "a" * 40
+REPOSITORY = "fraktor-io/fraktor-rs"
+
+
+def parse(text: str) -> dict:
+    workflow = yaml.safe_load(text)
+    workflow["on"] = workflow.pop(True, workflow.get("on"))
+    return workflow
+
+
+def load(name: str) -> dict:
+    return parse((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def sender(login: str) -> dict:
+    return {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"}
+
+
+def pr_event(action: str, login: str) -> tuple[str, dict]:
+    pr = {"number": PR, "head": {"sha": PR_HEAD, "repo": {"full_name": REPOSITORY}}}
+    return "pull_request", {"action": action, "sender": sender(login), "pull_request": pr}
+
+
+def context(event_name: str, payload: dict, run_id: int) -> dict:
+    github = {
+        "event_name": event_name,
+        "event": payload,
+        "run_id": str(run_id),
+        "run_attempt": "1",
+        "repository": REPOSITORY,
+    }
+    return {"github": github, "inputs": {}}
+
+
+class BugPrMbtTriggers(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("bug-pr-mbt.yml")
+
+    def group(self, event_name: str, payload: dict, attempt: str = "1") -> str:
+        ctx = context(event_name, payload, 3000)
+        ctx["github"]["run_attempt"] = attempt
+        return evaluate(self.workflow["concurrency"]["group"], ctx)
+
+    def test_body_edits_start_no_run(self):
+        self.assertNotIn("edited", self.workflow["on"]["pull_request"]["types"])
+
+    def test_pushes_share_the_pr_group_and_reruns_do_not(self):
+        event_name, payload = pr_event("synchronize", "j5ik2o")
+        self.assertEqual(self.group(event_name, payload), f"bug-pr-mbt-pr-{PR}")
+        self.assertEqual(self.group(event_name, payload, attempt="2"), "bug-pr-mbt-rerun-3000")
+        merge_group = {"merge_group": {"head_sha": "abc"}}
+        self.assertEqual(self.group("merge_group", merge_group), "bug-pr-mbt-merge-group-abc")
+
+    def test_every_run_starts_the_job(self):
+        self.assertNotIn("if", self.workflow["jobs"]["evidence"])
+
+
+STEP_STATUS = (("!cancelled()", "true"), ("cancelled()", "false"), ("always()", "true"), ("success()", "true"))
+
+
+def steps_run(job: dict, event_name: str, judge: str | None) -> list[str]:
+    """The steps of a job that run, the triage step's `judge` output given."""
+    github = {"event_name": event_name, "event": {"pull_request": {"number": PR}}}
+    ctx = {"github": github, "inputs": {}, "steps": {"triage": {"outputs": {} if judge is None else {"judge": judge}}}}
+    ran = []
+    for index, step in enumerate(job["steps"]):
+        condition = str(step.get("if", "true"))
+        for call, value in STEP_STATUS:
+            condition = condition.replace(call, value)
+        if evaluate(condition, ctx):
+            ran.append(step.get("id") or step.get("name") or f"checkout{index}")
+    return ran
+
+
+class BugPrMbtTriage(unittest.TestCase):
+    """A PR whose triage finds no bug ends before the full checkout; anything else is judged (#1453)."""
+
+    def setUp(self):
+        self.job = load("bug-pr-mbt.yml")["jobs"]["evidence"]
+        self.judge = self.job["steps"][-1]["name"]
+
+    def judged(self, event_name: str, judge: str | None) -> bool:
+        ran = steps_run(self.job, event_name, judge)
+        full_checkout = any(step.get("with", {}).get("fetch-depth") == 0 for step in self.job["steps"])
+        self.assertTrue(full_checkout)
+        return self.judge in ran
+
+    def test_only_a_pr_triaged_as_no_bug_skips_the_judgement(self):
+        self.assertFalse(self.judged("pull_request", "false"))
+        self.assertTrue(self.judged("pull_request", "true"))
+
+    def test_a_triage_fault_is_judged(self):
+        self.assertTrue(self.judged("pull_request", None))
+        triage_steps = [
+            step for step in self.job["steps"] if "github.event_name == 'pull_request'" in str(step.get("if", ""))
+        ]
+        self.assertEqual(len(triage_steps), 2)
+        for step in triage_steps:
+            self.assertTrue(step.get("continue-on-error"), step)
+
+    def test_a_merge_group_is_judged_without_the_triage(self):
+        ran = steps_run(self.job, "merge_group", None)
+        self.assertNotIn("triage", ran)
+        self.assertIn(self.judge, ran)
+
+    def test_skipping_unless_the_triage_says_judge_loses_a_fault_and_the_merge_group(self):
+        for step in self.job["steps"]:
+            if "steps.triage.outputs.judge" in str(step.get("if", "")):
+                step["if"] = "steps.triage.outputs.judge == 'true'"
+        self.assertFalse(self.judged("pull_request", None))
+        self.assertFalse(self.judged("merge_group", None))
+
+
+# The Security workflow on main before #1453, kept as the negative control:
+# `${{ github.workflow }}-${{ github.ref }}`, in the one expression the evaluator reads.
+BEFORE_SECURITY_GROUP = "${{ format('{0}-{1}', github.workflow, github.ref) }}"
+BEFORE_SECURITY_MATRIX = {"include": [{"scan": "vulnerabilities"}, {"scan": "secrets"}]}
+
+
+def security_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 4000) -> dict:
+    payload = {"action": action, "pull_request": {"number": number}}
+    github = {
+        "event_name": "pull_request",
+        "event": payload,
+        "ref": f"refs/pull/{number}/merge",
+        "workflow": "Security",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+def cancels(group: str, cancel, older: dict, newer: dict) -> bool:
+    """Whether `newer` cancels `older` when it arrives while `older` is in progress."""
+    return evaluate(group, older) == evaluate(group, newer) and bool(evaluate(str(cancel), newer))
+
+
+def runner_jobs(workflow: dict) -> int:
+    count = 0
+    for job in workflow["jobs"].values():
+        include = ((job.get("strategy") or {}).get("matrix") or {}).get("include")
+        count += len(include) if include else 1
+    return count
+
+
+class SecurityRuns(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("security.yml")
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def test_the_scans_stay_on_the_pr(self):
+        self.assertIn("synchronize", self.workflow["on"]["pull_request"]["types"])
+        self.assertIn("push", self.workflow["on"])
+
+    def test_a_push_cancels_the_run_of_the_older_head_of_the_same_pr_only(self):
+        older = security_run("synchronize", run_id=4000)
+        self.assertTrue(cancels(self.group, self.cancel, older, security_run("synchronize", run_id=4001)))
+        self.assertFalse(
+            cancels(self.group, self.cancel, older, security_run("synchronize", number=PR + 1, run_id=4001))
+        )
+
+    def test_a_rerun_or_a_reopen_never_cancels_the_run_of_the_current_head(self):
+        current = security_run("synchronize", run_id=4001)
+        self.assertFalse(
+            cancels(self.group, self.cancel, current, security_run("synchronize", attempt="2", run_id=4000))
+        )
+        self.assertFalse(cancels(self.group, self.cancel, current, security_run("reopened", run_id=4002)))
+
+    def test_before_a_rerun_cancelled_the_run_of_the_current_head(self):
+        current = security_run("synchronize", run_id=4001)
+        self.assertTrue(
+            cancels(BEFORE_SECURITY_GROUP, "true", current, security_run("synchronize", attempt="2", run_id=4000))
+        )
+
+    def test_one_runner_job_per_run_and_the_secrets_scan_runs_after_a_failed_scan(self):
+        self.assertEqual(runner_jobs(self.workflow), 1)
+        steps = {step.get("id"): step for step in self.workflow["jobs"]["trivy"]["steps"]}
+        self.assertIn("!cancelled()", steps["secrets"]["if"])
+        before = load("security.yml")
+        before["jobs"]["trivy"]["strategy"] = {"matrix": BEFORE_SECURITY_MATRIX}
+        self.assertEqual(runner_jobs(before), 2)
+
+
+DEFAULT_PR_TYPES = ["opened", "synchronize", "reopened"]
+PR_TRIGGERS = ("pull_request", "pull_request_target")
+# The workflow on main before #1411, kept as the negative control.
+BEFORE_BASE_CHANGE = """
+on:
+  pull_request:
+    branches: [main]
+    types: [edited]
+jobs:
+  require-new-head:
+    if: ${{ github.event.changes.base }}
+    runs-on: ubuntu-latest
+    steps: []
+"""
+# Required checks of main (branch protection) and where each is produced.
+REQUIRED_CHECKS = {
+    "Fraktor CI Gate": ("main-pr-ci.yml", "gate"),
+    "Quint Verify Gate": ("quint-verify.yml", "gate"),
+    "Lean Verify Gate": ("lean-verify.yml", "gate"),
+}
+MERGE_GROUP = {"github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}}, "inputs": {}}
+STATUS_FUNCTIONS = (("cancelled()", "false"), ("always()", "true"), ("success()", "true"))
+
+
+def edit_triggers(workflow: dict) -> list[str]:
+    """The PR triggers of a workflow that start a run when a PR's title, body or base is edited."""
+    found = []
+    for trigger in PR_TRIGGERS:
+        if trigger not in workflow["on"]:
+            continue
+        types = (workflow["on"][trigger] or {}).get("types", DEFAULT_PR_TYPES)
+        if "edited" in types:
+            found.append(trigger)
+    return found
+
+
+def runs_in_merge_group(condition) -> bool:
+    if condition is None:
+        return True
+    text = str(condition)
+    for call, value in STATUS_FUNCTIONS:
+        text = text.replace(call, value)
+    return bool(evaluate(text, MERGE_GROUP))
+
+
+def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
+    """Required checks that a merge group run would not produce on the group head."""
+    gaps = []
+    for check, (name, job_id) in REQUIRED_CHECKS.items():
+        workflow = workflows[name]
+        types = (workflow["on"].get("merge_group") or {}).get("types", ["checks_requested"])
+        if "merge_group" not in workflow["on"] or "checks_requested" not in types:
+            gaps.append(f"{check}: {name} does not run on merge_group")
+            continue
+        job = workflow["jobs"][job_id]
+        if not runs_in_merge_group(job.get("if")):
+            gaps.append(f"{check}: job {job_id} is skipped on merge_group")
+        if job.get("name") != check:
+            gaps.append(f"{check}: job {job_id} does not produce it")
+    ci = workflows["ci.yml"]["jobs"]["check"]
+    parents = [step for step in ci["steps"] if step.get("name") == "Verify merge group parents"]
+    if not runs_in_merge_group(ci.get("if")) or not parents or not runs_in_merge_group(parents[0].get("if")):
+        gaps.append("ci.yml: merge group parents are not verified")
+    return gaps
+
+
+def all_workflows() -> dict[str, dict]:
+    return {path.name: load(path.name) for path in sorted(WORKFLOWS.glob("*.yml"))}
+
+
+class PrEditTriggers(unittest.TestCase):
+    def test_no_workflow_starts_a_run_on_a_title_body_or_base_edit(self):
+        found = {name: edit_triggers(workflow) for name, workflow in all_workflows().items()}
+        self.assertEqual({name: t for name, t in found.items() if t}, {})
+
+    def test_the_base_change_workflow_before_started_a_run_on_every_edit(self):
+        self.assertEqual(edit_triggers(parse(BEFORE_BASE_CHANGE)), ["pull_request"])
+
+    def test_a_pr_trigger_without_types_takes_the_default_types(self):
+        self.assertEqual(edit_triggers(parse("on:\n  pull_request:\njobs: {}\n")), [])
+
+
+class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
+    def setUp(self):
+        self.workflows = all_workflows()
+
+    def test_every_required_check_is_produced_on_the_merge_group_head(self):
+        self.assertEqual(merge_group_gaps(self.workflows), [])
+
+    def test_dropping_merge_group_from_main_pr_ci_is_caught(self):
+        del self.workflows["main-pr-ci.yml"]["on"]["merge_group"]
+        self.assertEqual(
+            merge_group_gaps(self.workflows), ["Fraktor CI Gate: main-pr-ci.yml does not run on merge_group"]
+        )
+
+    def test_skipping_the_gate_on_merge_group_is_caught(self):
+        self.workflows["quint-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
+        self.assertEqual(merge_group_gaps(self.workflows), ["Quint Verify Gate: job gate is skipped on merge_group"])
+
+    def test_dropping_the_merge_group_parents_check_is_caught(self):
+        steps = self.workflows["ci.yml"]["jobs"]["check"]["steps"]
+        self.workflows["ci.yml"]["jobs"]["check"]["steps"] = [
+            step for step in steps if step.get("name") != "Verify merge group parents"
+        ]
+        self.assertEqual(merge_group_gaps(self.workflows), ["ci.yml: merge group parents are not verified"])
+
+    def test_a_gate_under_another_name_is_caught(self):
+        self.workflows["lean-verify.yml"]["jobs"]["gate"]["name"] = "Renamed Gate"
+        self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate does not produce it"])
+
+
+# One path of each kind of Quint input, and paths that are not one.
+SPEC_INPUT_PATHS = [
+    "crates/fraktor-actor/specs/fsm_timing.qnt",
+    "docs/design/specs/bounded_mailbox.qnt",
+    "crates/fraktor-actor/tests/fsm_timing_traces.json",
+    "crates/fraktor-actor/tests/fixtures/test_actor_ref/handle_traces.json",
+    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt",
+    "tools/no-std-reentry-verify/tests/execution_permit_traces.json",
+    "scripts/quint-check-specs.sh",
+    "scripts/quint_fixtures/death_watch.py",
+    "scripts/fsm_timing_clock_plan.py",
+    "scripts/boundary_close_traces.py",
+    "scripts/mailbox_selection_fixtures.py",
+    "scripts/condition_one_clones_sections.py",
+    "scripts/mbt_registry.py",
+    "mbt-replays.json",
+    "mbt-replays/ask-start.json",
+    "quint-verify.json",
+    "quint-verify/actor_selection_ask.json",
+    "ledger/mbt-targets.json",
+    "ledger/mbt-targets/BUG-1.json",
+    "package.json",
+    "package-lock.json",
+    "patches/@informalsystems+quint+0.35.0.patch",
+    ".github/actions/quint-evaluator/action.yml",
+    ".github/workflows/ci.yml",
+    "scripts/ci_quint_parts.py",
+    "mise.toml",
+    ".node-version",
+    ".nvmrc",
+    ".tool-versions",
+]
+OTHER_PATHS = [
+    "crates/fraktor-actor/src/lib.rs",
+    "crates/fraktor-actor/tests/ask_test.rs",
+    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/0x1756.txt.bak",
+    "crates/fraktor-actor/tests/fixtures/test_fsm_ref_decision/notes.txt",
+    "docs/fixtures/test_fsm_ref_decision/0x1756.txt",
+    "docs/design/merge-queue-heavy-jobs.md",
+    "scripts/check_pr.sh",
+    ".github/workflows/security.yml",
+]
+ALL_PARTS = ["specs", "mbt", "fixtures", "mutants"]
+# Fraktor CI Gate's step on main before #1457, kept as the negative control.
+BEFORE_GATE = """if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  exit 1
+fi
+"""
+
+
+def parts(event: str, base_ref: str, paths: list[str]) -> list[str]:
+    return list(dict.fromkeys(entry["part"] for entry in choose(event, base_ref, paths)))
+
+
+def unsharded_parts(matrix: list[dict]) -> list[str]:
+    """The parts of a matrix that leave out a shard, repeat one, or reuse a job name (#2541)."""
+    shards_of = {part: shards for part, _, shards in ci_quint_parts.PARTS}
+    bad = []
+    for part in dict.fromkeys(entry["part"] for entry in matrix):
+        legs = [entry for entry in matrix if entry["part"] == part]
+        if sorted(entry["shard"] for entry in legs) != list(range(1, shards_of[part] + 1)) or any(
+            entry["shards"] != shards_of[part] for entry in legs
+        ):
+            bad.append(part)
+    labels = [entry["label"] for entry in matrix]
+    return bad + (["duplicate labels"] if len(labels) != len(set(labels)) else [])
+
+
+def gate_script(workflow: dict) -> str:
+    return workflow["jobs"]["gate"]["steps"][0]["run"]
+
+
+def gate_passes(
+    script: str,
+    event: str,
+    specs: str,
+    ci: str = "success",
+    full_check: str = "true",
+    check: str = "success",
+    quint_ran: str = "true",
+    fast_gates: str = "success",
+) -> bool:
+    env = {
+        **os.environ,
+        "CI_RESULT": ci,
+        "CHECK_RESULT": check,
+        "FAST_GATES_RESULT": fast_gates,
+        "EVENT": event,
+        "FULL_CHECK": full_check,
+        "QUINT_SPECS": specs,
+        "QUINT_RAN": quint_ran,
+    }
+    return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
+
+
+def steps_of_part(job: dict, part: str) -> list[str]:
+    """The named steps of the quint job that run in one part of its matrix."""
+    ctx = {
+        "github": {"event_name": "merge_group"},
+        "inputs": {},
+        "matrix": {"part": part},
+        "env": {"MBT_BASE_SHA": "abc"},
+    }
+    ran = []
+    for step in job["steps"]:
+        condition = str(step.get("if", "true"))
+        for call, value in STATUS_FUNCTIONS + (("!false", "true"),):
+            condition = condition.replace(call, value)
+        if "name" in step and evaluate(condition, ctx):
+            ran.append(step["name"])
+    return ran
+
+
+class QuintSpecPartsOnPullRequests(unittest.TestCase):
+    """Runs with the merge group switch on (#1786), whatever value is committed."""
+
+    def setUp(self):
+        self.committed = ci_quint_parts.MERGE_GROUP_SELECTIVE
+        ci_quint_parts.MERGE_GROUP_SELECTIVE = True
+
+    def tearDown(self):
+        ci_quint_parts.MERGE_GROUP_SELECTIVE = self.committed
+
+    def test_a_pr_to_main_without_quint_inputs_runs_only_the_mbt_part(self):
+        self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
+
+    def test_every_kind_of_quint_input_runs_every_part(self):
+        for event, base_ref in (("pull_request", "main"), ("merge_group", "")):
+            with self.subTest(event=event):
+                missed = [path for path in SPEC_INPUT_PATHS if parts(event, base_ref, [path]) != ALL_PARTS]
+                self.assertEqual(missed, [])
+
+    def test_a_merge_group_without_quint_inputs_runs_only_the_mbt_part(self):
+        self.assertEqual(parts("merge_group", "", OTHER_PATHS), ["mbt"])
+        self.assertEqual(specs_output("merge_group", choose("merge_group", "", OTHER_PATHS)), "unchanged")
+        self.assertEqual(specs_output("pull_request", choose("pull_request", "main", OTHER_PATHS)), "false")
+
+    def test_the_switch_turns_the_merge_group_back_to_every_part(self):
+        ci_quint_parts.MERGE_GROUP_SELECTIVE = False
+        self.assertEqual(parts("merge_group", "", OTHER_PATHS), ALL_PARTS)
+        self.assertEqual(specs_output("merge_group", choose("merge_group", "", OTHER_PATHS)), "true")
+        self.assertEqual(parts("pull_request", "main", OTHER_PATHS), ["mbt"])
+
+    def test_other_events_run_every_part_whatever_changed(self):
+        for event, base_ref in (("push", ""), ("workflow_dispatch", ""), ("pull_request", "j5ik2o/stack")):
+            with self.subTest(event=event, base_ref=base_ref):
+                self.assertEqual(parts(event, base_ref, []), ALL_PARTS)
+
+    def test_the_mbt_part_keeps_the_job_id_the_replays_name(self):
+        jobs = load("ci.yml")["jobs"]
+        named = {json.loads(path.read_text(encoding="utf-8"))["job"] for path in (ROOT / "mbt-replays").glob("*.json")}
+        self.assertEqual(sorted(named - set(jobs)), [])
+        self.assertNotIn("mbt", SPEC_PARTS)
+
+    def test_the_quint_matrix_comes_from_the_chosen_parts(self):
+        workflow = load("ci.yml")
+        quint = workflow["jobs"]["quint"]
+        self.assertEqual(quint["needs"], "quint-parts")
+        self.assertEqual(quint["strategy"]["matrix"]["include"], "${{ fromJSON(needs.quint-parts.outputs.matrix) }}")
+        # quint runs when quint-parts succeeded, which skips a Markdown-only pull_request.
+        self.assertIn("needs.quint-parts.result == 'success'", quint["if"])
+        self.assertIn("needs.pr-ci-jobs.outputs.docs-only != 'true'", workflow["jobs"]["quint-parts"]["if"])
+        outputs = workflow["on"]["workflow_call"]["outputs"]
+        self.assertEqual(outputs["quint-specs"]["value"], "${{ jobs.quint-parts.outputs.specs }}")
+        env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
+        self.assertEqual(env["QUINT_SPECS"], "${{ needs.ci.outputs.quint-specs }}")
+        self.assertEqual(env["CI_RESULT"], "${{ needs.ci.result }}")
+
+    def test_the_last_step_of_every_part_reports_that_it_ran(self):
+        # Fraktor CI Gate requires quint-ran=true (#2477); a step added after it would run unchecked.
+        workflow = load("ci.yml")
+        quint = workflow["jobs"]["quint"]
+        last = quint["steps"][-1]
+        self.assertEqual((last.get("id"), last.get("if")), ("ran", None))
+        self.assertIn('echo "ran=true"', last["run"])
+        for part in ("specs", "mbt", "fixtures"):
+            self.assertEqual(steps_of_part(quint, part)[-1], last["name"], part)
+        self.assertEqual(quint["outputs"]["ran"], "${{ steps.ran.outputs.ran }}")
+        outputs = workflow["on"]["workflow_call"]["outputs"]
+        self.assertEqual(outputs["quint-ran"]["value"], "${{ jobs.quint.outputs.ran }}")
+        env = load("main-pr-ci.yml")["jobs"]["gate"]["steps"][0]["env"]
+        self.assertEqual(env["QUINT_RAN"], "${{ needs.ci.outputs.quint-ran }}")
+
+    def test_each_spec_part_runs_its_checks(self):
+        job = load("ci.yml")["jobs"]["quint"]
+        self.assertIn("quint typecheck, test, and a short run", steps_of_part(job, "specs"))
+        self.assertTrue(
+            {"quint mutants of condition_one_clones.qnt", "quint mutants of actor_termination.qnt"}
+            <= set(steps_of_part(job, "mutants"))
+        )
+        self.assertIn("quint run fixtures match the specs", steps_of_part(job, "fixtures"))
+
+    def test_every_matrix_holds_every_shard_of_each_chosen_part(self):
+        # quint-ran comes from any one leg of the matrix, so a part must never run without one of its shards.
+        cases = [
+            (event, base_ref, paths)
+            for event, base_ref in (
+                ("pull_request", "main"),
+                ("merge_group", ""),
+                ("push", ""),
+                ("workflow_dispatch", ""),
+            )
+            for paths in ([], OTHER_PATHS, SPEC_INPUT_PATHS[:1])
+        ]
+        for event, base_ref, paths in cases:
+            with self.subTest(event=event, paths=paths[:1]):
+                self.assertEqual(unsharded_parts(choose(event, base_ref, paths)), [])
+        self.assertEqual(unsharded_parts(ci_quint_parts.matrix_of([p for p, _, _ in ci_quint_parts.PARTS])), [])
+        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 3, "fixtures": 3})
+
+    def test_a_matrix_without_a_shard_is_caught(self):
+        matrix = choose("push", "", [])
+        for index, entry in enumerate(matrix):
+            if entry["shards"] > 1:
+                with self.subTest(label=entry["label"]):
+                    self.assertEqual(unsharded_parts(matrix[:index] + matrix[index + 1 :]), [entry["part"]])
+        self.assertEqual(unsharded_parts(matrix + matrix[:1]), [matrix[0]["part"], "duplicate labels"])
+
+    def test_each_shard_has_its_own_job_name_and_passes_its_shard_on(self):
+        job = load("ci.yml")["jobs"]["quint"]
+        self.assertEqual(job["name"], "quint (${{ matrix.label }})")
+        legs = [(entry["label"], entry["timeout"]) for entry in choose("push", "", [])]
+        self.assertEqual(
+            legs,
+            [
+                ("specs 1/3", 20),
+                ("specs 2/3", 20),
+                ("specs 3/3", 20),
+                ("mbt", 15),
+                ("fixtures 1/3", 25),
+                ("fixtures 2/3", 25),
+                ("fixtures 3/3", 25),
+                ("mutants", 5),
+            ],
+        )
+        for name in ("quint typecheck, test, and a short run", "quint run fixtures match the specs"):
+            step = next(step for step in job["steps"] if step.get("name") == name)
+            self.assertEqual(
+                step["env"], {"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"}, name
+            )
+        fixtures = next(step for step in job["steps"] if step.get("name") == "quint run fixtures match the specs")
+        self.assertEqual(fixtures["run"].strip(), "python3 scripts/quint_fixture_checks.py")
+
+    def test_a_spec_check_that_never_runs_is_caught(self):
+        job = load("ci.yml")["jobs"]["quint"]
+        for step in job["steps"]:
+            if step.get("name") == "quint run fixtures match the specs":
+                step["if"] = "${{ matrix.part == 'fixture' }}"
+        self.assertNotIn("quint run fixtures match the specs", steps_of_part(job, "fixtures"))
+
+    def test_the_script_reads_the_files_of_the_test_merge_commit(self):
+        with tempfile.TemporaryDirectory() as repo:
+
+            def git(*args):
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                )
+
+            git("init", "-q", "-b", "main")
+            Path(repo, "README.md").write_text("base\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            git("checkout", "-q", "-b", "topic")
+            Path(repo, "crates/a/specs").mkdir(parents=True)
+            Path(repo, "crates/a/specs/x.qnt").write_text("module x {}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "spec")
+            git("checkout", "-q", "main")
+            Path(repo, "other.txt").write_text("main moved\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "main")
+            git("merge", "-q", "--no-ff", "-m", "merge", "topic")
+            # A copy with the merge group switch on, whatever value is committed.
+            source = (Path(__file__).resolve().parent / "ci_quint_parts.py").read_text(encoding="utf-8")
+            switched = re.sub(
+                r"^MERGE_GROUP_SELECTIVE = (True|False)$",
+                "MERGE_GROUP_SELECTIVE = True",
+                source,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            self.assertNotEqual(switched.count("MERGE_GROUP_SELECTIVE = True"), 0)
+            tools = tempfile.mkdtemp()
+            self.addCleanup(lambda: __import__("shutil").rmtree(tools, ignore_errors=True))
+            script = str(Path(tools, "ci_quint_parts.py"))
+            Path(script).write_text(switched, encoding="utf-8")
+
+            def run(*args: str) -> str:
+                env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
+                return subprocess.run(
+                    [sys.executable, script, *args], cwd=repo, env=env, check=True, capture_output=True, text=True
+                ).stdout
+
+            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            git("checkout", "-q", "-b", "plain", "main~1")
+            Path(repo, "lib.rs").write_text("fn f() {}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "rust")
+            self.assertIn("specs=false", run("--event", "pull_request", "--base-ref", "main"))
+            # A spec whose name git quotes in --name-only output (a double
+            # quote, a newline) still counts; the quoted name ends in `"`.
+            git("checkout", "-q", "-b", "quoted", "main~1")
+            Path(repo, 'q"uote.qnt').write_text("module q {}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "quoted spec")
+            quoted = subprocess.run(
+                ["git", "-c", "core.quotepath=false", "diff", "--name-only", "HEAD^1", "HEAD"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            self.assertTrue(quoted.strip().endswith('.qnt"'), quoted)
+            self.assertIn("specs=true", run("--event", "pull_request", "--base-ref", "main"))
+            git("checkout", "-q", "plain")
+            # Without the group's base the merge group runs every part.
+            self.assertIn("specs=true", run("--event", "merge_group"))
+            # A merge group of two PRs: the base is two commits back, so the
+            # head's first parent alone would miss the spec of the first PR.
+            git("remote", "add", "origin", repo)
+            git("checkout", "-q", "-b", "group", "main")
+            Path(repo, "lib2.rs").write_text("fn g() {}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "second PR")
+            base = subprocess.run(
+                ["git", "rev-parse", "main~1"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", base))
+            head_parent = subprocess.run(
+                ["git", "rev-parse", "HEAD~1"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            self.assertIn("specs=unchanged", run("--event", "merge_group", "--merge-group-base", head_parent))
+            # A base that cannot be fetched runs every part.
+            self.assertIn("specs=true", run("--event", "merge_group", "--merge-group-base", "0" * 40))
+
+
+BEFORE_GATE_1778 = """if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$FULL_CHECK" != true ]]; then
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$QUINT_SPECS" != unchanged && "$QUINT_SPECS" != true ]]; then
+  exit 1
+fi"""
+
+
+# The gate of origin/main before #2477, which read no output of the quint job.
+GATE_BEFORE_2477 = r"""if [[ "$EVENT" == pull_request && "$DOCS_ONLY" == true ]]; then
+  if [[ "$CI_RESULT" != success || "$DOCS_CHECK_RESULT" != success ]]; then
+    printf 'Required CI for a Markdown-only change returned workflow=%s, docs-check=%s\n' \
+      "${CI_RESULT:-<missing>}" "${DOCS_CHECK_RESULT:-<missing>}" >&2
+    exit 1
+  fi
+  printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
+  exit 0
+fi
+if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  printf 'Required CI returned workflow=%s, check=%s\n' \
+    "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" >&2
+  exit 1
+fi
+printf 'event=%s full-check=%s quint-specs=%s\n' \
+  "$EVENT" "${FULL_CHECK:-<missing>}" "${QUINT_SPECS:-<missing>}"
+if [[ "$FULL_CHECK" != true ]]; then
+  printf 'Both pull_request and merge_group runs must run the full check: event=%s full-check=%s\n' \
+    "$EVENT" "${FULL_CHECK:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$QUINT_SPECS" == unchanged ]]; then
+  reason='The merge group changes no Quint input, so quint (specs) and (fixtures) did not run; the push to main runs them.'
+  printf '::notice::%s\n' "$reason"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+elif [[ "$EVENT" == merge_group && "$QUINT_SPECS" != true ]]; then
+  printf 'A merge group run must run quint specs and fixtures (or report unchanged): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+elif [[ "$EVENT" == pull_request && "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+fi"""
+
+
+class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
+    def setUp(self):
+        self.script = gate_script(load("main-pr-ci.yml"))
+
+    def test_a_pr_passes_with_full_check_and_quint_parts(self):
+        self.assertTrue(gate_passes(self.script, "pull_request", "false", full_check="true"))
+        self.assertTrue(gate_passes(self.script, "pull_request", "true", full_check="true"))
+
+    def test_a_pr_fails_when_full_check_is_not_true(self):
+        # Negative control 1 (#2043): #1778's gate allowed FULL_CHECK=false on pull_request;
+        # the new gate rejects it.
+        self.assertTrue(gate_passes(BEFORE_GATE_1778, "pull_request", "false", full_check="false"))
+        for full_check in ("false", ""):
+            with self.subTest(full_check=full_check):
+                self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check=full_check))
+
+    def test_a_pr_fails_when_quint_parts_was_skipped(self):
+        # Negative control 2 (#2043): pull_request must report quint-specs as true or false.
+        self.assertTrue(gate_passes(BEFORE_GATE_1778, "pull_request", "", full_check="true"))
+        for specs in ("", "skipped", "unchanged"):
+            with self.subTest(specs=specs):
+                self.assertFalse(gate_passes(self.script, "pull_request", specs, full_check="true"))
+
+    def test_a_pr_fails_when_check_fails(self):
+        self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", check="failure"))
+
+    def test_a_merge_group_run_passes_with_the_spec_parts_and_full_check(self):
+        self.assertTrue(gate_passes(self.script, "merge_group", "true", full_check="true"))
+
+    def test_a_merge_group_without_quint_inputs_passes_with_the_reason(self):
+        env = {
+            **os.environ,
+            "CI_RESULT": "success",
+            "CHECK_RESULT": "success",
+            "FAST_GATES_RESULT": "success",
+            "EVENT": "merge_group",
+            "FULL_CHECK": "true",
+            "QUINT_SPECS": "unchanged",
+            "QUINT_RAN": "true",
+            "GITHUB_STEP_SUMMARY": "",
+        }
+        result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("changes no Quint input", result.stdout)
+
+    def test_unchanged_does_not_excuse_a_failed_run(self):
+        # Negative control 3 (#2043): skipped secondary jobs yield CI_RESULT=success,
+        # but a core job failure must still fail the gate.
+        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", ci="failure"))
+        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", check="failure"))
+
+    def test_unchanged_does_not_excuse_a_merge_group_without_the_full_check(self):
+        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", full_check="false"))
+
+    def test_a_merge_group_run_without_the_spec_parts_fails(self):
+        for specs in ("false", "", "skipped"):
+            with self.subTest(specs=specs):
+                self.assertFalse(gate_passes(self.script, "merge_group", specs, full_check="true"))
+
+    def test_a_merge_group_run_without_the_full_check_fails(self):
+        for full_check in ("false", ""):
+            with self.subTest(full_check=full_check):
+                self.assertFalse(gate_passes(self.script, "merge_group", "true", full_check=full_check))
+
+    def test_a_failed_spec_part_fails_the_gate(self):
+        self.assertFalse(gate_passes(self.script, "merge_group", "true", ci="failure", full_check="true"))
+
+    def test_a_run_whose_quint_job_was_skipped_fails(self):
+        # Negative control (#2477): the gate of origin/main passed run 48770167268,
+        # whose quint job was skipped while quint-parts reported specs=true.
+        self.assertTrue(gate_passes(GATE_BEFORE_2477, "merge_group", "true", quint_ran=""))
+        for event, specs in (("merge_group", "true"), ("merge_group", "unchanged"), ("pull_request", "false")):
+            for ran in ("", "false"):
+                with self.subTest(event=event, specs=specs, ran=ran):
+                    self.assertFalse(gate_passes(self.script, event, specs, quint_ran=ran))
+
+    def test_the_gate_before_let_a_merge_group_run_through_without_them(self):
+        self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "false", full_check="false"))
+        self.assertTrue(gate_passes(BEFORE_GATE, "merge_group", "", full_check=""))
+
+
+# The gate of origin/main before #2704, which read no output of the fast-gates job.
+GATE_BEFORE_2704 = r"""if [[ "$EVENT" == pull_request && "$DOCS_ONLY" == true ]]; then
+  if [[ "$CI_RESULT" != success || "$DOCS_CHECK_RESULT" != success ]]; then
+    printf 'Required CI for a Markdown-only change returned workflow=%s, docs-check=%s\n' \
+      "${CI_RESULT:-<missing>}" "${DOCS_CHECK_RESULT:-<missing>}" >&2
+    exit 1
+  fi
+  printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
+  exit 0
+fi
+if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  printf 'Required CI returned workflow=%s, check=%s\n' \
+    "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" >&2
+  exit 1
+fi
+printf 'event=%s full-check=%s quint-specs=%s quint-ran=%s\n' \
+  "$EVENT" "${FULL_CHECK:-<missing>}" "${QUINT_SPECS:-<missing>}" "${QUINT_RAN:-<missing>}"
+if [[ "$QUINT_RAN" != true ]]; then
+  printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
+    "$EVENT" "${QUINT_RAN:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$FULL_CHECK" != true ]]; then
+  printf 'Both pull_request and merge_group runs must run the full check: event=%s full-check=%s\n' \
+    "$EVENT" "${FULL_CHECK:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$QUINT_SPECS" == unchanged ]]; then
+  reason='The merge group changes no Quint input, so quint (specs) and (fixtures) did not run; the push to main runs them.'
+  printf '::notice::%s\n' "$reason"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+elif [[ "$EVENT" == merge_group && "$QUINT_SPECS" != true ]]; then
+  printf 'A merge group run must run quint specs and fixtures (or report unchanged): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+elif [[ "$EVENT" == pull_request && "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+fi"""
+
+
+class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
+    """Fraktor CI Gate fails a run whose fast-gates job did not pass (#2704)."""
+
+    def setUp(self):
+        self.script = gate_script(load("main-pr-ci.yml"))
+
+    def test_a_run_whose_both_jobs_passed_passes(self):
+        for event, specs in (("pull_request", "false"), ("merge_group", "true")):
+            with self.subTest(event=event):
+                self.assertTrue(gate_passes(self.script, event, specs))
+
+    def test_a_run_whose_fast_gates_job_did_not_pass_fails(self):
+        # ci.result is success when the job was skipped; the gate before
+        # #2704 passed such a run, and the gate now fails it. A failed or
+        # cancelled job fails ci.result too, so that row holds the gate's
+        # own check of the output alone.
+        for event, specs in (("pull_request", "false"), ("merge_group", "true"), ("merge_group", "unchanged")):
+            for result in ("failure", "cancelled", "skipped", ""):
+                with self.subTest(event=event, specs=specs, fast_gates=result):
+                    self.assertTrue(gate_passes(GATE_BEFORE_2704, event, specs, fast_gates=result))
+                    self.assertFalse(gate_passes(self.script, event, specs, fast_gates=result))
+
+    def test_a_failed_check_still_fails_the_gate(self):
+        for event, specs in (("pull_request", "false"), ("merge_group", "true")):
+            for ci, check in (("failure", "success"), ("success", "failure"), ("failure", "skipped")):
+                with self.subTest(event=event, ci=ci, check=check):
+                    self.assertFalse(gate_passes(self.script, event, specs, ci=ci, check=check))
+
+    def test_a_markdown_only_pr_needs_no_fast_gates_job(self):
+        # docs-check runs the fast gates for a Markdown-only change in place of
+        # check and fast-gates, which both skip it.
+        env = {
+            **os.environ,
+            "CI_RESULT": "success",
+            "EVENT": "pull_request",
+            "DOCS_ONLY": "true",
+            "DOCS_CHECK_RESULT": "success",
+            "FAST_GATES_RESULT": "",
+            "CHECK_RESULT": "",
+        }
+        self.assertEqual(subprocess.run(["bash", "-c", self.script], env=env, capture_output=True).returncode, 0)
+
+
+CORE_CI_JOBS = ("check", "fast-gates", "quint-parts", "quint")
+PR_AND_PUSH_ONLY_CI_JOBS = (
+    "no-std-reentry",
+    "kernel-no-std",
+    "id-allocator",
+    "execution-host-link-check",
+    "embedded-link-check",
+    "fsm-timer-scan-coverage",
+    "condition-one-coverage",
+    "windows",
+)
+SELF_HOSTED_PR_JOBS = (
+    "check",
+    "fast-gates",
+    "quint-parts",
+    "quint",
+    "no-std-reentry",
+    "kernel-no-std",
+    "embedded-link-check",
+    "fsm-timer-scan-coverage",
+    "condition-one-coverage",
+)
+
+
+def ci_job_runs(jobs: dict, name: str, event_name: str, base_ref: str = "", jobs_input: str = "all") -> bool:
+    """Whether job `name` runs, its needs run first as GitHub runs them.
+
+    A job whose `if` holds no `always()` or `cancelled()` is skipped when any
+    ancestor was skipped, however its direct needs ended (#2477). Outputs of
+    the needs are left empty.
+    """
+    ctx = {"github": {"event_name": event_name, "base_ref": base_ref}, "inputs": {"jobs": jobs_input}}
+    ran: dict[str, bool] = {}
+
+    def ancestors(job_name: str) -> set[str]:
+        needs = jobs[job_name].get("needs") or []
+        direct = [needs] if isinstance(needs, str) else list(needs)
+        return set(direct).union(*(ancestors(need) for need in direct))
+
+    def runs(job_name: str) -> bool:
+        if job_name not in ran:
+            job = jobs[job_name]
+            needs = job.get("needs") or []
+            direct = [needs] if isinstance(needs, str) else list(needs)
+            condition = str(job.get("if", "success()"))
+            if not re.search(r"\b(?:always|cancelled)\s*\(", condition) and not all(map(runs, ancestors(job_name))):
+                ran[job_name] = False
+                return False
+            results = {need: {"result": "success" if runs(need) else "skipped", "outputs": {}} for need in direct}
+            for call, value in STATUS_FUNCTIONS:
+                condition = condition.replace(call, value)
+            ran[job_name] = bool(evaluate(condition, {**ctx, "needs": results}))
+        return ran[job_name]
+
+    return runs(name)
+
+
+def check_steps_run(job: dict, event_name: str, base_ref: str = "") -> list[str]:
+    ctx = {"github": {"event_name": event_name, "base_ref": base_ref}, "inputs": {}, "env": {"MBT_BASE_SHA": "abc"}}
+    ran = []
+    for step in job["steps"]:
+        condition = str(step.get("if", "true"))
+        for call, value in STATUS_FUNCTIONS + (("!false", "true"),):
+            condition = condition.replace(call, value)
+        if "name" in step and evaluate(condition, ctx):
+            ran.append(step["name"])
+    return ran
+
+
+class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
+    """PRs run the full matrix (heavy Linux on fraktor-pr); merge_group runs core self-hosted jobs only (#2043)."""
+
+    def setUp(self):
+        self.ci = load("ci.yml")
+        self.main_pr_ci = load("main-pr-ci.yml")
+
+    def test_merge_group_runs_core_jobs_only_and_skips_secondary_matrix(self):
+        jobs = self.ci["jobs"]
+        for name in CORE_CI_JOBS:
+            with self.subTest(core=name):
+                self.assertTrue(ci_job_runs(jobs, name, "merge_group"))
+        for name in PR_AND_PUSH_ONLY_CI_JOBS:
+            with self.subTest(skipped=name):
+                self.assertFalse(ci_job_runs(jobs, name, "merge_group"))
+
+    def test_pr_push_and_dispatch_run_all_jobs(self):
+        jobs = self.ci["jobs"]
+        for event_name, base_ref in (
+            ("pull_request", "main"),
+            ("pull_request", "j5ik2o/stack"),
+            ("push", ""),
+            ("workflow_dispatch", ""),
+        ):
+            for name in (*CORE_CI_JOBS, *PR_AND_PUSH_ONLY_CI_JOBS):
+                with self.subTest(event=event_name, base_ref=base_ref, job=name):
+                    self.assertTrue(ci_job_runs(jobs, name, event_name, base_ref))
+
+    def test_both_pr_and_merge_group_run_all_full_steps_in_check(self):
+        required = {
+            "check": {
+                "Ignored tests name no issue this PR closes (#1557)",
+                "cargo test",
+                "cargo clippy",
+                "cargo fmt",
+                "cargo check (no_std, thumbv7em)",
+                "syn checker",
+                "MBT replays are selected",
+            },
+            "fast-gates": {
+                "Fetch the commits the gates compare with",
+                "Fast gates (python, ledger, license, hygiene)",
+                "check:aislop",
+            },
+        }
+        for event_name, base_ref in (("pull_request", "main"), ("merge_group", "")):
+            for job, steps in required.items():
+                with self.subTest(event=event_name, job=job):
+                    ran = set(check_steps_run(self.ci["jobs"][job], event_name, base_ref))
+                    self.assertNotIn("Light static checks (PR to main)", ran)
+                    self.assertTrue(steps <= ran, steps - ran)
+            # Each half runs its steps once: check no longer runs the fast gates (#2704).
+            check_ran = set(check_steps_run(self.ci["jobs"]["check"], event_name, base_ref))
+            self.assertFalse(check_ran & {"Fast gates (python, ledger, license, hygiene)", "check:aislop"}, event_name)
+
+    def test_the_fast_gates_job_runs_where_check_runs(self):
+        # The halves of the check before #2704 run together: the same needs,
+        # if and runner, so neither runs without the other.
+        check, fast_gates = self.ci["jobs"]["check"], self.ci["jobs"]["fast-gates"]
+        for key in ("needs", "if", "runs-on"):
+            with self.subTest(key=key):
+                self.assertEqual(fast_gates[key], check[key])
+
+    def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
+        # Negative control (#2477): without `!cancelled()` the job is skipped
+        # with pr-ci-jobs in every merge group and push to main. ci.result
+        # counts it as a pass, so only the gate's FAST_GATES_RESULT would see it.
+        jobs = self.ci["jobs"]
+        stripped = {
+            **jobs,
+            "fast-gates": {**jobs["fast-gates"], "if": jobs["fast-gates"]["if"].replace("!cancelled() && ", "")},
+        }
+        self.assertNotEqual(stripped["fast-gates"]["if"], jobs["fast-gates"]["if"])
+        for event_name in ("merge_group", "push"):
+            with self.subTest(event=event_name):
+                self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name))
+                self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name))
+        self.assertTrue(ci_job_runs(stripped, "fast-gates", "pull_request", "main"))
+
+    def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
+        job = self.ci["jobs"]["fast-gates"]
+        last = job["steps"][-1]
+        self.assertEqual(last.get("id"), "aislop")
+        self.assertNotIn("if", last)
+        self.assertNotIn("continue-on-error", last)
+        self.assertEqual(job["outputs"]["last-step-result"], "${{ steps.aislop.outcome }}")
+        outputs = self.ci["on"]["workflow_call"]["outputs"]
+        self.assertEqual(outputs["fast-gates-result"]["value"], "${{ jobs.fast-gates.outputs.last-step-result }}")
+        env = self.main_pr_ci["jobs"]["gate"]["steps"][0]["env"]
+        self.assertEqual(env["FAST_GATES_RESULT"], "${{ needs.ci.outputs.fast-gates-result }}")
+
+    def test_full_check_output_is_wired_to_the_gate(self):
+        outputs = self.ci["on"]["workflow_call"]["outputs"]
+        self.assertEqual(outputs["full-check"]["value"], "${{ jobs.check.outputs.full-check }}")
+        env = self.main_pr_ci["jobs"]["gate"]["steps"][0]["env"]
+        self.assertEqual(env["FULL_CHECK"], "${{ needs.ci.outputs.full-check }}")
+
+    def test_same_repo_pr_uses_fraktor_pr_and_fork_pr_never_uses_self_hosted(self):
+        # Negative control 4 (#2043): fork PRs must never resolve to self-hosted on any job.
+        same_pr = ci_context("pull_request", head_repo="fraktor-io/fraktor-rs")
+        fork_pr = ci_context("pull_request", head_repo="attacker/fraktor-rs")
+        deleted_fork_pr = ci_context("pull_request", head_repo=None)
+
+        for name in SELF_HOSTED_PR_JOBS:
+            runs_on = self.ci["jobs"][name]["runs-on"]
+            self.assertEqual(evaluate(runs_on, same_pr), SELF_HOSTED_PR_LABELS, name)
+            self.assertEqual(evaluate(runs_on, fork_pr), "ubuntu-latest", name)
+            self.assertEqual(evaluate(runs_on, deleted_fork_pr), "ubuntu-latest", name)
+            self.assertEqual(evaluate(runs_on, ci_context("push")), "ubuntu-latest", name)
+
+        # execution-host-link-check: ubuntu-latest row uses fraktor-pr for same-repo PR,
+        # ubuntu-latest for fork PR; macos-15-intel always stays macos-15-intel.
+        link_runs_on = self.ci["jobs"]["execution-host-link-check"]["runs-on"]
+        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "ubuntu-latest"}}), "ubuntu-latest")
+        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
+        self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
+
+        # Gate runs on ubuntu-latest for all PRs (same-repo, fork, deleted fork) (#2081).
+        gate_runs_on = self.main_pr_ci["jobs"]["gate"]["runs-on"]
+        self.assertEqual(evaluate(gate_runs_on, same_pr), "ubuntu-latest")
+        self.assertEqual(evaluate(gate_runs_on, fork_pr), "ubuntu-latest")
+        self.assertEqual(evaluate(gate_runs_on, deleted_fork_pr), "ubuntu-latest")
+
+        # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
+        unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
+            "&& github.event.pull_request.head.repo.full_name == github.repository", ""
+        )
+        self.assertEqual(evaluate(unguarded, fork_pr), SELF_HOSTED_PR_LABELS)
+
+    def test_check_workflows_check_pr_matches_updated_ci(self):
+        # Negative control 5 (#2043): check_workflows_check_pr STEPS must drop the removed light step.
+        import check_workflows_check_pr
+
+        self.assertNotIn("Light static checks (PR to main)", check_workflows_check_pr.STEPS)
+        self.assertEqual(check_workflows_check_pr.step_messages(self.ci), [])
+        self.assertEqual(check_workflows_check_pr.job_messages(self.ci), [])
+
+
+class QuintNetReport(unittest.TestCase):
+    """The push net names the failed part, the PR and the switch (#1786)."""
+
+    actions_user = {"id": 41898282, "login": "github-actions[bot]"}
+
+    def report_run(
+        self, run_id, jobs, annotations, *, issues=None, attempt=1, status=0, sha="a" * 40, create_error_part=None
+    ):
+        repo = "fraktor-io/fraktor-rs"
+        issues = {} if issues is None else issues
+        created = []
+        responses = {
+            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs": [{"total_count": len(jobs), "jobs": jobs}],
+            f"repos/{repo}/actions/workflows/ci.yml/runs": {"workflow_runs": []},
+        }
+        for job_id, messages in annotations.items():
+            endpoint = f"repos/{repo}/check-runs/{job_id}/annotations"
+            if isinstance(messages, subprocess.SubprocessError):
+                responses[endpoint] = messages
+            else:
+                responses[endpoint] = [
+                    [{"path": ".github", "annotation_level": "failure", "message": message} for message in messages]
+                ]
+
+        def fake_gh(*args, timeout=None):
+            if args[:2] == ("issue", "create"):
+                title = args[args.index("--title") + 1]
+                if create_error_part and create_error_part in title:
+                    raise subprocess.CalledProcessError(1, "gh issue create")
+                number = max(issues, default=0) + 1
+                body = args[args.index("--body") + 1]
+                issues[number] = {
+                    "body": body,
+                    "title": title,
+                    "state": "open",
+                    "user": self.actions_user,
+                    "comments": [],
+                }
+                created.append(body)
+                return f"https://github.com/{repo}/issues/{number}"
+            if args[:2] == ("issue", "comment"):
+                number = int(args[2])
+                issues[number].setdefault("comments", []).append(args[args.index("--body") + 1])
+                return f"https://github.com/{repo}/issues/{number}#issuecomment-1"
+            if args[-2:] == ("--jq", ".commit.message"):
+                return "Merge (#123)"
+            endpoint, _, query = args[-1].partition("?")
+            if endpoint == f"repos/{repo}/issues":
+                return json.dumps(
+                    [
+                        [
+                            {
+                                "number": number,
+                                **issue,
+                                "comments": len(issue.get("comments", [])) + len(issue.get("other_comments", [])),
+                            }
+                            for number, issue in sorted(issues.items())
+                            if "state=open" not in query or issue["state"] == "open"
+                        ]
+                    ]
+                )
+            if "/issues/" in endpoint and endpoint.endswith("/comments"):
+                issue = issues[int(endpoint.split("/")[-2])]
+                if issue.get("comments_error"):
+                    raise subprocess.CalledProcessError(1, "gh api")
+                own = [{"body": comment, "user": self.actions_user} for comment in issue.get("comments", [])]
+                return json.dumps([own + issue.get("other_comments", [])])
+            response = responses[endpoint]
+            if isinstance(response, subprocess.SubprocessError):
+                raise response
+            return json.dumps(response)
+
+        env = {
+            "GITHUB_REPOSITORY": repo,
+            "RUN_ID": str(run_id),
+            "RUN_ATTEMPT": str(attempt),
+            "RUN_URL": f"https://github.com/{repo}/actions/runs/{run_id}",
+            "HEAD_SHA": sha,
+        }
+        with (
+            patch.dict(os.environ, env),
+            patch.object(quint_net_report, "gh", side_effect=fake_gh),
+            patch("sys.stdout"),
+            patch("sys.stderr"),
+        ):
+            self.assertEqual(quint_net_report.main(), status)
+        return created
+
+    def cancelled_job(self, name, job_id, runner_id, started, completed):
+        return {
+            "id": job_id,
+            "name": name,
+            "conclusion": "cancelled",
+            "runner_id": runner_id,
+            "started_at": started,
+            "completed_at": completed,
+        }
+
+    def test_reports_the_two_december_11_spec_timeouts(self):
+        # Fields captured from each attempt's Jobs API and its job's Checks API.
+        runs = (
+            (48727941304, 149792383637, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z"),
+            (48733048763, 149806781668, 1000081042, "2026-12-11T07:02:35Z", "2026-12-11T07:22:51Z"),
+        )
+        for run_id, job_id, runner_id, started, completed in runs:
+            with self.subTest(run=run_id):
+                jobs = [self.cancelled_job("quint (specs)", job_id, runner_id, started, completed)]
+                messages = ["The job has exceeded the maximum execution time of 20m0s", "The operation was canceled."]
+                issues = self.report_run(run_id, jobs, {job_id: messages})
+                self.assertEqual(len(issues), 1)
+                self.assertIn("- quint (specs)（時間切れ）", issues[0])
+
+    def test_reuses_an_open_issue_for_the_same_timeout_across_commits(self):
+        issues = {}
+        first = self.cancelled_job(
+            "quint (specs)", 150270843445, 1000085701, "2026-12-11T20:12:58Z", "2026-12-11T20:33:13Z"
+        )
+        second = self.cancelled_job(
+            "quint (specs)", 150309442091, 1000086086, "2026-12-11T21:15:45Z", "2026-12-11T21:36:00Z"
+        )
+        messages = ["The job has exceeded the maximum execution time of 20m0s", "The operation was canceled."]
+        first_sha = "0f392666d84c4b05b0fbe92b47bc071de65468b7"
+        second_sha = "14f60d9aa9b2fd535c89429b6a1752091eb3801c"
+        created = self.report_run(48865076817, [first], {first["id"]: messages}, issues=issues, sha=first_sha)
+        created += self.report_run(48873353399, [second], {second["id"]: messages}, issues=issues, sha=second_sha)
+
+        self.assertEqual(len(created), 1, "one issue should cover both commits")
+        self.assertEqual(issues[1]["body"], created[0])
+        (comment,) = issues[1]["comments"]
+        self.assertIn(second_sha, comment)
+        self.assertIn("/actions/runs/48873353399/attempts/1", comment)
+        self.assertIn("- quint (specs)（時間切れ）", comment)
+
+    def test_does_not_report_the_push_replaced_by_run_48727941304(self):
+        # The attempt's Jobs API returned total_count=0 before any job was assigned.
+        self.assertEqual(self.report_run(48727232529, [], {}), [])
+
+    def test_reports_a_fixture_job_using_its_historical_ten_minute_limit(self):
+        job_id = 146609039704
+        job = self.cancelled_job("quint (fixtures)", job_id, 1000051976, "2026-12-07T11:47:06Z", "2026-12-07T11:57:20Z")
+        messages = ["The job has exceeded the maximum execution time of 10m0s"]
+        issues = self.report_run(47809698176, [job], {job_id: messages})
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (fixtures)（時間切れ）", issues[0])
+
+    def test_does_not_report_a_running_job_cancelled_by_a_person(self):
+        job_id = 145572730094
+        job = self.cancelled_job("quint (specs)", job_id, 1000022812, "2026-12-05T06:21:26Z", "2026-12-05T06:27:50Z")
+        messages = ["The run was canceled by @j5ik2o.", "The operation was canceled."]
+        self.assertEqual(self.report_run(47487594773, [job], {job_id: messages}), [])
+        job["completed_at"] = "2026-12-05T06:41:42Z"
+        self.assertEqual(self.report_run(47487594773, [job], {job_id: messages}), [])
+
+    def test_timeout_annotation_requires_the_job_to_reach_the_limit(self):
+        job_id = 145572730094
+        job = self.cancelled_job("quint (specs)", job_id, 1000022812, "2026-12-05T06:21:26Z", "2026-12-05T06:27:50Z")
+        messages = ["The job has exceeded the maximum execution time of 20m0s"]
+        self.assertEqual(self.report_run(47487594773, [job], {job_id: messages}), [])
+
+    def test_replays_each_attempt_at_most_once(self):
+        issues = {}
+        run_id, job_id = 48727941304, 149792383637
+        timeout = self.cancelled_job("quint (mbt)", job_id, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z")
+        annotations = {job_id: ["The job has exceeded the maximum execution time of 20m0s"]}
+        self.report_run(run_id, [timeout], annotations, issues=issues)
+        for _ in range(2):
+            self.assertEqual(self.report_run(run_id, [timeout], annotations, issues=issues), [])
+            self.assertEqual(self.report_run(run_id, [timeout], annotations, issues=issues, attempt=2), [])
+        (comment,) = issues[1]["comments"]
+        self.assertIn(f"/actions/runs/{run_id}/attempts/2", comment)
+        self.assertIn("- quint (mbt)（時間切れ）", comment)
+
+    def test_reuses_the_existing_2541_receipt_even_if_the_title_was_edited(self):
+        issue = {
+            "title": "specs の時間切れを調べる",
+            "state": "open",
+            "user": self.actions_user,
+            "body": "<!-- quint-net https://github.com/fraktor-io/fraktor-rs/actions/"
+            "runs/48865076817/attempts/1 timeout quint%20%28specs%29 -->",
+        }
+        job_id = 150309442091
+        timeout = self.cancelled_job(
+            "quint (specs)", job_id, 1000086086, "2026-12-11T21:15:45Z", "2026-12-11T21:36:00Z"
+        )
+        annotations = {job_id: ["The job has exceeded the maximum execution time of 20m0s"]}
+        created = self.report_run(48873353399, [timeout], annotations, issues={2541: issue})
+        self.assertEqual(created, [])
+        (comment,) = issue["comments"]
+        self.assertIn("/actions/runs/48873353399/attempts/1", comment)
+
+    def test_opens_separate_issues_for_different_parts_or_reasons(self):
+        issues = {}
+        timeout = self.cancelled_job("quint (specs)", 9, 1, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z")
+        annotations = {9: ["The job has exceeded the maximum execution time of 20m0s"]}
+        self.report_run(1, [timeout], annotations, issues=issues)
+        other_part = {**timeout, "name": "quint (fixtures)"}
+        failure = {"name": "quint (specs)", "conclusion": "failure"}
+        timeout_body, failure_body = self.report_run(2, [other_part, failure], annotations, issues=issues)
+
+        self.assertIn("- quint (fixtures)（時間切れ）", timeout_body)
+        self.assertIn("- quint (specs)\n", failure_body)
+        self.assertIn("MERGE_GROUP_SELECTIVE = False", failure_body)
+        self.assertEqual(issues[1]["comments"], [])
+
+    def test_a_closed_issue_does_not_absorb_a_new_occurrence(self):
+        issues = {}
+        failure = {"name": "quint (specs)", "conclusion": "failure"}
+        self.report_run(1, [failure], {}, issues=issues)
+        issues[1]["state"] = "closed"
+        self.assertEqual(len(self.report_run(2, [failure], {}, issues=issues)), 1)
+        self.assertEqual(issues[1]["comments"], [])
+
+    def test_an_already_reported_attempt_does_not_reopen_a_closed_issue(self):
+        issues = {}
+        failure = {"name": "quint (specs)", "conclusion": "failure"}
+        self.report_run(1, [failure], {}, issues=issues)
+        self.report_run(1, [failure], {}, issues=issues, attempt=2, sha="b" * 40)
+        issues[1]["state"] = "closed"
+
+        self.assertEqual(self.report_run(1, [failure], {}, issues=issues), [])
+        self.assertEqual(self.report_run(1, [failure], {}, issues=issues, attempt=2, sha="b" * 40), [])
+        self.assertEqual(issues[1]["state"], "closed")
+        self.assertEqual(len(issues[1]["comments"]), 1)
+
+    def test_reuses_the_jobs_in_the_body_of_an_open_legacy_issue(self):
+        run_url = "https://github.com/fraktor-io/fraktor-rs/actions/runs/1/attempts/1"
+        issue = {
+            "state": "open",
+            "user": self.actions_user,
+            "body": (
+                f"<!-- quint-net {run_url} failure quint%20%28specs%29 -->\n"
+                f"<!-- quint-net {run_url} failure quint%20%28fixtures%29 -->"
+            ),
+        }
+        jobs = [{"name": name, "conclusion": "failure"} for name in ("quint (specs)", "quint (fixtures)")]
+
+        self.assertEqual(self.report_run(2, jobs, {}, issues={1: issue}, sha="b" * 40), [])
+        self.assertEqual(len(issue["comments"]), 2)
+
+    def test_a_failed_issue_creation_does_not_stop_creating_a_different_part(self):
+        issues = {}
+        specs = {"name": "quint (specs)", "conclusion": "failure"}
+        fixtures = {"name": "quint (fixtures)", "conclusion": "failure"}
+
+        (created,) = self.report_run(
+            1, [fixtures, specs], {}, issues=issues, status=1, create_error_part="quint (fixtures)"
+        )
+        self.assertIn("- quint (specs)\n", created)
+        (retried,) = self.report_run(1, [fixtures, specs], {}, issues=issues)
+        self.assertIn("- quint (fixtures)\n", retried)
+        self.assertEqual(issues[1]["comments"], [])
+
+    def test_a_receipt_on_any_matching_open_issue_suppresses_replay(self):
+        failure = {"name": "quint (specs)", "conclusion": "failure"}
+        oldest, duplicate = {}, {}
+        self.report_run(1, [failure], {}, issues=oldest)
+        self.report_run(2, [failure], {}, issues=duplicate)
+        self.report_run(2, [failure], {}, issues=duplicate, attempt=2)
+        issues = {1: oldest[1], 2: duplicate[1]}
+
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.assertEqual(self.report_run(2, [failure], {}, issues=issues, attempt=attempt), [])
+                self.assertEqual(issues[1]["comments"], [])
+        self.report_run(3, [failure], {}, issues=issues)
+        self.assertEqual(len(issues[1]["comments"]), 1)
+        self.assertEqual(len(issues[2]["comments"]), 1)
+
+    def test_a_legacy_comment_on_the_same_commit_suppresses_replay(self):
+        issues = {}
+        specs = {"name": "quint (specs)", "conclusion": "failure"}
+        fixtures = {"name": "quint (fixtures)", "conclusion": "failure"}
+        self.report_run(1, [specs], {}, issues=issues)
+        marker = "<!-- quint-net https://github.com/fraktor-io/fraktor-rs/actions/runs/1/attempts/2 failure quint%20%28fixtures%29 -->"
+        issues[1]["comments"].append(marker)
+
+        self.assertEqual(self.report_run(1, [fixtures], {}, issues=issues, attempt=2), [])
+        self.assertEqual(issues[1]["comments"], [marker])
+        (new_report,) = self.report_run(1, [fixtures], {}, issues=issues, attempt=3)
+        self.assertIn("- quint (fixtures)\n", new_report)
+
+    def test_an_unreadable_issue_does_not_stop_reporting_a_different_part(self):
+        issues = {}
+        specs = {"name": "quint (specs)", "conclusion": "failure"}
+        fixtures = {"name": "quint (fixtures)", "conclusion": "failure"}
+        self.report_run(1, [specs], {}, issues=issues)
+        issues[1]["comments_error"] = True
+
+        (new_report,) = self.report_run(2, [specs, fixtures], {}, issues=issues, sha="b" * 40, status=1)
+        self.assertIn("- quint (fixtures)\n", new_report)
+        self.assertEqual(issues[1]["comments"], [])
+        del issues[1]["comments_error"]
+        self.assertEqual(self.report_run(2, [specs, fixtures], {}, issues=issues, sha="b" * 40), [])
+        self.assertEqual(len(issues[1]["comments"]), 1)
+
+    def test_annotation_error_reports_known_results_and_retries_the_missing_result(self):
+        issues = {}
+        run_id, job_id = 48727941304, 149792383637
+        failure = {"name": "quint (fixtures)", "conclusion": "failure"}
+        timeout = self.cancelled_job(
+            "quint (specs)", job_id, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z"
+        )
+        jobs = [failure, timeout]
+        created = self.report_run(
+            run_id, jobs, {job_id: subprocess.CalledProcessError(1, "gh api")}, issues=issues, status=1
+        )
+        self.assertEqual(len(created), 1)
+        self.assertIn("- quint (fixtures)", created[0])
+        self.assertNotIn("quint (specs)（時間切れ）", created[0])
+        annotations = {job_id: ["The job has exceeded the maximum execution time of 20m0s"]}
+        (timeout_body,) = self.report_run(run_id, jobs, annotations, issues=issues)
+        self.assertIn("- quint (specs)（時間切れ）", timeout_body)
+        self.assertNotIn("- quint (fixtures)", timeout_body)
+        self.assertEqual(self.report_run(run_id, jobs, annotations, issues=issues), [])
+        self.assertEqual(issues[1]["comments"], [])
+        self.assertEqual(issues[2]["comments"], [])
+
+    def test_unknown_cancellation_fails_without_creating_an_issue(self):
+        job_id = 149792383637
+        job = self.cancelled_job("quint (specs)", job_id, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z")
+        error = subprocess.CalledProcessError(1, "gh api")
+        self.assertEqual(self.report_run(48727941304, [job], {job_id: error}, status=1), [])
+
+    def test_annotation_timeout_preserves_a_confirmed_normal_failure(self):
+        job_id = 149792383637
+        cancelled = self.cancelled_job(
+            "quint (specs)", job_id, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z"
+        )
+        failed = {"name": "quint (fixtures)", "conclusion": "failure"}
+        error = subprocess.TimeoutExpired("gh api", 15)
+        issues = self.report_run(48727941304, [cancelled, failed], {job_id: error}, status=1)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (fixtures)\n", issues[0])
+        self.assertNotIn("quint (specs)（時間切れ）", issues[0])
+
+    def test_annotation_subprocess_has_a_short_deadline(self):
+        job = self.cancelled_job("quint (specs)", 9, 1, "2026-12-11T00:00:00Z", "2026-12-11T00:20:15Z")
+        response = subprocess.CompletedProcess(["gh", "api"], 0, stdout="[[]]")
+        with patch.object(quint_net_report.subprocess, "run", return_value=response) as run:
+            self.assertFalse(quint_net_report.timed_out("fraktor-io/fraktor-rs", job))
+        timeout = run.call_args.kwargs.get("timeout") or 0
+        self.assertGreater(timeout, 0)
+        self.assertLessEqual(timeout, 30)
+
+    def test_a_comment_from_another_author_cannot_suppress_a_normal_failure(self):
+        run_id = 48727941304
+        issues = {}
+        failure = {"name": "quint (fixtures)", "conclusion": "failure"}
+        self.report_run(run_id, [failure], {}, issues=issues)
+        (foreign_text,) = self.report_run(run_id, [failure], {}, attempt=2)
+        issues[1]["other_comments"] = [{"body": foreign_text, "user": {"id": 123}}]
+        self.assertEqual(self.report_run(run_id, [failure], {}, issues=issues, attempt=2), [])
+        (comment,) = issues[1]["comments"]
+        self.assertIn("- quint (fixtures)\n", comment)
+        self.assertIn("MERGE_GROUP_SELECTIVE = False", comment)
+
+    def test_a_non_actions_issue_cannot_suppress_a_normal_failure(self):
+        run_id = 48727941304
+        issues = {}
+        failure = {"name": "quint (fixtures)", "conclusion": "failure"}
+        self.report_run(run_id, [failure], {}, issues=issues)
+        issues[1]["user"] = {"id": 123}
+        self.assertEqual(len(self.report_run(run_id, [failure], {}, issues=issues)), 1)
+
+    def test_first_attempt_already_named_in_a_legacy_issue_is_not_reposted(self):
+        run_id = 48727941304
+        issue = {
+            "state": "open",
+            "user": self.actions_user,
+            "body": f"# 起票のきっかけ\nmain への push の CI（https://github.com/fraktor-io/fraktor-rs/actions/runs/{run_id}）で、"
+            "次のジョブが落ちた。#1786 の網が拾った。\n- CI / quint (specs)\n\n# 再現手順",
+        }
+        failure = {"name": "quint (specs)", "conclusion": "failure"}
+        self.assertEqual(self.report_run(run_id, [failure], {}, issues={1: issue}), [])
+        self.assertEqual(issue.get("comments", []), [])
+
+    def test_only_failures_of_the_net_parts_are_reported(self):
+        jobs = [
+            {"name": "quint (specs)", "conclusion": "failure"},
+            {"name": "quint (fixtures)", "conclusion": "success"},
+            {"name": "quint (mbt)", "conclusion": "failure"},
+            {"name": "check", "conclusion": "failure"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["quint (specs)"])
+        self.assertEqual(quint_net_report.failed_parts(jobs[1:]), [])
+
+    def test_failures_of_the_shards_of_a_net_part_are_reported(self):
+        # specs and fixtures run as shards since #2541; the names before it matched only by suffix.
+        jobs = [
+            {"name": "Run CI / quint (specs 3/3)", "conclusion": "failure"},
+            {"name": "quint (fixtures 2/2)", "conclusion": "failure"},
+            {"name": "quint (specs 2/3)", "conclusion": "success"},
+            {"name": "quint (mbt)", "conclusion": "failure"},
+        ]
+        self.assertEqual(quint_net_report.failed_parts(jobs), ["Run CI / quint (specs 3/3)", "quint (fixtures 2/2)"])
+        before = [
+            job["name"]
+            for job in jobs
+            if job["conclusion"] == "failure" and job["name"].endswith(quint_net_report.NET_PARTS)
+        ]
+        self.assertEqual(before, [])
+        self.assertEqual(quint_net_report.quint_part("Run CI / quint (specs 10/12)"), "quint (specs)")
+        self.assertEqual(quint_net_report.quint_part("quint (mbt)"), "quint (mbt)")
+        self.assertEqual(quint_net_report.quint_part("check"), "check")
+
+    def test_reports_a_timeout_of_a_spec_shard(self):
+        job_id = 149792383637
+        job = self.cancelled_job(
+            "quint (specs 2/2)", job_id, 1000080811, "2026-12-11T06:29:18Z", "2026-12-11T06:49:35Z"
+        )
+        messages = ["The job has exceeded the maximum execution time of 20m0s"]
+        issues = self.report_run(48727941304, [job], {job_id: messages})
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (specs)（時間切れ）", issues[0])
+
+    def test_failures_of_both_shards_of_a_part_share_one_issue(self):
+        # The issue is per part and reason (#2556), whichever shard failed (#2541).
+        jobs = [
+            {"name": "quint (specs 1/2)", "conclusion": "failure"},
+            {"name": "quint (specs 2/2)", "conclusion": "failure"},
+        ]
+        issues = self.report_run(2541, jobs, {})
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (specs)\n", issues[0])
+
+    def test_reports_a_mutants_failure_with_the_merge_group_recovery(self):
+        jobs = [{"name": "quint (mutants)", "conclusion": "failure"}]
+        issues = self.report_run(2515, jobs, {})
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (mutants)\n", issues[0])
+        self.assertIn("MERGE_GROUP_SELECTIVE = False", issues[0])
+
+    def test_reports_a_mutants_job_that_reached_its_five_minute_limit(self):
+        job = self.cancelled_job("quint (mutants)", 9, 1, "2026-12-11T00:00:00Z", "2026-12-11T00:05:15Z")
+        annotations = {9: ["The job has exceeded the maximum execution time of 5m0s"]}
+        issues = self.report_run(2515, [job], annotations)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("- quint (mutants)（時間切れ）", issues[0])
+
+    def test_the_pr_comes_from_the_squash_title(self):
+        self.assertEqual(quint_net_report.pr_number("ci: x (#1786) (#1790)\n\nbody (#1)"), "1790")
+        self.assertIsNone(quint_net_report.pr_number("no number"))
+
+    def test_the_issue_names_the_switch_line(self):
+        text = (ROOT / quint_net_report.SWITCH_FILE).read_text(encoding="utf-8")
+        line = quint_net_report.switch_line(text)
+        self.assertIsNotNone(line)
+        self.assertRegex(text.splitlines()[line - 1], quint_net_report.SWITCH)
+        self.assertEqual(quint_net_report.switch_line("x = 1\nMERGE_GROUP_SELECTIVE = False\n"), 2)
+        commits = quint_net_report.commit_range("b" * 40, [("c" * 40, "x (#1789)"), ("a" * 40, "y (#1790)")])
+        issue = quint_net_report.body("a" * 40, "https://run", ("quint (specs)", "failure"), "1790", line, commits)
+        self.assertIn(f"{quint_net_report.SWITCH_FILE}` の {line} 行目", issue)
+        self.assertIn("MERGE_GROUP_SELECTIVE = False", issue)
+        self.assertIn("#1790", issue)
+        for heading in (
+            "起票のきっかけ",
+            "再現手順",
+            "期待される動作",
+            "実際の動作",
+            "影響範囲",
+            "受け入れ条件",
+            "やらないこと",
+            "検証方法・完了の証拠",
+            "制約",
+        ):
+            self.assertIn(f"# {heading}\n", issue)
+
+    def test_the_issue_lists_the_commits_since_the_last_green_push(self):
+        commits = [("c" * 40, "x (#1789)"), ("a" * 40, "y (#1790)")]
+        issue = quint_net_report.body(
+            "a" * 40,
+            "https://run",
+            ("quint (specs)", "failure"),
+            "1790",
+            3,
+            quint_net_report.commit_range("b" * 40, commits),
+        )
+        self.assertIn("最後に緑だった main は bbbbbbbbb。そこから落ちたコミットまでの 2 本", issue)
+        self.assertIn("- ccccccccc x (#1789)", issue)
+        self.assertIn("- aaaaaaaaa y (#1790)", issue)
+        self.assertIn("範囲は分からない", quint_net_report.commit_range(None, []))
+
+    def test_the_range_reads_every_page_and_an_unread_range_is_unknown(self):
+        pages = {
+            1: [{"sha": f"{i:040x}", "commit": {"message": f"c{i} (#{i})\nbody"}} for i in range(100)],
+            2: [{"sha": f"{i:040x}", "commit": {"message": f"c{i} (#{i})"}} for i in range(100, 130)],
+        }
+
+        def fake_gh(*args):
+            page = int(args[-1].rsplit("page=", 1)[1])
+            return json.dumps({"commits": pages[page]})
+
+        original = quint_net_report.gh
+        self.addCleanup(setattr, quint_net_report, "gh", original)
+        quint_net_report.gh = fake_gh
+        commits = quint_net_report.commits_between("o/r", "b" * 40, "a" * 40)
+        self.assertEqual(len(commits), 130)
+        self.assertEqual(commits[-1], (f"{129:040x}", "c129 (#129)"))
+
+        def failing_gh(*args):
+            raise subprocess.CalledProcessError(1, "gh")
+
+        quint_net_report.gh = failing_gh
+        self.assertIsNone(quint_net_report.commits_between("o/r", "b" * 40, "a" * 40))
+        self.assertIn("一覧は読めなかった", quint_net_report.commit_range("b" * 40, None))
+
+    def test_the_net_runs_after_the_push_run_of_ci(self):
+        workflow = load("quint-net.yml")
+        self.assertEqual(
+            workflow["on"]["workflow_run"], {"workflows": ["CI"], "types": ["completed"], "branches": ["main"]}
+        )
+        job = workflow["jobs"]["report"]
+        cases = (
+            ("push", "main", "failure", True),
+            ("push", "main", "cancelled", True),
+            ("push", "main", "success", False),
+            ("push", "other", "cancelled", False),
+            ("workflow_dispatch", "main", "cancelled", False),
+            ("merge_group", "main", "cancelled", False),
+        )
+        for event, branch, conclusion, runs in cases:
+            with self.subTest(event=event, branch=branch, conclusion=conclusion):
+                run = {"event": event, "head_branch": branch, "conclusion": conclusion}
+                context = {"github": {"event": {"workflow_run": run}}}
+                self.assertEqual(evaluate(job["if"], context), runs)
+        self.assertEqual(workflow["permissions"], {})
+        self.assertEqual(
+            job["permissions"], {"actions": "read", "checks": "read", "contents": "read", "issues": "write"}
+        )
+        # Replays use the event's attempt and all reports take turns, including different commits.
+        self.assertEqual(job["steps"][-1]["env"]["RUN_ATTEMPT"], "${{ github.event.workflow_run.run_attempt }}")
+        self.assertEqual(job["concurrency"], {"group": "quint-net", "queue": "max"})
+        self.assertIn("/attempts/{attempt}/jobs", (ROOT / "scripts/quint_net_report.py").read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
+        )
+
+
+def check_limit_agrees(job: dict) -> bool:
+    """The warning's limit is the job's own limit."""
+    return str(job["env"]["CHECK_TIMEOUT_MINUTES"]) == str(job["timeout-minutes"])
+
+
+class CheckTimeLimit(unittest.TestCase):
+    def test_the_warning_uses_the_jobs_limit(self):
+        self.assertTrue(check_limit_agrees(load("ci.yml")["jobs"]["check"]))
+
+    def test_a_limit_changed_on_one_side_is_caught(self):
+        job = dict(load("ci.yml")["jobs"]["check"])
+        job["timeout-minutes"] = int(job["timeout-minutes"]) + 1
+        self.assertFalse(check_limit_agrees(job))
+
+    def test_the_last_step_warns_past_half_of_the_limit(self):
+        steps = load("ci.yml")["jobs"]["check"]["steps"]
+        self.assertEqual(steps[0]["name"], "Record the job's start")
+        self.assertEqual(steps[-1]["name"], "Run time against the limit")
+        self.assertIn("elapsed * 2 > limit", steps[-1]["run"])
+
+
+SELF_HOSTED_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
+SELF_HOSTED_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
+
+
+def ci_context(
+    event: str,
+    run_id: int = 7,
+    attempt: int = 1,
+    ref: str = "refs/heads/main",
+    head_repo: str | None = "fraktor-io/fraktor-rs",
+) -> dict:
+    pr = {"number": PR, "head": {"repo": {"full_name": head_repo} if head_repo is not None else None}}
+    return {
+        "github": {
+            "event_name": event,
+            "run_id": str(run_id),
+            "run_attempt": str(attempt),
+            "ref": ref,
+            "repository": "fraktor-io/fraktor-rs",
+            "event": {"pull_request": pr, "merge_group": {"head_sha": "abc"}},
+        }
+    }
+
+
+def ci_group(workflow: dict, context: dict) -> object:
+    concurrency = workflow.get("concurrency")
+    return evaluate(concurrency["group"], context) if concurrency else None
+
+
+def push_runs_take_turns(workflow: dict) -> bool:
+    """Two pushes to main share one group that never cancels the running one."""
+    first, second = ci_group(workflow, ci_context("push", 1)), ci_group(workflow, ci_context("push", 2))
+    return first is not None and first == second and not workflow["concurrency"].get("cancel-in-progress")
+
+
+class PushToMainRunsTheNewestCommit(unittest.TestCase):
+    def setUp(self):
+        self.ci = load("ci.yml")
+
+    def test_pushes_to_main_take_turns_without_cancelling_the_running_one(self):
+        self.assertTrue(push_runs_take_turns(self.ci))
+
+    def test_before_every_push_ran(self):
+        before = dict(self.ci)
+        del before["concurrency"]
+        self.assertFalse(push_runs_take_turns(before))
+
+    def test_a_rerun_of_a_push_run_never_replaces_the_newest_waiting_one(self):
+        self.assertNotEqual(ci_group(self.ci, ci_context("push", 1, attempt=2)), "ci-push-main")
+        self.assertNotEqual(
+            ci_group(self.ci, ci_context("push", 1, attempt=2)), ci_group(self.ci, ci_context("push", 1, attempt=3))
+        )
+
+    def test_before_a_rerun_joined_the_push_group(self):
+        before = {
+            "concurrency": {
+                "group": self.ci["concurrency"]["group"].replace(" && github.run_attempt == '1'", ""),
+                "cancel-in-progress": False,
+            }
+        }
+        self.assertNotEqual(before["concurrency"]["group"], self.ci["concurrency"]["group"])
+        self.assertEqual(ci_group(before, ci_context("push", 1, attempt=2)), "ci-push-main")
+
+    def test_called_and_other_runs_never_share_a_group(self):
+        caller = load("main-pr-ci.yml")
+        for event in ("pull_request", "merge_group", "workflow_dispatch"):
+            first, second = ci_group(self.ci, ci_context(event, 1)), ci_group(self.ci, ci_context(event, 2))
+            self.assertNotEqual(first, second, event)
+            self.assertNotEqual(first, ci_group(self.ci, ci_context("push", 1)), event)
+            self.assertNotEqual(first, evaluate(caller["concurrency"]["group"], ci_context(event, 1)), event)
+        rerun = ci_group(self.ci, ci_context("merge_group", 1, attempt=2))
+        self.assertNotEqual(rerun, ci_group(self.ci, ci_context("merge_group", 1)))
+
+
+class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
+    def setUp(self):
+        self.runs_on = {
+            "gate": load("main-pr-ci.yml")["jobs"]["gate"]["runs-on"],
+            "quint-parts": load("ci.yml")["jobs"]["quint-parts"]["runs-on"],
+        }
+
+    def test_a_merge_group_runs_them_self_hosted(self):
+        for job, runs_on in self.runs_on.items():
+            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), SELF_HOSTED_LABELS, job)
+
+    def test_gate_uses_ubuntu_latest_for_pr_and_other_non_merge_group_events(self):
+        runs_on = self.runs_on["gate"]
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), "ubuntu-latest")
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo=None)), "ubuntu-latest")
+        for event in ("push", "workflow_dispatch"):
+            self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
+
+    def test_quint_parts_uses_fraktor_pr_for_same_repo_pr_and_github_otherwise(self):
+        runs_on = self.runs_on["quint-parts"]
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
+        for event in ("push", "workflow_dispatch"):
+            self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
+
+    def test_a_manual_run_takes_the_merge_group_runner_only_when_asked(self):
+        # The runner input measures quint as a merge group runs it (#2541); other events ignore it.
+        ci = load("ci.yml")
+        self.assertEqual(ci["on"]["workflow_dispatch"]["inputs"]["runner"]["default"], "ubuntu-latest")
+        for job in ("quint-parts", "quint"):
+            runs_on = ci["jobs"][job]["runs-on"]
+            for runner, expected in (("fraktor", SELF_HOSTED_LABELS), ("ubuntu-latest", "ubuntu-latest")):
+                context = {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}}
+                self.assertEqual(evaluate(runs_on, context), expected, (job, runner))
+            for event, expected in (
+                ("push", "ubuntu-latest"),
+                ("merge_group", SELF_HOSTED_LABELS),
+                ("pull_request", SELF_HOSTED_PR_LABELS),
+            ):
+                context = {**ci_context(event), "inputs": {"runner": "fraktor"}}
+                self.assertEqual(evaluate(runs_on, context), expected, (job, event))
+
+    def test_before_the_merge_group_queued_behind_github(self):
+        self.assertNotEqual(evaluate("ubuntu-latest", ci_context("merge_group")), SELF_HOSTED_LABELS)
+        pre_2081_gate = (
+            "${{ github.event_name == 'merge_group'"
+            ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')'
+            " || (github.event_name == 'pull_request'"
+            " && github.event.pull_request.head.repo.full_name == github.repository"
+            ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]\')'
+            " || 'ubuntu-latest') }}"
+        )
+        self.assertEqual(evaluate(pre_2081_gate, ci_context("pull_request")), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(pre_2081_gate, ci_context("merge_group")), SELF_HOSTED_LABELS)
+
+
+def queue_run(
+    run_id: int,
+    branch: str,
+    created_at: str,
+    event: str = "merge_group",
+    status: str = "in_progress",
+    name: str = "Main PR CI",
+    conclusion: str | None = None,
+) -> Run:
+    if conclusion is None:
+        return Run(run_id, name, event, status, branch, f"sha{run_id}", created_at)
+    return Run(run_id, name, event, status, branch, f"sha{run_id}", created_at, conclusion)
+
+
+GONE = "gh-readonly-queue/main/pr-1-aaa"
+LIVE = "gh-readonly-queue/main/pr-2-bbb"
+OWN = queue_run(9, "gh-readonly-queue/main/pr-3-ccc", "2026-12-07T08:00:00Z")
+
+
+class FakeGitHub(GitHub):
+    def __init__(
+        self,
+        runs,
+        live,
+        recheck=None,
+        merged=(),
+        fail_refs=False,
+        *,
+        run_states=None,
+        live_sequence=None,
+        cancel_errors=None,
+        force_cancel_errors=None,
+    ):
+        super().__init__("o/r")
+        self.runs, self.live, self.recheck, self.merged_shas, self.fail_refs = runs, live, recheck, merged, fail_refs
+        self.run_states = {run_id: list(states) for run_id, states in (run_states or {}).items()}
+        self.live_sequence = list(live_sequence) if live_sequence is not None else None
+        self.cancel_errors = dict(cancel_errors or {})
+        self.force_cancel_errors = dict(force_cancel_errors or {})
+        self.cancelled = []
+        self.force_cancelled = []
+        self.events = []
+        self._runs_by_id = {run.id: run for run in runs}
+
+    def run(self, run_id):
+        if str(run_id) == str(OWN.id):
+            return OWN
+        numeric_id = int(run_id)
+        self.events.append(("run", numeric_id))
+        if numeric_id in self.run_states and self.run_states[numeric_id]:
+            state = (
+                self.run_states[numeric_id].pop(0)
+                if len(self.run_states[numeric_id]) > 1
+                else self.run_states[numeric_id][0]
+            )
+            if isinstance(state, Exception):
+                raise state
+            return state
+        base = self._runs_by_id[numeric_id]
+        if numeric_id in self.cancelled or numeric_id in self.force_cancelled:
+            return queue_run(
+                base.id, base.head_branch, base.created_at, base.event, "completed", base.name, "cancelled"
+            )
+        return base
+
+    def queue_branches(self, prefix="gh-readonly-queue/"):
+        self.events.append(("queue_branches", prefix))
+        if self.fail_refs:
+            raise subprocess.CalledProcessError(1, "gh")
+        if prefix == "gh-readonly-queue/" and self.live_sequence is not None:
+            current = self.live_sequence.pop(0) if len(self.live_sequence) > 1 else self.live_sequence[0]
+            if isinstance(current, Exception):
+                raise current
+            return {branch for branch in current if branch.startswith(prefix)}
+        live = self.recheck if self.recheck is not None and prefix != "gh-readonly-queue/" else self.live
+        return {branch for branch in live if branch.startswith(prefix)}
+
+    def unfinished_merge_group_runs(self):
+        return self.runs
+
+    def merged(self, sha, default_branch):
+        return sha in self.merged_shas
+
+    def cancel(self, run_id):
+        self.events.append(("cancel", run_id))
+        if run_id in self.cancel_errors:
+            raise self.cancel_errors[run_id]
+        self.cancelled.append(run_id)
+
+    def force_cancel(self, run_id):
+        self.events.append(("force_cancel", run_id))
+        if run_id in self.force_cancel_errors:
+            raise self.force_cancel_errors[run_id]
+        self.force_cancelled.append(run_id)
+
+
+class MergeGroupSweep(unittest.TestCase):
+    live = {LIVE, OWN.head_branch}
+
+    def cancelled(self, *runs):
+        return [run.id for run in runs_to_cancel(list(runs), self.live, OWN)]
+
+    def test_an_older_unfinished_run_of_a_gone_group_is_cancelled(self):
+        self.assertEqual(
+            self.cancelled(
+                queue_run(1, GONE, "2026-12-07T07:50:00Z"), queue_run(2, GONE, "2026-12-07T07:50:00Z", status="queued")
+            ),
+            [1, 2],
+        )
+
+    def test_runs_that_may_still_count_are_left_alone(self):
+        self.assertEqual(
+            self.cancelled(
+                queue_run(1, LIVE, "2026-12-07T07:50:00Z"),
+                queue_run(2, GONE, "2026-12-07T08:00:01Z"),
+                queue_run(3, GONE, "2026-12-07T07:50:00Z", event="pull_request"),
+                queue_run(4, GONE, "2026-12-07T07:50:00Z", status="completed"),
+                OWN,
+            ),
+            [],
+        )
+
+    def test_before_the_guards_every_one_of_them_was_cancelled(self):
+        def unguarded(runs, live, own):
+            return [run for run in runs if run.head_branch not in live]
+
+        runs = [
+            queue_run(2, GONE, "2026-12-07T08:00:01Z"),
+            queue_run(3, GONE, "2026-12-07T07:50:00Z", event="pull_request"),
+            queue_run(4, GONE, "2026-12-07T07:50:00Z", status="completed"),
+        ]
+        self.assertEqual(len(unguarded(runs, self.live, OWN)), 3)
+
+    def test_an_empty_list_or_one_without_the_own_branch_cancels_nothing(self):
+        stale = queue_run(1, GONE, "2026-12-07T07:50:00Z")
+        self.assertEqual(runs_to_cancel([stale], set(), OWN), [])
+        self.assertEqual(runs_to_cancel([stale], {LIVE}, OWN), [])
+
+    def test_unreadable_branches_cancel_nothing(self):
+        github = FakeGitHub([queue_run(1, GONE, "2026-12-07T07:50:00Z")], self.live, fail_refs=True)
+        lines = sweep(github, "9", "main")
+        self.assertEqual(github.cancelled, [])
+        self.assertIn("何も止めない", lines[0])
+
+    def test_a_branch_back_on_the_second_read_is_left_alone(self):
+        github = FakeGitHub([queue_run(1, GONE, "2026-12-07T07:50:00Z")], self.live, recheck={GONE})
+        lines = sweep(github, "9", "main")
+        self.assertEqual(github.cancelled, [])
+        self.assertIn("止めない", lines[-1])
+
+    def test_the_summary_tells_merged_groups_from_dropped_ones(self):
+        merged = queue_run(1, GONE, "2026-12-07T07:50:00Z")
+        dropped = queue_run(2, "gh-readonly-queue/main/pr-5-eee", "2026-12-07T07:51:00Z")
+        github = FakeGitHub([merged, dropped], self.live, recheck=set(), merged={merged.head_sha})
+        lines = sweep(github, "9", "main")
+        self.assertEqual(github.cancelled, [1, 2])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertIn(f"| 1 | Main PR CI | `{GONE}` | マージ済みのグループ | 止めた |", lines)
+        self.assertIn("| 2 | Main PR CI | `gh-readonly-queue/main/pr-5-eee` | 消えたグループ | 止めた |", lines)
+
+    def test_stuck_queued_run_calls_force_cancel_and_never_reports_stopped_when_still_queued(self):
+        stuck = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued", name="Review Thread Resolution")
+
+        def pre_1911_sweep_result(gh: FakeGitHub, run: Run) -> str:
+            gh.cancel(run.id)
+            return "止めた"
+
+        pre_fix_gh = FakeGitHub([stuck], self.live, recheck=set(), run_states={1: [stuck]})
+        self.assertEqual(pre_1911_sweep_result(pre_fix_gh, stuck), "止めた")
+        self.assertEqual(pre_fix_gh.force_cancelled, [])
+
+        github = FakeGitHub([stuck], self.live, recheck=set(), run_states={1: [stuck]})
+        lines = sweep(github, "9", "main", PollConfig(attempts=2, interval=0))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [1])
+        cancel_idx = github.events.index(("cancel", 1))
+        force_idx = github.events.index(("force_cancel", 1))
+        self.assertIn(("queue_branches", "gh-readonly-queue/"), github.events[cancel_idx + 1 : force_idx])
+        self.assertIn(
+            f"| 1 | Review Thread Resolution | `{GONE}` | 消えたグループ | 止まらなかった（status=queued） |", lines
+        )
+        self.assertNotIn("止めた", lines[-1])
+
+    def test_normal_cancel_polls_before_escalating_to_force_cancel(self):
+        slow = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="in_progress")
+        done = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="completed", conclusion="cancelled")
+        sleeps = []
+        github = FakeGitHub([slow], self.live, recheck=set(), run_states={1: [slow, done]})
+        lines = sweep(github, "9", "main", PollConfig(attempts=3, interval=1.0, sleep=sleeps.append))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertEqual(sleeps, [1.0])
+        self.assertIn(f"| 1 | Main PR CI | `{GONE}` | 消えたグループ | 止めた |", lines)
+
+    def test_force_cancel_that_completes_records_final_state(self):
+        stuck = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued", name="Review Thread Resolution")
+        done = queue_run(
+            1, GONE, "2026-12-07T07:50:00Z", status="completed", name="Review Thread Resolution", conclusion="cancelled"
+        )
+        github = FakeGitHub([stuck], self.live, recheck=set(), run_states={1: [stuck, stuck, done]})
+        lines = sweep(github, "9", "main", PollConfig(attempts=2, interval=0))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [1])
+        cancel_idx = github.events.index(("cancel", 1))
+        force_idx = github.events.index(("force_cancel", 1))
+        self.assertIn(("queue_branches", "gh-readonly-queue/"), github.events[cancel_idx + 1 : force_idx])
+        self.assertIn(f"| 1 | Review Thread Resolution | `{GONE}` | 消えたグループ | 止めた（force-cancel） |", lines)
+
+    def test_reappearing_ref_before_force_cancel_skips_force_cancel(self):
+        stuck = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued", name="Review Thread Resolution")
+        github = FakeGitHub(
+            [stuck], self.live, recheck=set(), run_states={1: [stuck]}, live_sequence=[self.live, self.live | {GONE}]
+        )
+        lines = sweep(github, "9", "main", PollConfig(attempts=1, interval=0))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertIn("止めない", lines[-1])
+        self.assertNotIn("止めた", lines[-1])
+
+    def test_own_missing_before_force_cancel_skips_force_cancel_and_stops_sweep(self):
+        first = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued", name="Review Thread Resolution")
+        second = queue_run(2, "gh-readonly-queue/main/pr-5-eee", "2026-12-07T07:51:00Z", status="in_progress")
+        github = FakeGitHub(
+            [first, second], self.live, recheck=set(), run_states={1: [first]}, live_sequence=[self.live, {LIVE}]
+        )
+        lines = sweep(github, "9", "main", PollConfig(attempts=1, interval=0))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertIn("止めない", lines[-1])
+        self.assertNotIn("止めた", lines[-1])
+
+    def test_ref_read_error_before_force_cancel_skips_force_cancel_and_stops_sweep(self):
+        first = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued", name="Review Thread Resolution")
+        second = queue_run(2, "gh-readonly-queue/main/pr-5-eee", "2026-12-07T07:51:00Z", status="in_progress")
+        github = FakeGitHub(
+            [first, second],
+            self.live,
+            recheck=set(),
+            run_states={1: [first]},
+            live_sequence=[self.live, subprocess.CalledProcessError(1, "gh")],
+        )
+        lines = sweep(github, "9", "main", PollConfig(attempts=1, interval=0))
+        self.assertEqual(github.cancelled, [1])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertIn("止めない", lines[-1])
+        self.assertNotIn("止めた", lines[-1])
+
+    def test_http_409_on_normal_cancel_is_recorded_without_force_cancel(self):
+        ghost = queue_run(1, GONE, "2026-12-07T07:50:00Z", status="queued")
+        err = subprocess.CalledProcessError(
+            1, "gh", stderr="gh: Cannot cancel a workflow run that has not been queued yet (HTTP 409)"
+        )
+        github = FakeGitHub([ghost], self.live, recheck=set(), cancel_errors={1: err})
+        lines = sweep(github, "9", "main", PollConfig(attempts=1, interval=0))
+        self.assertEqual(github.cancelled, [])
+        self.assertEqual(github.force_cancelled, [])
+        self.assertIn(
+            "止められなかった（gh: Cannot cancel a workflow run that has not been queued yet (HTTP 409)）", lines[-1]
+        )
+
+    def test_the_workflow_runs_only_on_merge_groups_and_may_cancel_runs(self):
+        workflow = load("merge-group-sweep.yml")
+        self.assertEqual(list(workflow["on"]), ["merge_group"])
+        self.assertEqual(workflow["permissions"], {})
+        job = workflow["jobs"]["sweep"]
+        self.assertEqual(job["permissions"], {"actions": "write", "contents": "read"})
+        self.assertIn("scripts/merge_group_sweep.py", job["steps"][-1]["run"])
+
+
+class ExecutionHostLinkCheckRunners(unittest.TestCase):
+    """The macOS row of execution-host-link-check takes the Intel pool of macOS 15 (#1971)."""
+
+    def test_the_macos_row_is_macos_15_intel(self):
+        os_list = load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"]
+        self.assertEqual(os_list, ["ubuntu-latest", "macos-15-intel"])
+
+    def test_the_macos_row_has_three_times_its_cold_job(self):
+        limit = load("ci.yml")["jobs"]["execution-host-link-check"]["timeout-minutes"]
+        self.assertEqual(evaluate(limit, {"matrix": {"os": "macos-15-intel"}}), 17)
+        self.assertEqual(evaluate(limit, {"matrix": {"os": "ubuntu-latest"}}), 5)
+
+    def test_before_the_row_took_the_arm64_pool(self):
+        self.assertNotIn("macos-15", load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"])
+
+
+if __name__ == "__main__":
+    unittest.main()

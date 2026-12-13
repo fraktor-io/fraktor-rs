@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: window_limit_ops
+domain_code: SWL
+requirements:
+- id: SRS-SWL-000
+  parent: null
+  title: Pekko v2.0.0 との grouped・sliding・limit・take・drop・intersperse 互換
+  description: ウィンドウ分割・重み制限・要素取得破棄・区切り挿入の境界条件が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:148-218
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-946
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DropRepeated.scala:34-78
+- id: SRS-SWL-001
+  parent: SRS-SWL-000
+  title: Grouped・GroupedWeighted・GroupedAdjacentByWeighted・Sliding
+  description: グループ閾値到達時のフラッシュ、隣接キー・最大重み分割、Sliding の step 境界フラッシュが原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
+- id: SRS-SWL-002
+  parent: SRS-SWL-000
+  title: Limit・Take・Drop・DropRepeated・Intersperse
+  description: LimitWeighted 超過失敗、Take/TakeWhile 完了境界、Drop/DropWhile/DropRepeated
+    破棄、Intersperse の前後区切り放出が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:148-218
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:855-890
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DropRepeated.scala:34-78

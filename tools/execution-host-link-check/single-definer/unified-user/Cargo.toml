@@ -1,0 +1,17 @@
+[package]
+name = "link-check-unified-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Asks for the single-definer bundle without std, while link-check-middle asks for std."
+autobins = false
+
+[dependencies]
+fraktor-actor = { path = "../bundle", default-features = false }
+fraktor-actor-kernel = { path = "../../kernel" }
+link-check-middle = { path = "../middle" }
+
+[[bin]]
+name = "example1"
+path = "../../user/src/bin/example1.rs"

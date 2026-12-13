@@ -1,0 +1,24 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_compression.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_compression_unknown_as_missing_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_bug_decode_unknown_index_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_bug_keep_tables_when_peer_changes_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_keep_fourth_table_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_skip_wrap_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_decode_without_promoting_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_decode_old_uid_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_compression_mix_version_and_dictionary_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_compression_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_compression_rejects_each_mutant"
+}

@@ -1,0 +1,3 @@
+{
+"resumeInNestedUnstashTest":[{"action":"init","frames":[],"handlers":[],"postStop":0,"preRestart":0,"stashed":4,"resumedTo":0},{"action":"unstash","frames":[2],"handlers":[],"postStop":0,"preRestart":0,"stashed":4,"resumedTo":0},{"action":"handle","frames":[2],"handlers":[2],"postStop":0,"preRestart":0,"stashed":3,"resumedTo":0},{"action":"unstash","frames":[2,3],"handlers":[2],"postStop":0,"preRestart":0,"stashed":3,"resumedTo":0},{"action":"handle","frames":[2,3],"handlers":[2,3],"postStop":0,"preRestart":0,"stashed":2,"resumedTo":0},{"action":"crashResume","frames":[],"handlers":[2,3],"postStop":0,"preRestart":0,"stashed":0,"resumedTo":2}]
+}

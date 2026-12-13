@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The constructors of behaviors.
+
+use alloc::{boxed::Box, sync::Arc};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+
+use crate::{
+  behavior::{Behavior, BehaviorInterceptor, Signal, Supervise},
+  context::ActorContext,
+  internal::behavior::{InterceptorBehavior, ReceiveBehavior},
+  stash::StashBuffer,
+  timer::TimerScheduler,
+};
+
+/// The constructors of behaviors.
+///
+/// Mirrors `org.apache.pekko.actor.typed.scaladsl.Behaviors`. Pekko has a Scala
+/// and a Java DSL; fraktor has this one.
+pub struct Behaviors;
+
+impl Behaviors {
+  /// Returns a behavior that `factory` builds when the actor starts it.
+  ///
+  /// Mirrors `Behaviors.setup`.
+  ///
+  /// The factory borrows the context for this call. To send the actor's
+  /// address to another actor, send the owned `ActorRef` from `self_ref()`.
+  /// Sending the context itself would require a longer borrow.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::{
+  ///   actor_ref::ActorRef,
+  ///   behavior::{Behavior, Behaviors},
+  ///   context::ActorContext,
+  /// };
+  ///
+  /// fn send_context(recipient: ActorRef<&'static mut dyn ActorContext<()>>) -> Behavior<()> {
+  ///   Behaviors::setup(move |context| {
+  ///     recipient.tell(context);
+  ///     Behaviors::same()
+  ///   })
+  /// }
+  /// ```
+  ///
+  /// The factory takes a non-null context reference.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::context::ActorContext;
+  ///
+  /// let _context: &mut dyn ActorContext<()> = None;
+  /// ```
+  pub fn setup<T, F>(factory: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::try_setup(move |ctx: &mut dyn ActorContext<T>| Ok(factory(ctx)))
+  }
+
+  /// Returns a behavior that `factory` builds when the actor starts it,
+  /// allowing initialization to fail with [`ActorError`].
+  pub fn try_setup<T, F>(factory: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Behavior::deferred(Arc::new(factory))
+  }
+
+  /// Returns a behavior that `factory` builds, when the actor starts it,
+  /// with a new stash buffer of `capacity` messages.
+  ///
+  /// Mirrors `Behaviors.withStash`.
+  pub fn with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(StashBuffer<T>) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::setup(move |_: &mut dyn ActorContext<T>| factory(StashBuffer::new(capacity)))
+  }
+
+  /// Returns a behavior that `factory` builds, when the actor starts it,
+  /// with a new stash buffer of `capacity` messages, allowing initialization
+  /// to fail with [`ActorError`].
+  pub fn try_with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(StashBuffer<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_setup(move |_: &mut dyn ActorContext<T>| factory(StashBuffer::new(capacity)))
+  }
+
+  /// Returns a behavior that `factory` builds, when the actor starts it, with
+  /// a [`TimerScheduler`] bound to the actor's context.
+  ///
+  /// Mirrors `Behaviors.withTimers`.
+  pub fn with_timers<T, F>(factory: F) -> Behavior<T>
+  where
+    T: Clone + Send + Sync + 'static,
+    F: Fn(TimerScheduler<T>) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::setup(move |context: &mut dyn ActorContext<T>| factory(context.timer_scheduler()))
+  }
+
+  /// Returns a behavior that `factory` builds, when the actor starts it, with
+  /// a [`TimerScheduler`] bound to the actor's context, allowing
+  /// initialization to fail with [`ActorError`].
+  pub fn try_with_timers<T, F>(factory: F) -> Behavior<T>
+  where
+    T: Clone + Send + Sync + 'static,
+    F: Fn(TimerScheduler<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_setup(move |context: &mut dyn ActorContext<T>| factory(context.timer_scheduler()))
+  }
+
+  /// Returns the behavior that keeps the current behavior.
+  ///
+  /// Mirrors `Behaviors.same`.
+  pub fn same<T: 'static>() -> Behavior<T> {
+    Behavior::same()
+  }
+
+  /// Returns the behavior that keeps the current behavior and reports the
+  /// input as unhandled.
+  ///
+  /// Mirrors `Behaviors.unhandled`.
+  pub fn unhandled<T: 'static>() -> Behavior<T> {
+    Behavior::unhandled()
+  }
+
+  /// Returns the behavior that stops the actor.
+  ///
+  /// Mirrors `Behaviors.stopped`.
+  pub fn stopped<T: 'static>() -> Behavior<T> {
+    Behavior::stopped()
+  }
+
+  /// Returns the behavior that leaves every message and signal unhandled.
+  ///
+  /// Mirrors `Behaviors.empty`.
+  pub fn empty<T: 'static>() -> Behavior<T> {
+    Behavior::empty()
+  }
+
+  /// Returns the behavior that takes every message and signal and keeps
+  /// itself.
+  ///
+  /// Mirrors `Behaviors.ignore`.
+  pub fn ignore<T: 'static>() -> Behavior<T> {
+    Behavior::ignore()
+  }
+
+  /// Returns a behavior that hands each message, with the context, to
+  /// `on_message`.
+  ///
+  /// Mirrors `Behaviors.receive`.
+  pub fn receive<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::try_receive(move |ctx: &mut dyn ActorContext<T>, message: T| Ok(on_message(ctx, message)))
+  }
+
+  /// Returns a behavior that hands each message, with the context, to
+  /// `on_message`, allowing message handling to fail with [`ActorError`].
+  pub fn try_receive<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Behavior::from_extensible(Arc::new(ReceiveBehavior::new(Box::new(on_message), None)))
+  }
+
+  /// Returns a behavior that hands each message, with the context, to
+  /// `on_message`, and each signal to `on_signal`.
+  ///
+  /// Mirrors `Behaviors.receive(onMessage).receiveSignal(onSignal)` and the
+  /// Java DSL's `Behaviors.receive(onMessage, onSignal)`. A signal
+  /// `on_signal` does not handle is left unhandled by returning
+  /// [`Behaviors::unhandled`], as a partial function of the Scala DSL that is
+  /// not defined at it. A [`Signal::MessageAdaptionFailure`] left unhandled
+  /// fails the behavior with its cause, as Pekko's `unhandledSignal` throws
+  /// it.
+  pub fn receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static,
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::try_receive_with_signal(
+      move |ctx: &mut dyn ActorContext<T>, message: T| Ok(on_message(ctx, message)),
+      move |ctx: &mut dyn ActorContext<T>, signal: &Signal| Ok(on_signal(ctx, signal)),
+    )
+  }
+
+  /// Returns a behavior that hands each message to `on_message` and each
+  /// signal to `on_signal`, allowing either handler to fail with
+  /// [`ActorError`].
+  pub fn try_receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Behavior::from_extensible(Arc::new(ReceiveBehavior::new(Box::new(on_message), Some(Box::new(on_signal)))))
+  }
+
+  /// Returns a behavior that reacts to signals only: it keeps itself for
+  /// every message and hands each signal to `on_signal`.
+  ///
+  /// Mirrors `Behaviors.receiveSignal`, which is
+  /// `receive((_, _) => same).receiveSignal(handler)`.
+  pub fn receive_signal<T, G>(on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::receive_with_signal(|_: &mut dyn ActorContext<T>, _: T| Behavior::same(), on_signal)
+  }
+
+  /// Returns a behavior that reacts to signals only, allowing `on_signal` to
+  /// fail with [`ActorError`].
+  pub fn try_receive_signal<T, G>(on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive_with_signal(|_: &mut dyn ActorContext<T>, _: T| Ok(Behavior::same()), on_signal)
+  }
+
+  /// Returns a behavior that hands each message to `on_message`.
+  ///
+  /// Mirrors `Behaviors.receiveMessage`.
+  pub fn receive_message<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::receive(move |_: &mut dyn ActorContext<T>, message: T| on_message(message))
+  }
+
+  /// Returns a behavior that hands each message to `on_message`, allowing
+  /// message handling to fail with [`ActorError`].
+  pub fn try_receive_message<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive(move |_: &mut dyn ActorContext<T>, message: T| on_message(message))
+  }
+
+  /// Returns a behavior that hands each message to `on_message`, and keeps
+  /// itself.
+  ///
+  /// Mirrors `Behaviors.receiveMessageWithSame`.
+  pub fn receive_message_with_same<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) + Send + Sync + 'static,
+  {
+    Self::receive_message(move |message: T| {
+      on_message(message);
+      Behavior::same()
+    })
+  }
+
+  /// Returns a behavior that hands each message to `on_message`, keeps itself
+  /// on `Ok(())`, and propagates [`ActorError`] on failure.
+  pub fn try_receive_message_with_same<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) -> Result<(), ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive_message(move |message: T| {
+      on_message(message)?;
+      Ok(Behavior::same())
+    })
+  }
+
+  /// Returns a behavior that hands the context and each message to
+  /// `on_message`, and leaves the message unhandled when `on_message` returns
+  /// `None`.
+  ///
+  /// Mirrors `Behaviors.receivePartial`: a message the partial function is
+  /// not defined at is unhandled.
+  pub fn receive_partial<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Option<Behavior<T>> + Send + Sync + 'static,
+  {
+    Self::receive(move |ctx: &mut dyn ActorContext<T>, message: T| {
+      on_message(ctx, message).unwrap_or_else(Behavior::unhandled)
+    })
+  }
+
+  /// Returns a behavior that hands the context and each message to
+  /// `on_message`, leaves it unhandled on `Ok(None)`, and propagates
+  /// [`ActorError`] on failure.
+  pub fn try_receive_partial<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive(move |ctx: &mut dyn ActorContext<T>, message: T| {
+      Ok(on_message(ctx, message)?.unwrap_or_else(Behavior::unhandled))
+    })
+  }
+
+  /// Returns a behavior that hands each message to `on_message`, and leaves
+  /// it unhandled when `on_message` returns `None`.
+  ///
+  /// Mirrors `Behaviors.receiveMessagePartial`: a message the partial function
+  /// is not defined at is unhandled.
+  pub fn receive_message_partial<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) -> Option<Behavior<T>> + Send + Sync + 'static,
+  {
+    Self::receive(move |_: &mut dyn ActorContext<T>, message: T| {
+      on_message(message).unwrap_or_else(Behavior::unhandled)
+    })
+  }
+
+  /// Returns a behavior that hands each message to `on_message`, leaves it
+  /// unhandled on `Ok(None)`, and propagates [`ActorError`] on failure.
+  pub fn try_receive_message_partial<T, F>(on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    F: Fn(T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive(move |_: &mut dyn ActorContext<T>, message: T| {
+      Ok(on_message(message)?.unwrap_or_else(Behavior::unhandled))
+    })
+  }
+
+  /// Returns `behavior` wrapped in an interceptor that `interceptor` makes
+  /// when the actor starts the behavior.
+  ///
+  /// Mirrors `Behaviors.intercept[O, I]`. The outer message type `O` and inner
+  /// message type `I` may differ.
+  pub fn intercept<O, I, Int, F>(interceptor: F, behavior: Behavior<I>) -> Behavior<O>
+  where
+    O: Send + 'static,
+    I: Send + 'static,
+    Int: BehaviorInterceptor<O, I> + 'static,
+    F: Fn() -> Int + Send + Sync + 'static,
+  {
+    Self::try_setup(move |ctx: &mut dyn ActorContext<O>| {
+      InterceptorBehavior::new(Arc::new(interceptor()), behavior.clone()).pre_start(ctx)
+    })
+  }
+
+  /// Wraps `wrapped` in a [`Supervise`] builder to attach a
+  /// [`SupervisorStrategy`](crate::behavior::SupervisorStrategy).
+  ///
+  /// For a behavior with mutable state, build it inside [`Self::setup`] so
+  /// that a restart creates fresh state.
+  ///
+  /// Mirrors `Behaviors.supervise`.
+  #[must_use]
+  pub const fn supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T> {
+    Supervise::new(wrapped)
+  }
+}

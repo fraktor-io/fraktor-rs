@@ -1,0 +1,23 @@
+import HeavyQueueGuard
+import BoundedPushWait
+
+#print axioms BoundedPushWait.negative_nanos_is_infinite
+#print axioms BoundedPushWait.zero_nanos_is_immediate
+#print axioms BoundedPushWait.positive_nanos_is_finite
+#print axioms BoundedPushWait.bounded_capacity_id_always_immediate
+#print axioms BoundedPushWait.explicit_setting_wins
+#print axioms BoundedPushWait.unset_falls_back_to_default
+#print axioms BoundedPushWait.zero_duration_is_immediate
+#print axioms BoundedPushWait.positive_duration_is_finite
+#print axioms BoundedPushWait.is_immediate_on_immediate
+#print axioms BoundedPushWait.is_immediate_on_finite
+#print axioms BoundedPushWait.is_immediate_on_infinite
+#print axioms BoundedPushWait.zero_is_immediate
+#print axioms BoundedPushWait.infinite_is_infinite
+#print axioms BoundedPushWait.zero_capacity_always_gives_up
+#print axioms BoundedPushWait.room_precedes_timeout
+#print axioms BoundedPushWait.immediate_never_sleeps
+#print axioms BoundedPushWait.infinite_never_gives_up_when_host_can_wait
+#print axioms BoundedPushWait.non_waiting_host_always_gives_up_when_full
+#print axioms BoundedPushWait.finite_expired_gives_up_when_full
+#print axioms BoundedPushWait.finite_sleep_clamped_by_remaining_and_cap

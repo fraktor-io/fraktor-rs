@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: kill_switch
+domain_code: SKS
+quint:
+  spec: crates/fraktor-stream-kernel/specs/kill_switch.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+scenarios:
+  SCN-SKS-001:
+    quint_runs:
+    - uniqueShutdownCompletesFlowTest
+    quint_invariants:
+    - signalFirstWins
+    - terminationMatchesSignal
+    quint_actions:
+    - materialize0
+    - passElement
+    - triggerShutdown
+    - releaseLock
+    - deliver0
+    - exitCallback
+    - ignoredSignal
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel-domain/src/termination_signal_test.rs::first_signal_sets_the_result
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_stop_a_stream_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_work_if_used_multiple_times_in_a_flow
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_ignore_completion_after_already_completed
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_pass_through_all_elements_unmodified
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_allow_using_multiple_kill_switch_in_one_graph
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:83-102
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:223
+  SCN-SKS-002:
+    quint_runs:
+    - uniqueAbortFailsFlowTest
+    quint_invariants:
+    - terminationMatchesSignal
+    quint_actions:
+    - materialize0
+    - triggerAbort
+    - releaseLock
+    - deliver0
+    - exitCallback
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_fail_a_stream_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::unique_kill_switch_must_work_if_used_multiple_times_in_a_flow
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:231
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:77-80
+  SCN-SKS-003:
+    quint_runs:
+    - sharedShutdownStopsAllFlowsTest
+    - sharedAbortFailsAllFlowsTest
+    quint_invariants:
+    - signalFirstWins
+    - terminationMatchesSignal
+    - signaledRunningFlowIsNotified
+    quint_actions:
+    - materialize0
+    - materialize1
+    - triggerShutdown
+    - triggerAbort
+    - releaseLock
+    - deliver0
+    - deliver1
+    - exitCallback
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_stop_a_stream_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_fail_a_stream_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_provide_a_flow_that_if_materialized_multiple_times_with_multiple_types_stops_all_streams_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_provide_a_flow_that_if_materialized_multiple_times_with_multiple_types_fails_all_streams_if_requested
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::a_cloned_shared_kill_switch_stops_its_flow
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_not_affect_streams_corresponding_to_another_kill_switch
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:257-321
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-181
+  SCN-SKS-004:
+    quint_runs:
+    - lateMaterializationTerminatesImmediatelyTest
+    quint_invariants:
+    - terminationMatchesSignal
+    - signaledRunningFlowIsNotified
+    quint_actions:
+    - triggerAbort
+    - releaseLock
+    - materialize0
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel-domain/src/termination_signal_test.rs::listener_created_after_the_signal_receives_it_at_once
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_complete_immediately_flows_materialized_after_switch_shutdown
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_fail_immediately_flows_materialized_after_switch_failure
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:183-193
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:67-70
+  SCN-SKS-005:
+    quint_runs:
+    - finishedFlowIgnoresSignalTest
+    - queuedNotificationDroppedOnStopTest
+    - unstartedFlowUnregistersOnDropTest
+    quint_invariants:
+    - signaledRunningFlowIsNotified
+    - terminalTransitionAtMostOnce
+    - registeredListenerHasStage
+    quint_actions:
+    - materialize0
+    - materialize1
+    - finishNormally0
+    - finishNormally1
+    - createUnstarted0
+    - dropUnstarted0
+    - triggerShutdown
+    - releaseLock
+    - deliver1
+    - exitCallback
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_should_not_cause_problems_if_switch_is_shutdown_after_flow_completed_normally
+    - crates/fraktor-stream-kernel/tests/kill_switch_leak_test.rs::a_dropped_stage_is_not_kept_alive_by_its_switch
+    - crates/fraktor-stream-kernel/tests/kill_switch_leak_test.rs::events_dropped_when_the_stage_stops_may_reenter_the_callback
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:311-314
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:195-197
+  SCN-SKS-006:
+    quint_runs:
+    - reentrantSignalInCallbackIgnoredTest
+    quint_invariants:
+    - signalFirstWins
+    - noCallbackUnderLock
+    quint_actions:
+    - materialize0
+    - materialize1
+    - triggerShutdown
+    - releaseLock
+    - deliver0
+    - ignoredSignal
+    - exitCallback
+    - deliver1
+    mbt_replays:
+    - mbt-replays/stream-kill-switch.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/kill_switch_mbt_test.rs::kill_switch_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel-domain/src/termination_signal_test.rs::later_signals_change_nothing
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_ignore_subsequent_aborts_and_shutdowns_after_shutdown
+    - crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs::shared_kill_switch_must_ignore_subsequent_aborts_and_shutdowns_after_abort
+    - crates/fraktor-stream-kernel/tests/kill_switch_leak_test.rs::a_listener_calling_the_switch_from_its_callback_is_ignored
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:71-73
+    - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-181
+negative_control_runs:
+  bugSecondSignalOverridesTest:
+    ears_ids:
+    - EARS-SKS-002
+    breaks:
+    - signalFirstWins
+    mbt_excluded_reason: 壊れたモード。bugSecondSignalOverridesTest
+      の上書きは TerminationState::try_complete の Lean 定理と termination_signal_test.rs::later_signals_change_nothing
+      が受け持つ（#1896 段 8B）
+  bugShutdownFailsTest:
+    ears_ids:
+    - EARS-SKS-001
+    breaks:
+    - terminationMatchesSignal
+    mbt_excluded_reason: 壊れたモード。bugShutdownFailsTest
+      の取り違えは正の再生の deliver 段の f0 と flow_kill_switch_spec.rs の shutdown の試験が受け持つ（#1896 段 8B）
+  bugAbortCompletesTest:
+    ears_ids:
+    - EARS-SKS-007
+    breaks:
+    - terminationMatchesSignal
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+  bugLateMaterializeRunsTest:
+    ears_ids:
+    - EARS-SKS-003
+    breaks:
+    - signaledRunningFlowIsNotified
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+  bugSnapshotMissesListenerTest:
+    ears_ids:
+    - EARS-SKS-006
+    breaks:
+    - signaledRunningFlowIsNotified
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+  bugDeliverToStoppedFlowTest:
+    ears_ids:
+    - EARS-SKS-004
+    breaks:
+    - terminalTransitionAtMostOnce
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+    mbt_excluded_reason: 近似。Rust の負の対照 keep_dropped_notification は止まった流れへの知らせが残る手前の状態を突き、残った知らせが流れを
+      2 度終わらせることは kill_switch_leak_test.rs の stage が止まるときの試験が受け持つ（#1896 段 8B）
+  bugDeliverUnderLockTest:
+    ears_ids:
+    - EARS-SKS-005
+    breaks:
+    - noCallbackUnderLock
+    mbt_excluded_reason: 壊れたモード。ロックを持つ区間は Rust の呼び出しの外から観察できないため、bugDeliverUnderLockTest
+      は kill_switch_leak_test.rs の再入の試験と syn-check の lock-callback が受け持つ（#1896 段 8B）
+  bugDropUnstartedKeepsListenerTest:
+    ears_ids:
+    - EARS-SKS-004
+    breaks:
+    - registeredListenerHasStage
+    mbt_replays:
+    - mbt-replays/stream-kill-switch-mutants.json
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: stop a stream if requested
+  scenarios:
+  - SCN-SKS-001
+  - SCN-SKS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: fail a stream if requested
+  scenarios:
+  - SCN-SKS-002
+  - SCN-SKS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: work if used multiple times in a flow
+  scenarios:
+  - SCN-SKS-001
+  - SCN-SKS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: ignore completion after already completed
+  scenarios:
+  - SCN-SKS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: pass through all elements unmodified
+  scenarios:
+  - SCN-SKS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: provide a flow that if materialized multiple times (with multiple types) stops
+    all streams if requested
+  scenarios:
+  - SCN-SKS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: provide a flow that if materialized multiple times (with multiple types) fails
+    all streams if requested
+  scenarios:
+  - SCN-SKS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: ignore subsequent aborts and shutdowns after shutdown
+  scenarios:
+  - SCN-SKS-001
+  - SCN-SKS-006
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: ignore subsequent aborts and shutdowns after abort
+  scenarios:
+  - SCN-SKS-002
+  - SCN-SKS-006
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: complete immediately flows materialized after switch shutdown
+  scenarios:
+  - SCN-SKS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: fail immediately flows materialized after switch failure
+  scenarios:
+  - SCN-SKS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: should not cause problems if switch is shutdown after Flow completed normally
+  scenarios:
+  - SCN-SKS-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: provide flows that materialize to its owner KillSwitch
+  scenarios:
+  - SCN-SKS-003
+  gaps:
+  - GAP-SKS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: not affect streams corresponding to another KillSwitch
+  scenarios:
+  - SCN-SKS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: allow using multiple KillSwitch in one graph
+  scenarios:
+  - SCN-SKS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowKillSwitchSpec.scala
+  case: use its name on the flows it hands out
+  scenarios:
+  - SCN-SKS-003
+  gaps:
+  - GAP-SKS-001
+gaps:
+- id: GAP-SKS-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 原典で pending のケース。Rust でも ignore する。
+- id: GAP-SKS-002
+  kind: unported-stage8
+  issue: '#2504'
+  note: フローを実体化したときの戻り値として、フローを作った共有 switch を取得するケース。

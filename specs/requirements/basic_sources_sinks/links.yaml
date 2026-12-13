@@ -1,0 +1,794 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: basic_sources_sinks
+domain_code: SBS
+quint:
+  spec: crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FailedSourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/NeverSourceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkFoldSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
+scenarios:
+  SCN-SBS-001:
+    quint_runs:
+    - singleAndIteratorSourceTest
+    - iteratorExhaustionTest
+    - failedSourceEmitsErrorImmediatelyTest
+    quint_invariants:
+    - singleEmitsAtMostOne
+    - iteratorBoundedBySource
+    - failedSourceNeverEmits
+    quint_actions:
+    - singleSourcePull
+    - iteratorPull
+    - failedSourcePreStart
+    mbt_replays:
+    - mbt-replays/stream-basic-sources-sinks.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:285-301
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
+  SCN-SBS-002:
+    quint_runs:
+    - maybeSourceCancelAndResolveTest
+    - maybeSourceSomeTest
+    - maybeSourceAbruptStopTest
+    quint_invariants:
+    - maybeTerminalResolvesPromise
+    quint_actions:
+    - maybeResolveSome
+    - maybeDownstreamCancel
+    - maybeAbruptStop
+    mbt_replays:
+    - mbt-replays/stream-basic-sources-sinks.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
+  SCN-SBS-003:
+    quint_runs:
+    - headAndTakeLastSinkTest
+    - headEmptyFailsTest
+    - takeLastAndNeverSinkTest
+    - neverSinkCompletesWithoutPullTest
+    quint_invariants:
+    - headCancelsAfterFirst
+    - headEmptyFailsHeadOptionSucceeds
+    - takeLastNeverExceedsCap
+    - neverSinkNeverPulls
+    quint_actions:
+    - headReceiveFirst
+    - headUpstreamCompleteEmpty
+    - takeLastReceive
+    - neverSinkUpstreamComplete
+    mbt_replays:
+    - mbt-replays/stream-basic-sources-sinks.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510
+negative_control_runs:
+  bugSingleEmitsTwiceTest:
+    ears_ids:
+    - EARS-SBS-001
+    breaks:
+    - singleEmitsAtMostOne
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugMaybeCancelLeavesPromisePendingTest:
+    ears_ids:
+    - EARS-SBS-002
+    breaks:
+    - maybeTerminalResolvesPromise
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugIteratorOverEmitsTest:
+    ears_ids:
+    - EARS-SBS-003
+    breaks:
+    - iteratorBoundedBySource
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugHeadCompletesOnEmptyTest:
+    ears_ids:
+    - EARS-SBS-004
+    breaks:
+    - headEmptyFailsHeadOptionSucceeds
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugTakeLastExceedsCapTest:
+    ears_ids:
+    - EARS-SBS-005
+    breaks:
+    - takeLastNeverExceedsCap
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugNeverSinkPullsUpstreamTest:
+    ears_ids:
+    - EARS-SBS-006
+    breaks:
+    - neverSinkNeverPulls
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: produce exactly one element
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: produce element
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: product elements with Array
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: reject later subscriber
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: complete immediately
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: merge from many inputs
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine from many inputs with simplified API
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine many sources into one
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with MergeLatest should emit wrapped elements
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with MergeLatest should emit all wrapped elements
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with ZipWithN should apply zipper function
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with Merge should still work (type-preserving)
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with Concat should still work (type-preserving)
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with Interleave should still work (type-preserving)
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with wrapped Merge (.named) should still work
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with wrapped MergeLatest (.named) should emit wrapped
+    elements
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with MergeSequence should still work (type-preserving)
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source with MergePrioritized should still work (type-preserving)
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine single source materialized value should be a singleton list
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine empty sources list should produce empty source
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine from two inputs with simplified API
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine using Concat strategy two inputs with simplified API
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine using Concat strategy 3 inputs with simplified API
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: combine from two inputs with combinedMat and take a materialized value
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: repeat as long as it takes
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: reject null element at construction time
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: repeat example
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work when flattened through value-presented source fast path
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work when recovered through value-presented source fast path
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: emit inclusive and exclusive ranges
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: emit stepped and empty ranges
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: generate a finite fibonacci sequence
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: terminate with a failure if there is an exception thrown
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: generate a finite fibonacci sequence asynchronously
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: generate an unbounded fibonacci sequence
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: be able to iterate properly
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: be able to generate an empty sequence
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: properly iterate
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: fail stream when iterator throws
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: use decider when iterator throws
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: complete when iterator factory throws and decider resumes
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: restart iterator factory when iterator factory throws and decider restarts
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: fail when restarted iterator factory throws again
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: properly zipN
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: properly zipWithN
+  gaps:
+  - GAP-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: continuously generate the same sequence
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: throw an exception in case of empty iterator
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: suitably override attribute handling methods
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: Apply a viaFlow with optional elements using optionalVia
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: ignore elements it outputs and only signal the completion of the processing
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: materialize the source and connect it to a publisher
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: allow for multiple downstream materialized sources
+  gaps:
+  - GAP-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: survive cancellations of downstream materialized sources
+  gaps:
+  - GAP-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: propagate failures to downstream materialized sources
+  gaps:
+  - GAP-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: correctly propagate materialization failures
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: materialize into source
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work as empty source when the future source completes with null
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work with a successful future
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work with a failed future
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work with a delayed future
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: not cancel substream twice
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: fail when the future completes with null
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work with a failed future source
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: work with a delayed future source
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: be able to concat with flatten
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: produce one element when Some
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: complete immediately when None
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: map and filter elements
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: retry when exceptions occur
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+  case: should retry on a failed source
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FailedSourceSpec.scala
+  case: emit error immediately
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: complete materialized promise with None when stream cancels
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: complete materialized promise with None when stream cancels with a failure
+    cause
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: allow external triggering of empty completion
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: allow external triggering of empty completion when there was no demand
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: allow external triggering of non-empty completion
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: allow external triggering of onError
+  scenarios:
+  - SCN-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala
+  case: complete materialized future when materializer is shutdown
+  gaps:
+  - GAP-SBS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/NeverSourceSpec.scala
+  case: never completes
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce onError when iterator throws
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce onError when Source construction throws
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce onError when hasNext throws
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce elements
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: complete empty
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce elements with multiple subscribers
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce elements to later subscriber
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce elements with one transformation step
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: produce elements with two transformation steps
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala
+  case: not produce after cancel
+  scenarios:
+  - SCN-SBS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: be composable without importing modules
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: be composable with importing 1 module
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: be composable with importing 2 modules
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: be composable with importing 3 modules
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine to many outputs with simplified API
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine many sinks to one
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine two sinks with combineMat
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine to two sinks with simplified API
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine single sink with Broadcast should work (type-preserving bypass)
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine single sink with Balance should work (type-preserving bypass)
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine single sink with Partition should route through strategy (not type-preserving)
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: combine single sink with wrapped Broadcast (.named) should still work
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: suitably override attribute handling methods
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given one attribute of a class should correctly get it as first attribute
+    with default value
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given one attribute of a class should correctly get it as last attribute with
+    default value
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given no attributes of a class when getting first attribute with default value
+    should get default value
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given no attributes of a class when getting last attribute with default value
+    should get default value
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given multiple attributes of a class when getting first attribute with default
+    value should get first attribute
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: given multiple attributes of a class when getting last attribute with default
+    value should get last attribute
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: support contramap
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: fail its materialized value on abrupt materializer termination
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: always backpressure
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: can failed with upstream failure
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: sum up 1 to 10 correctly
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: collect the streamed elements into a sequence
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: count the number of elements in the stream
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: illustrate println
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `true` when all elements match
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `false` when any element match
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `true` if the stream is empty
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `Failure` if the stream failed
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `true` with restart strategy
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `true` when all elements not match
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `false` with restart strategy
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `false` when none element match
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `true` when any element match
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `false` if the stream is empty
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: completes with `exists` with restart strategy
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: materialize the sink and wrap its exposed publisher in a Source
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: materialize the sink and wrap its exposed publisher(fanout) in a Source twice
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala
+  case: materialize the sink and wrap its exposed publisher(not fanout), should fail
+    the second materialization
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield the first value for simple source
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield the first value
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield the first value when actively constructing
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield the first error
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield NoSuchElementException for empty stream
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: yield None for empty stream
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala
+  case: fail on abrupt termination
+  scenarios:
+  - SCN-SBS-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala
+  case: yield the last value
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala
+  case: yield the first error
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala
+  case: yield NoSuchElementException for empty stream
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala
+  case: yield None for empty stream
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: return the last 3 elements
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: return top three student based on GPA correctly
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: return the number of elements taken when the stream completes
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: fail future when stream abruptly terminated
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: yield empty seq for empty stream
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala
+  case: return the last element
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
+  case: return a Seq[T] from a Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
+  case: return an empty Seq[T] from an empty Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
+  case: fail the future on abrupt termination
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  case: return a Seq[T] from a Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  case: return an empty Seq[T] from an empty Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  case: fail the future on abrupt termination
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  case: return a Vector[T] from a Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala
+  case: return an empty Vector[T] from an empty Source
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkFoldSpec.scala
+  case: works in happy path
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
+  case: call the procedure for each element
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
+  case: complete the future for an empty stream
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
+  case: yield the first error
+  gaps:
+  - GAP-SBS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala
+  case: complete future with failure when function throws
+  gaps:
+  - GAP-SBS-004
+gaps:
+- id: GAP-SBS-001
+  issue: '#1896'
+  reason: Source.queue を用いる SourceSpec ケースは段 8（#1896）で解決する
+- id: GAP-SBS-002
+  issue: '#1893'
+  reason: Source.future 等を用いる SourceSpec ケースは段 6（#1893）で解決する
+- id: GAP-SBS-003
+  issue: '#1891'
+  reason: Source.combine/Merge/ZipN を用いる SourceSpec ケースは段 5（#1891）で解決する
+- id: GAP-SBS-004
+  issue: '#1889'
+  reason: LastSink・SeqSink・CollectionSink・SinkFold・FlowForeach・NeverSource の詳細振る舞いは段
+    4F 実装時に専用モデル・MBT へ接続する

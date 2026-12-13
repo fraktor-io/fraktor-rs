@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/custom_guardian.qnt",
+  "source": "crates/fraktor-actor/tests/custom_guardian_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "custom_guardian_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "custom-guardian-mutants"
+  ],
+  "test": "custom_guardian_runs_replay_on_the_system",
+  "fixture": "crates/fraktor-actor/tests/custom_guardian_traces.json"
+}

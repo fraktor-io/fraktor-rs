@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The logger that publishes a formatted log event.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::string::ToString;
+use core::fmt;
+
+use crate::kernel::actor::logging::default_logging_filter::DefaultLoggingFilter;
+use crate::kernel::actor::logging::logging_filter::LoggingFilter;
+use crate::kernel::actor::logging::{
+  empty_mdc, ActorLogClass, Debug, Error, Info, LogClass, LogEvent, LogLevel, Mdc, Warning,
+};
+use crate::kernel::event::EventStream;
+use crate::kernel::event::EventStreamBus;
+use crate::kernel::event::EventStreamBusWeak;
+use crate::kernel::executor::ACTOR_LOG_CLASS;
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use fraktor_actor_port::sync::LockFactory;
+
+/// Publishes a formatted log event on an event stream.
+///
+/// Mirrors `org.apache.pekko.event.LoggingAdapter` together with
+/// `DiagnosticLoggingAdapter`: it is built from an event stream, a log source
+/// and a log class, formats a template with its arguments at one level, and
+/// holds a diagnostic context that a later call may replace or clear.
+///
+/// Pekko reaches the adapter through `Logging.getLogger(system, this)` and mixes
+/// the arity overloads `error(message)` and `error(template, arg)`. Rust has no
+/// same-name arity overloads, so this adapter has one entry for every level and
+/// argument count: [`LogPublisher::log`] takes the level, the template and one
+/// slice of arguments. An empty slice is the plain message. The cause-carrying
+/// entry [`LogPublisher::error`] is separate and only publishes at
+/// [`LogLevel::Error`], so no other level ever carries a cause.
+///
+/// The arguments are one generic slice of `fmt::Display`, so a caller passes a
+/// primitive array such as `[10_i32, 20, 30]` by reference without erasing the
+/// element type, and a heterogeneous array of `&dyn fmt::Display` values
+/// directly.
+///
+/// Direct subscribers receive the events they subscribe to at every level.
+/// [`EventStream::set_log_level`] controls the subscriptions of default loggers.
+///
+/// The publisher holds a weak reference to the shared subscription table,
+/// allowing a `Props` factory to capture it. Publishing stops when the last
+/// strong reference to the table is dropped. An unsubscriber can keep the
+/// table alive after the last [`EventStream`] handle is dropped.
+use core::mem;
+pub struct LogPublisher {
+  bus: EventStreamBusWeak,
+  log_source: String,
+  log_class: LogClass,
+  actor_log_class: Option<ActorLogClass>,
+  mdc: Mdc,
+  /// The context of an actor's publisher, which the actor's `LoggingReceive`
+  /// reads when it logs; `None` until the publisher is bound to an actor. Only
+  /// the bound publisher itself writes it: a clone does not share it.
+  actor_mdc: Option<Arc<LockCell<Mdc>>>,
+  filter: Option<Arc<dyn LoggingFilter>>,
+}
+
+impl Clone for LogPublisher {
+  /// Copies the publisher with its own context.
+  ///
+  /// A copy publishes to the same stream with the same source and the same
+  /// context, but changing the copy's context does not change the original's,
+  /// and the copy is not the logger the actor's `LoggingReceive` reads.
+  fn clone(&self) -> Self {
+    Self {
+      bus: self.bus.clone(),
+      log_source: self.log_source.clone(),
+      log_class: self.log_class,
+      actor_log_class: self.actor_log_class,
+      mdc: self.mdc.clone(),
+      actor_mdc: None,
+      filter: self.filter.clone(),
+    }
+  }
+}
+
+impl LogPublisher {
+  /// Creates a publisher that publishes on `event_stream`.
+  ///
+  /// Mirrors `Logging.getLogger(system, source)`: the source is reported as the
+  /// source of every event, and the log class is carried unchanged. The
+  /// diagnostic context starts empty, as Pekko's adapter starts without one.
+  ///
+  /// Borrows the stream to obtain a weak reference to its subscription table.
+  /// Calls to [`Self::log`] and [`Self::error`] deliver events while the stream
+  /// or another strong owner keeps that table alive.
+  ///
+  /// Mirrors `Logging(bus, logSource)`, whose `BusLogging` asks a
+  /// `DefaultLoggingFilter` over the bus's level, not the system's filter.
+  pub fn new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self {
+    let filter: Box<dyn LoggingFilter> = Box::new(DefaultLoggingFilter::new(event_stream));
+    Self {
+      bus: event_stream.downgrade(),
+      log_source: log_source.to_string(),
+      log_class,
+      actor_log_class: None,
+      mdc: empty_mdc(),
+      actor_mdc: None,
+      filter: Some(Arc::from(filter)),
+    }
+  }
+
+  /// Creates a publisher that is not yet bound to a stream.
+  ///
+  /// `Props::diagnostic` hands it to the factory before the actor has a
+  /// context. Until [`Self::bind_to_actor`] runs, its events reach no one.
+  pub(crate) fn unbound() -> Self {
+    Self {
+      bus: EventStreamBus::new().downgrade(),
+      log_source: String::new(),
+      log_class: LogClass::new(ACTOR_LOG_CLASS),
+      actor_log_class: None,
+      mdc: empty_mdc(),
+      actor_mdc: None,
+      filter: None,
+    }
+  }
+
+  /// Binds the publisher to `event_stream` with the actor's path and concrete type.
+  ///
+  /// The numeric class is the one the executor gives the events an actor raises.
+  /// A system without a stream leaves the publisher unbound. A bound publisher
+  /// asks the system's logging filter, as `Logging(actor)` passes
+  /// `system.logFilter` to its `BusLogging`.
+  pub(crate) fn bind_to_actor(
+    &mut self,
+    event_stream: Option<&EventStream>,
+    log_source: &str,
+    actor_log_class: ActorLogClass,
+  ) {
+    if let Some(event_stream) = event_stream {
+      self.bus = event_stream.downgrade();
+      self.filter = Some(event_stream.logging_filter());
+    }
+    self.log_source = log_source.to_string();
+    self.log_class = LogClass::new(ACTOR_LOG_CLASS);
+    self.actor_log_class = Some(actor_log_class);
+    if self.actor_mdc.is_none() {
+      self.actor_mdc =
+        Some(Arc::new(LockCell::new(SpinLockFactory.new_lock(), "LogPublisher::actor_mdc", self.mdc.clone())));
+    }
+  }
+
+  /// Returns the context this publisher shares with its actor's
+  /// `LoggingReceive`, once it is bound to the actor.
+  pub(crate) fn actor_mdc(&self) -> Option<Arc<LockCell<Mdc>>> {
+    self.actor_mdc.clone()
+  }
+
+  /// Replaces the diagnostic context that later events carry.
+  ///
+  /// Mirrors `DiagnosticLoggingAdapter.setMDC`. Pekko's adapter takes the map
+  /// or `null`, and its `clearMDC` sets an empty map rather than a null one, so
+  /// both inputs the caller can give here normalize to the same empty context:
+  /// `Some` installs the given map, an explicit empty map installs an empty
+  /// context, and `None` records that no context was given, which is also
+  /// published as the empty context. The adapter owns a copy, so a later change
+  /// does not reach an event that was already published.
+  pub fn set_mdc(&mut self, mdc: Option<&Mdc>) {
+    self.mdc = mdc.cloned().unwrap_or_default();
+    self.share_mdc();
+  }
+
+  /// Clears the diagnostic context so the next event carries none.
+  ///
+  /// Mirrors `DiagnosticLoggingAdapter.clearMDC`, whose implementation resets
+  /// the context to an empty map: later events carry the empty context, the same
+  /// context an absent one publishes.
+  pub fn clear_mdc(&mut self) {
+    self.mdc = empty_mdc();
+    self.share_mdc();
+  }
+
+  fn share_mdc(&self) {
+    if let Some(actor_mdc) = &self.actor_mdc {
+      let current = self.mdc.clone();
+      let replaced = actor_mdc
+        .try_with(|shared| mem::replace(shared, current))
+        .unwrap_or_else(|| panic!("already borrowed: re-entrant or concurrent use"));
+      drop(replaced);
+    }
+  }
+
+  /// Publishes an event at `level` whose message formats `template` with `args`.
+  ///
+  /// The message is filled left to right, one argument per `{}` placeholder,
+  /// and the argument text is never scanned again, mirroring Pekko's
+  /// `formatImpl`. Fewer arguments than placeholders leave the unmatched `{}`
+  /// as written. More arguments append ` WARNING arguments left: <n>` after the
+  /// formatted text, where `<n>` is the number of arguments that were not
+  /// consumed.
+  ///
+  /// Like Pekko's `LoggingAdapter`, it publishes nothing, and formats nothing,
+  /// when the filter turns `level` down for this source.
+  pub fn log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A]) {
+    if !self.is_enabled(level) {
+      return;
+    }
+    let message = format_template(template, args);
+    let mdc = self.mdc.clone();
+    let log_class = self.log_class.value();
+    let actor_log_class = self.actor_log_class;
+    match level {
+      | LogLevel::Off => {},
+      | LogLevel::Error => {
+        self.publish(Error::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
+      },
+      | LogLevel::Warning => {
+        self.publish(Warning::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
+      },
+      | LogLevel::Info => {
+        self.publish(Info::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
+      },
+      | LogLevel::Debug => {
+        self.publish(Debug::new(self.log_source.clone(), log_class, &message).with_diagnostics(mdc, actor_log_class))
+      },
+    }
+  }
+
+  /// Publishes an error event that carries `cause` itself and formats
+  /// `template` with `args`.
+  ///
+  /// Mirrors `DiagnosticLoggingAdapter.error(cause, template, args)`. The
+  /// delivered error keeps the same shared cause, so a subscriber recovers it
+  /// through [`Error::cause`] and compares it with the sent one by identity,
+  /// which is the original's `assertSame`. The cause's `Debug` text still stands
+  /// in for the cause name a filter compares, and its `Display` text for the
+  /// cause message, as the existing constructors do.
+  pub fn error<C, A>(&self, cause: Arc<C>, template: &str, args: &[A])
+  where
+    C: fmt::Debug + fmt::Display + Send + Sync + 'static,
+    A: fmt::Display,
+  {
+    if !self.is_error_enabled() {
+      return;
+    }
+    let message = format_template(template, args);
+    let mdc = self.mdc.clone();
+    let event = Error::with_shared_cause(cause, self.log_source.clone(), self.log_class.value(), &message)
+      .with_diagnostics(mdc, self.actor_log_class);
+    self.publish(event);
+  }
+
+  /// Whether an event of `level` from this publisher is published.
+  ///
+  /// Mirrors `LoggingAdapter.isEnabled(level)`, which answers `false` for
+  /// `OffLevel`, the level no event has.
+  pub fn is_enabled(&self, level: LogLevel) -> bool {
+    match level {
+      | LogLevel::Off => false,
+      | LogLevel::Error => self.is_error_enabled(),
+      | LogLevel::Warning => self.is_warning_enabled(),
+      | LogLevel::Info => self.is_info_enabled(),
+      | LogLevel::Debug => self.is_debug_enabled(),
+    }
+  }
+
+  /// Mirrors `LoggingAdapter.isErrorEnabled`.
+  pub fn is_error_enabled(&self) -> bool {
+    self.filter.as_ref().is_none_or(|filter| filter.is_error_enabled(self.actor_log_class, &self.log_source))
+  }
+
+  /// Mirrors `LoggingAdapter.isWarningEnabled`.
+  pub fn is_warning_enabled(&self) -> bool {
+    self.filter.as_ref().is_none_or(|filter| filter.is_warning_enabled(self.actor_log_class, &self.log_source))
+  }
+
+  /// Mirrors `LoggingAdapter.isInfoEnabled`.
+  pub fn is_info_enabled(&self) -> bool {
+    self.filter.as_ref().is_none_or(|filter| filter.is_info_enabled(self.actor_log_class, &self.log_source))
+  }
+
+  /// Mirrors `LoggingAdapter.isDebugEnabled`.
+  pub fn is_debug_enabled(&self) -> bool {
+    self.filter.as_ref().is_none_or(|filter| filter.is_debug_enabled(self.actor_log_class, &self.log_source))
+  }
+
+  fn publish<E: LogEvent + Send + Sync + 'static>(&self, event: E) {
+    self.bus.publish(event);
+  }
+}
+
+/// Formats `template` with `args`, mirroring `formatImpl` in Pekko's
+/// `Logging.scala`.
+///
+/// Every `{}` is replaced left to right with the display text of the next
+/// argument; the replacement text is appended as written and never scanned for
+/// further placeholders. A missing argument leaves its `{}` unchanged. Any
+/// argument beyond the placeholders is reported as
+/// ` WARNING arguments left: <n>`, where `<n>` is how many were not consumed.
+pub(crate) fn format_template<A: fmt::Display>(template: &str, args: &[A]) -> String {
+  let mut rendered = String::new();
+  let mut next = 0;
+  let mut rest = template;
+  while let Some(open) = rest.find("{}") {
+    rendered.push_str(&rest[..open]);
+    match args.get(next) {
+      | Some(argument) => {
+        rendered.push_str(&format!("{}", argument));
+        next += 1;
+      },
+      | None => rendered.push_str("{}"),
+    }
+    rest = &rest[open + 2..];
+  }
+  rendered.push_str(rest);
+  let left = args.len().saturating_sub(next);
+  if left > 0 {
+    rendered.push_str(&format!(" WARNING arguments left: {}", left));
+  }
+  rendered
+}

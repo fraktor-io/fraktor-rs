@@ -1,0 +1,19 @@
+{
+  "issue": 1880,
+  "tracking_issue": 1880,
+  "behavior": "post_restart_supervision.qnt の invariant が全 15 種の壊れた Mode（fatal 維持・postStop 実行・inline panic Resume 原因・Resume の再起動契約・PostRestart 失敗通知数・suspend 収支・リトライ上限超過カウントを含む）を破れる形で縛る（Pekko v2.0.0 FaultHandling.scala:53-153,278-325・SupervisorStrategy.scala:54-60）",
+  "spec": "crates/fraktor-actor/specs/post_restart_supervision.qnt",
+  "module": "post_restart_supervision",
+  "run": "retryBudgetExhaustionStopsTheCurrentInstanceTest",
+  "replay": "post-restart-supervision",
+  "evidence": {
+    "operation": "post_restart_supervision.qnt の各壊れた Mode（全 15 種）と正のシナリオを実行し、再生成した fixture を post_restart_supervision_mbt_test で本物の ActorSystem に再生する",
+    "observation": "修正前は 11 種の壊れた Mode がすべて旧 invariant を破らず通過していた。修正後は全 15 種が not(invariant) で破れ、正のシナリオと quint run（1000 traces）・quint verify（max_steps=5）および Rust MBT 再生（正の 7 run と壊れた Mode 5 種の拒否）がすべて通る",
+    "pending": {
+      "reach": "post_restart_supervision_runs_replay_on_the_system が正の 7 run を本物の ActorSystem で再生し、手元の cargo test（2/2）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で 11 種すべてが invariant を破らないことを Fail First で確認し、修正後は全 15 種の負の対照 run を含む 28 本の quint test と quint run（1000 traces）・quint verify（max_steps=5）を手元で通した。CI の run の記録はまだない",
+      "rust": "post-restart-supervision-mutants（post_restart_supervision_replay_rejects_each_broken_mode）が 5 種の壊れた Mode（ClearsFatalOnSuccess・OverwritesFatalOnFailure・SkipsFinalHook・ResumesFatalWithoutRestart・OmitsRefusedRetry）の fixture を本物の ActorSystem で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の post_restart_supervision.qnt では 11 種の壊れた Mode すべてが invariant を破らず、OmitsRefusedRetry は run テスト自体が無かった（手元の Fail First で 11/11 不成立を確認）。CI の run の記録はまだない"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatch_failure_reporting.qnt",
+  "source": "crates/fraktor-actor/tests/dispatch_failure_reporting_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "dispatch_failure_reporting_replay_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "test": "dispatch_failure_reporting_rejects_each_mutant",
+  "fixture": "crates/fraktor-actor/tests/dispatch_failure_reporting_shared_flag_traces.json"
+}

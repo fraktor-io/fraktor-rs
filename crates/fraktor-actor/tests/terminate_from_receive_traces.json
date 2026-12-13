@@ -1,0 +1,3 @@
+{
+"terminateFromReceiveTest":[{"log":[]},{"log":["receive"]},{"log":["receive","terminate:pending"]},{"log":["receive","terminate:pending","receiveReturns"]},{"log":["receive","terminate:pending","receiveReturns","postStop"]},{"log":["receive","terminate:pending","receiveReturns","postStop","terminated"]}]
+}

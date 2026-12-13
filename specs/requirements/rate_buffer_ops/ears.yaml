@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: rate_buffer_ops
+domain_code: SRB
+requirements:
+- id: EARS-SRB-001
+  parent: SRS-SRB-001
+  pattern: state_driven
+  text: Buffer の下流出力が要求待ちの状態の間、Buffer は上流要素をバッファに積まず直接下流へ送出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1023-1033
+- id: EARS-SRB-002
+  parent: SRS-SRB-001
+  pattern: event_driven
+  text: Buffer が満杯で上流要素を受けるとき、Buffer は Backpressure で上流 pull を止め Fail で失敗させ Drop 系で容量上限内に収めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-90
+- id: EARS-SRB-003
+  parent: SRS-SRB-001
+  pattern: event_driven
+  text: Buffer が残要素を保持した状態で上流完了を受けるとき、Buffer は全件をドレインしてから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1036-1047
+- id: EARS-SRB-004
+  parent: SRS-SRB-002
+  pattern: event_driven
+  text: Batch の残予算を超える要素が到着したとき、Batch は pending へ退避して逆圧をかけ次の pull で集約値送出後に pending
+    を再シードしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1195
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2525
+- id: EARS-SRB-005
+  parent: SRS-SRB-002
+  pattern: event_driven
+  text: Expand がイテレータから 1 回以上送出済みの状態で上流完了を受けるとき、ステージは残余があっても即座に完了し初回送出時に上流を pull しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1219-1319
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2555-2610

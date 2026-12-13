@@ -1,0 +1,39 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/executor.rs",
+    "crates/fraktor-actor-kernel-domain/src/executor/termination_settle_decision.rs",
+    "crates/fraktor-actor-kernel-domain/src/executor/termination_settle_input.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/TerminationSettle.lean",
+    "tools/lean/TerminationSettle/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "TerminationSettle/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::executor::termination_settle_decision::TerminationSettleDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TerminationSettle.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/TerminationSettle/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/TerminationSettle/Funs.lean"
+      }
+    ]
+  }
+}

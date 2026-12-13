@@ -1,0 +1,46 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/dispatch/push_timeout.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/BoundedPushWait.lean",
+    "tools/lean/BoundedPushWait/*",
+    "tools/lean/CoreTime.lean"
+  ],
+  "axioms_file": "BoundedPushWait/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::dispatch::push_timeout::PushTimeout::ZERO,crate::dispatch::push_timeout::PushTimeout::INFINITE,crate::dispatch::push_timeout::PushTimeout::from_duration,crate::dispatch::push_timeout::PushTimeout::from_signed_nanos,crate::dispatch::push_timeout::PushTimeout::resolve,crate::dispatch::push_timeout::PushTimeout::is_immediate",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "BoundedPushWait.llbc",
+    "aeneas_flags": [
+      "-split-files",
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/BoundedPushWait/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/BoundedPushWait/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/BoundedPushWait/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/BoundedPushWait/FunsExternal_Template.lean"
+      }
+    ]
+  },
+  "roots": [
+    "BoundedPushWait",
+    "BoundedPushWait.Axioms"
+  ]
+}

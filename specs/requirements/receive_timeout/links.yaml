@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: Apache-2.0
+# receive_timeout の結び（#2084）。読むのは tools/requirements-trace/requirements_trace.py。
+# classic の receive_timeout.qnt と typed の typed_receive_timeout.qnt（#2625）を持つため、
+# シンボル名は <spec stem>::<symbol> で修飾する。
+# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+domain: receive_timeout
+domain_code: RT
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/receive_timeout.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor-typed/specs/typed_receive_timeout.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, step, stepWith]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala
+
+scenarios:
+  SCN-RT-001:
+    quint_runs: [receive_timeout::setTimeoutMatchesTheSettingTest]
+    quint_invariants: [receive_timeout::setTimeoutMatchesTask, receive_timeout::scheduledOnlyWhenFinite, receive_timeout::unarmedHasNoState]
+    quint_actions: [receive_timeout::setTimeout]
+    mbt_replays: [mbt-replays/receive-timeout-schedule.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_off_timeout
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::does_not_receive_timeout_when_not_specified
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_off_timeout_in_not_influence_handler
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::removes_or_changes_timeout_while_handling_not_influence_message
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:90-103
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:244-295
+  SCN-RT-002:
+    quint_runs: [receive_timeout::influencingReschedulesTest]
+    quint_invariants: [receive_timeout::influencingReschedules]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::processInfluencing]
+    mbt_replays: [mbt-replays/receive-timeout-schedule.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::reschedules_timeout_after_regular_receive
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:122-142
+  SCN-RT-003:
+    quint_runs: [receive_timeout::notInfluencingDoesNotRearmFiredTest]
+    quint_invariants: [receive_timeout::notInfluencingKeepsDeadline]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processNotInfluencing, receive_timeout::processReceiveTimeout]
+    mbt_excluded_reason: receive_timeout_mbt のランダム探索と mbt-replays/receive-timeout-mutants.json の not-influencing-cancels が見る。単独の正の再生登録は無い
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_only_not_influence_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:49-93
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:180-218
+  SCN-RT-004:
+    quint_runs: [receive_timeout::deadlineHasNoSenderTest]
+    quint_invariants: [receive_timeout::oneMessagePerFiring, receive_timeout::receiveTimeoutHasNoSender]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes]
+    mbt_excluded_reason: receive_timeout_sender_mbt と mbt-replays/receive-timeout-mutants.json の self-sender / keeps-the-deadline が見る。単独の正の再生登録は無い
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::receive_timeout_has_no_sender_and_a_reply_to_it_is_a_dead_letter
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:355-359
+  SCN-RT-005:
+    quint_runs: [receive_timeout::firedIsDeliveredAfterTurnOffTest]
+    quint_invariants: [receive_timeout::firedAreDeliveredOrQueued, receive_timeout::liveActorDropsNothing]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
+    mbt_excluded_reason: receive_timeout_mbt と mbt-replays/receive-timeout-mutants.json の discards-after-turn-off が見る。単独の正の再生登録は無い
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-78
+  SCN-RT-006:
+    quint_runs: [receive_timeout::twoDeliveriesAreAllowedTest]
+    quint_invariants: [receive_timeout::setTimeoutMatchesTask, receive_timeout::oneMessagePerFiring, receive_timeout::firedAreDeliveredOrQueued]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
+    mbt_excluded_reason: quint test と receive_timeout_mbt のランダム探索が見る
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
+  SCN-RT-007:
+    quint_runs: [receive_timeout::stopCancelsTheTimeoutTest]
+    quint_invariants: [receive_timeout::stoppedHasNoDeadline, receive_timeout::droppedOnlyWhenStopped]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::stop]
+    mbt_excluded_reason: quint test と receive_timeout_mbt のランダム探索が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::cancels_receive_timeout_task_when_actor_stops
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:160-185
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:343-350
+  SCN-RT-008:
+    quint_runs: [receive_timeout::restartKeepsTheSettingTest, receive_timeout::restartKeepsTheRecordTest]
+    quint_invariants: [receive_timeout::scheduledOnlyWhenFinite, receive_timeout::firedAreDeliveredOrQueued, receive_timeout::unarmedHasNoState]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::restart, receive_timeout::processInfluencing]
+    mbt_excluded_reason: receive_timeout_record_mbt（restartKeepsTheRecordTest）と mbt-replays/receive-timeout-mutants.json の restart-forgets-the-record が見る。単独の正の再生登録は無い
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:287-291
+  SCN-RT-009:
+    quint_runs: [receive_timeout::childStopKeepsDeadlineTest]
+    quint_invariants: [receive_timeout::childTerminatedKeepsTask]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated]
+    mbt_excluded_reason: receive_timeout_child_stop_mbt と mbt-replays/receive-timeout-mutants.json の hook-checks-rearm が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::child_stop_keeps_the_parent_deadline_with_a_child_terminated_hook
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
+  SCN-RT-010:
+    quint_runs: [receive_timeout::hookTurnOffKeepsDeadlineTest, receive_timeout::hookTurnOffStillFiresTest]
+    quint_invariants: [receive_timeout::childTerminatedKeepsTask, receive_timeout::scheduledOnlyWhenFinite, receive_timeout::firedAreDeliveredOrQueued]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
+    mbt_excluded_reason: receive_timeout_child_stop_mbt と mbt-replays/receive-timeout-mutants.json の hook-checks-cancel が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_turned_off_in_a_child_terminated_hook_still_fires_the_scheduled_deadline
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-72
+  SCN-RT-011:
+    quint_runs: [receive_timeout::hookSetIsScheduledByTheNextMessageTest, receive_timeout::hookSetIsScheduledByANotInfluencingMessageTest, receive_timeout::hookTurnOffIsCancelledByANotInfluencingMessageTest]
+    quint_invariants: [receive_timeout::childTerminatedKeepsTask, receive_timeout::scheduledOnlyWhenFinite]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::processNotInfluencing]
+    mbt_excluded_reason: quint test と receive_timeout_mbt のランダム探索が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_set_in_a_child_terminated_hook_is_scheduled_by_the_next_message
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-72
+  SCN-RT-012:
+    quint_runs: [receive_timeout::poisonPillAtZeroTimeoutTest]
+    quint_invariants: [receive_timeout::poisonPillDropsBothZeroTimeouts]
+    quint_actions: [receive_timeout::poisonPillAtZeroTimeout]
+    mbt_excluded_reason: receive_timeout_zero_poison_pill_mbt と mbt-replays/receive-timeout-mutants.json の poison-pill-drops-one-timeout / both-timeouts-before-poison-pill が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::poison_pill_fires_the_due_receive_timeout_into_dead_letters
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:671-673
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:223-227
+  SCN-RT-013:
+    quint_runs: [receive_timeout::fsmWithZeroTimeoutsTest]
+    quint_invariants: [receive_timeout::fsmStartupStateTimeoutFirst]
+    quint_actions: [receive_timeout::fsmWithZeroTimeouts]
+    mbt_excluded_reason: receive_timeout_zero_fsm_mbt と mbt-replays/receive-timeout-mutants.json の fsm-loses-state-timeout が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::zero_state_timeout_arrives_before_a_zero_receive_timeout_set_at_start
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-702
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-913
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:671-673
+  SCN-RT-014:
+    quint_runs: [receive_timeout::notInfluencingSetReschedulesTest, receive_timeout::firstSetInNotInfluencingTest]
+    quint_invariants: [receive_timeout::setTimeoutMatchesTask, receive_timeout::unarmedHasNoState]
+    quint_actions: [receive_timeout::setTimeout, receive_timeout::setTimeoutNotInfluencing]
+    mbt_excluded_reason: receive_timeout_record_mbt（notInfluencingSetReschedulesTest・firstSetInNotInfluencingTest）と mbt-replays/receive-timeout-mutants.json の not-influencing-set-ignores-the-version が見る。単独の正の再生登録は無い
+    rust_tests:
+      - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-93
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:244-258
+  SCN-RT-015:
+    quint_runs: [typed_receive_timeout::setThenDeadlineTest, typed_receive_timeout::repeatsAfterEachPeriodTest, typed_receive_timeout::otherMessageThenDeadlineTest, typed_receive_timeout::setAgainReplacesMessageTest]
+    quint_invariants: [typed_receive_timeout::handsTheMessageKeptWhenHandled]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadline]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_small_receive_timeout
+      - crates/fraktor-testkit-typed/tests/actor_context_spec.rs::an_actor_context_must_set_large_receive_timeout
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:204-221
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala:578-595
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala:597-622
+  SCN-RT-016:
+    quint_runs: [typed_receive_timeout::setRacingDeadlineTest]
+    quint_invariants: [typed_receive_timeout::handsTheMessageKeptWhenHandled]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+  SCN-RT-017:
+    quint_runs: [typed_receive_timeout::cancelThenNothingTest, typed_receive_timeout::staleAfterCancelTest, typed_receive_timeout::staleWithoutTimeoutTest]
+    quint_invariants: [typed_receive_timeout::cancelledDeliversNothing]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::staleTimeout]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/cancel_receive_timeout_spec.rs::a_typed_actor_with_receive_timeout_must_silently_discard_a_stale_receive_timeout_after_cancel_receive_timeout
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+      - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala:60-104
+  SCN-RT-018:
+    quint_runs: [typed_receive_timeout::cancelFromHandlerTest]
+    quint_invariants: [typed_receive_timeout::cancelFromHandlerKeepsNothing]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadline, typed_receive_timeout::staleTimeout]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+  SCN-RT-019:
+    quint_runs: [typed_receive_timeout::stopRacingDeadlineTest]
+    quint_invariants: [typed_receive_timeout::stoppedDeliversNothing]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+  SCN-RT-020:
+    quint_runs: [typed_receive_timeout::pingRacingDeadlineTest]
+    quint_invariants: [typed_receive_timeout::handsTheMessageKeptWhenHandled]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+  SCN-RT-021:
+    quint_runs: [typed_receive_timeout::cancelRacingDeadlineTest]
+    quint_invariants: [typed_receive_timeout::cancelledDeliversNothing]
+    quint_actions: [typed_receive_timeout::spawnActor, typed_receive_timeout::command, typed_receive_timeout::deadlineRacing]
+    mbt_replays: [mbt-replays/typed-receive-timeout.json]
+    rust_tests:
+      - crates/fraktor-testkit-typed/tests/typed_receive_timeout_mbt_test.rs::typed_receive_timeout_replays_the_selected_runs
+    pekko_sources:
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:126-137
+      - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:102-107
+
+# 壊した版で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+negative_control_runs:
+  receive_timeout::bugHookReschedulesTest:
+    ears_ids: [EARS-RT-010]
+    breaks: [receive_timeout::childTerminatedKeepsTask]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugHookCancelsTest:
+    ears_ids: [EARS-RT-010]
+    breaks: [receive_timeout::childTerminatedKeepsTask]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugSelfSenderTest:
+    ears_ids: [EARS-RT-006]
+    breaks: [receive_timeout::receiveTimeoutHasNoSender]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugPoisonPillDropsOneTimeoutTest:
+    ears_ids: [EARS-RT-011]
+    breaks: [receive_timeout::poisonPillDropsBothZeroTimeouts]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugBothTimeoutsAreSentBeforePoisonPillTest:
+    ears_ids: [EARS-RT-011]
+    breaks: [receive_timeout::poisonPillDropsBothZeroTimeouts]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugFsmLosesStateTimeoutTest:
+    ears_ids: [EARS-RT-012]
+    breaks: [receive_timeout::fsmStartupStateTimeoutFirst]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugDiscardsOnReceiptTest:
+    ears_ids: [EARS-RT-007]
+    breaks: [receive_timeout::firedAreDeliveredOrQueued]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugKeepsTheDeadlineOnFireTest:
+    ears_ids: [EARS-RT-005]
+    breaks: [receive_timeout::oneMessagePerFiring]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugFiresTheCurrentDeadlineTwiceTest:
+    ears_ids: [EARS-RT-005]
+    breaks: [receive_timeout::oneMessagePerFiring]
+    mbt_excluded_reason: 壊れたモード（同期限の二重発火）。quint test が破れを見る
+  receive_timeout::bugInfluencingKeepsTheDeadlineTest:
+    ears_ids: [EARS-RT-003]
+    breaks: [receive_timeout::influencingReschedules]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugSetTimeoutSkipsSchedulingTest:
+    ears_ids: [EARS-RT-001]
+    breaks: [receive_timeout::setTimeoutMatchesTask]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugNotInfluencingCancelsTest:
+    ears_ids: [EARS-RT-004]
+    breaks: [receive_timeout::notInfluencingKeepsDeadline]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugIgnoresTheVersionTest:
+    ears_ids: [EARS-RT-001]
+    breaks: [receive_timeout::setTimeoutMatchesTask]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugGateBeforeTest:
+    ears_ids: [EARS-RT-001]
+    breaks: [receive_timeout::setTimeoutMatchesTask]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  receive_timeout::bugRestartForgetsTheRecordTest:
+    ears_ids: [EARS-RT-009]
+    breaks: [receive_timeout::unarmedHasNoState]
+    mbt_replays: [mbt-replays/receive-timeout-mutants.json]
+  typed_receive_timeout::setRacingDeadlineTest:
+    ears_ids: [EARS-RT-013]
+    # reads_message_at_firing の変異が deadlineRacing で発散する（期限の時点の通知を渡す）。
+    breaks: [typed_receive_timeout::handsTheMessageKeptWhenHandled]
+    mbt_replays: [mbt-replays/typed-receive-timeout-reads-message-at-firing.json]
+  typed_receive_timeout::cancelRacingDeadlineTest:
+    ears_ids: [EARS-RT-014]
+    # cancel_keeps_message の変異が deadlineRacing で発散する（解除が通知を残す）。
+    breaks: [typed_receive_timeout::cancelledDeliversNothing]
+    mbt_replays: [mbt-replays/typed-receive-timeout-cancel-keeps-message.json]
+  typed_receive_timeout::cancelFromHandlerTest:
+    ears_ids: [EARS-RT-014]
+    # handler_cancel_ignored の変異が staleTimeout で発散する（処理の中の解除を無視する）。
+    breaks: [typed_receive_timeout::cancelFromHandlerKeepsNothing]
+    mbt_replays: [mbt-replays/typed-receive-timeout-handler-cancel-ignored.json]
+  typed_receive_timeout::stopRacingDeadlineTest:
+    ears_ids: [EARS-RT-015]
+    # stopped_takes_queued の変異が deadlineRacing で発散する（停止のあとに受け取る）。
+    breaks: [typed_receive_timeout::stoppedDeliversNothing]
+    mbt_replays: [mbt-replays/typed-receive-timeout-stopped-takes-queued.json]
+
+# 原典のケース（ReceiveTimeoutSpec.scala の全 15 件、CancelReceiveTimeoutSpec.scala の全 1 件、
+# ActorContextSpec.scala の受信タイムアウトの 2 件）。台帳のノードの id とケース名で名指しする。
+# ActorContextSpec のほかのケースは受信タイムアウトの領域ではないため、ノードは ledger.nodes に載せない。
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: classify messages that do not influence the timeout
+    gaps: [GAP-RT-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: get timeout
+    scenarios: [SCN-RT-001, SCN-RT-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: carry the configured timeout duration
+    gaps: [GAP-RT-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: reschedule timeout after regular receive
+    scenarios: [SCN-RT-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: be able to turn off timeout if desired
+    scenarios: [SCN-RT-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: not receive timeout message when not specified
+    scenarios: [SCN-RT-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: get timeout while receiving NotInfluenceReceiveTimeout messages
+    scenarios: [SCN-RT-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: get timeout while receiving only NotInfluenceReceiveTimeout messages
+    scenarios: [SCN-RT-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: get timeout while receiving NotInfluenceReceiveTimeout messages scheduled with Timers
+    gaps: [GAP-RT-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: be able to turn on timeout in NotInfluenceReceiveTimeout message handler
+    scenarios: [SCN-RT-001, SCN-RT-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: be able to turn off timeout in NotInfluenceReceiveTimeout message handler
+    scenarios: [SCN-RT-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: remove / change existing timeout while handling a NotInfluenceReceiveTimeout message
+    scenarios: [SCN-RT-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: work correctly if the timeout is changed multiple times while handling a NotInfluenceReceiveTimeout message
+    gaps: [GAP-RT-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: get the timeout when scheduled immediately on restart
+    gaps: [GAP-RT-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
+    case: Will cancel receive timeout task if stopped
+    scenarios: [SCN-RT-007]
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/CancelReceiveTimeoutSpec.scala
+    case: silently discard a stale ReceiveTimeout after cancelReceiveTimeout
+    scenarios: [SCN-RT-017]
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala
+    case: set small receive timeout
+    scenarios: [SCN-RT-015]
+  - node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorContextSpec.scala
+    case: set large receive timeout
+    scenarios: [SCN-RT-015]
+
+# 結べない理由。Quint モデル補完・負の対照追加は #2436（#2306 の子）で追跡する。
+gaps:
+  - id: GAP-RT-001
+    kind: missing-in-quint
+    issue: "#2436"
+    note: Identify と NotInfluenceReceiveTimeout の分類判定（ReceiveTimeoutCompat.isNotInfluenceReceiveTimeout）は receive_timeout.qnt に無い（Rust 側は receive_timeout_spec.rs::classifies_messages_that_do_not_influence_the_timeout が見る）。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-002
+    kind: missing-in-quint
+    issue: "#2436"
+    note: ReceiveTimeout(timeout) が設定された Duration 値を保持・伝搬することは receive_timeout.qnt で抽象化されており仕様に無い（Rust 側は receive_timeout_spec.rs::receive_timeout_carries_the_configured_duration が見る）。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-003
+    kind: missing-in-quint
+    issue: "#2436"
+    note: Actor with Timers で定期送信される NotInfluenceReceiveTimeout メッセージ（Identify 含む）と ReceiveTimeout 維持の組み合わせは receive_timeout.qnt にも actor_timers.qnt にも無い（Rust 側は receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages_scheduled_with_timers が見る）。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-004
+    ears_ids: [EARS-RT-002]
+    kind: negative-control-gap
+    issue: "#2436"
+    note: 未指定または無限設定でも期限を予約してしまう壊した版（scheduledOnlyWhenFinite を破る bug action と負の対照 run）が無い。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-005
+    ears_ids: [EARS-RT-008]
+    kind: negative-control-gap
+    issue: "#2436"
+    note: 停止時に予約済みタスクや残留 ReceiveTimeout を残してしまう壊した版（stoppedHasNoDeadline / droppedOnlyWhenStopped を破る bug action と負の対照 run）が無い。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-007
+    kind: missing-in-quint
+    issue: "#2436"
+    note: 1 つの NotInfluenceReceiveTimeout ハンドラの中で設定を複数回変え、最後の設定で期限が予約されること（ReceiveTimeoutSpec.scala:297-327）は receive_timeout.qnt に無い。setTimeout は 1 回のハンドラで 1 回の変更だけを表し、twoDeliveriesAreAllowedTest は発火済みの通知を残した再設定と二配送を見る（Rust 側は receive_timeout_spec.rs::changing_timeout_multiple_times_in_not_influence_handler_uses_the_last_setting が見る）。#2436（#2306 の子）で追跡する
+  - id: GAP-RT-008
+    kind: missing-in-quint
+    issue: "#2436"
+    note: 再起動の preStart で初めて受信タイムアウトを設定し、finishRecreate の検査で期限が予約されること（ReceiveTimeoutSpec.scala:330-341、#28266 の再現）は receive_timeout.qnt に無い。restart は設定を変えない再起動だけを表す（Rust 側は receive_timeout_spec.rs::gets_timeout_when_scheduled_immediately_on_restart が見る）。#2436（#2306 の子）で追跡する

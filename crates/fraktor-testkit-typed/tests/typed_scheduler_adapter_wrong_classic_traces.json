@@ -1,0 +1,3 @@
+{
+"roundTripTest":[{"action":"init","seen":{"cancelled":false,"failures":0,"nested":0,"queued":0,"reentryRejected":false,"released":false,"result":"none","roundTrip":"unchecked","runs":0,"systemView":false}},{"action":"roundTrip","seen":{"cancelled":false,"failures":0,"nested":0,"queued":0,"reentryRejected":false,"released":false,"result":"none","roundTrip":"different","runs":0,"systemView":false}},{"action":"systemView","seen":{"cancelled":false,"failures":0,"nested":0,"queued":0,"reentryRejected":false,"released":false,"result":"none","roundTrip":"different","runs":0,"systemView":true}}]
+}

@@ -1,0 +1,38 @@
+{
+  "issue": 983,
+  "behavior": "致命的な失敗のあとの stop で、閉じた mailbox が返すセルの drop が panic しても、系に致命の印が残り、次の駆動で boundary を閉じて終了を完了させる",
+  "spec": "crates/fraktor-actor/specs/fatal_stop_unwind.qnt",
+  "module": "fatal_stop_unwind",
+  "run": "dropPanicEndsAtTheNextDriveTest",
+  "replay": "fatal-stop-unwind-runs",
+  "evidence": {
+    "operation": "drop で1度だけ panic する actor を置き、系に致命の印を付けてから、Executor::with_permit を catch_unwind で囲んで2回呼ぶ",
+    "observation": "1回目の駆動はセルの drop の panic で巻き戻り、boundary は開いたまま、印は残る。2回目の駆動が boundary を閉じ、終了の Future が完了する",
+    "reach": {
+      "fixture_key": "dropPanicEndsAtTheNextDriveTest",
+      "detail": "kernel-no-std の fatal_stop_replays_every_run_of_the_spec が dropPanicEndsAtTheNextDriveTest を本物の executor で再生し、1回目の駆動の巻き戻しのあとも印が残り、2回目の駆動で終了が完了する各段の状態がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078244"
+    },
+    "quint": {
+      "target": "bug-983",
+      "run": "unwindBugLeavesTheEndOpenTest",
+      "invariant": "endIsReachable",
+      "detail": "修正前を表す unwindBugLeavesFatalClear のあとで endIsReachable と invariant が破れることを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078394"
+    },
+    "rust": {
+      "target": "bug-983",
+      "replay": "fatal-stop-unwind-mutants",
+      "fixture_key": "dropPanicEndsAtTheNextDriveTest",
+      "detail": "unwind の段で、変異 unwind_leaves_fatal_clear は fatal=false を期待する。実装は fatal=true を残すため、fatal_stop_rejects_the_unwind_that_leaves_the_mark_clear が再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078244"
+    },
+    "before_fix": {
+      "target": "bug-983",
+      "replay": "fatal-stop-unwind-mutants",
+      "fixture_key": "dropPanicEndsAtTheNextDriveTest",
+      "detail": "変異 unwind_leaves_fatal_clear は、with_permit が guard なしで stop_all を呼んだ修正前の形を表し、unwind の段で fatal=false を期待する。実装は fatal=true を残すため、fatal_stop_rejects_the_unwind_that_leaves_the_mark_clear がその段で再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078244"
+    }
+  }
+}

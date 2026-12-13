@@ -1,0 +1,19 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/fsm.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/*",
+    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_machine_state.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_stop_kind.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_termination_decision.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_transition_decision.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/fsm_transition.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/FsmTransition.lean",
+    "tools/lean/FsmTransition/*"
+  ],
+  "axioms_file": "FsmTransition/Axioms.lean"
+}

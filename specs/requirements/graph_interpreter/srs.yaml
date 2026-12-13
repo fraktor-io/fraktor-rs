@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_interpreter
+domain_code: SGI
+requirements:
+  - id: SRS-SGI-000
+    parent: null
+    title: Pekko v2.0.0 との GraphInterpreter 実行ループ・chasing・失敗/監督・ライフサイクル互換
+    description: 単一島内における GraphInterpreter の eventLimit 有界実行、event chasing、失敗伝搬・監督指示、複数ステージのライフサイクル順序、および finish による参照解放が Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:241-263
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:341-410
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-580
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-728
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-935
+      - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-99
+  - id: SRS-SGI-001
+    parent: SRS-SGI-000
+    title: eventLimit 有界実行と event chasing の追従・中断
+    description: execute(eventLimit) は fuzzing の有無にかかわらずイベントキューから取り出すイベント数を eventLimit 以内に制限し（FIFO 順序は非 fuzzing モードに限定）未処理イベントが残る間 isSuspended を真に保つ。各イベント取り出し直後の追従（chasing）予算は min(ChaseLimit, eventsRemaining)（非 fuzzing で ChaseLimit=16、fuzzing で 0）で制限され、追従配送自体は取り出し回数を消費せずに push/pull スロットを独立に登録・push→pull 順に配送し、追従中の終端信号は必ずキューへ復帰させること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:241-241
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:289-296
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:344-345
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:280-316
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala:37-134
+  - id: SRS-SGI-002
+    parent: SRS-SGI-000
+    title: ステージ失敗伝搬・監督指示・単一島直列化（TCK 束 2 連動）
+    description: init 中の preStart 失敗は logic.failStage 後に後続ステージの初期化を継続し、実行中ハンドラの失敗は reportStageError 経由で failStage かつ追従スロットの回収・キュー復帰を行い、監督対応ステージは Decider の Stop・Resume・Restart に従って動作し、単一島内で全ハンドラを直列実行しつつ上流失敗を下流へ伝搬すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:246-246
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:364-371
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:509-564
+      - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-99
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-110
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
+  - id: SRS-SGI-003
+    parent: SRS-SGI-000
+    title: 複数ステージの初期化・カスケード終了・postStop 失敗隔離・finish 参照解放
+    description: init は各ステージの preStart を順に呼びゼロポートステージを含め未開始ステージを誤終了せず、postStop 失敗は隔離して終了条件を満たした残余ステージの終了のみを継続し、通常完了の releaseStage はステージと接続所有者・ハンドラ参照を解放しつつ未取得の取得可能要素は保持して全稼働ステージ終了・キュー空で isCompleted を成立させ、明示的な finish は残余ステージ停止と全接続ペイロードを含む参照解放を行うこと（finish 自体は runningStages やキュー位置をリセットしないため isCompleted 成立とは分離する）。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:250-263
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:346-410
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-868
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-169
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:112-124
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:318-429
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:219-241
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSpec.scala:39-117
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala:35-42

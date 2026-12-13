@@ -1,0 +1,4 @@
+pre_start: timeout=30ms
+received: Hello -> timeout=100ms
+received: Heartbeat (no reset)
+received: ReceiveTimeout(100ms) -> disabled

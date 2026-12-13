@@ -1,0 +1,17 @@
+{
+  "description": "Zero-growth baseline for #[cfg_attr(..., allow(dead_code|unused_imports))] in crates/*/src. Do not increase counts; prefer #[cfg_attr(..., expect(..., reason = \"...\"))] or remove dead items.",
+  "files": {
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs": {
+      "max_count": 1,
+      "reason": "Existing cfg_attr(not(test), allow(dead_code)) pre-dating /correct C3; reduce when touched."
+    },
+    "crates/fraktor-actor-kernel/src/kernel/actor/timer_scheduler_impl.rs": {
+      "max_count": 1,
+      "reason": "Existing cfg_attr(not(test), allow(dead_code)) on owner() accessor; reduce when touched."
+    },
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/task_holder.rs": {
+      "max_count": 5,
+      "reason": "Used by std/test-support WheelState; inactive under no_std."
+    }
+  }
+}

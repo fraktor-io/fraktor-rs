@@ -1,0 +1,972 @@
+# SPDX-License-Identifier: Apache-2.0
+# event_stream 領域の結び（#2093）。読むのは tools/requirements-trace/requirements_trace.py。
+# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+domain: event_stream
+domain_code: ES
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/event_stream_init.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/event_stream_subscriptions.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/event_stream_subchannel.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/event_stream_logging.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/event_stream_unsubscribe_order.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/event_stream_unsubscriber.qnt
+      model_internal: [init, step, lockToWatchBug, watchAndUnlockBug, deliverNoticeOwnedOnlyBug]
+    - spec: crates/fraktor-actor/specs/actor_event_bus_order.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/event_bus_classification.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/event_bus_cleanup.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/dead_letter_listener.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt
+      model_internal: [init, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+# この領域が全部のケースを受け持つ台帳（ledger/nodes.yaml）のノード。
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
+    - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+
+scenarios:
+  SCN-ES-001:
+    quint_runs: [event_stream_subscriptions::lateHierarchyTest]
+    quint_invariants: [event_stream_subscriptions::inheritedSubscriptionsReachChildren]
+    quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::declare, event_stream_subscriptions::publish]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_subscribe
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_publish
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_subscribe_after_publish
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:172-219
+  SCN-ES-002:
+    quint_runs: [event_stream_subscriptions::lowerLoggerRestartTest]
+    quint_invariants: [event_stream_subscriptions::loggerHasExactSubscriptions]
+    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-170
+  SCN-ES-003:
+    quint_runs: [event_stream_subscriptions::publishFromNoSenderTest]
+    quint_invariants: [event_stream_subscriptions::deliveriesComeFromNoSender]
+    quint_actions: [event_stream_subscriptions::subscribe, event_stream_subscriptions::publish, event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-no-sender.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-54
+  SCN-ES-004:
+    quint_runs: [event_stream_subscriptions::startLoggersAskFromATemporaryReplyTest]
+    quint_invariants: [event_stream_subscriptions::loggersAreAskedFromATemporaryReply]
+    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::publishLog]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-start-loggers-ask.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  SCN-ES-005:
+    quint_runs: [event_stream_logging::serializedCallsTest]
+    quint_invariants: [event_stream_logging::otherContextsWait, event_stream_logging::guardMatchesCalls, event_stream_logging::loggersFollowTheLevel]
+    quint_actions: [event_stream_logging::setEnter, event_stream_logging::setApply, event_stream_logging::setStore]
+    mbt_replays: [mbt-replays/event-stream-logging.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_log_levels
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
+  SCN-ES-006:
+    quint_runs: [event_stream_logging::sameContextEntersAgainTest]
+    quint_invariants: [event_stream_logging::noSelfWait, event_stream_logging::guardMatchesCalls]
+    quint_actions: [event_stream_logging::setEnter, event_stream_logging::setApply, event_stream_logging::setStore]
+    mbt_replays: [mbt-replays/event-stream-logging.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
+  SCN-ES-007:
+    quint_runs: [event_stream_logging::oneForwarderTest]
+    quint_invariants: [event_stream_logging::oneForwarder]
+    quint_actions: [event_stream_logging::fwdStart]
+    mbt_replays: [mbt-replays/event-stream-logging.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_be_able_to_log_unhandled_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:137-153
+  SCN-ES-008:
+    quint_runs: [event_stream_init::singleWinnerAndTwoLosersTest]
+    quint_invariants: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::slotHoldsWinner, event_stream_init::onlyWinnerRegisters, event_stream_init::loserDebugMatchesSlot, event_stream_init::loserDebugCountMatchesLosers, event_stream_init::initDebugCountMatchesWinners]
+    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_initializing_a_terminated_unsubscriber_twice
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:380-395
+  SCN-ES-009:
+    quint_runs: [event_stream_init::concurrentSubscribeAroundInstallWindowTest]
+    quint_invariants: [event_stream_init::noLostRegistration]
+    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  SCN-ES-010:
+    quint_runs: [event_stream_init::noBoundaryRejectsWithoutInstallOrDebugTest]
+    quint_invariants: [event_stream_init::noInstallWithoutBoundary]
+    quint_actions: [event_stream_init::initNoBoundary, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  SCN-ES-011:
+    quint_runs: [event_stream_unsubscribe_order::failingRecipientStillUnwatchesTest, event_stream_unsubscribe_order::failingRecipientUnsubscribeAllTest, event_stream_unsubscribe_order::bugPublishFirstWithoutFailureUnwatchesTest]
+    quint_invariants: [event_stream_unsubscribe_order::noWatchWithoutSubscription, event_stream_unsubscribe_order::watchedWhileSubscribed]
+    quint_actions: [event_stream_unsubscribe_order::subscribe, event_stream_unsubscribe_order::unsubscribeOne, event_stream_unsubscribe_order::unsubscribeAll]
+    mbt_replays: [mbt-replays/event-stream-unsubscribe-order.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_remove_one_unrelated_subscription_or_all_subscriptions_for_the_same_actor
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_the_stream
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unwatch_an_actor_from_unsubscriber_when_that_actor_unsubscribes_from_channels_it_subscribed
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:71-90
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:49-55
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:397-452
+  SCN-ES-012:
+    quint_runs: [event_stream_unsubscriber::listenerIsWatchedFromTheStartTest, event_stream_unsubscriber::systemStartsListenerAndRemovesStoppedSubscriberTest, event_stream_unsubscriber::systemStartsUnsubscriberWithLoggingOffTest]
+    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive, event_stream_unsubscriber::noRefusedLend]
+    quint_actions: [event_stream_unsubscriber::listenerSubscribesBeforeStart, event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
+    mbt_excluded_reason: event_stream_unsubscriber.qnt の開始・監視の証人は quint test・quint run が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
+  SCN-ES-013:
+    quint_runs: [event_stream_unsubscriber::stoppedSubscriberIsRemovedTest, event_stream_unsubscriber::alreadyTerminatedSubscriberIsRemovedTest, event_stream_unsubscriber::stopBeforeTheRegisterIsDeliveredTest, event_stream_unsubscriber::foreignSubscriberIsWatchedAndRemovedTest]
+    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive]
+    quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
+    mbt_excluded_reason: event_stream_unsubscriber.qnt の終了自動解除の証人は quint test・quint run が見る
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_an_actor_on_its_termination
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_terminated_state
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:320-378
+  SCN-ES-014:
+    quint_runs: [event_stream_unsubscriber::crossedNoticesKeepTheWatchTest]
+    quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::noWatchWithoutSubscription, event_stream_unsubscriber::liveSubscribersAreWatched]
+    quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::unsubscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith]
+    mbt_excluded_reason: event_stream_unsubscriber.qnt の交差通知の証人は quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
+  SCN-ES-015:
+    quint_runs: [actor_event_bus_order::publishIsInTheOrderTest, actor_event_bus_order::bugSubscriptionOrderInOrderIsUnseenTest]
+    quint_invariants: [actor_event_bus_order::publishFollowsTheOrder]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe]
+    mbt_replays: [mbt-replays/actor-event-bus-order.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-300
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-86
+  SCN-ES-016:
+    quint_runs:
+      - actor_event_bus_order::stoppingASubscriberThatIsAClassifierDropsBothSidesTest
+      - actor_event_bus_order::stoppingAnUnwatchedActorKeepsTheTableTest
+      - actor_event_bus_order::subscribingAfterTheStopDissociatesTest
+      - event_bus_classification::subscriberDeathRemovesSubscriptionsTest
+      - event_bus_classification::classifierDeathKeepsSubscriptionsTest
+    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, event_bus_classification::pairsChangeOnlyAsSpecified]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::stop, event_bus_classification::stopSubscriber, event_bus_classification::stopClassifier]
+    mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unsubscribe_subscriber_when_it_terminates
+      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_keep_subscriber_even_if_its_subscription_actors_have_died
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:69-75
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
+  SCN-ES-017:
+    quint_runs: [actor_event_bus_order::partialUnsubscribeUnwatchesTest, event_bus_classification::partialUnsubscribeEndsWatchTest, event_bus_classification::managedSubscriptionsTest]
+    quint_invariants: [actor_event_bus_order::unsubscribeUnwatches, event_bus_classification::watchFollowsRegistration, event_bus_classification::deliveryMatchesPairs]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::stop, event_bus_classification::unsubscribe, event_bus_classification::publish]
+    mbt_replays: [mbt-replays/actor-event-bus-order.json, mbt-replays/event-bus-classification.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_unregister_subscriber_only_after_it_unsubscribes_from_all_of_its_subscriptions
+      - crates/fraktor-actor/tests/actor_event_bus_unwatch_timing_test.rs::partial_unsubscribe_emits_unregistered_watch_debug_immediately_as_in_pekko
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:44-61
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:248-280
+  SCN-ES-018:
+    quint_runs: [actor_event_bus_order::publishFromNoSenderTest]
+    quint_invariants: [actor_event_bus_order::publishFromNoSender]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::publish]
+    mbt_replays: [mbt-replays/actor-event-bus-order.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-398
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:103-137
+  SCN-ES-034:
+    quint_runs: [actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest, actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest]
+    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
+    mbt_excluded_reason: Rust の ActorEventBus はまだ 1 引数 unsubscribe を持たないため quint test・quint run・Apalache が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
+  SCN-ES-019:
+    quint_runs: [event_bus_cleanup::droppedActorBusTest, event_bus_cleanup::forwarderReleasesStreamTest]
+    quint_invariants: [event_bus_cleanup::droppedBusReleasesRegistration, event_bus_cleanup::droppedStreamReleasesTable]
+    quint_actions: [event_bus_cleanup::registerSubscriber, event_bus_cleanup::dropActorBus, event_bus_cleanup::startForwarder, event_bus_cleanup::publishUnhandled, event_bus_cleanup::dropStreamSystem]
+    mbt_excluded_reason: event_bus_cleanup.qnt は所有権解放の形式仕様で quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-320
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
+  SCN-ES-020:
+    quint_runs: [dead_letter_listener::limit4Test, dead_letter_listener::limit1Test, dead_letter_listener::limit2shortTest, dead_letter_listener::unlimitedTest, dead_letter_listener::resetAfterDeadlineTest, dead_letter_listener::suppressedEventTest, dead_letter_listener::noLogWhileSuspendedTest, dead_letter_listener::staysSuspendedAtDeadlineTest, dead_letter_listener::resumeNotLoggedCountTest]
+    quint_invariants: [dead_letter_listener::countIsUnsuppressedSeen, dead_letter_listener::noLogWhileSuspended, dead_letter_listener::suspendAtLimit, dead_letter_listener::resumeResetsCount, dead_letter_listener::deadlineIsStrict, dead_letter_listener::resumeNotLoggedIsExact]
+    quint_actions: [dead_letter_listener::receiveDeadLetter, dead_letter_listener::receiveDropped, dead_letter_listener::receiveUnhandled, dead_letter_listener::receiveSuppressed, dead_letter_listener::tick]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/dead_letter_suspension_spec.rs::suspend_dead_letters_logging_at_the_limit_and_re_enable
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
+  SCN-ES-021:
+    quint_runs: [dead_letter_listener::unlimitedStoppedSubscriberTest, dead_letter_listener::staleListenerStopTest]
+    quint_invariants: [dead_letter_listener::noLifecycleCycle, dead_letter_listener::replacementNotKilledByStaleStop]
+    quint_actions: [dead_letter_listener::lifecycleStartUnlimited, dead_letter_listener::lifecycleStartCounted, dead_letter_listener::lifecycleStopSubscriber, dead_letter_listener::lifecycleSubscribeInfo, dead_letter_listener::lifecycleSendToStoppedSubscriber, dead_letter_listener::lifecycleReachLimit, dead_letter_listener::lifecycleReplaceListener, dead_letter_listener::lifecycleDrainStop]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-168
+  SCN-ES-022:
+    quint_runs: [dead_letter_listener::shutdownOffSuppressesDuringTerminateTest]
+    quint_invariants: [dead_letter_listener::noLogWhenShutdownSuppressed]
+    quint_actions: [dead_letter_listener::shutdownBeginTerminating, dead_letter_listener::receiveDeadLetter, dead_letter_listener::receiveDropped, dead_letter_listener::receiveUnhandled]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:43-53
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:106-122
+  SCN-ES-023:
+    quint_runs: [dead_letter_listener::shutdownOnLogsDuringTerminateTest, dead_letter_listener::shutdownOffLogsDuringNonTerminatingTest, dead_letter_listener::shutdownOffLogsDuringReasonOverrideTest]
+    quint_invariants: [dead_letter_listener::activeShutdownLogsDeadLetters]
+    quint_actions: [dead_letter_listener::shutdownBeginTerminating, dead_letter_listener::shutdownBeginNonTerminating, dead_letter_listener::shutdownBeginReasonOverrideNonTerminating, dead_letter_listener::receiveDeadLetter]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:43-53
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:169-193
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:124-182
+  SCN-ES-024:
+    quint_runs: [dead_letter_warning_subscription::directAndRoutedBeforeStopTest, dead_letter_warning_subscription::noWarningAfterStopTest]
+    quint_invariants: [dead_letter_warning_subscription::directWarningsMatch, dead_letter_warning_subscription::routedWarningsMatch, dead_letter_warning_subscription::removedOnStop]
+    quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::publishDirect, dead_letter_warning_subscription::publishRouted, dead_letter_warning_subscription::stop, dead_letter_warning_subscription::publishAfterStop]
+    mbt_excluded_reason: dead_letter_warning_subscription.qnt は fraktor-testkit の購読仕様で quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
+  SCN-ES-025:
+    quint_runs: [event_stream_subscriptions::answeringLoggerStartsTest, event_stream_subscriptions::silentLoggerIsNotStartedTest, event_stream_subscriptions::wrongLoggerIsNotStartedTest]
+    quint_invariants: [event_stream_subscriptions::onlyAnsweringLoggersStart]
+    quint_actions: [event_stream_subscriptions::startLoggers, event_stream_subscriptions::startSilentLogger, event_stream_subscriptions::startWrongLogger, event_stream_subscriptions::publishLog]
+    mbt_replays:
+      - mbt-replays/event-stream-subscriptions-answering-logger.json
+      - mbt-replays/event-stream-subscriptions-silent-logger.json
+      - mbt-replays/event-stream-subscriptions-wrong-logger.json
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  SCN-ES-026:
+    quint_runs: [event_stream_subscriptions::startLoggersPublishesDebugTest]
+    quint_invariants: [event_stream_subscriptions::startedLoggersPublishStartDebug]
+    quint_actions: [event_stream_subscriptions::startLoggers]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-start-debug.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:177-177
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+  SCN-ES-027:
+    quint_runs: [event_stream_init::debugDisabledSuppressesInitAndLoserDebugTest]
+    quint_invariants: [event_stream_init::noDebugWhenDisabled]
+    quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
+    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+  SCN-ES-028:
+    quint_runs: [dead_letter_warning_subscription::classicErrorFilterTest, dead_letter_warning_subscription::typedErrorFilterTest, dead_letter_warning_subscription::noCauseErrorFilterTest, dead_letter_warning_subscription::classicWarningFilterTest]
+    quint_invariants: [dead_letter_warning_subscription::filterDecisionMatchesSpec, dead_letter_warning_subscription::filterCountsConsistent]
+    quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::armFilter, dead_letter_warning_subscription::disarmFilter, dead_letter_warning_subscription::publishLogEvent]
+    mbt_excluded_reason: dead_letter_warning_subscription.qnt の EventFilter 仕様は quint test・quint run が見る
+    rust_tests: []
+    pekko_sources:
+      - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
+      - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:24-84
+  SCN-ES-029:
+    quint_runs: [event_stream_subchannel::rejectNullSubscriberTest]
+    quint_invariants: [event_stream_subchannel::nullArgumentsAreRejected, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::publish]
+    mbt_replays: [mbt-replays/event-stream-subchannel.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_subscriber
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:124-128
+  SCN-ES-030:
+    quint_runs: [event_stream_subchannel::rejectNullUnsubscriberTest]
+    quint_invariants: [event_stream_subchannel::nullArgumentsAreRejected, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
+    mbt_replays: [mbt-replays/event-stream-subchannel.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_null_as_unsubscriber
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:56-103
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:130-135
+  SCN-ES-031:
+    quint_runs: [event_stream_subchannel::subchannelUpdateOnUnsubscribeTest]
+    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::targetChannelClearedOnUnsubscribe, event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
+    mbt_replays: [mbt-replays/event-stream-subchannel.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:221-241
+  SCN-ES-032:
+    quint_runs: [event_stream_subchannel::subchannelUpdateOnUnsubscribeAllTest]
+    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::unsubscribeAllClearsSubscriber, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::unsubscribeAll, event_stream_subchannel::publish]
+    mbt_replays: [mbt-replays/event-stream-subchannel.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_update_on_unsubscribe_all
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:243-263
+  SCN-ES-033:
+    quint_runs: [event_stream_subchannel::subchannelUnsubscribeClassesWithTraitTest, event_stream_subchannel::subchannelMultiParentBranchIsolationTest]
+    quint_invariants: [event_stream_subchannel::inheritedSubclassBoundedBySuper, event_stream_subchannel::targetChannelClearedOnUnsubscribe, event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe, event_stream_subchannel::superclassPreservedOnSubclassUnsubscribe, event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    quint_actions: [event_stream_subchannel::subscribe, event_stream_subchannel::unsubscribe, event_stream_subchannel::publish]
+    mbt_replays: [mbt-replays/event-stream-subchannel.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_sub_channels_using_classes_and_traits_unsubscribe_classes_used_with_trait
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_subchannel_replays_positive_runs
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_unsubscribe_any_clears_child_after_late_parent_declaration
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_diamond_confluence_preserves_descendant_via_remaining_branch
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_self_subclass_declaration_preserves_any_delivery
+      - crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs::event_stream_late_parent_declaration_propagates_removed_any_branch_to_descendants
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:281-301
+  SCN-ES-035:
+    quint_runs: [event_bus_classification::lookupSubscriptionsTest, event_bus_classification::scanningSubscriptionsTest, event_bus_classification::managedSubscriptionsTest]
+    quint_invariants: [event_bus_classification::replyMatchesPreviousPair, event_bus_classification::pairsChangeOnlyAsSpecified]
+    quint_actions: [event_bus_classification::subscribe, event_bus_classification::unsubscribe]
+    mbt_replays: [mbt-replays/event-bus-classification.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
+      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_pbt_test.rs::event_bus_classification_pbt_matches_the_reference
+      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::actor_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_allow_to_add_multiple_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_cleanup_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_unsubscribe_already_existing_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_to_unsubscribe_non_existing_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_subscribe_to_the_same_channel_twice
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_allow_for_the_same_subscriber_to_unsubscribe_to_the_same_channel_twice
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_allow_to_add_multiple_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_cleanup_subscriber
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:117-119
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:244-246
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-97
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:328
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:359
+  SCN-ES-036:
+    quint_runs: [event_bus_classification::lookupSubscriptionsTest, event_bus_classification::scanningSubscriptionsTest, event_bus_classification::managedSubscriptionsTest, event_bus_classification::scanningOverlappingMatchesTest]
+    quint_invariants: [event_bus_classification::deliveryMatchesPairs]
+    quint_actions: [event_bus_classification::publish]
+    mbt_replays: [mbt-replays/event-bus-classification.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_mbt_test.rs::event_bus_classification_replays_the_quint_runs
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_the_only_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_to_the_only_subscriber_multiple_times
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_publish_the_given_event_to_all_intended_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
+      - crates/fraktor-actor/tests/event_bus_spec.rs::scanning_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_have_a_problem_publishing_events_without_any_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_the_only_subscriber
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_to_the_only_subscriber_multiple_times
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_publish_the_given_event_to_all_intended_subscribers
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_any_other_subscribers_than_the_intended_ones
+      - crates/fraktor-actor/tests/event_bus_spec.rs::lookup_event_bus_must_not_publish_the_given_event_to_a_former_subscriber
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:123-126
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:256-263
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155
+
+# 壊した版（FaultMode / bug*）で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+negative_control_runs:
+  event_stream_subscriptions::bugDeclareWithoutInheritingBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-001]
+    breaks: [event_stream_subscriptions::inheritedSubscriptionsReachChildren]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_subscriptions::bugStartLoggersKeepsStaleLevelsBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-002]
+    breaks: [event_stream_subscriptions::loggerHasExactSubscriptions]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_subscriptions::bugPublishFromSubscriberBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-003]
+    breaks: [event_stream_subscriptions::deliveriesComeFromNoSender]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-no-sender.json]
+  event_stream_subscriptions::bugStartLoggersFromLoggerBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-004]
+    breaks: [event_stream_subscriptions::loggersAreAskedFromATemporaryReply]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-start-loggers-ask.json]
+  event_stream_logging::bugSplitLocksViolatesTest:
+    ears_ids: [EARS-ES-005]
+    breaks: [event_stream_logging::loggersFollowTheLevel]
+    mbt_replays: [mbt-replays/event-stream-logging-split-locks.json]
+  event_stream_logging::bugSplitLocksRunsTwoContextsTest:
+    ears_ids: [EARS-ES-005]
+    breaks: [event_stream_logging::otherContextsWait]
+    mbt_replays: [mbt-replays/event-stream-logging-split-locks.json]
+  event_stream_logging::bugNonReentrantWaitsForItselfTest:
+    ears_ids: [EARS-ES-006]
+    breaks: [event_stream_logging::noSelfWait]
+    mbt_replays: [mbt-replays/event-stream-logging-non-reentrant.json]
+  event_stream_logging::bugForwarderSplitStartsTwoTest:
+    ears_ids: [EARS-ES-007]
+    breaks: [event_stream_logging::oneForwarder]
+    mbt_replays: [mbt-replays/event-stream-logging-forwarder-split.json]
+  event_stream_init::bugCheckStoreSplitViolatesSingleWinnerTest:
+    ears_ids: [EARS-ES-008]
+    breaks: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::onlyWinnerRegisters]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_init::bugReverseSnapshotLosesSubscriberTest:
+    ears_ids: [EARS-ES-009]
+    breaks: [event_stream_init::noLostRegistration]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_init::bugInstallBeforeBoundaryCheckViolatesNoBoundaryTest:
+    ears_ids: [EARS-ES-010]
+    breaks: [event_stream_init::noInstallWithoutBoundary]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscribe_order::bugPublishFirstKeepsWatchTest:
+    ears_ids: [EARS-ES-011]
+    breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
+    mbt_replays: [mbt-replays/event-stream-unsubscribe-order-publish-first.json]
+  event_stream_unsubscribe_order::bugPublishFirstUnsubscribeAllKeepsWatchTest:
+    ears_ids: [EARS-ES-011]
+    breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
+    mbt_replays: [mbt-replays/event-stream-unsubscribe-order-publish-first.json]
+  event_stream_unsubscriber::bugSystemWithoutUnsubscriberTest:
+    ears_ids: [EARS-ES-012]
+    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugSystemWithoutListenerTest:
+    ears_ids: [EARS-ES-012]
+    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugSystemKeepsStoppedSubscriberTest:
+    ears_ids: [EARS-ES-012]
+    breaks: [event_stream_unsubscriber::noStoppedSubscriber]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugLockToWatchRefusesTheDriverTest:
+    ears_ids: [EARS-ES-012]
+    breaks: [event_stream_unsubscriber::noRefusedLend]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugOwnedOnlyKeepsAStoppedForeignSubscriberTest:
+    ears_ids: [EARS-ES-013]
+    breaks: [event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::noStoppedSubscriber]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugNoUnregisterRecheckKeepsAStoppedSubscriberTest:
+    ears_ids: [EARS-ES-014]
+    breaks: [event_stream_unsubscriber::noStoppedSubscriber]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_unsubscriber::bugNoRegisterRecheckLeaksAWatchTest:
+    ears_ids: [EARS-ES-014]
+    breaks: [event_stream_unsubscriber::noWatchWithoutSubscription]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  actor_event_bus_order::bugSubscriptionOrderBreaksTheOrderTest:
+    ears_ids: [EARS-ES-015]
+    breaks: [actor_event_bus_order::publishFollowsTheOrder]
+    mbt_replays: [mbt-replays/actor-event-bus-order-subscription-order.json]
+  actor_event_bus_order::bugStopKeepsClassifierBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-016]
+    breaks: [actor_event_bus_order::dissociatedOnBothSides]
+    mbt_replays: [mbt-replays/actor-event-bus-order-stop-keeps-classifier.json]
+  actor_event_bus_order::bugUnsubscribeKeepsWatchBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-017]
+    breaks: [actor_event_bus_order::unsubscribeUnwatches]
+    mbt_replays: [mbt-replays/actor-event-bus-order-unsubscribe-keeps-watch.json]
+  actor_event_bus_order::bugPublishFromSubscriberBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-018]
+    breaks: [actor_event_bus_order::publishFromNoSender]
+    mbt_replays: [mbt-replays/actor-event-bus-order-publish-from-subscriber.json]
+  actor_event_bus_order::bugUnsubscribeAllKeepsClassifierBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-031]
+    breaks: [actor_event_bus_order::dissociatedOnBothSides]
+    mbt_excluded_reason: 壊れたモード。quint test・quint run が破れを見る
+  actor_event_bus_order::bugUnsubscribeAllKeepsWatchBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-031]
+    breaks: [actor_event_bus_order::unsubscribeUnwatches]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_bus_cleanup::bugDropActorBusLeaksRegistrationTest:
+    ears_ids: [EARS-ES-019]
+    breaks: [event_bus_cleanup::droppedBusReleasesRegistration]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_bus_cleanup::bugForwarderStrongRefLeaksStreamTest:
+    ears_ids: [EARS-ES-019]
+    breaks: [event_bus_cleanup::droppedStreamReleasesTable]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugSuppressedCountsBreaksCountTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::countIsUnsuppressedSeen]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugLogsWhileSuspendedBreaksNoLogTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::noLogWhileSuspended]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugSuspendsBeforeLimitBreaksSuspendAtLimitTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::suspendAtLimit]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugResumeNoResetBreaksResumeResetsCountTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::resumeResetsCount]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugResumeAtDeadlineBreaksDeadlineIsStrictTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::deadlineIsStrict]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugResumeOffByOneBreaksNotLoggedIsExactTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::resumeNotLoggedIsExact]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::noResetBreaksResumeTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::resumeResetsCount]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::countsSuppressedBreaksCountTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::countIsUnsuppressedSeen]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::logsWhileSuspendedBreaksNoLogTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::noLogWhileSuspended]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::resumeAtDeadlineBreaksStrictTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::deadlineIsStrict]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::offByOneBreaksNotLoggedTest:
+    ears_ids: [EARS-ES-020]
+    breaks: [dead_letter_listener::resumeNotLoggedIsExact]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_listener::bugUnlimitedStoppedSubscriberCycleTest:
+    ears_ids: [EARS-ES-021]
+    breaks: [dead_letter_listener::noLifecycleCycle]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+  dead_letter_listener::bugStaleStopKillsReplacementTest:
+    ears_ids: [EARS-ES-021]
+    breaks: [dead_letter_listener::replacementNotKilledByStaleStop]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+  dead_letter_listener::bugLogsDuringTerminatingShutdownTest:
+    ears_ids: [EARS-ES-022]
+    breaks: [dead_letter_listener::noLogWhenShutdownSuppressed]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+  dead_letter_listener::bugSuppressesNonTerminatingShutdownTest:
+    ears_ids: [EARS-ES-023]
+    breaks: [dead_letter_listener::activeShutdownLogsDeadLetters]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+  dead_letter_listener::bugSuppressesReasonOverrideShutdownTest:
+    ears_ids: [EARS-ES-023]
+    breaks: [dead_letter_listener::activeShutdownLogsDeadLetters]
+    mbt_replays: [mbt-replays/dead-letter-listener.json]
+  event_stream_subscriptions::bugStartWithoutWaitingBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-025]
+    breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_subscriptions::bugAcceptingAnUnexpectedReplyBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-025]
+    breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
+    mbt_replays: [mbt-replays/event-stream-subscriptions-mutants.json]
+  event_stream_subscriptions::bugStartWithoutDebugBreaksTheInvariantTest:
+    ears_ids: [EARS-ES-026]
+    breaks: [event_stream_subscriptions::startedLoggersPublishStartDebug]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_init::bugInitDebugEmittedWhenDisabledViolatesInvariantTest:
+    ears_ids: [EARS-ES-027]
+    breaks: [event_stream_init::noDebugWhenDisabled]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_init::bugRejectDebugEmittedWhenDisabledViolatesInvariantTest:
+    ears_ids: [EARS-ES-027]
+    breaks: [event_stream_init::noDebugWhenDisabled]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugDropDirectWarningTest:
+    ears_ids: [EARS-ES-024]
+    breaks: [dead_letter_warning_subscription::directWarningsMatch]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugStopLeavesSubscribedTest:
+    ears_ids: [EARS-ES-024]
+    breaks: [dead_letter_warning_subscription::removedOnStop]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugWarningAfterStopTest:
+    ears_ids: [EARS-ES-024]
+    breaks: [dead_letter_warning_subscription::directWarningsMatch]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugTypedFilterMatchesNoCauseTest:
+    ears_ids: [EARS-ES-028]
+    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugTypedFilterMatchesUnrelatedCauseTest:
+    ears_ids: [EARS-ES-028]
+    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugNoCauseFilterRejectsCauseTest:
+    ears_ids: [EARS-ES-028]
+    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  dead_letter_warning_subscription::bugWarningFilterMatchesErrorTest:
+    ears_ids: [EARS-ES-028]
+    breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
+    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+  event_stream_subchannel::bugAcceptNullSubscribeBreaksInvariantTest:
+    ears_ids: [EARS-ES-029]
+    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-subscribe.json]
+  event_stream_subchannel::bugAcceptNullUnsubscribeBreaksInvariantTest:
+    ears_ids: [EARS-ES-029]
+    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-unsubscribe.json]
+  event_stream_subchannel::bugAcceptNullUnsubscribeAllBreaksInvariantTest:
+    ears_ids: [EARS-ES-029]
+    breaks: [event_stream_subchannel::nullArgumentsAreRejected]
+    mbt_replays: [mbt-replays/event-stream-subchannel-accept-null-unsubscribe-all.json]
+  event_stream_subchannel::bugUnsubscribeKeepsSubclassBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::inheritedSubclassBoundedBySuper]
+    mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-keeps-subclass.json]
+  event_stream_subchannel::bugUnsubscribeKeepsTargetBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::targetChannelClearedOnUnsubscribe]
+    mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-keeps-target.json]
+  event_stream_subchannel::bugUnsubscribeRemovesOtherBranchBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::unrelatedBranchesPreservedOnUnsubscribe]
+    mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-removes-other-branch.json]
+  event_stream_subchannel::bugUnsubscribeSubclassRemovesSuperBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::superclassPreservedOnSubclassUnsubscribe]
+    mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-subclass-removes-super.json]
+  event_stream_subchannel::bugUnsubscribeAllKeepsSubclassBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::unsubscribeAllClearsSubscriber, event_stream_subchannel::inheritedSubclassBoundedBySuper]
+    mbt_replays: [mbt-replays/event-stream-subchannel-unsubscribe-all-keeps-subclass.json]
+  event_stream_subchannel::bugPublishDeliversStaleBreaksInvariantTest:
+    ears_ids: [EARS-ES-030]
+    breaks: [event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
+    mbt_replays: [mbt-replays/event-stream-subchannel-publish-delivers-stale.json]
+
+# 原典のケース（ledger/nodes.yaml のノード ID とケース名を親にする）。
+source_cases:
+  # EventStreamSpec.scala (18 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: remove one unrelated subscription or all subscriptions for the same actor
+    scenarios: [SCN-ES-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage subscriptions
+    scenarios: [SCN-ES-003, SCN-ES-012]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: not allow null as subscriber
+    scenarios: [SCN-ES-029]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: not allow null as unsubscriber
+    scenarios: [SCN-ES-030]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: be able to log unhandled messages
+    scenarios: [SCN-ES-007, SCN-ES-019]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage log levels
+    scenarios: [SCN-ES-002, SCN-ES-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes
+    scenarios: [SCN-ES-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (update on subscribe)
+    scenarios: [SCN-ES-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (update on unsubscribe)
+    scenarios: [SCN-ES-031]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (update on unsubscribe all)
+    scenarios: [SCN-ES-032]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (update on publish)
+    scenarios: [SCN-ES-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (unsubscribe classes used with trait)
+    scenarios: [SCN-ES-033]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: manage sub-channels using classes and traits (subscribe after publish)
+    scenarios: [SCN-ES-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: unsubscribe an actor on its termination
+    scenarios: [SCN-ES-013]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: unsubscribe the actor, when it subscribes already in terminated state
+    scenarios: [SCN-ES-013]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: not allow initializing a TerminatedUnsubscriber twice
+    scenarios: [SCN-ES-008, SCN-ES-027]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: unwatch an actor from unsubscriber when that actor unsubscribes from the stream
+    scenarios: [SCN-ES-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
+    case: unwatch an actor from unsubscriber when that actor unsubscribes from channels it subscribed
+    scenarios: [SCN-ES-011]
+
+  # EventBusSpec.scala - ActorEventBus (16 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: allow subscribers"
+    scenarios: [SCN-ES-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: allow to unsubscribe already existing subscriber"
+    scenarios: [SCN-ES-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: not allow to unsubscribe non-existing subscriber"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+    scenarios: [SCN-ES-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: allow to add multiple subscribers"
+    scenarios: [SCN-ES-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: publishing events without any subscribers shouldn't be a problem"
+    scenarios: [SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: publish the given event to the only subscriber"
+    scenarios: [SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: publish to the only subscriber multiple times"
+    scenarios: [SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: publish the given event to all intended subscribers"
+    scenarios: [SCN-ES-015, SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: not publish the given event to any other subscribers than the intended ones"
+    scenarios: [SCN-ES-015, SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: not publish the given event to a former subscriber"
+    scenarios: [SCN-ES-015, SCN-ES-018]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: cleanup subscriber"
+    scenarios: [SCN-ES-034]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: must unsubscribe subscriber when it terminates"
+    scenarios: [SCN-ES-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: must keep subscriber even if its subscription-actors have died"
+    scenarios: [SCN-ES-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ActorEventBus: must unregister subscriber only after it unsubscribes from all of it's subscriptions"
+    scenarios: [SCN-ES-017]
+    gaps: [GAP-ES-004]
+
+  # EventBusSpec.scala - ScanningEventBus (13 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: allow subscribers"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: allow to unsubscribe already existing subscriber"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: not allow to unsubscribe non-existing subscriber"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: allow to add multiple subscribers"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: publishing events without any subscribers shouldn't be a problem"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: publish the given event to the only subscriber"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: publish to the only subscriber multiple times"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: publish the given event to all intended subscribers"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: not publish the given event to any other subscribers than the intended ones"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: not publish the given event to a former subscriber"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "ScanningEventBus: cleanup subscriber"
+    scenarios: [SCN-ES-035]
+
+  # EventBusSpec.scala - LookupEventBus (13 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: allow subscribers"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: allow to unsubscribe already existing subscriber"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: not allow to unsubscribe non-existing subscriber"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: allow to add multiple subscribers"
+    scenarios: [SCN-ES-035]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: publishing events without any subscribers shouldn't be a problem"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: publish the given event to the only subscriber"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: publish to the only subscriber multiple times"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: publish the given event to all intended subscribers"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: not publish the given event to any other subscribers than the intended ones"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: not publish the given event to a former subscriber"
+    scenarios: [SCN-ES-036]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala
+    case: "LookupEventBus: cleanup subscriber"
+    scenarios: [SCN-ES-035]
+
+  # DeadLetterListenerShutdownSpec.scala (4 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
+    case: "not log dead letters during shutdown when log-dead-letters-during-shutdown is off (#3256)"
+    scenarios: [SCN-ES-022]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
+    case: "still log dead letters during shutdown when log-dead-letters-during-shutdown is on"
+    scenarios: [SCN-ES-023]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
+    case: "still log dead letters during a coordinated shutdown that does not terminate the system (#3256)"
+    scenarios: [SCN-ES-023]
+  - node: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
+    case: "still log dead letters when a shutdown reason overrides terminate-actor-system to off (#3256)"
+    scenarios: [SCN-ES-023]
+
+  # DeadLetterSuspensionSpec.scala (1 case)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala
+    case: "must suspend dead-letters logging when reaching 'pekko.log-dead-letters', and then re-enable"
+    scenarios: [SCN-ES-020]
+
+  # DeadLetterSupressionSpec.scala (2 cases)
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
+    case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(deadActor)})"
+    other_domain:
+      domain: mailbox_dead_letter_routing
+      spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+      reason: DeadLetterSuppression の SuppressedDeadLetter と DeadLetter の振り分けは mailbox_dead_letter_routing.qnt が持つ（#1878 解消済み）
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
+    case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
+    other_domain:
+      domain: mailbox_dead_letter_routing
+      spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+      reason: DeadLetterSuppression の SuppressedDeadLetter と DeadLetter の振り分けは mailbox_dead_letter_routing.qnt が持つ（#1878 解消済み）
+
+  # TestEventListenerSpec.scala (9 cases)
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter errors without cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter errors with cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: not filter errors without cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: not filter errors with an unrelated cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter errors with a matching cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter errors with (any) cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter warnings without cause
+    scenarios: [SCN-ES-028]
+  - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala
+    case: filter warning with cause
+    scenarios: [SCN-ES-028]
+
+gaps:
+  - id: GAP-ES-004
+    kind: partial-in-quint
+    issue: "#2506"
+    note: >-
+      部分解除後の残りの購読への配信と Debug ログは Rust 試験で確認済み。
+      ActorClassificationUnsubscriber.scala:55-61 の Unregister 処理時の Debug 発行を Quint と MBT に追加する。
+  - id: GAP-ES-005
+    kind: negative-control-gap
+    issue: "#2507"
+    ears_ids: [EARS-ES-032, EARS-ES-033]
+    note: >-
+      scripts/quint_fixtures/event_bus_classification.py が購読の戻り値と解除後の配信を壊すトレースを生成し、
+      mbt-replays/event-bus-classification-mutants.json の Rust 試験が拒否する。
+      生成された変異は .qnt に独立した run 名を持たず、EARS から negative_control_runs で結べない。

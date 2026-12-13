@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/resizable_pool_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "resizable_pool_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/resizable_pool.qnt",
+  "test": "resizable_pool_rejects_a_head_that_stops_when_empty",
+  "fixture": "crates/fraktor-actor/tests/resizable_pool_stops_when_empty_traces.json"
+}

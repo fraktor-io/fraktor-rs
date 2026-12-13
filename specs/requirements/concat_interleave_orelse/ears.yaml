@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: concat_interleave_orelse
+domain_code: CIO
+requirements:
+- id: EARS-CIO-001
+  parent: SRS-CIO-001
+  pattern: state_driven
+  text: Concat で先頭入力が未完了の間、Concat ステージは後続入力へ切り替えず先頭入力のみを処理しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1411-1459
+- id: EARS-CIO-002
+  parent: SRS-CIO-001
+  pattern: ubiquitous
+  text: Interleave ステージは、常にセグメントカウンタを 0 以上 segmentSize 未満に保ち到達時に次入力へ切り替えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:469-541
+- id: EARS-CIO-003
+  parent: SRS-CIO-002
+  pattern: event_driven
+  text: OrElse の primary が最初の 1 要素を放出したとき、OrElse ステージは即座に secondary をキャンセルしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1511-1518
+- id: EARS-CIO-004
+  parent: SRS-CIO-002
+  pattern: event_driven
+  text: OrElse の primary が失敗したとき、OrElse ステージは secondary へ切り替えず即座に失敗終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1521-1538

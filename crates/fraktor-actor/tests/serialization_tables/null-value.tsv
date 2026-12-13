@@ -1,0 +1,17 @@
+type	serializer_id	api	value	fragments_hex	before_position_remaining_hex	after_position_remaining_hex	public_result	settled_rust_kind
+java.lang.Integer	19	Serializer.toBinary(Object)	null	-	-	-	return:byte[]:00000000	-
+java.lang.Integer	19	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	6,8,a0a100000000a6a7a8a9aaabacadaeaf	return:void	-
+java.lang.Long	18	Serializer.toBinary(Object)	null	-	-	-	return:byte[]:0000000000000000	-
+java.lang.Long	18	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	10,4,a0a10000000000000000aaabacadaeaf	return:void	-
+java.lang.Boolean	35	Serializer.toBinary(Object)	null	-	-	-	throw:java.lang.IllegalArgumentException	IllegalArgument
+java.lang.Boolean	35	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.IllegalArgumentException	IllegalArgument
+java.lang.String	20	Serializer.toBinary(Object)	null	-	-	-	throw:java.lang.NullPointerException	NullPointer
+java.lang.String	20	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.NullPointerException	NullPointer
+byte[]	4	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	return:void	-
+org.apache.pekko.util.ByteString	21	Serializer.toBinary(Object)	null	-	-	-	throw:java.lang.NullPointerException	NullPointer
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	null	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.NullPointerException	NullPointer
+null	-1	Serialization.findSerializerFor(Object)	null	-	-	-	return:serializer-id=0	-
+null	-1	Serialization.serialize(Object)	null	-	-	-	return:Success(byte[]:)	-
+null	0	Serializer.toBinary(Object)	null	-	-	-	return:byte[]:	-
+null	0	Serializer.toBinary(Object)	new Object()	-	-	-	return:byte[]:	-
+null	0	Serialization.deserialize(byte[],int,String)	array=empty;manifest=empty	-	-	-	return:Success(null)	-

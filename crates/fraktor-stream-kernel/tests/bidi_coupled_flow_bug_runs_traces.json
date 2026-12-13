@@ -1,0 +1,5 @@
+{
+"bugUncoupledKillsOtherChannelTest":[{"action":"initMode(false)","coupled":false,"ch1State":0,"ch2State":0,"stageState":0,"lastActor":0,"prevOtherState":0},{"action":"bugUncoupledKillsOtherChannel","coupled":false,"ch1State":1,"ch2State":1,"stageState":1,"lastActor":1,"prevOtherState":0}],
+"bugCoupledLeavesOtherChannelOpenOnCompleteTest":[{"action":"initMode(true)","coupled":true,"ch1State":0,"ch2State":0,"stageState":0,"lastActor":0,"prevOtherState":0},{"action":"bugCoupledLeavesOtherChannelOpenOnComplete","coupled":true,"ch1State":1,"ch2State":0,"stageState":0,"lastActor":1,"prevOtherState":0}],
+"bugCoupledSwallowsCancelTest":[{"action":"initMode(true)","coupled":true,"ch1State":0,"ch2State":0,"stageState":0,"lastActor":0,"prevOtherState":0},{"action":"bugCoupledSwallowsCancel","coupled":true,"ch1State":0,"ch2State":3,"stageState":0,"lastActor":2,"prevOtherState":0}]
+}

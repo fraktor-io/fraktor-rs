@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_inheritance.qnt",
+  "main": "dispatcher_inheritance",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 5,
+  "full_timeout_sec": 120
+}

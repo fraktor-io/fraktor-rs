@@ -1,0 +1,50 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala": {
+      "cases": [
+        {
+          "line": 194,
+          "name": "complete automatically when parent stage completes"
+        },
+        {
+          "line": 199,
+          "name": "complete automatically when parent stage cancels"
+        },
+        {
+          "line": 204,
+          "name": "fail automatically when parent stage fails"
+        },
+        {
+          "line": 209,
+          "name": "cancel automatically when all parent ins and outs are closed"
+        }
+      ],
+      "lines": 216
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "timeout and cancel substream publishers when no-one subscribes to them after some time (time them out)"
+        },
+        {
+          "line": 77,
+          "name": "timeout and stop groupBy parent actor if none of the substreams are actually consumed"
+        },
+        {
+          "line": 94,
+          "name": "not timeout and cancel substream publishers when they have been subscribed to"
+        }
+      ],
+      "lines": 132
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala": {
+      "lines": 977
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,9 @@
+{
+  "issue": 297,
+  "tracking_issue": 884,
+  "behavior": "閉じた mailbox への system message を黙って捨てず、Watch には存在しない宛先としての DeathWatchNotification を返す",
+  "spec": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
+  "module": "closed_mailbox_routing",
+  "run": "closedChildTest",
+  "replay": "closed-mailbox-watch"
+}

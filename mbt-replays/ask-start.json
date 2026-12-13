@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/ask_start.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/ask_start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "ask-start-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::pattern::ask_future::tests::ask_start_mbt_test::an_ask_decides_at_once_for_a_terminated_recipient_and_a_zero_timeout_mbt"
+}

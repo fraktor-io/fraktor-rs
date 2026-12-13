@@ -1,0 +1,13 @@
+[package]
+name = "fraktor-actor-kernel-domain"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+# No dependencies, of any kind: the whole crate is translated to Lean with
+# Charon and Aeneas, and scripts/check_crate_dependencies.py keeps it so (#1760).
+
+[lints]
+workspace = true

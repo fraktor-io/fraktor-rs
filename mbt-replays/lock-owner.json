@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/lock_owner.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/sync/lock_owner_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "lock-owner-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::sync::lock_cell::tests::lock_owner_mbt_test::lock_owner_mbt"
+}

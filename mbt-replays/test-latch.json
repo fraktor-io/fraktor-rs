@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_latch.qnt",
+  "source": "crates/fraktor-testkit/src/test_kit/test_latch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "test-latch-mutants"
+  ],
+  "test": "test_kit::test_latch::tests::test_latch_mbt_test::test_latch_matches_quint_spec"
+}

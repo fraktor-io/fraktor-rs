@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/zip_unzip_alignment.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "zip_unzip_alignment_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "zip_unzip_alignment_runs_replay",
+  "selection_tracking_issue": 1891
+}

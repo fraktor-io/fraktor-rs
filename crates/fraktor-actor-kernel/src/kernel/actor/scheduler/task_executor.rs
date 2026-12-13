@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Execution port used by the scheduler to run due tasks and cancellation hooks.
+
+use alloc::boxed::Box;
+use core::any::Any;
+
+/// Executes work submitted by a [`Scheduler`](super::Scheduler).
+///
+/// Mirrors the `ExecutionContext` argument of Pekko's `Scheduler` methods.
+pub trait TaskExecutor: Send + Sync {
+  /// Runs `task` on this executor.
+  fn execute(&self, task: Box<dyn FnOnce() + Send>);
+
+  /// Reports an execution failure message, or `None` when the failure
+  /// carries no text (Pekko's `getMessage` is `null`).
+  fn report_failure(&self, _message: Option<&str>) {}
+
+  /// Reports an execution failure with the type name and value of its cause,
+  /// as Pekko's `ExecutionContext.reportFailure(t)` receives the thrown value.
+  ///
+  /// The default forwards `message` to [`report_failure`](Self::report_failure).
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    _cause_type: &'static str,
+    _cause: Option<Box<dyn Any + Send>>,
+  ) {
+    self.report_failure(message);
+  }
+}

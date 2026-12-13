@@ -1,0 +1,18 @@
+{
+  "issue": 1919,
+  "behavior": "セルを持たない参照（ask の返信アドレス・function reference）を anchor にした、または途中でそれに当たった空でないパスの選択は、残りの要素を付けた選択のメッセージとしてその参照に渡る。返信アドレスはそれで ask を完了し、function reference は関数に渡す。dead letters・解決できなかったパス・セルを持つ anchor の振る舞いは変わらない",
+  "spec": "crates/fraktor-actor/specs/selection_cellless_anchor.qnt",
+  "module": "selection_cellless_anchor",
+  "run": "aCellLessAnchorTakesTheSelectionTest",
+  "replay": "selection-cellless-anchor",
+  "evidence": {
+    "operation": "ask の返信アドレスから from_path(返信アドレス, \"x/y\")、/user/p の function reference から \"x\" と \"..\"、/user/p から \"<function reference の名前>/y\"、dead letters と /user/p/missing から \"x\"、/user/p から \"c\" に送る",
+    "observation": "ask は残りの要素 x/y を持つ選択のメッセージで完了し、function reference は3回とも選択のメッセージを受け取る。dead letters と missing は DeadLetter になり、c は受け取る",
+    "pending": {
+      "reach": "selection_cellless_anchor_matches_quint_spec の CI の run の記録はまだない。手元では通った",
+      "quint": "stepBugReply は noSelectionIsDropped を、stepBugFunction は aFunctionReferenceTakesItsSelection を破る（bugReplySelectionIsDroppedTest・bugFunctionIsWalkedAsACellTest）。CI の記録はない",
+      "rust": "rust_rejects_traces_that_drop_or_walk_past_a_cellless_anchor が2つの壊した step を delivered の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "ActorSelection の case _ の受け渡しを外した版では、selection_cellless_anchor_matches_quint_spec が落ち、stepBugReply・stepBugFunction はどちらも退けられない（Ok）ことを手元で確かめた"
+    }
+  }
+}

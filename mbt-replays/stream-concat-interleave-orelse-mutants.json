@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/concat_interleave_orelse_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": ["crates/fraktor-stream-kernel/tests/concat_interleave_orelse_bug_runs_traces.json", "crates/fraktor-stream-kernel/tests/concat_interleave_orelse_never_switch_segment_traces.json"],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "concat_interleave_orelse_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "concat_interleave_orelse_rejects_broken_modes"
+}

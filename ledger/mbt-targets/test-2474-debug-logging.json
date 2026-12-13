@@ -1,0 +1,17 @@
+{
+  "issue": 2474,
+  "behavior": "設定とログレベルが許すとき、LoggingFSM はイベント・遷移・タイマーの開始と取消を順にデバッグログへ出す。",
+  "spec": "crates/fraktor-actor/specs/fsm_logging.qnt",
+  "module": "fsm_logging",
+  "run": "enabledDebugLinesTest",
+  "replay": "fsm-logging",
+  "evidence": {
+    "operation": "デバッグ設定・ログレベルを切り替えた系で go と stop を送る。",
+    "observation": "EventStream のデバッグ行と発行順を照合する。",
+    "pending": {
+      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugIgnoresDebugSettingTest が破る不変条件を検査する。CI ジョブは未公開。",
+      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+    }
+  }
+}

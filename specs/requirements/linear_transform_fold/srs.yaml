@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: linear_transform_fold
+domain_code: SLT
+requirements:
+- id: SRS-SLT-000
+  parent: null
+  title: Pekko v2.0.0 との map・filter・collect・mapConcat・scan・fold・reduce・statefulMap
+    互換
+  description: 同期的な要素変換・収集・展開・畳み込み・状態付き変換の要求駆動動作が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:219-278
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
+- id: SRS-SLT-001
+  parent: SRS-SLT-000
+  title: Map・Filter・Collect・CollectFirst・CollectWhile・MapConcat
+  description: 要素不一致時の即時再 pull および CollectFirst/CollectWhile の早期完了が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:219-278
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/MapConcat.scala:33-88
+- id: SRS-SLT-002
+  parent: SRS-SLT-000
+  title: Scan・Fold・FoldWhile・Reduce・StatefulMap・StatefulMapConcat
+  description: Scan の初期値先行放出、Fold の 1 回放出、Reduce の空ストリーム失敗、StatefulMap の onComplete
+    末尾放出が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625

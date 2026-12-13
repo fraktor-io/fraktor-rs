@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The typed actor system.
+
+use alloc::sync::Arc;
+
+use fraktor_actor_kernel::kernel::{
+  actor::actor_path::ActorPath,
+  actor::actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture},
+  actor::scheduler::TaskExecutor,
+  actor::setup::ActorSystemSetup,
+  actor::{ActorCreationError, ClassicActorSystemProvider, InvalidMessageException},
+  executor::ShardBoundary,
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::ThreadFactory;
+
+use crate::{
+  actor_ref::ActorRef,
+  actor_system::{ActorSystemView, Settings},
+  adapter::{ClassicSchedulerOps, PropsAdapter},
+  behavior::Behavior,
+  internal::adapter::{ActorAdapter, ClassicRef},
+  props::Props,
+  receptionist::{Receptionist, ReceptionistCommand},
+  scheduler::Scheduler,
+};
+
+/// A typed actor system built around a typed guardian or adapted from a
+/// classic actor system.
+///
+/// Mirrors `org.apache.pekko.actor.typed.ActorSystem` as
+/// `ActorSystemAdapter` implements it: a kernel system created around the
+/// guardian, which is the actor the system's own reference sends to. The
+/// system ends once the guardian stops.
+pub struct ActorSystem<T: 'static> {
+  classic: ClassicActorSystem,
+  guardian: ActorRef<T>,
+  scheduler: Arc<dyn Scheduler>,
+}
+
+impl<T: Send + 'static> ActorSystem<T> {
+  /// Creates a system named `name`, on `boundary`, whose user guardian runs
+  /// `guardian_behavior`.
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not a valid system name, as the kernel's
+  /// constructor does.
+  pub fn new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
+    Self::with_setup(guardian_behavior, name, boundary, ActorSystemSetup::empty())
+  }
+
+  /// Creates a system named `name`, on `boundary`, configured by `setup`,
+  /// whose user guardian runs `guardian_behavior`.
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name, setup)`
+  /// (`ActorSystem.scala:247-253`). The port has no HOCON configuration: the
+  /// typed setups of `setup` stand for the original's `Config`, so this also
+  /// covers `ActorSystem(guardianBehavior, name, config)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not a valid system name, as the kernel's
+  /// constructor does.
+  pub fn with_setup(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    setup: ActorSystemSetup,
+  ) -> Self {
+    Self::with_setup_and_props(guardian_behavior, name, boundary, setup, Props::empty())
+  }
+
+  /// Creates a system named `name`, on `boundary`, whose user guardian runs
+  /// `guardian_behavior` as `guardian_props` choose, such as on the mailbox
+  /// of a [`MailboxSelector`](crate::props::MailboxSelector).
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name, config, guardianProps)`
+  /// (`ActorSystem.scala:240-241`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not a valid system name, or when the kernel
+  /// refuses the guardian's props, such as a mailbox that is not
+  /// configured, as Pekko's constructor throws.
+  pub fn with_props(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    guardian_props: impl Into<Props>,
+  ) -> Self {
+    Self::with_setup_and_props(guardian_behavior, name, boundary, ActorSystemSetup::empty(), guardian_props)
+  }
+
+  /// Creates a system named `name`, on `boundary`, configured by `setup`,
+  /// whose user guardian runs `guardian_behavior` as `guardian_props`
+  /// choose.
+  ///
+  /// Mirrors `ActorSystem(guardianBehavior, name, setup, guardianProps)`
+  /// (`ActorSystem.scala:247-253`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is not a valid system name, or when the kernel
+  /// refuses the guardian's props, as Pekko's constructor throws.
+  pub fn with_setup_and_props(
+    guardian_behavior: Behavior<T>,
+    name: &str,
+    boundary: Arc<dyn ShardBoundary>,
+    setup: ActorSystemSetup,
+    guardian_props: impl Into<Props>,
+  ) -> Self {
+    let setup = Receptionist::preparation().prepend_to(setup);
+    let guardian = ActorAdapter::props_with(guardian_behavior, &guardian_props.into());
+    Self::from_classic(ClassicActorSystem::with_guardian(name, boundary, setup, guardian))
+  }
+
+  pub(crate) fn from_classic(classic: ClassicActorSystem) -> Self {
+    let guardian = ActorRef::new(Arc::new(ClassicRef::new(classic.guardian(), classic.dead_letters())));
+    let scheduler = classic.scheduler().to_typed();
+    Self { classic, guardian, scheduler }
+  }
+
+  /// Sends `message` to the user guardian.
+  ///
+  /// Mirrors `ActorSystem.tell`: the system is the reference of its guardian.
+  pub fn tell(&self, message: T) {
+    self.guardian.tell(message);
+  }
+
+  /// Sends the message in `message` to the user guardian, or refuses `None`
+  /// before delivery.
+  ///
+  /// Mirrors the `null` guard of `ActorSystemAdapter.tell`
+  /// (`ActorSystemAdapter.scala:70-73`), with `None` in place of Pekko's
+  /// `null`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`InvalidMessageException::null_message`] when `message` is
+  /// `None`, and sends nothing.
+  pub fn try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException> {
+    self.guardian.try_tell(message)
+  }
+
+  /// Returns the reference of the user guardian.
+  pub fn guardian(&self) -> &ActorRef<T> {
+    &self.guardian
+  }
+
+  /// Returns the path of the user guardian.
+  ///
+  /// Mirrors `ActorSystem.path`.
+  pub fn path(&self) -> &ActorPath {
+    self.guardian.path()
+  }
+
+  /// Returns the name of the system.
+  pub fn name(&self) -> &str {
+    self.classic.name()
+  }
+
+  /// Returns the root address of the system.
+  ///
+  /// Mirrors `ActorSystem.address`.
+  pub fn address(&self) -> &Address {
+    self.guardian.path().root().address()
+  }
+
+  /// Returns the settings the system was created with.
+  ///
+  /// Mirrors `ActorSystem.settings` (`ActorSystem.scala:57`), which
+  /// `ActorSystemAdapter` builds as `new Settings(classicSystem.settings)`:
+  /// their text replaces the name of the user the shard boundary reports
+  /// with `<username>`.
+  pub fn settings(&self) -> Settings {
+    Settings::new(self.classic.settings())
+  }
+
+  /// Returns how many whole seconds the system has been up.
+  ///
+  /// Mirrors `ActorSystem.uptime` (`ActorSystem.scala:80`), which is the
+  /// classic system's.
+  pub fn uptime(&self) -> u64 {
+    self.classic.uptime()
+  }
+
+  /// Returns the factory of the system's threads, when its platform has
+  /// threads.
+  ///
+  /// Mirrors `ActorSystem.threadFactory` (`ActorSystem.scala:85`), which is
+  /// the classic system's. The kernel knows no threads: the factory comes
+  /// from the system's shard boundary, and a boundary without threads, as
+  /// on a bare-metal target, gives none.
+  pub fn thread_factory(&self) -> Option<Arc<dyn ThreadFactory>> {
+    self.classic.thread_factory()
+  }
+
+  /// Returns the typed view of this system's scheduler.
+  ///
+  /// Mirrors `ActorSystem.scheduler`. Each call returns a handle to the same view.
+  pub fn scheduler(&self) -> Arc<dyn Scheduler> {
+    Arc::clone(&self.scheduler)
+  }
+
+  /// Returns the executor of the system's default dispatcher.
+  ///
+  /// Mirrors `ActorSystem.executionContext` (`ActorSystem.scala:111`),
+  /// which is `classicSystem.dispatcher`. On a boundary with threads, tasks
+  /// run on the default dispatcher's executor without blocking the caller,
+  /// task panics are caught and reported as `Error` events with log source
+  /// `TaskInvocation`, and explicit `report_failure` calls use
+  /// `org.apache.pekko.dispatch.Dispatcher`. On a `no_std` boundary without
+  /// threads, tasks run inline while still reporting caught panics.
+  pub fn execution_context(&self) -> Arc<dyn TaskExecutor> {
+    self.classic.execution_context()
+  }
+
+  /// Returns the actor that registers and discovers services in this system.
+  ///
+  /// Mirrors `ActorSystem.receptionist`.
+  ///
+  /// A system built by the typed constructors prepares its receptionist
+  /// while it starts, so every access shares it. A classic system that did
+  /// not select [`Receptionist::preparation`] starts its receptionist on the
+  /// first access. A concurrent first access waits for that start when the
+  /// execution host can wait for it; on a host whose
+  /// `ExecutionHost::new_completion_signal` returns `None`, a caller that
+  /// meets the start in progress panics instead (the earlier caller succeeds
+  /// and later accesses share its receptionist). To avoid it, select
+  /// [`Receptionist::preparation`] in the classic system's setup, or access
+  /// the receptionist once before sharing the system.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the kernel cannot create the receptionist, or when another
+  /// caller is starting it on a host that cannot wait for the result.
+  pub fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
+    Receptionist::get(self).actor_ref().clone()
+  }
+
+  /// Starts an actor below `/system` named `name` that runs `behavior`.
+  ///
+  /// Mirrors `ActorSystem.systemActorOf`, which libraries and the test kit
+  /// use for the actors they own, such as a test probe. The default typed
+  /// supervision logs a failure and stops the actor.
+  ///
+  /// Use [`Behaviors::supervise`](crate::behavior::Behaviors::supervise) with
+  /// [`SupervisorStrategy::restart`](crate::behavior::SupervisorStrategy::restart) to
+  /// opt into restart. Typed restart stops children by default. To keep the
+  /// child references that survived a classic guardian restart, set
+  /// [`with_stop_children(false)`](crate::behavior::RestartSupervisorStrategy::with_stop_children).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorCreationError`] when the kernel refuses the actor, as
+  /// Pekko throws: the name is invalid or taken, or the system is stopping.
+  pub fn system_actor_of<U: Send + 'static>(
+    &self,
+    behavior: Behavior<U>,
+    name: &str,
+  ) -> Result<ActorRef<U>, ActorCreationError> {
+    let system = self.classic.downgrade();
+    let actor = system.system_actor_of(PropsAdapter::system_actor_props(behavior), name)?;
+    Ok(ActorRef::new(Arc::new(ClassicRef::new(actor, system.dead_letters()))))
+  }
+
+  /// Asks the system to terminate, and returns the future that completes
+  /// once it has.
+  ///
+  /// Mirrors `ActorSystem.terminate`.
+  pub fn terminate(&self) -> TerminationFuture {
+    self.classic.terminate()
+  }
+
+  /// Returns the future that completes once the system has terminated.
+  ///
+  /// Mirrors `ActorSystem.whenTerminated`.
+  pub fn when_terminated(&self) -> TerminationFuture {
+    self.classic.when_terminated()
+  }
+
+  /// Returns the dead-letters reference typed for `U`.
+  ///
+  /// Mirrors `ActorSystem.deadLetters`.
+  pub fn dead_letters<U: Send + 'static>(&self) -> ActorRef<U> {
+    let dead = self.classic.dead_letters();
+    ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)))
+  }
+
+  /// Returns the kernel system behind this one.
+  ///
+  /// Mirrors `ActorSystemAdapter.toClassic`.
+  pub fn classic(&self) -> &ClassicActorSystem {
+    &self.classic
+  }
+
+  /// Drives the underlying kernel system until no pending deliveries remain.
+  pub fn run_until_idle(&mut self) {
+    self.classic.run_until_idle();
+  }
+}
+impl<T: 'static> ClassicActorSystemProvider for ActorSystem<T> {
+  /// Returns the kernel system this typed system was created around.
+  ///
+  /// Mirrors `ActorSystemAdapter.classicSystem`, which answers the adapted
+  /// classic system.
+  fn classic_system(&self) -> &ClassicActorSystem {
+    &self.classic
+  }
+
+  fn classic_system_mut(&mut self) -> &mut ClassicActorSystem {
+    &mut self.classic
+  }
+}
+
+impl<T: Send + 'static> ActorSystemView for ActorSystem<T> {
+  fn name(&self) -> &str {
+    self.name()
+  }
+
+  fn address(&self) -> &Address {
+    self.address()
+  }
+
+  fn path(&self) -> &ActorPath {
+    self.path()
+  }
+
+  fn is_terminated(&self) -> bool {
+    self.when_terminated().is_completed()
+  }
+
+  fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
+    self.receptionist()
+  }
+}

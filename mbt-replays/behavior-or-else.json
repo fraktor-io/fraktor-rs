@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/behavior_or_else_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "behavior-or-else-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/behavior/behavior_interceptor.rs",
+    "crates/fraktor-actor-typed/src/behavior/behavior_value.rs",
+    "crates/fraktor-actor-typed/src/internal/behavior/interceptor_behavior.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "behavior_or_else_mbt_test",
+  "test": "behavior_or_else_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/behavior_or_else_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

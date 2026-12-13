@@ -1,0 +1,265 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala": {
+      "cases": [
+        {
+          "line": 61,
+          "name": "not suffer from deadlock"
+        },
+        {
+          "line": 96,
+          "name": "report shutdown status properly"
+        },
+        {
+          "line": 104,
+          "name": "properly shut down actors associated with it"
+        },
+        {
+          "line": 114,
+          "name": "refuse materialization after shutdown"
+        },
+        {
+          "line": 122,
+          "name": "refuse materialization when shutdown while materializing"
+        },
+        {
+          "line": 136,
+          "name": "shut down the supervisor actor it encapsulates"
+        },
+        {
+          "line": 148,
+          "name": "terminate if ActorContext it was created from terminates"
+        },
+        {
+          "line": 158,
+          "name": "report correctly if it has been shut down from the side"
+        }
+      ],
+      "lines": 187
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "work with asynchronous boundaries in the subflows"
+        },
+        {
+          "line": 55,
+          "name": "preserve elements across repeated asynchronous boundary batches"
+        },
+        {
+          "line": 66,
+          "name": "preserve elements across chained asynchronous boundary batches"
+        },
+        {
+          "line": 80,
+          "name": "flush asynchronous boundary batches when async input suspends the interpreter"
+        },
+        {
+          "line": 99,
+          "name": "drain asynchronous boundary batches before completing"
+        },
+        {
+          "line": 111,
+          "name": "drain asynchronous boundary batches before failing"
+        },
+        {
+          "line": 136,
+          "name": "deliver transformed elements already produced before an asynchronous boundary failure"
+        },
+        {
+          "line": 152,
+          "name": "not emit elements after an asynchronous boundary failure"
+        },
+        {
+          "line": 175,
+          "name": "propagate cancellation with asynchronous boundary elements in flight"
+        },
+        {
+          "line": 193,
+          "name": "not exceed downstream demand across asynchronous boundary batches"
+        },
+        {
+          "line": 210,
+          "name": "preserve resuming supervision across asynchronous boundary batches"
+        },
+        {
+          "line": 223,
+          "name": "preserve restarting supervision across asynchronous boundary batches"
+        },
+        {
+          "line": 236,
+          "name": "preserve stopping supervision across asynchronous boundary batches"
+        },
+        {
+          "line": 300,
+          "name": "replenish demand per-element for external async sources across an async boundary"
+        },
+        {
+          "line": 315,
+          "name": "replenish demand independently of fused topology depth"
+        },
+        {
+          "line": 333,
+          "name": "replenish demand when the shell sync processing limit is one"
+        },
+        {
+          "line": 351,
+          "name": "leave activeStage cleared when a stage actor callback completes its stage"
+        },
+        {
+          "line": 387,
+          "name": "stop a lazy stage actor dispatch after its handler fails"
+        },
+        {
+          "line": 418,
+          "name": "use multiple actors when there are asynchronous boundaries in the subflows (manual)"
+        },
+        {
+          "line": 431,
+          "name": "use multiple actors when there are asynchronous boundaries in the subflows (operator)"
+        },
+        {
+          "line": 443,
+          "name": "use one actor per grouped substream when there is an async boundary around the flow (manual)"
+        },
+        {
+          "line": 458,
+          "name": "use one actor per grouped substream when there is an async boundary around the flow (operator)"
+        },
+        {
+          "line": 483,
+          "name": "propagate downstream errors through async boundary"
+        },
+        {
+          "line": 514,
+          "name": "propagate 'parallel' errors through async boundary via a common downstream"
+        }
+      ],
+      "lines": 541
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/SystemMaterializerSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "be implicitly provided when implicit actor system is in scope"
+        },
+        {
+          "line": 51,
+          "name": "be eagerly started on system startup"
+        }
+      ],
+      "lines": 56
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala": {
+      "cases": [
+        {
+          "line": 46,
+          "name": "be able to interpret a simple identity graph stage"
+        },
+        {
+          "line": 53,
+          "name": "be able to reuse a simple identity graph stage"
+        },
+        {
+          "line": 61,
+          "name": "be able to interpret a simple bidi stage"
+        },
+        {
+          "line": 108,
+          "name": "be able to interpret and reuse a simple bidi stage"
+        },
+        {
+          "line": 161,
+          "name": "be able to interpret a rotated identity bidi stage"
+        },
+        {
+          "line": 225,
+          "name": "be able to properly report errors if an error happens for an already completed stage"
+        },
+        {
+          "line": 249,
+          "name": "be able to properly handle case where a stage fails before subscription happens"
+        },
+        {
+          "line": 322,
+          "name": "be able to handle Publisher spec violations without leaking"
+        },
+        {
+          "line": 351,
+          "name": "be able to handle Subscriber spec violations without leaking"
+        },
+        {
+          "line": 381,
+          "name": "trigger postStop in all stages when abruptly terminated (and no upstream boundaries)"
+        },
+        {
+          "line": 416,
+          "name": "not allow a second subscriber"
+        },
+        {
+          "line": 439,
+          "name": "terminate actor graph interpreter when initial shell completes without subfused interpreters"
+        },
+        {
+          "line": 457,
+          "name": "continue working with subfused interpreters after initial shell reference is released"
+        }
+      ],
+      "lines": 495
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "pass through all elements"
+        },
+        {
+          "line": 31,
+          "name": "pass through failure"
+        },
+        {
+          "line": 40,
+          "name": "emit the last element when completed without demand"
+        }
+      ],
+      "lines": 52
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/snapshot/MaterializerStateSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "snapshot a running stream"
+        },
+        {
+          "line": 48,
+          "name": "snapshot a running stream on the default dispatcher"
+        },
+        {
+          "line": 62,
+          "name": "snapshot a running stream that includes a TLSActor"
+        },
+        {
+          "line": 77,
+          "name": "snapshot a stream that has a stopped stage"
+        },
+        {
+          "line": 98,
+          "name": "snapshot a more complicated graph"
+        }
+      ],
+      "lines": 144
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala": {
+      "lines": 1037
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala": {
+      "lines": 1082
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    }
+  },
+  "ref": "v2.0.0"
+}

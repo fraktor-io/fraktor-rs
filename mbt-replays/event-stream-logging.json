@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_stream_logging.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_stream_logging_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "event-stream-logging-forwarder-split",
+    "event-stream-logging-non-reentrant",
+    "event-stream-logging-split-locks"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::event::event_stream::tests::event_stream_logging_mbt_test::event_stream_logging_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

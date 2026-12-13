@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-08-issue-2037-typed-context-log-noop",
+  "detected_at": "2026-12-08",
+  "summary": "実系の typed ActorContextAdapter::log が NoopActorLogger を返しログが黙って失われる欠陥がマージ後の原典 Spec 移植で発覚",
+  "detection_stage": "post-merge",
+  "detection_method": "other",
+  "target": "crates/fraktor-actor-typed/src/adapter/actor_context_adapter.rs",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 2037,
+  "pr": 2048,
+  "evidence": {
+    "detail": "#1967 で原典 TimerSpec を実系へ移植した際に context.log().info() が LoggingTestKit に届かないことからマージ後に発覚し、PR #2048 で KernelActorLogger 配信へ修正した",
+    "fix_commit": "b48bceb96",
+    "url": "https://github.com/fraktor-io/fraktor-rs/issues/2037"
+  }
+}

@@ -1,0 +1,65 @@
+name: Ignored tests
+
+# Every night, the ignored tests run and the reasons of their #[ignore] are
+# read against GitHub (#1557). The PR and merge group runs see only the
+# issues the PR closes (ci.yml's check); an issue closed by hand, and an
+# ignored test that no CI step selects, show up here instead. This is not a
+# required check, so a closed issue never stops the PRs in flight.
+# `gh workflow run ci.yml --ref <branch> -f jobs=ignored-tests` runs it on a
+# branch.
+on:
+  schedule:
+    # 02:40 JST, outside the hours the merge queue is busiest.
+    - cron: "40 17 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  reasons:
+    name: Ignored tests name no closed issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the reasons of every #[ignore]
+        # bash, not the default `bash -e`, so that pipefail keeps the checker's status past tee.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_ignored_tests.py --annotate closed --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  run:
+    name: cargo test -- --ignored
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      # The kernel's unit tests build through tools/kernel-source-tests (#1021)
+      # with the features ci.yml's quint job runs its replays with.
+      - name: workspace
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace -- --ignored
+      - name: kernel source tests
+        if: ${{ !cancelled() }}
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api -- --ignored

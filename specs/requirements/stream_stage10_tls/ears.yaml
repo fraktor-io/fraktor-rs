@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tls
+domain_code: STL
+requirements:
+- id: EARS-STL-001
+  parent: SRS-STL-001
+  pattern: event_driven
+  text: 平文出力が取り消されたとき、TLS ステージは IgnoreCancel なら送信を続け、それ以外は新しい平文を受け付けずに受け付け済みの平文だけを暗号化してから送信側を閉じなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:423-436
+- id: EARS-STL-002
+  parent: SRS-STL-001
+  pattern: event_driven
+  text: 平文入力が完了したとき、TLS ステージは受け付けた平文を送り終えてから、IgnoreComplete で受信側が開いている場合を除き送信側を閉じ、受信側がもう閉じていれば完了へ進まなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:263-265
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-347
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
+- id: EARS-STL-003
+  parent: SRS-STL-002
+  pattern: event_driven
+  text: 転送出力が取り消されたとき、TLS ステージは確立済みで受信側が閉じていないセッションに限り SessionTruncated を届けてから完了し、報告の前に平文出力が取り消されたら報告を捨てて完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
+- id: EARS-STL-004
+  parent: SRS-STL-003
+  pattern: event_driven
+  text: ステージが止まったとき、TLS ステージは転送バッファをプールへ1回だけ返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:791-840
+- id: EARS-STL-005
+  parent: SRS-STL-003
+  pattern: unwanted
+  text: もし unwrap が wrap を求め続けて上限を超えた場合、TLS ステージは IllegalStateException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
+- id: EARS-STL-006
+  parent: SRS-STL-004
+  pattern: event_driven
+  text: 空白でないシステムプロパティがあるとき、TLS の実装の選択はその値を設定値より優先しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-95
+- id: EARS-STL-007
+  parent: SRS-STL-002
+  pattern: ubiquitous
+  text: TLS ステージは、常に TLS レコードのヘッダが示す長さが揃うまで unwrap を待ち、TLS でない先頭とバッファ容量を超えるレコードだけは待たずに unwrap しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsEngineHelpers.scala:69-84
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:380-395

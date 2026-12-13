@@ -1,0 +1,24 @@
+[package]
+name = "fraktor-actor-typed"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+# The typed layer sits on the kernel, as Pekko's actor-typed sits on classic.
+# Its fraktor dependencies are the port, kernel, typed domain and the kernel
+# domain for public value objects (scripts/check_crate_dependencies.py). Its tests
+# that need a test kit live in fraktor-testkit-typed, so no dev-dependency
+# reaches back to a test kit, the bundle or an adaptor.
+[dependencies]
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
+fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-typed-domain = { path = "../fraktor-actor-typed-domain" }
+# The lock of the stash buffer and the lazily read path of an erased
+# reference, the version and the features the kernel uses.
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once"] }

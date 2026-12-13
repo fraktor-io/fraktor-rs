@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The setup of where a system runs its default dispatcher.
+
+use core::fmt;
+
+use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::setup::Setup;
+use crate::kernel::sync::Arc;
+
+/// Where a system runs the mailboxes of its default dispatcher.
+///
+/// Mirrors the `defaultExecutionContext` of Pekko's `BootstrapSetup`
+/// (`ActorSystem.scala:154-163`): when it is given, the default dispatcher
+/// runs its mailboxes on it (`DefaultExecutorServiceConfigurator`,
+/// `AbstractDispatcher.scala:597-622`) and never refuses one. Without it the
+/// default dispatcher keeps what `Dispatchers` registers for it, and a
+/// system without either is driven by hand. A system given one needs
+/// `DispatcherPrerequisites` in its setup.
+///
+/// When the default dispatcher is an alias of another dispatcher in the
+/// system's `DispatchSettings`, the context runs the dispatcher the alias
+/// leads to, unless `Dispatchers` registers an executor of its own for that
+/// dispatcher: it keeps that executor, as a Pekko dispatcher configured with
+/// an executor other than the `default-executor` does.
+#[derive(Clone, Default)]
+pub struct BootstrapSetup {
+  default_execution_context: Option<Arc<dyn TaskExecutor>>,
+}
+
+impl BootstrapSetup {
+  /// A setup that gives no execution context.
+  #[must_use]
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Runs the default dispatcher's mailboxes on `context`.
+  #[must_use]
+  pub fn with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self {
+    self.default_execution_context = Some(context);
+    self
+  }
+
+  /// Returns the execution context of the default dispatcher, if given.
+  pub fn default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>> {
+    self.default_execution_context.as_ref()
+  }
+}
+
+impl fmt::Debug for BootstrapSetup {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("BootstrapSetup")
+      .field("default_execution_context", &self.default_execution_context.is_some())
+      .finish()
+  }
+}
+
+impl Setup for BootstrapSetup {}

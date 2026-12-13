@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/scheduler_worker.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_worker_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_worker_mbt_test::scheduler_worker_replay_rejects_each_broken_mode",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "fixtures": [
+    "crates/fraktor-actor/tests/scheduler_worker_close_does_not_wait_traces.json",
+    "crates/fraktor-actor/tests/scheduler_worker_driver_dies_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

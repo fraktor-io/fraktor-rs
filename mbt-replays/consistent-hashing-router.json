@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/consistent_hashing_router.qnt",
+  "source": "crates/fraktor-actor/tests/consistent_hashing_router_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "consistent_hashing_router_mbt_test",
+  "test": "consistent_hashing_router_matches_quint_spec",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/consistent_hashing_router_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "consistent-hashing-router-mutants"
+  ]
+}

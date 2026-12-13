@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_interpreter
+domain_code: SGI
+quint:
+  spec: crates/fraktor-stream-kernel/specs/graph_interpreter.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala
+    - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala
+
+scenarios:
+  SCN-SGI-001:
+    quint_runs: [eventLimitSuspendsAndResumesFairlyTest, budgetSuspendsAndResumesReplayTest]
+    quint_invariants: [boundedEventExecution, boundedChasing, nonBlockingRequest]
+    quint_actions: [initStage0, initStage1, enqueueEvent, executeOneQueued, chasePushStep, chasePullStep, deliverChasedPush, deliverChasedPull, deliverChasedPullReenqueuesPush, resetBudget]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/graph_interpreter_spec.rs::suspend_and_resume_on_event_limit
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:241-241
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:344-345
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-882
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:280-316
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala:37-134
+  SCN-SGI-002:
+    quint_runs: [chasedTerminalReenqueuesSafelyTest, chasedTerminalReenqueuesReplayTest]
+    quint_invariants: [chasedTerminalPreserved, asyncBoundaryDispatch, nonBlockingCancel]
+    quint_actions: [initStage0, initStage1, enqueueEvent, chasePushStep, chasePullStep, abortChaseOnTerminal, executeOneQueued]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
+  SCN-SGI-003:
+    quint_runs:
+      - handlerFailureAbortsChaseAndPropagatesTest
+      - preStartFailureContinuesInitTest
+      - handlerFailureCancelsReplayTest
+      - preStartFailureContinuesReplayTest
+    quint_invariants: [failureAbortsChasing, upstreamErrorPropagatesDownstream, singleIslandSerialized, happensBeforePreserved]
+    quint_actions: [initStage0, initStage0Fail, initStage1, enqueueEvent, executeOneQueued, chasePushStep, chasePullStep, reportStageErrorAction, propagateUpstreamFailure, finalizeStage0, finalizeStage1]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/graph_interpreter_failure_modes_spec.rs::handle_failure_on_on_push
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:364-371
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:509-564
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-110
+  SCN-SGI-004:
+    quint_runs: [supervisionResumeRestartStopTest]
+    quint_invariants: [supervisionDirectiveConsistent]
+    quint_actions: [initStage0, initStage1, accumulateOperatorState, superviseResume, superviseRestart, enqueueEvent, executeOneQueued, chasePushStep, superviseStop]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/interpreter_supervision_spec.rs::resume_when_map_throws
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-99
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
+  SCN-SGI-005:
+    quint_runs: [orderedInitAndCascadingFinalizationTest]
+    quint_invariants: [finalizationOnlyAfterPreStart, completedRequiresIdleAndNoRunning]
+    quint_actions: [initStage0, initStage1, markStage0PendingFinalize, finalizeStage0, markStage1PendingFinalize, finalizeStage1]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/lifecycle_interpreter_spec.rs::call_pre_start_before_post_stop_for_zero_port_stages
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:250-263
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:346-376
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-104
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:219-241
+  SCN-SGI-006:
+    quint_runs: [postStopFailureIsolatedAndFinishReleasesAllTest, postStopFailureAndFinishReplayTest]
+    quint_invariants: [postStopFailureIsolated, completedRequiresIdleAndNoRunning]
+    quint_actions: [initStage0, initStage1, markStage0PendingFinalize, finalizeStage0WithPostStopError, finishInterpreter]
+    mbt_replays: [mbt-replays/stream-graph-interpreter.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/graph_interpreter_mbt_test.rs::graph_interpreter_runs_replay
+      - crates/fraktor-stream-testkit/tests/graph_interpreter_spec.rs::release_all_stage_references_when_finishing_an_active_interpreter
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:381-410
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:801-823
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:860-868
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:112-124
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:110-128
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala:318-429
+
+negative_control_runs:
+  bugExceedEventLimitTest:
+    ears_ids: [EARS-SGI-001]
+    breaks: [boundedEventExecution, nonBlockingRequest]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugExceedChaseLimitTest:
+    ears_ids: [EARS-SGI-002]
+    breaks: [boundedChasing]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugLoseChasedTerminalTest:
+    ears_ids: [EARS-SGI-003]
+    breaks: [chasedTerminalPreserved, nonBlockingCancel]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugFailWithoutAbortChaseTest:
+    ears_ids: [EARS-SGI-004]
+    breaks: [failureAbortsChasing]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugResumeClosesStageTest:
+    ears_ids: [EARS-SGI-005]
+    breaks: [supervisionDirectiveConsistent]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugConcurrentHandlersInIslandTest:
+    ears_ids: [EARS-SGI-006]
+    breaks: [singleIslandSerialized]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugFinalizeUnstartedStageTest:
+    ears_ids: [EARS-SGI-007]
+    breaks: [finalizationOnlyAfterPreStart, happensBeforePreserved]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugAbortOnPostStopFailureTest:
+    ears_ids: [EARS-SGI-008]
+    breaks: [postStopFailureIsolated]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugCompletedWhileSuspendedTest:
+    ears_ids: [EARS-SGI-009]
+    breaks: [completedRequiresIdleAndNoRunning]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+
+source_cases:
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
+    case: propagate cancel if enqueued immediately after pull
+    scenarios: [SCN-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
+    case: propagate complete if enqueued immediately after push
+    scenarios: [SCN-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala
+    case: propagate failure if enqueued immediately after push
+    scenarios: [SCN-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterStressSpec.scala
+    case: work with a massive chain of batches by overflowing to the heap
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: invoke lifecycle hooks in the right order
+    scenarios: [SCN-SGI-005]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: emit all things before completing
+    other_domain:
+      domain: stage_lifecycle
+      spec: crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt
+      reason: 保留 Emitting ハンドラによる completeStage の延期（EmittingCompletion）は stage_lifecycle 領域が担当する
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: read N and emit N before completing
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: read N should not emit if upstream completes before N is sent
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: read N should not emit if upstream fails before N is sent
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: read N should provide elements read if onComplete happens before N elements have been seen
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: emit properly after empty iterable
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: emit properly when using split iterator
+    gaps: [GAP-SGI-002]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: not allow push from constructor
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: not allow pull from constructor
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if in handler missing
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if out handler missing
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if out handler missing with downstream boundary
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if handler missing with downstream publisher
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if handler missing when stage is an island
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: give a good error message if sub source is pushed twice
+    gaps: [GAP-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala
+    case: include GraphInterpreter.processPush(Connection)
+    gaps: [GAP-SGI-001]
+
+gaps:
+  - id: GAP-SGI-001
+    issue: "#179"
+    reason: >-
+      instrumentation_points_spec.rs の process_push_instrumentation_hook_observes_every_push_delivery は
+      キュー経由と追従経由で push フックを検証する。台帳の条件付き除外に必要な push・pull 境界の
+      tracing span/event の検証が残っている。
+  - id: GAP-SGI-002
+    issue: "#179"
+    reason: >-
+      graph_stage_logic_spec.rs の emit_properly_after_empty_iterable は空イテレータ後の配送と完了を検証する。
+      stage_lifecycle.qnt は保留中の配送と完了の順序を扱う。空イテレータ後の配送はモデル化されていない。
+      readN の必要件数到達・早期完了・早期失敗と分割イテレータのケースの移植も残っている。
+  - id: GAP-SGI-003
+    issue: "#179"
+    reason: >-
+      StageLogic の構築には push・pull に必要な StageContext がない。
+      detect_missing_in_and_out_handlers はハンドラ未設定を確認する。原典の実体化時の診断、
+      境界や島をまたぐ診断、SubSource の二重 push の診断は未検証。

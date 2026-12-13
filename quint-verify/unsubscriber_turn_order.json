@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/unsubscriber_turn_order.qnt",
+  "main": "unsubscriber_turn_order",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 4,
+  "full_timeout_sec": 600
+}

@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/stash_buffer_lending_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "stash_buffer_lending_mbt_test",
+  "test": "stash_buffer_lending_rejects_a_take_that_delivers_the_lent_head",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/stash_buffer_lending_delivers_the_lent_head_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "role": "negative"
+}

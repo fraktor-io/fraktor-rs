@@ -1,0 +1,625 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: traversal_builder
+domain_code: STB
+quint:
+  spec: crates/fraktor-stream-kernel/specs/traversal_builder.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+scenarios:
+  SCN-STB-001:
+    quint_runs:
+    - wireCompleteAndKeepLeftTest
+    - keepLeftTraversalReplayTest
+    quint_invariants:
+    - noTraversalWhileUnwired
+    - linearDefaultOffsetConsistent
+    - matStackNonNegativeAndFinalOne
+    - keepSelectionMatchesPekko
+    quint_actions:
+    - acquireTraversalWhenIncomplete
+    - wireOutSlot
+    - rewireCompositeInput
+    - completeBuilder
+    - emitMaterializeAtomic
+    - applyKeepLeft
+    - finishMaterialize
+    mbt_replays:
+    - mbt-replays/stream-traversal-builder.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/fraktor-stream-testkit/tests/linear_traversal_builder_spec.rs::single_source_and_sink_linear_wiring
+    - crates/fraktor-stream-testkit/tests/traversal_builder_spec.rs::rejects_traversal_while_output_ports_remain_unwired
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:816-881
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:1312-1330
+  SCN-STB-002:
+    quint_runs:
+    - keepRightBothNoneAndTransformTest
+    - keepRightTraversalReplayTest
+    - keepBothTraversalReplayTest
+    - keepNoneTraversalReplayTest
+    quint_invariants:
+    - matStackNonNegativeAndFinalOne
+    - keepSelectionMatchesPekko
+    - transformSideEffectPreserved
+    quint_actions:
+    - wireOutSlot
+    - completeBuilder
+    - emitMaterializeAtomic
+    - applyTransformMat
+    - applyKeepRight
+    - applyKeepBoth
+    - applyKeepNone
+    - finishMaterialize
+    mbt_replays:
+    - mbt-replays/stream-traversal-builder.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/fraktor-stream-testkit/tests/linear_traversal_builder_spec.rs::linear_keep_left_right_both_none_and_custom_compose
+    - crates/fraktor-stream-testkit/tests/graph_mat_value_spec.rs::transform_side_effect_runs_even_when_result_is_discarded
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:153-184
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:739-748
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Materialization.scala:23-32
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
+  SCN-STB-003:
+    quint_runs:
+    - asyncIslandNestingBalancedTest
+    - asyncIslandTraversalReplayTest
+    quint_invariants:
+    - matStackNonNegativeAndFinalOne
+    - islandAlwaysInsideAttributes
+    quint_actions:
+    - wireOutSlot
+    - completeBuilder
+    - enterAsyncIsland
+    - emitMaterializeAtomic
+    - exitAsyncIsland
+    - finishMaterialize
+    mbt_replays:
+    - mbt-replays/stream-traversal-builder.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    - crates/fraktor-stream-testkit/tests/traversal_builder_spec.rs::composite_import_and_nested_async_islands
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
+    - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:856-869
+  SCN-STB-004:
+    quint_runs:
+    - wrongStackDepthTraversalReplayTest
+    quint_invariants:
+    - matStackNonNegativeAndFinalOne
+    quint_actions:
+    - emitMaterializeAtomic
+    - finishMaterialize
+    mbt_replays:
+    - mbt-replays/stream-traversal-builder.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/traversal_builder_mbt_test.rs::traversal_builder_runs_replay
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-538
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:585-590
+negative_control_runs:
+  bugAcquireIncompleteTraversalTest:
+    ears_ids:
+    - EARS-STB-001
+    - EARS-STB-002
+    breaks:
+    - noTraversalWhileUnwired
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugLinearOffsetWithoutCompositeRewireTest:
+    ears_ids:
+    - EARS-STB-003
+    breaks:
+    - linearDefaultOffsetConsistent
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugKeepLeftRightSwappedTest:
+    ears_ids:
+    - EARS-STB-004
+    breaks:
+    - keepSelectionMatchesPekko
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugFinishWithWrongStackDepthTest:
+    ears_ids:
+    - EARS-STB-005
+    breaks:
+    - matStackNonNegativeAndFinalOne
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugDropTransformBeforeEvalTest:
+    ears_ids:
+    - EARS-STB-006
+    breaks:
+    - transformSideEffectPreserved
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugDoubleExecuteTransformTest:
+    ears_ids:
+    - EARS-STB-006
+    breaks:
+    - transformSideEffectPreserved
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が過剰実行による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+  bugEnterIslandBeforePushAttributesTest:
+    ears_ids:
+    - EARS-STB-007
+    breaks:
+    - islandAlwaysInsideAttributes
+    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a single Source and Sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with two Flows
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with two Flows wired in opposite order
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with two Flows wired in an irregular order
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a Flow appended to its imported self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a nested Flow chain
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a nested Flow chain used twice (appended to self)
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a Flow wired to self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with a two Flows wired back to self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: work with Flow appended to self then wired back to self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to be used with a composite source
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to be used with a composite sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to be joined with a composite flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to use a linear flow with composite source and sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to add a flow to an empty composite and join to itself
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite sink in a linear traversal
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite flow in a linear traversal
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite sink with an irregular wiring
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite flow multiple times appended to self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite flow multiple times appended to self alternating with linear flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: be able to embed a composite flow wrapped in linear, if the input port is of the second flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly materialize empty builder
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.left
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: keep mapped materialized value of empty builder
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.left with Flow in middle
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with Flow in middle (1)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with composite Flow in middle
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with composite Source as start
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with composite Sink as end
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both and all composite
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with Flow in middle (2)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both with Flow in middle (1)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both with Flow in middle (2)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly map materialized value
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly map materialized value (nested)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly set attributes for whole chain
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly accumulate attributes in chain
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: overwrite last attributes until a new module is added
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: propagate attributes to embedded linear sink and source
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: propagate attributes to embedded linear flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: propagate attributes to embedded composite sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: propagate attributes to embedded composite source
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: propagate attributes to embedded composite flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a Source to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a Sink to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a Flow to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a composite Source to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a composite Sink to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly append a composite Flow to empty linear
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly nest islands and attributes
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly nest flow with islands
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly nest flow with island inside another island
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly nest flow with islands starting from linear enclosing a composite
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
+  case: properly nest flow containing composite with islands
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a single Source and Sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a nested Source and Sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a remapped Source and Sink
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with two Flows
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with two Flows wired in opposite order
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with two Flows wired in an irregular order
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a Flow wired to its imported self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a nested Flow chain
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a nested Flow chain, imported
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: work with a Flow wired to self
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly materialize empty builder
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.left
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: keep mapped materialized value of empty builder
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.left with Flow in middle
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with Flow in middle (1)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.right with Flow in middle (2)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both with Flow in middle (1)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly propagate materialized value with Keep.both with Flow in middle (2)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly map materialized value
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly map materialized value (nested)
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly set attributes for whole chain
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: overwrite last attributes until embedded in other builder
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: propagate attributes to embedded flow
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly track embedded island and its attributes
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: properly ignore redundant island assignment
+  scenarios:
+  - SCN-STB-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: mark only the assigned output as wired when a submodule still has other unwired outputs
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.empty via TraversalBuilder with isEmptySource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find javadsl Source.empty via TraversalBuilder with isEmptySource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find scaldsl Source.empty via TraversalBuilder with isEmptySource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.single via TraversalBuilder
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.single via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.empty via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find javadsl Source.empty via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.future via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.iterable via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.iterable via TraversalBuilder with getValuePresentedSource (Seq input)
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.fromIterator via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.range via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.repeat via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.javaStreamSource via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TraversalBuilderSpec.scala
+  case: find Source.failed via TraversalBuilder with getValuePresentedSource
+  scenarios:
+  - SCN-STB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: expose the materialized value as source
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: expose the materialized value as source multiple times
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: allow exposing the materialized value as port
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: allow exposing the materialized value as port even if wrapped and the final materialized value is Unit
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: work properly with nesting and reusing
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: work also when the source’s module is copied
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: work also when the source’s module is copied and the graph is extended before using the matValSrc
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: perform side-effecting transformations even when not used as source
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: produce NotUsed when not importing materialized value
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: produce NotUsed when starting from Flow.via
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: produce NotUsed when starting from Flow.via with transformation
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: ignore materialized values for a graph with no materialized values exposed
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: ignore materialized values for a graph with no materialized values exposed, but keep side-effects
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: with Identity Flow optimization even if ports are wired in an arbitrary higher nesting level
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: not ignore materialized value of identity flow which is optimized away
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: build more complicated graph with flows optimized for identity flows
+  scenarios:
+  - SCN-STB-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala
+  case: provide a new materialized value for each materialization
+  scenarios:
+  - SCN-STB-002
+gaps: []

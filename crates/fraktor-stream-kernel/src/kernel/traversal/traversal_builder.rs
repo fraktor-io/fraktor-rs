@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Linear and composite traversal builder (`TraversalBuilder.scala:458-1425`).
+
+use alloc::{boxed::Box, vec::Vec};
+
+use fraktor_stream_kernel_domain::traversal::KeepKind;
+
+use super::{MatValue, Traversal, TraversalStep};
+use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc};
+
+type AtomicFactoryFn = dyn Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync;
+type ComposeMatFn = dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync;
+type TransformMatFn = dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync;
+
+/// Builder that wires stream module ports and generates a [`Traversal`] VM program.
+#[derive(Debug, Clone)]
+pub struct TraversalBuilder {
+  steps: Vec<TraversalStep>,
+  wires: Vec<(usize, usize)>,
+  unwired_outs: usize,
+  is_complete: bool,
+  linear_default_offset: isize,
+  rewired_first_to: bool,
+  next_island_id: u32,
+}
+
+impl TraversalBuilder {
+  /// Creates an empty builder with `unwired_outs` open output ports.
+  #[must_use]
+  pub const fn new(unwired_outs: usize) -> Self {
+    Self {
+      steps: Vec::new(),
+      wires: Vec::new(),
+      unwired_outs,
+      is_complete: false,
+      linear_default_offset: -1,
+      rewired_first_to: false,
+      next_island_id: 1,
+    }
+  }
+
+  /// Creates an atomic builder for a single stage (`AtomicTraversalBuilder`).
+  #[must_use]
+  pub fn atomic(
+    module_id: usize,
+    inlets: usize,
+    outlets: usize,
+    factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    let mut builder = Self::new(outlets);
+    let boxed: Box<AtomicFactoryFn> = Box::new(factory);
+    builder.steps.push(TraversalStep::MaterializeAtomic {
+      module_id,
+      inlets,
+      outlets,
+      input_offset: -1,
+      factory: Arc::from(boxed),
+    });
+    builder
+  }
+
+  /// Creates an empty linear builder with default relative offset `-1`.
+  #[must_use]
+  pub const fn linear() -> Self {
+    Self::new(0)
+  }
+
+  /// Appends an atomic stage to this builder.
+  pub fn push_atomic(
+    &mut self,
+    module_id: usize,
+    inlets: usize,
+    outlets: usize,
+    factory: impl Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) {
+    let boxed: Box<AtomicFactoryFn> = Box::new(factory);
+    self.steps.push(TraversalStep::MaterializeAtomic {
+      module_id,
+      inlets,
+      outlets,
+      input_offset: -1,
+      factory: Arc::from(boxed),
+    });
+  }
+
+  /// Wires one open output port (`out_slot -> in_slot`), decrementing `unwired_outs`.
+  pub fn wire_out(&mut self, out_slot: usize, in_slot: usize) -> Result<(), StreamError> {
+    if self.is_complete {
+      return Err(StreamError::from_message("cannot wire a completed TraversalBuilder"));
+    }
+    if self.unwired_outs == 0 {
+      return Err(StreamError::from_message("no unwired output ports remain"));
+    }
+    self.unwired_outs -= 1;
+    self.wires.push((out_slot, in_slot));
+    Ok(())
+  }
+
+  /// Rewires the first `MaterializeAtomic` input offset when embedding a composite builder
+  /// (`TraversalBuilder.scala:816-821,877-881`).
+  pub fn rewire_first_to(&mut self, offset: isize) -> Result<(), StreamError> {
+    if self.is_complete {
+      return Err(StreamError::from_message("cannot rewire a completed TraversalBuilder"));
+    }
+    self.linear_default_offset = offset;
+    self.rewired_first_to = true;
+    for step in &mut self.steps {
+      if let TraversalStep::MaterializeAtomic { input_offset, .. } = step {
+        *input_offset = offset;
+        break;
+      }
+    }
+    Ok(())
+  }
+
+  /// Adds a `Keep.left` materialized-value composition instruction.
+  pub fn add_keep_left(&mut self) {
+    self.add_mat_compose(KeepKind::Left);
+  }
+
+  /// Adds a `Keep.right` materialized-value composition instruction.
+  pub fn add_keep_right(&mut self) {
+    self.add_mat_compose(KeepKind::Right);
+  }
+
+  /// Adds a `Keep.both` materialized-value composition instruction.
+  pub fn add_keep_both(&mut self) {
+    self.add_mat_compose(KeepKind::Both);
+  }
+
+  /// Adds a `Keep.none` materialized-value composition instruction.
+  pub fn add_keep_none(&mut self) {
+    self.add_mat_compose(KeepKind::None);
+  }
+
+  /// Adds a `Keep` materialized-value composition instruction (`TraversalBuilder.scala:739-748`).
+  pub fn add_mat_compose(&mut self, keep: KeepKind) {
+    match keep {
+      | KeepKind::Left => {
+        // Stack has [left, right] (right on top); Pop discards right and keeps left.
+        self.steps.push(TraversalStep::Pop);
+      },
+      | KeepKind::Right => {
+        let combine: Box<ComposeMatFn> = Box::new(|_left, right| Ok(right));
+        self.steps.push(TraversalStep::Compose { combine: Arc::from(combine), reverse: true });
+      },
+      | KeepKind::Both => {
+        let combine: Box<ComposeMatFn> = Box::new(|left, right| Ok(MatValue::new((left, right))));
+        self.steps.push(TraversalStep::Compose { combine: Arc::from(combine), reverse: true });
+      },
+      | KeepKind::None => {
+        self.steps.push(TraversalStep::Pop);
+        self.steps.push(TraversalStep::Pop);
+        self.steps.push(TraversalStep::PushNotUsed);
+      },
+    }
+  }
+
+  /// Adds a custom materialized-value combiner (`Compose(f, reverse = true)`).
+  pub fn add_custom_compose(
+    &mut self,
+    combine: impl Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) {
+    let boxed: Box<ComposeMatFn> = Box::new(combine);
+    self.steps.push(TraversalStep::Compose { combine: Arc::from(boxed), reverse: true });
+  }
+
+  /// Adds a `Transform` step that always executes even if its result is later discarded
+  /// (`PhasedFusingActorMaterializer.scala:556-560`).
+  pub fn transform_mat(
+    &mut self,
+    transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) {
+    let boxed: Box<TransformMatFn> = Box::new(transform);
+    self.steps.push(TraversalStep::Transform(Arc::from(boxed)));
+  }
+
+  /// Wraps the current steps with `PushAttributes`/`PopAttributes` and, when
+  /// `attributes.is_async()` is `true`, nests `EnterIsland`/`ExitIsland` inside them
+  /// (`TraversalBuilder.scala:478-481,856-869`).
+  pub fn set_attributes(&mut self, attributes: Attributes) {
+    let is_async = attributes.is_async();
+    let mut wrapped = Vec::with_capacity(self.steps.len() + if is_async { 4 } else { 2 });
+    wrapped.push(TraversalStep::PushAttributes(attributes));
+    if is_async {
+      let island_id = self.next_island_id;
+      self.next_island_id = self.next_island_id.saturating_add(1);
+      wrapped.push(TraversalStep::EnterIsland(island_id));
+    }
+    wrapped.append(&mut self.steps);
+    if is_async {
+      wrapped.push(TraversalStep::ExitIsland);
+    }
+    wrapped.push(TraversalStep::PopAttributes);
+    self.steps = wrapped;
+  }
+
+  /// Imports another builder's steps into this builder, remapping any `EnterIsland` IDs
+  /// so imported async islands never collide with existing island IDs.
+  pub fn import_steps(&mut self, mut other: Self) {
+    let offset = self.next_island_id.saturating_sub(1);
+    let mut max_id = self.next_island_id.saturating_sub(1);
+    for step in &mut other.steps {
+      if let TraversalStep::EnterIsland(island_id) = step {
+        let remapped = island_id.saturating_add(offset);
+        *island_id = remapped;
+        if remapped > max_id {
+          max_id = remapped;
+        }
+      }
+    }
+    self.next_island_id = max_id.saturating_add(1);
+    self.steps.append(&mut other.steps);
+    self.wires.append(&mut other.wires);
+    self.unwired_outs += other.unwired_outs;
+  }
+
+  /// Returns the number of unwired output ports.
+  #[must_use]
+  pub const fn unwired_outs(&self) -> usize {
+    self.unwired_outs
+  }
+
+  /// Returns `true` if this builder has been marked complete.
+  #[must_use]
+  pub const fn is_complete(&self) -> bool {
+    self.is_complete
+  }
+
+  /// Returns the linear relative wiring offset.
+  #[must_use]
+  pub const fn linear_default_offset(&self) -> isize {
+    self.linear_default_offset
+  }
+
+  /// Returns whether `rewire_first_to` was invoked.
+  #[must_use]
+  pub const fn is_rewired_first_to(&self) -> bool {
+    self.rewired_first_to
+  }
+
+  /// Marks this builder complete once all output ports are wired
+  /// (`TraversalBuilder.scala:657-676,1312-1330`).
+  pub fn complete(&mut self) -> Result<(), StreamError> {
+    if self.unwired_outs > 0 {
+      return Err(StreamError::from_message("IllegalStateException: TraversalBuilder has unwired output ports"));
+    }
+    self.is_complete = true;
+    Ok(())
+  }
+
+  /// Builds the immutable [`Traversal`], rejecting if `unwired_outs > 0`
+  /// (`TraversalBuilder.scala:541,847-850`).
+  pub fn build_traversal(&self) -> Result<Traversal, StreamError> {
+    if self.unwired_outs > 0 || !self.is_complete {
+      return Err(StreamError::from_message(
+        "IllegalStateException: cannot acquire traversal from incomplete TraversalBuilder",
+      ));
+    }
+    Ok(Traversal::new(self.steps.clone(), self.wires.clone(), self.linear_default_offset, self.rewired_first_to))
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1798,
+  "behavior": "watch_with_registration.qnt の invariant は、同じ相手への2回目の watch・watch_with が登録を保ち、前と違うメッセージのときだけ1回失敗すること（DeathWatch.scala:126-131）と、相手の停止で直前の登録に当たる通知が届くこと（DeathWatch.scala:82-112）を縛る。#1468 の型だけで比べる形はこの invariant を破る",
+  "spec": "crates/fraktor-actor/specs/watch_with_registration.qnt",
+  "module": "watch_with_registration",
+  "run": "bugAcceptsAnotherValueTest",
+  "replay": "watch-with-registration-mutants",
+  "evidence": {
+    "operation": "アクターの中で、同じ相手を同じ型の別の値（String の first と second）で2回 watch_with する",
+    "observation": "2回目で「termination message was not overwritten」の Error が1件出て failures が1になり、failures を0のままにする負の対照の run（bugAcceptsAnotherValueTest）と WatchWithSecond の段で食い違う",
+    "pending": {
+      "reach": "再生 watch-with-registration-mutants が仕様の run bugAcceptsAnotherValueTest を本物の watcher で再生し、WatchWithSecond の段まで進む。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "負の対照の run bugAcceptsAnotherValueTest は quint test で expect(not(invariant)) を示し、修正前の invariant では同じ変異が quint run（2000 本×10 手）と quint verify（6 段）を通った。手元で確かめたが、CI の記録はまだない",
+      "rust": "再生 watch-with-registration-mutants が bugAcceptsAnotherValueTest を WatchWithSecond の段で failures の食い違いとして退ける。CI の記録はまだない",
+      "before_fix": "仕様の漏れの修正で、製品コードは変えない。修正前の invariant に #1468 の変異を入れて quint run と quint verify が通ることを手元で確かめた。CI の記録はない"
+    }
+  }
+}

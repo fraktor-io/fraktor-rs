@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: zip_unzip_alignment
+domain_code: ZUA
+quint:
+  spec: crates/fraktor-stream-kernel/specs/zip_unzip_alignment.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+  - mutantStep
+  - initOp
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipAllSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+scenarios:
+  SCN-ZUA-001:
+    quint_runs:
+    - zipSyncPairAndCompleteTest
+    - zipAllNormalPairThenPadAndCompleteTest
+    quint_invariants:
+    - zipNeverEmitsWithoutAllInputs
+    - zipAllCompletesOnlyWhenBothClosed
+    quint_actions:
+    - zipPush0
+    - zipPush1
+    - zipEmitPair
+    - zipUpstream0Finish
+    - zipAllClose0
+    - zipAllClose1
+    - zipAllEmitPadded
+    mbt_replays:
+    - mbt-replays/stream-zip-unzip-alignment.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1293-1362
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3235-3260
+  SCN-ZUA-002:
+    quint_runs:
+    - zipLatestNonEagerAndEagerCloseTest
+    - unzipContinuesAfterOneCancelAndCancelsOnBothTest
+    - unzipBothOutputsPullSyncTest
+    quint_invariants:
+    - zipLatestWaitsInitialAllInputs
+    - unzipRequiresAllOutputsPulled
+    quint_actions:
+    - zipPush0
+    - zipPush1
+    - zipLatestEmit
+    - zipLatestClose0
+    - zipLatestClose1
+    - unzipPull0
+    - unzipPull1
+    - unzipCancel0
+    - unzipCancel1
+    mbt_replays:
+    - mbt-replays/stream-zip-unzip-alignment.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1111-1238
+negative_control_runs:
+  bugZipEmitsSingleInputTest:
+    ears_ids:
+    - EARS-ZUA-001
+    breaks:
+    - zipNeverEmitsWithoutAllInputs
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugZipAllCompletesOnFirstCloseTest:
+    ears_ids:
+    - EARS-ZUA-002
+    breaks:
+    - zipAllCompletesOnlyWhenBothClosed
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugZipLatestEmitsBeforeBothReadyTest:
+    ears_ids:
+    - EARS-ZUA-003
+    breaks:
+    - zipLatestWaitsInitialAllInputs
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugUnzipPullsWithOneMissingTest:
+    ears_ids:
+    - EARS-ZUA-004
+    breaks:
+    - unzipRequiresAllOutputsPulled
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipSpec.scala
+  case: work in fruits example
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work in the sad case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: fail stream when zipper throws and supervision is Stop
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: fail stream when zipper throws and supervision defaults to Stop
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: resume when zipper throws and drop failed zipped element
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: restart when zipper throws and drop failed zipped element
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithSpec.scala
+  case: work in fruits example
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
+  case: work in fruit example
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowZipWithIndexSpec.scala
+  case: support junction output ports
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: complete if one side is available but other already completed
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: complete even if no pending demand
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: complete if both sides complete before requested with elements pending
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: complete if one side complete before requested with elements pending
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipSpec.scala
+  case: complete if one side complete before requested with elements pending 2
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work in the sad case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: zipWith a ETA expanded Person.apply (3 inputs)
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithSpec.scala
+  case: work with up to 22 inputs
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: complete if one side is available but other already completed
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: complete even if no pending demand
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: complete if both sides complete before requested with elements pending
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: complete if one side complete before requested with elements pending
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipNSpec.scala
+  case: complete if one side complete before requested with elements pending 2
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work in the sad case
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: fail stream when zipper throws and supervision is Stop
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: fail stream when zipper throws and supervision defaults to Stop
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: resume when zipper throws and drop failed zipped element
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: restart when zipper throws and drop failed zipped element
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with 3 inputs
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipWithNSpec.scala
+  case: work with 30 inputs
+  scenarios:
+  - SCN-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: only emit when at least one pair is available
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: emits as soon as one source is available
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: does not emit the same pair upon two pulls with value types
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: does not emit the same pair upon two pulls with reference types
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: does not de-duplicate instances based on value
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete when either source completes
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete when either source completes and requesting element
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete when either source completes with some pending element
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete when one quickly completes without any elements
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete when one source completes and the other continues pushing
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: complete if no pending demand
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: fail when either source has error
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: emit even if pair is the same
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestSpec.scala
+  case: emit combined elements in proper order
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work in the sad case
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work in the non eager version
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work in the eager version
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work with one immediately completed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work with one delayed completed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-ZUA-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: zipLatestWith a ETA expanded Person.apply (3 inputs)
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphZipLatestWithSpec.scala
+  case: work with up to 22 inputs
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: unzip to two subscribers
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: produce to right downstream even though left downstream cancels
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: produce to left downstream even though right downstream cancels
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: not push twice when pull is followed by cancel before element has been pushed
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: not lose elements when pull is followed by cancel before other sink has requested
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: cancel upstream when downstreams cancel
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala
+  case: work with zip
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work with immediately completed publisher
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work with delayed completed publisher
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work with two immediately failed publishers
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work with two delayed failed publishers
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work in the sad case
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: propagate last downstream cancellation cause once all downstreams have cancelled
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: unzipWith expanded Person.unapply (3 outputs)
+  scenarios:
+  - SCN-ZUA-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipWithSpec.scala
+  case: work with up to 22 outputs
+  scenarios:
+  - SCN-ZUA-002
+gaps:
+- id: GAP-ZUA-001
+  kind: missing-in-quint
+  issue: '#1893'
+  note: GraphZipLatestWithSpec:59,:94 の時間・遅延依存ケースは段 6（#1893）完了後に有効化する

@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
+  "source": "crates/fraktor-actor/tests/serialization_extension_creation_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "serialization_extension_creation_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "serialization_extension_rejects_mutated_runs",
+  "fixtures": [
+    "crates/fraktor-actor/tests/serialization_extension_creation_overwrite_duplicate_traces.json",
+    "crates/fraktor-actor/tests/serialization_extension_creation_publish_after_reentry_traces.json"
+  ]
+}

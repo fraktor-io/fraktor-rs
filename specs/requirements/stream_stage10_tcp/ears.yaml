@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tcp
+domain_code: STC
+requirements:
+- id: EARS-STC-001
+  parent: SRS-STC-001
+  pattern: ubiquitous
+  text: TCP の接続ステージは、常に WriteAck を受けるまで次の Write を送らず未送出のバイトをバッファに貯めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:336-388
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:471-486
+- id: EARS-STC-002
+  parent: SRS-STC-001
+  pattern: state_driven
+  text: Write の WriteAck を受けるまでの間、TCP の接続ステージは上流の完了による close を保留しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:403-424
+- id: EARS-STC-003
+  parent: SRS-STC-001
+  pattern: event_driven
+  text: 上流が完了したとき、TCP の接続ステージは half-close なら ConfirmedClose を、読み側が閉じているか full-close なら Close を送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:403-424
+- id: EARS-STC-004
+  parent: SRS-STC-001
+  pattern: event_driven
+  text: 接続の前に上流が完了したとき、TCP の接続ステージは接続が届いてから close を送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:316-331
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:403-409
+- id: EARS-STC-005
+  parent: SRS-STC-001
+  pattern: unwanted
+  text: もし接続の試みが失敗した場合、TCP の接続ステージは失敗して接続の Future を失敗で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:309-315
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:505-517
+- id: EARS-STC-006
+  parent: SRS-STC-001
+  pattern: unwanted
+  text: もし上流か下流が失敗した場合、TCP の接続ステージは Abort を送って失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:456-500

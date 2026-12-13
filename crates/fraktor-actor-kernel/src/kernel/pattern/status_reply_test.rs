@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2020-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Unit tests for [`StatusReply`](super::StatusReply): the rendering and the
+//! paths that keep an error's type.
+
+use alloc::format;
+use core::error::Error;
+use core::fmt;
+
+use super::StatusReply;
+use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
+
+// An error whose `Debug` and `Display` print only the message.
+use core::any;
+#[derive(PartialEq)]
+struct Unnamed(&'static str);
+
+impl fmt::Debug for Unnamed {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl fmt::Display for Unnamed {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str(self.0)
+  }
+}
+
+impl Error for Unnamed {}
+
+#[test]
+fn a_success_renders_its_value_and_keeps_it() {
+  let reply = StatusReply::success("woho");
+  assert_eq!(format!("{reply:?}"), format!("Success({:?})", reply.get_value().expect("a success")));
+  assert_eq!(reply.get_value().expect("a success").downcast_ref::<&'static str>(), Some(&"woho"));
+  assert!(StatusReply::ack().get_value().expect("a success").downcast_ref::<StatusReplyAck>().is_some());
+}
+
+#[test]
+fn a_kept_error_renders_its_type_and_still_downcasts() {
+  let name = any::type_name::<Unnamed>();
+  for reply in [StatusReply::error(Unnamed("boo")), StatusReply::from_result_keep_error(Err::<(), _>(Unnamed("boo")))] {
+    assert_eq!(format!("{reply:?}"), format!("Error({name}: boo)"));
+    assert_eq!(reply.get_error().expect("a failure").downcast_ref::<Unnamed>(), Some(&Unnamed("boo")));
+  }
+}
+
+#[test]
+fn a_text_error_renders_its_text_and_downcasts_to_error_message() {
+  for reply in [StatusReply::error_message("boo"), StatusReply::from_result(Err::<(), _>(Unnamed("boo")))] {
+    assert_eq!(format!("{reply:?}"), "Error(boo)");
+    assert!(reply.get_error().expect("a failure").downcast_ref::<ErrorMessage>().is_some());
+  }
+}
+
+// An error whose `Debug` hides its value and whose `Display` shows it.
+struct Redacted;
+
+impl fmt::Debug for Redacted {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("<redacted>")
+  }
+}
+
+impl fmt::Display for Redacted {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("example-sensitive-value")
+  }
+}
+
+impl Error for Redacted {}
+
+#[test]
+fn a_kept_error_renders_through_its_own_debug_and_never_its_display() {
+  let name = any::type_name::<Redacted>();
+  for reply in [StatusReply::error(Redacted), StatusReply::from_result_keep_error(Err::<(), _>(Redacted))] {
+    let rendered = format!("{reply:?}");
+    assert!(rendered.contains(name), "rendered [{rendered}]");
+    assert!(rendered.contains("<redacted>"), "rendered [{rendered}]");
+    assert!(!rendered.contains("example-sensitive-value"), "rendered [{rendered}]");
+  }
+}

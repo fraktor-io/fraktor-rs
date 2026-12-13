@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/post_restart_supervision.qnt",
+  "main": "post_restart_supervision",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

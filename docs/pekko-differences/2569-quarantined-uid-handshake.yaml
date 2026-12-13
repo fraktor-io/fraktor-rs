@@ -1,0 +1,7 @@
+category: 一時的（原典どおりに戻す）
+topic: '隔離済みの UID から届いた `HandshakeReq` の登録と応答'
+pekko_source: '`remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-221`・`remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330`・`remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-289`・`remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:47`'
+current_behavior: '原典の読み（原典は流していない）：隔離の後も `uniqueRemoteAddress` はその相手のまま残り（`newQuarantined`、`ArteryTransport.scala:211-221`）、`completeHandshake` は隔離を検査せず、同じ相手なら「完了済み」として成功を返す（`Association.scala:289-330`）。`onHandshakeReq` は成功なら `sendControl(HandshakeRsp)` を出す（`Handshake.scala:282-289`）。隔離済みの UID の通常メッセージは後ろの `InboundQuarantineCheck.scala:47` が捨てる。fraktor の今の形：`AssociationState::register` が隔離済みの UID を断り（`association_state.rs`）、`ArteryAssociation::complete_handshake` は登録も応答もしない。段 1B の製品コードには `quarantine_peer` の呼び手が無く（公開のメソッドと試験だけ）、接続の経路ではこの差が出ない。段 1A の `remote_handshake.qnt` の `retiredUidNotCompleted`・`rejectRetired` も同じ形を表す。'
+issue: '#2569'
+resolution_plan: 段 2 の隔離の実装と合わせて直す。先に原典を流して確かめる（#2569 の受け入れ条件 1）
+status: open

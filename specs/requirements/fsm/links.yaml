@@ -1,0 +1,665 @@
+# SPDX-License-Identifier: Apache-2.0
+# fsm 領域の結び（#2089）。読むのは tools/requirements-trace/requirements_trace.py。
+# 対象は actor-tests の FSMActorSpec (9)・FSMTimingSpec (10)・FSMTransitionSpec (8) の計 27 ケースと
+# FSM 系 .qnt 9 本。testkit の TestFSMRefSpec (6) と test_fsm_ref*.qnt は別領域扱い（スコープ外）。
+domain: fsm
+domain_code: FSM
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/fsm_termination.qnt
+      model_internal: [init]
+    - spec: crates/fraktor-actor/specs/fsm_transform.qnt
+      model_internal: [init]
+    - spec: crates/fraktor-actor/specs/fsm_transition.qnt
+      model_internal: [init]
+    - spec: crates/fraktor-actor/specs/fsm_timing.qnt
+      model_internal: []
+    - spec: crates/fraktor-actor/specs/fsm_timer_boundaries.qnt
+      model_internal: [init, same]
+    - spec: crates/fraktor-actor/specs/fsm_construction.qnt
+      # 初期化失敗後のタイマーの不変条件と負の対照は専用モデルで検査する。
+      model_internal: [init, bugKeepsTimersTest, bugStopEndsLaterTimersTest]
+    - spec: crates/fraktor-actor/specs/fsm_failed_initialize_timers.qnt
+      model_internal: [init]
+    - spec: crates/fraktor-actor/specs/fsm_logging.qnt
+      model_internal: [init, same]
+    - spec: crates/fraktor-actor/specs/fsm_handle_reentry.qnt
+      model_internal: []
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+
+scenarios:
+  SCN-FSM-001:
+    quint_runs: [fsm_termination::stopFromStateTest]
+    quint_invariants: [fsm_termination::oncePerReason, fsm_termination::stoppedCalledHandler, fsm_termination::stoppedShowsNothing]
+    quint_actions: [fsm_termination::bump, fsm_termination::stopFromState]
+    mbt_replays: [mbt-replays/fsm-termination.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::a_plain_stop_reaches_the_handler_with_normal_in_the_state_it_stopped_in
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::unlocks_the_lock
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:518-524
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:933-950
+  SCN-FSM-002:
+    quint_runs: [fsm_termination::stopWithDataTest]
+    quint_invariants: [fsm_termination::handlerSawStoppingArgs, fsm_termination::stoppedCalledHandler]
+    quint_actions: [fsm_termination::stopWithData]
+    mbt_replays: [mbt-replays/fsm-termination.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::runs_on_termination_with_updated_state_upon_stop_with_reason_and_data
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::a_failure_stop_logs_the_error_before_the_handler_with_the_new_data
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:528-529
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:209-222
+  SCN-FSM-003:
+    quint_runs: [fsm_termination::missingStateKeepsReasonTest]
+    quint_invariants: [fsm_termination::oncePerReason, fsm_termination::handlerSawKeptState]
+    quint_actions: [fsm_termination::gotoMissing, fsm_termination::stopExternally]
+    mbt_replays: [mbt-replays/fsm-termination.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::logs_termination
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::a_missing_state_calls_the_handler_once_and_keeps_the_reason
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:880-895
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:171-187
+  SCN-FSM-004:
+    quint_runs: [fsm_termination::stayRearmsTest]
+    quint_invariants: [fsm_termination::oncePerReason, fsm_termination::handlerSawKeptState, fsm_termination::stoppedCalledHandler]
+    quint_actions: [fsm_termination::gotoMissing, fsm_termination::tick, fsm_termination::bump, fsm_termination::stopExternally]
+    mbt_replays: [mbt-replays/fsm-termination.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::runs_on_termination_upon_actor_ref_stop
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::a_stay_after_a_missing_state_rearms_the_handler
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::a_stop_from_outside_reaches_the_handler_with_shutdown
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:924-950
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:189-207
+  SCN-FSM-005:
+    quint_runs: [fsm_transform::goIsTransformedTest, fsm_transform::unhandledFallsThroughTest]
+    quint_invariants: [fsm_transform::andThenOnlyLeavesZero]
+    quint_actions: [fsm_transform::sendGo, fsm_transform::sendOther]
+    mbt_replays: [mbt-replays/fsm-transform.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::allows_transforming_of_state_results
+      - crates/fraktor-actor/tests/fsm_transform_test.rs::an_event_the_wrapped_function_does_not_handle_is_not_transformed
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-536
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:335-352
+  SCN-FSM-006:
+    quint_runs: [fsm_transition::stayDoesNotNotifyTest, fsm_transition::gotoSameStateNotifiesListenersTest]
+    quint_invariants: [fsm_transition::stayNotifiesNobody, fsm_transition::notifiedAreLiveListeners]
+    quint_actions: [fsm_transition::stay, fsm_transition::gotoSameState]
+    mbt_replays: [mbt-replays/fsm-transition.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::does_not_trigger_on_transition_for_stay
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::triggers_a_transition_event_when_goto_targets_the_same_state
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::does_not_trigger_a_transition_event_on_stay
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:500-514
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:83-90
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:151-178
+  SCN-FSM-007:
+    quint_runs: [fsm_transition::resubscribeSendsCurrentStateTest]
+    quint_invariants: [fsm_transition::subscribeAnswersCurrent, fsm_transition::notifiedAreLiveListeners]
+    quint_actions: [fsm_transition::subscribe, fsm_transition::unsubscribe]
+    mbt_replays: [mbt-replays/fsm-transition.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::notifies_transition_listeners
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:790-816
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:92-104
+  SCN-FSM-008:
+    quint_runs: [fsm_transition::stopThenTickThenProcessTest, fsm_transition::subscribeStoppedListenerTest]
+    quint_invariants: [fsm_transition::stoppedAreOutAfterNotice, fsm_transition::noLiveDeliveryToStopped]
+    quint_actions: [fsm_transition::subscribe, fsm_transition::stopListener, fsm_transition::tick, fsm_transition::processNotice]
+    mbt_replays: [mbt-replays/fsm-transition.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::does_not_fail_when_a_listener_goes_away
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::removes_stopped_listeners
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:790-816
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:106-138
+  SCN-FSM-009:
+    quint_runs: [fsm_transition::nextStateDataLifecycleTest]
+    quint_invariants: [fsm_transition::nextStateDataClearedAfterTransition, fsm_transition::onTransitionSawPrevAndNextData]
+    quint_actions: [fsm_transition::tick]
+    mbt_replays: [mbt-replays/fsm-transition.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::makes_previous_and_next_state_data_available_in_on_transition
+      - crates/fraktor-actor/tests/fsm_transition_spec.rs::does_not_leak_next_state_data_outside_on_transition
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:722-728
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:143-149
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:180-203
+  SCN-FSM-010:
+    quint_runs: [fsm_transition::stashAndUnstashAllOnTransitionTest]
+    quint_invariants: [fsm_transition::unstashedDeliveredInNewState, fsm_transition::pendingUnstashedOnlyInNewState]
+    quint_actions: [fsm_transition::stashWork, fsm_transition::unstashAndGoto, fsm_transition::deliverUnstashed]
+    mbt_replays: [mbt-replays/fsm-transition.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:858-922
+  SCN-FSM-011:
+    quint_runs: [fsm_timing::defaultTimeoutOnEnterAndStayTest, fsm_timing::unhandledRearmsDefaultTimeoutTest, fsm_timing::stateTimerFiresOnceTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::stateTimerFiresOnce, fsm_timing::currentGenStateMarkIsLive]
+    quint_actions: [fsm_timing::receiveOrdinary, fsm_timing::stateTimerDue]
+    mbt_excluded_reason: 登録済みの fsm_timing の Rust 再生（fsm-timing-fix-runs.json・fsm-timing-boundaries.json）は、このシナリオの run を再生しない。run は Quint で検査し、Rust 側は下の試験で見る。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::receives_a_state_timeout
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::notifies_unhandled_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:890-922
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:35-43
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:142-160
+  SCN-FSM-012:
+    quint_runs: [fsm_timing::forMaxInfiniteDisablesDefaultTimeoutTest, fsm_timing::forMaxAfterOverridesNoDefaultTest, fsm_timing::sameStateGotoRearmsTimeoutTest, fsm_timing::infiniteTimeoutSkipsDelayCheckTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::infiniteNeverArms]
+    quint_actions: [fsm_timing::receiveOrdinary]
+    mbt_replays: [mbt-replays/fsm-timing-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::allows_a_state_timeout_override
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::allows_cancelling_state_timeout_by_issuing_for_max_infinite
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:284-300
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:64-75
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:354-386
+  SCN-FSM-013:
+    quint_runs: [fsm_timing::stateTimeoutRearmsWhenTargetHasDefaultTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::staleStateNeverFires, fsm_timing::matchingStateMarkIsAccepted]
+    quint_actions: [fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
+    mbt_excluded_reason: 登録済みの fsm_timing の Rust 再生（fsm-timing-fix-runs.json・fsm-timing-boundaries.json）は、このシナリオの run を再生しない。run は Quint で検査し、Rust 側は下の試験で見る。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::cancels_a_state_timeout
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:817-821
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:45-53
+  SCN-FSM-014:
+    quint_runs: [fsm_timing::namedPayloadOnlyAtMachineTest, fsm_timing::singleRestartedUnderSameNameFiresOnceTest, fsm_timer_boundaries::singleDeliveryTest]
+    quint_invariants: [fsm_timing::namedDispatchMatches, fsm_timing::singleLeavesTable, fsm_timing::singleFiresOnce, fsm_timer_boundaries::singleLeavesTable, fsm_timer_boundaries::singleFiresOnce, fsm_timer_boundaries::namedDispatchMatches]
+    quint_actions: [fsm_timing::startNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark, fsm_timer_boundaries::startSingle, fsm_timer_boundaries::advanceNamed]
+    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json, mbt-replays/fsm-timer-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::receives_a_single_shot_timer
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::resubmits_a_single_shot_timer
+      - crates/fraktor-actor/tests/fsm_timer_sender_test.rs::a_delayed_named_timer_has_the_dead_letters_as_its_sender
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:593-605
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:77-100
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:141-150
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:822-833
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:151-158
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:291-298
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:355-358
+      - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:615-619
+  SCN-FSM-015:
+    quint_runs: [fsm_timing::cancelledTimerQueuedMarkDroppedTest, fsm_timing::cancelBeforePanicDoesNotDeliverTest, fsm_timing::cancelFromFailingTestTransitionDoesNotDeliverTest]
+    quint_invariants: [fsm_timing::staleNamedNeverFires]
+    quint_actions: [fsm_timing::startNamedTimer, fsm_timing::cancelNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark]
+    mbt_replays: [mbt-replays/fsm-timing-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timer_sender_test.rs::a_queued_mark_of_a_cancelled_named_timer_does_not_deliver_the_new_timer
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:611-618
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:102-113
+  SCN-FSM-016:
+    quint_runs: [fsm_timing::namedTimerDoesNotInvalidateStateTimerTest, fsm_timing::namedTimerMarkCancelsStateTimerTest, fsm_timing::namedMarkRearmDropsOldStateMarkTest]
+    quint_invariants: [fsm_timing::staleStateNeverFires, fsm_timing::currentGenStateMarkIsLive]
+    quint_actions: [fsm_timing::startNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark, fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
+    mbt_excluded_reason: 登録済みの fsm_timing の Rust 再生（fsm-timing-fix-runs.json・fsm-timing-boundaries.json）は、このシナリオの run を再生しない。下の Rust 試験は、名前付きタイマーで遷移した後に古い状態タイムアウトを捨てることだけを見る。名前付きタイマーの開始が状態タイムアウトを無効にしないこと（原典の FSMTimingSpec「not get confused between named and state timers」）は crates/fraktor-actor/tests/fsm_timing_spec.rs の冒頭のとおり未移植で、Quint だけが見る。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_test.rs::case_8_a_stale_state_timeout_is_dropped_when_the_next_state_arms_nothing
+      - crates/fraktor-actor/tests/fsm_test.rs::case_8_a_stale_state_timeout_is_dropped_and_the_new_one_fires_once
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:817-835
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:115-129
+  SCN-FSM-017:
+    quint_runs: [fsm_timing::repeatedTimerKeepsFiringUntilCancelledTest, fsm_timing::zeroFixedDelayCancelsOldReservationTest, fsm_timing::zeroFixedRateCancelsOldReservationTest, fsm_timing::duplicateDeliveryStaysQueuedTest, fsm_timer_boundaries::repeatDeliveryTest]
+    quint_invariants: [fsm_timing::repeatStaysInTable, fsm_timer_boundaries::repeatStaysInTable]
+    quint_actions: [fsm_timing::startNamedTimer, fsm_timing::cancelNamedTimer, fsm_timing::namedTimerDue, fsm_timing::receiveNamedMark, fsm_timer_boundaries::startRepeat, fsm_timer_boundaries::advanceNamed, fsm_timer_boundaries::cancelRepeat, fsm_timer_boundaries::afterCancel]
+    mbt_replays: [mbt-replays/fsm-timing-boundaries.json, mbt-replays/fsm-timer-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::receives_and_cancels_a_repeated_timer
+      - crates/fraktor-actor/tests/fsm_timer_max_delay_test.rs::a_fixed_delay_zero_period_rearm_cancels_the_old_timer_with_the_reason_recorded
+      - crates/fraktor-actor/tests/fsm_timer_max_delay_test.rs::a_fixed_rate_zero_period_rearm_cancels_the_old_timer_with_the_reason_recorded
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:553-605
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:131-140
+  SCN-FSM-018:
+    quint_runs: [fsm_timing::restartDropsOldNamedMarkAndAcceptsMatchingStateMarkTest, fsm_timing::restartAcceptsPriorStateMarkInUnarmedStateTest, fsm_timing::restartDropsOldStateMarkWhenGenDiffersTest, fsm_timing::restartAcceptingOldStateMarkKeepsStandingStateDeadlineTest]
+    quint_invariants: [fsm_timing::staleNamedNeverFires, fsm_timing::matchingStateMarkIsAccepted, fsm_timing::staleStateNeverFires]
+    quint_actions: [fsm_timing::restartActor, fsm_timing::receiveNamedMark, fsm_timing::receiveStateMark]
+    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:817-835
+  SCN-FSM-019:
+    quint_runs: [fsm_timing::defaultTickNamedDelayLimitTest, fsm_timing::configuredTickNamedDelayLimitTest, fsm_timing::stateDeadlineCheckedAfterTransitionTest, fsm_timer_boundaries::longNamedDelayTest, fsm_timer_boundaries::stateDelayAfterTransitionTest, fsm_timer_boundaries::stateDelayAtLimitTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timer_boundaries::longNamedNeverArms, fsm_timer_boundaries::stateAppliedBeforeDelayCheck]
+    quint_actions: [fsm_timing::startNamedTimer, fsm_timing::receiveOrdinary, fsm_timer_boundaries::rejectLongNamed, fsm_timer_boundaries::startAtLimit, fsm_timer_boundaries::rejectLongState, fsm_timer_boundaries::armState]
+    mbt_replays: [mbt-replays/fsm-timing-boundaries.json, mbt-replays/fsm-timer-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timer_max_delay_test.rs::the_limit_is_pekkos_default_tick_times_int_max_value
+      - crates/fraktor-actor/tests/fsm_timer_max_delay_test.rs::a_state_timeout_over_the_limit_fails_after_the_reply_and_the_notice
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:596-605
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-922
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:248-253
+  SCN-FSM-020:
+    quint_runs: [fsm_timing::stopClearsAllTimersTest, fsm_timing::stopKeepsStateTimerSlotTest, fsm_timing::stopAfterUnarmedMessageKeepsEmptySlotTest, fsm_timing::fsmStateStopRecordsNormalTest, fsm_timer_boundaries::stopBeforeDeadlinesTest]
+    quint_invariants: [fsm_timing::stoppedNeverArms, fsm_timing::stoppedNeverFires, fsm_timer_boundaries::stoppedNeverArms, fsm_timer_boundaries::stoppedNeverFires]
+    quint_actions: [fsm_timing::stopActor, fsm_timer_boundaries::armBeforeStop, fsm_timer_boundaries::stopActor, fsm_timer_boundaries::driveAfterStop]
+    mbt_replays: [mbt-replays/fsm-timing-fix-runs.json, mbt-replays/fsm-timer-boundaries.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::cancels_all_timers_when_terminated
+      - crates/fraktor-actor/tests/fsm_timing_spec.rs::cancels_a_state_timeout_when_the_actor_is_stopped
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:924-950
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:224-261
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:55-62
+  SCN-FSM-021:
+    quint_runs: [fsm_timing::recordedReasonKeepsTimerUntilItFiresTest, fsm_timing::stopWithRecordedReasonLeavesDeadlineTest, fsm_timing::gotoNonExistentClearsTimersTest, fsm_timing::stateTimeoutToNonExistentKeepsSlotTest, fsm_timing::gotoNonExistentUnderForMaxAfterArmsNothingTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::stoppedNeverArms, fsm_timing::stoppedNeverFires]
+    quint_actions: [fsm_timing::receiveOrdinary, fsm_timing::stopActor, fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
+    mbt_excluded_reason: 登録済みの fsm_timing の Rust 再生（fsm-timing-fix-runs.json・fsm-timing-boundaries.json）は、このシナリオの run を再生しない。run は Quint で検査し、Rust 側は下の試験で見る。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_test.rs::the_first_move_into_a_missing_state_cancels_the_timers
+      - crates/fraktor-actor/tests/fsm_test.rs::a_second_move_into_a_missing_state_keeps_the_timers
+      - crates/fraktor-actor/tests/fsm_test.rs::a_timer_left_by_a_stop_with_the_reason_recorded_fires_once_into_a_dead_letter
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:880-950
+  SCN-FSM-022:
+    quint_runs: [fsm_construction::lateHandlerIsNotCalledTest, fsm_construction::earlyHandlerHearsTheFailureTest, fsm_construction::initializeInPreStartIsReportedTest]
+    quint_invariants: [fsm_construction::atMostOneCall, fsm_construction::failureHeardByEarlyHandler, fsm_construction::preStartFailureReported]
+    quint_actions: [fsm_construction::register, fsm_construction::initPresent, fsm_construction::initMissing, fsm_construction::initMissingInPreStart, fsm_construction::start, fsm_construction::message, fsm_construction::stop]
+    mbt_replays: [mbt-replays/fsm-construction.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_termination_test.rs::on_termination_registered_after_initialize_is_not_called_on_missing_initial_state
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:679-680
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-706
+  SCN-FSM-023:
+    quint_runs: [fsm_construction::timersWithoutInitializeTest, fsm_construction::timersAfterAFailedInitializeStandTest, fsm_construction::stopAfterAFailedInitializeKeepsLaterTimersTest, fsm_failed_initialize_timers::timersAfterAFailedInitializeStandTest, fsm_failed_initialize_timers::stopAfterAFailedInitializeKeepsLaterTimersTest, fsm_construction::longStartKeepsEarlierTimersTest, fsm_construction::failedInitializeBeforeLongStartIsHeardTest]
+    quint_invariants: [fsm_construction::buildingRegistersNothing, fsm_construction::runningRegistersConstructorTimers, fsm_construction::stopWithoutFailureEndsTimers, fsm_construction::failedStartKeepsEarlierTimers, fsm_failed_initialize_timers::failedInitializeKeepsOnlyLaterTimers]
+    quint_actions: [fsm_construction::startT, fsm_construction::startU, fsm_construction::cancelT, fsm_construction::startLong, fsm_construction::initMissing, fsm_construction::start, fsm_construction::stop, fsm_failed_initialize_timers::startT, fsm_failed_initialize_timers::startU, fsm_failed_initialize_timers::cancelT, fsm_failed_initialize_timers::initMissing, fsm_failed_initialize_timers::start, fsm_failed_initialize_timers::stop]
+    mbt_replays: [mbt-replays/fsm-construction.json, mbt-replays/fsm-failed-initialize-timers.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_constructor_timer_test.rs::fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_initialize
+      - crates/fraktor-actor/tests/fsm_constructor_timer_test.rs::fsm_must_allow_starting_named_timer_in_constructor_without_calling_initialize
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:593-618
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:700-702
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:885-890
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:924-945
+  SCN-FSM-024:
+    quint_runs: [fsm_handle_reentry::writeReadsThePreviousSnapshotTest, fsm_handle_reentry::readsReturnWhileUserCodeReadsTest]
+    quint_invariants: [fsm_handle_reentry::noUserCodeUnderTheLock, fsm_handle_reentry::userCodeReadsTheSnapshotBeforeTheCall]
+    quint_actions: [fsm_handle_reentry::install, fsm_handle_reentry::write, fsm_handle_reentry::readName, fsm_handle_reentry::readData, fsm_handle_reentry::hasState]
+    mbt_replays: [mbt-replays/fsm-handle-reentry.json]
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:707-721
+  SCN-FSM-025:
+    quint_runs: [fsm_timing::initializeArmsDefaultTimeoutTest, fsm_timing::initializeOverrideInfiniteDisablesDefaultTest, fsm_timing::initializeOverrideAfterArmsOnNoDefaultTest, fsm_timing::initializeNonExistentRecordsMissingStateTest]
+    quint_invariants: [fsm_timing::armedMatchesSelection, fsm_timing::infiniteNeverArms]
+    quint_actions: [fsm_timing::stateTimerDue, fsm_timing::receiveStateMark]
+    mbt_excluded_reason: initializeArmsDefaultTimeoutTest の Rust 再生は下記の試験にあり、対応する mbt-replays の登録は無い。残りの run は Quint で検査する。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
+  SCN-FSM-026:
+    quint_runs: [fsm_timing::replyingDeliversInRegistrationOrderTest, fsm_timing::replyingOnStopDeliversBeforeTerminateTest, fsm_timing::replyingOnMissingStateDeliversNothingTest]
+    quint_invariants: [fsm_timing::repliesMatchTransition]
+    quint_actions: [fsm_timing::receiveOrdinaryReplying]
+    mbt_excluded_reason: 停止時と未定義状態への遷移時の Rust 再生は下記の試験にあり、対応する mbt-replays の登録は無い。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:303-310
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:874-892
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:156-168
+  SCN-FSM-027:
+    quint_runs: [fsm_timing::whenUnhandledReplacementOverwritesPreviousTest]
+    quint_invariants: [fsm_timing::unhandledMatchesInstalledHandler]
+    quint_actions: [fsm_timing::replaceWhenUnhandled, fsm_timing::receiveUnhandled]
+    mbt_excluded_reason: Rust 再生は下記の試験にあり、対応する mbt-replays の登録は無い。
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_timing_mbt_test.rs::fsm_timing_replays_initialize_replying_and_when_unhandled
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:682-689
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:768-773
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:864-872
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala:142-160
+  SCN-FSM-028:
+    quint_runs: [fsm_construction::lateTransHandlerIsNotCalledTest, fsm_construction::lateStateTimeoutIsNotArmedTest, fsm_construction::lateStartWithKeepsInitialStateTest]
+    quint_invariants: [fsm_construction::initialTransitionUsesSnapshot]
+    quint_actions: [fsm_construction::initPresent, fsm_construction::addTransHandler, fsm_construction::setStateTimeout, fsm_construction::startWith2, fsm_construction::start]
+    mbt_replays: [mbt-replays/fsm-construction.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_constructor_timer_test.rs::fsm_transition_handler_registered_after_initialize_must_not_hear_initial_transition
+      - crates/fraktor-actor/tests/fsm_constructor_timer_test.rs::fsm_state_timeout_registered_after_initialize_must_not_arm_on_initial_transition
+      - crates/fraktor-actor/tests/fsm_constructor_timer_test.rs::fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_data
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:886-913
+
+  SCN-FSM-029:
+    quint_runs: [fsm_logging::enabledDebugLinesTest, fsm_logging::disabledDebugLinesTest, fsm_logging::plainFsmDoesNotLogTest, fsm_logging::infoLevelDoesNotPublishDebugTest]
+    quint_invariants: [fsm_logging::debugLinesMatchSettings]
+    quint_actions: [fsm_logging::debugOn, fsm_logging::debugOff, fsm_logging::plainFsm, fsm_logging::infoLevel, fsm_logging::go, fsm_logging::stop]
+    mbt_replays: [mbt-replays/fsm-logging.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::logs_events_and_transitions_if_asked_to_do_so
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:263-313
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:596-618
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:963-1009
+  SCN-FSM-030:
+    quint_runs: [fsm_logging::rollingLogHandsOutLatestEventsTest, fsm_logging::depthZeroRecordsNothingTest]
+    quint_invariants: [fsm_logging::rollingLogKeepsLatestBeforeHandling]
+    quint_actions: [fsm_logging::depthThree, fsm_logging::depthZero, fsm_logging::count, fsm_logging::readLog]
+    mbt_replays: [mbt-replays/fsm-logging.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/fsm_actor_spec.rs::fills_rolling_event_log_and_hands_it_out
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:315-333
+      - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:967-1023
+
+# #2474 の Full と変異の再現は evidence-2474.md を参照する。
+negative_control_runs:
+  fsm_timer_boundaries::bugSingleStaysInTableTest:
+    ears_ids: [EARS-FSM-012]
+    breaks: [fsm_timer_boundaries::singleLeavesTable]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugSingleFiresTwiceTest:
+    ears_ids: [EARS-FSM-012]
+    breaks: [fsm_timer_boundaries::singleFiresOnce]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugRepeatLeavesTableTest:
+    ears_ids: [EARS-FSM-012]
+    breaks: [fsm_timer_boundaries::repeatStaysInTable]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugNamedInheritsSenderTest:
+    ears_ids: [EARS-FSM-012]
+    breaks: [fsm_timer_boundaries::namedDispatchMatches]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugLongNamedArmsTest:
+    ears_ids: [EARS-FSM-014]
+    breaks: [fsm_timer_boundaries::longNamedNeverArms]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugStateDelayCheckedEarlyTest:
+    ears_ids: [EARS-FSM-014]
+    breaks: [fsm_timer_boundaries::stateAppliedBeforeDelayCheck]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugStopLeavesNamedDeadlineTest:
+    ears_ids: [EARS-FSM-015]
+    breaks: [fsm_timer_boundaries::stoppedNeverArms]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_timer_boundaries::bugStopLeavesStateDeadlineTest:
+    ears_ids: [EARS-FSM-015]
+    breaks: [fsm_timer_boundaries::stoppedNeverFires]
+    mbt_replays: [mbt-replays/fsm-timer-boundaries-mutants.json]
+  fsm_logging::bugIgnoresDebugSettingTest:
+    ears_ids: [EARS-FSM-023]
+    breaks: [fsm_logging::debugLinesMatchSettings]
+    mbt_replays: [mbt-replays/fsm-logging-mutants.json]
+  fsm_logging::bugReadsNewestFirstTest:
+    ears_ids: [EARS-FSM-024]
+    breaks: [fsm_logging::rollingLogKeepsLatestBeforeHandling]
+    mbt_replays: [mbt-replays/fsm-logging-mutants.json]
+  fsm_failed_initialize_timers::bugKeepsTimersTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_failed_initialize_timers::failedInitializeKeepsOnlyLaterTimers]
+    mbt_replays: [mbt-replays/fsm-failed-initialize-timers-mutants.json]
+  fsm_failed_initialize_timers::bugStopEndsLaterTimersTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_failed_initialize_timers::failedInitializeKeepsOnlyLaterTimers]
+    mbt_replays: [mbt-replays/fsm-failed-initialize-timers-mutants.json]
+  fsm_termination::bugIgnoresGuardTest:
+    ears_ids: [EARS-FSM-001]
+    breaks: [fsm_termination::oncePerReason]
+    mbt_replays: [mbt-replays/fsm-termination-mutants.json]
+  fsm_termination::bugOldDataTest:
+    ears_ids: [EARS-FSM-002]
+    breaks: [fsm_termination::handlerSawStoppingArgs]
+    mbt_replays: [mbt-replays/fsm-termination-mutants.json]
+  fsm_termination::bugKeepsReasonTest:
+    ears_ids: [EARS-FSM-001]
+    breaks: [fsm_termination::handlerSawKeptState]
+    mbt_replays: [mbt-replays/fsm-termination-mutants.json]
+  fsm_transform::bugCallsAndThenTest:
+    ears_ids: [EARS-FSM-003]
+    breaks: [fsm_transform::andThenOnlyLeavesZero]
+    mbt_replays: [mbt-replays/fsm-transform-mutants.json]
+  fsm_transform::bugIgnoresAndThenTest:
+    ears_ids: [EARS-FSM-003]
+    breaks: [fsm_transform::andThenOnlyLeavesZero]
+    mbt_replays: [mbt-replays/fsm-transform-mutants.json]
+  fsm_transition::bugStayNotifiesTest:
+    ears_ids: [EARS-FSM-004]
+    breaks: [fsm_transition::stayNotifiesNobody]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_transition::bugGotoSameStateOmitsNoticeTest:
+    ears_ids: [EARS-FSM-004]
+    breaks: [fsm_transition::notifiedAreLiveListeners]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_transition::bugResubscribeOmitsCurrentStateTest:
+    ears_ids: [EARS-FSM-005]
+    breaks: [fsm_transition::subscribeAnswersCurrent]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_transition::bugKeepsStoppedListenerTest:
+    ears_ids: [EARS-FSM-006]
+    breaks: [fsm_transition::stoppedAreOutAfterNotice]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_transition::bugNextStateDataLeakTest:
+    ears_ids: [EARS-FSM-007]
+    breaks: [fsm_transition::nextStateDataClearedAfterTransition]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_transition::bugUnstashInOldStateTest:
+    ears_ids: [EARS-FSM-008]
+    breaks: [fsm_transition::unstashedDeliveredInNewState]
+    mbt_replays: [mbt-replays/fsm-transition-mutants.json]
+  fsm_timing::bugForMaxIgnoredTest:
+    ears_ids: [EARS-FSM-010]
+    breaks: [fsm_timing::infiniteNeverArms, fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugStayDropsDefaultTimeoutTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugUnhandledDoesNotRearmTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugSameStateGotoDoesNotRearmTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugNoOverrideNeverArmsTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugUnhandledOnlyNeverArmsTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugStayKeepsOldTimerTest:
+    ears_ids: [EARS-FSM-011]
+    breaks: [fsm_timing::staleStateNeverFires]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugRestartReusesInstanceIdTest:
+    ears_ids: [EARS-FSM-013]
+    breaks: [fsm_timing::staleNamedNeverFires]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugNamedMarkKeepsGenerationTest:
+    ears_ids: [EARS-FSM-011]
+    breaks: [fsm_timing::staleStateNeverFires]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugStateTimerFiresTwiceTest:
+    ears_ids: [EARS-FSM-009]
+    breaks: [fsm_timing::staleStateNeverFires]
+    mbt_excluded_reason: Quint の負の対照で検査する。登録済みの fsm-timing-before-fixes.json が退ける変異（G1・M06・M13・M31・M32）はこの壊し方を含まない。
+  fsm_timing::bugInitDropsDefaultTimeoutTest:
+    ears_ids: [EARS-FSM-019]
+    breaks: [fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_timing::bugInitInfiniteArmsTest:
+    ears_ids: [EARS-FSM-019]
+    breaks: [fsm_timing::infiniteNeverArms, fsm_timing::armedMatchesSelection]
+    mbt_excluded_reason: Quint の負の対照で検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_timing::bugRepliesNotReversedTest:
+    ears_ids: [EARS-FSM-020]
+    breaks: [fsm_timing::repliesMatchTransition]
+    mbt_excluded_reason: Quint の負の対照で返信順の反転を検査する。
+  fsm_timing::bugMissingStateSendsRepliesTest:
+    ears_ids: [EARS-FSM-020]
+    breaks: [fsm_timing::repliesMatchTransition]
+    mbt_excluded_reason: Quint の負の対照で誤送信を検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_timing::bugStopDropsRepliesTest:
+    ears_ids: [EARS-FSM-020]
+    breaks: [fsm_timing::repliesMatchTransition]
+    mbt_excluded_reason: Quint の負の対照で停止前の返信欠落を検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_timing::bugWhenUnhandledStacksOldHandlerTest:
+    ears_ids: [EARS-FSM-021]
+    breaks: [fsm_timing::unhandledMatchesInstalledHandler]
+    mbt_excluded_reason: Quint の負の対照で旧ハンドラの残留を検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_timing::bugWhenUnhandledIgnoredTest:
+    ears_ids: [EARS-FSM-021]
+    breaks: [fsm_timing::unhandledMatchesInstalledHandler]
+    mbt_excluded_reason: Quint の負の対照で登録済みハンドラの無視を検査する。未登録の Rust MBT 再生は正の例のみ。
+  fsm_construction::bugLateHandlerTest:
+    ears_ids: [EARS-FSM-016]
+    breaks: [fsm_construction::failureHeardByEarlyHandler]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugLateInitializeUnreportedTest:
+    ears_ids: [EARS-FSM-016]
+    breaks: [fsm_construction::preStartFailureReported]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugNeedsInitializeTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_construction::runningRegistersConstructorTimers]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugLongDropsEarlierTest:
+    ears_ids: [EARS-FSM-017]
+    breaks: [fsm_construction::failedStartKeepsEarlierTimers]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugLateTransHandlerTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugLateStateTimeoutTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_construction::bugLateStartWithTest:
+    ears_ids: [EARS-FSM-022]
+    breaks: [fsm_construction::initialTransitionUsesSnapshot]
+    mbt_replays: [mbt-replays/fsm-construction-mutants.json]
+  fsm_handle_reentry::bugReadNameUnderTheLockTest:
+    ears_ids: [EARS-FSM-018]
+    breaks: [fsm_handle_reentry::noUserCodeUnderTheLock]
+    mbt_replays: [mbt-replays/fsm-handle-reentry-mutants.json]
+  fsm_handle_reentry::bugHasStateUnderTheLockTest:
+    ears_ids: [EARS-FSM-018]
+    breaks: [fsm_handle_reentry::noUserCodeUnderTheLock]
+    mbt_replays: [mbt-replays/fsm-handle-reentry-mutants.json]
+  fsm_handle_reentry::bugInstallPublishesBeforeUserCodeTest:
+    ears_ids: [EARS-FSM-018]
+    breaks: [fsm_handle_reentry::userCodeReadsTheSnapshotBeforeTheCall]
+    mbt_excluded_reason: スナップショットの早期公開を検査する Rust MBT の変異は write が対象。install の早期公開は Quint で検査する。
+  fsm_handle_reentry::bugWritePublishesBeforeUserCodeTest:
+    ears_ids: [EARS-FSM-018]
+    breaks: [fsm_handle_reentry::userCodeReadsTheSnapshotBeforeTheCall]
+    mbt_replays: [mbt-replays/fsm-handle-reentry-mutants.json]
+
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: unlock the lock
+    scenarios: [SCN-FSM-001, SCN-FSM-006, SCN-FSM-007, SCN-FSM-011, SCN-FSM-026]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: log termination
+    scenarios: [SCN-FSM-003, SCN-FSM-021]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: run onTermination upon ActorRef.stop()
+    scenarios: [SCN-FSM-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: run onTermination with updated state upon stop(reason, stateData)
+    scenarios: [SCN-FSM-002]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: cancel all timers when terminated
+    scenarios: [SCN-FSM-020]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: log events and transitions if asked to do so
+    scenarios: [SCN-FSM-029]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: fill rolling event log and hand it out
+    scenarios: [SCN-FSM-030]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: allow transforming of state results
+    scenarios: [SCN-FSM-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala
+    case: allow cancelling stateTimeout by issuing forMax(Duration.Inf)
+    scenarios: [SCN-FSM-012]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: receive StateTimeout
+    scenarios: [SCN-FSM-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: cancel a StateTimeout
+    scenarios: [SCN-FSM-013]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: cancel a StateTimeout when actor is stopped
+    scenarios: [SCN-FSM-020]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: allow StateTimeout override
+    scenarios: [SCN-FSM-012]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: receive single-shot timer
+    scenarios: [SCN-FSM-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: resubmit single-shot timer
+    scenarios: [SCN-FSM-014]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: correctly cancel a named timer
+    scenarios: [SCN-FSM-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: not get confused between named and state timers
+    scenarios: [SCN-FSM-016]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: receive and cancel a repeated timer
+    scenarios: [SCN-FSM-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala
+    case: notify unhandled messages
+    scenarios: [SCN-FSM-011, SCN-FSM-027]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: not trigger onTransition for stay
+    scenarios: [SCN-FSM-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: notify listeners
+    scenarios: [SCN-FSM-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: not fail when listener goes away
+    scenarios: [SCN-FSM-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: remove stopped listeners
+    scenarios: [SCN-FSM-008]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: make previous and next state data available in onTransition
+    scenarios: [SCN-FSM-009]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: trigger transition event when goto() the same state
+    scenarios: [SCN-FSM-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: not trigger transition event on stay()
+    scenarios: [SCN-FSM-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
+    case: not leak memory in nextState
+    scenarios: [SCN-FSM-009]
+
+gaps: []

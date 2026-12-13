@@ -1,0 +1,225 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala": {
+      "cases": [
+        {
+          "line": 66,
+          "name": "run normally"
+        },
+        {
+          "line": 86,
+          "name": "restart on completion"
+        },
+        {
+          "line": 108,
+          "name": "restart on failure"
+        },
+        {
+          "line": 139,
+          "name": "backoff before restart"
+        },
+        {
+          "line": 163,
+          "name": "reset exponential backoff back to minimum when source runs for at least minimum backoff without completing"
+        },
+        {
+          "line": 197,
+          "name": "cancel the currently running source when cancelled"
+        },
+        {
+          "line": 219,
+          "name": "not restart the source when cancelled while backing off"
+        },
+        {
+          "line": 238,
+          "name": "stop on completion if it should only be restarted in failures"
+        },
+        {
+          "line": 263,
+          "name": "restart on failure when only due to failures should be restarted"
+        },
+        {
+          "line": 287,
+          "name": "not restart the source when maxRestarts is reached"
+        },
+        {
+          "line": 305,
+          "name": "reset maxRestarts when source runs for at least minimum backoff without completing"
+        },
+        {
+          "line": 332,
+          "name": "allow using withMaxRestarts instead of minBackoff to determine the maxRestarts reset time"
+        },
+        {
+          "line": 356,
+          "name": "provide attributes to inner source"
+        },
+        {
+          "line": 373,
+          "name": "fail the stream when restartOn returns false"
+        },
+        {
+          "line": 398,
+          "name": "run normally"
+        },
+        {
+          "line": 417,
+          "name": "restart on cancellation"
+        },
+        {
+          "line": 442,
+          "name": "backoff before restart"
+        },
+        {
+          "line": 468,
+          "name": "reset exponential backoff back to minimum when sink runs for at least minimum backoff without completing"
+        },
+        {
+          "line": 510,
+          "name": "not restart the sink when completed while backing off"
+        },
+        {
+          "line": 534,
+          "name": "not restart the sink when maxRestarts is reached"
+        },
+        {
+          "line": 557,
+          "name": "reset maxRestarts when sink runs for at least minimum backoff without completing"
+        },
+        {
+          "line": 591,
+          "name": "allow using withMaxRestarts instead of minBackoff to determine the maxRestarts reset time"
+        },
+        {
+          "line": 624,
+          "name": "provide attributes to inner sink"
+        },
+        {
+          "line": 641,
+          "name": "fail the stream when restartOn returns false"
+        },
+        {
+          "line": 729,
+          "name": "run normally"
+        },
+        {
+          "line": 749,
+          "name": "restart on cancellation"
+        },
+        {
+          "line": 769,
+          "name": "restart on completion"
+        },
+        {
+          "line": 793,
+          "name": "restart on failure"
+        },
+        {
+          "line": 818,
+          "name": "backoff before restart"
+        },
+        {
+          "line": 841,
+          "name": "continue running flow out port after in has been sent completion"
+        },
+        {
+          "line": 865,
+          "name": "continue running flow in port after out has been cancelled"
+        },
+        {
+          "line": 888,
+          "name": "not restart on completion when maxRestarts is reached"
+        },
+        {
+          "line": 909,
+          "name": "stop on cancellation when using onlyOnFailuresWithBackoff"
+        },
+        {
+          "line": 928,
+          "name": "stop on completion when using onlyOnFailuresWithBackoff"
+        },
+        {
+          "line": 945,
+          "name": "restart on failure when using onlyOnFailuresWithBackoff"
+        },
+        {
+          "line": 969,
+          "name": "onFailuresWithBackoff, wrapped flow exception should restart configured times"
+        },
+        {
+          "line": 989,
+          "name": "provide attributes to inner flow"
+        },
+        {
+          "line": 1006,
+          "name": "fail the stream when restartOn returns false"
+        }
+      ],
+      "lines": 1029
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 74,
+          "name": "send elements through"
+        },
+        {
+          "line": 88,
+          "name": "allow retrying a successful element"
+        },
+        {
+          "line": 118,
+          "name": "retry up to maxRetries times and then return failed element"
+        },
+        {
+          "line": 147,
+          "name": "send elements through"
+        },
+        {
+          "line": 161,
+          "name": "send failures through (after retrying)"
+        },
+        {
+          "line": 171,
+          "name": "send elements through (with retrying)"
+        },
+        {
+          "line": 180,
+          "name": "allow retrying a successful element"
+        },
+        {
+          "line": 219,
+          "name": "work with a buffer in the inner flow"
+        },
+        {
+          "line": 238,
+          "name": "have min backoff"
+        },
+        {
+          "line": 255,
+          "name": "use min backoff for every try"
+        },
+        {
+          "line": 271,
+          "name": "exponentially backoff between retries"
+        },
+        {
+          "line": 309,
+          "name": "propagate error from upstream"
+        }
+      ],
+      "lines": 591
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/RestartSettings.scala": {
+      "lines": 148
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala": {
+      "lines": 161
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala": {
+      "lines": 385
+    }
+  },
+  "ref": "v2.0.0"
+}

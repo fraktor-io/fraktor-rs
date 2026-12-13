@@ -1,0 +1,26 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/address/address_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "kernel_crate::kernel::actor::address::address_mbt_test::address_replays_quint_observations",
+  "negative_controls": [
+    "actor-address-legacy-uri-lexer",
+    "actor-address-port-without-user",
+    "actor-address-utf8-order"
+  ],
+  "fixture": "crates/fraktor-actor-kernel/src/kernel/actor/address/actor_address_traces.json",
+  "target_files": [
+    "crates/fraktor-actor-kernel-domain/src/actor/address.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/address/address_from_uri_string.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/address/address_display.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/address/uri_parts.rs"
+  ]
+}

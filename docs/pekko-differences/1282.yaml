@@ -1,0 +1,7 @@
+category: 環境の違い（呼び手の文脈を名付けない host。写していないのではない）
+topic: '`Switch` の action・`fold` の枝・`locked` の中から同じ `Switch` のロックを取る操作を呼ぶ'
+pekko_source: '`util/LockUtil.scala`（`class Switch` の `transcend`・`whileOn`・`whileOff`・`whileOnYield`・`whileOffYield`・`fold`・`locked` は `synchronized` の中で action を呼ぶ。JVM のモニタは再入できる）'
+current_behavior: std では原典どおり再入できる。`Switch` は再入できるモニタ（`kernel/sync/reentrant_monitor.rs`）に同期し、実行ホストの `context_id` が名付ける文脈が持ち主なら入り直し、ほかの文脈は外側の操作が戻るまで待つ。`context_id` が `None` の host（`no_std` の `NoopExecutionHost`）では、持ち主の入り直しとほかの文脈の取得を見分けられないので、入り直しは待ち続けて戻らない。その host では `locked` が渡す `LockedSwitch` の窓で状態を読み書きする
+issue: '#1282'
+resolution_plan: 直さない（環境の違い）
+status: —

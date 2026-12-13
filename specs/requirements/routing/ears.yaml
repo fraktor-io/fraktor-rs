@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: routing
+domain_code: ROU
+requirements:
+  - id: EARS-ROU-001
+    parent: SRS-ROU-001
+    pattern: event_driven
+    text: 既定監督戦略の Pool で初期 routee が失敗したとき、Pool のヘッドは失敗を親へエスカレートし親の再起動により全 routee を再起動しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:180-182
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-317
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:185-204
+  - id: EARS-ROU-002
+    parent: SRS-ROU-001
+    pattern: event_driven
+    text: AdjustPoolSize で後から追加された routee が失敗したとき、Pool のヘッドは初期 routee と同様に失敗を親へエスカレートし全 routee を再起動しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:180-182
+  - id: EARS-ROU-003
+    parent: SRS-ROU-002
+    pattern: event_driven
+    text: Resizer を持つ Pool が起動したとき、システムはヘッドの開始前に初期リサイズを実行して routee 数を下限以上にしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-300
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:138-166
+  - id: EARS-ROU-004
+    parent: SRS-ROU-002
+    pattern: event_driven
+    text: Resizer を持つ Pool が通常メッセージと管理メッセージを受けたとき、システムは通常メッセージのみをリサイズカウンタに数えて管理メッセージではカウンタを進めないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:302-309
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:168-213
+  - id: EARS-ROU-005
+    parent: SRS-ROU-002
+    pattern: event_driven
+    text: Resizer を持つ Pool のヘッドが保留中の Resize メッセージを処理したとき、システムはリサイズ進行中フラグを解除し後続のリサイズを再び受け付けられるようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:311-325
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:356-358
+  - id: EARS-ROU-006
+    parent: SRS-ROU-002
+    pattern: event_driven
+    text: Resizer を持つ Pool が AdjustPoolSize を受けたとき、Pool のヘッドは変更後の routee 数を Resizer の下限から上限の範囲にクランプしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:359-372
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:252-282
+  - id: EARS-ROU-007
+    parent: SRS-ROU-002
+    pattern: event_driven
+    text: Resizer を持つ Pool の全 routee が停止したとき、Pool のヘッドは自動停止せず生存を維持し次回リサイズで再び routee を生成できなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:249-250
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
+  - id: EARS-ROU-008
+    parent: SRS-ROU-003
+    pattern: state_driven
+    text: ルータが初期化中で起動キューを排出する前の間、システムは経路配送を解放せず起動キューのメッセージを先に配送する順序を保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:206-220
+  - id: EARS-ROU-009
+    parent: SRS-ROU-003
+    pattern: event_driven
+    text: ルータが起動キューを排出し経路配送へ切り替わったとき、システムは後続の送信を古い起動キューへ戻さず経路配送へ届けなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-249
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-281
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+  - id: EARS-ROU-010
+    parent: SRS-ROU-004
+    pattern: ubiquitous
+    text: ルータは、常にロックを外した状態で選択ロジックを実行し選択中の再入送信を含めて全メッセージを配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:64-120
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
+  - id: EARS-ROU-011
+    parent: SRS-ROU-004
+    pattern: event_driven
+    text: ルータが routee 一覧をクリアして古いルータを置き換えたとき、システムはロックを外した状態で各 routee を解放しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
+  - id: EARS-ROU-012
+    parent: SRS-ROU-005
+    pattern: event_driven
+    text: Pool または Group ルータをメールボックス指定付きまたは指定なしで生成したとき、システムはヘッドと routee の各要件に適合するメールボックスとスタッシュ容量を選択し要件不適合の構成を拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-708
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:157-200
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:314-321
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+  - id: EARS-ROU-013
+    parent: SRS-ROU-005
+    pattern: unwanted
+    text: もし Pool 生成時または動的増員時に routee の deployment またはキュー生成が失敗した場合、システムは生成時は Pool 全体を拒否し動的増員時はヘッドを失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:739-762
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:203-215
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:212-215
+  - id: EARS-ROU-014
+    parent: SRS-ROU-006
+    pattern: ubiquitous
+    text: Listeners ブロードキャスタは、常に登録順に依らず ActorRef の比較昇順かつ重複なしで購読者を走査しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:40-60
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:127-131
+      - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
+  - id: EARS-ROU-015
+    parent: SRS-ROU-001
+    pattern: event_driven
+    text: カスタム監督戦略で Restart を指定した Pool で routee が失敗したとき、Pool のヘッドは失敗を親へエスカレートせず失敗した routee のみを単独で再起動しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:145-183
+  - id: EARS-ROU-016
+    parent: SRS-ROU-001
+    pattern: event_driven
+    text: カスタム監督戦略で Stop を指定した Pool で routee が失敗したとき、Pool のヘッドは失敗した routee を除去し全 routee が失われた時点でルータ自身を停止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:62-88
+  - id: EARS-ROU-017
+    parent: SRS-ROU-002
+    pattern: unwanted
+    text: もし Resizer を持つ Pool の初期リサイズが拒否されるか Resizer が例外を送出した場合、システムはヘッドを生存させず routee 数 0 で Pool 生成を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-300
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+  - id: EARS-ROU-018
+    parent: SRS-ROU-002
+    pattern: state_driven
+    text: Resizer を持つ Pool が起動中で初期リサイズを完了するまでの間、システムは到着したメッセージを保持し経路配送可能になった後にすべての通常メッセージを配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-309
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
+  - id: EARS-ROU-019
+    parent: SRS-ROU-002
+    pattern: unwanted
+    text: もし Resizer を持つ Pool のヘッドのメールボックスが満杯で Resize メッセージが拒否された場合、システムはリサイズ進行中フラグを解除せず維持しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:311-325
+  - id: EARS-ROU-020
+    parent: SRS-ROU-004
+    pattern: event_driven
+    text: ルータの選択結果が NoRoutee となり、送り手の ActorRef から dead letters を取得できるとき、ルータはメッセージをその dead letters に届けなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-144
+  - id: EARS-ROU-021
+    parent: SRS-ROU-004
+    pattern: event_driven
+    text: ルータが Broadcast を受け取ったとき、ルータは中身のメッセージを現在のすべての routee に届け、dead letters には送らないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:122-132
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:62-90
+  - id: EARS-ROU-022
+    parent: SRS-ROU-004
+    pattern: event_driven
+    text: ルータが登録済みの routee の削除を受け付けたとき、システムは対象を一覧から外し、その参照を内部ロックの外で解放しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:75-89
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:168-171
+  - id: EARS-ROU-023
+    parent: SRS-ROU-007
+    pattern: event_driven
+    text: Props にコードの Deploy が与えられたとき、システムは Deploy の router を Props の router に種類ごとの withFallback で重ね（NoRouter は Props の router、Pool は未設定の戦略と resizer を Props の Pool か FromConfig から補い、BalancingPool は戦略だけ、ConsistentHashing は同じ種類の hash mapping を取り他の種類なら拒否し、FromConfig・Group・利用者の router は置き換える）、path は与えた側、scope・config のキー・dispatcher・mailbox は与えた側にあるものを、無いものは Props の値を持ち、resizer と optimal-size-exploring-resizer の object は両側が持つときキーごとに合わせなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Props.scala:198-203
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:203-214
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:373
+      - actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:151-165
+      - actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
+      - actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:427-431
+  - id: EARS-ROU-024
+    parent: SRS-ROU-007
+    pattern: event_driven
+    text: router を持つ Props からアクターを生成するとき、システムは生成するパスの deployment の節の router を Props の router に withFallback で重ね、重ねた後に FromConfig が残るか ConsistentHashing の節が別の種類の router に重なる場合は生成を拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:674-713
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:728-733
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:322-323
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:159-173
+  - id: EARS-ROU-025
+    parent: SRS-ROU-007
+    pattern: event_driven
+    text: deployment の節を読むとき、システムは書いた節が resizer を含めば resizer.enabled を on にした節から router を作り（利用者の router の factory も同じ節を受け取る）、保存する節は既定を補っただけのまま残し、optimal-size-exploring-resizer は enabled が on のときだけ有効にし、両方が有効なら拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-305
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
+  - id: EARS-ROU-026
+    parent: SRS-ROU-008
+    pattern: event_driven
+    text: Escalate を返す監督戦略を直接指定した1体の Pool で先頭 routee が Kill を受けたとき、指定した戦略はその ActorKilledException を受け取り、その障害をヘッドの親へ伝えなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-170
+  - id: EARS-ROU-027
+    parent: SRS-ROU-008
+    pattern: event_driven
+    text: Escalate を返す監督戦略を FromConfig に渡し deployment で3体に設定した /router1 の先頭 routee が Kill を受けたとき、指定した戦略はその ActorKilledException を受け取り、その障害をヘッドの親へ伝えなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183

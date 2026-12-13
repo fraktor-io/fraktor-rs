@@ -1,0 +1,182 @@
+import HeavyQueueGuard
+/-
+The message `Slf4jLogger` hands on for a log event, as the tracing logger writes it and as the
+typed testkit converts and matches it (#1408). Translated from the Quint models
+`crates/fraktor-actor/specs/tracing_logger_message.qnt` (replayed against `TracingLogger` by
+`crates/fraktor-actor/tests/tracing_logger_message_mbt_test.rs`) and
+`crates/fraktor-testkit-typed/specs/logging_event_message.qnt` (replayed against
+`LoggingEvent::from_log_event` and `LoggingTestKit::matches` by
+`crates/fraktor-testkit-typed/tests/logging_event_message_mbt_test.rs`). The models name the lines
+of Pekko v2.0.0 they follow (`Slf4jLogger.scala:94-127`, `TestAppender.scala:104`,
+`LoggingTestKitImpl.scala:64-74`).
+
+What is translated:
+
+| `.qnt`                                   | here                                     |
+|------------------------------------------|------------------------------------------|
+| `Level`, `Text`, `Cause`, `Event`        | the types of the same names              |
+| tracing `Logged`, `slf4jMessage`, `written`, `logged` | `Tracing.Logged`, `Tracing.slf4jMessage`, `Tracing.written`, `Tracing.logged` |
+| tracing `presentMessageIsLogged` ...     | `Tracing.PresentMessageIsLogged` ...     |
+| typed `Contains`, `Pattern`, `Custom`, `Filter` | `Typed.Needle`, `Typed.Pattern`, `Typed.Custom`, `Typed.Kit` |
+| typed `converted`, `orEmpty`, `containsText`, `patternMatches`, `customHolds`, `matches` | `Typed.converted`, `Typed.orEmpty`, `Typed.containsText`, `Typed.patternMatches`, `Typed.customHolds`, `Typed.kitMatches` |
+| typed `presentMessageIsKept` ...         | `Typed.PresentMessageIsKept` ...         |
+-/
+
+namespace Slf4jMessage.Spec
+
+inductive Level where
+  | error
+  | warning
+  | info
+  | debug
+  deriving DecidableEq, Repr
+
+/-- `missing` is Pekko's null. -/
+inductive Text where
+  | missing
+  | boom
+  | empty
+  | null
+  deriving DecidableEq, Repr
+
+/-- `absent`: no cause; `noCause`: a cause named `Error.NoCause`; `real`: any other. -/
+inductive Cause where
+  | absent
+  | noCause
+  | real
+  deriving DecidableEq, Repr
+
+structure Event where
+  level : Level
+  message : Text
+  cause : Cause
+  causeMessage : Text
+  deriving DecidableEq, Repr
+
+namespace Tracing
+
+inductive Logged where
+  | boom
+  | empty
+  | null
+  deriving DecidableEq, Repr
+
+def slf4jMessage (event : Event) : Text :=
+  match event.level with
+  | .error => if event.message ≠ .missing then event.message
+      else if event.cause = .real then event.causeMessage else .missing
+  | .warning => if event.message ≠ .missing then event.message
+      else if event.cause ≠ .absent then event.causeMessage else .missing
+  | .info => event.message
+  | .debug => event.message
+
+/-- The tracing model has no `"null"` text of its own; a null one is written as `null`. -/
+def written : Text → Logged
+  | .missing => .null
+  | .boom => .boom
+  | .empty => .empty
+  | .null => .null
+
+def logged (event : Event) : Logged := written (slf4jMessage event)
+
+def PresentMessageIsLogged (event : Event) : Prop :=
+  event.message ≠ .missing → logged event = written event.message
+
+def ErrorTakesRealCauseMessage (event : Event) : Prop :=
+  event.level = .error → event.message = .missing →
+    logged event = (if event.cause = .real then written event.causeMessage else .null)
+
+def WarningTakesAnyCauseMessage (event : Event) : Prop :=
+  event.level = .warning → event.message = .missing →
+    logged event = (if event.cause ≠ .absent then written event.causeMessage else .null)
+
+def InfoAndDebugWriteNull (event : Event) : Prop :=
+  (event.level = .info ∨ event.level = .debug) → event.message = .missing → logged event = .null
+
+end Tracing
+
+namespace Typed
+
+inductive Needle where
+  | anyText
+  | containsEmpty
+  | containsNull
+  | containsBoom
+  deriving DecidableEq, Repr
+
+/-- `^$` and `^null$`. -/
+inductive Pattern where
+  | anyPattern
+  | onlyEmpty
+  | onlyNull
+  deriving DecidableEq, Repr
+
+inductive Custom where
+  | noCustom
+  | isMissing
+  | isEmpty
+  | isNull
+  deriving DecidableEq, Repr
+
+structure Kit where
+  needle : Needle
+  pattern : Pattern
+  custom : Custom
+  deriving DecidableEq, Repr
+
+def converted (event : Event) : Text :=
+  match event.level with
+  | .error => if event.message ≠ .missing then event.message
+      else if event.cause = .real then event.causeMessage else .missing
+  | .warning => if event.message ≠ .missing then event.message
+      else if event.cause ≠ .absent then event.causeMessage else .missing
+  | .info => if event.message = .missing then .null else event.message
+  | .debug => if event.message = .missing then .null else event.message
+
+/-- `messageOrEmpty`. -/
+def orEmpty (text : Text) : Text := if text = .missing then .empty else text
+
+def containsText (text : Text) : Needle → Bool
+  | .anyText => true
+  | .containsEmpty => true
+  | .containsNull => orEmpty text = .null
+  | .containsBoom => orEmpty text = .boom
+
+def patternMatches (text : Text) : Pattern → Bool
+  | .anyPattern => true
+  | .onlyEmpty => orEmpty text = .empty
+  | .onlyNull => orEmpty text = .null
+
+def customHolds (text : Text) : Custom → Bool
+  | .noCustom => true
+  | .isMissing => text = .missing
+  | .isEmpty => text = .empty
+  | .isNull => text = .null
+
+/-- `matches` in the model (a Lean keyword). -/
+def kitMatches (kit : Kit) (text : Text) : Bool :=
+  containsText text kit.needle && patternMatches text kit.pattern && customHolds text kit.custom
+
+def PresentMessageIsKept (event : Event) : Prop :=
+  event.message ≠ .missing → converted event = event.message
+
+def ErrorTakesRealCauseMessage (event : Event) : Prop :=
+  event.level = .error → event.message = .missing →
+    converted event = (if event.cause = .real then event.causeMessage else .missing)
+
+def WarningTakesAnyCauseMessage (event : Event) : Prop :=
+  event.level = .warning → event.message = .missing →
+    converted event = (if event.cause ≠ .absent then event.causeMessage else .missing)
+
+def InfoAndDebugFormatNull (event : Event) : Prop :=
+  (event.level = .info ∨ event.level = .debug) → event.message = .missing → converted event = .null
+
+def TextAndPatternReadMissingAsEmpty (event : Event) (kit : Kit) : Prop :=
+  converted event = .missing →
+    containsText (converted event) kit.needle = containsText .empty kit.needle ∧
+    patternMatches (converted event) kit.pattern = patternMatches .empty kit.pattern ∧
+    customHolds (converted event) kit.custom = (kit.custom = .noCustom ∨ kit.custom = .isMissing)
+
+end Typed
+
+end Slf4jMessage.Spec

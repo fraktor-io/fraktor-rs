@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/tracing_logger_marker.qnt",
+  "source": "crates/fraktor-actor/tests/tracing_logger_marker_replay_test.rs",
+  "package": "fraktor-actor",
+  "target": "tracing_logger_marker_replay_test",
+  "test": "tracing_logger_marker_replay_rejects_each_mutant_at_the_event_it_changes",
+  "job": "check",
+  "step": "cargo test (tracing logger)",
+  "fixture": "crates/fraktor-actor/tests/tracing_logger_marker_drops_properties_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

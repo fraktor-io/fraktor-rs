@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The timeouts of the typed test kit.
+
+use std::time::Duration;
+
+#[cfg(test)]
+#[path = "test_kit_settings_test.rs"]
+mod tests;
+
+// Stands in for the `pekko.actor.testkit.typed.timefactor` that a Pekko build
+// raises through a system property on a slow machine.
+use std::env;
+const TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
+
+/// The timeouts the typed test kit waits with.
+///
+/// Mirrors `org.apache.pekko.actor.testkit.typed.TestKitSettings` with the
+/// values of its `reference.conf`: every timeout is dilated by the time
+/// factor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TestKitSettings {
+  time_factor: f64,
+}
+
+impl TestKitSettings {
+  /// Returns the settings of `reference.conf`, with the time factor that
+  /// `FRAKTOR_TEST_TIME_FACTOR` names (1.0 when it is unset or is not a finite
+  /// positive number).
+  pub fn new() -> Self {
+    Self::with_time_factor(Self::time_factor_from_env_value(env::var(TIME_FACTOR_ENV).ok().as_deref()))
+  }
+
+  fn time_factor_from_env_value(value: Option<&str>) -> f64 {
+    value
+      .and_then(|text| text.trim().parse::<f64>().ok())
+      .filter(|factor| factor.is_finite() && *factor > 0.0)
+      .unwrap_or(1.0)
+  }
+
+  /// Returns the settings that dilate every timeout by `time_factor`.
+  ///
+  /// Mirrors `pekko.actor.testkit.typed.timefactor`.
+  pub const fn with_time_factor(time_factor: f64) -> Self {
+    Self { time_factor }
+  }
+
+  /// Returns the time factor.
+  pub const fn time_factor(&self) -> f64 {
+    self.time_factor
+  }
+
+  /// Returns `duration` scaled by the time factor.
+  ///
+  /// Mirrors `TestKitSettings.dilated`.
+  pub fn dilated(&self, duration: Duration) -> Duration {
+    duration.mul_f64(self.time_factor)
+  }
+
+  /// Returns how long an expectation waits by default (`single-expect-default`).
+  pub fn single_expect_default_timeout(&self) -> Duration {
+    self.dilated(Duration::from_secs(3))
+  }
+
+  /// Returns how long `expect_no_message` waits by default
+  /// (`expect-no-message-default`).
+  pub fn expect_no_message_default_timeout(&self) -> Duration {
+    self.dilated(Duration::from_millis(100))
+  }
+
+  /// Returns how long `LoggingTestKit::expect` waits for the events it
+  /// expects (`filter-leeway`).
+  pub fn filter_leeway(&self) -> Duration {
+    self.dilated(Duration::from_secs(3))
+  }
+
+  /// Returns how long the test kit waits for its guardian (`default-timeout`).
+  pub fn default_timeout(&self) -> Duration {
+    self.dilated(Duration::from_secs(5))
+  }
+
+  /// Returns how long shutting the test kit down waits for its system
+  /// (`system-shutdown-default`).
+  pub fn default_actor_system_shutdown_timeout(&self) -> Duration {
+    self.dilated(Duration::from_secs(10))
+  }
+
+  /// Returns whether a shutdown that times out fails
+  /// (`throw-on-shutdown-timeout`).
+  pub const fn throw_on_shutdown_timeout(&self) -> bool {
+    true
+  }
+}
+
+impl Default for TestKitSettings {
+  fn default() -> Self {
+    Self::new()
+  }
+}

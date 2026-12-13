@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/ask_await.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/ask_await_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "ask-await-mutants"
+  ],
+  "test": "kernel_crate::kernel::pattern::ask_future::tests::ask_await_mbt_test::an_awaited_ask_follows_each_run_of_its_model_mbt"
+}

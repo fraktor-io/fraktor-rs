@@ -1,0 +1,18 @@
+{
+  "issue": 2542,
+  "tracking_issue": 2542,
+  "behavior": "Address の URI パーサはホストの末尾ドットを保ち、ユーザー情報のパーセントエスケープを復号する。",
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "module": "actor_address",
+  "run": "authorityTest",
+  "replay": "actor-address",
+  "evidence": {
+    "operation": "URI を AddressFromUriString と ActorPath の公開パーサに渡す。",
+    "observation": "ホストの末尾ドット、復号済みのシステム名、不正な URI の拒否を照合する。従来の字句処理を再現する二つの拒否を負の対照で退ける。",
+    "pending": {
+      "reach": "起票後に公開パーサの再生を確認できる CI ジョブを記録する。",
+      "quint": "起票後に Quint の実行結果を確認できる CI ジョブを記録する。",
+      "rust": "起票後に負の対照の実行結果を確認できる CI ジョブを記録する。"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "issue": 356,
+  "behavior": "再起動の前の個体の状態タイマの印は、新しい個体に状態タイマが無くても、世代が合えば受理する（state_timer_armed のガードで落とさない）",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "restartAcceptsPriorStateMarkInUnarmedStateTest",
+  "replay": "fsm-timing-fix-runs",
+  "evidence": {
+    "operation": "状態1（既定の期限あり）へ移ったあと、失敗するメッセージと状態0への通常のメッセージを mailbox に積み、状態タイマの期限まで時計を進めて走らせる",
+    "observation": "再起動した個体が通常のメッセージで世代1になり、前の個体の世代1の印を受理して状態2へ移る",
+    "reach": {
+      "fixture_key": "prior_state_mark"
+    },
+    "pending": {
+      "reach": "再生 fsm-timing-fix-runs の fixture の `prior_state_mark` が restartAcceptsPriorStateMarkInUnarmedStateTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 G1（receiveStateMark に stActive のガード）は、scripts/quint_fsm_timing_mutants.py の quint run（seed 0x1、10000 本×20 手）で不変条件 matchingStateMarkIsAccepted を破り、quint test で restartAcceptsPriorStateMarkInUnarmedStateTest・restartDropsOldNamedMarkAndAcceptsMatchingStateMarkTest を落とす。CI の記録はまだない",
+      "rust": "再生 fsm-timing-before-fixes が fixture の `g1` を退ける。最後の段で、変異は印を捨てて状態0のままと期待し、機械は状態2へ移る。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#385 の前）の fsm.rs は状態タイマの印を state_timer_armed のガードでも照合した（#356 の本文、fsm.rs:965）。G1 はこのガードを写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

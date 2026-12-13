@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_lifecycle
+domain_code: SSU
+requirements:
+- id: SRS-SSU-000
+  parent: null
+  title: Pekko v2.0.0 との SubSink・SubSource・SubSinkInlet・SubSourceOutlet ライフサイクル互換
+  description: materialize 前コマンド保留（RequestOne・Cancel）、単一 materialize 制約、購読タイムアウト、親ステージ終了時の子ポート自動クローズ、および閉鎖後コールバック抑止が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:777-977
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1703-1868
+- id: SRS-SSU-001
+  parent: SRS-SSU-000
+  title: SubSink・SubSource 状態遷移と単一 materialize・タイムアウト・親終了委譲
+  description: SubSink の materialize 前コマンドは Cancel が RequestOne を上書きし 1 回のみ配送され、SubSink・SubSource は 2 重 materialize を拒否し、未購読タイムアウトと親ステージ終了で全子ポートと滞留コールバックを解放すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:817-975
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1711-1865

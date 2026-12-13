@@ -1,0 +1,7 @@
+category: 環境の違い（呼び手を見分ける手段を host が渡さない `no_std`。写していないのではない）
+topic: '`BoundedBlockingQueue` の再入（host が呼び手を見分けないとき）'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:42-48`（`ReentrantLock`）'
+current_behavior: '再入できるロック（`kernel/sync/reentrant_cell.rs`）は、呼び手を host の `ExecutionHost::context_id` で見分ける。std・tokio の host と kernel の試験の host は見分けを渡し、原典どおり再入できる（`bounded_blocking_queue_reentry_test.rs`）。見分けを渡さない host（std を外したバンドルの `NoopExecutionHost`）では、同じ呼び手が再び入るとほかの呼び手と区別できず、自分を待って戻らない（`reentrant_cell_test.rs` の `a_context_the_host_names_enters_again_and_an_unnamed_one_does_not`）。no_std の host も `context_id` を返せば原典どおりになる。オーナーの決め（2026-12-07、オーナー承認）、前例は #730・#737'
+issue: '#1767'
+resolution_plan: 直さない（環境の違い）
+status: —

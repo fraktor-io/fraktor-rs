@@ -1,0 +1,615 @@
+# SPDX-License-Identifier: Apache-2.0
+# mailbox 領域の結び（#2092）。読むのは tools/requirements-trace/requirements_trace.py。
+# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+domain: mailbox
+domain_code: MBX
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/closed_mailbox_routing.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/mailbox_close_drain.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/mailbox_scheduling.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/mailbox_selection.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/control_aware_mailbox.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/bounded_blocking_queue.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/bounded_blocking_queue_iterator.qnt
+      model_internal: [init, step]
+    - spec: crates/fraktor-actor/specs/bounded_push_wait.qnt
+      model_internal: [init, initWith, step]
+    - spec: crates/fraktor-actor/specs/mailbox_send_admission.qnt
+      model_internal: [init, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala
+
+scenarios:
+  SCN-MBX-001:
+    quint_runs: [mailbox_selection::selectsMailboxesTest]
+    quint_invariants: [mailbox_selection::invariant]
+    quint_actions: [mailbox_selection::create]
+    mbt_replays: [mbt-replays/mailbox-selection.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_matches_quint
+      - crates/fraktor-actor/tests/actor_mailbox_spec.rs::mailbox_selection_rejects_quint_counterexamples
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:105-214
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala:256-461
+  SCN-MBX-002:
+    quint_runs: [closed_mailbox_routing::closedChildTest]
+    quint_invariants: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent]
+    quint_actions: [closed_mailbox_routing::stopChild, closed_mailbox_routing::watchClosed, closed_mailbox_routing::stopClosed]
+    mbt_replays: [mbt-replays/closed-mailbox-watch.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::closed_child_matches_quint
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:688-697
+  SCN-MBX-003:
+    quint_runs: [mailbox_dead_letter_routing::overflowAndRecoveryTest, mailbox_dead_letter_routing::suppressedOverflowAndRecoveryTest]
+    quint_invariants: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender, mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter]
+    quint_actions: [mailbox_dead_letter_routing::tellAccepted, mailbox_dead_letter_routing::tellOverflow, mailbox_dead_letter_routing::tellOverflowSuppressed, mailbox_dead_letter_routing::drain]
+    mbt_replays: [mbt-replays/bounded-mailbox-overflow.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::overflow_tells_match_quint
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+  SCN-MBX-004:
+    quint_runs: [mailbox_dead_letter_routing::tellAfterStopTest, mailbox_dead_letter_routing::suppressedTellAfterStopTest]
+    quint_invariants: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender, mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter]
+    quint_actions: [mailbox_dead_letter_routing::stop, mailbox_dead_letter_routing::tellStopped, mailbox_dead_letter_routing::tellStoppedSuppressed]
+    mbt_replays: [mbt-replays/stopped-mailbox-tell.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::stopped_tells_match_quint
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
+  SCN-MBX-005:
+    quint_runs: [mailbox_close_drain::sameDrainTest, mailbox_close_drain::twoListsAndClosedSendTest, mailbox_close_drain::throwingSubscriberContinuesTailTest]
+    quint_invariants: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::placementOrder, mailbox_close_drain::fifoWithinEachPlacement, mailbox_close_drain::noInvocationAfterSeal, mailbox_close_drain::doneHasPublishedEverything]
+    quint_actions: [mailbox_close_drain::drain, mailbox_close_drain::handle, mailbox_close_drain::sendBeforeSeal, mailbox_close_drain::finishHook, mailbox_close_drain::seal, mailbox_close_drain::cleanSystem, mailbox_close_drain::cleanNormal, mailbox_close_drain::finishCleanup, mailbox_close_drain::routeTail, mailbox_close_drain::routeTailWithThrowingSubscriber, mailbox_close_drain::finishRun, mailbox_close_drain::sendAfterSeal]
+    mbt_replays: [mbt-replays/mailbox-close-drain.json]
+    mbt_excluded_reason: mailbox_close_drain::throwingSubscriberContinuesTailTest は mailbox_close_drain_mbt_test.rs の再生の一覧に無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-555
+  SCN-MBX-006:
+    quint_runs: [mailbox_close_drain::nonFatalHookTest, mailbox_close_drain::childWaitTest, mailbox_close_drain::openUnwindTest, mailbox_close_drain::closedUnwindTest]
+    quint_invariants: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::placementOrder, mailbox_close_drain::fifoWithinEachPlacement, mailbox_close_drain::noInvocationAfterSeal, mailbox_close_drain::doneHasPublishedEverything, mailbox_close_drain::closedUnwindDiscipline]
+    quint_actions: [mailbox_close_drain::drain, mailbox_close_drain::handle, mailbox_close_drain::childFinishes, mailbox_close_drain::sendDuringFailingInvocation, mailbox_close_drain::restoreOnOpenUnwind, mailbox_close_drain::unwindAfterSeal, mailbox_close_drain::sendBeforeSeal, mailbox_close_drain::finishHook, mailbox_close_drain::seal, mailbox_close_drain::cleanSystem, mailbox_close_drain::cleanNormal, mailbox_close_drain::finishCleanup, mailbox_close_drain::routeTail, mailbox_close_drain::finishRun]
+    mbt_replays: [mbt-replays/mailbox-close-drain.json]
+    mbt_excluded_reason: mailbox_close_drain::openUnwindTest と mailbox_close_drain::closedUnwindTest は mailbox_close_drain_mbt_test.rs で再生していない（executor には開いたまま巻き戻るシステムメッセージが無い）。開いたままと閉じた後の巻き戻りの順序は、mailbox_run_test.rs の 2 つの試験がメールボックスだけで確かめる（トレースの再生ではない）
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/mailbox_close_drain_mbt_test.rs::mailbox_close_drain_runs_replay_on_the_executor
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run_test.rs::issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_run_test.rs::issue533_closed_unwind_after_a_single_invocation_leaves_no_run_or_tail
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+  SCN-MBX-007:
+    quint_runs: [mailbox_scheduling::racingSendersSubmitOnceTest, mailbox_scheduling::secondWorkerFindsNothingToTakeTest]
+    quint_invariants: [mailbox_scheduling::atMostOneRunner, mailbox_scheduling::scheduledMatchesTheRun, mailbox_scheduling::messagesConserved, mailbox_scheduling::openMailboxKeepsTheActor]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::act, mailbox_scheduling::take]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
+  SCN-MBX-008:
+    quint_runs: [mailbox_scheduling::lateMessageIsRescheduledTest, mailbox_scheduling::staleReadSubmitsARunTest]
+    quint_invariants: [mailbox_scheduling::noStrandedMessage, mailbox_scheduling::submittedWithWorkOrStaleRead, mailbox_scheduling::scheduledMatchesTheRun]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::decideFinish, mailbox_scheduling::finishIdle, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  SCN-MBX-009:
+    quint_runs: [mailbox_scheduling::throughputYieldsTheThreadTest, mailbox_scheduling::throughputReschedulesTheRestTest, mailbox_scheduling::yieldedRunReschedulesTheRestTest]
+    quint_invariants: [mailbox_scheduling::throughputRespected, mailbox_scheduling::noStrandedMessage, mailbox_scheduling::messagesConserved]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke, mailbox_scheduling::yieldRun, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  SCN-MBX-010:
+    quint_runs: [mailbox_scheduling::suspendWaitsForTheRunnerTest, mailbox_scheduling::suspendedActorHandlesNoMessageTest, mailbox_scheduling::externalSuspendThenResumeHandlesTheMessageTest]
+    quint_invariants: [mailbox_scheduling::noInvokeWhileSuspended, mailbox_scheduling::atMostOneRunner, mailbox_scheduling::settledMeansIdle]
+    quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
+  SCN-MBX-011:
+    quint_runs: [mailbox_scheduling::failureWaitsForTheParentTest, mailbox_scheduling::resumeAfterFailureHandlesTheRestTest]
+    quint_invariants: [mailbox_scheduling::noInvokeWhileSuspended, mailbox_scheduling::settledMeansIdle, mailbox_scheduling::messagesConserved]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::take, mailbox_scheduling::startInvoke, mailbox_scheduling::failInvoke, mailbox_scheduling::decide, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::processSystem, mailbox_scheduling::endInvoke]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  SCN-MBX-012:
+    quint_runs: [mailbox_scheduling::systemMessageGoesBeforeTheNextMessageTest, mailbox_scheduling::systemMessageDuringTheDrainIsHandledTest, mailbox_scheduling::startedDrainIsFinishedBeforeTheNextMessageTest]
+    quint_invariants: [mailbox_scheduling::systemBeforeNormal, mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::noSystemSinceDrain, mailbox_scheduling::systemMessagesConserved]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone, mailbox_scheduling::startInvoke, mailbox_scheduling::endInvoke]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+  SCN-MBX-013:
+    quint_runs: [mailbox_scheduling::sendAfterCloseIsADeadLetterTest, mailbox_scheduling::remainingSystemMessagesAreDeadLettersTest, mailbox_scheduling::systemMessageAfterCloseIsADeadLetterTest]
+    quint_invariants: [mailbox_scheduling::noInvokeAfterClose, mailbox_scheduling::closedHoldsNothing, mailbox_scheduling::systemMessagesConserved, mailbox_scheduling::messagesConserved]
+    quint_actions: [mailbox_scheduling::send, mailbox_scheduling::enqueueLate, mailbox_scheduling::outside, mailbox_scheduling::regRead, mailbox_scheduling::regFetchOr, mailbox_scheduling::take, mailbox_scheduling::clearSysFlag, mailbox_scheduling::beginDrain, mailbox_scheduling::processSystem, mailbox_scheduling::drainDone]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
+  SCN-MBX-014:
+    quint_runs: [mailbox_scheduling::closeOutsideTakesTheWaitingRunTest, mailbox_scheduling::closeOutsideWaitsForTheRunTest, mailbox_scheduling::closeOutsideDropsTheActorOutsideTheGateTest, mailbox_scheduling::closeOutsideLetsGoOfTheGateFirstTest, mailbox_scheduling::terminateInTheRunDropsTheActorAtTheEndTest, mailbox_scheduling::theRunWaitsForTheGateTest]
+    quint_invariants: [mailbox_scheduling::noForeignCallUnderLock, mailbox_scheduling::noReentryUnderLock, mailbox_scheduling::openMailboxKeepsTheActor, mailbox_scheduling::noInvokeAfterClose, mailbox_scheduling::closedHoldsNothing]
+    quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::releaseGate, mailbox_scheduling::wake, mailbox_scheduling::dropCell, mailbox_scheduling::reenter, mailbox_scheduling::dropDone]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  SCN-MBX-015:
+    quint_runs: [mailbox_scheduling::panicInReceiveReschedulesTheRestTest, mailbox_scheduling::panicInTheDrainRaisesTheFlagAgainTest, mailbox_scheduling::fatalPanicOwesTheTerminationTest, mailbox_scheduling::failedSystemMessageAsksTheParentTest]
+    quint_invariants: [mailbox_scheduling::lossOnlyWhenFatal, mailbox_scheduling::settledMeansIdle, mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::scheduledMatchesTheRun]
+    quint_actions: [mailbox_scheduling::panicInvoke, mailbox_scheduling::panicSystem, mailbox_scheduling::failSystem, mailbox_scheduling::decide, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
+  SCN-MBX-016:
+    quint_runs: [mailbox_scheduling::aRefusedReservationClearsTheBitTest, mailbox_scheduling::theRunsOwnReservationIsRefusedTest]
+    quint_invariants: [mailbox_scheduling::refusedLeavesTheBitDown, mailbox_scheduling::scheduledMatchesTheRun]
+    quint_actions: [mailbox_scheduling::outside, mailbox_scheduling::send, mailbox_scheduling::register, mailbox_scheduling::fetchOr, mailbox_scheduling::finishRegister, mailbox_scheduling::finishFetchOr]
+    mbt_replays: [mbt-replays/mailbox-scheduling.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs::mailbox_scheduling_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+  SCN-MBX-017:
+    quint_runs: [control_aware_mailbox::priorityAndFifoTest, control_aware_mailbox::controlFifoTest]
+    quint_invariants: [control_aware_mailbox::controlPriorityRespected, control_aware_mailbox::controlFifoPreserved, control_aware_mailbox::normalFifoPreserved, control_aware_mailbox::noMessageLostOrDuplicated, control_aware_mailbox::enqueuedOwnNumber]
+    quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
+    mbt_replays: [mbt-replays/control-aware-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-916
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala:36-46
+  SCN-MBX-018:
+    quint_runs: [control_aware_mailbox::boundedOverflowToDeadLettersTest, control_aware_mailbox::unboundedAcceptsPastCapTest]
+    quint_invariants: [control_aware_mailbox::sizeWithinCapacity, control_aware_mailbox::noMessageLostOrDuplicated, control_aware_mailbox::enqueuedOwnNumber]
+    quint_actions: [control_aware_mailbox::enqueueControl, control_aware_mailbox::enqueueNormal, control_aware_mailbox::dequeue]
+    mbt_replays: [mbt-replays/control-aware-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs::control_aware_mailbox_replays_the_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:946-1024
+  SCN-MBX-019:
+    quint_runs: [bounded_push_wait::roomWakesTheWaiterTest, bounded_push_wait::takenRoomWaitsAgainTest, bounded_push_wait::timedOutSenderIsADeadLetterTest, bounded_push_wait::immediateRefusesWithoutBlockingTest, bounded_push_wait::pushTimeoutConfigResolutionTest]
+    quint_invariants: [bounded_push_wait::withinCapacity, bounded_push_wait::noLossNoDuplication, bounded_push_wait::roomWakesWaiters, bounded_push_wait::immediateNeverBlocks]
+    quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::sleepEnds, bounded_push_wait::timeOut, bounded_push_wait::dequeue]
+    mbt_replays: [mbt-replays/bounded-push-wait.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:57-95
+  SCN-MBX-020:
+    quint_runs: [bounded_push_wait::closeWakesTheWaiterTest, bounded_push_wait::infiniteWaitsUntilCloseTest]
+    quint_invariants: [bounded_push_wait::withinCapacity, bounded_push_wait::noLateEnqueue, bounded_push_wait::noLossNoDuplication, bounded_push_wait::closeWakesWaiters, bounded_push_wait::infiniteNeverTimesOut]
+    quint_actions: [bounded_push_wait::offer, bounded_push_wait::enterWait, bounded_push_wait::wake, bounded_push_wait::close]
+    mbt_replays: [mbt-replays/bounded-push-wait.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs::bounded_push_wait_matches_quint_spec
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
+  SCN-MBX-021:
+    quint_runs: [bounded_blocking_queue::putThenTakeTest, bounded_blocking_queue::putBlocksUntilTakeTest, bounded_blocking_queue::takeBlocksUntilPutTest, bounded_blocking_queue::pollWakesPutterTest, bounded_blocking_queue::clearWakesPutterTest, bounded_blocking_queue::puttersWakeInEnrolmentOrderTest, bounded_blocking_queue::takersWakeInEnrolmentOrderTest, bounded_blocking_queue::removeWakesPutterAndHandlesMissingTest, bounded_blocking_queue::drainToMovesFifoAndWakesPutterTest]
+    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::noLostWakeup, bounded_blocking_queue::oneWokenAtATime, bounded_blocking_queue::removeResultMatches, bounded_blocking_queue::drainMovesPrefix]
+    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::clearOrDrainStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    mbt_replays: [mbt-replays/bounded-blocking-queue.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_blocks_when_the_queue_is_full
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_blocks_until_the_queue_has_room
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::take_wakes_a_sender_waiting_for_room
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::clear_discards_all_queued_messages
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-182
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:92-235
+  SCN-MBX-022:
+    quint_runs: [bounded_blocking_queue::offerRefusesWhenFullTest, bounded_blocking_queue::peekPreservesQueueTest]
+    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::peekPreservesQueue]
+    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::pollOrRemoveStep, bounded_blocking_queue::readOnlyStep]
+    mbt_replays: [mbt-replays/bounded-blocking-queue.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_rejects_the_message_when_full
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_accepts_messages_up_to_capacity
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::poll_returns_none_when_empty
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::poll_returns_the_first_message_inserted
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:86-98
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-143
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:246-274
+  SCN-MBX-023:
+    quint_runs: [bounded_blocking_queue::wokenPutterChecksAgainTest, bounded_blocking_queue::wokenTakerChecksAgainTest]
+    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::noLostWakeup, bounded_blocking_queue::oneWokenAtATime]
+    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::signalOutsideStep, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    mbt_replays: [mbt-replays/bounded-blocking-queue.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::put_checks_the_queue_size_again_after_a_wake_up
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::take_checks_the_backing_queue_size_before_polling
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:144-235
+  SCN-MBX-024:
+    quint_runs: [bounded_blocking_queue::lateRetryTakesRoomTest, bounded_blocking_queue::lateRetryGivesUpWhenFullTest, bounded_blocking_queue::offerTimeoutAcceptsAndWakesTakerTest, bounded_blocking_queue::offerTimeoutExpiresWhenFullTest, bounded_blocking_queue::offerTimeoutExpiresBehindPutTest, bounded_blocking_queue::offerTimeoutWakesOnRoomTest, bounded_blocking_queue::pollTimeoutTakesAndWakesPutterTest, bounded_blocking_queue::pollTimeoutExpiresWhenEmptyTest, bounded_blocking_queue::pollTimeoutExpiresBehindTakeTest, bounded_blocking_queue::pollTimeoutWakesOnPutTest]
+    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::lateRetryTakesRoom, bounded_blocking_queue::noLostWakeup]
+    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::offerTimeoutExpires, bounded_blocking_queue::pollTimeoutExpires, bounded_blocking_queue::wakePutter, bounded_blocking_queue::wakeTaker]
+    mbt_replays: [mbt-replays/bounded-blocking-queue.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_with_timeout_returns_early_when_the_queue_gets_room
+      - crates/fraktor-actor/tests/bounded_queue_spec.rs::offer_with_timeout_refuses_the_message_once_the_timeout_is_exceeded
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:99-114
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:275-355
+  SCN-MBX-025:
+    quint_runs: [bounded_blocking_queue::panickingRemoveKeepsElementsTest]
+    quint_invariants: [bounded_blocking_queue::bounded, bounded_blocking_queue::panickingRemoveKeepsElements]
+    quint_actions: [bounded_blocking_queue::enqueueStep, bounded_blocking_queue::takeOrPollTimeoutStep, bounded_blocking_queue::pollOrRemoveStep]
+    mbt_replays: [mbt-replays/bounded-blocking-queue.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs::bounded_blocking_queue_replays_the_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-160
+  SCN-MBX-026:
+    quint_runs: [bounded_blocking_queue_iterator::removeWhileHeldTest, bounded_blocking_queue_iterator::reinsertedSameObjectIsRemovedTest, bounded_blocking_queue_iterator::equalOtherObjectStaysTest]
+    quint_invariants: [bounded_blocking_queue_iterator::bounded, bounded_blocking_queue_iterator::removeTakesTheSameObject]
+    quint_actions: [bounded_blocking_queue_iterator::putNew, bounded_blocking_queue_iterator::iterateHead, bounded_blocking_queue_iterator::pollHead, bounded_blocking_queue_iterator::reinsertTaken, bounded_blocking_queue_iterator::putEqualCopy, bounded_blocking_queue_iterator::iteratorRemove]
+    mbt_replays: [mbt-replays/bounded-blocking-queue-iterator.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_blocking_queue_iterator_mbt_test.rs::bounded_blocking_queue_iterator_replays_the_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:244-275
+
+  SCN-MBX-027:
+    quint_runs: [closed_mailbox_routing::closedNonSuppressedAndUnwatchTest]
+    quint_invariants: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent]
+    quint_actions: [closed_mailbox_routing::stopChild, closed_mailbox_routing::resumeClosed, closed_mailbox_routing::unwatchClosed, closed_mailbox_routing::recreateClosed, closed_mailbox_routing::stopClosed]
+    mbt_excluded_reason: closed_mailbox_routing::closedNonSuppressedAndUnwatchTest は closed-mailbox-watch の fixture にも closed_mailbox_routing_replay_test.rs にも無く、Rust で再生していない（run ごとの Rust の再生は #2550 で追う）
+    rust_tests: []
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-697
+  SCN-MBX-028:
+    quint_runs: [mailbox_send_admission::drainWaitsForAnAdmittedSenderTest, mailbox_send_admission::drainTakesTheMessageOfAnAdmittedSenderTest, mailbox_send_admission::aSenderAfterTheCloseIsRefusedUncountedTest, mailbox_send_admission::aClosedMailboxHandsTheRunNothingTest]
+    quint_invariants: [mailbox_send_admission::announcedCounted, mailbox_send_admission::noAdmissionAfterSeal, mailbox_send_admission::nothingQueuedAfterDrain, mailbox_send_admission::noMessageLost, mailbox_send_admission::refusedOnlyWhenClosed]
+    quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::seal, mailbox_send_admission::drain, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
+    mbt_replays: [mbt-replays/mailbox-send-admission.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+  SCN-MBX-029:
+    quint_runs: [mailbox_send_admission::racingSendersHandOutOneRunTest, mailbox_send_admission::theRunTakesMessagesInOrderTest]
+    quint_invariants: [mailbox_send_admission::oneRunAtATime, mailbox_send_admission::noMessageLost]
+    quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage]
+    mbt_replays: [mbt-replays/mailbox-send-admission.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:100-110
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-292
+  SCN-MBX-030:
+    quint_runs: [mailbox_send_admission::theEndOfARunReservesForTheRestTest, mailbox_send_admission::aSenderBetweenTheEndAndTheReservationTakesTheRunTest]
+    quint_invariants: [mailbox_send_admission::noStrandedMessage, mailbox_send_admission::oneRunAtATime]
+    quint_actions: [mailbox_send_admission::announce, mailbox_send_admission::push, mailbox_send_admission::retire, mailbox_send_admission::reserve, mailbox_send_admission::startRun, mailbox_send_admission::takeMessage, mailbox_send_admission::endRun, mailbox_send_admission::rescheduleRun]
+    mbt_replays: [mbt-replays/mailbox-send-admission.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_send_admission_mbt_test.rs::mailbox_send_admission_mbt
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-276
+  SCN-MBX-031:
+    quint_runs: [bounded_push_wait::pushTimeoutConversionsTest]
+    quint_invariants: [bounded_push_wait::durationConversionPreservesValue]
+    mbt_excluded_reason: 状態遷移を持たない純粋な変換。抽出した from_duration・is_immediate・ZERO・INFINITE を tools/lean/BoundedPushWait/PushTimeoutProofs.lean の7定理が全入力で縛る
+    rust_tests:
+      - crates/fraktor-actor/tests/bounded_mailbox_push_timeout_test.rs::bounded_mailbox_routes_overflow_to_dead_letters_on_sender_thread_after_push_timeout
+      - crates/fraktor-actor/tests/bounded_mailbox_push_timeout_test.rs::infinite_push_timeout_waits_until_mailbox_closes_and_dead_letters
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735
+negative_control_runs:
+  closed_mailbox_routing::droppedClosedWatchTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+  closed_mailbox_routing::droppedResentStopTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_its_send がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/closed_mailbox_routing_replay_test.rs::replay_rejects_each_mutant_at_its_send]}
+  closed_mailbox_routing::watchClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::watchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-002], breaks: [closed_mailbox_routing::closedWatchAnswered, closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::resumeClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::resumeClosedSuppressedBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::recreateClosedDropBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::recreateClosedWrongRecipientBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::unwatchClosedDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::unwatchClosedNoticeBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::closedWatchAnswered], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  closed_mailbox_routing::stopClosedPlainDeadLetterBreaksInvariantTest: {ears_ids: [EARS-MBX-003], breaks: [closed_mailbox_routing::lettersMatchSent], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing::droppedOverflowTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing::deferredStoppedTellTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見て、replay_rejects_each_mutant_at_the_refused_tell がこの run のトレースを Rust で退ける, rust_tests: [crates/fraktor-actor/tests/mailbox_dead_letter_replay_test.rs::replay_rejects_each_mutant_at_the_refused_tell]}
+  mailbox_dead_letter_routing::suppressedOverflowAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing::suppressedStoppedAsDeadLetterFailsTest: {ears_ids: [EARS-MBX-005], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing::plainOverflowAsSuppressedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::suppressedRoutedAsSuppressedDeadLetter, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_dead_letter_routing::suppressedOverflowDroppedFailsTest: {ears_ids: [EARS-MBX-004], breaks: [mailbox_dead_letter_routing::eachTellAccountedFor, mailbox_dead_letter_routing::rejectedOnSender], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  mailbox_close_drain::currentOrderTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::placementOrder], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-close-drain-mutants.json が変異として退ける}
+  mailbox_close_drain::closedUnwindRestoresQueueBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::closedUnwindDiscipline], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_close_drain::throwingSubscriberAbortsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_close_drain::throwingSubscriberDropsTailBugTest: {ears_ids: [EARS-MBX-006], breaks: [mailbox_close_drain::systemMessagesExactlyOnce, mailbox_close_drain::doneHasPublishedEverything], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-close-drain-mutants.json はcurrentOrderTest だけを退ける）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::wakeUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::dropUnderTheLockTest: {ears_ids: [EARS-MBX-013], breaks: [mailbox_scheduling::noForeignCallUnderLock, mailbox_scheduling::noReentryUnderLock], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::closeDuringRunInvokesAClosedActorTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::noInvokeAfterClose], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::keepQueuedRunSubmitsAClosedMailboxTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::submittedWithWorkOrStaleRead], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::panicKeepsTheBitAndStrandsTheMailboxTest: {ears_ids: [EARS-MBX-007, EARS-MBX-012], breaks: [mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::panicDropsTheFlagAndHidesASystemMessageTest: {ears_ids: [EARS-MBX-025], breaks: [mailbox_scheduling::noHiddenSystemMessage], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::panicAsRecoverableLosesAResumeTest: {ears_ids: [EARS-MBX-025], breaks: [mailbox_scheduling::settledMeansIdle, mailbox_scheduling::lossOnlyWhenFatal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::silentSystemFailureLeavesTheActorSuspendedTest: {ears_ids: [EARS-MBX-009, EARS-MBX-012], breaks: [mailbox_scheduling::settledMeansIdle], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::clearFlagAfterDrainHidesASystemMessageTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::noHiddenSystemMessage, mailbox_scheduling::systemBeforeNormal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::partialDrainLetsAMessageOvertakeTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::noSystemSinceDrain], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::messagesBeforeSystemOvertakesTest: {ears_ids: [EARS-MBX-010], breaks: [mailbox_scheduling::systemBeforeNormal], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::dropSystemOnCloseLosesAWatchTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::systemMessagesConserved], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::lostWakeupStrandsAMessageTest: {ears_ids: [EARS-MBX-008], breaks: [mailbox_scheduling::noStrandedMessage], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::checkThenActRunsTheActorTwiceTest: {ears_ids: [EARS-MBX-007], breaks: [mailbox_scheduling::atMostOneRunner, mailbox_scheduling::scheduledMatchesTheRun], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::externalSuspendInterruptsReceiveTest: {ears_ids: [EARS-MBX-009], breaks: [mailbox_scheduling::noInvokeWhileSuspended], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::lateEnqueueLeavesAMessageInAClosedMailboxTest: {ears_ids: [EARS-MBX-011], breaks: [mailbox_scheduling::closedHoldsNothing], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust では再生していない（mbt-replays/mailbox-scheduling-mutants.json は別の 7 つの変異（submits-twice ほか）を持ち、この壊れたモードを持たない）。Rust での退けは（#2550）で追う}
+  mailbox_scheduling::rejectKeepsScheduledStrandsTheMailboxTest: {ears_ids: [EARS-MBX-014], breaks: [mailbox_scheduling::scheduledMatchesTheRun, mailbox_scheduling::refusedLeavesTheBitDown], mbt_excluded_reason: 壊れたモード。mbt-replays/mailbox-scheduling-mutants.json が変異として退ける}
+  control_aware_mailbox::bugNormalBeforeControlTest: {ears_ids: [EARS-MBX-015], breaks: [control_aware_mailbox::controlPriorityRespected], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox::bugExceedsCapacityTest: {ears_ids: [EARS-MBX-017], breaks: [control_aware_mailbox::sizeWithinCapacity], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox::bugControlLifoTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox::controlFifoPreserved], mbt_excluded_reason: 壊れたモード。mbt-replays/control-aware-mailbox-mutants.json が変異として退ける}
+  control_aware_mailbox::bugReusesRejectedIdTest: {ears_ids: [EARS-MBX-016], breaks: [control_aware_mailbox::enqueuedOwnNumber], mbt_excluded_reason: 壊れたモード。quint test が破れを見る}
+  bounded_blocking_queue::bugSignalDroppedTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugPollNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugPutNoSignalTest: {ears_ids: [EARS-MBX-020], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugNoRecheckTest: {ears_ids: [EARS-MBX-021], breaks: [bounded_blocking_queue::bounded], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugGivesUpAtDeadlineTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::lateRetryTakesRoom], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugPanicEmptiesTest: {ears_ids: [EARS-MBX-023], breaks: [bounded_blocking_queue::panickingRemoveKeepsElements], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugOfferTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugPollTimeoutNoSignalTest: {ears_ids: [EARS-MBX-022], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugRemoveNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugPeekRemovesTest: {ears_ids: [EARS-MBX-026], breaks: [bounded_blocking_queue::peekPreservesQueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue::bugDrainNoSignalTest: {ears_ids: [EARS-MBX-027], breaks: [bounded_blocking_queue::noLostWakeup], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-mutants.json が変異として退ける}
+  bounded_blocking_queue_iterator::bugByInsertOnlyTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
+  bounded_blocking_queue_iterator::bugByValueTest: {ears_ids: [EARS-MBX-024], breaks: [bounded_blocking_queue_iterator::removeTakesTheSameObject], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-blocking-queue-iterator-mutants.json が変異として退ける}
+  bounded_push_wait::lateEnqueueBreaksTheGateTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::noLateEnqueue], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait::closeWithoutWakeStrandsTheWaiterTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::closeWakesWaiters], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait::immediateWaitsBreaksInvariantTest: {ears_ids: [EARS-MBX-018], breaks: [bounded_push_wait::immediateNeverBlocks], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait::infiniteTimesOutBreaksInvariantTest: {ears_ids: [EARS-MBX-019], breaks: [bounded_push_wait::infiniteNeverTimesOut], mbt_excluded_reason: 壊れたモード。mbt-replays/bounded-push-wait-mutants.json が変異として退ける}
+  bounded_push_wait::swappedDurationFieldsBreakTheValueTest: {ears_ids: [EARS-MBX-028], breaks: [bounded_push_wait::durationConversionPreservesValue], mbt_excluded_reason: 壊れたモード。quint test が破れを見る。Rust の変換は Lean の定理が縛る}
+
+source_cases:
+  # ActorMailboxSpec.scala (33 cases)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue by default", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded deque message queue when it is only configured on the props", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue when it's only configured with RequiresMailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded deque message queue when it's only mixed with Stash", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue when it's configured as mailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded deque message queue when it's configured as mailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded control aware message queue when it's configured as mailbox", scenarios: [SCN-MBX-001, SCN-MBX-018]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded control aware message queue when it's configured as mailbox", scenarios: [SCN-MBX-001, SCN-MBX-017]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded control aware message queue when it's only configured with RequiresMailbox", scenarios: [SCN-MBX-001, SCN-MBX-018]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded control aware message queue when it's only configured with RequiresMailbox", scenarios: [SCN-MBX-001, SCN-MBX-017]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail to create actor when an unbounded dequeu message queue is configured as mailbox overriding RequestMailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue when defined in dispatcher", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail to create actor when an unbounded message queue is defined in dispatcher overriding RequestMailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue when it's configured as mailbox overriding unbounded in dispatcher", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue when defined in dispatcher", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue with 0 push timeout when defined in dispatcher", scenarios: [SCN-MBX-001, SCN-MBX-003]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue when it's configured as mailbox overriding bounded in dispatcher", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue overriding configuration on the props", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded deque-based message queue if configured and required", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a unbounded deque-based message queue if configured and required", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a bounded deque-based message queue if not configured", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded deque-based message queue if configured and required with Props", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a unbounded deque-based message queue if configured and required with Props", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a bounded deque-based message queue if not configured with Props", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded deque-based message queue if configured and required with Props (dispatcher)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a unbounded deque-based message queue if configured and required with Props (dispatcher)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a bounded deque-based message queue if not configured with Props (dispatcher)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded deque-based message queue if configured and required with Props (mailbox)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a unbounded deque-based message queue if configured and required with Props (mailbox)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "fail with a bounded deque-based message queue if not configured with Props (mailbox)", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get an unbounded message queue with a balancing dispatcher", scenarios: [SCN-MBX-001], gaps: [GAP-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue with a balancing bounded dispatcher", scenarios: [SCN-MBX-001], gaps: [GAP-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala, case: "get a bounded message queue with a requiring balancing bounded dispatcher", scenarios: [SCN-MBX-001], gaps: [GAP-MBX-001]}
+
+  # MailboxConfigSpec.scala (11 cases)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "create an unbounded mailbox", scenarios: [SCN-MBX-001]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "UnboundedMailbox.numberOfMessages should be consistent with queue size", gaps: [GAP-MBX-003]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "BoundedMailbox.numberOfMessages should be consistent with queue size", gaps: [GAP-MBX-003]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "create a bounded mailbox with 10 capacity and with push timeout", scenarios: [SCN-MBX-001, SCN-MBX-019]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for unbounded mailboxes", gaps: [GAP-MBX-016]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for bounded mailboxes", gaps: [GAP-MBX-016]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout", scenarios: [SCN-MBX-003], gaps: [GAP-MBX-016]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for bounded mailboxes with pushTimeout", gaps: [GAP-MBX-016]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support custom mailboxType", gaps: [GAP-MBX-004]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the unbounded case", gaps: [GAP-MBX-017]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the bounded case", gaps: [GAP-MBX-017]}
+
+  # ControlAwareDispatcherSpec.scala (2 cases)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala, case: "deliver control messages first using an unbounded mailbox", scenarios: [SCN-MBX-017, SCN-MBX-018]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala, case: "deliver control messages first using a bounded mailbox", scenarios: [SCN-MBX-017, SCN-MBX-018]}
+
+  # PriorityDispatcherSpec.scala (2 cases)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using an unbounded mailbox", gaps: [GAP-MBX-002]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala, case: "Order it's messages according to the specified comparator using a bounded mailbox", gaps: [GAP-MBX-002]}
+
+  # StablePriorityDispatcherSpec.scala (2 cases)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using an unbounded mailbox", gaps: [GAP-MBX-002]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/StablePriorityDispatcherSpec.scala, case: "using a bounded mailbox", gaps: [GAP-MBX-002]}
+
+  # BoundedBlockingQueueSpec.scala (62 cases; 55 unique case names across when blocks)
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept a null backing Queue", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept a non-empty backing Queue", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "accept an empty backing Queue", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "get a positive maxCapacity", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept a backing queue with lower capacity", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "check the backing queue size", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "reject null elements", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "call the backing queue if not full", scenarios: [SCN-MBX-021, SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notEmpty when an element is inserted", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block when the queue is full", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block until the backing queue has space", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "check the backing queue size before offering", scenarios: [SCN-MBX-023]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "call the backing queue if not empty", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notFull when taking an element", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block when the queue is empty", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block until the backing queue is non-empty", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "check the backing queue size before polling", scenarios: [SCN-MBX-023]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not block if the queue is full", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notEmpty when the call succeeds", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not block if the queue is not full", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notEmpty if the queue is not full", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block for at least the timeout if the queue is full", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false if the timeout is exceeded", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block for less than the timeout when the queue becomes not full", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return null when the queue is empty", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "poll the backing queue", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return the first element inserted", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notEmpty when an element is removed", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not block if the queue is not empty", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "signal notFull when an element is removed", scenarios: [SCN-MBX-021, SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block for at least the timeout if the queue is empty", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "immediately poll the backing queue", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return null if the timeout is exceeded", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "block for less than the timeout when the queue becomes non-empty", scenarios: [SCN-MBX-024]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false when the queue is empty", line: 468, scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false when the queue is empty", line: 494, gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false when the queue does not contain the element", line: 473, scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false when the queue does not contain the element", line: 499, gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return true if the element was removed", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return true if the backing queue contains the element", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "remove all elements from the backing queue", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return the first element in the queue", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not remove from the queue", scenarios: [SCN-MBX-022]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept a null argument", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept the source queue as argument", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not accept the backing queue as argument", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "remove all elements from the queue", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "add all elements to the target collection", scenarios: [SCN-MBX-021]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false if the queue contains a subset", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "returns true if the queue contains exactly all elements", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "returns true if the queue contains more elements", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "remove all elements from the argument collection", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "return false if no elements were removed", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "remove all elements not in the argument collection", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "not any elements if the queue is empty", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "disallow remove() before calling next()", gaps: [GAP-MBX-005]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala, case: "disallow two subsequent remove()s", gaps: [GAP-MBX-005]}
+
+gaps:
+  - id: GAP-MBX-001
+    kind: missing-in-quint
+    issue: "#1547"
+    note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）はどの .qnt にも無い
+  - id: GAP-MBX-006
+    ears_ids: [EARS-MBX-001]
+    kind: negative-control-gap
+    issue: "#2550"
+    note: mailbox_selection.qnt に壊したモードが invariant を破ることを示す負の対照の run が無い。壊したモードは action（withoutFallback ほか 9 つ）として書かれ、scripts/mailbox_selection_fixtures.py の反例を mbt-replays/mailbox-selection-mutants.json が Rust で退ける
+  - id: GAP-MBX-002
+    kind: missing-in-quint
+    issue: "#2550"
+    note: PriorityDispatcherSpec / StablePriorityDispatcherSpec のコンパレータ優先順序および同優先度 FIFO 安定順序はどの .qnt にも無い
+  - id: GAP-MBX-003
+    kind: missing-in-quint
+    issue: "#2550"
+    note: MailboxConfigSpec の UnboundedMailbox / BoundedMailbox の numberOfMessages とキュー長の一貫性はどの .qnt にも無い
+  - id: GAP-MBX-004
+    kind: missing-in-quint
+    issue: "#2550"
+    note: MailboxConfigSpec のカスタム MailboxType プラグイン解決は mailbox_selection.qnt に無い
+  - id: GAP-MBX-005
+    kind: missing-in-quint
+    issue: "#2550"
+    note: BoundedBlockingQueueSpec.scala の構築時の検証（:49-80）・remainingCapacity（:82-90）・null の拒否（:93、:247）・contains（:493-510。:494・:499 は remove の :468・:473 と同じケース名なので、source_cases に line を書いて remove の側と分けた）・drainTo の引数の検証（:537-556）・containsAll（:576-598）・removeAll（:600-620）・retainAll（:622-644）・空の反復子（:647-650）は bounded_blocking_queue.qnt にも bounded_blocking_queue_iterator.qnt にも無い。反復子の remove の前置条件（:652-674）は iteratorRemoveWith の `returned.object >= 0` で呼び出しを止めるだけで、IllegalStateException を返すことは書かれていない
+  - id: GAP-MBX-007
+    ears_ids: [EARS-MBX-002]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: ActorRef.scala:717-723 の DeadLetterActorRef は、監視される側か監視する側が dead letters 自身なら終了通知を返さない。closed_mailbox_routing.qnt は監視する側を親、監視される側を子に決めて書くので、この分岐が無い
+  - id: GAP-MBX-008
+    ears_ids: [EARS-MBX-014]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: Dispatcher.scala:161-166 は、実行の登録を 2 回続けて拒まれると予約を外し、拒否を Error として報告したうえで、拒否の例外（RejectedExecutionException）を呼び出し側へ投げる。予約を外すことと報告の件数は mailbox_scheduling.qnt（ghost の rejected、:233-235・:274-276、run aRefusedReservationClearsTheBitTest・theRunsOwnReservationIsRefusedTest）と Rust の再生が見る。例外を呼び出し側へ投げることはどの .qnt にも無い
+  - id: GAP-MBX-009
+    ears_ids: [EARS-MBX-007, EARS-MBX-008, EARS-MBX-011]
+    kind: negative-control-gap
+    issue: "#2550"
+    note: mailbox_send_admission.qnt に、壊した版が invariant を破ることを示す負の対照の run が無い。壊した版は Rust の mbt-replays/mailbox-send-admission-mutants.json が退ける
+  - id: GAP-MBX-010
+    ears_ids: [EARS-MBX-005]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: Mailboxes.scala:69-72 は、dead letters のメールボックスに届いたメッセージが DeadLetter そのものなら捨てる（購読者への DeadLetter を作らない）。mailbox_dead_letter_routing.qnt の送るメッセージは通常と DeadLetterSuppression だけで、この分岐が無い
+  - id: GAP-MBX-011
+    ears_ids: [EARS-MBX-008]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: Mailbox.scala:277-292 は、throughput-deadline-time が定義されていればその時間を過ぎたところで実行を譲る。mailbox_scheduling.qnt は件数の throughput だけを書き、時間の上限が無い
+  - id: GAP-MBX-012
+    ears_ids: [EARS-MBX-017]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: Mailbox.scala:1024-1057 の有界の ControlAware メールボックスは、満杯のとき pushTimeOut まで空きを待ち、空きが出れば入れる。control_aware_mailbox.qnt は満杯の送信をすぐ DeadLetter にし、待つことが無い
+  - id: GAP-MBX-013
+    ears_ids: [EARS-MBX-024]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: BoundedBlockingQueue.scala:261-277 の反復子の remove は、取り除いたあと notFull を signal して空きを待つ putter を起こし、next の前か続けての remove には IllegalStateException を投げる。bounded_blocking_queue_iterator.qnt は putter を持たず、remove は guard（returned.object >= 0）で止めるだけ
+  - id: GAP-MBX-014
+    ears_ids: [EARS-MBX-027]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: BoundedBlockingQueue.scala:191-209 の drainTo は backing.poll() を繰り返す。Mailbox.scala:791-795 の BoundedPriorityMailbox では比較器の優先順になる。bounded_blocking_queue.qnt は FIFO の先頭から取り出す場合を扱う
+  - id: GAP-MBX-015
+    ears_ids: [EARS-MBX-006]
+    kind: missing-in-quint
+    issue: "#2550"
+    note: Mailbox.scala:542-550・559-562・764-769 では、終了時の cleanUp が優先度付きキューを poll し、残った通常メッセージを比較器の順で dead letters へ送る。mailbox_close_drain.qnt が扱う通常キューは FIFO
+  - id: GAP-MBX-016
+    kind: missing-in-quint
+    issue: "#2550"
+    note: MailboxConfigSpec.scala:78-92・143-151・179-191 の 4 ケースは、取得の重複がなく、取得したすべてのメッセージが投入済みであることを照合する。この 4 ケースの同一性を照合する Quint の run が無い。pushTimeout が 0 のケースは 20 件を投入して 10 件を取得し、SCN-MBX-003 はその満杯時の DeadLetter を扱う
+  - id: GAP-MBX-017
+    kind: missing-in-quint
+    issue: "#1749"
+    note: MailboxConfigSpec.scala:299-329 の連続送受信で、両方のアクターが終了することを照合する。SingleConsumerOnlyUnboundedMailbox と NonBlockingBoundedMailbox は未移植で、対応する Quint の run が無い。

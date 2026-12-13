@@ -1,0 +1,597 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_compression
+domain_code: SCO
+quint:
+  specs:
+  - spec: crates/fraktor-stream-kernel/specs/io_compression.qnt
+    model_internal:
+    - init
+    - step
+    - idle
+  - spec: crates/fraktor-stream-kernel/specs/io_inflate.qnt
+    model_internal:
+    - init
+    - step
+    - idle
+  - spec: crates/fraktor-stream-kernel/specs/io_zstd_decompression.qnt
+    model_internal:
+    - init
+    - step
+    - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CompressionWithoutZstdSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateAutoFlushSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipAutoFlushSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdAutoFlushSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+scenarios:
+  SCN-SCO-001:
+    quint_runs:
+    - io_compression::compressFinishEmitsFinalBlockTest
+    quint_invariants:
+    - io_compression::finalBlockBeforeCompletion
+    - io_compression::noCompressAfterFinish
+    - io_compression::stopReleasesNativeContext
+    quint_actions:
+    - io_compression::encPush
+    - io_compression::encUpstreamFinish
+    - io_compression::encReentrantPull
+    - io_compression::encEmitFinal
+    - io_compression::encStop
+    mbt_replays: &id001
+    - mbt-replays/stream-io-compression.json
+    - mbt-replays/stream-io-compression-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_rejects_negative_controls
+    - crates/fraktor-stream/tests/support/coder_spec_cases.rs::support_chunked_round_trip_encoding_decoding
+    - crates/fraktor-stream/tests/support/coder_spec_cases.rs::produce_valid_data_on_immediate_finish
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/CompressionUtils.scala:39-58
+  SCN-SCO-002:
+    quint_runs:
+    - io_compression::cancelWithPendingFinalClosesOnceTest
+    - io_compression::zstdSetupFailureClosesContextTest
+    - io_compression::compressorPanicClosesOnceTest
+    quint_invariants:
+    - io_compression::nativeContextClosedAtMostOnce
+    - io_compression::stopReleasesNativeContext
+    quint_actions:
+    - io_compression::encPush
+    - io_compression::encUpstreamFinish
+    - io_compression::encStop
+    - io_compression::encSetupFails
+    - io_compression::encCallbackPanics
+    mbt_replays: *id001
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::compressor_closes_exactly_once_when_a_codec_callback_panics
+    - crates/fraktor-stream/tests/zstd_spec.rs::close_the_compression_context_when_the_compressor_setup_fails
+    - crates/fraktor-stream/tests/zstd_spec.rs::close_the_compression_dictionary_with_the_compressor
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdCompressor.scala:53-114
+  SCN-SCO-003:
+    quint_runs:
+    - io_inflate::gzipConcatenatedMembersTest
+    - io_inflate::gzipTruncatedInputFailsTest
+    - io_inflate::deflateTruncationCompletesTest
+    - io_inflate::deflateDrainsBeforeCompletionTest
+    - io_inflate::bufferedDeflateRejectsDuplicateUpstreamFinishTest
+    - io_inflate::inflateChunkLimitTest
+    quint_invariants:
+    - io_inflate::decoderCompletesOnMemberBoundary
+    - io_inflate::deflateTruncationCompletes
+    - io_inflate::deflateDrainsPendingOutput
+    quint_actions:
+    - io_inflate::selectDeflate
+    - io_inflate::decHeaderOk
+    - io_inflate::decInflateChunk
+    - io_inflate::decInflateEnd
+    - io_inflate::decTrailerOk
+    - io_inflate::decUpstreamFinish
+    - io_inflate::decInflateBuffered
+    - io_inflate::decFinishWhileBuffered
+    - io_inflate::decDrainBuffered
+    - io_inflate::decFinishOnPull
+    mbt_replays:
+    - mbt-replays/stream-io-inflate.json
+    - mbt-replays/stream-io-inflate-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_rejects_negative_controls
+    - crates/fraktor-stream/tests/gzip_spec.rs::decode_concatenated_compressions
+    - crates/fraktor-stream/tests/gzip_spec.rs::throw_an_error_on_truncated_input
+    - crates/fraktor-stream/tests/support/coder_spec_cases.rs::decompress_in_very_small_chunks
+    - crates/fraktor-stream/tests/deflate_spec.rs::drains_all_deflate_output_with_a_one_byte_chunk_limit
+    - crates/fraktor-stream/tests/deflate_spec.rs::zero_deflate_chunk_limit_completes_without_output
+    - crates/fraktor-stream/tests/deflate_spec.rs::zero_deflate_chunk_limit_defers_checksum_until_output_is_drained
+    - crates/fraktor-stream/tests/gzip_spec.rs::zero_gzip_chunk_limit_completes_empty_members_and_fails_for_data
+    - crates/fraktor-stream/tests/compression_spec.rs::negative_decoder_chunk_limits_panic_at_materialization
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala:44-72
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressorBase.scala:42-58
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressor.scala:31-33
+  SCN-SCO-004:
+    quint_runs:
+    - io_inflate::corruptHeaderFailsEarlyTest
+    - io_inflate::corruptSecondMagicFailsEarlyTest
+    - io_inflate::corruptTrailerFailsTest
+    quint_invariants:
+    - io_inflate::corruptHeaderFailsEarly
+    quint_actions:
+    - io_inflate::decHeaderCorrupt
+    - io_inflate::decHeaderOk
+    - io_inflate::decInflateEnd
+    - io_inflate::decTrailerCorrupt
+    mbt_replays:
+    - mbt-replays/stream-io-inflate.json
+    - mbt-replays/stream-io-inflate-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
+    - crates/fraktor-stream/tests/gzip_spec.rs::throw_early_if_header_is_corrupt
+    - crates/fraktor-stream/tests/deflate_spec.rs::throw_early_if_header_is_corrupt
+    - crates/fraktor-stream/tests/gzip_spec.rs::rejects_bad_first_gzip_magic_byte_without_waiting_for_the_rest
+    - crates/fraktor-stream/tests/gzip_spec.rs::rejects_bad_second_gzip_magic_byte_without_waiting_for_the_method
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala:44-72
+  SCN-SCO-005:
+    quint_runs:
+    - io_compression::compressFinishEmitsFinalBlockTest
+    - io_compression::zstdSetupFailureClosesContextTest
+    - io_compression::configuredSettingsTest
+    - io_compression::rejectsLevelAboveMaximumTest
+    - io_compression::rejectsCompressionWindowBelowMinimumTest
+    quint_invariants:
+    - io_compression::nativeContextClosedAtMostOnce
+    - io_compression::settingsWithinRange
+    quint_actions:
+    - io_compression::encSetupFails
+    - io_compression::configureAny
+    mbt_replays: *id001
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_pure_judgments_match_the_spec
+    - crates/fraktor-stream/tests/zstd_spec.rs::validate_the_compression_settings
+    - crates/fraktor-stream/tests/zstd_spec.rs::reject_a_compression_dictionary_slice_outside_the_dictionary
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/ZstdCompressionSettings.scala:37-44
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDictionaryImpl.scala:32-36
+  SCN-SCO-006:
+    quint_runs:
+    - io_compression::compressEmptyOutputPullsTest
+    quint_invariants:
+    - io_compression::emptyOutputPullsUpstream
+    quint_actions:
+    - io_compression::encPushEmpty
+    - io_compression::encPush
+    mbt_replays: *id001
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_rejects_negative_controls
+    - crates/fraktor-stream/tests/support/coder_spec_cases.rs::be_able_to_decode_chunk_by_chunk_depending_on_input_chunks
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/CompressionUtils.scala:39-50
+  SCN-SCO-007:
+    quint_runs:
+    - io_inflate::gzipConcatenatedMembersTest
+    - io_inflate::corruptTrailerFailsTest
+    - io_inflate::gzipDecoderStopEndsInflaterTest
+    - io_inflate::stoppedGzipDecoderRejectsHeaderTest
+    - io_inflate::stoppedGzipDecoderRejectsInflateTest
+    - io_inflate::crc32KnownAnswerTest
+    quint_invariants:
+    - io_inflate::corruptTrailerFails
+    - io_inflate::inflaterEndedOnceOnStop
+    quint_actions:
+    - io_inflate::decTrailerOk
+    - io_inflate::decTrailerCorrupt
+    - io_inflate::decStop
+    mbt_replays:
+    - mbt-replays/stream-io-inflate.json
+    - mbt-replays/stream-io-inflate-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_pure_judgments_match_the_spec
+    - crates/fraktor-stream/tests/gzip_spec.rs::throw_an_error_if_compressed_data_is_just_missing_the_trailer_at_the_end
+    - crates/fraktor-stream/tests/gzip_spec.rs::rejects_bad_gzip_crc_without_waiting_for_isize
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala:65-72
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressorBase.scala:62-62
+  SCN-SCO-008:
+    quint_runs:
+    - io_zstd_decompression::zstdFramesCompleteTest
+    - io_zstd_decompression::zstdTruncatedFrameFailsTest
+    - io_zstd_decompression::zstdPendingOutputDrainedAfterFinishTest
+    - io_zstd_decompression::zstdPendingOutputWithDemandDrainsDuringFinishTest
+    - io_zstd_decompression::zstdDecoderSetupFailureClosesContextTest
+    quint_invariants:
+    - io_zstd_decompression::zstdCompletesOnFrameBoundary
+    - io_zstd_decompression::zstdTruncationOnlyInsideFrame
+    - io_zstd_decompression::zstdContextClosedOnce
+    quint_actions:
+    - io_zstd_decompression::zPush
+    - io_zstd_decompression::zDecompressStep
+    - io_zstd_decompression::zUpstreamFinish
+    - io_zstd_decompression::zUpstreamFinishWithDemand
+    - io_zstd_decompression::zFinishOnPull
+    - io_zstd_decompression::zStop
+    - io_zstd_decompression::zSetupFails
+    mbt_replays:
+    - mbt-replays/stream-io-zstd-decompression.json
+    - mbt-replays/stream-io-zstd-decompression-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_zstd_decompression_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_zstd_decompression_rejects_negative_controls
+    - crates/fraktor-stream/tests/zstd_spec.rs::throw_an_error_on_truncated_input
+    - crates/fraktor-stream/tests/zstd_spec.rs::decompress_input_whose_size_is_an_exact_multiple_of_max_bytes_per_chunk
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala:83-139
+  SCN-SCO-009:
+    quint_runs:
+    - io_compression::configuredSettingsTest
+    - io_compression::rejectsZeroOutputChunkLimitTest
+    - io_compression::rejectsDecompressionWindowBelowMinimumTest
+    - io_compression::rejectsOffsetWithoutLengthTest
+    - io_compression::rejectsLengthWithoutOffsetTest
+    quint_invariants:
+    - io_compression::settingsWithinRange
+    quint_actions:
+    - io_compression::configureAny
+    mbt_replays: *id001
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_runs_replay_on_interpreter
+    - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_compression_pure_judgments_match_the_spec
+    - crates/fraktor-stream/tests/zstd_spec.rs::validate_the_decompression_settings
+    - crates/fraktor-stream/tests/zstd_spec.rs::reject_a_decompression_dictionary_with_only_one_of_offset_and_length
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/ZstdDecompressionSettings.scala:36-39
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala:52-62
+negative_control_runs:
+  io_compression::bugDoubleCloseContextTest:
+    ears_ids:
+    - EARS-SCO-003
+    - EARS-SCO-004
+    breaks:
+    - io_compression::nativeContextClosedAtMostOnce
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_compression::bugStopLeaksContextTest:
+    ears_ids:
+    - EARS-SCO-003
+    breaks:
+    - io_compression::stopReleasesNativeContext
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_compression::bugCompleteBeforeFinalBlockTest:
+    ears_ids:
+    - EARS-SCO-001
+    breaks:
+    - io_compression::finalBlockBeforeCompletion
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_compression::bugCompressOnReentrantPullTest:
+    ears_ids:
+    - EARS-SCO-002
+    breaks:
+    - io_compression::noCompressAfterFinish
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugCompleteTruncatedMemberTest:
+    ears_ids:
+    - EARS-SCO-005
+    - EARS-SCO-007
+    breaks:
+    - io_inflate::decoderCompletesOnMemberBoundary
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_inflate_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugInflateBeforeHeaderCheckTest:
+    ears_ids:
+    - EARS-SCO-006
+    breaks:
+    - io_inflate::corruptHeaderFailsEarly
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_inflate_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugDeflateFailsOnTruncationTest:
+    ears_ids:
+    - EARS-SCO-009
+    breaks:
+    - io_inflate::deflateTruncationCompletes
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_inflate_rejects_negative_controls が変異トレースを再生する。
+  io_compression::bugEmptyOutputStallsTest:
+    ears_ids:
+    - EARS-SCO-010
+    breaks:
+    - io_compression::emptyOutputPullsUpstream
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugDecoderLeaksInflaterTest:
+    ears_ids:
+    - EARS-SCO-012
+    breaks:
+    - io_inflate::inflaterEndedOnceOnStop
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_inflate_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugAcceptCorruptTrailerTest:
+    ears_ids:
+    - EARS-SCO-011
+    breaks:
+    - io_inflate::corruptTrailerFails
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_inflate_rejects_negative_controls が変異トレースを再生する。
+  io_compression::bugAcceptOutOfRangeSettingsTest:
+    ears_ids:
+    - EARS-SCO-008
+    - EARS-SCO-015
+    breaks:
+    - io_compression::settingsWithinRange
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_compression_rejects_negative_controls が変異トレースを再生する。
+  io_zstd_decompression::bugZstdCompleteMidFrameTest:
+    ears_ids:
+    - EARS-SCO-013
+    breaks:
+    - io_zstd_decompression::zstdCompletesOnFrameBoundary
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_zstd_decompression_rejects_negative_controls が変異トレースを再生する。
+  io_zstd_decompression::bugZstdDropPendingOutputTest:
+    ears_ids:
+    - EARS-SCO-013
+    breaks:
+    - io_zstd_decompression::zstdCompletesOnFrameBoundary
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_zstd_decompression_rejects_negative_controls が変異トレースを再生する。
+  io_zstd_decompression::bugZstdDoubleCloseTest:
+    ears_ids:
+    - EARS-SCO-014
+    breaks:
+    - io_zstd_decompression::zstdContextClosedOnce
+    mbt_excluded_reason: この変異 action は Quint の負の run で検査する。Rust は別に io_zstd_decompression_rejects_negative_controls が変異トレースを再生する。
+  io_inflate::bugWaitForGzipMethodTest:
+    ears_ids:
+    - EARS-SCO-006
+    breaks:
+    - io_inflate::corruptHeaderFailsEarly
+    mbt_replays:
+    - mbt-replays/stream-io-inflate-negative.json
+  io_inflate::bugWaitForGzipIsizeTest:
+    ears_ids:
+    - EARS-SCO-011
+    breaks:
+    - io_inflate::corruptTrailerFails
+    mbt_replays:
+    - mbt-replays/stream-io-inflate-negative.json
+  io_inflate::bugDiscardPendingDeflateOutputTest:
+    ears_ids:
+    - EARS-SCO-009
+    breaks:
+    - io_inflate::deflateDrainsPendingOutput
+    mbt_replays:
+    - mbt-replays/stream-io-inflate-negative.json
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: produce valid data on immediate finish
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly encode an empty string
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly decode an empty string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly round-trip encode/decode an empty string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly encode a small string
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly decode a small string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly round-trip encode/decode a small string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly encode a large string
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly decode a large string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: properly round-trip encode/decode a large string
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: throw an error on corrupt input
+  scenarios:
+  - SCN-SCO-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: not throw an error if a subsequent block is corrupt
+  scenarios:
+  - SCN-SCO-004
+  gaps:
+  - GAP-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: decompress in very small chunks
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: support chunked round-trip encoding/decoding
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: works for any split in prefix + suffix
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: works for chunked compressed data of sizes just above 1024
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: shouldn't produce huge ByteStrings for some input
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CoderSpec.scala
+  case: be able to decode chunk-by-chunk (depending on input chunks)
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala
+  case: be able to decompress a gzipped stream
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala
+  case: be able to decompress a deflated stream
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CompressionSpec.scala
+  case: be able to decompress a zstd stream
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/CompressionWithoutZstdSpec.scala
+  case: support gzip and deflate without zstd-jni on the classpath
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/DeflateSpec.scala
+  case: throw early if header is corrupt
+  scenarios:
+  - SCN-SCO-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  case: decode concatenated compressions
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  case: provide a better compression ratio than the standard Gzip/Gunzip streams
+  scenarios:
+  - SCN-SCO-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  case: throw an error on truncated input
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  case: throw an error if compressed data is just missing the trailer at the end
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipSpec.scala
+  case: throw early if header is corrupt
+  scenarios:
+  - SCN-SCO-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala
+  case: decode concatenated compressions
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala
+  case: throw an error on truncated input
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala
+  case: throw an error if compressed data is just missing the trailer at the end
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/GzipWithCustomCompressionLevelSpec.scala
+  case: throw early if header is corrupt
+  scenarios:
+  - SCN-SCO-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: decode concatenated compressions
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: throw an error on truncated input
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: throw an error if compressed data is just missing the end of the frame
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: decompress input whose size is an exact multiple of maxBytesPerChunk
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: compress and decompress multi-fragment ByteStrings
+  scenarios:
+  - SCN-SCO-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: define the same constants as zstd-jni
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: limit the compression window with windowLog
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: limit the decompression window with windowLogMax
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: validate the compression settings
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: validate the decompression settings
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: encode String dictionaries as UTF-8
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: give the Java dictionary value semantics
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: give the Scala dictionary value semantics
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: decompress with a dictionary
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: decompress with a dictionary slice
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: reject a decompression dictionary slice outside the dictionary
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: decompress with a copy of the dictionary
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: reject a decompression dictionary with only one of offset and length
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: close the compression context when the compressor setup fails
+  scenarios:
+  - SCN-SCO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: close the compression dictionary with the compressor
+  scenarios:
+  - SCN-SCO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: compress with a dictionary slice
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: compress with a dictionary slice without a level
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: reject a compression dictionary slice outside the dictionary
+  scenarios:
+  - SCN-SCO-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/compression/ZstdSpec.scala
+  case: reject a compression dictionary with only one of offset and length
+  scenarios:
+  - SCN-SCO-005
+gaps:
+- id: GAP-SCO-003
+  kind: pending-in-pekko
+  issue: '#1900'
+  note: '原典 v2.0.0 の CoderSpec.scala:93-96 は pending（FIXME）。Rust でも #1900 の URL を指定して #[ignore] とし、台帳は CoderSpec 17/18（運用判断、案 (a)）'

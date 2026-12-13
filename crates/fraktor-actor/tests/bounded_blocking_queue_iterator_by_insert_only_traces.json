@@ -1,0 +1,3 @@
+{
+"reinsertedSameObjectIsRemovedTest":[{"action":"init","queue":[]},{"action":"putNew","queue":[[0,0]]},{"action":"iterateHead","queue":[[0,0]]},{"action":"pollHead","queue":[]},{"action":"reinsertTaken","queue":[[0,0]]},{"action":"iteratorRemove","queue":[[0,0]]}]
+}

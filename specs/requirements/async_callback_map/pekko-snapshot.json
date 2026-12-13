@@ -1,0 +1,581 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/AsyncCallbackSpec.scala": {
+      "cases": [
+        {
+          "line": 86,
+          "name": "invoke without feedback, happy path"
+        },
+        {
+          "line": 112,
+          "name": "invoke with feedback, happy path"
+        },
+        {
+          "line": 145,
+          "name": "fail the feedback future if stage is stopped"
+        },
+        {
+          "line": 156,
+          "name": "invoke early"
+        },
+        {
+          "line": 177,
+          "name": "invoke with feedback early"
+        },
+        {
+          "line": 204,
+          "name": "accept concurrent input"
+        },
+        {
+          "line": 225,
+          "name": "fail the feedback if the handler throws"
+        },
+        {
+          "line": 243,
+          "name": "fail the feedback if the handler fails the stage"
+        },
+        {
+          "line": 255,
+          "name": "behave with multiple async callbacks"
+        }
+      ],
+      "lines": 306
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldAsyncSpec.scala": {
+      "cases": [
+        {
+          "line": 54,
+          "name": "work when using Source.foldAsync"
+        },
+        {
+          "line": 58,
+          "name": "work when using Sink.foldAsync"
+        },
+        {
+          "line": 62,
+          "name": "work when using Flow.foldAsync"
+        },
+        {
+          "line": 69,
+          "name": "work when using Source.foldAsync + Flow.foldAsync + Sink.foldAsync"
+        },
+        {
+          "line": 73,
+          "name": "propagate an error"
+        },
+        {
+          "line": 79,
+          "name": "complete future with failure when folding function throws"
+        },
+        {
+          "line": 88,
+          "name": "not blow up with high request counts"
+        },
+        {
+          "line": 107,
+          "name": "signal future failure"
+        },
+        {
+          "line": 122,
+          "name": "signal error from foldAsync"
+        },
+        {
+          "line": 138,
+          "name": "resume after future failure"
+        },
+        {
+          "line": 159,
+          "name": "restart after future failure"
+        },
+        {
+          "line": 180,
+          "name": "resume after multiple failures"
+        },
+        {
+          "line": 198,
+          "name": "finish after future failure"
+        },
+        {
+          "line": 212,
+          "name": "resume when foldAsync throws"
+        },
+        {
+          "line": 230,
+          "name": "restart when foldAsync throws"
+        },
+        {
+          "line": 248,
+          "name": "signal NPE when future is completed with null"
+        },
+        {
+          "line": 261,
+          "name": "resume when future is completed with null"
+        },
+        {
+          "line": 277,
+          "name": "restart when future is completed with null"
+        },
+        {
+          "line": 293,
+          "name": "should handle cancel properly"
+        },
+        {
+          "line": 312,
+          "name": "complete future and return zero given an empty stream"
+        },
+        {
+          "line": 319,
+          "name": "complete future and return zero + item given a stream of one item"
+        }
+      ],
+      "lines": 332
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncPartitionedSpec.scala": {
+      "cases": [
+        {
+          "line": 90,
+          "name": "produce future elements"
+        },
+        {
+          "line": 110,
+          "name": "produce elements in order of ingestion regardless of future completion order"
+        },
+        {
+          "line": 145,
+          "name": "emit completed ordered elements after downstream demand resumes"
+        },
+        {
+          "line": 149,
+          "name": "emit completed unordered elements after downstream demand resumes"
+        },
+        {
+          "line": 153,
+          "name": "not run more futures than overall parallelism"
+        },
+        {
+          "line": 192,
+          "name": "not backpressure when partition slots are busy"
+        },
+        {
+          "line": 240,
+          "name": "signal future already failed"
+        },
+        {
+          "line": 263,
+          "name": "signal future failure"
+        },
+        {
+          "line": 288,
+          "name": "signal future failure asap"
+        },
+        {
+          "line": 312,
+          "name": "fail ASAP midstream"
+        },
+        {
+          "line": 349,
+          "name": "drop failed elements midstream when resume supervision is in place"
+        },
+        {
+          "line": 370,
+          "name": "signal error when constructing future"
+        },
+        {
+          "line": 396,
+          "name": "resume after failed future if resume supervision is in place"
+        },
+        {
+          "line": 413,
+          "name": "resume after already failed future if resume supervision is in place"
+        },
+        {
+          "line": 426,
+          "name": "resume after multiple failures if resume supervision is in place"
+        },
+        {
+          "line": 443,
+          "name": "resume (unordered) after multiple failures if resume supervision is in place"
+        },
+        {
+          "line": 463,
+          "name": "ignore null-completed futures"
+        },
+        {
+          "line": 484,
+          "name": "handle cancel properly"
+        },
+        {
+          "line": 507,
+          "name": "not run more futures than allowed (maxParallelism: $maxParallelism)"
+        },
+        {
+          "line": 606,
+          "name": "not invoke the decider twice for the same failed future"
+        },
+        {
+          "line": 617,
+          "name": "not invoke the decider twice for the same pre-failed future"
+        },
+        {
+          "line": 624,
+          "name": "log error when future fails with resume supervision (ordered)"
+        },
+        {
+          "line": 640,
+          "name": "log error when future fails with resume supervision (unordered)"
+        },
+        {
+          "line": 656,
+          "name": "not log when log level is Off and resume supervision is used"
+        }
+      ],
+      "lines": 677
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "produce future elements"
+        },
+        {
+          "line": 62,
+          "name": "produce future elements in order"
+        },
+        {
+          "line": 81,
+          "name": "not run more futures than requested parallelism"
+        },
+        {
+          "line": 109,
+          "name": "signal future already failed"
+        },
+        {
+          "line": 129,
+          "name": "signal future failure"
+        },
+        {
+          "line": 150,
+          "name": "signal future failure asap"
+        },
+        {
+          "line": 172,
+          "name": "a failure mid-stream MUST cause a failure ASAP (stopping strategy)"
+        },
+        {
+          "line": 214,
+          "name": "a failure mid-stream must skip element with resume strategy"
+        },
+        {
+          "line": 241,
+          "name": "signal error from mapAsync"
+        },
+        {
+          "line": 262,
+          "name": "resume after future failure"
+        },
+        {
+          "line": 280,
+          "name": "resume after already failed future"
+        },
+        {
+          "line": 295,
+          "name": "resume after multiple failures"
+        },
+        {
+          "line": 309,
+          "name": "complete without requiring further demand (parallelism = 1)"
+        },
+        {
+          "line": 320,
+          "name": "complete without requiring further demand with already completed future (parallelism = 1)"
+        },
+        {
+          "line": 330,
+          "name": "complete without requiring further demand (parallelism = 2)"
+        },
+        {
+          "line": 339,
+          "name": "complete without requiring further demand with already completed future (parallelism = 2)"
+        },
+        {
+          "line": 346,
+          "name": "finish after future failure"
+        },
+        {
+          "line": 361,
+          "name": "resume when mapAsync throws"
+        },
+        {
+          "line": 377,
+          "name": "ignore element when future is completed with null"
+        },
+        {
+          "line": 386,
+          "name": "continue emitting after a sequence of nulls"
+        },
+        {
+          "line": 397,
+          "name": "complete without emitting any element after a sequence of nulls only"
+        },
+        {
+          "line": 407,
+          "name": "complete stage if future with null result is completed last"
+        },
+        {
+          "line": 427,
+          "name": "should handle cancel properly"
+        },
+        {
+          "line": 442,
+          "name": "not run more futures than configured"
+        },
+        {
+          "line": 496,
+          "name": "not invoke the decider twice for the same failed future"
+        },
+        {
+          "line": 517,
+          "name": "not invoke the decider twice for the same already failed future"
+        },
+        {
+          "line": 535,
+          "name": "not invoke the decider twice for the same failure to produce a future"
+        },
+        {
+          "line": 557,
+          "name": "log error when future fails with resume supervision"
+        },
+        {
+          "line": 570,
+          "name": "log error when mapAsync function throws with resume supervision"
+        },
+        {
+          "line": 584,
+          "name": "not log when log level is Off and resume supervision is used"
+        }
+      ],
+      "lines": 604
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapAsyncUnorderedSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "produce future elements in the order they are ready"
+        },
+        {
+          "line": 69,
+          "name": "complete without requiring further demand (parallelism = 1)"
+        },
+        {
+          "line": 79,
+          "name": "complete without requiring further demand with already completed future (parallelism = 1)"
+        },
+        {
+          "line": 88,
+          "name": "complete without requiring further demand (parallelism = 2)"
+        },
+        {
+          "line": 97,
+          "name": "complete without requiring further demand with already completed future (parallelism = 2)"
+        },
+        {
+          "line": 104,
+          "name": "not run more futures than requested elements"
+        },
+        {
+          "line": 137,
+          "name": "signal future failure"
+        },
+        {
+          "line": 158,
+          "name": "signal future failure asap"
+        },
+        {
+          "line": 180,
+          "name": "signal error from mapAsyncUnordered"
+        },
+        {
+          "line": 201,
+          "name": "resume after future failure"
+        },
+        {
+          "line": 216,
+          "name": "resume after multiple failures"
+        },
+        {
+          "line": 233,
+          "name": "finish after future failure"
+        },
+        {
+          "line": 248,
+          "name": "resume when mapAsyncUnordered throws"
+        },
+        {
+          "line": 261,
+          "name": "ignore element when future is completed with null"
+        },
+        {
+          "line": 271,
+          "name": "continue emitting after a sequence of nulls"
+        },
+        {
+          "line": 282,
+          "name": "complete without emitting any element after a sequence of nulls only"
+        },
+        {
+          "line": 292,
+          "name": "complete stage if future with null result is completed last"
+        },
+        {
+          "line": 312,
+          "name": "handle cancel properly"
+        },
+        {
+          "line": 327,
+          "name": "not run more futures than configured"
+        },
+        {
+          "line": 381,
+          "name": "log error when future fails with resume supervision"
+        },
+        {
+          "line": 396,
+          "name": "log error when mapAsyncUnordered function throws with resume supervision"
+        },
+        {
+          "line": 412,
+          "name": "not log when log level is Off and resume supervision is used"
+        }
+      ],
+      "lines": 433
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanAsyncSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "work with a empty source"
+        },
+        {
+          "line": 48,
+          "name": "complete after zero-element has been consumed"
+        },
+        {
+          "line": 61,
+          "name": "complete after stream has been consumed and pending futures resolved"
+        },
+        {
+          "line": 76,
+          "name": "fail after zero-element has been consumed"
+        },
+        {
+          "line": 89,
+          "name": "work with a single source"
+        },
+        {
+          "line": 93,
+          "name": "work with a large source"
+        },
+        {
+          "line": 100,
+          "name": "work with slow futures"
+        },
+        {
+          "line": 116,
+          "name": "throw error with a failed source"
+        },
+        {
+          "line": 127,
+          "name": "skip error values with a failed scan"
+        },
+        {
+          "line": 132,
+          "name": "emit zero with a failed future"
+        },
+        {
+          "line": 137,
+          "name": "skip error values and handle stage completion after future get resolved"
+        },
+        {
+          "line": 148,
+          "name": "skip error values and handle stage completion before future get resolved"
+        },
+        {
+          "line": 161,
+          "name": "skip values with a failed scan"
+        },
+        {
+          "line": 166,
+          "name": "skip values with a failed future"
+        },
+        {
+          "line": 171,
+          "name": "skip error values and handle stage completion after future get resolved"
+        },
+        {
+          "line": 182,
+          "name": "skip error values and handle stage completion before future get resolved"
+        },
+        {
+          "line": 195,
+          "name": "throw error with a failed scan function"
+        },
+        {
+          "line": 201,
+          "name": "throw error with a failed future"
+        },
+        {
+          "line": 207,
+          "name": "throw error with a null element"
+        }
+      ],
+      "lines": 288
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkForeachAsyncSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "handle empty source"
+        },
+        {
+          "line": 44,
+          "name": "be able to run elements in parallel"
+        },
+        {
+          "line": 74,
+          "name": "back-pressure upstream elements when downstream is slow"
+        },
+        {
+          "line": 153,
+          "name": "produce elements in the order they are ready"
+        },
+        {
+          "line": 180,
+          "name": "not run more functions in parallel then specified"
+        },
+        {
+          "line": 207,
+          "name": "resume after failed future"
+        },
+        {
+          "line": 232,
+          "name": "finish after failed future"
+        }
+      ],
+      "lines": 268
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala": {
+      "lines": 315
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala": {
+      "lines": 792
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

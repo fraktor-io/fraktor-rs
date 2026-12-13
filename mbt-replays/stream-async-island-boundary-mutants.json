@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/async_island_boundary.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/async_island_boundary_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/async_island_boundary_forget_skipped_slots_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "async_island_boundary_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "async_island_boundary_rejects_broken_modes"
+}

@@ -1,0 +1,21 @@
+{
+  "issue": 1186,
+  "behavior": "Pool の routee が deployment の節や queue factory の失敗で拒まれたら、head も routee も登録せずに生成を拒み、実行時に足す routee が拒まれたら head が失敗する",
+  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
+  "module": "router_mailbox_selection",
+  "run": "refusedRouteeLeavesNoPoolTest",
+  "replay": "router-mailbox-selection",
+  "evidence": {
+    "operation": "routee の path（/router/*）に未登録の dispatcher を指す節、または queue factory が投げる mailbox を指す節を置き、Pool を作る。routee 0 件の Pool を作って AdjustPoolSize(1) で routee を足す",
+    "observation": "Pool の生成は ConfigurationException で拒まれ、名前 router は空いたまま。足す routee が拒まれると head が失敗して止まる",
+    "reach": {
+      "fixture_key": "fixed",
+      "detail": "router_mailboxes_match_the_quint_trace を fixed の fixture で再生し、Pool の生成の拒否と AdjustPoolSize で足す routee の拒否を含む各段の状態がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47519646629/job/145672885150"
+    },
+    "pending": {
+      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "rust": "負の対照（router-mailbox-selection-mutants）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

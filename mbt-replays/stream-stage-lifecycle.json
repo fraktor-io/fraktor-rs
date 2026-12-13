@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stage_lifecycle.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/stage_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": ["stream-stage-lifecycle-mutants"],
+  "package": "fraktor-stream-kernel",
+  "target": "stage_lifecycle_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "stage_lifecycle_runs_replay_on_interpreter"
+}

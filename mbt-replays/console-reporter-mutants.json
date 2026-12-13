@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/console_reporter.qnt",
+  "source": "crates/fraktor-testkit/tests/console_reporter_mbt_test.rs",
+  "package": "fraktor-testkit",
+  "target": "console_reporter_mbt_test",
+  "test": "console_reporter_rejects_each_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-testkit/tests/console_reporter_thread_at_zero_interval_traces.json",
+    "crates/fraktor-testkit/tests/console_reporter_no_final_report_traces.json",
+    "crates/fraktor-testkit/tests/console_reporter_second_stop_joins_traces.json",
+    "crates/fraktor-testkit/tests/console_reporter_concurrent_stop_returns_early_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

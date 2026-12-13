@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_try_receive_result.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_try_receive_result_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_try_receive_result_mbt_test",
+  "test": "typed_try_receive_result_replays_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_try_receive_result_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

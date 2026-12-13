@@ -1,0 +1,17 @@
+{
+  "issue": 1989,
+  "behavior": "BehaviorTestKit の子（型を消して start する）も withTimers を使え、start の間に取った scheduler の記録と動いているタイマーの表を、試験が子を読んだ後の子の test kit へそのまま引き継ぐ（Pekko v2.0.0 StubbedActorContext.scala:115-129・EffectfulActorContext.scala:163-209）",
+  "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
+  "module": "actor_context_timers",
+  "run": "timersCarryOverTheTakeOverTest",
+  "replay": "actor-context-timers",
+  "evidence": {
+    "operation": "actor_context_timers.qnt に start の段と takeOver を足し、全部の run を BehaviorTestKit の自身と子の両方で再生する。変異 take_over_resets_active_timers・start_scheduler_loses_records_after_take_over の fixture も同じ再生にかける",
+    "observation": "直す前の実装は子の with_timers の開始で panic する。into_typed で表を作り直す版と記録を新しい列へ移すだけの版は、正の再生と変異の拒否の試験で落ちる。直した版は正の 5 run を両方の形で再生し、2 つの変異を takeOver と次の startTimer の段で退ける",
+    "pending": {
+      "quint": "2 つの bug を仕様に持ち込むと quint run（5000 traces）で activeTableKeepsLiveTimers・effectsCountMatchesOperations が破れること、quint test の 5 run と quint verify（max_steps 5、6 秒）が通ることを手元で確かめた。CI の run の記録はまだない",
+      "rust": "actor_context_timers_mbt_test の 5 本が手元の cargo test で通ったが、CI の run の記録はまだない",
+      "before_fix": "into_typed を直す前の形（表の作り直し・記録の移し替えだけ）に戻すと、actor_context_timers_replays_the_selected_runs と変異の拒否の試験が落ちることを手元で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

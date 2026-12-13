@@ -1,0 +1,19 @@
+{
+  "issue": 1548,
+  "tracking_issue": 1548,
+  "behavior": "TestKit/TestProbe の fishForMessage・fishForSpecificMessage（非一致消費・一致返却・タイムアウト時の last 初期化）および expectNoMessage（失敗時の先頭引き抜きと last 保持）（Pekko v2.0.0 TestProbeSpec.scala:162,177,223）",
+  "spec": "crates/fraktor-testkit/specs/receive_while.qnt",
+  "module": "receive_while",
+  "run": "fishConsumesNonMatchingAndReturnsMatchTest",
+  "replay": "receive-while",
+  "evidence": {
+    "operation": "receive_while.qnt を MODE_RECEIVE_WHILE / MODE_FISH / MODE_EXPECT_NO_MESSAGE の 3 モードに拡張し、receive_while_mbt_test（quint-connect）で正のトレースと 3 変異（past_limit / fish_keeps_non_matching / expect_no_message_keeps_head）を検証する",
+    "observation": "正のトレースが実 TestProbe の呼び出し結果・最後に受信した値・キューと一致し、3 変異すべてを棄却する",
+    "pending": {
+      "reach": "実 TestProbe で 3 モードを 90 サンプル再生する CI ジョブの URL が未発行",
+      "quint": "receive_while.qnt の quint test・quint run・Apalache quint verify を確認済み",
+      "rust": "receive_while_mbt_test の 4/4 テストが手元で通過済み",
+      "before_fix": "receive_while.qnt は receive_while のみで fishForMessage と expectNoMessage が未覆いだった"
+    }
+  }
+}

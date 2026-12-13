@@ -1,0 +1,19 @@
+{
+  "issue": 1550,
+  "tracking_issue": 1550,
+  "behavior": "Pekko v2.0.0 の SegmentedRecencyList は再参照した値を昇格し、保護段があふれたら古い値を降格する。上限超過時は上段から保護段を調整し、最下段の古い値を退避する。期限切れは全段で最後の参照が古い順に返す。",
+  "spec": "crates/fraktor-actor/specs/segmented_recency_list.qnt",
+  "module": "segmented_recency_list",
+  "run": "twoSegmentsTest",
+  "replay": "segmented-recency-list",
+  "evidence": {
+    "operation": "原典の 4 ケースと、保護上限を縮めてから総数が上限を超えたときに 4 段を調整するケースを公開 API で再生する。",
+    "observation": "各操作の直後に段ごとの順序と件数、全件数、空かどうか、キーの有無、返された削除順を Quint と比べる。",
+    "pending": {
+      "reach": "segmented-recency-list が 5 本の正の run を本物の SegmentedRecencyList で再生する。",
+      "quint": "demotes_newest、skips_rebalance、reverses_expiry の 3 変異で invariant が破れる。",
+      "rust": "segmented-recency-list-mutants が 3 変異を、それぞれ昇格、上限超過退避、全段の期限切れ退避のステップで退ける。",
+      "before_fix": "原典の 4 ケースは移植済みで、Quint と 1:1 MBT は #1550 で追加する。"
+    }
+  }
+}

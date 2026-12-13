@@ -1,0 +1,18 @@
+{
+  "issue": 1789,
+  "behavior": "finishStop(t) の時点で watchedBy[t] に登録されている全監視者（子 c の親 p を含む）へ DWN が 1 回ずつ発行されることを不変条件 allWatchersNotifiedOnStop で縛る",
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "dropExternalWatchersOnStopTest",
+  "replay": "death-watch-drop-external-watchers-on-stop",
+  "evidence": {
+    "operation": "外部監視者 w が c を watch して deliverWatch で登録した後に c を停止する（DropExternalWatchersOnStop では finishStop が外部監視者への DWN を落とす）",
+    "observation": "修正後の仕様では dropExternalWatchersOnStopTest が not(allWatchersNotifiedOnStop) and not(invariant) と deliverDWN(\"w\").fail() で落ち、対照の正の再生 externalWatcherNotifiedOnStopTest が通る一方、Rust の負の対照再生は deliverDWN(\"w\") の時点で w への Terminated(\"c\") 配送の差を検出して退ける",
+    "pending": {
+      "reach": "death_watch_replay_rejects_the_broken_modes_as_named を手元の cargo test と Spark check_pr で通した。PR マージ後の CI の URL で埋める",
+      "quint": "quint test の dropExternalWatchersOnStopTest と quint run の DropExternalWatchersOnStop 変異で invariant 違反を手元で確認した。CI の URL で埋める",
+      "rust": "death_watch_replay_rejects_the_broken_modes_as_named の drop_external_watchers_on_stop を手元と Spark check_pr で通した。CI の URL で埋める",
+      "before_fix": "仕様の穴の修正のため製品コードは変えていない。修正前 HEAD の death_watch.qnt で #1166 相当の外部監視者欠落変異が quint run を通過したことを確認し、修正後は負の対照 dropExternalWatchersOnStopTest と Rust 負の対照で示す"
+    }
+  }
+}

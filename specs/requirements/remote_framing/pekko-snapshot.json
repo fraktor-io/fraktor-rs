@@ -1,0 +1,96 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/resources/reference.conf": {
+      "lines": 1328
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala": {
+      "lines": 368
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala": {
+      "lines": 1145
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala": {
+      "lines": 857
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala": {
+      "lines": 519
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala": {
+      "lines": 144
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala": {
+      "cases": [
+        {
+          "line": 70,
+          "name": "grab streamId from connection header"
+        },
+        {
+          "line": 76,
+          "name": "grab streamId from connection header in single chunk"
+        },
+        {
+          "line": 83,
+          "name": "reject invalid magic"
+        },
+        {
+          "line": 89,
+          "name": "include streamId in each frame"
+        },
+        {
+          "line": 97,
+          "name": "parse frames from random chunks"
+        },
+        {
+          "line": 113,
+          "name": "reject a frame that exceeds the maximum frame size"
+        },
+        {
+          "line": 119,
+          "name": "reject a frame with a negative declared length"
+        },
+        {
+          "line": 125,
+          "name": "accept a frame at exactly the maximum frame size"
+        },
+        {
+          "line": 132,
+          "name": "accept, on the large-message stream, a frame over the ordinary maximum but within the large maximum"
+        },
+        {
+          "line": 142,
+          "name": "reject, on the ordinary stream, a frame over the ordinary maximum even though it is within the large maximum"
+        },
+        {
+          "line": 154,
+          "name": "report truncated frames"
+        },
+        {
+          "line": 159,
+          "name": "work with empty stream"
+        },
+        {
+          "line": 164,
+          "name": "use default PEKK magic"
+        },
+        {
+          "line": 168,
+          "name": "accept custom magic"
+        },
+        {
+          "line": 176,
+          "name": "reject wrong magic"
+        },
+        {
+          "line": 183,
+          "name": "accept legacy AKKA magic"
+        }
+      ],
+      "lines": 192
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala": {
+      "lines": 266
+    }
+  },
+  "ref": "v2.0.0"
+}

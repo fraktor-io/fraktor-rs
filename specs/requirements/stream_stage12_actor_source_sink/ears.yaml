@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_source_sink
+domain_code: TAS
+requirements:
+- id: EARS-TAS-001
+  parent: SRS-TAS-001
+  pattern: state_driven
+  text: ActorSource が完了・失敗・キャンセルの終了状態の間、ActorSource は実体化された typed アクターを停止し内部バッファと ack 待ちを空にしなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:42-88
+- id: EARS-TAS-002
+  parent: SRS-TAS-002
+  pattern: ubiquitous
+  text: ActorSink.actorRefWithBackpressure は、常に最初の要素を送信する前に onInitMessage を送信して ack を待たなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:46-79
+- id: EARS-TAS-003
+  parent: SRS-TAS-002
+  pattern: ubiquitous
+  text: ActorSink は、常に onCompleteMessage または onFailureMessage の終了通知を高々 1 回だけ送信しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:54-57
+- id: EARS-TAS-004
+  parent: SRS-TAS-002
+  pattern: event_driven
+  text: ActorSink の送信先 typed アクターが終了したとき、ActorSink はストリームをキャンセルしなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:53-88
+- id: EARS-TAS-005
+  parent: SRS-TAS-002
+  pattern: ubiquitous
+  text: ActorSink の同期再入 ack コールバックは、常に二重送信を起こさずに次の要素送信へ直列化しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:66-112

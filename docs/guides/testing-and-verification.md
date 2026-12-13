@@ -1,0 +1,151 @@
+# 試験・Spec 移植・Quint / MBT・シフトレフト
+
+原典 Spec の移植、台帳の数え方、Quint と MBT、バグのシフトレフト、ライセンス帰属に関する開発規約をまとめる。
+
+## 1. 原典 Spec 移植で落ちるケースと `#[ignore]`
+
+- 原典の Spec が同じインスタンスを再利用する場合は、Rust の試験でも同じインスタンスを使う。たとえば、同じストリームの設計図を複数回実体化する試験では、設計図を毎回作り直すと再利用の可否を検証できない。再利用できない場合は、原典のケースと差を issue に記録する。[ストリームの設計図の再利用](../design/issue-2504-stream-blueprint-reuse.md)
+- 原典の Spec を移植して落ちるケースは、対応する `bug` issue を起票し、`#[ignore = "<開いている bug の issue の URL>"]` を付けて `main` に入れてよい。
+- 理由の無い `#[ignore]`（`cfg_attr` 内の `ignore` を含む）は付けない（`scripts/check_ignored_tests.py` で機械検査される）。
+- その `bug` を直す PR は、**同じ PR 内で**該当の `#[ignore]` を外す（CI の `Ignored tests name no issue this PR closes` で機械検査される）。
+- 足す `#[ignore]` の理由が issue を名指しするなら、その issue は開いているものにする。PR の作成からマージまでの間にその issue が閉じたら、同じ検査が PR と merge_group で落とす（差分が足した ignore だけを見る。#1923）。issue を名指ししない理由（`requires quint CLI on PATH` など）は、この検査の対象外。
+- 台帳上、`#[ignore]` の残るケースは移植済みに数えない。
+  - 出どころ：オーナー（2026-12-06「pekkoのspecを写す。ignoreで。」）、オーナー（2026-12-06、#1557）
+
+### 実時間を待つ試験には時間倍率を適用する
+
+`thread::sleep`、`expect_no_message_within`、`try_await_result` などの実時間の待機とタイムアウトには、`TestKitSettings::dilated` などで `FRAKTOR_TEST_TIME_FACTOR` を適用する。呼び出す API が内部で倍率を適用する引数はその API に任せる。`Duration::ZERO` と仮想時計の前進は倍率適用の対象外。
+
+時間に依存する試験を変更した場合や試験を高速化した場合は、`FRAKTOR_TEST_TIME_FACTOR=2.0` でも変更した試験が安定して通ることを確認する。fast gates の [時間倍率の検査](../../scripts/check_test_time_factor.py) は、倍率が適用されない待機に生の `Duration` を渡す箇所を検出する。
+
+### スケジューラを手動で駆動する試験
+
+`LightArrayRevolverScheduler` は、正の遅延を指定した単発の仕事をタイマーホイールに取り込んだ tick から遅延を数える。実システムの配送を調べるときは、試験で進められる `fraktor_actor_port::Clock` を `ActorSystem::set_clock` で設定し、`ActorSystem::scheduler()` に仕事を登録する。登録後すぐに `run_one` または `run_until_idle` を呼び、仕事をタイマーホイールに取り込ませる。その時計を期限より先に進めてから、再び系を駆動する。
+
+たとえば tick が 10 ms の系では、時刻 0 ms に `schedule_once_message` で 50 ms 後の配送を登録し、0 ms のまま一度駆動する。設定した時計を 70 ms に進めて `run_until_idle` を呼ぶとメッセージが届く。登録後の初回駆動が 70 ms なら、そこで仕事を取り込み、配送には期限以降の駆動が要る。時計の設定、登録、駆動のコードは `ControlledClock` と `World` を参照。[実システムを使った試験](../../crates/fraktor-actor/tests/system_scheduler_drive_mbt_test.rs)
+
+コールバックを単独で試すときは、テストキットの `ManualScheduler::new()` で独立したスケジューラを作る。そのインスタンスの `schedule_once` にコールバックを登録すると、その時計の登録時刻から遅延を数える。同じインスタンスの `time_passes` は、自分の時計を進め、その間に期限を迎えた登録済みのコールバックを呼び出し中に実行する。
+
+## 2. 台帳の数え方
+
+- **2 段の数え方**：
+  - **ケース数（ケース単位）**：原典との差を観測するケースと `#[ignore]` の残るケースだけを、移植済みのケースに数えない。
+  - **ノードの `green`（ノード単位）**：差を観測するケースか `#[ignore]` の残るケースが 1 件でもあるノード、および対象機能そのものに一時的なずれがあるノードは `green` にしない。
+  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.md`）
+- **`kind: fixture` の基準**：
+  - 原典 v2.0.0 でケースが 0 件、かつ他テストが継承するだけの土台（基底クラス・trait・ヘルパ）のノードは `kind: fixture` として分母から外す対象となる（TCK、テスト記述があるもの、CompileOnly・文書・Java API には適用しない）。
+  - 合格率の分母が変わるため、ノードを `kind: fixture` に変更する前に人間の承認を得る（[docs/decisions/ledger-schema-draft.md](../decisions/ledger-schema-draft.md)）。1 件ずつ確認して根拠を PR に書く。
+  - 出どころ：オーナー承認（2026-11-25、オーナー承認）、`docs/decisions/ledger-schema-draft.md`
+
+## 3. Quint と MBT
+
+MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json` 拡張スキーマ・構造品質厳守ゲートの正本は [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md) とする。構造・運用詳細は [.takt/workflows/rules/fraktor-coding-rules.md](../../.takt/workflows/rules/fraktor-coding-rules.md) および [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md) を参照する。
+
+- **バグ修正時の MBT 徹底**：
+  - 状態遷移・順序・ロック・再入・並行に関わる修正や移植では、既存の `crates/*/specs/*.qnt` へ追記するか新規作成し、Rust の再生（`*_mbt_test` または fixture 再生）と負の対照（修正前の振る舞いを表す壊した版を Rust の再生が退けること）を同じ PR に入れる。
+  - 出どころ：オーナー（2026-12-04「バグ修正作業でもmbt徹底してください」「バグ修正したところはmbtも追加してほしい」）
+- **`.qnt` と MBT は 1:1**：
+  - 実行可能な `.qnt` は、対応する Rust の MBT 再生と 1 対 1 で接続する。仕様のライブラリや検証ツールの入力は、上記の定義基準に従う。
+  - 出どころ：オーナー（2026-12-03「qntファイル分のmbtがすべてないとダメ」、2026-12-04「qntファイルとmbtは1:1にしてください」）
+- **`.qnt` の執筆原則**：
+  - Pekko v2.0.0 のテストと文書が約束する振る舞いを Quint に記述する。状態遷移や順序を持たない振る舞いを修正・追加する場合も、対応する値や判定を `.qnt` に記述する。
+  - 原典のケースと Quint の対応は、領域の `specs/requirements/<領域>/links.yaml` で記録する。原典のケースは `ledger/nodes.yaml` のノード ID とケース名で指定する。ケース除外や環境差で範囲から外す場合は、理由と承認の根拠を記録する。
+  - Pekko 互換の振る舞いを表す `.qnt` の作成・更新は、原則として Pekko v2.0.0 原典のコードとテストのみを読んで書く（実装側の癖を仕様に持ち込まない）。
+  - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/fraktor-actor/specs/tokio_tick_shutdown.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
+  - 出どころ：開発原則（2026-11-29、オーナー承認 2026-12-01）、`.takt/workflows/rules/fraktor-coding-rules.md`
+- **Quint の合格条件（4 点）**：
+  - Quint が通ったことだけを合格の根拠にせず、設計文書または PR 本文に次を示す。(a) わざと壊した版（ミュータント）で不変条件が `[violation]` を返すこと（恒真でないこと）、(b) 各 action が実行の中で 1 回以上起きること、(c) 状態・action と本番コードの関数・状態の対応表、(d) 検査の規模（上限と除外・見られない範囲）。
+  - 出どころ：オーナー注意（2026-11-28）、オーナー承認（2026-12-01）
+- **負の対照の照合**：
+  - 負の対照（修正前の振る舞いを表す変異）は、変異ごとに最初に食い違う action とその差を名指して照合する。「どこかで失敗した」だけでは退けたとみなさない。
+  - 出どころ：開発規約（#980、`.takt/workflows/rules/fraktor-coding-rules.md`）
+- **MBT 対象外・MBT 証拠の PR 本文表記**：
+  - PR が閉じる `bug` issue ごとに 1 行で記載する。MBT がある場合は `MBT #<番号>：<対象 ID か run かテスト名>`、文面・値だけの直しで状態を持たない場合（#877 の C 区分）は `MBT 対象外 #<番号>：<理由>` と書き、通常の回帰試験を入れる。
+  - 出どころ：CI 規約（#877、`.github/workflows/bug-pr-mbt.yml`）
+- **登録は 1 件 1 ファイル**：
+  - 新しい登録は `ledger/mbt-targets/<ID>.json`・`mbt-replays/<再生 ID>.json`・`quint-verify/<.qnt 名>.json` に 1 件 1 ファイルで追加する。まとめたファイル（`mbt-targets.json` 等）は廃止済み（#1417）であり追記しない。
+  - 出どころ：設計・実装（2026-12-06、#1341・#1417・#1458、`docs/design/issue-1341-registry-split.md`）
+- **変異テスト（`cargo-mutants`）の位置づけ**：
+  - `cargo-mutants` と `.qnt` の壊した版・手書きの変異は目的に応じて使い分ける。`cargo-mutants` は重いため必須 CI には入れず、PR では差分のみ、全体は手動または定時で実行する。
+  - 出どころ：オーナー（2026-12-05、#1007・#1016）
+
+### 観測可能な境界で並行処理を照合する
+
+製品コードを変えずに途中の状態で停止できない並行プリミティブは、実物を駆動し、観測できる境界ごとに照合する。たとえばスレッド間の通知では、途中の atomic 操作で停止させるための型引数を足さず、実物の待ちや完了を観測する。[PR #2443](https://github.com/fraktor-io/fraktor-rs/pull/2443)
+
+- PR 本文と試験コメントに、すべての run の各段を、そこで止めて照合できる段、次に観測できる段とまとめて照合する段、実物では起こせない段に分けて示す。再生から外す run には理由と、`quint test` や Apalache で検証する範囲を書く。
+- 固定時間の sleep は実際の到達を確認できる同期や観測に置き換える。修正前の実装や変異した実装を使い、最初に食い違った段と状態を記録する。
+- 通常どおり `mbt-replays/` と `ledger/mbt-targets/` に登録する。この方法は自前の並行モデルの照合に使う。Pekko のケースを除外する場合は、[移植時の除外基準](porting-and-design.md#4-javascala-固有ケースの除外基準)に従う。
+
+### Quint の目安と CI の打ち切りを確認する
+
+- `quint-verify/<仕様名>.json` の `timeout_sec` は 1 仕様の執筆時の目安で、未指定なら 60 秒。シャードで実行する検証は目安の 80%（既定では 48 秒）を超えると警告し、120 秒と登録値の大きいほうで打ち切る。Full は `full_max_steps` と `full_timeout_sec` を使い、未指定時は `max_steps` と `timeout_sec` に戻る。Full の警告は打ち切り時間の半分を超えたときに出る。[Quint Verify](../../.github/workflows/quint-verify.yml)・[時間の警告の定義](../../scripts/quint_time_margin.py)
+- 変更した仕様は CI の Full と同じ段数で確認し、段数と実行環境を所要時間と一緒に記録する。所要の変化を見るときは、同じ環境・条件で変更前後を交互に実行して比較する。
+- 新しい不変条件が割り当てられた時間に収まらなければ、状態や量化の範囲を小さくするか、仕様を分ける。その条件を追加するために打ち切り時間を延ばさない。既存の検証漏れを今回補えない場合は、対応する要求を残し、`links.yaml` の GAP をその不足を追う issue に結ぶ。
+- 代入の右辺の論理式は `x' = (a or b)` のように括弧で囲む。正しい仕様の `[ok]` と、負の対照が狙った不変条件で出す `[violation]` を出力で確認する。[優先順位と終了コードの注意点](../verification/spec-ambiguities-and-pitfalls.md#quint-の代入では右辺の論理式を括弧で囲む)
+
+## 4. バグのシフトレフト
+
+分類・型・検査の詳細は [シフトレフトの定義](../design/bug-shift-left.md) と [ルールと強制手段の対応表](../../AGENTS.md#ルールと強制手段の対応表)を参照する。
+
+- Quint で表す振る舞いの不具合を起票するときは、同じ失敗を起こす変異を対象の `.qnt` で試し、結果を issue に書く。不変条件が破れなかった場合や対応する仕様がない場合は、仕様の不足を受け入れ条件に加える。修正では、該当する不変条件が失敗を検出する負の対照を残す。
+- 文面・値だけの修正で状態遷移や判定ロジックを持たない場合は 4 分類の対象外とし、通常の回帰試験で確かめる。Quint と Lean の範囲外にある不具合は 4.1 節の原則 3 に従って検証する。`unsafe` 同期層の不具合には Miri を使う。
+- `bug` issue を閉じる PR では、そのバグをいちばん早く捕まえられた段（`設計`／`Spec`／`Quint`／`静的検査`／`試験の強さ`／`レビュー`／`CI・運用`）と、その段に足す検査を検討し、同じ PR に入れるか別 issue に切り出す（直して終わりにしない）。
+- PR 本文に見出し `## 未然に防げなかった理由（シフトレフト）` をこの表記で置く。閉じる bug ごとに、`段 #N:` の行には上記の段を 1 つだけ書く。別の行に、`足す検査 #N:` と PR 差分のファイルパス（バッククォートで囲む）か別 issue 番号を書く。検査を追加しない場合は `足さない理由 #N:` に理由を書く。[PR 本文の検査](../../scripts/bug_pr_shift_left.py)
+  - 出どころ：オーナー（2026-12-06「バグはその問題だけに閉じるのではなく、シフトレフトすることで未然に防げなかったのかを考えてください」）
+
+## 4.1. バグから Quint・Lean 4・MBT・静的検査へ還流する 3 原則
+
+バグ修正の知見を単発のテスト追加で終わらせず、仕様・証明・実経路テスト・静的検査へ還流するための 3 原則を定める。
+
+### 原則 1：網を逃れた原因の 4 分類と同一 PR 還流
+
+バグを修正する PR 本文と作業報告には、既存の検証網をすり抜けた原因を次の 4 類で分類して記載する。
+
+| 分類 | 網を逃れた原因 | 修正 PR での還流先 |
+|---|---|---|
+| ① | 仕様の中間状態・異常遷移の抜け | 対象 `.qnt` の状態・遷移・不変条件を拡張し、負の対照を追加する |
+| ② | 純粋判定がロック・手続きコードに埋まっていた、または分離済み純粋関数の Lean 証明が不足していた | 未分離なら `*-domain` クレートへ切り出し、境界条件を含む定理を Lean 4 で証明する |
+| ③ | MBT がモックや内部ヘルパを呼び出し、本番公開 API・実ランタイム配線を通っていなかった | 本番公開 API・実ランタイム配線を通る実経路 MBT へ置き換える |
+| ④ | Quint・Lean の外（実スレッド割り込み・ロック順序・メモリオーダリング・`unsafe`） | 原則 3 のとおり `tools/syn-check` または Miri 検査へ落とし込む |
+
+①〜③に当たる場合は、単発の回帰テストを追加するだけでは完了とせず、同一 PR 内でその分類に対応する還流先（上の表の該当行）まで実施する。なお、文面・表示・値だけの修正で状態遷移や判定ロジックを持たない場合（3 節の `MBT 対象外`・`#877` の C 区分）は 4 分類の対象外とし、その旨と通常の回帰テスト（原典 Spec との照合）を記載する。
+
+### 原則 2：`.qnt` 作成・更新時の Rust 固有異常遷移 3 観点チェックリスト
+
+Actor・Executor・Stream などの `.qnt` を新規作成・更新するときは、正常系に加えて次の 3 観点を点検し、該当する異常遷移と不変条件を仕様と負の対照へ組み込む。
+
+1. `pop` 後から完了前までの中間状態（`in-flight` / `deferred callback`）
+2. キュー投入後の未実行 `Drop`（shutdown・cancel・panic による破棄）
+3. コールバック内の再入（re-entry）
+
+原典 Pekko に無い Rust 固有の経路を足すときは、3 節の執筆原則どおり `.qnt` のコメントと PR 本文へその旨を明記する。
+
+### 原則 3：Quint・Lean の外（④）の受け皿
+
+④に当たる不具合は、本体クレートの外部クレート依存を増やさずに（`loom` 等の新規追加は行わない）、次の 2 経路へ落とし込む。
+
+- ロック保持中の `Drop` や危険な再入パターン：`tools/syn-check` の静的禁止則へ追加する。
+- `unsafe` 同期層（`lock_cell` 等）：Miri 検査へ落とし込む。
+
+- 出どころ：オーナー直接承認（2026-12-10 10:37 JST、#2254）
+
+## 4.5. 形式検証で未然に防いだ不具合件数（N/M）の記録と集計
+
+定義・スキーマ・除外基準の正本は [docs/design/formal-verification-catches.md](../design/formal-verification-catches.md) にある。
+
+- **記録単位**：並行 PR で競合しないよう、`ledger/formal-verification-catches/<id>.json` に 1 件 1 ファイルで記録する（単一ファイルへの追記は禁止）。意図的な負の対照テスト（`is_negative_control: true`）・タイムアウト・ランナー障害・単なる構文整形ミスは `N`・`M` のいずれにも混ぜない。
+- **記録のタイミング**：開発中（`dev`）・PR CI（`ci-pr`）・マージキュー（`ci-merge-group`）で形式検証（`quint-test` / `quint-run` / `quint-verify` / `mbt` / `lean`）が実欠陥を捕捉したとき、およびマージ後に欠陥が発覚したとき（`post-merge`、`prevented_before_merge: false`）に、一次証拠（コミット SHA・CI run/job URL・再現コマンド・テスト名等）付きで追加する。
+- **検証・集計・候補抽出コマンド**：
+  - スキーマ検証（`scripts/check_fast_gates.sh` 連動）：`uv run python3 scripts/formal_verification_catches.py check`
+  - 定期報告・PR 添付用の `N/M` 集計：`uv run python3 scripts/formal_verification_catches.py report --format markdown`（機械処理は `--format json`、期間指定は `--since YYYY-MM-DD --until YYYY-MM-DD`）
+  - CI 失敗 run からの候補抽出：`uv run python3 scripts/formal_verification_catches.py extract-candidates --repo fraktor-io/fraktor-rs --limit 30 --format markdown`
+  - 出どころ：オーナー直接指示（2026-12-09 09:15 JST、#2155）
+
+## 5. ライセンスヘッダーと原典の帰属
+
+- 新しい `crates/**/*.rs` には `Apache-2.0` の SPDX ヘッダーを付ける。Pekko の原典を参照するファイルは `uv run python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典パス> <path>` で付け、原典を参照しない自作ファイルは `--source` を省く。`MIT` を含む式は書かない。
+- `docs/design/issue-206-file-origin.tsv` は PR ごとに作り直さない・書き足さない（競合時は `main` 側を採る）。変えた `.rs` の原典帰属は fast gates の `tools/license-headers/check_changed_origins.py` が `base` と比較して検査する。
+- 原典の帰属表示は消さない・替えない。
+- push 前に `uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` を通す。
+  - 出どころ：オーナー裁定・CI 導入（2026-12-06、#1316、`AGENTS.md`）

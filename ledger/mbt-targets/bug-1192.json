@@ -1,0 +1,36 @@
+{
+  "issue": 1192,
+  "behavior": "test actor（TestProbe と TestKit の testActor）は Identify に自分を名乗る ActorIdentity を返し、Kill で止まる。Identify と Kill は受信キューに入らない。何で止まっても、受信キューに残る各メッセージを DeadLetter として dead letters に送る",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "module": "test_actor_auto_receive",
+  "run": "killStopsTheWatchedTargetTest",
+  "replay": "test-actor-auto-receive",
+  "evidence": {
+    "operation": "observer の probe が target の probe に、Identify・ふつうのメッセージ・Kill・PoisonPill を送り、ActorSystem::stop で止め、target を watch し、dead letters を購読する",
+    "observation": "Identify には target を名乗る ActorIdentity が返り、Kill と PoisonPill と ActorSystem::stop で target が止まる。止まる前に受信キューに入ったふつうのメッセージの数だけ、target 宛ての DeadLetter が届き、watcher に Terminated が一度届く",
+    "reach": {
+      "detail": "identifyIsAnsweredByTheTargetTest・killStopsTheWatchedTargetTest・stopLeavesTheQueueToDeadLettersTest を本物の 2 つの probe で再生し、各段の状態が一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47494583975/job/145594701941"
+    },
+    "rust": {
+      "target": "bug-1192",
+      "replay": "test-actor-auto-receive-kill-mutant",
+      "fixture_key": "killStopsTheWatchedTargetTest",
+      "detail": "sendKill の段で、変異 kill_is_a_message は running=true を期待する。実装は止まって running=false になるため再生を退けた。identify_is_a_message は sendIdentify の段で、queue_is_kept は止める段で、同じく退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47494583975/job/145594701941"
+    },
+    "before_fix": {
+      "target": "bug-1192",
+      "commit": "73e793e1fbd1f48f82848c69e15d2392ea5aa9ac",
+      "detail": "修正前は identifyIsAnsweredByTheTargetTest の sendIdentify の段で identified=0 のまま（Identify が受信キューに入る）になり、正の run の再生が失敗した。3 つの負の対照も、修正前の probe が変異の側に従ったため失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47493183645/job/145590320626"
+    },
+    "quint": {
+      "target": "bug-1192",
+      "run": "bugQueueIsKeptTest",
+      "invariant": "queueLeftToDeadLetters",
+      "detail": "修正前を表す stopBugKeepsTheQueue は止まった target の受信キューを dead letters に送らず、queueLeftToDeadLetters と invariant が破れることを、quint test の run が expect(not(...)) で示して通った。identify_is_a_message と kill_is_a_message は invariant では捕えず、Rust の再生が退ける",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487643"
+    }
+  }
+}

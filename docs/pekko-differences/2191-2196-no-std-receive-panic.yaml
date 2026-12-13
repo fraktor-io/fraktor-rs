@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない。オーナー承認 2026-12-09）
+topic: '`no_std` 既定 host の純粋 `receive*` / `map` 内 `panic!` と `Err(ActorError)` 監督合流'
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala`、`actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala`'
+current_behavior: '`no_std` 既定 host（`NoopExecutionHost`、`catcher = None`）では純粋 `receive*` / `map` 内の `panic!` は非捕捉のまま呼び手へ巻き戻る一方、Classic `Actor` 全 5 フックの `Err(ActorError)`・Typed `Behaviors::try_*`＋`Behaviors::supervise(...).on_failure::<E>`（`resume` / `stop` / `restart` / `restart_with_backoff`）・`DeathPactException` は `no_std` でも `std` と同一経路で 100% 監督合流する（`tools/no-std-reentry-verify/tests/no_std_supervision_test.rs`）'
+issue: '#2191・#2196'
+resolution_plan: 直さない（環境の違い、オーナー承認 2026-12-09）
+status: —

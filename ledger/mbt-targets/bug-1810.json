@@ -1,0 +1,17 @@
+{
+  "issue": 1810,
+  "behavior": "event stream の publish（購読と log の配送、unsubscriber の debug の記録）と ActorEventBus の publish は、原典の noSender から送る。アクターの購読者は sender() に系の dead letters を、function reference の購読者は None を受ける",
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "module": "event_stream_subscriptions",
+  "run": "publishFromNoSenderTest",
+  "replay": "event-stream-subscriptions-no-sender",
+  "evidence": {
+    "operation": "2つの function reference を同じ分類に購読させて publish し、ロガーを Info で始めて Info を publish する",
+    "observation": "購読者とロガーは送り手 None でイベントを受け、購読者自身を送り手として受けない",
+    "pending": {
+      "quint": "bugPublishFromSubscriberBreaksTheInvariantTest（event_stream_subscriptions.qnt と actor_event_bus_order.qnt）で not(invariant) を手元の quint test で確かめる。CI の記録はまだない",
+      "rust": "再生 event-stream-subscriptions-mutants が変異 publish-from-the-subscriber を Publish の段の senders の食い違いで、再生 actor-event-bus-order-publish-from-subscriber が stepBugPublishFromSubscriber の版を bugPublishFromSubscriber の段の lastSenders の食い違いで退ける。CI の記録はまだない",
+      "before_fix": "3箇所の送り手を購読者自身に戻すと、event_stream_test と actor_event_bus_test の送り手の試験が落ちることを手元で確かめる。CI の記録はまだない"
+    }
+  }
+}

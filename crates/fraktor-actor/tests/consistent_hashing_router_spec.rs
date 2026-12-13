@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Pekko v2.0.0 parity tests for `ConsistentHash`, `ConsistentHashingPool`,
+//! and `ConsistentHashingGroup` (`ConsistentHashingRouterSpec.scala`, #1254).
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::deploy::{
+  Deployer, DeploymentSection, GroupKind, NumberOfInstances, RouterSelection,
+};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::{
+  Actor, ActorContext, DeadLetter, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
+};
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::{
+  Broadcast, ConsistentHash, ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
+  GetRoutees, Routees,
+};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+struct EchoActor;
+
+impl Actor for EchoActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let sender = context.sender();
+    if message.is::<ConsistentHashableEnvelope>() {
+      context.tell(&sender, String::from("Unexpected envelope"));
+    } else {
+      context.tell(&sender, context.self_ref());
+    }
+    Ok(())
+  }
+}
+
+struct KeyedMsg {
+  key: ConsistentHashKey,
+}
+
+impl ConsistentHashable for KeyedMsg {
+  fn consistent_hash_key(&self) -> ConsistentHashKey {
+    self.key.clone()
+  }
+}
+
+struct MappedMsg {
+  key: String,
+}
+
+type TestWorld = (ActorSystem, ActorRef, Arc<Mutex<Vec<Message>>>, Arc<Mutex<Vec<DeadLetter>>>);
+
+fn new_system(name: &str, deployments: &[(&str, DeploymentSection)]) -> TestWorld {
+  let mut system = if deployments.is_empty() {
+    ActorSystem::new(name, Arc::new(ChannelBoundary::new()))
+  } else {
+    let deployer =
+      Deployer::from_sections(deployments.iter().map(|(path, section)| (String::from(*path), section.clone())))
+        .expect("valid deployments");
+    ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), ActorSystemSetup::empty().with_setup(deployer))
+  };
+  let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
+  let probe = system.function_ref("probe", {
+    let replies = replies.clone();
+    move |_, message| replies.lock().unwrap().push(message)
+  });
+  let letters: Arc<Mutex<Vec<DeadLetter>>> = Arc::default();
+  let collector = system.function_ref("dead-letter-collector", {
+    let letters = letters.clone();
+    move |_, message| letters.lock().unwrap().push(message.downcast_ref::<DeadLetter>().unwrap().clone())
+  });
+  assert!(system.event_stream().subscribe(Some(collector), EventClass::of::<DeadLetter>()));
+  (system, probe, replies, letters)
+}
+
+#[test]
+#[should_panic(expected = "virtualNodesFactor must be >= 1")]
+fn consistent_hash_rejects_zero_virtual_nodes_factor() {
+  let _ring = ConsistentHash::new(["node-a"], 0);
+}
+
+#[test]
+fn consistent_hash_is_order_independent_and_updates_on_add_remove() {
+  let ring_ab = ConsistentHash::new(["node-a", "node-b", "node-c"], 10);
+  let ring_cb = ConsistentHash::new(["node-c", "node-b", "node-a"], 10);
+  for key in ["alpha", "beta", "gamma", "delta", "epsilon"] {
+    assert_eq!(ring_ab.node_for_str(key), ring_cb.node_for_str(key));
+  }
+  let shrunk = ring_ab.remove(&"node-b");
+  for key in ["alpha", "beta", "gamma", "delta", "epsilon"] {
+    assert_ne!(shrunk.node_for_str(key), Some(&"node-b"));
+  }
+  let grown = shrunk.add("node-b");
+  for key in ["alpha", "beta", "gamma", "delta", "epsilon"] {
+    assert_eq!(grown.node_for_str(key), ring_ab.node_for_str(key));
+  }
+}
+
+#[test]
+fn consistent_hashing_pool_selects_by_hashable_and_unwraps_envelope() {
+  let (mut system, probe, replies, letters) = new_system("ConsistentHashPoolSpec", &[]);
+  let router = system.actor_of(
+    Props::new(|| EchoActor)
+      .with_router(RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 17 }, 3)),
+  );
+  system.run_until_idle();
+
+  router.tell(GetRoutees, probe.clone());
+  system.run_until_idle();
+  let routees = replies.lock().unwrap().pop().expect("GetRoutees reply");
+  assert_eq!(routees.downcast_ref::<Routees>().expect("Routees").routees().len(), 3);
+
+  router.tell(Message::from_hashable(KeyedMsg { key: ConsistentHashKey::from("a") }), probe.clone());
+  system.run_until_idle();
+  let dest_a = replies.lock().unwrap().pop().expect("reply A").downcast_ref::<ActorRef>().expect("ActorRef").clone();
+
+  router.tell(ConsistentHashableEnvelope::new("AA", "a"), probe.clone());
+  system.run_until_idle();
+  let dest_env = replies
+    .lock()
+    .unwrap()
+    .pop()
+    .expect("envelope reply")
+    .downcast_ref::<ActorRef>()
+    .expect("envelope stripped before routee")
+    .clone();
+  assert_eq!(dest_a, dest_env);
+
+  router.tell("unmapped-plain-message", probe.clone());
+  system.run_until_idle();
+  assert!(replies.lock().unwrap().is_empty());
+  assert_eq!(letters.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn consistent_hashing_pool_uses_hash_mapping_and_deployment_fallback() {
+  let section = DeploymentSection {
+    router: RouterSelection::ConsistentHashingPool.into(),
+    nr_of_instances: NumberOfInstances::Value(5).into(),
+    ..DeploymentSection::empty()
+  };
+  let (mut system, probe, replies, _letters) = new_system("ConsistentHashMappingSpec", &[("/router2", section)]);
+
+  let mapping = ConsistentHashMapping::new(|message| {
+    message.downcast_ref::<MappedMsg>().map(|msg| ConsistentHashKey::from(msg.key.as_str()))
+  });
+  let router = system
+    .actor_of_named(
+      Props::new(|| EchoActor).with_router(
+        RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 0 }, 1).with_hash_mapping(mapping),
+      ),
+      "router2",
+    )
+    .expect("router2 created");
+  system.run_until_idle();
+
+  router.tell(GetRoutees, probe.clone());
+  system.run_until_idle();
+  let routees = replies.lock().unwrap().pop().expect("GetRoutees reply");
+  assert_eq!(routees.downcast_ref::<Routees>().expect("Routees").routees().len(), 5);
+
+  router.tell(MappedMsg { key: String::from("key-1") }, probe.clone());
+  system.run_until_idle();
+  let dest_mapped = replies.lock().unwrap().pop().expect("mapped reply").downcast_ref::<ActorRef>().unwrap().clone();
+
+  router.tell(ConsistentHashableEnvelope::new("payload", "key-1"), probe.clone());
+  system.run_until_idle();
+  let dest_env = replies.lock().unwrap().pop().expect("env reply").downcast_ref::<ActorRef>().unwrap().clone();
+  assert_eq!(dest_mapped, dest_env);
+}
+
+#[test]
+fn consistent_hashing_group_routes_and_broadcasts_and_from_config_works() {
+  let group_section = DeploymentSection {
+    router: RouterSelection::ConsistentHashingGroup.into(),
+    routees_paths: vec![String::from("/user/w1"), String::from("/user/w2"), String::from("/user/w3")].into(),
+    ..DeploymentSection::empty()
+  };
+  let (mut system, probe, replies, _letters) =
+    new_system("ConsistentHashGroupSpec", &[("/group-from-config", group_section)]);
+  let w1 = system.actor_of_named(Props::new(|| EchoActor), "w1").expect("w1");
+  let w2 = system.actor_of_named(Props::new(|| EchoActor), "w2").expect("w2");
+  let w3 = system.actor_of_named(Props::new(|| EchoActor), "w3").expect("w3");
+  system.run_until_idle();
+
+  let paths = vec![w1.path().to_string(), w2.path().to_string(), w3.path().to_string()];
+  let mapping = ConsistentHashMapping::new(|message| {
+    message.downcast_ref::<MappedMsg>().map(|msg| ConsistentHashKey::from(msg.key.as_str()))
+  });
+  let group = system.actor_of(Props::empty().with_group_router(
+    GroupRouterConfig::new(GroupKind::ConsistentHashing { virtual_nodes_factor: 10 }, paths).with_hash_mapping(mapping),
+  ));
+  system.run_until_idle();
+
+  group.tell(MappedMsg { key: String::from("group-k") }, probe.clone());
+  group.tell(ConsistentHashableEnvelope::new("v", "group-k"), probe.clone());
+  system.run_until_idle();
+  let items = replies.lock().unwrap().drain(..).collect::<Vec<_>>();
+  assert_eq!(items.len(), 2);
+  assert_eq!(items[0].downcast_ref::<ActorRef>().unwrap(), items[1].downcast_ref::<ActorRef>().unwrap());
+
+  group.tell(Broadcast::new("ping"), probe.clone());
+  system.run_until_idle();
+  assert_eq!(replies.lock().unwrap().drain(..).count(), 3);
+
+  let from_cfg = system
+    .actor_of_named(Props::empty().with_from_config(FromConfig::default()), "group-from-config")
+    .expect("from_cfg");
+  system.run_until_idle();
+  from_cfg.tell(ConsistentHashableEnvelope::new("hello", "k"), probe);
+  system.run_until_idle();
+  assert_eq!(replies.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn consistent_hashing_unwraps_only_outer_envelope_preserving_inner_broadcast() {
+  let (mut system, probe, replies, _letters) = new_system("ConsistentHashNestedBroadcastSpec", &[]);
+  struct InspectActor;
+  impl Actor for InspectActor {
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let sender = context.sender();
+      context.tell(&sender, message.is::<Broadcast>());
+      Ok(())
+    }
+  }
+  let router = system.actor_of(
+    Props::new(|| InspectActor)
+      .with_router(RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 10 }, 2)),
+  );
+  system.run_until_idle();
+
+  router.tell(ConsistentHashableEnvelope::new(Broadcast::new("inner"), "key-b"), probe);
+  system.run_until_idle();
+
+  let got = replies.lock().unwrap().pop().expect("routee reply");
+  assert_eq!(got.downcast_ref::<bool>(), Some(&true));
+}

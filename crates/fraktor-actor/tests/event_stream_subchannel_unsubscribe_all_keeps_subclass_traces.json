@@ -1,0 +1,3 @@
+{
+"bugUnsubscribeAllKeepsSubclassBreaksInvariantTest":[{"action":"init","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}},{"action":"subscribe(Present({ who: A3 }), Cc)","observed":{"delivered":{"#set":[]},"mutated":true,"outcome":{"tag":"Changed","value":{"value":true}}}},{"action":"bugUnsubscribeAllKeepsSubclass(A3)","observed":{"delivered":{"#set":[]},"mutated":true,"outcome":{"tag":"Ok","value":{"#tup":[]}}}},{"action":"publish(CcAtBt)","observed":{"delivered":{"#set":[{"tag":"A3","value":{"#tup":[]}}]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}}]
+}

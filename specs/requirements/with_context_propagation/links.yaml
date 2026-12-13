@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: with_context_propagation
+domain_code: SWC
+quint:
+  spec: crates/fraktor-stream-kernel/specs/with_context_propagation.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+scenarios:
+  SCN-SWC-001:
+    quint_runs:
+    - withContextTransformAndSideOpsTest
+    - withContextCoreOpsTest
+    quint_invariants:
+    - ctxPreservedAcrossMapAndFilter
+    - mapConcatDuplicatesOriginCtx
+    - groupedCtxLenEqualsElemLen
+    - alsoToSeparatesElemAndCtx
+    - unsafeDataViaMaintainsPairing
+    quint_actions:
+    - mapOrFilterPreserveCtx
+    - mapConcatDuplicateCtx
+    - groupEmitPair
+    - alsoToElemSide
+    - alsoToCtxSide
+    - unsafeDataViaStep
+    mbt_replays:
+    - mbt-replays/stream-with-context-propagation.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/SourceWithContext.scala:109-175
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala:121-164
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:120-340
+negative_control_runs:
+  bugSwapCtxBetweenElementsTest:
+    ears_ids:
+    - EARS-SWC-001
+    breaks:
+    - ctxPreservedAcrossMapAndFilter
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugDropCtxOnMapConcatTest:
+    ears_ids:
+    - EARS-SWC-002
+    breaks:
+    - mapConcatDuplicatesOriginCtx
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugMismatchGroupedCtxLenTest:
+    ears_ids:
+    - EARS-SWC-003
+    breaks:
+    - groupedCtxLenEqualsElemLen
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugLeakCtxIntoAlsoToElemTest:
+    ears_ids:
+    - EARS-SWC-004
+    breaks:
+    - alsoToSeparatesElemAndCtx
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugBreakUnsafeDataViaPairingTest:
+    ears_ids:
+    - EARS-SWC-005
+    breaks:
+    - unsafeDataViaMaintainsPairing
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: get created from Source.asSourceWithContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: get created from a source of tuple2
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: be able to get turned back into a normal Source
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: add only the requested operators to the Java DSL graph
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through contexts using map and filter
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through contexts using additional filtering operators
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through contexts using truncating operators
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through all data when using alsoTo
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through all data when using alsoToContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through all data when using wireTap
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through all data when using wireTapContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through contexts via a FlowWithContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through contexts via mapConcat
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: pass through a sequence of contexts per element via grouped
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: be able to change materialized value via mapMaterializedValue
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: be able to map error via mapError
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: keep the same order for data and context when using unsafeDataVia
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala
+  case: Apply a viaFlow with optional elements using unsafeOptionalVia
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: get created from Flow.asFlowWithContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: be able to map materialized value via FlowWithContext.mapMaterializedValue
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: be able to map error via FlowWithContext.mapError
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through contexts using additional filtering operators
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through contexts using truncating operators
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through all data when using alsoTo
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through all data when using alsoToContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through all data when using wireTap
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: pass through all data when using wireTapContext
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: keep the same order for data and context when using unsafeDataVia
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala
+  case: Apply a viaFlow with optional elements using unsafeOptionalVia
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
+  case: log each element
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
+  case: allow extracting value to be logged
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala
+  case: allow disabling element logging
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+  case: be able to commit on offset change
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+  case: only commit filtered offsets on offset change
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+  case: only commit after mapConcat on offset change
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+  case: commit offsets after grouped on offset change
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala
+  case: commit offsets after mapConcat + grouped on offset change
+  scenarios:
+  - SCN-SWC-001
+  gaps:
+  - GAP-SWC-001
+gaps:
+- id: GAP-SWC-001
+  kind: unported-stage6
+  issue: '#1893'
+  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6G で実施
+- id: GAP-SWC-002
+  kind: cross-stage-dependency
+  issue: '#1898'
+  note: FlowWithContextLogSpec の log 検証は段 9（#1898）のログ基盤着地後に検証
+- id: GAP-SWC-003
+  kind: cross-stage-dependency
+  issue: '#1891'
+  note: FlowWithContext.unsafeDataVia の Unzip/Zip 接続は段 5（#1891）依存

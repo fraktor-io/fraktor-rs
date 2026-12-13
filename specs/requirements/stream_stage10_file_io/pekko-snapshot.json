@@ -1,0 +1,116 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 58,
+          "name": "write lines to a file"
+        },
+        {
+          "line": 68,
+          "name": "create new file if not exists"
+        },
+        {
+          "line": 78,
+          "name": "write into existing file without wiping existing data"
+        },
+        {
+          "line": 97,
+          "name": "by default replace the existing file"
+        },
+        {
+          "line": 114,
+          "name": "allow appending to file"
+        },
+        {
+          "line": 131,
+          "name": "allow writing from specific position to the file"
+        },
+        {
+          "line": 169,
+          "name": "use dedicated blocking-io-dispatcher by default"
+        },
+        {
+          "line": 190,
+          "name": "allow overriding the dispatcher using Attributes"
+        },
+        {
+          "line": 209,
+          "name": "complete materialized future with an exception when upstream fails"
+        },
+        {
+          "line": 226,
+          "name": "complete with failure when file cannot be open"
+        }
+      ],
+      "lines": 250
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 103,
+          "name": "read contents from a file"
+        },
+        {
+          "line": 139,
+          "name": "complete future even when abrupt termination happened"
+        },
+        {
+          "line": 153,
+          "name": "read partial contents from a file"
+        },
+        {
+          "line": 181,
+          "name": "be able to read not whole file"
+        },
+        {
+          "line": 194,
+          "name": "complete only when all contents of a file have been signalled"
+        },
+        {
+          "line": 228,
+          "name": "onError with failure and return a failed IOResult when trying to read from file which does not exist"
+        },
+        {
+          "line": 241,
+          "name": "onError with failure and return a failed IOResult when trying to read from a directory instead of a file"
+        },
+        {
+          "line": 261,
+          "name": "count lines in real file (chunkSize = $chunkSize, readAhead = $readAhead)"
+        },
+        {
+          "line": 271,
+          "name": "complete materialized future with a failure if upstream fails"
+        },
+        {
+          "line": 278,
+          "name": "use dedicated blocking-io-dispatcher by default"
+        },
+        {
+          "line": 291,
+          "name": "allow overriding the dispatcher using Attributes"
+        },
+        {
+          "line": 307,
+          "name": "not signal onComplete more than once"
+        }
+      ],
+      "lines": 321
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala": {
+      "lines": 185
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala": {
+      "lines": 117
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/IOSources.scala": {
+      "lines": 156
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/FileIO.scala": {
+      "lines": 115
+    }
+  },
+  "ref": "v2.0.0"
+}

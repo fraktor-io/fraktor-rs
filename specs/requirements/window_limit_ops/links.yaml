@@ -1,0 +1,408 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: window_limit_ops
+domain_code: SWL
+quint:
+  spec: crates/fraktor-stream-kernel/specs/window_limit_ops.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+scenarios:
+  SCN-SWL-001:
+    quint_runs:
+    - groupedWeightedAndAdjacentTest
+    - groupedAdjacentSplitTest
+    quint_invariants:
+    - configBoundsValid
+    - groupedWeightedEmitsOnThreshold
+    - groupedAdjacentRespectsMaxWeight
+    quint_actions:
+    - gwPush
+    - gwComplete
+    - gaPushSameOrOverflow
+    - gaPushNewKey
+    - gaComplete
+    mbt_replays:
+    - mbt-replays/stream-window-limit-ops.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:798-854
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala:35-191
+  SCN-SWL-002:
+    quint_runs:
+    - slidingStepGtNTest
+    quint_invariants:
+    - slidingFlushOnlyWhenPartial
+    quint_actions:
+    - slidingPush
+    - slidingComplete
+    mbt_replays:
+    - mbt-replays/stream-window-limit-ops.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:891-946
+  SCN-SWL-003:
+    quint_runs:
+    - limitAndTakeTest
+    - takeCompletesOnNthTest
+    - dropTest
+    - intersperseStartInjectEndTest
+    quint_invariants:
+    - limitNegativeAlwaysFails
+    - takeNeverEmitsMoreThanN
+    - intersperseExactCount
+    quint_actions:
+    - limitPush
+    - takePush
+    - dropPush
+    - interspersePush
+    - intersperseComplete
+    mbt_replays:
+    - mbt-replays/stream-window-limit-ops.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:353-406
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:757-797
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:855-890
+negative_control_runs:
+  bugAcceptZeroConfigTest:
+    ears_ids:
+    - EARS-SWL-001
+    breaks:
+    - configBoundsValid
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugGroupedFailsToFlushAtThresholdTest:
+    ears_ids:
+    - EARS-SWL-002
+    breaks:
+    - groupedWeightedEmitsOnThreshold
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugGroupedAdjacentExceedsMaxTest:
+    ears_ids:
+    - EARS-SWL-003
+    breaks:
+    - groupedAdjacentRespectsMaxWeight
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugSlidingFlushesWhenStepGtNTest:
+    ears_ids:
+    - EARS-SWL-004
+    breaks:
+    - slidingFlushOnlyWhenPartial
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugLimitAllowsExceedingMaxTest:
+    ears_ids:
+    - EARS-SWL-005
+    breaks:
+    - limitNegativeAlwaysFails
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugTakeEmitsExtraTest:
+    ears_ids:
+    - EARS-SWL-006
+    breaks:
+    - takeNeverEmitsMoreThanN
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugIntersperseDropsDelimitersTest:
+    ears_ids:
+    - EARS-SWL-007
+    breaks:
+    - intersperseExactCount
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
+  case: group evenly
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala
+  case: group with rest
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: produce no group (empty sink sequence) when source is empty
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: always exhaust a source into a single group if cost is 0
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: exhaust source into one group if minWeight equals the accumulated cost of
+    the source
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: exhaust a source into one group if minWeight is greater than the accumulated
+    cost of source
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: emit a group each time the grouped weight is greater than minWeight
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: not emit group when grouped weight is less than minWeight and upstream has
+    not completed
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: fail during stream initialization when minWeight is negative
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: fail during stream initialization when minWeight is 0
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala
+  case: fail the stage when costFn has a negative result
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: produce no group when source is empty
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: group adjacent elements by predicate
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: group adjust elements by leading char
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: be able to act like bufferUntilChanged
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: Be able to limit the chunk size
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: Be able to handle single heavy weighted element
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: fail when costFn throws and supervision decides to stop
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: fail when costFn throws with default supervision strategy
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: resume when costFn throws and keep surrounding groups
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: restart when costFn throws and drop current in-progress group
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: fail when groupedAdjacentBy key function throws and supervision decides to
+    stop
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: resume when groupedAdjacentBy key function throws and skip offending elements
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: resume when the key function throws on the last element and flush the kept
+    group at completion
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala
+  case: restart when groupedAdjacentBy key function throws and drop current group
+  scenarios:
+  - SCN-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
+  case: behave just like collections sliding with step < window
+  scenarios:
+  - SCN-SWL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
+  case: behave just like collections sliding with step == window
+  scenarios:
+  - SCN-SWL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
+  case: behave just like collections sliding with step > window
+  scenarios:
+  - SCN-SWL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala
+  case: work with empty sources
+  scenarios:
+  - SCN-SWL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  case: produce empty sequence when source is empty and n = 0
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  case: produce output that is identical to the input when n = input.length
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  case: produce output that is identical to the input when n > input.length
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  case: produce n messages before throwing a StreamLimitReachedException when n <
+    input.size
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
+  case: throw a StreamLimitReachedException when n < 0
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  case: produce empty sequence regardless of cost when source is empty and n = 0
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  case: always exhaust a source regardless of n (as long as n > 0) if cost is 0
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  case: exhaust source if n equals to input length and cost is 1
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  case: exhaust a source if n >= accumulated cost
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala
+  case: throw a StreamLimitReachedException when n < accumulated cost
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala
+  case: take
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala
+  case: not take anything for negative n
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala
+  case: complete eagerly when zero or less is taken independently of upstream completion
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  case: take while predicate is true
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  case: complete the future for an empty stream
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  case: can be used to implemented takeUntil
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  case: continue if error
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala
+  case: emit the element that caused the predicate to return false and then no more
+    with inclusive set
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropSpec.scala
+  case: drop
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropSpec.scala
+  case: not drop anything for negative n
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
+  case: drop while predicate is true
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
+  case: complete the future for an empty stream
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
+  case: continue if error
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala
+  case: restart with strategy
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
+  case: remove duplicated elements
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
+  case: only distinct with the previous element
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
+  case: continue if error
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala
+  case: restart if error
+  gaps:
+  - GAP-SWL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: inject element between existing elements
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: inject element between existing elements, when downstream is fold
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: inject element between existing elements, and surround with []
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: demonstrate how to prepend only
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: surround empty stream with []
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: surround single element stream with []
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: complete the stage when the Source has been completed
+  scenarios:
+  - SCN-SWL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala
+  case: complete the stage when the Sink has been cancelled
+  scenarios:
+  - SCN-SWL-003
+gaps:
+- id: GAP-SWL-001
+  issue: '#1889'
+  reason: TakeWhile(predicate/inclusive)・DropWhile・DropRepeated の述語/等価判定は段 4D 実装時に詳細モデル・MBT
+    へ接続する

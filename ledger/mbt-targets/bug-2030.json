@@ -1,0 +1,18 @@
+{
+  "issue": 2030,
+  "behavior": "終わった ask の返信アドレスへの送信は、返事の後でも止めた後でも、1件ずつ DeadLetter として dead letters に出る",
+  "spec": "crates/fraktor-actor/specs/temporary_reply.qnt",
+  "module": "temporary_reply",
+  "run": "askReplyAfterReplyTest",
+  "replay": "temporary-reply-ask-stop",
+  "evidence": {
+    "operation": "responder に ask し、responder が保つ返信アドレスに返事を送って ask を終えてから、同じアドレスにもう2回送る。止めた後のアドレスへの送信も askStopFromSystemTest で見る",
+    "observation": "終わった後の送信ごとに、返信アドレスを宛先とする DeadLetter が1件ずつ出る",
+    "pending": {
+      "reach": "stopping_an_ask_reply_address_mbt が askReplyAfterReplyTest と askStopFromSystemTest を本物の返信アドレスで再生し、手元で通った。CI の run の記録はまだない",
+      "quint": "quint test の askReplyAfterReplyTest と askStopFromSystemTest が askDeadLetterInvariant を含む invariant で通った。CI の記録はまだない",
+      "rust": "temporary_reply_rejects_each_mutant が変異 ask-late-reply-dropped を、2回目の Reply の段の askDeadLetters の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "直しを外した版で ask_reply_after_end_test の2件が dead letter 0 件で落ちることを手元で確かめた。CI の記録はない"
+    }
+  }
+}

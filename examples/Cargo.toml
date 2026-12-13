@@ -1,0 +1,38 @@
+[package]
+name = "fraktor-examples"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+# Without `std` only the library builds (the thumbv7em check); the examples and tests need `std`.
+std = ["dep:fraktor-actor-typed"]
+tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
+
+[dependencies]
+fraktor-actor-kernel = { path = "../crates/fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../crates/fraktor-actor-port" }
+fraktor-actor-typed = { path = "../crates/fraktor-actor-typed", optional = true }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
+
+[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+fraktor-actor = { path = "../crates/fraktor-actor" }
+fraktor-actor-adaptor-std = { path = "../crates/fraktor-actor-adaptor-std" }
+fraktor-stream-kernel = { path = "../crates/fraktor-stream-kernel" }
+fraktor-testkit = { path = "../crates/fraktor-testkit" }
+fraktor-testkit-typed = { path = "../crates/fraktor-testkit-typed" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[example]]
+name = "adaptor_tokio_hello"
+required-features = ["tokio"]

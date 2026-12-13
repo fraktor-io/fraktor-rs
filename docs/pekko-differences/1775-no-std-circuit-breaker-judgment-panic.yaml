@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: '`no_std` で CircuitBreaker の呼び出しの決着の中の利用者のコードが panic したとき'
+pekko_source: '`pattern/CircuitBreaker.scala:814-853`（呼び出しタイマーと完了のコールバックは `parasitic` かブレーカーの executor で走り、Scala 2.13 の `Promise` の `Transformation.handleFailure` が投げた値を `reportFailure` に回して続ける）'
+current_behavior: std では原典どおり、呼び出しの決着の中で走る利用者のコード（失敗判定 `define_failure`、計数で走るインラインの遷移リスナー、呼び出しの成功・失敗・タイムアウトのリスナー、タイマーが起こす `Waker`）の panic を実行ホストの `catch` で捕まえ、ブレーカーの executor に報告し、それより前に済んだ計数は残したまま、呼び出しの結果を返し、後のタイムアウトの通知と同じティックのほかのタイマーを続ける。報告そのものの panic も捕まえる。ただし、executor の報告が panic し、かつ報告に渡した panic の値の `Drop` も panic するときは、巻き戻しの中の二重の panic になり、std でもプロセスが abort して続かない。`no_std` の実行ホストが panic を捕まえない構成では、これらの panic はターゲットの panic の設定に従い、unwind の構成ではタイマーを走らせたスケジューラーのティック（または呼び出しを poll した呼び手）まで巻き戻り、abort の構成では処理が終わる。前例は `336-no-std-catcher.yaml`・`737-no-std-fatal-panic.yaml`・`2191-2196-no-std-receive-panic.yaml` と同じ種類の環境の違い。
+issue: '#1775'
+resolution_plan: 直さない（環境の違い）
+status: —

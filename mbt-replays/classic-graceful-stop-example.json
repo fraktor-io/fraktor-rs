@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_graceful_stop_example.qnt",
+  "source": "examples/tests/classic_graceful_stop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "mode": "fixture",
+  "package": "fraktor-examples",
+  "target": "classic_graceful_stop_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "classic_graceful_stop_replays",
+  "fixture": "examples/tests/fixtures/classic_graceful_stop_example_traces.json",
+  "negative_controls": [
+    "classic-graceful-stop-example-dropped-job",
+    "classic-graceful-stop-example-unrefused-late-job",
+    "classic-graceful-stop-example-stop-on-shutdown"
+  ],
+  "target_files": [
+    "examples/src/classic_graceful_stop/coordinator.rs"
+  ]
+}

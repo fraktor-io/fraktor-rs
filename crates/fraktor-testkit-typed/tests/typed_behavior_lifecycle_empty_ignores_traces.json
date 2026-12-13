@@ -1,0 +1,3 @@
+{
+"bugEmptyIgnoresTest":[{"action":"init","actor":{"alive":false,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"spawn(\"empty\")","actor":{"alive":true,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}},{"action":"bugEmptyIgnores","actor":{"alive":true,"factoryCalls":0,"postStops":0,"handled":0,"unhandled":0}}]
+}

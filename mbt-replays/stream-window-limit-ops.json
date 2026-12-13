@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/window_limit_ops.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "window_limit_ops_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "window_limit_ops_runs_replay",
+  "selection_tracking_issue": 1889
+}

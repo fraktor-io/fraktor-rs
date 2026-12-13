@@ -1,0 +1,18 @@
+{
+  "issue": 1641,
+  "behavior": "ActorEventBus の unsubscribe は、Pekko の実装と同じく、組を消すたびに購読者の watch を外して unregistered watch を出す。部分の解除の後に止まった購読者は dissociate されず、残りの組は残って publish は止まった購読者に dead letter として届く",
+  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "module": "actor_event_bus_order",
+  "run": "partialUnsubscribeUnwatchesTest",
+  "replay": "actor-event-bus-order",
+  "evidence": {
+    "operation": "購読者を2つの classifier に subscribe し、片方を unsubscribe してから購読者を止め、同じ組の subscribe と残りの組の unsubscribe を呼ぶ",
+    "observation": "止まった購読者の残りの組は表に残り、publish は止まっていない購読者にだけ表の順に届き、同じ組の subscribe は false、残りの組の unsubscribe は true を返す（再生が比べるのは classifier ごとの表の集合と順の対。watch が外れることは Quint のモデルの watched と actor_event_bus_unwatch_timing_test の debug の観測で確かめる）",
+    "pending": {
+      "reach": "actor_event_bus_order_matches_quint_spec の再生は手元の cargo test（--include-ignored）で確かめる。CI の run の記録はまだない",
+      "quint": "stepBugUnsubscribeKeepsWatch で invariant が破れることを手元の quint run で、bugUnsubscribeKeepsWatchBreaksTheInvariantTest で not(invariant) を手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "rust_rejects_traces_that_keep_the_watch_until_the_last_pair が stepBugUnsubscribeKeepsWatch の版を stop の段の members の違いで退けることを手元の cargo test で確かめる。CI の run の記録はまだない",
+      "before_fix": "actor_event_bus.rs を修正前（最後の組でだけ watch を外す）に戻すと、正の再生と actor_event_bus_unwatch_timing_test の2件が落ちることを手元で確かめる。CI の run の記録はまだない"
+    }
+  }
+}

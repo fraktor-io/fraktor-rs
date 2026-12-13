@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_behavior_interceptor.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_behavior_interceptor_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_behavior_interceptor_mbt_test",
+  "test": "typed_behavior_interceptor_replays_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_behavior_interceptor_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-behavior-interceptor-mutants"
+  ]
+}

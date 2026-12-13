@@ -1,0 +1,38 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/executor.rs",
+    "crates/fraktor-actor-kernel-domain/src/executor/fatal_delivery_state.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/FatalDelivery.lean",
+    "tools/lean/FatalDelivery/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "FatalDelivery/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::executor::fatal_delivery_state::FatalDeliveryState::record_escape,crate::executor::fatal_delivery_state::FatalDeliveryState::begin_handling,crate::executor::fatal_delivery_state::FatalDeliveryState::request_shutdown,crate::executor::fatal_delivery_state::FatalDeliveryState::begin_shutdown,crate::executor::fatal_delivery_state::FatalDeliveryState::finish,crate::executor::fatal_delivery_state::FatalDeliveryState::is_shutdown_requested",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "FatalDelivery.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/FatalDelivery/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/FatalDelivery/Funs.lean"
+      }
+    ]
+  }
+}

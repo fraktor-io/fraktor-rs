@@ -1,0 +1,18 @@
+{
+  "issue": 1588,
+  "behavior": "監督の logFailure（Restart・Stop の Error、Resume の Warning）と、preRestart・postStop・handleChildTerminated・postRestart の失敗の Error を、その場で呼ばれる購読者が受けて panic しても、publish の場で捨てる（原典 ActorCell.publish・SupervisorStrategy.publish）。子は再起動・再開され、失敗は系を駆動する呼び手へ巻き戻らない。アクター自身の log.error（LoggingAdapter 相当）は捨てず、購読者の失敗はそのアクターの失敗になる",
+  "spec": "crates/fraktor-actor/specs/debug_subscriber_failure.qnt",
+  "module": "debug_subscriber_failure",
+  "run": "failingSubscriberLeavesSupervisionTest",
+  "replay": "debug-subscriber-failure",
+  "evidence": {
+    "operation": "debug.autoreceive と debug.lifecycle を有効にし、failure catcher を持つ系で、Restart か Resume を選ぶ監督の下の子の Debug・Warning・Error ごとに panic する function_ref を購読させてから、子を restart_me・resume_me で失敗させ、子に自分で Error を出させる",
+    "observation": "子は restart_me で再起動され、resume_me で再開されて Identify に答え、自分の Error では購読者の panic で失敗して再起動される。run_until_idle へ panic は戻らない",
+    "pending": {
+      "reach": "debug_subscriber_failure_matches_quint_spec の再生は手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "stepBugUncaught で invariant が破れることを手元の quint run で、bugUncaughtRestartEscapesTest・bugUncaughtResumeEscapesTest・bugOverCaughtLogDirectTest を手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "stepBugUncaught の版を escaped の違いで、stepBugOverCaught の版を restarts の違いで再生が退けることを手元の cargo test で通したが、CI の run の記録はまだない",
+      "before_fix": "修正前の実装は監督の Error と Warning を failure catcher の外で publish するため、正の版の再生は購読者の panic で系が fatal になり、プロセスが終わって失敗する（手元で確かめた）。CI の run の記録はまだない"
+    }
+  }
+}

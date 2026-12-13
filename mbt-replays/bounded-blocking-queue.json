@@ -1,0 +1,24 @@
+{
+  "source": "crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "bounded_blocking_queue_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "test": "bounded_blocking_queue_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/bounded_blocking_queue_traces.json",
+  "excluded_runs": {
+    "bugSignalDroppedTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugPollNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugPutNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugNoRecheckTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugGivesUpAtDeadlineTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugPanicEmptiesTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugOfferTimeoutNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugPollTimeoutNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugRemoveNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugPeekRemovesTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）",
+    "bugDrainNoSignalTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として bounded-blocking-queue-mutants が退ける（quint test が検査する）"
+  }
+}

@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Type-erased request payload for `ActorContext::ask_erased`.
+
+use alloc::{boxed::Box, sync::Arc};
+use core::{
+  any::{Any, TypeId},
+  convert::Infallible,
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::routing::TimeoutException;
+
+use crate::{actor_ref::ActorRef, context::SentAsk};
+
+/// Erased ask response mapper (`Result<Res, TimeoutException> -> T`).
+use core::any;
+pub type ErasedAskResponseMapper<T> = Arc<dyn Fn(Result<Box<dyn Any + Send>, TimeoutException>) -> T + Send + Sync>;
+
+/// Erased ask request sender.
+///
+/// Receives an erased `reply_to` reference, sends the request to the target,
+/// and optionally returns an `Arc` clone of the request message for
+/// `Effect::AskInitiated` inspection.
+pub type ErasedAskRequestSender =
+  Box<dyn FnOnce(ActorRef<Box<dyn Any + Send>>) -> Option<Arc<dyn Any + Send + Sync>> + Send>;
+
+/// Type-erased description of an `ActorContext::ask` call.
+///
+/// Bundles the target, timeout, type metadata, request sender, and response
+/// mapper so `ActorContext::ask_erased` remains object-safe.
+pub struct AskRequest<T: 'static> {
+  target: ActorRef<Infallible>,
+  response_timeout: Duration,
+  response_type: TypeId,
+  response_type_name: &'static str,
+  request_type_name: &'static str,
+  send_request: ErasedAskRequestSender,
+  map_response: ErasedAskResponseMapper<T>,
+}
+
+impl<T: 'static> AskRequest<T> {
+  /// Erases the request and response types of an `ask` operation.
+  pub fn new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
+    target: &ActorRef<Req>,
+    response_timeout: Duration,
+    create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static,
+    map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static,
+  ) -> Self {
+    let target_ref = target.clone();
+    let target_nothing = target.to_nothing();
+    let send_request: ErasedAskRequestSender = Box::new(move |reply_to_erased| {
+      let req = create_request(reply_to_erased.typed::<Res>());
+      let copy = req.clone();
+      target_ref.tell(req);
+      Some(Arc::new(copy) as Arc<dyn Any + Send + Sync>)
+    });
+    let mapper: ErasedAskResponseMapper<T> = Arc::new(move |res| {
+      let typed = res.map(|boxed| *boxed.downcast::<Res>().expect("ask response type mismatch"));
+      map_response(typed)
+    });
+    Self {
+      target: target_nothing,
+      response_timeout,
+      response_type: TypeId::of::<Res>(),
+      response_type_name: any::type_name::<Res>(),
+      request_type_name: any::type_name::<Req>(),
+      send_request,
+      map_response: mapper,
+    }
+  }
+
+  /// Returns the target actor reference with its message type erased.
+  pub fn target(&self) -> &ActorRef<Infallible> {
+    &self.target
+  }
+
+  /// Returns the timeout configured for this ask.
+  pub fn response_timeout(&self) -> Duration {
+    self.response_timeout
+  }
+
+  /// Returns the `TypeId` of the expected response message.
+  pub fn response_type(&self) -> TypeId {
+    self.response_type
+  }
+
+  /// Returns the type name of the expected response message.
+  pub fn response_type_name(&self) -> &'static str {
+    self.response_type_name
+  }
+
+  /// Returns the type name of the request message.
+  pub fn request_type_name(&self) -> &'static str {
+    self.request_type_name
+  }
+
+  /// Returns the response mapper.
+  pub fn map_response(&self) -> &ErasedAskResponseMapper<T> {
+    &self.map_response
+  }
+
+  /// Consumes this request without sending it and returns its response mapper.
+  pub fn into_map_response(self) -> ErasedAskResponseMapper<T> {
+    self.map_response
+  }
+
+  /// Transforms the mapped target message type from `T` to `U`.
+  pub fn map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U> {
+    let prev = self.map_response;
+    let map_response: ErasedAskResponseMapper<U> = Arc::new(move |res| map(prev(res)));
+    AskRequest {
+      target: self.target,
+      response_timeout: self.response_timeout,
+      response_type: self.response_type,
+      response_type_name: self.response_type_name,
+      request_type_name: self.request_type_name,
+      send_request: self.send_request,
+      map_response,
+    }
+  }
+
+  /// Executes the request sender with `reply_to` and returns the sent ask
+  /// metadata, captured request message, and response mapper.
+  pub fn send(self, reply_to: ActorRef<Box<dyn Any + Send>>) -> SentAsk<T> {
+    let ask_message = (self.send_request)(reply_to);
+    SentAsk {
+      target: self.target,
+      response_timeout: self.response_timeout,
+      response_type: self.response_type,
+      response_type_name: self.response_type_name,
+      request_type_name: self.request_type_name,
+      ask_message,
+      map_response: self.map_response,
+    }
+  }
+}

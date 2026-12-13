@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# 要求のトレーサビリティの PR ごとの検査（#1826）。必須の検査にしない（必須にするかは1日分の報告を
+# 照合してからオーナーに確認する）。設計は docs/design/srs-ears-gherkin-pilot.md の 6 節。
+#
+# 見るのは、この変更が足した切れ目だけ：テストのマージコミット（pull_request）か、merge group の
+# この PR のコミットの第1親を base にして、base と head の指摘の差で落とす。ほかの PR が main に
+# 残した切れ目では落とさない。全体は requirements-trace-daily.yml が毎日見る。
+# 検証機はネットワークを使わない（原典はスナップショットと突き合わせる）。
+name: Requirements trace
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - specs/requirements/**
+      - crates/**
+      - docs/pekko-differences/**
+      - docs/verification/public-api-coverage.tsv
+      - docs/verification/public-api-evidence.json
+      - mbt-replays/**
+      - ledger/nodes.yaml
+      - tools/requirements-trace/**
+      - ledger/tools/spec_port_gaps_guard.py
+      - .github/workflows/requirements-trace*.yml
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+# 待ちの run は workflow の段で畳む（追い越された run は check run を残さない）。再実行は自分の group。
+concurrency:
+  group: >-
+    ${{ github.event_name == 'merge_group'
+      && format('requirements-trace-merge-group-{0}', github.event.merge_group.head_sha)
+      || github.run_attempt != '1' && format('requirements-trace-rerun-{0}', github.run_id)
+      || format('requirements-trace-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  trace:
+    name: Requirements trace (changed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Checker tests
+        run: |
+          uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace_test.py
+          uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/trace_daily_test.py
+      - name: Trace breaks this change adds
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace.py check \
+            | tee -a "$GITHUB_STEP_SUMMARY"

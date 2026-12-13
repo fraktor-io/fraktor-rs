@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_bus_cleanup.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_bus_cleanup_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "event-bus-cleanup-mutants"
+  ],
+  "test": "kernel_crate::kernel::event::actor_event_bus::tests::event_bus_cleanup_mbt_test::event_bus_cleanup_matches_quint"
+}

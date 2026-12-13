@@ -1,0 +1,41 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala": {
+      "lines": 114
+    },
+    "stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala": {
+      "lines": 108
+    },
+    "stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 41,
+          "name": "accept messages"
+        },
+        {
+          "line": 57,
+          "name": "obey protocol"
+        },
+        {
+          "line": 94,
+          "name": "obey protocol without specific ack message"
+        },
+        {
+          "line": 133,
+          "name": "send messages and complete"
+        },
+        {
+          "line": 146,
+          "name": "fail the stream"
+        },
+        {
+          "line": 157,
+          "name": "send message and ack"
+        }
+      ],
+      "lines": 177
+    }
+  },
+  "ref": "v2.0.0"
+}

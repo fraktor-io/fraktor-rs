@@ -1,0 +1,18 @@
+{
+  "issue": 2528,
+  "behavior": "FraktorSpec のリスナーは、イベントストリームから受信した一致ログをフィルターが有効な間だけ一件ずつ数える",
+  "spec": "crates/fraktor-testkit/specs/event_filter_intercept.qnt",
+  "module": "event_filter_intercept",
+  "run": "publisherCountsOnlyWhileMutedTest",
+  "replay": "event-filter-intercept",
+  "evidence": {
+    "operation": "実際の FraktorSpec のレジストリを有効にして、LogPublisher、EventStream::publish、アクターの Kill による失敗ログを発行し、停止した logger のメールボックスからログを排出する",
+    "observation": "一致したログを受信するごとに件数が一つ増える。停止した logger からの排出とフィルターの解除後は増えない。内側の intercept が正常終了した後もパニックした後も、元のレジストリで外側のフィルターが一致ログを数える",
+    "pending": {
+      "reach": "Quint と同じトレースを event-filter-intercept が Rust で再生する。CI の記録待ち",
+      "quint": "event-filter-intercept-mutants が publishPublisher、publishExecutor、flushLoggerMailbox、abortInner の変異で不変条件が破れた遷移を確認する。CI の記録待ち",
+      "rust": "event-filter-intercept-mutants が同じ4つの変異で Rust とモデルの一致件数の差を検出する。CI の記録待ち",
+      "before_fix": "spec_intercept_counts_log_publisher_warnings は修正前に expected 1 event(s) … but found 0 で失敗した。手元での再現のため CI の記録はない"
+    }
+  }
+}

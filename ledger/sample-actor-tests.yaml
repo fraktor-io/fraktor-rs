@@ -1,0 +1,131 @@
+nodes:
+- id: actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMActorTest.java
+  name: actor-tests:AbstractFSMActorTest
+  kind: test
+  pekko:
+    module: actor-tests
+    class: AbstractFSMActorTest
+    test_cases_approx: 1
+  status: unported
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: null
+    premise_flags: null
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: null
+    ported: null
+    passing: null
+    excluded: []
+  rust:
+    crate: null
+    test_file: null
+  goal: null
+- id: actor-tests/src/test/java/org/apache/pekko/actor/AbstractFSMWithStashActorTest.java
+  name: actor-tests:AbstractFSMWithStashActorTest
+  kind: test
+  pekko:
+    module: actor-tests
+    class: AbstractFSMWithStashActorTest
+    test_cases_approx: 1
+  status: unported
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: null
+    premise_flags: null
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: null
+    ported: null
+    passing: null
+    excluded: []
+  rust:
+    crate: null
+    test_file: null
+  goal: null
+- id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorConfigurationVerificationSpec.scala
+  name: actor-tests:ActorConfigurationVerificationSpec
+  kind: test
+  pekko:
+    module: actor-tests
+    class: ActorConfigurationVerificationSpec
+    test_cases_approx: 10
+  status: unported
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: null
+    premise_flags: null
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: null
+    ported: null
+    passing: null
+    excluded: []
+  rust:
+    crate: null
+    test_file: null
+  goal: null
+- id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorCreationPerfSpec.scala
+  name: actor-tests:ActorCreationPerfSpec
+  kind: test
+  pekko:
+    module: actor-tests
+    class: ActorCreationPerfSpec
+    test_cases_approx: 0
+  status: unported
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: null
+    premise_flags: null
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: null
+    ported: null
+    passing: null
+    excluded: []
+  rust:
+    crate: null
+    test_file: null
+  goal: null
+- id: actor-tests/src/test/java/org/apache/pekko/actor/ActorCreationTest.java
+  name: actor-tests:ActorCreationTest
+  kind: test
+  pekko:
+    module: actor-tests
+    class: ActorCreationTest
+    test_cases_approx: 17
+  status: unported
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: null
+    premise_flags: null
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: null
+    ported: null
+    passing: null
+    excluded: []
+  rust:
+    crate: null
+    test_file: null
+  goal: null

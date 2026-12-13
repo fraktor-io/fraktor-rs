@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_compression
+domain_code: RCP
+quint:
+  spec: crates/fraktor-remote-kernel/specs/remote_compression.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala
+scenarios:
+  SCN-RCP-001:
+    quint_runs:
+    - dictionaryRoundTripTest
+    quint_invariants: []
+    quint_actions: []
+    mbt_excluded_reason: dictionaryRoundTripTest は状態を持たない式の run で、遷移が無いので再生しない。quint test が式を検査し、Rust は compression_table_spec.rs の逆引き（should_invert）・0 始まり（enforce_to_start_allocating_from_0th_index）・欠番（should_not_allow_having_gaps_in_compression_ids）と、outbound_compression_spec.rs の未登録の照会（not_compress_unknown_actor_ref）が同じことを直接確かめる
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
+    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::enforce_to_start_allocating_from_0th_index
+    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_not_allow_having_gaps_in_compression_ids
+    - crates/fraktor-remote-kernel/tests/outbound_compression_spec.rs::not_compress_unknown_actor_ref
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:40-80
+    - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala:22-44
+  SCN-RCP-002:
+    quint_runs:
+    - advertiseAndReadNewTableTest
+    quint_invariants:
+    - lookupMatchesTable
+    quint_actions:
+    - advertise
+    - acknowledge
+    - readFrame
+    mbt_replays:
+    - mbt-replays/remote-compression.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:429-451
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-487
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:523-536
+  SCN-RCP-003:
+    quint_runs:
+    - retainedTablesAndWrapTest
+    quint_invariants:
+    - tableWindow
+    - cyclicVersions
+    - lookupMatchesTable
+    - failureMatchesQuery
+    quint_actions:
+    - acknowledge
+    - readFrame
+    mbt_replays:
+    - mbt-replays/remote-compression.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:333-374
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:434-465
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala:21-34
+    - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala:391-414
+  SCN-RCP-004:
+    quint_runs:
+    - advertisementRetryTest
+    quint_invariants:
+    - cyclicVersions
+    quint_actions:
+    - retryAdvertisement
+    mbt_replays:
+    - mbt-replays/remote-compression.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:392-397
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:550-573
+  SCN-RCP-005:
+    quint_runs:
+    - installSnapshotTest
+    - dictionaryRoundTripTest
+    quint_invariants:
+    - outboundSnapshot
+    - ackAfterInstall
+    quint_actions:
+    - beginInstall
+    - finishInstall
+    - writeFrame
+    mbt_replays:
+    - mbt-replays/remote-compression.json
+    mbt_excluded_reason: dictionaryRoundTripTest は状態を持たない式の run で再生しない。quint test と compression_table_spec.rs::should_invert が受ける。installSnapshotTest は再生する
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-578
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:105-116
+    - remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala:23-42
+  SCN-RCP-006:
+    quint_runs:
+    - newPeerClearsTablesTest
+    quint_invariants:
+    - currentUidOnly
+    - tablesBelongToPeer
+    quint_actions:
+    - changePeer
+    - readFrame
+    mbt_replays:
+    - mbt-replays/remote-compression.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-321
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:217-220
+    - remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala:63-121
+  SCN-RCP-007:
+    quint_runs:
+    - bucketBoundsTest
+    quint_invariants: []
+    quint_actions: []
+    mbt_excluded_reason: bucketBoundsTest は状態を持たない式の run で再生しない。quint test が式を検査し、Rust は compression_table_test.rs::indices_and_buckets_stay_in_range、Lean は bucket_within_width と bucket_at_1024_is_mathematical_remainder で範囲と計算結果を確認する
+    rust_tests:
+    - crates/fraktor-remote-kernel-domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
+    pekko_sources:
+    - remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java:233-243
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:399-403
+negative_control_runs:
+  bugKeepFourthOldTableTest:
+    ears_ids:
+    - EARS-RCP-004
+    breaks:
+    - tableWindow
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:363-374
+  bugSkipVersionWrapTest:
+    ears_ids:
+    - EARS-RCP-004
+    breaks:
+    - cyclicVersions
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:363-374
+  bugDecodeWithoutPromotingTest:
+    ears_ids:
+    - EARS-RCP-003
+    breaks:
+    - lookupMatchesTable
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:438-451
+  bugDecodeUnknownIndexTest:
+    ears_ids:
+    - EARS-RCP-002
+    breaks:
+    - lookupMatchesTable
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala:21-34
+  bugDecodeOldUidTest:
+    ears_ids:
+    - EARS-RCP-007
+    breaks:
+    - currentUidOnly
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+  bugMixVersionAndDictionaryTest:
+    ears_ids:
+    - EARS-RCP-006
+    breaks:
+    - outboundSnapshot
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-538
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:105-116
+  bugKeepTablesWhenPeerChangesTest:
+    ears_ids:
+    - EARS-RCP-007
+    breaks:
+    - tablesBelongToPeer
+    mbt_replays:
+    - mbt-replays/remote-compression-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-321
+    - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:217-220
+source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala
+  case: should invert
+  scenarios:
+  - SCN-RCP-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala
+  case: enforce to start allocating from 0th index
+  scenarios:
+  - SCN-RCP-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala
+  case: should not allow having gaps in compression ids (inversion would fail)
+  scenarios:
+  - SCN-RCP-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala
+  case: not compress unknown actor ref
+  scenarios:
+  - SCN-RCP-005
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala
+  case: compress previously registered actor ref
+  scenarios:
+  - SCN-RCP-005
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala
+  case: be dropped on system restart
+  scenarios:
+  - SCN-RCP-006
+  gaps:
+  - GAP-RCP-001
+gaps:
+- id: GAP-RCP-001
+  issue: '#179'
+  reason: CompressionTableSpec と OutboundCompressionSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-compression*.json に登録した。HandshakeShouldDropCompressionTableSpec は実 ActorSystem の再起動を要するため段 6 で移植し、#179 で追跡する。
+  ears_ids:
+  - EARS-RCP-001
+  - EARS-RCP-002
+  - EARS-RCP-003
+  - EARS-RCP-004
+  - EARS-RCP-005
+  - EARS-RCP-006
+  - EARS-RCP-007
+  - EARS-RCP-008

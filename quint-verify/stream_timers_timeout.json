@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt",
+  "main": "stream_timers_timeout",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 48,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

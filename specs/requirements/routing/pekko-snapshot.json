@@ -1,0 +1,297 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "listen"
+        }
+      ],
+      "lines": 72
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/BroadcastSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "broadcast message using !"
+        },
+        {
+          "line": 65,
+          "name": "broadcast message using ?"
+        }
+      ],
+      "lines": 98
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala": {
+      "cases": [
+        {
+          "line": 141,
+          "name": "be picked up from Props"
+        },
+        {
+          "line": 147,
+          "name": "be overridable in config"
+        },
+        {
+          "line": 153,
+          "name": "use routees.paths from config"
+        },
+        {
+          "line": 159,
+          "name": "be overridable in explicit deployment"
+        },
+        {
+          "line": 167,
+          "name": "be overridable in config even with explicit deployment"
+        },
+        {
+          "line": 175,
+          "name": "fail with an exception if not correct"
+        },
+        {
+          "line": 181,
+          "name": "not get confused when trying to wildcard-configure children"
+        },
+        {
+          "line": 190,
+          "name": "support custom router"
+        },
+        {
+          "line": 196,
+          "name": "load settings from config for local child router of system actor"
+        }
+      ],
+      "lines": 211
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/RandomSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "be able to shut down its instance"
+        },
+        {
+          "line": 57,
+          "name": "deliver messages in a random fashion"
+        },
+        {
+          "line": 92,
+          "name": "deliver a broadcast message using the !"
+        }
+      ],
+      "lines": 113
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala": {
+      "cases": [
+        {
+          "line": 67,
+          "name": "load DefaultResizer from config when resizer is enabled"
+        },
+        {
+          "line": 76,
+          "name": "load MetricsBasedResizer from config when optimal-size-exploring-resizer is enabled"
+        },
+        {
+          "line": 85,
+          "name": "throws exception when both resizer and optimal-size-exploring-resizer is enabled"
+        },
+        {
+          "line": 99,
+          "name": "return None if neither resizer is enabled which is default"
+        },
+        {
+          "line": 106,
+          "name": "use settings to evaluate capacity"
+        },
+        {
+          "line": 118,
+          "name": "use settings to evaluate rampUp"
+        },
+        {
+          "line": 126,
+          "name": "use settings to evaluate backoff"
+        },
+        {
+          "line": 138,
+          "name": "be possible to define programmatically"
+        },
+        {
+          "line": 154,
+          "name": "be possible to define in configuration"
+        },
+        {
+          "line": 168,
+          "name": "grow as needed under pressure"
+        },
+        {
+          "line": 215,
+          "name": "backoff"
+        },
+        {
+          "line": 252,
+          "name": "clamp AdjustPoolSize growth to upperBound"
+        },
+        {
+          "line": 268,
+          "name": "clamp AdjustPoolSize shrink to lowerBound"
+        }
+      ],
+      "lines": 289
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/RoundRobinSpec.scala": {
+      "cases": [
+        {
+          "line": 36,
+          "name": "be able to shut down its instance"
+        },
+        {
+          "line": 61,
+          "name": "deliver messages in a round robin fashion"
+        },
+        {
+          "line": 90,
+          "name": "deliver a broadcast message using the !"
+        },
+        {
+          "line": 111,
+          "name": "be controlled with management messages"
+        },
+        {
+          "line": 129,
+          "name": "not shrink below 1 routee with AdjustPoolSize"
+        },
+        {
+          "line": 142,
+          "name": "deliver messages in a round robin fashion"
+        },
+        {
+          "line": 174,
+          "name": "deliver messages in a round robin fashion"
+        }
+      ],
+      "lines": 222
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala": {
+      "cases": [
+        {
+          "line": 68,
+          "name": "evict terminated routees"
+        },
+        {
+          "line": 90,
+          "name": "not terminate when resizer is used"
+        },
+        {
+          "line": 112,
+          "name": "use configured nr-of-instances when FromConfig"
+        },
+        {
+          "line": 121,
+          "name": "use configured nr-of-instances when router is specified"
+        },
+        {
+          "line": 128,
+          "name": "use specified resizer when resizer not configured"
+        },
+        {
+          "line": 147,
+          "name": "set supplied supervisorStrategy"
+        },
+        {
+          "line": 172,
+          "name": "set supplied supervisorStrategy for FromConfig"
+        },
+        {
+          "line": 185,
+          "name": "default to all-for-one-always-escalate strategy"
+        },
+        {
+          "line": 206,
+          "name": "start in-line for context.actorOf()"
+        },
+        {
+          "line": 222,
+          "name": "send message to connection"
+        },
+        {
+          "line": 239,
+          "name": "throw suitable exception when not configured"
+        },
+        {
+          "line": 246,
+          "name": "allow external configuration"
+        }
+      ],
+      "lines": 261
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala": {
+      "cases": [
+        {
+          "line": 62,
+          "name": "deliver a broadcast message using the !"
+        },
+        {
+          "line": 92,
+          "name": "return response, even if one of the actors has stopped"
+        },
+        {
+          "line": 108,
+          "name": "without routees should reply immediately"
+        }
+      ],
+      "lines": 118
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/routing/SmallestMailboxSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "deliver messages to idle actor"
+        }
+      ],
+      "lines": 77
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala": {
+      "lines": 802
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Deployer.scala": {
+      "lines": 323
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Props.scala": {
+      "lines": 237
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala": {
+      "lines": 325
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
+      "lines": 322
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/Balancing.scala": {
+      "lines": 179
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala": {
+      "lines": 457
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/Listeners.scala": {
+      "lines": 62
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/Resizer.scala": {
+      "lines": 378
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala": {
+      "lines": 218
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/Router.scala": {
+      "lines": 204
+    },
+    "actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala": {
+      "lines": 457
+    }
+  },
+  "ref": "v2.0.0"
+}

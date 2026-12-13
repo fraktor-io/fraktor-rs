@@ -1,0 +1,7 @@
+category: 環境の違い
+topic: '`no_std` で致命的な配送 panic が漏れたときの終了'
+pekko_source: '`reference.conf:90`、`ActorSystem.scala:875-896`'
+current_behavior: 原典の uncaught handler は on なら `System.exit(-1)`、off なら `terminate()` を呼ぶ。この行は、安定版 Rust の `no_std` 環境のうち、アプリや実行基盤が panic を捕まえる手段を提供しない構成に限る。配送の境界から致命的な panic が漏れた時点で、終了フック `ShardBoundary::exit_on_fatal_error` の呼び出しも、その `ActorSystem` の終了の開始も保証できない。`panic = "abort"` では巻き戻しによる `Drop` が走らない。`std::panic::catch_unwind` が捕まえるのは巻き戻る panic である。巻き戻しが可能な構成では、致命的な失敗の記録を次の駆動で読み取り、終了処理に入る経路がある。アプリと連携するための公開 API は、必要になった時点で別の issue で扱う。[Rust Reference の panic](https://doc.rust-lang.org/reference/panic.html) · [Rust の `catch_unwind`](https://doc.rust-lang.org/std/panic/fn.catch_unwind.html) · [設計と根拠](../design/issue-737-fatal-delivery.md)
+issue: '#737'
+resolution_plan: 環境の違いとして確定
+status: —

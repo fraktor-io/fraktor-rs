@@ -1,0 +1,25 @@
+{
+  "crates/fraktor-testkit-typed/tests/test_probe_test.rs": {
+    "test_await_assert: await_assert(Duration::from_millis(100))": 1
+  },
+  "crates/fraktor-testkit/src/test_fsm_ref/test_fsm_ref_value_test.rs": {
+    "the_timer_driver_ends_when_the_machine_stops_for_good: deadline(Duration::from_secs(3))": 1,
+    "the_timer_driver_ends_when_the_machine_stops_for_good: sleep(Duration::from_millis(5))": 1
+  },
+  "crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs": {
+    "await_assert_times_out_while_an_actor_keeps_sending: await_assert(Duration::from_millis(10))": 1,
+    "eventually_retries_within_the_remaining_time_when_the_interval_is_longer: elapsed comparison(Duration::from_millis(50))": 1,
+    "eventually_retries_within_the_remaining_time_when_the_interval_is_longer: eventually(Duration::from_secs(1))": 1,
+    "expect_no_message_times_out_while_an_actor_keeps_sending: expect_no_message(Duration::from_millis(200))": 1,
+    "receive_while_dilates_max: elapsed comparison(Duration::from_millis(300))": 1,
+    "receive_while_returns_what_it_has_when_max_passes: elapsed comparison(Duration::from_millis(100))": 1,
+    "receive_while_stops_when_idle_passes_between_messages: elapsed comparison(Duration::from_secs(1))": 1,
+    "receive_while_without_max_uses_the_remaining_time_of_within: elapsed comparison(Duration::from_millis(200))": 1,
+    "receive_while_without_max_uses_the_remaining_time_of_within: elapsed comparison(Duration::from_secs(2))": 1
+  },
+  "crates/fraktor-testkit/tests/console_reporter_mbt_test.rs": {
+    "await_holding: sleep(Duration::from_millis(1))": 1,
+    "send: sleep(Duration::from_millis(1))": 1,
+    "settle: sleep(Duration::from_millis(1))": 1
+  }
+}

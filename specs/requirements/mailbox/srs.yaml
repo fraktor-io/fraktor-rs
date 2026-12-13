@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: mailbox
+domain_code: MBX
+requirements:
+  - id: SRS-MBX-000
+    parent: null
+    title: Pekko v2.0.0 との Mailbox・MessageQueue 振る舞い互換
+    description: Mailbox・MessageQueue・BoundedBlockingQueue について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:1-1070
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:1-322
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:1-299
+  - id: SRS-MBX-001
+    parent: SRS-MBX-000
+    title: メールボックス選択と要件検証
+    description: Props・dispatcher・RequiresMessageQueue・Stash・BalancingDispatcher の設定と要件に従い、適切な MessageQueue 種別を選択し不整合を拒否すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:105-214
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala:256-461
+  - id: SRS-MBX-002
+    parent: SRS-MBX-000
+    title: 閉鎖メールボックスと溢れ・停止後送信の経路制御
+    description: 閉じたメールボックスへの Watch・Stop、有界キュー溢れおよび停止後送信を Pekko v2.0.0 どおりに通知・DeadLetter・SuppressedDeadLetter へ振り分けること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:55-65
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:643-728
+  - id: SRS-MBX-003
+    parent: SRS-MBX-000
+    title: 終了時ドレインとクリーンアップ順序
+    description: アクター終了時のシステムメッセージ処理、子待機、フック失敗耐性、封印後の残存メッセージクリーンアップと FIFO 順序を守ること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-555
+  - id: SRS-MBX-004
+    parent: SRS-MBX-000
+    title: メールボックスのスケジューリング・一時停止・障害復帰
+    description: メールボックスは最大 1 実行者を保ち、スループット譲歩、システムメッセージ優先、一時停止・再開、処理の失敗の後の再スケジュールと親への報告、ディスパッチャが実行を拒んだときの予約の解除を守ること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+  - id: SRS-MBX-005
+    parent: SRS-MBX-000
+    title: ControlAware メールボックスの優先配送と容量制御
+    description: ControlAware メールボックスは ControlMessage を通常メッセージより優先しつつ各キュー内の FIFO を保ち、有界時は容量超過を DeadLetter へ送ること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-1024
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala:36-46
+  - id: SRS-MBX-006
+    parent: SRS-MBX-000
+    title: 有界メールボックスの push 待機とタイムアウト・閉鎖時起床
+    description: 有界メールボックスの pushTimeOut（0 は待たない、正はその時間、負は空きが出るまで）の待機において、空き発生で待機者を起こし、タイムアウトした送信を DeadLetter にすること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:57-95
+  - id: SRS-MBX-007
+    parent: SRS-MBX-000
+    title: BoundedBlockingQueue の有界性・ブロック起床・再確認・反復子削除
+    description: BoundedBlockingQueue は容量上限・ブロックと起床の取りこぼし防止・起床後の再確認・要素の比較が例外を投げたときの要素の保持・反復子による同一オブジェクト削除を守ること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:27-299
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:49-670
+  - id: SRS-MBX-008
+    parent: SRS-MBX-000
+    title: Rust のメールボックスの実現の制約
+    description: 2 種類の要求を持つ。1 つ目（EARS-MBX-013・025）は Rust 固有の経路で、メールボックスの実行の門（gate）を持ったまま起床・アクターの解放・再入をしないこと、システムメッセージのドレイン中のパニックと致死的なパニックの後に状態を戻すこと（原典の Mailbox は門を持たず状態を CAS で変え、パニックを持たない）。2 つ目（EARS-MBX-019）は、原典の cleanUp と enqueue の競合で起こりうる結果のうち DeadLetter の側へ決定的に寄せる実現で、破棄されたキューへの取り残しを起こさず、負の pushTimeOut を含め、閉じたときに待つ送信者を起こして DeadLetter にすること。原典の cleanUp（Mailbox.scala:354-368・542-550）は dequeue が null を返すまで 1 件ずつ dead letters へ移し、待つ送信者を起こす処理を持たない。enqueue（Mailbox.scala:581-595）は閉じたかどうかを見ずに offer で pushTimeOut まで待ち（負なら put で待ち）、取り出しで空いた所へ入った封筒はループの途中なら dead letters へ流れ、後なら破棄されたキューに残る。原典との差には数えない（オーナー裁定）。fraktor の実現は crates/fraktor-actor/specs/bounded_push_wait.qnt:7-13 に書いてある。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595

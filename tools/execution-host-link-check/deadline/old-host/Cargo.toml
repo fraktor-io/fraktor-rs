@@ -1,0 +1,10 @@
+[package]
+name = "deadline-old-host"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "A host as a bundle built before A2 defines it: the v0_0_0 host symbol alone, with its current signature."
+
+[dependencies]
+fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }

@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/attributes_resolution_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/attributes_resolution_outer_overrides_inner_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "attributes_resolution_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "attributes_resolution_rejects_broken_modes"
+}

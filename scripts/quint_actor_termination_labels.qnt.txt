@@ -1,0 +1,73 @@
+
+  def labelSpawn(n: str): str = {
+    val q = PARENT_OF.get(n)
+    if (q != ROOT and act(w, q).suspend > 0) "spawn_underASuspendedParent" else "spawn"
+  }
+
+  def labelSend(n: str): str = if (isOpen(w, n)) "send" else "send_toAClosedActor"
+
+  def labelReceive(n: str, fails: bool, rd: Directive): str = {
+    val a = act(w, n)
+    if (not(fails and w.b.fails > 0 and a.inst)) "receive_ok"
+    else if (PARENT_OF.get(n) != ROOT) "receive_failTellsTheParent"
+    else match rd {
+      | DRestart => if (w.b.restarts > 0) "receive_failGuardianRestarts" else "receive_failGuardianOverBudget"
+      | DDefault => if (w.b.restarts > 0) "receive_failGuardianRestarts" else "receive_failGuardianOverBudget"
+      | DStop => "receive_failGuardianStops"
+      | DResume => "receive_failGuardianResumes"
+      | DEscalate =>
+        if (w.fnRoot) "receive_failFunctionRefDeciderFailsResumes" else "receive_failGuardianDeciderFailsGoesDown"
+    }
+  }
+
+  def labelRunSys(n: str, ok: bool, d: Directive, stopKids: bool): str = {
+    val a = act(w, n)
+    val m = if (a.sys.length() > 0) a.sys.head() else Create
+    if (a.sys.length() == 0) "sys_nothing"
+    else if (shouldStash(mode, m, stateOf(mode, a))) "sys_keepAside"
+    else match m {
+      | Create =>
+        if (a.wait == WTermination or a.handledCreate) "sys_createSkipped"
+        else if (not(ok) and w.b.fails > 0) "sys_createFails" else "sys_createOk"
+      | Terminate =>
+        if (a.wait == WTermination) "sys_terminateAgainStopsTheChildren"
+        else if (a.children.size() > 0) "sys_terminateWaits" else "sys_terminateCloses"
+      | SelfStopAfterRestart => "sys_nothing"
+      | SupervisorStop(_) => "sys_supervisorStop"
+      | Resume(byFailure) =>
+        if (not(a.inst) and a.wait == WTermination) "sys_resumeUndoesAStop"
+        else if (not(a.inst)) "sys_resumeWithoutInstance" else if (byFailure) "sys_resumeWithCause" else "sys_resumeWithoutCause"
+      | Suspend => "sys_suspend"
+      | Recreate =>
+        if (not(a.inst) and a.wait == WTermination) "sys_recreateUndoesAStop"
+        else if (a.wait == WTermination) "sys_recreateWhileTerminatingResumes"
+        else if (not(a.inst)) (if (a.children.size() > 0) "sys_recreateWithoutInstanceWaits" else "sys_recreateWithoutInstanceCreates")
+        else if (d == DEscalate)
+          (if (a.toDie.union(if (stopKids) a.children else Set()).size() > 0) "sys_recreatePreRestartPanicsWaits"
+           else if (not(ok) and w.b.fails > 0) "sys_recreatePreRestartPanicsPostRestartFails"
+           else "sys_recreatePreRestartPanicsAtOnce")
+        else if (a.toDie.union(if (stopKids) a.children else Set()).size() > 0) "sys_recreateWaits"
+        else if (not(ok) and w.b.fails > 0) "sys_recreatePostRestartFails" else "sys_recreateAtOnce"
+      | Failed(f) =>
+        if (not(a.children.contains(f.ref.name) and act(w, f.ref.name).inc == f.ref.inc)) "sys_failedDropped"
+        else match effectiveDirective(f.kind, d) {
+          | DRestart =>
+            if (w.b.restarts == 0) "sys_failedRestartOverBudget"
+            else if (isAllForOne(w, n)) "sys_failedAllForOneRestart" else "sys_failedRestart"
+          | DStop => "sys_failedStop"
+          | DResume => "sys_failedResume"
+          | DEscalate => "sys_failedDeciderFails"
+          | DDefault => "sys_nothing"
+        }
+      | ChildTerm(r) =>
+        if (d == DEscalate and w.b.fails > 0 and a.inst) "sys_childTermHookFails"
+        else if (a.wait == WNone or a.toDie.exclude(Set(r.name)).size() > 0) "sys_childTerm"
+        else match a.wait {
+          | WTermination => "sys_childTermFinishesTerminate"
+          | WCreation => "sys_childTermFinishesCreate"
+          | WRecreation => "sys_childTermFinishesRecreate"
+          | WNone => "sys_childTerm"
+        }
+    }
+  }
+

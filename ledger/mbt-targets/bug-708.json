@@ -1,0 +1,9 @@
+{
+  "issue": 708,
+  "tracking_issue": 858,
+  "behavior": "受信中に terminate を呼ぶと、受信が戻ってから post_stop が実行される",
+  "spec": "crates/fraktor-actor/specs/terminate_from_receive.qnt",
+  "module": "terminate_from_receive",
+  "run": "terminateFromReceiveTest",
+  "replay": "terminate-from-receive"
+}

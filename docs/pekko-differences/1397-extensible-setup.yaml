@@ -1,0 +1,17 @@
+category: 環境の違い（Pekko の AbstractBehavior）
+topic: 内部可変状態を持つ behavior を setup で包む条件
+pekko_source: >-
+  `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1534-1555`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:48-54`
+current_behavior: >-
+  Pekko の `Supervisor.apply` は Scala と Java の `AbstractBehavior` を直接受け取ると拒む。
+  判定は `AbstractBehavior` に限り、`ExtensibleBehavior` や `receive` の閉包には適用しない。
+  fraktor は監督に渡された `Behavior::from_extensible` のインスタンスをそのまま使うため、
+  `setup` を省くと同じ内部可変状態が再起動後も残る。
+  `Behavior::from_extensible` と `Behaviors::supervise` の rustdoc は、
+  内部可変状態を持つインスタンスを `Behaviors::setup` の中で作るよう案内する。
+  `supervision_spec.rs` の `a_supervised_extensible_behavior_gets_fresh_state_from_setup_on_restart` は、
+  再起動を挟んで状態が 1 から初期値の 0 に戻ることを確かめる。
+issue: '#1397'
+resolution_plan: 環境の違いとして確定（オーナー承認、オーナー承認
+status: —

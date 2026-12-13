@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/routing/resizer_bounds.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ResizerBounds.lean",
+    "tools/lean/ResizerBounds/*"
+  ],
+  "axioms_file": "ResizerBounds/Axioms.lean",
+  "extract": null
+}

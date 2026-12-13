@@ -1,0 +1,585 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage11_stream_refs
+domain_code: SRF
+quint:
+  specs:
+  - spec: crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt
+    model_internal:
+    - init
+    - initWith
+    - step
+  - spec: crates/fraktor-stream-kernel/specs/stream_ref_sink_stage.qnt
+    model_internal:
+    - init
+    - initWith
+    - step
+  - spec: crates/fraktor-stream-kernel/specs/stream_ref_pairing.qnt
+    model_internal:
+    - init
+    - step
+    - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+scenarios:
+  SCN-SRF-001:
+    quint_runs:
+    - stream_ref_source_stage::sourceOrderedFlowTest
+    - stream_ref_source_stage::sourceStaleSubscriptionTimerTest
+    - stream_ref_source_stage::sourceSequenceGapTest
+    quint_invariants:
+    - stream_ref_source_stage::noSequenceGap
+    - stream_ref_source_stage::elementsConserved
+    - stream_ref_source_stage::demandBoundedByBuffer
+    - stream_ref_source_stage::subscriptionTimeoutNeverFailsRunning
+    - stream_ref_source_stage::completionDrainsBuffer
+    - stream_ref_source_stage::noNestedHandling
+    quint_actions:
+    - stream_ref_source_stage::deliverHandshake
+    - stream_ref_source_stage::downstreamPull
+    - stream_ref_source_stage::deliverElement
+    - stream_ref_source_stage::completeElement
+    - stream_ref_source_stage::deliverRemoteCompleted
+    - stream_ref_source_stage::subTimerFires
+    - stream_ref_source_stage::redeliverDemand
+    - stream_ref_source_stage::deliverSequenceGap
+    mbt_replays:
+    - mbt-replays/stream-ref-source-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:212-259
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:284-302
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:483-559
+  SCN-SRF-002:
+    quint_runs:
+    - stream_ref_source_stage::sourceCancelExchangeTest
+    - stream_ref_source_stage::sourceCancelDeadlineTest
+    - stream_ref_source_stage::sourceCancelBeforePartnerTest
+    quint_invariants:
+    - stream_ref_source_stage::cancellingNeverEmits
+    - stream_ref_source_stage::cancelExchangeArmsDeadline
+    quint_actions:
+    - stream_ref_source_stage::downstreamFinish
+    - stream_ref_source_stage::deliverAck
+    - stream_ref_source_stage::cancelTimerFires
+    - stream_ref_source_stage::termTimerFires
+    mbt_replays:
+    - mbt-replays/stream-ref-source-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:264-270
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:323-331
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:396-411
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:421-481
+  SCN-SRF-003:
+    quint_runs:
+    - stream_ref_source_stage::sourceSubscriptionTimeoutTest
+    - stream_ref_source_stage::sourceTerminatedDeadlineTest
+    - stream_ref_source_stage::sourceLateFinalSignalAfterTerminatedTest
+    quint_invariants:
+    - stream_ref_source_stage::subscriptionTimeoutFailsUnsubscribed
+    - stream_ref_source_stage::terminatedArmsDeadline
+    - stream_ref_source_stage::noEffectAfterTerminal
+    quint_actions:
+    - stream_ref_source_stage::subTimerFires
+    - stream_ref_source_stage::deliverTerminated
+    - stream_ref_source_stage::termTimerFires
+    - stream_ref_source_stage::lateMessageDropped
+    mbt_replays:
+    - mbt-replays/stream-ref-source-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:277-282
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:333-395
+  SCN-SRF-004:
+    quint_runs:
+    - stream_ref_source_stage::sourceRemoteFailureTest
+    - stream_ref_source_stage::sourceRemoteFailureBeforeHandshakeTest
+    - stream_ref_source_stage::sourceImpostorTest
+    quint_invariants:
+    - stream_ref_source_stage::impostorRejected
+    quint_actions:
+    - stream_ref_source_stage::deliverRemoteFailure
+    - stream_ref_source_stage::deliverImpostor
+    mbt_replays:
+    - mbt-replays/stream-ref-source-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:309-321
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:540-547
+  SCN-SRF-005:
+    quint_runs:
+    - stream_ref_sink_stage::sinkDemandFlowTest
+    - stream_ref_sink_stage::sinkEagerDemandAfterCompleteTest
+    quint_invariants:
+    - stream_ref_sink_stage::consumedWithinDemand
+    - stream_ref_sink_stage::demandMonotone
+    - stream_ref_sink_stage::sequenceNumbersAdvance
+    - stream_ref_sink_stage::stopsOnlyAfterPartnerSignal
+    quint_actions:
+    - stream_ref_sink_stage::receiveDemand
+    - stream_ref_sink_stage::upstreamPush
+    - stream_ref_sink_stage::upstreamFinish
+    - stream_ref_sink_stage::partnerTerminates
+    - stream_ref_sink_stage::lateMessageDropped
+    mbt_replays:
+    - mbt-replays/stream-ref-sink-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-207
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-303
+  SCN-SRF-006:
+    quint_runs:
+    - stream_ref_sink_stage::sinkCompletedBeforeConnectTest
+    - stream_ref_sink_stage::sinkSubscriptionTimeoutTest
+    quint_invariants:
+    - stream_ref_sink_stage::pendingOutcomeReplayed
+    - stream_ref_sink_stage::subscriptionTimerOnlyWithoutPartner
+    - stream_ref_sink_stage::unconnectedTimeoutFails
+    - stream_ref_sink_stage::noSendAfterTerminal
+    quint_actions:
+    - stream_ref_sink_stage::upstreamFinish
+    - stream_ref_sink_stage::receiveDemand
+    - stream_ref_sink_stage::partnerTerminates
+    - stream_ref_sink_stage::subTimerFires
+    - stream_ref_sink_stage::lateMessageDropped
+    mbt_replays:
+    - mbt-replays/stream-ref-sink-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:138-161
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:245-253
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:275-337
+  SCN-SRF-007:
+    quint_runs:
+    - stream_ref_sink_stage::sinkRemoteCancelTest
+    - stream_ref_sink_stage::sinkRemoteCancelBeforeDemandTest
+    - stream_ref_sink_stage::sinkPartnerTerminatedDeadlineTest
+    - stream_ref_sink_stage::sinkPartnerTerminatedTimeoutTest
+    quint_invariants:
+    - stream_ref_sink_stage::terminatedWithoutFinalArmsDeadline
+    - stream_ref_sink_stage::partnerCancelAcked
+    quint_actions:
+    - stream_ref_sink_stage::partnerCancel
+    - stream_ref_sink_stage::partnerTerminates
+    - stream_ref_sink_stage::termTimerFires
+    mbt_replays:
+    - mbt-replays/stream-ref-sink-stage.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:179-227
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:255-264
+  SCN-SRF-008:
+    quint_runs:
+    - stream_ref_pairing::singleUseClaimTest
+    quint_invariants:
+    - stream_ref_pairing::singleMaterialization
+    quint_actions:
+    - stream_ref_pairing::materialize
+    mbt_replays:
+    - mbt-replays/stream-ref-pairing.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:136-142
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:34-43
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:77-83
+  SCN-SRF-009:
+    quint_runs:
+    - stream_ref_pairing::resolverRoundTripTest
+    - stream_ref_pairing::sinkRefResolverRoundTripTest
+    quint_invariants:
+    - stream_ref_pairing::resolverRoundTrip
+    quint_actions:
+    - stream_ref_pairing::resolveRef
+    mbt_replays:
+    - mbt-replays/stream-ref-pairing.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefResolverImpl.scala:28-44
+  SCN-SRF-010:
+    quint_runs:
+    - stream_ref_pairing::concurrentCancelAndCompleteTest
+    - stream_ref_pairing::cancelAckedBeforeCompletionTest
+    - stream_ref_pairing::completionBeforeCancelTest
+    - stream_ref_pairing::sourceDiesBeforeFinalSignalTest
+    - stream_ref_pairing::sinkDeadlineAfterSourceDiedTest
+    quint_invariants:
+    - stream_ref_pairing::pairNeverHangs
+    quint_actions:
+    - stream_ref_pairing::srcDownstreamCancel
+    - stream_ref_pairing::snkUpstreamComplete
+    - stream_ref_pairing::deliverToSnk
+    - stream_ref_pairing::deliverToSrc
+    - stream_ref_pairing::srcCancelTimerFires
+    - stream_ref_pairing::deliverSrcTerminated
+    - stream_ref_pairing::snkDeadlineFires
+    - stream_ref_pairing::deliverSnkTerminated
+    mbt_replays:
+    - mbt-replays/stream-ref-pairing.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:404-411
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:462-481
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:166-192
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:209-217
+    - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:291-297
+negative_control_runs:
+  stream_ref_source_stage::bugAcceptSequenceGapTest:
+    ears_ids:
+    - EARS-SRF-001
+    breaks:
+    - stream_ref_source_stage::noSequenceGap
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugDemandIgnoresBufferTest:
+    ears_ids:
+    - EARS-SRF-002
+    breaks:
+    - stream_ref_source_stage::demandBoundedByBuffer
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugSubscriptionTimeoutFailsRunningTest:
+    ears_ids:
+    - EARS-SRF-003
+    breaks:
+    - stream_ref_source_stage::subscriptionTimeoutNeverFailsRunning
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugIgnoreSubscriptionTimeoutTest:
+    ears_ids:
+    - EARS-SRF-004
+    breaks:
+    - stream_ref_source_stage::subscriptionTimeoutFailsUnsubscribed
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugEmitWhileCancellingTest:
+    ears_ids:
+    - EARS-SRF-005
+    breaks:
+    - stream_ref_source_stage::cancellingNeverEmits
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugCompleteWithBufferedElementsTest:
+    ears_ids:
+    - EARS-SRF-006
+    breaks:
+    - stream_ref_source_stage::completionDrainsBuffer
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugTerminatedWithoutDeadlineTest:
+    ears_ids:
+    - EARS-SRF-007
+    breaks:
+    - stream_ref_source_stage::terminatedArmsDeadline
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugAcceptImpostorTest:
+    ears_ids:
+    - EARS-SRF-008
+    breaks:
+    - stream_ref_source_stage::impostorRejected
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugApplyAfterTerminalTest:
+    ears_ids:
+    - EARS-SRF-009
+    breaks:
+    - stream_ref_source_stage::noEffectAfterTerminal
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_source_stage::bugReenterWhileHoldingTest:
+    ears_ids:
+    - EARS-SRF-010
+    breaks:
+    - stream_ref_source_stage::noNestedHandling
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugPushWithoutDemandTest:
+    ears_ids:
+    - EARS-SRF-011
+    breaks:
+    - stream_ref_sink_stage::consumedWithinDemand
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugDemandOverwriteTest:
+    ears_ids:
+    - EARS-SRF-012
+    breaks:
+    - stream_ref_sink_stage::demandMonotone
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugSeqNotAdvancedBeforeReentryTest:
+    ears_ids:
+    - EARS-SRF-013
+    breaks:
+    - stream_ref_sink_stage::sequenceNumbersAdvance
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugDropPendingOutcomeTest:
+    ears_ids:
+    - EARS-SRF-014
+    breaks:
+    - stream_ref_sink_stage::pendingOutcomeReplayed
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugStopOnLateDemandTest:
+    ears_ids:
+    - EARS-SRF-015
+    breaks:
+    - stream_ref_sink_stage::stopsOnlyAfterPartnerSignal
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugTerminatedWithoutDeadlineTest:
+    ears_ids:
+    - EARS-SRF-016
+    breaks:
+    - stream_ref_sink_stage::terminatedWithoutFinalArmsDeadline
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugKeepSubscriptionTimerTest:
+    ears_ids:
+    - EARS-SRF-017
+    breaks:
+    - stream_ref_sink_stage::subscriptionTimerOnlyWithoutPartner
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugIgnoreSubscriptionTimeoutTest:
+    ears_ids:
+    - EARS-SRF-018
+    breaks:
+    - stream_ref_sink_stage::unconnectedTimeoutFails
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugCancelWithoutAckTest:
+    ears_ids:
+    - EARS-SRF-019
+    breaks:
+    - stream_ref_sink_stage::partnerCancelAcked
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_sink_stage::bugSendAfterTerminalTest:
+    ears_ids:
+    - EARS-SRF-020
+    breaks:
+    - stream_ref_sink_stage::noSendAfterTerminal
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_pairing::bugRematerializeTest:
+    ears_ids:
+    - EARS-SRF-021
+    breaks:
+    - stream_ref_pairing::singleMaterialization
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_pairing::bugCheckThenSetTest:
+    ears_ids:
+    - EARS-SRF-022
+    breaks:
+    - stream_ref_pairing::singleMaterialization
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_pairing::bugResolveWithoutAddressTest:
+    ears_ids:
+    - EARS-SRF-023
+    breaks:
+    - stream_ref_pairing::resolverRoundTrip
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+  stream_ref_pairing::bugCancelWithoutDeadlineTest:
+    ears_ids:
+    - EARS-SRF-024
+    breaks:
+    - stream_ref_pairing::pairNeverHangs
+    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: send messages via remoting
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-005
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: fail when remote source failed
+  scenarios:
+  - SCN-SRF-004
+  - SCN-SRF-006
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: complete properly when remote source is empty
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-006
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: respect back-pressure from (implied by target Sink)
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-002
+  - SCN-SRF-005
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: receive timeout if subscribing too late to the source ref
+  scenarios:
+  - SCN-SRF-003
+  - SCN-SRF-006
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not receive subscription timeout when got subscribed
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-006
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+  - GAP-SRF-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not receive timeout while data is being sent
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-006
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+  - GAP-SRF-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: pass cancellation upstream across remoting after elements passed through
+  scenarios:
+  - SCN-SRF-002
+  - SCN-SRF-007
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: pass cancellation upstream across remoting before elements has been emitted
+  scenarios:
+  - SCN-SRF-002
+  - SCN-SRF-007
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: pass failure upstream across remoting before elements has been emitted
+  scenarios:
+  - SCN-SRF-002
+  - SCN-SRF-007
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: pass failure upstream across remoting after elements passed through
+  scenarios:
+  - SCN-SRF-002
+  - SCN-SRF-007
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: handle concurrent cancel and failure
+  scenarios:
+  - SCN-SRF-010
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+  - GAP-SRF-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not die to a slow and eager subscriber
+  scenarios:
+  - SCN-SRF-005
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not allow materializing multiple times
+  scenarios:
+  - SCN-SRF-008
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not allow concurrent materialization
+  scenarios:
+  - SCN-SRF-008
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: receive elements via remoting
+  scenarios:
+  - SCN-SRF-005
+  - SCN-SRF-001
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: fail origin if remote Sink gets a failure
+  scenarios:
+  - SCN-SRF-004
+  - SCN-SRF-005
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: receive hundreds of elements via remoting
+  scenarios:
+  - SCN-SRF-005
+  - SCN-SRF-001
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: receive timeout if subscribing too late to the sink ref
+  scenarios:
+  - SCN-SRF-003
+  - SCN-SRF-007
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: not receive timeout if subscribing is already done to the sink ref
+  scenarios:
+  - SCN-SRF-001
+  - SCN-SRF-005
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+  - GAP-SRF-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: respect back -pressure from (implied by origin Sink)
+  scenarios:
+  - SCN-SRF-005
+  - SCN-SRF-001
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: trigger local shutdown on remote shutdown
+  scenarios:
+  - SCN-SRF-007
+  - SCN-SRF-002
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: serialize and deserialize SourceRefs
+  scenarios:
+  - SCN-SRF-009
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
+  case: serialize and deserialize SinkRefs
+  scenarios:
+  - SCN-SRF-009
+  gaps:
+  - GAP-SRF-001
+  - GAP-SRF-002
+gaps:
+- id: GAP-SRF-001
+  kind: unported-stage11
+  issue: '#1901'
+  note: 段 11A は順方向仕様鎖と Quint のみ。Rust 実装と StreamRefsSpec の移植は段 11B 以降で行う
+- id: GAP-SRF-002
+  kind: cross-issue-dependency
+  issue: '#1185'
+  note: StreamRefResolver と遠隔の配送は actor の直列化（#1185）と remote に依存する
+- id: GAP-SRF-003
+  kind: cross-stage-dependency
+  issue: '#1896'
+  note: handle concurrent cancel and failure は KillSwitches（段 8、#1896）を使う
+- id: GAP-SRF-004
+  kind: cross-stage-dependency
+  issue: '#1893'
+  note: 購読タイムアウトが起きないことを確かめるケースは throttle（段 6、#1893）で流量を絞る

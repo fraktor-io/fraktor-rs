@@ -1,0 +1,19 @@
+{
+  "issue": 1385,
+  "tracking_issue": 1385,
+  "behavior": "BoundedBlockingQueue の put・take は原典どおり、満杯・空のあいだ notFull・notEmpty で待ち、起こされたら大きさを確かめ直してから入れる・取る。take・poll は notFull を、put・offer は notEmpty を通知し、clear は notFull の待ち手を全員起こす。通知は先に待った者から届き、一度眠った待ち手が、待っている変化の後も眠り続けることは無い",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "module": "bounded_blocking_queue",
+  "run": "putBlocksUntilTakeTest",
+  "replay": "bounded-blocking-queue",
+  "evidence": {
+    "operation": "容量 2 の BoundedBlockingQueue に put を3回（3回目は別のスレッドで待つ）、次に take を1回する",
+    "observation": "take が notFull を通知し、待っていた put が大きさを確かめ直して入れ、キューは [1, 2] になり、待っているスレッドは残らない",
+    "pending": {
+      "reach": "再生 bounded-blocking-queue が10本の正の run を本物のキューとスレッドで再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "invariant（bounded・noLostWakeup・oneWokenAtATime）は手元の quint run（2000 本×20 手）で破れない。bug*Test の4本は各欠陥で expect(not(invariant)) を示す。CI の記録はまだない",
+      "rust": "再生 bounded-blocking-queue-mutants が変異4つ（signal_dropped・poll_no_signal・put_no_signal・no_recheck）の run を、キューの状態の食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1385 は移植の issue）。変異は原典の行（BoundedBlockingQueue.scala:50-84・132-142）から外れた形で、修正前のコミットは無い"
+    }
+  }
+}

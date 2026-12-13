@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w6
+domain_code: ASER
+requirements:
+  - id: SRS-ASER-000
+    parent: null
+    title: Pekko v2.0.0 の非同期の直列化器との互換性
+    description: 非同期の直列化器の検索、非同期の口、同期の呼び出しの警告と待ちに、Pekko v2.0.0 と同じ外部契約を持たせる。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:25-96
+  - id: SRS-ASER-001
+    parent: SRS-ASER-000
+    title: 非同期の直列化器の検索と非同期の往復
+    description: 非同期の直列化器を割り当てた型のメッセージから、非同期の口と文字列の manifest の口を持つ直列化器を引け、非同期の口で元と等しいメッセージへ往復できる。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:33-46
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:114-122
+  - id: SRS-ASER-002
+    parent: SRS-ASER-000
+    title: 同期の呼び出しの警告と待ち
+    description: 非同期の直列化器を同期の口で呼ぶと、警告を 1 回出してから非同期の操作を呼び、future の完了まで待ってその値か失敗を返す。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:52-70
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:124-128
+  - id: SRS-ASER-003
+    parent: SRS-ASER-000
+    title: 待つ手段が無い構成での同期の呼び出し
+    description: kernel の blocking-api の feature が無い構成では、同期の呼び出しは future を 1 回だけ poll し、終わっていなければ IllegalState で失敗して future を捨てる（原典に無い Rust 固有の経路）。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:57-70

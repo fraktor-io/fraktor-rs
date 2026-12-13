@@ -1,0 +1,7 @@
+category: 環境の違い（型で起こり得ない不正なポートの値。fraktor の Address は port を u16 で持つ）
+topic: '制御メッセージの `Address.port` が 65535 を超えるとき'
+pekko_source: '`remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala:339-340`（`deserializeAddress` が protobuf の `uint32` の port を範囲を検査せずに Java の `int` で `Address` に渡す）、`ArteryControlFormats.proto:78-83`'
+current_behavior: 'fraktor の `Address`（`fraktor-actor-kernel`）は port を `u16` で持つ。TCP の port は 0〜65535 で、それを超える port の Address は実在の接続先を表さないので、型で起こせない形にしている。そのため port が 65535 を超える `Address` を名乗る制御メッセージは `UniqueAddress::decode_address` が `EnvelopeError::InvalidControlPayload` を返し、`InboundConnection::receive` はその 1 通だけを捨てて `dropped` に渡し、同じ接続の後続のフレームを読み続ける（原典の `Deserializer` が復元できない制御メッセージを捨てて続ける `Codecs.scala:671-711` と同じ扱い）。原典は port の範囲を検査せず、protobuf の `uint32` を Java の `int` のまま `Address` に渡す（2^31 以上の値は負の数になる）。代わりの試験：`artery_minimal_connection_test.rs` の `an_undecodable_envelope_is_dropped_and_the_next_frame_is_read`（port 65536 の `HandshakeReq` を 1 通だけ捨てて、前後の正常な 2 通を渡す。同じチャンクと別々のチャンクの両方）。承認：オーナー（オーナー承認'
+issue: '#2404'
+resolution_plan: 直さない（環境の違い）
+status: —

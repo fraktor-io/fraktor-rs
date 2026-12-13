@@ -1,0 +1,5 @@
+parent and system default use different workers: true
+implicit default uses the system default worker: true
+explicit default uses the system default worker: true
+same as parent uses the parent worker: true
+named dispatcher uses the parent worker: true

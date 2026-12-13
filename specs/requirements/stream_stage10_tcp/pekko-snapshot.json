@@ -1,0 +1,129 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala": {
+      "cases": [
+        {
+          "line": 106,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 128,
+          "name": "be able to write a sequence of ByteStrings"
+        },
+        {
+          "line": 140,
+          "name": "be able to read a sequence of ByteStrings"
+        },
+        {
+          "line": 162,
+          "name": "fail the materialized future when the connection fails"
+        },
+        {
+          "line": 175,
+          "name": "work when client closes write, then remote closes write"
+        },
+        {
+          "line": 209,
+          "name": "work when remote closes write, then client closes write"
+        },
+        {
+          "line": 241,
+          "name": "work when client closes read, then client closes write"
+        },
+        {
+          "line": 277,
+          "name": "work when client closes write, then client closes read"
+        },
+        {
+          "line": 314,
+          "name": "work when client closes read, then server closes write, then client closes write"
+        },
+        {
+          "line": 347,
+          "name": "shut everything down if client signals error"
+        },
+        {
+          "line": 378,
+          "name": "shut everything down if client signals error after remote has closed write"
+        },
+        {
+          "line": 410,
+          "name": "shut down both streams when connection is aborted remotely"
+        },
+        {
+          "line": 431,
+          "name": "materialize correctly when used in multiple flows"
+        },
+        {
+          "line": 474,
+          "name": "properly half-close by default"
+        },
+        {
+          "line": 497,
+          "name": "properly full-close if requested"
+        },
+        {
+          "line": 522,
+          "name": "not throw a NullPointerException when full-close is requested and upstream finishes before the connection is established (#3255)"
+        },
+        {
+          "line": 547,
+          "name": "Echo should work even if server is in full close mode"
+        },
+        {
+          "line": 568,
+          "name": "handle when connection actor terminates unexpectedly"
+        },
+        {
+          "line": 618,
+          "name": "provide full exceptions when connection attempt fails because name cannot be resolved"
+        },
+        {
+          "line": 648,
+          "name": "be able to implement echo"
+        },
+        {
+          "line": 668,
+          "name": "work with a chain of echoes"
+        },
+        {
+          "line": 696,
+          "name": "bind and unbind correctly"
+        },
+        {
+          "line": 729,
+          "name": "not shut down connections after the connection stream cancelled"
+        },
+        {
+          "line": 799,
+          "name": "handle single connection when connection flow is immediately cancelled"
+        },
+        {
+          "line": 817,
+          "name": "shut down properly even if some accepted connection Flows have not been subscribed to"
+        },
+        {
+          "line": 872,
+          "name": "not thrown on unbind after system has been shut down"
+        },
+        {
+          "line": 892,
+          "name": "show host and port in bind exception message"
+        },
+        {
+          "line": 915,
+          "name": "allow for TLS"
+        }
+      ],
+      "lines": 1007
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala": {
+      "lines": 634
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala": {
+      "lines": 412
+    }
+  },
+  "ref": "v2.0.0"
+}

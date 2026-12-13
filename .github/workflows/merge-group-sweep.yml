@@ -1,0 +1,31 @@
+name: Merge Group Sweep
+run-name: ${{ format('Merge Group Sweep {0}', github.event.merge_group.head_ref) }}
+
+# A regrouped or merged merge group's branch is deleted, but its runs keep
+# going and hold the self-hosted runners. Each new merge group cancels the
+# unfinished merge group runs whose branch is gone (#1815). Not a required
+# check: when GitHub cannot be read it cancels nothing and succeeds.
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/merge_group_sweep.py
+          sparse-checkout-cone-mode: false
+      - name: Cancel the runs of merge groups that are gone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 scripts/merge_group_sweep.py

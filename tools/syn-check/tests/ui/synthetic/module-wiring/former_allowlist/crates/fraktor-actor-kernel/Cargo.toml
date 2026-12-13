@@ -1,0 +1,5 @@
+[package]
+name = "fraktor-actor-kernel"
+
+[dependencies]
+fraktor-actor-port = { path = "../fraktor-actor-port" }

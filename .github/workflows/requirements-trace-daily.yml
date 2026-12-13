@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# 要求のトレーサビリティの毎日の定時の検査（#1826）。PR ごとの検査（requirements-trace.yml）が
+# 見ない全体を見る：すべての領域の切れ目、スナップショットと原典の実物、除外の消し忘れ、閉じた
+# GAP の issue。見つかれば題の決まった issue を1件だけ起こすか更新し、無くなれば閉じる
+# （tools/requirements-trace/trace_daily.py）。トレーサビリティの表は生成物で、run の要約に出す。
+# PR とマージキューには付かない（必須の検査にしない）。
+name: Requirements trace daily
+
+on:
+  schedule:
+    # Daily 10:00 JST (01:00 UTC).
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: requirements-trace-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    name: Requirements trace daily
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      # prepare_pekko_source.sh は npm ci も流すので使わない。原典だけを基準のタグで取り、commit を確かめる。
+      - name: Pekko source
+        shell: bash
+        run: |
+          . tools/pekko-source/pekko-baseline.env
+          git clone --quiet --depth 1 --branch "$PEKKO_BASELINE_TAG" https://github.com/apache/pekko pekko
+          test "$(git -C pekko rev-parse HEAD)" = "$PEKKO_BASELINE_COMMIT"
+      - name: Check every domain and publish the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/trace_daily.py \
+            --pekko pekko --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Traceability tables
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for links in specs/requirements/*/links.yaml; do
+            domain=$(basename "$(dirname "$links")")
+            uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace.py \
+              render --domain "$domain" >> "$GITHUB_STEP_SUMMARY"
+          done

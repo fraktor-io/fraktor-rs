@@ -1,0 +1,45 @@
+[package]
+name = "kernel-loom-tests"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Runs the kernel's source under loom, which tries every interleaving of the threads at the locks the port hands out (#1264)."
+
+# The kernel's source as this crate's library, as in tools/kernel-source-tests.
+# The kernel takes its locks from a `LockFactory` and its wait signals from the
+# execution host, both port abstractions: the models pass loom's lock and link
+# a host whose signals are loom's, and the product code is not changed.
+# The kernel's own unit tests run in tools/kernel-source-tests; here only the
+# models under tests/ run.
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+# The kernel's features, which its source names; the models need neither.
+[features]
+default = []
+blocking-api = []
+test-support = []
+
+[dependencies]
+fraktor-actor-kernel-domain = { path = "../../crates/fraktor-actor-kernel-domain" }
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+linkme = "=0.3.38"
+loom = "0.7"
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
+[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+[target.'cfg(not(target_has_atomic = "64"))'.dependencies]
+critical-section = { version = "1.2", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+# A resolution of its own: the models run only by hand, with
+# `RUSTFLAGS="--cfg loom"`, and never join the root workspace or the required CI.
+[workspace]

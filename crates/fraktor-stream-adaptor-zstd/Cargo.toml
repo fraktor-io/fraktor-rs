@@ -1,0 +1,17 @@
+[package]
+name = "fraktor-stream-adaptor-zstd"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+# The zstd codec of the zstd operators: the stream port and the `zstd` crate (libzstd,
+# MIT/Apache-2.0), nothing else (#1900, owner approval item 2991 e56743). Kept out of the stream
+# kernel and of `fraktor-stream-adaptor-std`, as zstd-jni is an optional dependency of Pekko.
+[dependencies]
+fraktor-stream-port = { path = "../fraktor-stream-port" }
+zstd = { version = "0.13.3", default-features = false }

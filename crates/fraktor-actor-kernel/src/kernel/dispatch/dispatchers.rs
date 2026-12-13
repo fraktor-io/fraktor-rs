@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The table of dispatcher definitions a system verifies against.
+
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec::Vec,
+};
+use core::time::Duration;
+
+use fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy;
+use fraktor_actor_port::DispatcherExecutorFactory;
+
+use crate::kernel::{
+  actor::{check_max_delay, setup::Setup, ConfigurationException},
+  dispatch::{
+    DispatcherConfig, DispatcherExecutorRegistration, DispatcherKind, MessageDispatcherInterceptor, Throughput,
+    DEFAULT_SHUTDOWN_TIMEOUT,
+  },
+  sync::Arc,
+};
+
+/// The id of the dispatcher Pekko uses when none is named.
+///
+/// Mirrors `Dispatchers.DefaultDispatcherId`.
+pub const DEFAULT_DISPATCHER_ID: &str = "pekko.actor.default-dispatcher";
+
+/// The id of Pekko's built-in internal dispatcher (`Dispatchers.scala:77`,
+/// `reference.conf:643-653`).
+pub const INTERNAL_DISPATCHER_ID: &str = "pekko.actor.internal-dispatcher";
+
+/// The id of Pekko's built-in default blocking I/O dispatcher
+/// (`Dispatchers.scala:71`, `reference.conf:655-676`).
+pub const DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str = "pekko.actor.default-blocking-io-dispatcher";
+
+/// The table of dispatcher ids a system knows, with the default id.
+///
+/// Mirrors `org.apache.pekko.dispatch.Dispatchers`: the lookup side
+/// only. Registering a definition makes its id known; the default id
+/// is always known. The table travels into a system through
+/// [`ActorSystemSetup`](crate::kernel::actor::setup::ActorSystemSetup), as a
+/// `Setup`, and stage 5 of #234 extends this same type with aliases
+/// and execution instead of replacing it.
+///
+/// A dispatcher that a
+/// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings) defines also
+/// counts as configured for verification, because the ported tests define their dispatchers that
+/// way; its kind reads as not balancing, as only this table records kinds.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Dispatchers {
+  configs: Vec<DispatcherConfig>,
+  default_id: String,
+  executors: Vec<DispatcherExecutorRegistration>,
+  shutdown_timeouts: Vec<(String, Duration)>,
+  /// The ids given an interceptor without a thread pool executor to attach it
+  /// to, which the system refuses at startup.
+  unintercepted: Vec<String>,
+}
+
+impl Dispatchers {
+  /// Creates a table holding `configs` plus the default dispatcher.
+  pub fn new(configs: Vec<DispatcherConfig>) -> Self {
+    Self {
+      configs,
+      default_id: DEFAULT_DISPATCHER_ID.to_string(),
+      executors: Vec::new(),
+      shutdown_timeouts: Vec::new(),
+      unintercepted: Vec::new(),
+    }
+  }
+
+  /// Registers how a system makes the executor of the dispatcher `id`, a
+  /// pool its mailboxes run on, taking at most `throughput` messages per
+  /// run. Work creates the executor on demand, with its threads
+  /// named `<system name>-<id>`.
+  ///
+  /// Mirrors `Dispatchers.registerConfigurator`. A system whose dispatchers
+  /// have executors needs `DispatcherPrerequisites` in its setup.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `id` is empty: an actor that names the empty id runs on the
+  /// default dispatcher, so the registration could never be selected.
+  #[must_use]
+  pub fn with_executor(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>, throughput: Throughput) -> Self {
+    self.with_registration(DispatcherExecutorRegistration {
+      id: id.to_string(),
+      factory,
+      throughput,
+      pinned: false,
+      interceptor: None,
+    })
+  }
+
+  /// Registers the dispatcher `id` as a pinned dispatcher: each of its
+  /// actors runs on an executor of its own, which `factory` makes with one
+  /// thread, and a run takes every message it finds.
+  ///
+  /// Mirrors Pekko's `PinnedDispatcherConfigurator` (`Dispatchers.scala:270`),
+  /// which accepts any dispatcher id including `default-dispatcher`, with
+  /// throughput `Int.MaxValue`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `id` is empty, as [`with_executor`](Self::with_executor) does.
+  #[must_use]
+  pub fn with_pinned(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>) -> Self {
+    let throughput = Throughput::new(u32::MAX);
+    self.with_registration(DispatcherExecutorRegistration {
+      id: id.to_string(),
+      factory,
+      throughput,
+      pinned: true,
+      interceptor: None,
+    })
+  }
+
+  /// Makes the thread pool dispatcher `id` report to `interceptor` what it
+  /// does for its actors: which attach and detach, the messages it takes for
+  /// them, the suspends and resumes of their mailboxes, and the shutdowns of
+  /// its executor.
+  ///
+  /// Plays the part of a `MessageDispatcherConfigurator` that makes a
+  /// `Dispatcher` with overridden hooks, as `ActorModelSpec`'s
+  /// `MessageDispatcherInterceptorConfigurator` does. Registering the
+  /// executor of `id` again drops the interceptor.
+  ///
+  /// The executor of `id` must be registered first with
+  /// [`with_executor`](Self::with_executor). A system whose setup gives an
+  /// interceptor to any other dispatcher, a pinned one included, fails to
+  /// start with a [`ConfigurationException`].
+  #[must_use]
+  pub fn with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self {
+    match self.executors.iter_mut().find(|registration| registration.id == id && !registration.pinned) {
+      | Some(registration) => registration.interceptor = Some(interceptor),
+      | None => self.unintercepted.push(id.to_string()),
+    }
+    self
+  }
+
+  pub(crate) fn validate_interceptors(&self) -> Result<(), ConfigurationException> {
+    match self.unintercepted.first() {
+      | Some(id) => Err(ConfigurationException::new(format!(
+        "Dispatcher [{id}] has no thread pool executor registered before its interceptor"
+      ))),
+      | None => Ok(()),
+    }
+  }
+
+  fn with_registration(mut self, registration: DispatcherExecutorRegistration) -> Self {
+    assert!(!registration.id.is_empty(), "a dispatcher's executor needs a non-empty dispatcher id");
+    let is_default = registration.id == self.default_id;
+    match self.configs.iter_mut().find(|config| config.id == registration.id) {
+      | Some(config) => {
+        let next =
+          DefaultDispatcherPolicy::kind_after_registration(is_default, Some(config.kind.to_tag()), registration.pinned);
+        config.kind = DispatcherKind::from_tag(next);
+      },
+      | None => {
+        let kind = DispatcherKind::from_tag(DefaultDispatcherPolicy::kind_after_registration(
+          is_default,
+          None,
+          registration.pinned,
+        ));
+        self.configs.push(DispatcherConfig { id: registration.id.clone(), kind });
+      },
+    }
+    self.executors.retain(|existing| existing.id != registration.id);
+    self.executors.push(registration);
+    self
+  }
+
+  /// Sets how long the thread pool dispatcher `id` waits without actors or tasks before
+  /// it shuts its executor down. The executor is made again when work comes
+  /// back.
+  ///
+  /// Mirrors a dispatcher's `shutdown-timeout` (`reference.conf:617-618`,
+  /// `Dispatcher.shutdownTimeout`). A dispatcher without one waits as long
+  /// as the default dispatcher, whose own default is
+  /// [`DEFAULT_SHUTDOWN_TIMEOUT`], as every dispatcher's configuration falls
+  /// back to `pekko.actor.default-dispatcher`.
+  /// At startup, the system rejects a timeout outside its scheduler's range.
+  #[must_use]
+  pub fn with_shutdown_timeout(mut self, id: &str, timeout: Duration) -> Self {
+    self.shutdown_timeouts.retain(|(existing, _)| existing != id);
+    self.shutdown_timeouts.push((id.to_string(), timeout));
+    self
+  }
+
+  pub(crate) fn validate_shutdown_timeouts(&self, tick_duration: Duration) -> Result<(), ConfigurationException> {
+    self.shutdown_timeouts.iter().try_for_each(|(id, timeout)| {
+      check_max_delay(tick_duration, *timeout).map_err(|error| {
+        ConfigurationException::new(format!("Dispatcher [{id}] has an invalid shutdown-timeout: {error}"))
+      })
+    })
+  }
+
+  /// Returns the `shutdown-timeout` of the dispatcher `id`.
+  pub(crate) fn shutdown_timeout_of(&self, id: &str) -> Duration {
+    let configured = |wanted: &str| {
+      self.shutdown_timeouts.iter().find(|(existing, _)| existing == wanted).map(|(_, timeout)| *timeout)
+    };
+    configured(id).or_else(|| configured(&self.default_id)).unwrap_or(DEFAULT_SHUTDOWN_TIMEOUT)
+  }
+
+  /// Returns how the system makes the executor of each dispatcher that has
+  /// one.
+  pub(crate) fn executor_registrations(&self) -> &[DispatcherExecutorRegistration] {
+    &self.executors
+  }
+
+  /// Returns the table with only the default dispatcher.
+  pub fn with_defaults() -> Self {
+    Self::new(Vec::new())
+  }
+
+  /// Returns whether `id` names a dispatcher in this table or one of Pekko's
+  /// built-in dispatchers (`default-dispatcher`, `internal-dispatcher`,
+  /// `default-blocking-io-dispatcher`).
+  ///
+  /// Mirrors `Dispatchers.hasDispatcher`.
+  pub fn has_dispatcher(&self, id: &str) -> bool {
+    id == self.default_id
+      || id == INTERNAL_DISPATCHER_ID
+      || id == DEFAULT_BLOCKING_IO_DISPATCHER_ID
+      || self.configs.iter().any(|config| config.id == id)
+  }
+
+  /// Returns the kind of the dispatcher `id` names, when known.
+  pub fn kind_of(&self, id: &str) -> Option<DispatcherKind> {
+    let configured = self.configs.iter().find(|config| config.id == id).map(|config| config.kind.to_tag());
+    let is_builtin_non_default = id == INTERNAL_DISPATCHER_ID || id == DEFAULT_BLOCKING_IO_DISPATCHER_ID;
+    DefaultDispatcherPolicy::resolve_kind(id == self.default_id, is_builtin_non_default, configured)
+      .map(DispatcherKind::from_tag)
+  }
+
+  /// Returns the id of the default dispatcher.
+  pub fn default_id(&self) -> &str {
+    &self.default_id
+  }
+}
+
+impl Default for Dispatchers {
+  fn default() -> Self {
+    Self::with_defaults()
+  }
+}
+
+impl Setup for Dispatchers {}

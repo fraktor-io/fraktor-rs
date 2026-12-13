@@ -1,0 +1,243 @@
+"""Regenerate the fixtures for named Quint runs (#739).
+
+Every fixture step pairs an action from the run's `.then(...)` chain with
+the ITF state it produced. Mutants get their own fixtures and omit the run's
+expectations and any steps they cannot take. A mutant that names the
+invariant term it breaks is also simulated: the spec's `invariant` must fail
+on it right after the named action, and hold on the spec itself.
+
+Run `python3 scripts/quint_run_fixtures.py` to write the fixtures with the
+pinned Quint CLI. Add `--check` to compare them or a fixture name to select one.
+`--shard=K/N` keeps every N-th of the selected fixtures from the K-th on, so the
+N shards of ci.yml's quint (fixtures) part check each fixture once (#2541).
+The fixtures are the modules of scripts/quint_fixtures, one per spec (#1103).
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import pkgutil
+import re
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+import quint_fixtures
+from quint_fixtures import ROOT, Fixture, balanced, declaration_end, run_span
+
+SEED = "0x739"
+
+
+def load_fixtures() -> dict[str, Fixture]:
+    """Each module of quint_fixtures by name, with the `FIXTURE` it defines."""
+    fixtures = {}
+    for module in sorted(info.name for info in pkgutil.iter_modules(quint_fixtures.__path__)):
+        fixture = getattr(importlib.import_module(f"quint_fixtures.{module}"), "FIXTURE", None)
+        if not isinstance(fixture, Fixture):
+            raise SystemExit(f"scripts/quint_fixtures/{module}.py must define FIXTURE as a Fixture")
+        fixtures[module] = fixture
+    return fixtures
+
+
+def run_body(source: str, run: str) -> str:
+    start, end = run_span(source, run)
+    return source[start:end]
+
+
+def actions(source: str, run: str) -> list[str]:
+    """The run's first action and each `.then(...)` argument, in order. An
+    action defined as a `.then` chain (console_reporter's `finalReport`)
+    leaves one state per link, so it stands for its links."""
+    return [link for step in chain(run_body(source, run), run) for link in links(source, step)]
+
+
+def chain(text: str, name: str) -> list[str]:
+    body = " ".join(text.split())
+    first = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*(?:\([^()]*\))?)", body)
+    if first is None:
+        raise SystemExit(f"{name} does not start with an action")
+    found = [first.group(1)]
+    position = first.end()
+    while True:
+        then = body.find(".then(", position)
+        if then < 0:
+            return found
+        close = balanced(body, then + len(".then"))
+        found.append(body[then + len(".then(") : close - 1].strip())
+        position = close
+
+
+def links(source: str, step: str) -> list[str]:
+    match = re.search(rf"\baction\s+{re.escape(step)}\s*=", source)
+    if match is None:
+        return [step]
+    start, end = match.end(), match.end() + declaration_end(source[match.end() :])
+    if ".then(" not in source[start:end]:
+        return [step]
+    return [link for part in chain(source[start:end], step) for link in links(source, part)]
+
+
+@contextmanager
+def spec_copy(fixture: Fixture, source: str):
+    """`source` as the fixture's spec in a temporary directory, beside links to the specs it may import."""
+    with tempfile.TemporaryDirectory() as out:
+        spec = Path(out, Path(fixture.spec).name)
+        spec.write_text(source)
+        for sibling in (ROOT / fixture.spec).parent.glob("*.qnt"):
+            if sibling.name != spec.name:
+                Path(out, sibling.name).symlink_to(sibling)
+        yield spec
+
+
+def generate(fixture: Fixture, source: str, runs: tuple[str, ...], mutant: str | None) -> str:
+    with spec_copy(fixture, source) as spec:
+        out = spec.parent
+        main_arg = [f"--main={fixture.main}"] if fixture.main else []
+        result = subprocess.run(
+            [
+                str(ROOT / "node_modules/.bin/quint"),
+                "test",
+                f"--seed={SEED}",
+                f"--out-itf={out}/{{test}}.itf.json",
+                *main_arg,
+                f"--match=^({'|'.join(runs)})$",
+                str(spec),
+            ],
+            cwd=ROOT,
+            check=mutant is None,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if mutant is not None else None,
+            text=True,
+            errors="replace",
+        )
+        if mutant is not None and result.returncode not in (0, 1):
+            raise SystemExit(
+                f"{fixture.spec} (mutant {mutant}): quint test exited with status {result.returncode}\n"
+                f"{result.stderr.rstrip()}"
+            )
+        traces = {}
+        for run in runs:
+            states = json.loads(Path(out, f"{run}.itf.json").read_text())["states"]
+            steps = actions(source, run)
+            if len(steps) != len(states):
+                raise SystemExit(f"{run}: {len(steps)} actions but {len(states)} states")
+            rows = []
+            previous: dict | None = None
+            for step, state in zip(steps, states):
+                # A step that a run expects to fail (`.fail()`) leaves a state
+                # with no variables; the state is the one before it.
+                if not all(field in state for field in fixture.fields):
+                    if previous is None:
+                        raise SystemExit(f"{run}: first step {step!r} is missing required fields {fixture.fields}")
+                    state = previous
+                previous = state
+                values = {field: state[field] for field in fixture.fields}
+                if fixture.project:
+                    values = {field: fixture.project(field, value) for field, value in values.items()}
+                rows.append({"action": step, **values})
+            traces[run] = rows
+    lines = [f"{json.dumps(run)}:{json.dumps(states, separators=(',', ':'))}" for run, states in traces.items()]
+    return "{\n" + ",\n".join(lines) + "\n}\n"
+
+
+def failing_action(fixture: Fixture, spec: Path, invariant: str) -> str | None:
+    """The action after which `invariant` first fails in a seeded simulation of `spec`, or None if it holds."""
+    itf = spec.parent / "violation.itf.json"
+    main_arg = [f"--main={fixture.main}"] if fixture.main else []
+    env = {key: value for key, value in os.environ.items() if key != "FORCE_COLOR"}
+    env["NO_COLOR"] = "1"
+    result = subprocess.run(
+        [
+            str(ROOT / "node_modules/.bin/quint"),
+            "run",
+            f"--invariant={invariant}",
+            "--max-steps=20",
+            "--max-samples=10000",
+            f"--seed={SEED}",
+            "--mbt",
+            f"--out-itf={itf}",
+            *main_arg,
+            str(spec),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    output = result.stdout + result.stderr
+    if "[violation]" in output:
+        return json.loads(itf.read_text())["states"][-1]["mbt::actionTaken"]
+    if result.returncode == 0 and "[ok]" in output:
+        return None
+    raise SystemExit(f"quint run --invariant={invariant} on {fixture.spec} gave no result:\n{output}")
+
+
+def violation_errors(fixture: Fixture) -> list[str]:
+    """How the fixture's spec and its mutants that name a broken term depart from what `violates` says."""
+    mutants = [mutant for mutant in fixture.mutants if mutant.violates]
+    if not mutants:
+        return []
+    source = (ROOT / fixture.spec).read_text()
+    errors = []
+    with spec_copy(fixture, source) as spec:
+        if (found := failing_action(fixture, spec, "invariant")) is not None:
+            errors.append(f"{fixture.spec}: invariant must hold, but fails after {found}")
+    for mutant in mutants:
+        term, action = mutant.violates
+        with spec_copy(fixture, mutant.apply(fixture.spec, source)) as spec:
+            for invariant in ("invariant", term):
+                found = failing_action(fixture, spec, invariant)
+                if found != action:
+                    outcome = "holds" if found is None else f"fails after {found}"
+                    errors.append(
+                        f"mutant {mutant.name} of {fixture.spec}: {invariant} must fail after {action}, but {outcome}"
+                    )
+    return errors
+
+
+def shard_of(names: list[str], shard: str) -> list[str]:
+    """Shard K of N of the names: the K-th, the (K+N)-th, and so on."""
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", shard)
+    if not match or int(match.group(1)) > int(match.group(2)):
+        raise SystemExit(f"--shard={shard} must be K/N with 1 <= K <= N")
+    index, count = int(match.group(1)), int(match.group(2))
+    return names[index - 1 :: count]
+
+
+def main(argv: list[str]) -> int:
+    fixtures = load_fixtures()
+    check = "--check" in argv
+    shards = [arg.removeprefix("--shard=") for arg in argv if arg.startswith("--shard=")]
+    names = [arg for arg in argv if arg != "--check" and not arg.startswith("--shard=")] or list(fixtures)
+    if shards:
+        names = shard_of(names, shards[-1])
+    unknown = [name for name in names if name not in fixtures]
+    if unknown:
+        print(f"unknown fixture(s): {', '.join(unknown)}; known: {', '.join(fixtures)}", file=sys.stderr)
+        return 2
+    failed = False
+    for name in names:
+        fixture = fixtures[name]
+        for path, source, runs, mutant in fixture.outputs():
+            text = generate(fixture, source, runs, mutant)
+            if check:
+                if not path.exists() or path.read_text() != text:
+                    print(
+                        f"{path.relative_to(ROOT)} differs from {fixture.spec}; rerun scripts/quint_run_fixtures.py {name}",
+                        file=sys.stderr,
+                    )
+                    failed = True
+            else:
+                path.write_text(text)
+        for error in violation_errors(fixture):
+            print(error, file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

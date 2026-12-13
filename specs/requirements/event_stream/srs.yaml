@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: event_stream
+domain_code: ES
+requirements:
+  - id: SRS-ES-000
+    parent: null
+    title: Pekko v2.0.0 との EventStream・EventBus・DeadLetterListener 振る舞い互換
+    description: EventStream・EventBus・DeadLetterListener・TestEventListener の購読・配信・解除・ログ制御・デッドレター抑止について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:84-454
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:51-360
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:106-183
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala:41-107
+      - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:24-84
+  - id: SRS-ES-001
+    parent: SRS-ES-000
+    title: EventStream のサブチャネル継承・ロガー購読・送り手と初期化問い合わせ
+    description: EventStream がサブチャネル継承に従って配信し、ロガーのログレベル別購読を保ち、配信時の送り手を Actor.noSender、ロガー初期化問い合わせの送り手を一時応答先にすること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:51-65
+      - actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala:1-231
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:216-243
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:155-318
+  - id: SRS-ES-002
+    parent: SRS-ES-000
+    title: ログレベル変更の直列化・再入と UnhandledMessageForwarder の単独起動
+    description: LoggingBus の setLogLevel が複数文脈間で直列化され同一文脈からの再入を許し、UnhandledMessageForwarder が重複起動されないこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:51-90
+      - actor/src/main/scala/org/apache/pekko/event/Logging.scala:163-176
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:137-170
+  - id: SRS-ES-003
+    parent: SRS-ES-000
+    title: EventStreamUnsubscriber の単独初期化・競合購読の登録保証・境界チェック
+    description: EventStreamUnsubscriber の初期化が先着 1 件のみ成功し、初期化と並行する購読を取りこぼさず、境界が無いストリームでは登録もログ出力も行わず拒否すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:380-395
+  - id: SRS-ES-004
+    parent: SRS-ES-000
+    title: EventStreamUnsubscriber の自動解除・解除順序・交差通知の整合
+    description: 購読アクター終了時や停止済み購読登録時に自動解除し、明示解除では Debug 発行より先に監視解除を送り、並行する登録・解除通知が交差しても最新の購読表と監視状態を一致させること（原典 EventStreamUnsubscriber.scala:28-33 は逆転 Register による余分な監視を許容するが、本移植では監視表の残留を防ぐため Register・Unregister の双方で再確認する）。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:71-90
+      - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:20-97
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:320-452
+  - id: SRS-ES-005
+    parent: SRS-ES-000
+    title: ManagedActorClassification の配信順序・両側解除・監視解除・送り手と資源解放
+    description: ActorEventBus が ActorRef.compareTo 順・Actor.noSender で配信し、終了アクターを購読者側・分類子側の両方から解除し、解除時の監視解除とバス・ストリーム破棄時の資源解放を行うこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-430
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:20-105
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-280
+  - id: SRS-ES-006
+    parent: SRS-ES-000
+    title: DeadLetterListener の件数上限一時停止・再開・ライフサイクル・シャットダウン時抑止
+    description: DeadLetterListener が非抑止デッドレター件数の上限で一時停止し期限後に未出力件数つきで再開し、無限循環や旧停止による新リスナー停止を防ぎ、終了を伴うシャットダウン時のみ設定に応じて抑止すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala:40-206
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala:70-105
+      - actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala:106-183
+      - actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala:41-107
+  - id: SRS-ES-007
+    parent: SRS-ES-000
+    title: TestEventListener の DeadLetter 警告購読と停止後の解除
+    description: TestEventListener が稼働中に Terminate 以外かつ EventFilter を通過した直接・経路経由の DeadLetter を警告し、停止時に購読を解除して停止後は警告を出さないこと。
+    status: reverse-draft
+    sources:
+      - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
+      - testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala:24-84
+  - id: SRS-ES-008
+    parent: SRS-ES-000
+    title: EventBus の分類子ごとの購読と配信
+    description: 購読と解除の戻り値で購読の変更を知らせ、イベントに一致する購読の組に配信すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:117-126
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:244-263
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:309-330
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:366-383
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
+      - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:61-159

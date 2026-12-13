@@ -1,0 +1,14 @@
+{
+  "spec": "crates/fraktor-testkit/specs/event_filter_intercept.qnt",
+  "source": "crates/fraktor-testkit/src/fraktorspec/event_filter_intercept_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": ["event-filter-intercept-mutants"],
+  "test": "fraktorspec::fraktor_spec::tests::event_filter_intercept_mbt_test::event_filter_intercept_matches_quint_spec"
+}

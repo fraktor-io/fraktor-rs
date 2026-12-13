@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_behavior_lifecycle.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_behavior_lifecycle_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_behavior_lifecycle_mbt_test",
+  "test": "typed_behavior_lifecycle_rejects_an_initial_same",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_behavior_lifecycle_initial_same_accepted_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

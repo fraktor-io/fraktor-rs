@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_children_sweep.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_children_sweep_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-children-sweep-sweeps-running-children"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/adapter/typed_children.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter_state.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_children_sweep_mbt_test",
+  "test": "typed_children_sweep_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_children_sweep_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

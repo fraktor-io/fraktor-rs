@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/lock_owner.qnt",
+  "main": "lock_owner",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 90,
+  "full_max_steps": 5,
+  "full_timeout_sec": 240
+}

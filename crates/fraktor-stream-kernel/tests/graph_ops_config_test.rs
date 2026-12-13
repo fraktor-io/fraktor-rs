@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Configuration and supervision edges of the junction stages and `GraphDsl` (#1891).
+
+extern crate fraktor_actor;
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  graph_ops::{
+    Broadcast, GraphDsl, GraphStage, Inlet, Interleave, JunctionConfigError, MergePrioritized, Outlet, Partition,
+  },
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
+};
+use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
+
+const LIMIT: usize = 1_000;
+
+struct IdleSource;
+
+impl OutHandler for IdleSource {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+struct SourceStage;
+
+impl GraphStage for SourceStage {
+  type Shape = Outlet<i64>;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+    let mut logic = StageLogic::new(Vec::new(), out_connections);
+    logic.set_out_handler(0, Box::new(IdleSource));
+    logic
+  }
+}
+
+struct CollectingSink {
+  received: Arc<Mutex<Vec<i64>>>,
+}
+
+impl InHandler for CollectingSink {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let value: i64 = cx.grab(InletId::new(0))?;
+    self.received.lock().unwrap().push(value);
+    cx.pull(InletId::new(0)).map_err(|error| StreamError::from_message(format!("{error:?}")))
+  }
+}
+
+struct SinkStage {
+  received: Arc<Mutex<Vec<i64>>>,
+}
+
+impl GraphStage for SinkStage {
+  type Shape = Inlet<i64>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic(self, in_connections: Vec<usize>, _out_connections: Vec<usize>) -> StageLogic {
+    let mut logic = StageLogic::new(in_connections, Vec::new());
+    logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(|error| StreamError::from_message(format!("{error:?}"))));
+    logic.set_in_handler(0, Box::new(CollectingSink { received: self.received }));
+    logic
+  }
+}
+
+#[test]
+fn broadcast_rejects_an_out_of_range_non_eager_index_before_allocating() {
+  let rejected = Broadcast::<i64>::with_non_eager_cancel_outputs(usize::MAX, true, &[usize::MAX]).err();
+  assert!(matches!(rejected, Some(JunctionConfigError::TooManyPorts(_))));
+  let rejected = Broadcast::<i64>::with_non_eager_cancel_outputs(2, true, &[2]).err();
+  assert_eq!(rejected, Some(JunctionConfigError::NonEagerOutputOutOfRange(2)));
+}
+
+#[test]
+fn merge_prioritized_rejects_priorities_whose_sum_overflows() {
+  assert_eq!(MergePrioritized::<i64>::new(&[u64::MAX, 1], false).err(), Some(JunctionConfigError::PrioritySumOverflow));
+  assert!(MergePrioritized::<i64>::new(&[1 << 62, 1 << 63], false).is_ok());
+}
+
+#[test]
+fn interleave_rejects_counts_beyond_its_cursor() {
+  let too_long = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
+  assert_eq!(
+    Interleave::<i64>::new(2, too_long, false).err(),
+    Some(JunctionConfigError::SegmentSizeTooLarge(too_long))
+  );
+  assert_eq!(Interleave::<i64>::new(too_long, 1, false).err(), Some(JunctionConfigError::TooManyPorts(too_long)));
+}
+
+#[test]
+fn partition_passes_a_partitioner_panic_to_the_supervision_decider() {
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let source = b.add(SourceStage);
+  let partition = b.add(
+    Partition::new(1, |value: &i64| {
+      assert!(*value != 2, "partitioner panics on 2");
+      0
+    })
+    .unwrap()
+    .with_supervision_decider(SupervisionDecider::resuming()),
+  );
+  let sink = b.add(SinkStage { received: received.clone() });
+  b.connect(source, partition.inlet()).unwrap();
+  b.connect(partition.out(0), sink).unwrap();
+  let mut interpreter = b.build().unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+  for value in 1_i64..=3 {
+    interpreter
+      .with_stage_context(source.stage(), |cx| cx.push(OutletId::new(0), value))
+      .expect("source running")
+      .expect("partition pulled the source");
+    interpreter.execute(LIMIT);
+  }
+  assert_eq!(*received.lock().unwrap(), vec![1, 3], "Resume drops the element whose partitioner panicked");
+}
+
+#[test]
+fn build_partial_rejects_an_exposed_port_that_is_also_wired() {
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let source = b.add(SourceStage);
+  let sink = b.add(SinkStage { received });
+  b.connect(source, sink).unwrap();
+  b.expose_outlet(source);
+  assert_eq!(b.build_partial().err(), Some(GraphWiringError::UnwiredPort));
+}

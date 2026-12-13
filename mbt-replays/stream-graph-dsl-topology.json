@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/graph_dsl_topology_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/graph_dsl_topology_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": ["stream-graph-dsl-topology-mutants"],
+  "package": "fraktor-stream-kernel",
+  "target": "graph_dsl_topology_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "graph_dsl_topology_runs_replay"
+}

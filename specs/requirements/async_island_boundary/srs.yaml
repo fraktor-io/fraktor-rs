@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_island_boundary
+domain_code: SAI
+requirements:
+  - id: SRS-SAI-000
+    parent: null
+    title: Pekko v2.0.0 との島追跡・同島と異島配線・ActorGraphInterpreter 実行および Materializer ライフサイクル互換
+    description: IslandTracking のスロット計算と配線局所性、ActorGraphInterpreter の SyncProcessingLimit・境界バッチ・subfused shell 寿命・postStop 異常終了、Materializer の shutdown ガードおよび Detacher が Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:175-418
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:61-152
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:681-1082
+  - id: SRS-SAI-001
+    parent: SRS-SAI-000
+    title: IslandTracking の島ネスト・スロット連番および同島融合と異島境界生成
+    description: 子島の出入り後も親島のローカルスロット連番を保ち、同島内配線は融合接続・異島間配線は非同期境界を生成し、GraphStageIsland 準備完了時に ActorGraphInterpreter を起動すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:241-405
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:795-875
+  - id: SRS-SAI-002
+    parent: SRS-SAI-000
+    title: ActorGraphInterpreter の境界バッチ・SyncProcessingLimit 制御・subfused shell 寿命・異常終了
+    description: shortCircuit 処理で SyncProcessingLimit 消費後に Resume で譲り、バッチ配送で要求数と失敗順序を守り、subfused shell 残存中は停止せず postStop 時は全残存 shell を abort すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:125-137
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:251-284
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:970-1081
+  - id: SRS-SAI-003
+    parent: SRS-SAI-000
+    title: Materializer の shutdown ガード・SystemMaterializer・MaterializerState および Detacher
+    description: shutdown 済みまたは実行中の materialize を拒否し、Detacher は保持要素を下流要求で配送してから完了すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-450
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:491
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:583-595
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-128

@@ -1,0 +1,38 @@
+{
+  "issue": 1257,
+  "behavior": "系を別のスレッドが駆動している間に、permit を持たないスレッドから test actor に Identify・Kill を送っても、送り手は失敗せず、Identify には target を名乗る ActorIdentity が返り、Kill で target が止まる。止まるときに処理中だったメッセージと、その後ろで処理を待っていたメッセージも dead letters に届く",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "module": "test_actor_auto_receive",
+  "run": "killFromAnotherThreadStopsTheWatchedTargetTest",
+  "replay": "test-actor-auto-receive",
+  "evidence": {
+    "operation": "observer の probe が target の probe を watch し、ふつうのメッセージを送ったあと、中継のアクターが receive の中で起こしたスレッドから Identify か Kill を送って join する。別の run では、target に AutoPilot を置き、AutoPilot が target にもう 1 通送ってから ActorSystem::stop で止める",
+    "observation": "送り手のスレッドは panic せず、Identify には target を名乗る ActorIdentity が返り、Kill で target が止まって watcher に Terminated が一度届く。AutoPilot が処理していたメッセージと、その後ろのメッセージも、受信キューのメッセージと同じく target 宛ての DeadLetter として届く",
+    "reach": {
+      "fixture_key": "killFromAnotherThreadStopsTheWatchedTargetTest",
+      "detail": "check の test_actor_auto_receive_replays_the_selected_runs が identifyFromAnotherThreadIsAnsweredTest・killFromAnotherThreadStopsTheWatchedTargetTest・messageInHandGoesToDeadLettersTest を本物の 2 つの probe と中継のアクターで再生し、各段の状態がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    },
+    "rust": {
+      "target": "bug-1257",
+      "replay": "test-actor-auto-receive-sender-mutant",
+      "fixture_key": "killFromAnotherThreadStopsTheWatchedTargetTest",
+      "detail": "sendIdentifyFromAnotherThread・sendKillFromAnotherThread の段で、変異 sender_enters_the_system は senderFailed=true を期待する。実装は送り手を失敗させないため再生を退けた。in_hand_is_kept は stopWithAMessageInHand の段で、test_actor_auto_receive_rejects_the_kept_message_in_hand が同じく退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    },
+    "quint": {
+      "target": "bug-1257",
+      "run": "bugSenderEntersTheSystemTest",
+      "invariant": "senderNeverFails",
+      "detail": "修正前を表す sendFromAnotherThreadBugSenderFails のあとで senderNeverFails と invariant が破れ、stopWithAMessageInHandBugKeepsIt のあとで queueLeftToDeadLetters と invariant が破れる（bugMessageInHandIsKeptTest）ことを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487643"
+    },
+    "before_fix": {
+      "target": "bug-1257",
+      "replay": "test-actor-auto-receive-sender-mutant",
+      "fixture_key": "killFromAnotherThreadStopsTheWatchedTargetTest",
+      "detail": "変異 sender_enters_the_system は、permit を持たない送り手が系に入って失敗する修正前の形を表し、sendKillFromAnotherThread の段で senderFailed=true を期待する。実装は送り手を失敗させないため、test_actor_auto_receive_rejects_the_sender_entering_the_system がその段で再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    }
+  }
+}

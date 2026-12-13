@@ -1,0 +1,9 @@
+{
+  "issue": 396,
+  "tracking_issue": 891,
+  "behavior": "トップレベルのアクターが終わるたびに、/user の戦略の handleChildTerminated のフックが一度走る",
+  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "module": "escalate_supervision",
+  "run": "theUserHookRunsForEveryTopLevelEndTest",
+  "replay": "user-guardian-hook"
+}

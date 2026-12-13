@@ -1,0 +1,3 @@
+{
+"setRacingDeadlineTest":[{"action":"init","alive":false,"delivered":[]},{"action":"spawnActor(false)","alive":true,"delivered":[]},{"action":"command(\"setA\")","alive":true,"delivered":[]},{"action":"deadlineRacing(\"setB\")","alive":true,"delivered":["a"]}]
+}

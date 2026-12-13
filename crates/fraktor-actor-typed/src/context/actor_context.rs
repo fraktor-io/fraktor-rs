@@ -1,0 +1,617 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The context of a typed actor.
+
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use core::{
+  any::{Any, TypeId},
+  convert::Infallible,
+  error::Error,
+  fmt,
+  future::Future,
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, ActorContext as ClassicActorContext,
+    ActorCreationError, Props as ClassicProps,
+  },
+  message::Message,
+  routing::TimeoutException,
+};
+
+use crate::{
+  actor_ref::ActorRef,
+  actor_system::ActorSystemView,
+  behavior::Behavior,
+  context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
+  internal::{
+    context::{ErasedActorContext, TypedScheduleOncePayload},
+    supervision::SupervisorSignal,
+  },
+  logging::ActorLogger,
+  pattern::StatusReply,
+  props::Props,
+  timer::TimerScheduler,
+};
+
+/// Erased message adapter function (`U -> T`).
+use core::any;
+pub type ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>;
+
+/// What a behavior can ask of the actor that runs it.
+///
+/// Mirrors `org.apache.pekko.actor.typed.scaladsl.ActorContext` (and
+/// `TypedActorContext`). Pekko has a Scala and a Java view of the context;
+/// fraktor has one. The actor that runs the behavior provides the context: the
+/// kernel-backed actor in a running system, and the stubbed context of the
+/// test kit in a synchronous test.
+///
+/// The operations whose Pekko signature is generic in the type of another
+/// actor (`spawn`, `stop`, `watch`, …) take that actor with its type erased,
+/// so that a behavior can hold the context as `&mut dyn ActorContext<T>`. A
+/// behavior calls the typed operations of `dyn ActorContext<T>` instead,
+/// which erase the type and call these.
+pub trait ActorContext<T: 'static> {
+  /// Returns the reference of the actor that runs the behavior.
+  ///
+  /// Mirrors `ActorContext.self`.
+  fn self_ref(&self) -> ActorRef<T>;
+
+  /// Returns the actor system this actor belongs to.
+  ///
+  /// Mirrors `ActorContext.system` (`scaladsl/ActorContext.scala:81`).
+  ///
+  /// # Panics
+  ///
+  /// Panics on context implementations that do not yet expose an actor
+  /// system view.
+  fn system(&self) -> &dyn ActorSystemView {
+    panic!("ActorContext::system is not implemented for this context")
+  }
+
+  /// Returns the behavior the actor runs now.
+  ///
+  /// Mirrors `ActorContextImpl.currentBehavior`; a stash that unstashes with
+  /// `same` continues with it.
+  fn current_behavior(&self) -> Behavior<T>;
+
+  /// Records that the behavior left `message` unhandled.
+  ///
+  /// Mirrors `ActorContextImpl.onUnhandled`.
+  fn on_unhandled(&mut self, message: T);
+
+  /// Sends `message`, which the actor will not handle, to the dead letters of
+  /// its system.
+  ///
+  /// Mirrors sending a `DeadLetter` to `system.deadLetters`, as a stash does
+  /// with the rest of its messages when the behavior stops while unstashing.
+  fn send_to_dead_letters(&mut self, message: T);
+
+  /// Returns the children of the actor, ordered by name.
+  ///
+  /// Mirrors `ActorContext.children`. A child that has been asked to stop
+  /// stays among them until the actor has learned that it stopped.
+  fn children(&self) -> Vec<ActorRef<Infallible>>;
+
+  /// Returns the child named `name`, if the actor has one.
+  ///
+  /// Mirrors `ActorContext.child`.
+  fn child(&self, name: &str) -> Option<ActorRef<Infallible>>;
+
+  /// Spawns a child actor that runs `behavior` with `props`, named `name` or,
+  /// without a name, under a name the context generates, and returns its
+  /// reference.
+  ///
+  /// Behaviors call [`spawn`](#method.spawn),
+  /// [`spawn_with_props`](#method.spawn_with_props),
+  /// [`spawn_anonymous`](#method.spawn_anonymous), or
+  /// [`spawn_anonymous_with_props`](#method.spawn_anonymous_with_props), which
+  /// erase the child's message type and give its reference back typed.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is the name of another child, as Pekko throws
+  /// `InvalidActorNameException`. The returned reference panics when it is
+  /// told a message that is not of the child's message type.
+  fn spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props)
+    -> ActorRef<Box<dyn Any + Send>>;
+
+  /// Starts a classic child of this actor that `props` describe, under
+  /// `name` or under a name the kernel generates, or answers `None` when no
+  /// kernel actor runs the behavior, as in the test kit.
+  ///
+  /// Mirrors `ActorContextAdapter.toClassic(ctx).actorOf(props)` and
+  /// `actorOf(props, name)`. The child is supervised by this actor's
+  /// strategy, which decides a classic child's failure with the classic
+  /// default decider. Behaviors call `TypedActorContextOps::actor_of` of the
+  /// `adapter` module.
+  fn classic_actor_of(
+    &mut self,
+    _props: ClassicProps,
+    _name: Option<&str>,
+  ) -> Option<Result<ClassicActorRef, ActorCreationError>> {
+    None
+  }
+
+  /// Lends the kernel's context of this actor to `use_classic`, and answers
+  /// whether a kernel actor runs the behavior, which the test kit's context
+  /// does not.
+  ///
+  /// Mirrors `ActorContextAdapter.toClassic`. The kernel lends its context
+  /// only for the delivery the actor is handling, so the context is lent to a
+  /// function instead of being returned. Behaviors call
+  /// `TypedActorContextOps::to_classic` of the `adapter` module.
+  fn lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool {
+    false
+  }
+
+  /// Stops `child`, a child of this actor.
+  ///
+  /// Behaviors call [`stop`](#method.stop).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `child` is not a child of this actor, as Pekko throws
+  /// `IllegalArgumentException`.
+  fn stop_child(&mut self, child: &ActorRef<Infallible>);
+
+  /// Watches `other`, to be signalled with `Terminated` when it stops.
+  ///
+  /// Behaviors call [`watch`](#method.watch).
+  fn watch_ref(&mut self, other: &ActorRef<Infallible>);
+
+  /// Stops watching `other`.
+  ///
+  /// Behaviors call [`unwatch`](#method.unwatch).
+  fn unwatch_ref(&mut self, other: &ActorRef<Infallible>);
+
+  /// Watches `other`, to be sent `message` when it stops.
+  ///
+  /// Behaviors call [`watch_with`](#method.watch_with).
+  fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: T)
+  where
+    T: PartialEq;
+
+  /// Watches `other` as [`watch_ref_with`](Self::watch_ref_with) does,
+  /// rendering `message` by its `Debug` value when a second registration
+  /// fails.
+  ///
+  /// Behaviors call [`watch_with_debug`](#method.watch_with_debug). A context
+  /// that renders no failure text watches as `watch_ref_with` does.
+  fn watch_ref_with_debug(&mut self, other: &ActorRef<Infallible>, message: T)
+  where
+    T: PartialEq + fmt::Debug,
+  {
+    self.watch_ref_with(other, message);
+  }
+
+  /// Sends `message` to this actor once no other message has been received
+  /// for `timeout`, and again after each such period, until the timeout is
+  /// set anew or cancelled.
+  ///
+  /// Mirrors `ActorContext.setReceiveTimeout` (`scaladsl/ActorContext.scala:213`).
+  /// The timeout starts anew with each received message. A second call
+  /// replaces the timeout and the message. The message is read when the
+  /// timeout is handled, so a timeout already due when a new message is set
+  /// delivers the new one.
+  fn set_receive_timeout(&mut self, timeout: Duration, message: T)
+  where
+    T: Clone + Send + Sync;
+
+  /// Stops sending the receive timeout message.
+  ///
+  /// Mirrors `ActorContext.cancelReceiveTimeout`
+  /// (`scaladsl/ActorContext.scala:221`). A timeout that was already due is
+  /// discarded when the actor reaches it, as `ActorAdapter` discards it
+  /// (`ActorAdapter.scala:102-107`).
+  fn cancel_receive_timeout(&mut self);
+
+  /// Returns the actor-specific logger.
+  ///
+  /// Mirrors `ActorContext.log`. Must only be called from the actor's current
+  /// message or signal processing execution.
+  ///
+  /// `BehaviorTestKit` captures emitted entries, whereas the runtime
+  /// `ActorContextAdapter` currently returns a no-op logger that discards all
+  /// entries (`is_enabled` returns `false`) because kernel logging wiring is
+  /// out of scope for now.
+  fn log(&self) -> &dyn ActorLogger;
+
+  /// Replaces the logger name for this actor.
+  ///
+  /// Mirrors `ActorContext.setLoggerName`.
+  ///
+  /// Both `BehaviorTestKit` and `ActorContextAdapter` currently ignore `name`
+  /// (with `BehaviorTestKit` still enforcing the actor-thread check) because
+  /// kernel logging wiring is out of scope for now.
+  fn set_logger_name(&mut self, name: &str);
+
+  /// Keeps `behavior` as the behavior of the actor should the message a
+  /// stash hands it now fail, unless an unstash further out already keeps
+  /// one, and answers whether it kept it.
+  ///
+  /// Mirrors the behavior Pekko's `UnstashException` carries out of
+  /// `StashBufferImpl.unstash`, which `ActorAdapter` installs before it
+  /// rethrows the cause, so that `PreRestart` and `PostStop` reach the
+  /// behavior that failed. The outermost unstash wraps the failure last, so
+  /// its behavior is the one installed. A typed actor cannot catch the panic
+  /// without `std`, so a stash keeps the behavior before the message and
+  /// calls [`forget_behavior_on_failure`](Self::forget_behavior_on_failure)
+  /// once the message is handled. A context with no actor behind it, such
+  /// as the stubbed one of the test kit, keeps nothing.
+  fn keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool {
+    false
+  }
+
+  /// Forgets the behavior [`keep_behavior_on_failure`](Self::keep_behavior_on_failure)
+  /// kept.
+  fn forget_behavior_on_failure(&mut self) {}
+
+  /// Takes and clears the behavior kept by
+  /// [`keep_behavior_on_failure`](Self::keep_behavior_on_failure), if any.
+  fn take_behavior_on_failure(&mut self) -> Option<Behavior<T>> {
+    None
+  }
+
+  /// Cancels every active timer registered on this actor.
+  fn cancel_all_timers(&mut self) {}
+
+  /// Returns the monotonic elapsed time used for supervision windows and backoff.
+  fn now_monotonic(&self) -> Duration {
+    Duration::ZERO
+  }
+
+  /// Publishes a [`Dropped`](fraktor_actor_kernel::kernel::actor::Dropped) event
+  /// carrying `message`, which `reason` says why the actor discarded.
+  ///
+  /// A supervisor publishes it for a message or signal a full restart stash
+  /// discards, as Pekko's `AbstractSupervisor.dropped` does.
+  fn publish_dropped(&mut self, _message: Message, _reason: &str) {}
+
+  /// Schedules an internal [`SupervisorSignal`] to be delivered to this actor
+  /// after `delay`.
+  #[doc(hidden)]
+  fn schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>;
+
+  /// Returns the default stash capacity used while a supervisor waits for
+  /// children to stop or backoff to elapse.
+  fn restart_stash_capacity(&self) -> usize {
+    1000
+  }
+
+  /// Returns a [`TimerScheduler`] for this actor.
+  ///
+  /// Mirrors `ActorContextImpl.mkTimer`, called by
+  /// [`Behaviors::with_timers`](crate::behavior::Behaviors::with_timers).
+  fn timer_scheduler(&mut self) -> TimerScheduler<T>
+  where
+    T: Clone + Send + Sync;
+
+  /// Schedules `message` to be sent to `target` after `delay`.
+  ///
+  /// Behaviors call [`schedule_once`](#method.schedule_once).
+  fn schedule_once_erased(
+    &mut self,
+    delay: Duration,
+    target: &ActorRef<Infallible>,
+    payload: Box<dyn ScheduleOncePayload>,
+  ) -> Arc<dyn Cancellable>;
+
+  /// Spawns a message adapter child actor with its input type erased.
+  ///
+  /// Behaviors call [`spawn_message_adapter`](#method.spawn_message_adapter)
+  /// or [`spawn_message_adapter_named`](#method.spawn_message_adapter_named).
+  fn spawn_message_adapter_erased(
+    &mut self,
+    adapt: ErasedMessageAdapter<T>,
+    name: Option<&str>,
+  ) -> ActorRef<Box<dyn Any + Send>>;
+
+  /// Registers a message adapter for `message_type` and returns the shared
+  /// adapter reference.
+  ///
+  /// Behaviors call [`message_adapter`](#method.message_adapter).
+  fn message_adapter_erased(
+    &mut self,
+    message_type: TypeId,
+    message_type_name: &'static str,
+    adapt: ErasedMessageAdapter<T>,
+  ) -> ActorRef<Box<dyn Any + Send>>;
+
+  /// Initiates an `ask` request with erased request and response types.
+  ///
+  /// Behaviors call [`ask`](#method.ask).
+  fn ask_erased(&mut self, request: AskRequest<T>);
+
+  /// Pipes the future of `request` to this actor.
+  ///
+  /// Behaviors call [`pipe_to_self`](#method.pipe_to_self).
+  fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<T>);
+
+  /// Returns this context as an [`ErasedActorContext`] so interceptors whose
+  /// outer and inner message types differ can present a typed view to their
+  /// nested behavior.
+  #[doc(hidden)]
+  fn as_erased_context(&mut self) -> Option<&mut dyn ErasedActorContext> {
+    None
+  }
+}
+
+impl<T: 'static> dyn ActorContext<T> + '_ {
+  /// Spawns a child actor named `name` that runs `behavior`.
+  ///
+  /// Mirrors `ActorContext.spawn`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is the name of another child.
+  pub fn spawn<U: Send + 'static>(&mut self, behavior: Behavior<U>, name: &str) -> ActorRef<U> {
+    self.spawn_with_props(behavior, name, Props::empty())
+  }
+
+  /// Spawns a child actor named `name` that runs `behavior` configured with
+  /// `props`.
+  ///
+  /// Mirrors `ActorContext.spawn(behavior, name, props)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `name` is the name of another child.
+  pub fn spawn_with_props<U: Send + 'static>(
+    &mut self,
+    behavior: Behavior<U>,
+    name: &str,
+    props: impl Into<Props>,
+  ) -> ActorRef<U> {
+    self.spawn_child(ChildBehavior::new(behavior), Some(name), props.into()).typed_child()
+  }
+
+  /// Spawns a child actor that runs `behavior`, under a name the context
+  /// generates.
+  ///
+  /// Mirrors `ActorContext.spawnAnonymous`.
+  pub fn spawn_anonymous<U: Send + 'static>(&mut self, behavior: Behavior<U>) -> ActorRef<U> {
+    self.spawn_anonymous_with_props(behavior, Props::empty())
+  }
+
+  /// Spawns a child actor that runs `behavior` configured with `props`, under
+  /// a name the context generates.
+  ///
+  /// Mirrors `ActorContext.spawnAnonymous(behavior, props)`.
+  pub fn spawn_anonymous_with_props<U: Send + 'static>(
+    &mut self,
+    behavior: Behavior<U>,
+    props: impl Into<Props>,
+  ) -> ActorRef<U> {
+    self.spawn_child(ChildBehavior::new(behavior), None, props.into()).typed_child()
+  }
+
+  /// Stops `child`, a child of this actor.
+  ///
+  /// Mirrors `ActorContext.stop`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `child` is not a child of this actor.
+  pub fn stop<U: 'static>(&mut self, child: &ActorRef<U>) {
+    self.stop_child(&child.to_nothing());
+  }
+
+  /// Watches `other`, to be signalled with `Terminated` when it stops.
+  ///
+  /// Mirrors `ActorContext.watch`.
+  pub fn watch<U: 'static>(&mut self, other: &ActorRef<U>) {
+    self.watch_ref(&other.to_nothing());
+  }
+
+  /// Stops watching `other`.
+  ///
+  /// Mirrors `ActorContext.unwatch`.
+  pub fn unwatch<U: 'static>(&mut self, other: &ActorRef<U>) {
+    self.unwatch_ref(&other.to_nothing());
+  }
+
+  /// Watches `other`, to be sent `message` when it stops.
+  ///
+  /// Mirrors `ActorContext.watchWith`. Watching `other` again with a
+  /// message that is not equal to the registered one fails the actor, as
+  /// Pekko's `checkWatchingSame` compares the two with `!=`; an equal one
+  /// changes nothing.
+  pub fn watch_with<U: 'static>(&mut self, other: &ActorRef<U>, message: T)
+  where
+    T: PartialEq,
+  {
+    self.watch_ref_with(&other.to_nothing(), message);
+  }
+
+  /// Watches `other` as [`watch_with`](#method.watch_with) does, and renders
+  /// `message` by its `Debug` value in the failure of a second registration.
+  ///
+  /// Pekko's `checkWatchingSame` puts the `toString` of the registered and
+  /// the new message in the text of its `IllegalStateException`. A message
+  /// of `watch_with` is rendered by the name of `T`, which asks nothing of
+  /// `T`; this method asks `T: Debug` to render the value.
+  ///
+  /// # Panics
+  ///
+  /// Fails the actor as `watch_with` does.
+  pub fn watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T)
+  where
+    T: PartialEq + fmt::Debug,
+  {
+    self.watch_ref_with_debug(&other.to_nothing(), message);
+  }
+
+  /// Schedules `message` to be sent to `target` after `delay` and returns a
+  /// [`Cancellable`] handle.
+  ///
+  /// Mirrors `ActorContext.scheduleOnce`.
+  pub fn schedule_once<U: Send + Sync + 'static>(
+    &mut self,
+    delay: Duration,
+    target: &ActorRef<U>,
+    message: U,
+  ) -> Arc<dyn Cancellable> {
+    self.schedule_once_erased(
+      delay,
+      &target.to_nothing(),
+      Box::new(TypedScheduleOncePayload::new(target.clone(), message)),
+    )
+  }
+
+  /// Spawns an anonymous message adapter that transforms incoming `U` messages
+  /// into `T` and delivers them to this actor.
+  ///
+  /// Mirrors `ActorContext.spawnMessageAdapter(f)`.
+  pub fn spawn_message_adapter<U: Send + 'static>(
+    &mut self,
+    f: impl Fn(U) -> T + Send + Sync + 'static,
+  ) -> ActorRef<U> {
+    let adapt: ErasedMessageAdapter<T> = Arc::new(move |boxed: Box<dyn Any + Send>| {
+      let msg = if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
+        let wrapped: Box<dyn Any + Send> = Box::new(boxed);
+        *wrapped.downcast::<U>().expect("U is Box<dyn Any + Send>")
+      } else {
+        *boxed.downcast::<U>().expect("message adapter received unexpected type")
+      };
+      f(msg)
+    });
+    self.spawn_message_adapter_erased(adapt, None).typed()
+  }
+
+  /// Spawns a named message adapter that transforms incoming `U` messages into
+  /// `T` and delivers them to this actor.
+  ///
+  /// Mirrors `ActorContext.spawnMessageAdapter(f, name)`.
+  pub fn spawn_message_adapter_named<U: Send + 'static>(
+    &mut self,
+    f: impl Fn(U) -> T + Send + Sync + 'static,
+    name: &str,
+  ) -> ActorRef<U> {
+    let adapt: ErasedMessageAdapter<T> = Arc::new(move |boxed: Box<dyn Any + Send>| {
+      let msg = if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
+        let wrapped: Box<dyn Any + Send> = Box::new(boxed);
+        *wrapped.downcast::<U>().expect("U is Box<dyn Any + Send>")
+      } else {
+        *boxed.downcast::<U>().expect("message adapter received unexpected type")
+      };
+      f(msg)
+    });
+    self.spawn_message_adapter_erased(adapt, Some(name)).typed()
+  }
+
+  /// Registers a message adapter for `U` and returns an `ActorRef<U>` that
+  /// adapts messages in this actor's message processing context.
+  ///
+  /// Mirrors `ActorContext.messageAdapter`.
+  pub fn message_adapter<U: Send + 'static>(&mut self, f: impl Fn(U) -> T + Send + Sync + 'static) -> ActorRef<U> {
+    let adapt: ErasedMessageAdapter<T> = Arc::new(move |boxed: Box<dyn Any + Send>| {
+      let msg = if TypeId::of::<U>() == TypeId::of::<Box<dyn Any + Send>>() {
+        let wrapped: Box<dyn Any + Send> = Box::new(boxed);
+        *wrapped.downcast::<U>().expect("U is Box<dyn Any + Send>")
+      } else {
+        *boxed.downcast::<U>().expect("message adapter received unexpected type")
+      };
+      f(msg)
+    });
+    self.message_adapter_erased(TypeId::of::<U>(), any::type_name::<U>(), adapt).typed()
+  }
+
+  /// Sends a request created by `create_request` to `target` and adapts the
+  /// response (or timeout) into `T` using `map_response`.
+  ///
+  /// Mirrors `ActorContext.ask`.
+  pub fn ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
+    &mut self,
+    target: &ActorRef<Req>,
+    response_timeout: Duration,
+    create_request: impl FnOnce(ActorRef<Res>) -> Req + Send + 'static,
+    map_response: impl Fn(Result<Res, TimeoutException>) -> T + Send + Sync + 'static,
+  ) {
+    self.ask_erased(AskRequest::new(target, response_timeout, create_request, map_response));
+  }
+
+  /// Sends a request created by `create_request` to `target` expecting a
+  /// [`StatusReply<Res>`], unwrapping a successful reply into `Ok(Res)` and
+  /// turning either a failed `StatusReply` or a [`TimeoutException`] into
+  /// `Err(Arc<dyn Error + Send + Sync>)` before passing it to `map_response`.
+  ///
+  /// Mirrors `ActorContext.askWithStatus` (`ActorContextImpl.scala:236-243`).
+  pub fn ask_with_status<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
+    &mut self,
+    target: &ActorRef<Req>,
+    response_timeout: Duration,
+    create_request: impl FnOnce(ActorRef<StatusReply<Res>>) -> Req + Send + 'static,
+    map_response: impl Fn(Result<Res, Arc<dyn Error + Send + Sync>>) -> T + Send + Sync + 'static,
+  ) {
+    self.ask(target, response_timeout, create_request, move |res| match res {
+      | Ok(reply) => map_response(reply.into_result()),
+      | Err(timeout) => {
+        let boxed: Box<dyn Error + Send + Sync> = Box::new(timeout);
+        map_response(Err(Arc::from(boxed)))
+      },
+    });
+  }
+
+  /// Sends the result of `future`, adapted by `map_result`, to this actor.
+  ///
+  /// Mirrors `ActorContext.pipeToSelf` (`scaladsl/ActorContext.scala:331-338`,
+  /// `ActorContextImpl.scala:280-294`). Pekko's `Try[Value]` is the
+  /// `Result<V, E>` of the future.
+  ///
+  /// Where it is called: the context is lent to the behavior only while the
+  /// actor handles a message or a signal or runs a `setup`, so this method is
+  /// called there, not from another thread as Pekko allows
+  /// (`docs/pekko-differences/2468-pipe-to-self-call-site.yaml`). Where the
+  /// future completes: on any thread. The future is polled once here. A wake
+  /// after that never polls it on the waker's stack: it hands one poll to a
+  /// later turn of the system's poller, which polls it at most once per wake
+  /// and sends the result when it is ready. The result is not adapted there:
+  /// `map_result` runs in this actor when the actor receives the result, so
+  /// a `map_result` that panics fails the actor with `MessageAdaptionFailure`,
+  /// under its supervision. A result that arrives after the actor stopped
+  /// goes to dead letters, and `map_result` does not run.
+  ///
+  /// The future and `map_result` are kept while the future is pending and
+  /// something holds its waker or a poll it handed over, and dropped once its
+  /// result is sent, its last waker and poll are dropped, or the system that
+  /// polls it stops: the system's poller releases every pending future on
+  /// its own thread as it stops, so a later wake hands nothing over and
+  /// releases nothing on the stack of the code that wakes. A future whose
+  /// source keeps its waker inside the future and is dropped without waking
+  /// it is not freed before then, as the waker and the future hold each
+  /// other. A source that drops the last waker of a pending future without
+  /// waking it drops the future on its own stack, as dropping the last
+  /// reference to a value does. When another actor took the poller's name
+  /// `/system/pipe-to-self` first, the poller takes the name with a number
+  /// after it. A system that no longer starts actors has no poller: there
+  /// the future is polled once here and, if it is pending, released here.
+  /// While another caller creates the system's poller, as on a host that
+  /// cannot block, the pipe retries a bounded number of times, and then
+  /// releases a pending future the same way: its result is lost, which
+  /// Pekko never does (#2676). The same happens when the creation outlasts
+  /// the system's creation timeout.
+  pub fn pipe_to_self<V: Send + 'static, E: Send + 'static>(
+    &mut self,
+    future: impl Future<Output = Result<V, E>> + Send + 'static,
+    map_result: impl FnOnce(Result<V, E>) -> T + Send + 'static,
+  ) {
+    self.pipe_to_self_erased(PipeToSelfRequest::new(future, map_result));
+  }
+}

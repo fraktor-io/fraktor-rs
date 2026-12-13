@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: monitor_watch_termination
+domain_code: SMW
+requirements:
+- id: EARS-SMW-001
+  parent: SRS-SMW-001
+  pattern: ubiquitous
+  text: FlowMonitor は、常に流れが稼働している間は要素が無ければ Initialized を、要素を受け取った後は Received を報告しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:182-187
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:199-203
+  - stream/src/main/scala/org/apache/pekko/stream/FlowMonitor.scala:37-54
+- id: EARS-SMW-006
+  parent: SRS-SMW-001
+  pattern: event_driven
+  text: 上流の完了か下流の取り消しで流れが終わったとき、FlowMonitor は Finished を報告しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:205-208
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:217-220
+  - stream/src/main/scala/org/apache/pekko/stream/FlowMonitor.scala:71
+- id: EARS-SMW-007
+  parent: SRS-SMW-001
+  pattern: event_driven
+  text: 上流の失敗で流れが終わったとき、FlowMonitor はその例外を持つ Failed を報告しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:210-213
+  - stream/src/main/scala/org/apache/pekko/stream/FlowMonitor.scala:61
+- id: EARS-SMW-002
+  parent: SRS-SMW-001
+  pattern: event_driven
+  text: 上流の完了か NonFailureCancellation の原因による下流の取り消しで流れが終わったとき、watchTermination の future
+    は Done で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:146-149
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:158-161
+- id: EARS-SMW-008
+  parent: SRS-SMW-001
+  pattern: event_driven
+  text: 上流の失敗か NonFailureCancellation でない原因による下流の取り消しで流れが終わったとき、watchTermination の
+    future はその例外で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:151-154
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:162-163
+- id: EARS-SMW-003
+  parent: SRS-SMW-002
+  pattern: unwanted
+  text: もし終わりの信号の無いままステージが止まった場合、watchTermination の future と FlowMonitor は AbruptStageTerminationException
+    で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:222-227
+- id: EARS-SMW-004
+  parent: SRS-SMW-002
+  pattern: ubiquitous
+  text: watchTermination の future は、常に1度だけ完了し、postStop は既に決まった結果を上書きしないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
+- id: EARS-SMW-005
+  parent: SRS-SMW-002
+  pattern: event_driven
+  text: watchTermination の future に付けた callback が走るとき、その future は既に結果を持っていなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:146-154
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:173

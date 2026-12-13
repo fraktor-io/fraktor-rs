@@ -1,0 +1,18 @@
+{
+  "issue": 1790,
+  "behavior": "unwatch による監視解除を watchCycles から減算し、unwatch 後に再 watch していない相手へ deliverDWN が Terminated を積む誤動作を noTerminatedWithoutWatch が拒否する（再 watch 後の正当な 1 回配送は許可する）",
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "unwatchRewatchWitnessTest",
+  "replay": "death-watch",
+  "evidence": {
+    "operation": "w が c を watch したあと unwatch し、再度 watch してから c を停止する。負の対照 deliverDwnAfterUnwatchTest では unwatch 後に遅延 DWN を DeliverDwnWhenNotWatching で誤配送する",
+    "observation": "正当な unwatch 後の再 watch では c 停止後に Terminated(\"c\") が 1 回だけ届き、deliverDwnAfterUnwatchTest では deliverDWN(\"w\") で not(noTerminatedWithoutWatch) and not(invariant) が破れる",
+    "pending": {
+      "reach": "unwatchRewatchWitnessTest の再生（death_watch_runs_replay_on_the_executor）を手元と Spark check_pr で通した。CI の URL で埋める",
+      "quint": "quint test の deliverDwnAfterUnwatchTest と quint run の DeliverDwnWhenNotWatching 変異で invariant 違反を手元で確認した。CI の URL で埋める",
+      "rust": "death_watch_replay_rejects_the_broken_modes_as_named の external_dwn_when_not_watching を手元と Spark check_pr で通した。CI の URL で埋める",
+      "before_fix": "仕様の穴の修正のため製品コードは変えていない。修正前 HEAD の death_watch.qnt で unwatch 後 deliverDWN 誤配送変異が quint run を通過したことを確認し、修正後は deliverDwnAfterUnwatchTest で破れることを示す"
+    }
+  }
+}

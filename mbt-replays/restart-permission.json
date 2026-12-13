@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_permission.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/restart_permission_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "restart-permission-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::supervision::restart_limit::tests::restart_permission_mbt_test::restart_permission_matches_quint_spec"
+}

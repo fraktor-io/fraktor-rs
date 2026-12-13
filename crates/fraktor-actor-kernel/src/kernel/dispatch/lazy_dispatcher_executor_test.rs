@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::mem;
+use core::time::Duration;
+use std::env;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc;
+use std::thread;
+
+use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use spin::Mutex;
+
+use super::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT};
+use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
+use crate::kernel::actor::SchedulerSettings;
+use crate::kernel::dispatch::{DispatcherPool, PoolAttachment, Ticket};
+use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::tests::finishes_within;
+use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+
+// Replays specs/dispatcher_lifecycle.qnt traces on the dispatcher (#1513).
+mod lazy_dispatcher_executor_mbt_test;
+// Replays specs/dispatcher_creation.qnt traces on the dispatcher (#1513).
+mod dispatcher_creation_mbt_test;
+
+impl LazyDispatcherExecutor {
+  /// Returns the number of inhabitants.
+  pub(crate) fn inhabitants(&self) -> u64 {
+    self.state.with(|state| state.lifecycle.inhabitants())
+  }
+
+  /// Returns the executor if one exists, without making one.
+  pub(crate) fn current_executor(&self) -> Option<Arc<dyn DispatcherExecutor>> {
+    self.state.with(|state| state.executor.as_ref().map(Arc::clone))
+  }
+
+  /// Returns the lifecycle as the domain sees it.
+  pub(crate) fn lifecycle(&self) -> DispatcherLifecycle {
+    self.state.with(|state| state.lifecycle)
+  }
+
+  /// Returns the number of callers waiting for the executor being made, or
+  /// `None` when no creation is reserved.
+  pub(crate) fn creation_waiters(&self) -> Option<usize> {
+    self.state.with(|state| state.creation.as_ref().map(|pending| pending.waiters.len()))
+  }
+}
+
+/// Scales `duration` by `FRAKTOR_TEST_TIME_FACTOR`, as CI slows the runner's
+/// clock down.
+fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|text| text.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 0.0)
+    .unwrap_or(1.0);
+  duration.mul_f64(factor)
+}
+
+const TICK: Duration = Duration::from_millis(10);
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// A clock the test moves by hand.
+struct HandClock {
+  nanos: AtomicU64,
+}
+
+impl HandClock {
+  fn advance(&self, by: Duration) {
+    self.nanos.fetch_add(u64::try_from(by.as_nanos()).expect("a short time"), Ordering::SeqCst);
+  }
+}
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
+  }
+}
+
+/// An executor that keeps the tasks handed to it until the test runs them,
+/// and drops the ones left when it shuts down.
+struct Held {
+  tasks: Mutex<Vec<Task>>,
+  shut: AtomicBool,
+  shutdowns: Arc<AtomicUsize>,
+}
+
+impl Held {
+  fn run_all(&self) {
+    let tasks = mem::take(&mut *self.tasks.lock());
+    tasks.into_iter().for_each(|task| task());
+  }
+}
+
+impl DispatcherExecutor for Held {
+  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+    if self.shut.load(Ordering::Acquire) {
+      return Err(RejectedExecution::new(task));
+    }
+    self.tasks.lock().push(task);
+    Ok(())
+  }
+
+  fn shutdown(&self) {
+    self.shut.store(true, Ordering::Release);
+    self.shutdowns.fetch_add(1, Ordering::AcqRel);
+    let dropped = mem::take(&mut *self.tasks.lock());
+    drop(dropped);
+  }
+}
+
+/// Makes [`Held`] executors and keeps a handle to each.
+#[derive(Default)]
+struct HeldFactory {
+  made: Mutex<Vec<Arc<Held>>>,
+  shutdowns: Arc<AtomicUsize>,
+  on_create: Mutex<Option<Task>>,
+  /// Runs in every call, after `on_create`.
+  gate: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl HeldFactory {
+  fn made(&self) -> usize {
+    self.made.lock().len()
+  }
+
+  fn latest(&self) -> Arc<Held> {
+    Arc::clone(self.made.lock().last().expect("an executor was made"))
+  }
+
+  fn shutdowns(&self) -> usize {
+    self.shutdowns.load(Ordering::Acquire)
+  }
+}
+
+/// The executor the factory hands out: a handle to a [`Held`] the factory keeps.
+struct HeldHandle(Arc<Held>);
+
+impl DispatcherExecutor for HeldHandle {
+  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+    self.0.execute(task)
+  }
+
+  fn shutdown(&self) {
+    self.0.shutdown();
+  }
+}
+
+impl DispatcherExecutorFactory for HeldFactory {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    let held = Arc::new(Held {
+      tasks: Mutex::new(Vec::new()),
+      shut: AtomicBool::new(false),
+      shutdowns: Arc::clone(&self.shutdowns),
+    });
+    self.made.lock().push(Arc::clone(&held));
+    let on_create = self.on_create.lock().take();
+    if let Some(on_create) = on_create {
+      on_create();
+    }
+    let gate = self.gate.lock().clone();
+    if let Some(gate) = gate {
+      gate();
+    }
+    Box::new(HeldHandle(held))
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+/// A dispatcher of `HeldFactory` executors, its scheduler and the clock that drives it.
+struct Rig {
+  factory: Arc<HeldFactory>,
+  clock: Arc<HandClock>,
+  scheduler: Option<Arc<LightArrayRevolverScheduler>>,
+  dispatcher: Arc<LazyDispatcherExecutor>,
+}
+
+impl Rig {
+  fn new() -> Self {
+    let factory = Arc::new(HeldFactory::default());
+    let clock = Arc::new(HandClock { nanos: AtomicU64::new(0) });
+    let scheduler =
+      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock) as Arc<dyn Clock>));
+    let dispatcher = LazyDispatcherExecutor::new(
+      String::from("sys-dispatcher"),
+      Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+      DEFAULT_SHUTDOWN_TIMEOUT,
+      Arc::downgrade(&scheduler),
+    );
+    Self { factory, clock, scheduler: Some(scheduler), dispatcher }
+  }
+
+  /// Lets `shutdown-timeout` pass and runs what the scheduler has due.
+  /// The wheel takes in what was scheduled at the next tick, so it ticks
+  /// once before the clock moves, as a driver ticking all along would.
+  fn pass_timeout(&self) {
+    if let Some(scheduler) = &self.scheduler {
+      scheduler.fire_due_tasks();
+      self.clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
+      scheduler.fire_due_tasks();
+    }
+  }
+
+  fn close_scheduler(&self) {
+    if let Some(scheduler) = &self.scheduler {
+      scheduler.close();
+    }
+  }
+}
+
+#[test]
+fn an_idle_dispatcher_shuts_its_executor_down_after_the_timeout() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  assert!(rig.dispatcher.executor().is_some());
+  assert_eq!(rig.factory.made(), 1);
+  drop(attachment);
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+  assert_eq!(rig.factory.shutdowns(), 0, "nothing shuts down before the timeout");
+  rig.pass_timeout();
+  assert_eq!(rig.factory.shutdowns(), 1);
+  assert!(rig.dispatcher.current_executor().is_none());
+}
+
+#[test]
+fn an_actor_attaching_before_the_timeout_keeps_the_executor() {
+  let rig = Rig::new();
+  let first = PoolAttachment::shared(&rig.dispatcher);
+  rig.dispatcher.executor().expect("an executor");
+  drop(first);
+  let second = PoolAttachment::shared(&rig.dispatcher);
+  rig.pass_timeout();
+  assert_eq!(rig.factory.shutdowns(), 0);
+  assert!(rig.dispatcher.current_executor().is_some());
+  assert_eq!(rig.factory.made(), 1, "the same executor serves the next actor");
+  drop(second);
+}
+
+#[test]
+fn work_after_a_shutdown_makes_a_new_executor() {
+  let rig = Rig::new();
+  let first = PoolAttachment::shared(&rig.dispatcher);
+  rig.dispatcher.executor().expect("an executor");
+  drop(first);
+  rig.pass_timeout();
+  assert!(rig.dispatcher.executor().is_none(), "no inhabitant, no executor");
+  let ran = Arc::new(AtomicBool::new(false));
+  let flag = Arc::clone(&ran);
+  rig.dispatcher.execute(Box::new(move || flag.store(true, Ordering::Release))).expect("the task is taken");
+  assert_eq!(rig.factory.made(), 2, "LazyExecutorServiceDelegate makes the executor again");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "the task is an inhabitant until it ends");
+  rig.factory.latest().run_all();
+  assert!(ran.load(Ordering::Acquire));
+  assert_eq!(rig.dispatcher.inhabitants(), 0);
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+}
+
+#[test]
+fn concurrent_tasks_share_one_executor_per_generation() {
+  finishes_within(dilated(Duration::from_secs(10)), "concurrent dispatcher submissions", || {
+    let rig = Rig::new();
+    for generation in 1..=2 {
+      let (creating, started) = mpsc::channel();
+      let (release, ready) = mpsc::channel();
+      *rig.factory.on_create.lock() = Some(Box::new(move || {
+        creating.send(()).unwrap();
+        ready.recv().unwrap();
+      }));
+      let dispatcher = Arc::clone(&rig.dispatcher);
+      let first = thread::spawn(move || dispatcher.execute(Box::new(|| {})).expect("the first task is taken"));
+      started.recv().unwrap();
+      let (submitting, submitted) = mpsc::channel();
+      let (done, finished) = mpsc::channel();
+      let dispatcher = Arc::clone(&rig.dispatcher);
+      let second = thread::spawn(move || {
+        submitting.send(()).unwrap();
+        dispatcher.execute(Box::new(|| {})).expect("the concurrent task is taken");
+        done.send(()).unwrap();
+      });
+      submitted.recv().unwrap();
+      let early_completion = finished.recv_timeout(dilated(Duration::from_millis(150)));
+      release.send(()).unwrap();
+      first.join().unwrap();
+      second.join().unwrap();
+
+      assert_eq!(rig.factory.made(), generation, "both tasks share the executor of their generation");
+      assert_eq!(early_completion, Err(mpsc::RecvTimeoutError::Timeout));
+      rig.factory.latest().run_all();
+      rig.pass_timeout();
+      assert_eq!(rig.factory.shutdowns(), generation);
+    }
+  });
+}
+
+#[test]
+fn a_factory_panic_leaves_creation_available_for_retry() {
+  finishes_within(dilated(Duration::from_secs(10)), "retry after a factory panic", || {
+    let rig = Rig::new();
+    let attachment = PoolAttachment::shared(&rig.dispatcher);
+    *rig.factory.on_create.lock() = Some(Box::new(|| panic!("factory failed")));
+    let failed = catch_unwind(AssertUnwindSafe(|| rig.dispatcher.execute(Box::new(|| {}))));
+    assert!(failed.is_err());
+    assert_eq!(rig.dispatcher.inhabitants(), 1, "only the mailbox remains after the panic");
+
+    let ran = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&ran);
+    rig.dispatcher.execute(Box::new(move || flag.store(true, Ordering::Release))).expect("a retry can start a pool");
+    rig.factory.latest().run_all();
+    assert!(ran.load(Ordering::Acquire));
+    drop(attachment);
+  });
+}
+
+#[test]
+fn a_factory_reentering_its_dispatcher_does_not_wait_for_itself() {
+  finishes_within(dilated(Duration::from_secs(10)), "factory reentry", || {
+    let rig = Rig::new();
+    let attachment = PoolAttachment::shared(&rig.dispatcher);
+    let dispatcher = Arc::downgrade(&rig.dispatcher);
+    *rig.factory.on_create.lock() = Some(Box::new(move || {
+      assert!(dispatcher.upgrade().unwrap().executor().is_none(), "a reentrant call cannot use the pending executor");
+    }));
+
+    assert!(rig.dispatcher.executor().is_some());
+    assert_eq!(rig.factory.made(), 1);
+    drop(attachment);
+  });
+}
+
+#[test]
+fn a_task_after_termination_shuts_its_executor_down_when_it_ends() {
+  let rig = Rig::new();
+  rig.close_scheduler();
+  rig.dispatcher.terminate();
+  rig.dispatcher.execute(Box::new(|| {})).expect("the task is taken");
+  assert_eq!(rig.factory.made(), 1);
+  rig.factory.latest().run_all();
+  assert_eq!(rig.factory.shutdowns(), 1, "the closed scheduler refuses the timer, so the executor shuts at once");
+  assert!(rig.dispatcher.current_executor().is_none());
+}
+
+#[test]
+fn closing_the_scheduler_runs_the_waiting_shutdown() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  rig.dispatcher.executor().expect("an executor");
+  drop(attachment);
+  rig.close_scheduler();
+  assert_eq!(rig.factory.shutdowns(), 1);
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Unscheduled);
+}
+
+#[test]
+fn a_twice_refused_task_leaves_no_inhabitant() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  let executor = rig.dispatcher.executor().expect("an executor");
+  executor.shutdown();
+  let refused = rig.dispatcher.execute(Box::new(|| {}));
+  assert!(refused.is_err(), "a shut down executor refuses twice");
+  drop(refused);
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "only the attached mailbox is left");
+  drop(attachment);
+}
+
+// Leak check: a scheduled shutdown holds the dispatcher only weakly, so the
+// dispatcher goes away with its last owner, and the timer that fires later
+// finds nothing to do.
+#[test]
+fn a_scheduled_shutdown_does_not_keep_the_dispatcher_alive() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  rig.dispatcher.executor().expect("an executor");
+  drop(attachment);
+  let weak: Weak<LazyDispatcherExecutor> = Arc::downgrade(&rig.dispatcher);
+  let Rig { dispatcher, scheduler, clock, .. } = rig;
+  drop(dispatcher);
+  assert!(weak.upgrade().is_none(), "the timer keeps no strong reference");
+  let scheduler = scheduler.expect("the scheduler");
+  scheduler.fire_due_tasks();
+  clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
+  scheduler.fire_due_tasks();
+}
+
+// Drop re-entry: shutting an executor down drops the tasks it still held,
+// and each task's inhabitant leaves from inside that drop. The dispatcher
+// shuts the executor down outside its lock, so the re-entrant detach takes
+// the lock again without deadlock and schedules the next shutdown.
+#[test]
+fn tasks_dropped_by_a_shutdown_leave_from_inside_the_drop() {
+  let rig = Rig::new();
+  rig.dispatcher.execute(Box::new(|| {})).expect("the task is taken");
+  rig.dispatcher.execute(Box::new(|| {})).expect("the task is taken");
+  assert_eq!(rig.dispatcher.inhabitants(), 2);
+  rig.dispatcher.terminate();
+  assert_eq!(rig.dispatcher.inhabitants(), 0, "the dropped tasks left");
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+  assert_eq!(rig.factory.shutdowns(), 1);
+}
+
+// A timer the scheduler drops unrun counts as refused.
+#[test]
+fn a_shutdown_dropped_unrun_shuts_the_idle_executor_down() {
+  let mut rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  rig.dispatcher.executor().expect("an executor");
+  drop(attachment);
+  drop(rig.scheduler.take());
+  assert_eq!(rig.factory.shutdowns(), 1);
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Unscheduled);
+}
+
+#[test]
+fn creation_started_before_the_last_detach_cannot_install_an_executor() {
+  let rig = Rig::new();
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  let clock = Arc::clone(&rig.clock);
+  let scheduler = Arc::clone(rig.scheduler.as_ref().unwrap());
+  *rig.factory.on_create.lock() = Some(Box::new(move || {
+    drop(attachment);
+    scheduler.fire_due_tasks();
+    clock.advance(DEFAULT_SHUTDOWN_TIMEOUT + TICK * 2);
+    scheduler.fire_due_tasks();
+  }));
+
+  assert!(rig.dispatcher.executor().is_none());
+  assert_eq!(rig.factory.shutdowns(), 1);
+  assert!(rig.dispatcher.current_executor().is_none());
+}
+
+#[test]
+fn creation_started_before_termination_cannot_install_an_executor() {
+  let rig = Rig::new();
+  let pool = Arc::new(DispatcherPool::with_dispatchers(
+    vec![Arc::clone(&rig.dispatcher)],
+    None,
+    None,
+    Box::new(|_slot| -> Ticket { Box::new(|| {}) }),
+    Box::new(|| {}),
+  ));
+  let _attachment = pool.attach(0).expect("the slot has an inhabitant");
+  let pool_weak = Arc::downgrade(&pool);
+  *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));
+
+  assert!(!pool.dispatch(0), "the ticket raced with pool shutdown");
+  assert!(!pool.dispatch(0), "mailbox admission stays closed");
+  assert_eq!(rig.factory.shutdowns(), 1);
+  assert!(rig.dispatcher.current_executor().is_none());
+}

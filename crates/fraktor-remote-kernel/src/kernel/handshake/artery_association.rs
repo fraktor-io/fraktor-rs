@@ -1,0 +1,426 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! One association with its outbound control lane (`Handshake.scala:81-335`,
+//! `Association.scala:289-328`).
+
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel_domain::handshake::{
+  CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
+};
+use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
+
+use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
+use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
+
+/// The sans-IO association between the local system and one remote address.
+///
+/// It runs the `OutboundHandshake` stage of the outbound lane and the `InboundHandshake`
+/// admission of the association. The inbound side registers the peer and answers requests
+/// whatever the state of the lane, as the two stages are separate (`Handshake.scala:232-287`).
+/// A completion is published to a running lane later, as the `uniqueRemoteAddress` listener runs
+/// through an async callback (`Handshake.scala:82-88`); while that callback runs, the lane does
+/// not push. A lane that stopped removed its listener (`Handshake.scala:106-108`).
+pub struct ArteryAssociation<M, O, T, C> {
+  local: UniqueAddress,
+  remote: Address,
+  settings: HandshakeSettings,
+  state: AssociationState,
+  phase: HandshakePhase,
+  demand: bool,
+  offered: Option<M>,
+  pending: Option<M>,
+  input_after_probe: bool,
+  injection_due: bool,
+  deferred: Option<HandshakeMessage>,
+  in_callback: bool,
+  deferred_deadline: bool,
+  outlet: O,
+  timers: T,
+  clock: C,
+}
+
+impl<M, O, T, C> ArteryAssociation<M, O, T, C>
+where
+  O: HandshakeOutlet<M>,
+  T: RemoteTimerPort,
+  C: RemoteClockPort,
+{
+  /// Starts the lane of an association with `state` (`preStart`): the handshake deadline and the
+  /// liveness probe are armed.
+  #[must_use]
+  pub fn new(
+    local: UniqueAddress,
+    remote: Address,
+    settings: HandshakeSettings,
+    state: AssociationState,
+    outlet: O,
+    timers: T,
+    clock: C,
+  ) -> Self {
+    let mut association = Self {
+      local,
+      remote,
+      settings,
+      state,
+      phase: HandshakePhase::Start,
+      demand: false,
+      offered: None,
+      pending: None,
+      input_after_probe: false,
+      injection_due: false,
+      deferred: None,
+      in_callback: false,
+      deferred_deadline: false,
+      outlet,
+      timers,
+      clock,
+    };
+    association.start_lane();
+    association
+  }
+
+  /// Downstream pulls. The first pull always sends a `HandshakeReq`: a known peer completes the
+  /// lane at once, an unknown one makes it wait and retry. A pull during the completion callback
+  /// is deferred.
+  pub fn pull(&mut self) {
+    if !self.phase.is_running() {
+      return;
+    }
+    self.demand = true;
+    self.input_after_probe = false;
+    if self.in_callback {
+      return;
+    }
+    if let Some(next) = self.phase.on_first_pull(self.state.peer_uid().is_some()) {
+      self.phase = next;
+      if next == HandshakePhase::Completed {
+        self.cancel_handshake_timers();
+      } else {
+        self.timers.schedule_with_fixed_delay(TimerKey::HandshakeRetry, self.settings.retry_interval);
+      }
+      self.push_handshake_req();
+    }
+  }
+
+  /// Upstream offers a user message; it is handed back while another one waits.
+  ///
+  /// # Errors
+  ///
+  /// The message itself when the lane already holds an offered message.
+  pub fn offer(&mut self, message: M) -> Result<(), M> {
+    if self.offered.is_some() || !self.phase.is_running() {
+      return Err(message);
+    }
+    self.offered = Some(message);
+    Ok(())
+  }
+
+  /// Pushes the next user message downstream once the handshake completed (`onPush`, `onPull`).
+  /// A due injection goes first when the outlet has demand. If a liveness probe used that
+  /// demand while the inlet was pulled, the arriving message waits for the next pull.
+  pub fn push_next(&mut self) {
+    let inject = self.pending.is_none() && self.injection_due;
+    let Some(disposition) = self.phase.input_disposition(self.in_callback, self.demand, self.input_after_probe, inject)
+    else {
+      return;
+    };
+    let Some(message) = self.pending.take().or_else(|| self.offered.take()) else {
+      return;
+    };
+    self.input_after_probe = false;
+    if inject {
+      self.push_handshake_req();
+    }
+    match disposition {
+      | InputDisposition::Deliver => self.push_user(message),
+      | InputDisposition::Retain => self.pending = Some(message),
+    }
+  }
+
+  /// A timer of the lane fired.
+  pub fn on_timer(&mut self, key: TimerKey) {
+    if !self.phase.is_running() {
+      return;
+    }
+    match key {
+      // Handshake.scala:206-210 only marks the next message, in any phase; it sends nothing, so a
+      // tick during the completion callback is kept as Pekko delivers it after that event.
+      | TimerKey::InjectHandshake => self.injection_due = true,
+      | TimerKey::HandshakeTimeout if self.in_callback => {
+        // A first pull already received will complete this known peer and cancel its deadline.
+        self.deferred_deadline = self.phase.callback_deadline(self.demand, self.deferred_deadline);
+      },
+      | _ if self.in_callback => {},
+      | TimerKey::HandshakeRetry => {
+        if self.phase.retry_armed() && self.demand {
+          self.push_handshake_req();
+        }
+      },
+      | TimerKey::LivenessProbe => self.probe_liveness(),
+      | TimerKey::HandshakeTimeout => {
+        if let Some(next) = self.phase.on_deadline() {
+          self.shut_down(next);
+        }
+      },
+      | TimerKey::AdvertisementResend => {},
+    }
+  }
+
+  /// An inbound stream received a handshake message (`InboundHandshake.onPush`). An admitted one
+  /// completes the association later, in [`Self::complete_handshake`]; returns whether it was
+  /// admitted. A control-stream response from the peer's address records use before any UID check.
+  /// Neither the state of the outbound lane nor its completion callback matters: the inbound stage
+  /// is separate (`Handshake.scala:232-287`).
+  ///
+  /// # Panics
+  ///
+  /// When an admitted handshake has not been completed yet: `InboundHandshake` pulls the next
+  /// element only after `completeHandshake` (`Handshake.scala:283-289,304-312`), so a caller that
+  /// receives again first breaks that order.
+  pub fn receive_handshake(&mut self, message: HandshakeMessage, control_stream: bool) -> bool {
+    assert!(self.deferred.is_none(), "the admitted handshake is completed before the next one is received");
+    let (kind, from, targets_local) = match &message {
+      | HandshakeMessage::Request(request) => {
+        (HandshakeKind::Request, request.from(), request.to() == self.local.address())
+      },
+      | HandshakeMessage::Response(response) => (HandshakeKind::Response, response.from(), true),
+    };
+    let from_peer = from.address() == &self.remote && from.address() != self.local.address();
+    if HandshakeAcceptance::records_use(kind, control_stream, from_peer) {
+      self.state.touch(self.clock.now_nanos());
+    }
+    let admitted = HandshakeAcceptance::completes(kind, control_stream, targets_local, from_peer);
+    if admitted {
+      self.deferred = Some(message);
+    }
+    admitted
+  }
+
+  /// Completes the admitted handshake (`completeHandshake`) and, while the lane runs, enters its
+  /// `uniqueRemoteAddress` callback. A retired UID is not registered. Replacing an existing UID
+  /// records use for the new incarnation. Returns the reply to a request, which the caller sends
+  /// on the control stream before the lane pulls again (`Handshake.scala:278-285`).
+  #[must_use]
+  pub fn complete_handshake(&mut self) -> Option<HandshakeReply> {
+    let message = self.deferred.take()?;
+    let lane_running = self.phase.is_running();
+    let (from, request) = match &message {
+      | HandshakeMessage::Request(request) => (request.from(), true),
+      | HandshakeMessage::Response(response) => (response.from(), false),
+    };
+    let renews = self.state.is_replaced_by(from.uid());
+    if !self.state.register(from.uid()) {
+      return None;
+    }
+    // ArteryTransport.scala:174-183: the listener runs only for a registered UID.
+    self.in_callback = lane_running;
+    if renews {
+      self.state.touch(self.clock.now_nanos());
+    }
+    if lane_running {
+      let next = self.phase.on_peer_known();
+      if next != self.phase {
+        self.phase = next;
+        self.cancel_handshake_timers();
+      }
+    }
+    request.then(|| HandshakeReply::new(HandshakeRsp::new(self.local.clone())))
+  }
+
+  /// The lane's callback returned. A waiting first pull can now send the initial request.
+  pub fn finish_callback(&mut self) {
+    self.in_callback = false;
+    match self.phase.callback_action(self.demand, self.deferred_deadline) {
+      | CallbackAction::TimeOut => self.shut_down(HandshakePhase::TimedOut),
+      | CallbackAction::FirstPull => self.pull(),
+      | CallbackAction::Continue => {},
+    }
+  }
+
+  /// Whether a user message from `origin_uid` is delivered (`isKnownOrigin`); others are dropped.
+  #[must_use]
+  pub fn admit_user(&self, origin_uid: u64) -> bool {
+    self.state.is_known_origin(origin_uid)
+  }
+
+  /// Cancels the lane (`postStop`): timers and waiting messages go; an inbound handshake that
+  /// waits for completion stays.
+  pub fn cancel(&mut self) {
+    if let Some(next) = self.phase.on_stop() {
+      self.shut_down(next);
+    }
+  }
+
+  /// Restarts a lane that timed out or stopped; the association keeps its peer and retired UIDs.
+  pub fn restart_lane(&mut self) {
+    if !self.phase.is_running() {
+      self.reset_lane();
+    }
+  }
+
+  /// Quarantines the peer: its UID is retired and a new lane must handshake with the next
+  /// incarnation.
+  pub fn quarantine_peer(&mut self) {
+    if self.in_callback || !self.phase.is_running() || self.state.peer_uid().is_none() {
+      return;
+    }
+    self.state.retire_peer();
+    self.shut_down(HandshakePhase::Stopped);
+    self.reset_lane();
+  }
+
+  /// The lane's phase.
+  #[must_use]
+  pub const fn phase(&self) -> HandshakePhase {
+    self.phase
+  }
+
+  /// The association's peer.
+  #[must_use]
+  pub const fn state(&self) -> &AssociationState {
+    &self.state
+  }
+
+  /// Whether downstream pulled and nothing was pushed since.
+  #[must_use]
+  pub const fn has_demand(&self) -> bool {
+    self.demand
+  }
+
+  /// Whether upstream offered a message the lane has not taken.
+  #[must_use]
+  pub const fn has_offer(&self) -> bool {
+    self.offered.is_some()
+  }
+
+  /// Whether a user message waits behind an injected `HandshakeReq`.
+  #[must_use]
+  pub const fn has_pending(&self) -> bool {
+    self.pending.is_some()
+  }
+
+  /// Whether the next user message is preceded by a `HandshakeReq`.
+  #[must_use]
+  pub const fn injection_due(&self) -> bool {
+    self.injection_due
+  }
+
+  /// The admitted handshake that waits for completion.
+  #[must_use]
+  pub const fn deferred(&self) -> Option<&HandshakeMessage> {
+    self.deferred.as_ref()
+  }
+
+  /// Whether the lane's completion callback runs.
+  #[must_use]
+  pub const fn in_callback(&self) -> bool {
+    self.in_callback
+  }
+
+  /// Whether the association has been idle for at least the liveness probe interval.
+  #[must_use]
+  pub fn idle_long_enough(&self) -> bool {
+    let idle = self.clock.now_nanos().saturating_sub(self.state.last_used_nanos());
+    self.settings.liveness_probe_interval.is_some_and(|interval| u128::from(idle) >= interval.as_nanos())
+  }
+
+  /// The outlet.
+  #[must_use]
+  pub const fn outlet(&self) -> &O {
+    &self.outlet
+  }
+
+  /// The outlet, for a control lane to send replies on.
+  pub const fn outlet_mut(&mut self) -> &mut O {
+    &mut self.outlet
+  }
+
+  /// The timer port.
+  #[must_use]
+  pub const fn timers(&self) -> &T {
+    &self.timers
+  }
+
+  /// The clock.
+  #[must_use]
+  pub const fn clock(&self) -> &C {
+    &self.clock
+  }
+
+  fn start_lane(&mut self) {
+    self.state.touch(self.clock.now_nanos());
+    self.timers.schedule_once(TimerKey::HandshakeTimeout, self.settings.timeout);
+    if let Some(interval) = self.settings.liveness_probe_interval {
+      self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
+    }
+  }
+
+  fn reset_lane(&mut self) {
+    self.phase = HandshakePhase::Start;
+    self.demand = false;
+    self.offered = None;
+    self.pending = None;
+    self.injection_due = false;
+    self.in_callback = false;
+    self.deferred_deadline = false;
+    self.input_after_probe = false;
+    self.start_lane();
+  }
+
+  fn shut_down(&mut self, phase: HandshakePhase) {
+    self.phase = phase;
+    self.demand = false;
+    self.offered = None;
+    self.pending = None;
+    self.in_callback = false;
+    self.deferred_deadline = false;
+    self.input_after_probe = false;
+    self.cancel_handshake_timers();
+    self.timers.cancel(TimerKey::InjectHandshake);
+    self.timers.cancel(TimerKey::LivenessProbe);
+  }
+
+  fn cancel_handshake_timers(&mut self) {
+    self.timers.cancel(TimerKey::HandshakeRetry);
+    self.timers.cancel(TimerKey::HandshakeTimeout);
+  }
+
+  fn push_handshake_req(&mut self) {
+    self.injection_due = false;
+    self.timers.schedule_once(TimerKey::InjectHandshake, self.settings.inject_interval);
+    self.state.touch(self.clock.now_nanos());
+    if self.demand {
+      self.demand = false;
+      self.outlet.push(OutboundItem::HandshakeReq(HandshakeReq::new(self.local.clone(), self.remote.clone())));
+    }
+  }
+
+  fn push_user(&mut self, message: M) {
+    self.demand = false;
+    self.outlet.push(OutboundItem::User(message));
+  }
+
+  fn probe_liveness(&mut self) {
+    // Only the reply marks the association as used (`Handshake.scala:176-178`), so an idle peer
+    // that does not answer still reaches `quarantine-idle-outbound-after`.
+    if self.phase.passes_user_messages() && self.demand && self.pending.is_none() && self.idle_long_enough() {
+      self.demand = false;
+      self.input_after_probe = true;
+      self.outlet.push(OutboundItem::HandshakeReq(HandshakeReq::new(self.local.clone(), self.remote.clone())));
+    }
+  }
+}

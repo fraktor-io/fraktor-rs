@@ -1,0 +1,19 @@
+{
+  "issue": 1552,
+  "tracking_issue": 1552,
+  "behavior": "合成 Behavior の orElse フォールスルー順序と委譲 BehaviorInterceptor は、重複一致メッセージを含め先頭一致ハンドラのみを実行してそのハンドラの次状態へ遷移し他ハンドラの状態を保ち、全未一致時はフォールバックへ委譲し、停止・異常エラー・PostStop 時に状態破壊せず停止またはエラー伝播する（Pekko v2.0.0 OrElseSpec.scala:145-236・BehaviorInterceptor.scala:62-97）",
+  "spec": "crates/fraktor-actor-typed/specs/behavior_or_else.qnt",
+  "module": "behavior_or_else",
+  "run": "firstMatchingSequenceTest",
+  "replay": "behavior-or-else",
+  "evidence": {
+    "operation": "behavior_or_else.qnt の正系 5 run と 6 種の負の対照（先頭一致後継続・重複一致優先順逆転・フォールスルー後次状態破棄・他ハンドラ状態巻き戻り・停止無視・異常エラー時カウンタ書換）を Apalache と behavior_or_else_mbt_test の双方で検証する",
+    "observation": "正系 5 run は Apalache [ok] と実 fraktor-actor-typed（Behavior / Behaviors::intercept / BehaviorTestKit）1:1 再生を通過し、6 種の負の対照はすべて Apalache [violation] と Rust MBT 棄却で検出される",
+    "pending": {
+      "reach": "behavior-or-else（behavior_or_else_replays_positive_runs）が正系 5 run 全件を Interceptor 経路で再生し、うち 3 run（firstMatchingSequenceTest・overlappingFirstMatchPriorityTest・unhandledFallthroughPreservesStateTest）は関数・部分関数合成リスト経路でも再生して通過する（停止・エラーの 2 run は Interceptor 経路のみで再生）。CI の run 記録はまだない",
+      "quint": "behavior_or_else.qnt の quint typecheck・quint test（5/5）・quint run・Apalache verify（正系 [ok]・6 ミュータント [violation]）を手元で確認したが、CI の run 記録はまだない",
+      "rust": "behavior-or-else-controls（behavior_or_else_rejects_mutant_controls）が 6 種のミュータント fixture を本物の fraktor-actor-typed で退けることを手元で確認したが、CI の run 記録はまだない",
+      "before_fix": "バグ修正ではなく #1552 の形式検証・1:1 MBT 追加であり、ミュータント 6 種は Pekko v2.0.0 OrElseSpec.scala・BehaviorInterceptor.scala からの逸脱を表す"
+    }
+  }
+}

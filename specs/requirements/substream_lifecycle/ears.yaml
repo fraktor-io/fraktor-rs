@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_lifecycle
+domain_code: SSU
+requirements:
+- id: EARS-SSU-001
+  parent: SRS-SSU-001
+  pattern: event_driven
+  text: SubSink または SubSource が既に 1 回 materialize された状態で再度 materialize されたとき、ステージは IllegalStateException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:873-886
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:954-973
+- id: EARS-SSU-002
+  parent: SRS-SSU-001
+  pattern: event_driven
+  text: 未 materialize の SubSource に対して購読タイムアウトが発火したとき、SubSource は状態を SubscriptionTimeoutException 失敗へ CAS 遷移させ SubSourceOutlet を閉じなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:933-937
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1811-1812
+- id: EARS-SSU-003
+  parent: SRS-SSU-001
+  pattern: event_driven
+  text: 親 GraphStageLogic が完了・キャンセル・失敗または全ポート閉鎖で終了したとき、管理下の全 SubSinkInlet と SubSourceOutlet は自動的に閉じられ未処理の滞留コールバックが解放されなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1729-1763
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1806-1865
+- id: EARS-SSU-004
+  parent: SRS-SSU-001
+  pattern: state_driven
+  text: SubSinkInlet または SubSourceOutlet が既に閉鎖されている状態の間、遅延到着した非同期コールバックまたは再入コールバックはハンドラへ配送されないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1712-1727
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1790-1803

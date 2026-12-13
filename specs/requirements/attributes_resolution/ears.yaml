@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: attributes_resolution
+domain_code: SAR
+requirements:
+  - id: EARS-SAR-001
+    parent: SRS-SAR-001
+    pattern: ubiquitous
+    text: Attributes は、常に attributeList の先頭を最も具体的かつ末尾を最も一般的として保持し get は先頭一致かつ getFirst は末尾一致を返さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:126-145
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:331-347
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala:155-164
+  - id: EARS-SAR-002
+    parent: SRS-SAR-001
+    pattern: event_driven
+    text: a.and(b) で属性を合成するとき、Attributes は b の属性を a より具体的な先頭側へ配置し同一型の MandatoryAttribute も b で上書きしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:179-205
+  - id: EARS-SAR-003
+    parent: SRS-SAR-001
+    pattern: ubiquitous
+    text: Attributes の mandatoryAttribute は、常に mandatoryAttributes マップから厳密な属性型で値を返し未存在なら失敗しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:153-163
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala:165-173
+  - id: EARS-SAR-004
+    parent: SRS-SAR-001
+    pattern: event_driven
+    text: Attributes の nameLifted が呼ばれるとき、Attributes は最も外側の Name から内側へ向かってハイフンで連結した文字列を返さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:210-226
+  - id: EARS-SAR-005
+    parent: SRS-SAR-001
+    pattern: ubiquitous
+    text: Attributes の isAsync は、常に AsyncBoundary または ActorAttributes.Dispatcher のいずれかを含む場合のみ真を返さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:81-92
+  - id: EARS-SAR-006
+    parent: SRS-SAR-002
+    pattern: event_driven
+    text: マテリアライズ開始時に defaultAttributes とグラフ属性を結合するとき、PhasedFusingActorMaterializer はグラフ側を優先し入れ子の PushAttributes と PopAttributes で親スコープを復元しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:511-512
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:567-572
+      - stream-tests/src/test/scala/org/apache/pekko/stream/MaterializerWithAttributesSpec.scala:72-110
+  - id: EARS-SAR-007
+    parent: SRS-SAR-002
+    pattern: state_driven
+    text: ステージに固有の属性が付与されている状態の間、外側の複合グラフに付与された Dispatcher や属性はステージ自身のより具体的な属性を上書きしないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala:273-288
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSectionSpec.scala:35-67
+  - id: EARS-SAR-008
+    parent: SRS-SAR-003
+    pattern: event_driven
+    text: fromMaterializer が内側のグラフを生成するとき、マテリアライザは外側継承属性を内側へ伝播しつつ内側自身の明示属性を最優先させなければならない。
+    status: reverse-draft
+    sources:
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala:30-125
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala:130-225
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala:230-320

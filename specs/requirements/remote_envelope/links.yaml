@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_envelope
+domain_code: REN
+quint:
+  spec: crates/fraktor-remote-kernel/specs/remote_envelope.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - reopen
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+scenarios:
+  SCN-REN-001:
+    quint_runs:
+    - fixedOffsetsAndMixedTagsTest
+    quint_invariants:
+    - fixedHeaderPreserved
+    quint_actions:
+    - acquire
+    - decode
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:102-116
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-484
+  SCN-REN-002:
+    quint_runs:
+    - fixedOffsetsAndMixedTagsTest
+    - literalAndCompressedHeadersTest
+    - metadataAndDeferredInputTest
+    quint_invariants:
+    - fixedHeaderPreserved
+    - payloadAdmitted
+    quint_actions:
+    - acquire
+    - decode
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    mbt_excluded_reason: literalAndCompressedHeadersTest は状態遷移を持つ run だが、wire を run の中の束縛で組むため fixture の生成器が読めず、再生しない。quint test と envelope_buffer_spec.rs のリテラルの試験と全部を圧縮した試験が受ける。ほかの run は再生する
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_mixed_literals
+    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_compressed_literals
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:493-559
+    - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:77-224
+    - remote/src/main/scala/org/apache/pekko/remote/MessageSerializer.scala:105-112
+  SCN-REN-003:
+    quint_runs:
+    - rejectShortOrFutureHeaderTest
+    quint_invariants:
+    - fixedHeaderAdmitted
+    quint_actions:
+    - decode
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:468-491
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:1023-1024
+  SCN-REN-004:
+    quint_runs:
+    - protobufControlLayoutsTest
+    - rejectMalformedSectionsTest
+    - redundantControlFieldWidthsTest
+    quint_invariants:
+    - payloadAdmitted
+    quint_actions:
+    - acquire
+    - decode
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    mbt_excluded_reason: redundantControlFieldWidthsTest はタグと長さを読む純粋な判定で、状態遷移を持たない。Rust では HandshakeRsp::decode に冗長なタグと長さ、大きな UID を持つ応答を与えて照合する。
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::handshake_response_accepts_redundant_tag_and_length_without_truncating_uid
+    pekko_sources:
+    - remote/src/main/protobuf/ArteryControlFormats.proto:24-57
+    - remote/src/main/protobuf/ArteryControlFormats.proto:78-91
+    - remote/src/main/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializer.scala:121-150
+  SCN-REN-005:
+    quint_runs:
+    - bufferCopyTest
+    quint_invariants: []
+    quint_actions: []
+    mbt_excluded_reason: bufferCopyTest は状態を持たない式の run で再生しない。quint test が式を検査し、Rust は envelope_buffer_spec.rs::produce_an_identical_copy が同じ複製を直接確かめる
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::produce_an_identical_copy
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:571-579
+    - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:226-245
+  SCN-REN-006:
+    quint_runs:
+    - closeInFlightTest
+    quint_invariants:
+    - stoppedBufferReleased
+    quint_actions:
+    - closeDecoder
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:126-177
+  SCN-REN-007:
+    quint_runs:
+    - metadataAndDeferredInputTest
+    quint_invariants:
+    - callbackIsExclusive
+    quint_actions:
+    - callbackInput
+    - finishDelivery
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:486-491
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:512-538
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
+  SCN-REN-008:
+    quint_runs:
+    - rejectNegativeLiteralLengthTest
+    quint_invariants:
+    - payloadAdmitted
+    quint_actions:
+    - acquire
+    - decode
+    - finishDelivery
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    - mbt-replays/remote-envelope-mutants.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
+    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::literal_lengths_are_read_as_signed_shorts
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:528-536
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:547-560
+  SCN-REN-009:
+    quint_runs:
+    - rejectShortOrFutureHeaderTest
+    quint_actions:
+    - acquire
+    - decode
+    mbt_replays:
+    - mbt-replays/remote-envelope.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
+    - crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs::an_undecodable_envelope_is_dropped_and_the_next_frame_is_read
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
+negative_control_runs:
+  bugAcceptNegativeLiteralLengthTest:
+    ears_ids:
+    - EARS-REN-009
+    breaks:
+    - payloadAdmitted
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:528-536
+  bugDecodeShortHeaderTest:
+    ears_ids:
+    - EARS-REN-002
+    breaks:
+    - fixedHeaderAdmitted
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:468-491
+  bugTruncateOriginUidTest:
+    ears_ids:
+    - EARS-REN-001
+    breaks:
+    - fixedHeaderPreserved
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:107-112
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:481-484
+  bugDecodeWrongWireTypeTest:
+    ears_ids:
+    - EARS-REN-005
+    breaks:
+    - payloadAdmitted
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/protobuf/ArteryControlFormats.proto:24-36
+  bugKeepDecodeBufferTest:
+    ears_ids:
+    - EARS-REN-007
+    breaks:
+    - stoppedBufferReleased
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:175-177
+  bugReplaceInputDuringCallbackTest:
+    ears_ids:
+    - EARS-REN-008
+    breaks:
+    - callbackIsExclusive
+    mbt_replays:
+    - mbt-replays/remote-envelope-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:421-428
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
+source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+  case: be able to encode and decode headers with compressed literals
+  scenarios:
+  - SCN-REN-001
+  - SCN-REN-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+  case: be able to encode and decode headers with uncompressed literals
+  scenarios:
+  - SCN-REN-001
+  - SCN-REN-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+  case: be able to encode and decode headers with mixed literals
+  scenarios:
+  - SCN-REN-001
+  - SCN-REN-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+  case: be able to encode and decode headers with mixed literals and payload
+  scenarios:
+  - SCN-REN-002
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala
+  case: produce an identical copy
+  scenarios:
+  - SCN-REN-005
+gaps:
+- id: GAP-REN-001
+  issue: '#179'
+  reason: EnvelopeBufferSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-envelope*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と Pekko JVM との往復の確認を #179 で追跡する。
+  ears_ids:
+  - EARS-REN-003
+  - EARS-REN-004
+  - EARS-REN-006
+- id: GAP-REN-002
+  issue: '#2505'
+  reason: 接続の段（InboundConnection）がデコードの失敗した 1 通だけを捨てて読み続けることは、remote_framing.qnt（フレームの切り出し）にも remote_envelope.qnt（デコーダの段。拒否の後に次を取ることは rejectShortOrFutureHeaderTest が持つ）にも状態が無い。いまあるのは正の回帰試験 artery_minimal_connection_test.rs::an_undecodable_envelope_is_dropped_and_the_next_frame_is_read（正常・壊れた封筒・正常を同じチャンクと別々のチャンクで渡す）だけで、接続を駆動する MBT と前の版を退ける負の対照はまだ無い。それらを接続の段の Quint とあわせて #2505 で追跡する。
+  ears_ids:
+  - EARS-REN-010
+- id: GAP-REN-004
+  issue: '#2505'
+  reason: 正しい制御メッセージを誤って拒む変異（必須キーの表を書き換える wrong_ack_layout）は、remote_envelope.qnt の不変条件が同じ表（requiredOuter）を使うので、定義を写し直さずに破れる不変条件を書けない。Apalache で [violation] を示せないので変異の fixture から外した（オーナー裁定、#2089）。正しい ACK などの受理は run protobufControlLayoutsTest と再生が受ける。拒否の誤りを見分ける不変条件を #2505 で追跡する。
+  ears_ids:
+  - EARS-REN-005
+- id: GAP-REN-003
+  issue: '#2505'
+  reason: 長さ 0x8000 以上のリテラルを持つ入力（longLiteralWire）は、CI の Quint Verify が invariant を調べる step に入れていない。この PR は、main の版に対して Apalache が探索する入力を増やさない形で出すため。拒否は run rejectNegativeLiteralLengthTest と fixture の再生（変異 accept_negative_literal を含む）が受け、負の対照は step に乗らない変異 mutantNegativeLiteralStep が Apalache で payloadAdmitted を破ることで示す。step への取り込みを #2505 で追跡する。
+  ears_ids:
+  - EARS-REN-009

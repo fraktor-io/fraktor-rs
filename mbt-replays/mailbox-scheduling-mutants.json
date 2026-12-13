@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/mailbox_scheduling.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::dispatch::mailbox_status::tests::mailbox_scheduling_mbt_test::mailbox_scheduling_mbt_rejects_each_mutant"
+}

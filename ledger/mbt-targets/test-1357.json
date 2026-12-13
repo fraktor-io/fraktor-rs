@@ -1,0 +1,19 @@
+{
+  "issue": 1357,
+  "tracking_issue": 1357,
+  "behavior": "resizer を持つ Pool は原典 ResizablePoolCell どおり：初期の resize を counter 0 で最初のメッセージより前に行い、管理メッセージでない送信ごとに counter を1つ取り、resizer が時と言い resize が進行中でないときだけ Resize を head へ送る。head は進行中のときだけ resize してフラグを戻し、AdjustPoolSize を resizer の clamp で丸め、routee が尽きても止まらない",
+  "spec": "crates/fraktor-actor/specs/resizable_pool.qnt",
+  "module": "resizable_pool",
+  "run": "coalescedResizesTest",
+  "replay": "resizable-pool",
+  "evidence": {
+    "operation": "routee 0 本で、2通に1回 resize する resizer を持つ round robin の Pool に、通常のメッセージを4通続けて送ってから走らせ、さらに2通送って走らせる",
+    "observation": "1回目は Resize が1通だけ届いて routee が 2 から 3 に、2回目で 4 になる",
+    "pending": {
+      "reach": "再生 resizable-pool が5本の正の run を本物の Pool で再生する。CI の記録はまだない",
+      "quint": "bug*Test の5本の run が、壊れた mode ごとに expect(not(invariant)) を示す。CI の記録はまだない",
+      "rust": "再生 resizable-pool-* の5本が、各変異の run を routee の数か head の生死の食い違いとして退ける。CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1357 は機能の移植）。変異は原典の行（Resizer.scala:295-325, 356-372、RouterConfig.scala:249）から外れた形"
+    }
+  }
+}

@@ -1,0 +1,371 @@
+name: Lean Verify
+
+# Proves properties of Rust functions with Lean 4, from Lean generated out of
+# Rust by Charon and Aeneas (#1148, #1198, #2142). The target list, source
+# paths, Charon/Aeneas options, generated files, and axiom checks are driven
+# from tools/lean/targets/<Name>.json, one file per target (#2426), via
+# scripts/lean_verify_ci.py.
+# Design: docs/design/formal-verification-mandatory-gate.md (item 2491, Phase 2a).
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Weekly, Monday 03:00 JST. The run on main also keeps the caches below
+    # alive, since GitHub evicts a cache that is not read for 7 days.
+    - cron: "0 18 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+      && format('lean-verify-pr-{0}', github.event.pull_request.number)
+      || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
+      || format('lean-verify-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+env:
+  AENEAS_RELEASE_TAG: nightly-2026.12.04-bdd300b
+  AENEAS_SHA256: 6cba7e7f82ac6b013419de71f91c769463ad94729e56fb0f9f784cbd5308174d
+  AENEAS_LEAN_BUILD_SHA256: a606103049c98e63c1a11d2833b2dc3550315919f005fea7cb3edf54243ea01f
+  AENEAS_SHA256_ARM64: 4eb4a3a79fb09be7754cd2f13e0c4acf76ed848c56b62de2b78bbb5316789685
+  AENEAS_LEAN_BUILD_SHA256_ARM64: b6f406a39cd49e9e69c72cb789c324e801110131a7d60bad7a656a24f9f246bf
+  LEAN_DIR: tools/lean
+
+jobs:
+  changes:
+    name: Detect Lean Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.filter.outputs.base }}
+      should_run: ${{ steps.filter.outputs.should_run }}
+      targets: ${{ steps.filter.outputs.targets }}
+      run_correspondence: ${{ steps.filter.outputs.run_correspondence }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check Lean-related changes from tools/lean/targets
+        id: filter
+        shell: bash
+        env:
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: >-
+          python3 scripts/lean_verify_ci.py changes
+          --event "$GITHUB_EVENT_NAME"
+          --merge-group-base "$MERGE_GROUP_BASE"
+          --push-before "$PUSH_BEFORE"
+          --github-output "$GITHUB_OUTPUT"
+
+  verify:
+    name: Lean proofs
+    needs: changes
+    if: github.event_name != 'merge_group' && needs.changes.outputs.should_run == 'true'
+    # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
+    # code never runs on self-hosted Spark runners.
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          && fromJSON('["self-hosted", "linux", "ARM64", "fraktor-lean"]')
+          || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)
+        id: prebaked
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          expected_toolchain=$(tr -d '[:space:]' < "$LEAN_DIR/lean-toolchain")
+          prebaked_aeneas_tag="${AENEAS_TAG_PREBAKED:-${AENEAS_TAG:-}}"
+          if [ -n "${AENEAS_PREBAKED_DIR:-}" ] \
+             && [ -n "$prebaked_aeneas_tag" ] \
+             && [ "$prebaked_aeneas_tag" = "$AENEAS_RELEASE_TAG" ] \
+             && [ "${LEAN_TOOLCHAIN_PREBAKED:-}" = "$expected_toolchain" ] \
+             && [ -x "${AENEAS_PREBAKED_DIR}/charon" ] \
+             && [ -x "${AENEAS_PREBAKED_DIR}/aeneas" ] \
+             && [ -d "${LEAN_PACKAGES_PREBAKED_DIR:-}" ]; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            ln -s "$AENEAS_PREBAKED_DIR" "$LEAN_DIR/.aeneas"
+            mkdir -p "$LEAN_DIR/.lake"
+            ln -s "$LEAN_PACKAGES_PREBAKED_DIR" "$LEAN_DIR/.lake/packages"
+            { "$LEAN_DIR/.aeneas/charon" version; "$LEAN_DIR/.aeneas/aeneas" -version; } | tee out/versions.txt
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache the Aeneas release
+        if: steps.prebaked.outputs.hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/aeneas-release
+          key: aeneas-release-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ runner.arch == 'ARM64' && env.AENEAS_SHA256_ARM64 || env.AENEAS_SHA256 }}-${{ runner.arch == 'ARM64' && env.AENEAS_LEAN_BUILD_SHA256_ARM64 || env.AENEAS_LEAN_BUILD_SHA256 }}
+
+      - name: Download and check the Aeneas release
+        if: steps.prebaked.outputs.hit != 'true'
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          case "$arch" in
+            x86_64)
+              # The mirror of the upstream release in this repository (#1198):
+              # https://github.com/AeneasVerif/aeneas/releases/tag/$AENEAS_RELEASE_TAG
+              base="https://github.com/${GITHUB_REPOSITORY}/releases/download/aeneas-mirror-$AENEAS_RELEASE_TAG"
+              aeneas_tar="aeneas-linux-x86_64.tar.gz"
+              lean_build_tar="lean-build-aeneas-x86_64-unknown-linux-gnu.tar.gz"
+              aeneas_sha="$AENEAS_SHA256"
+              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256"
+              ;;
+            aarch64|arm64)
+              base="https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE_TAG"
+              aeneas_tar="aeneas-linux-aarch64.tar.gz"
+              lean_build_tar="lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz"
+              aeneas_sha="$AENEAS_SHA256_ARM64"
+              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256_ARM64"
+              ;;
+            *)
+              echo "::error::Unsupported architecture for Aeneas fallback: $arch" >&2
+              exit 1
+              ;;
+          esac
+          mkdir -p ~/aeneas-release out
+          cd ~/aeneas-release
+          for name in "$aeneas_tar" "$lean_build_tar"; do
+            [ -f "$name" ] || curl -sSfL -o "$name" "$base/$name"
+          done
+          printf '%s  %s\n%s  %s\n' \
+            "$aeneas_sha" "$aeneas_tar" \
+            "$lean_build_sha" "$lean_build_tar" | sha256sum -c -
+          cd "$GITHUB_WORKSPACE/$LEAN_DIR"
+          mkdir -p .aeneas/backends/lean/.lake/build
+          tar xzf "$HOME/aeneas-release/$aeneas_tar" -C .aeneas
+          tar xzf "$HOME/aeneas-release/$lean_build_tar" -C .aeneas/backends/lean/.lake/build
+
+      - name: Install the Charon toolchain
+        if: steps.prebaked.outputs.hit != 'true'
+        run: |
+          set -euo pipefail
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$LEAN_DIR/.aeneas/rust-toolchain")
+          rustup toolchain install "$channel" --profile minimal -c rustc-dev,rust-src,llvm-tools
+          { "$LEAN_DIR/.aeneas/charon" version; "$LEAN_DIR/.aeneas/aeneas" -version; } | tee out/versions.txt
+
+      - name: Charon and Aeneas (from tools/lean/targets)
+        env:
+          SELECTED_TARGETS: ${{ needs.changes.outputs.targets }}
+        run: >-
+          python3 scripts/lean_verify_ci.py extract
+          --targets-json "$SELECTED_TARGETS"
+          --out-dir out
+          --aeneas-dir "$LEAN_DIR/.aeneas"
+
+      # The committed Lean records what the proofs were written against. The
+      # proofs are checked against the regenerated Lean below, so a change
+      # that only shifts the source line numbers is a warning here.
+      - name: Compare the committed Lean with the regenerated Lean
+        id: drift
+        continue-on-error: true
+        env:
+          SELECTED_TARGETS: ${{ needs.changes.outputs.targets }}
+        run: >-
+          python3 scripts/lean_verify_ci.py diff
+          --targets-json "$SELECTED_TARGETS"
+          --out-dir out
+          --diff-file out/generated.diff
+
+      - name: Report a stale committed Lean
+        if: steps.drift.outcome == 'failure'
+        run: echo "::warning::The committed Lean differs from the regenerated Lean; see generated.diff in the artifact."
+
+      - name: Install Lean
+        if: steps.prebaked.outputs.hit != 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v elan >/dev/null 2>&1; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # Layer 1 (Mathlib + Aeneas deps): only needed on ubuntu-24.04 fallback.
+      - name: Cache Lean Layer 1 (dependencies)
+        if: steps.prebaked.outputs.hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.LEAN_DIR }}/.lake/packages
+            ${{ env.LEAN_DIR }}/.aeneas/backends/lean/.lake
+          key: lean-deps-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}
+
+      - name: Fetch the Mathlib cache
+        if: steps.prebaked.outputs.hit != 'true'
+        working-directory: ${{ env.LEAN_DIR }}
+        run: lake exe cache get
+
+      # Layer 2 (fraktor-rs own modules, ~7.8 MB zstd): incremental cache with restore-keys.
+      - name: Cache Lean Layer 2 (project modules)
+        id: cache-layer2
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LEAN_DIR }}/.lake/build
+          key: lean-self-v2-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lean-self-v2-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}-
+
+      # Aeneas's lakefile.lean sets `precompileModules := (IO.getEnv "CI").isNone` on AeneasMeta.
+      # scripts/lean_verify_ci.py verify-proofs unsets CI while keeping GITHUB_ACTIONS=true
+      # for heavyQueueGuard, avoiding a ~180s rebuild of all Aeneas modules on every run.
+      - name: lake build and axioms (proofs against the regenerated Lean)
+        env:
+          SELECTED_TARGETS: ${{ needs.changes.outputs.targets }}
+        run: |
+          set -euo pipefail
+          python3 scripts/lean_verify_ci.py sync-generated \
+            --targets-json "$SELECTED_TARGETS" \
+            --out-dir out
+          python3 scripts/lean_verify_ci.py verify-proofs \
+            --targets-json "$SELECTED_TARGETS" \
+            --out-dir out
+
+      - name: Hand-written model of round_up against the Rust code
+        if: ${{ !cancelled() && steps.drift.outcome != '' && needs.changes.outputs.run_correspondence == 'true' }}
+        working-directory: ${{ env.LEAN_DIR }}
+        run: |
+          set -euo pipefail
+          env -u CI lake build round_up_cases
+          env -u CI lake exe round_up_cases > "$GITHUB_WORKSPACE/out/round_up_cases.txt"
+          cargo run --quiet --locked --release --manifest-path correspondence/Cargo.toml \
+            < "$GITHUB_WORKSPACE/out/round_up_cases.txt" | tee "$GITHUB_WORKSPACE/out/correspondence.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lean-verify
+          path: out
+
+  record-precondition:
+    name: Record Lean precondition
+    needs: [changes, verify]
+    if: >-
+      ${{ !cancelled()
+        && github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && needs.changes.result == 'success'
+        && needs.changes.outputs.should_run == 'true'
+        && needs.verify.result == 'success' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Record Lean merge_group precondition
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 scripts/check_merge_group_precondition.py record
+          --kind lean
+          --repo "$GITHUB_REPOSITORY"
+          --pr-number "$PR_NUMBER"
+          --pr-head-sha "$PR_HEAD_SHA"
+          --output "$RUNNER_TEMP/precondition.json"
+      - name: Upload Lean merge_group precondition artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lean-verify-precondition-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/precondition.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  merge-group-precondition:
+    name: Check merge_group precondition
+    needs: changes
+    if: github.event_name == 'merge_group' && needs.changes.outputs.should_run == 'true'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Verify Lean merge_group precondition against official PR artifact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: >-
+          python3 scripts/check_merge_group_precondition.py verify
+          --kind lean
+          --repo "$GITHUB_REPOSITORY"
+          --merge-group-head-ref "$MERGE_GROUP_HEAD_REF"
+          --merge-group-base-sha "$MERGE_GROUP_BASE_SHA"
+          --merge-group-head-sha "$MERGE_GROUP_HEAD_SHA"
+          --workflow-file .github/workflows/lean-verify.yml
+
+  gate:
+    name: Lean Verify Gate
+    needs: [changes, verify, record-precondition, merge-group-precondition]
+    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require Lean Verify success
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
+          SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          RECORD_RESULT: ${{ needs.record-precondition.result }}
+          PRECONDITION_RESULT: ${{ needs.merge-group-precondition.result }}
+        run: |
+          if [[ "$CHANGES_RESULT" != success ]]; then
+            printf 'Lean change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$EVENT" == merge_group ]]; then
+            if [[ "$SHOULD_RUN" == true ]]; then
+              if [[ "$PRECONDITION_RESULT" != success ]]; then
+                printf 'Lean merge_group precondition required but returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
+                exit 1
+              fi
+            elif [[ "$SHOULD_RUN" == false ]]; then
+              if [[ "$PRECONDITION_RESULT" != success && "$PRECONDITION_RESULT" != skipped ]]; then
+                printf 'Lean merge_group precondition returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
+                exit 1
+              fi
+            else
+              printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
+            printf 'Lean proofs required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$VERIFY_RESULT" != success && "$VERIFY_RESULT" != skipped ]]; then
+            printf 'Lean proofs returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$SHOULD_RUN" == true && "$SAME_REPO" == true && "$RECORD_RESULT" != success ]]; then
+            printf 'Lean precondition record required but returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$RECORD_RESULT" != success && "$RECORD_RESULT" != skipped ]]; then
+            printf 'Lean precondition record returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
+            exit 1
+          fi

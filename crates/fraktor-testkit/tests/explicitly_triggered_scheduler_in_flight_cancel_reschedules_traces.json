@@ -1,0 +1,3 @@
+{
+"cancelInCallbackStopsRescheduleTest":[{"action":"init","schedulerAlive":true,"fired":0,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0},{"action":"scheduleRepeating(1, 5, 5)","schedulerAlive":true,"fired":0,"lastCancelResult":false,"reentrantRejected":false,"inFlightCancelled":0,"callbackPanics":0},{"action":"cancelInCallback(1, 5)","schedulerAlive":true,"fired":1,"lastCancelResult":true,"reentrantRejected":false,"inFlightCancelled":1,"callbackPanics":0},{"action":"timePasses(10)","schedulerAlive":true,"fired":3,"lastCancelResult":true,"reentrantRejected":false,"inFlightCancelled":1,"callbackPanics":0}]
+}

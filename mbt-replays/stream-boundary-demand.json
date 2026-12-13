@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/boundary_demand.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/boundary_demand_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": ["stream-boundary-demand-mutants"],
+  "package": "fraktor-stream-kernel",
+  "target": "boundary_demand_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "boundary_demand_runs_replay"
+}

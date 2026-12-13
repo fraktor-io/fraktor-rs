@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/classic_actor_system_provider.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/classic_actor_system_provider_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "classic_actor_system_provider_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "classic-actor-system-provider-recreates-extension",
+    "classic-actor-system-provider-shared-registry",
+    "classic-actor-system-provider-spawns-after-terminate"
+  ],
+  "test": "classic_actor_system_provider_replays_the_runs",
+  "fixture": "crates/fraktor-testkit-typed/tests/classic_actor_system_provider_traces.json"
+}

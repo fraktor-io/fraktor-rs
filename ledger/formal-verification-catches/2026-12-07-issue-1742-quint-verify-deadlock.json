@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-07-issue-1742-quint-verify-deadlock",
+  "detected_at": "2026-12-07",
+  "summary": "未登録 .qnt 5本（ask_start 等）の終端状態に idle 遷移が無く quint verify で deadlock する仕様欠陥を、main マージ後の登録前検証で捕捉",
+  "detection_stage": "post-merge",
+  "detection_method": "quint-verify",
+  "target": "crates/fraktor-actor/specs/ask_start.qnt",
+  "prevented_before_merge": false,
+  "is_negative_control": false,
+  "issue": 1742,
+  "pr": 1811,
+  "evidence": {
+    "detail": "終端 idle 遷移の欠落は #1346 のコミット 1c05eca025f24512e76d1881e920baa458b827aa（2026-12-06）で main にマージ済みで、2026-12-07 の #1709 登録前検証で ask_start.qnt 等 5 本が error: reached a deadlock を返したため PR #1811 で終端 idle 遷移を追加して修正した（マージ後発覚）",
+    "fix_commit": "74bfe488d",
+    "url": "https://github.com/fraktor-io/fraktor-rs/issues/1742",
+    "command": "./node_modules/.bin/quint verify --main=ask_start --invariant=invariant --max-steps=5 crates/fraktor-actor/specs/ask_start.qnt",
+    "log_excerpt": "error: reached a deadlock"
+  }
+}

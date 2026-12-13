@@ -1,0 +1,95 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "docs/src/test/scala/docs/actor/ActorDocSpec.scala": {
+      "cases": [
+        {
+          "line": 380,
+          "name": "import context"
+        },
+        {
+          "line": 385,
+          "name": "creating actor with system.actorOf"
+        },
+        {
+          "line": 410,
+          "name": "run basic Ping Pong"
+        },
+        {
+          "line": 430,
+          "name": "instantiates a case class"
+        },
+        {
+          "line": 438,
+          "name": "use poison pill"
+        },
+        {
+          "line": 447,
+          "name": "creating a Props config"
+        },
+        {
+          "line": 463,
+          "name": "creating actor with Props"
+        },
+        {
+          "line": 477,
+          "name": "creating actor with IndirectActorProducer"
+        },
+        {
+          "line": 523,
+          "name": "using implicit timeout"
+        },
+        {
+          "line": 537,
+          "name": "using explicit timeout"
+        },
+        {
+          "line": 547,
+          "name": "using receiveTimeout"
+        },
+        {
+          "line": 587,
+          "name": "using hot-swap"
+        },
+        {
+          "line": 591,
+          "name": "using Stash"
+        },
+        {
+          "line": 611,
+          "name": "using watch"
+        },
+        {
+          "line": 617,
+          "name": "using Kill"
+        },
+        {
+          "line": 633,
+          "name": "demonstrate ActorSelection"
+        },
+        {
+          "line": 652,
+          "name": "using Identify"
+        },
+        {
+          "line": 660,
+          "name": "using pattern gracefulStop"
+        },
+        {
+          "line": 677,
+          "name": "using pattern ask / pipeTo"
+        },
+        {
+          "line": 713,
+          "name": "replying with own or other sender"
+        },
+        {
+          "line": 726,
+          "name": "using CoordinatedShutdown"
+        }
+      ],
+      "lines": 741
+    }
+  },
+  "ref": "v2.0.0"
+}

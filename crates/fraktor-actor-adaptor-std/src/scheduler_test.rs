@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use crate::tests::dilated;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+
+use super::RevolverSchedulerDriver;
+
+/// Work the scripted wheel runs on a step or on closing.
+type Work = Box<dyn FnOnce() + Send>;
+
+/// A wheel the test scripts: each step returns the next scripted outcome and
+/// runs the work scripted with it, then sleeps once the script runs out. Its
+/// close runs the work kept for closing once, as a task that runs on close
+/// does. It knows nothing of the kernel.
+struct ScriptedTick {
+  steps: Mutex<VecDeque<(TickOutcome, Option<Work>)>>,
+  on_close: Mutex<Option<Work>>,
+  closed: AtomicBool,
+  closes: AtomicUsize,
+}
+
+impl ScriptedTick {
+  fn new(on_close: Option<Work>) -> Self {
+    Self {
+      steps: Mutex::new(VecDeque::new()),
+      on_close: Mutex::new(on_close),
+      closed: AtomicBool::new(false),
+      closes: AtomicUsize::new(0),
+    }
+  }
+
+  fn then(self, outcome: TickOutcome, work: Option<Work>) -> Self {
+    self.steps.lock().unwrap().push_back((outcome, work));
+    self
+  }
+}
+
+impl SchedulerTick for ScriptedTick {
+  fn next_tick(&self) -> TickOutcome {
+    if self.closed.load(Ordering::SeqCst) {
+      return TickOutcome::Stopped;
+    }
+    let step = self.steps.lock().unwrap().pop_front();
+    match step {
+      | Some((outcome, work)) => {
+        if let Some(work) = work {
+          work();
+        }
+        outcome
+      },
+      | None => TickOutcome::Sleep(Duration::from_millis(5)),
+    }
+  }
+
+  fn close(&self) {
+    self.closes.fetch_add(1, Ordering::SeqCst);
+    if !self.closed.swap(true, Ordering::SeqCst) {
+      let on_close = self.on_close.lock().unwrap().take();
+      if let Some(on_close) = on_close {
+        on_close();
+      }
+    }
+  }
+
+  fn is_closed(&self) -> bool {
+    self.closed.load(Ordering::SeqCst)
+  }
+}
+
+#[test]
+fn driver_executes_scheduled_task_and_close_is_idempotent() {
+  let (tx, rx) = mpsc::channel();
+  let wheel = Arc::new(
+    ScriptedTick::new(None)
+      .then(TickOutcome::Sleep(Duration::from_millis(1)), None)
+      .then(TickOutcome::Advanced, None)
+      .then(
+        TickOutcome::Advanced,
+        Some(Box::new(move || {
+          tx.send(7u32).expect("the test waits for the task");
+        })),
+      ),
+  );
+  let driver = RevolverSchedulerDriver::start(Arc::clone(&wheel));
+
+  assert_eq!(rx.recv_timeout(dilated(Duration::from_secs(2))), Ok(7), "the driver steps the wheel past a sleep");
+  driver.close();
+  driver.close();
+  assert!(wheel.is_closed());
+}
+
+#[test]
+fn driver_drop_closes_scheduler_and_runs_task_run_on_close() {
+  let runs = Arc::new(AtomicUsize::new(0));
+  let runs_clone = Arc::clone(&runs);
+  let wheel = Arc::new(ScriptedTick::new(Some(Box::new(move || {
+    runs_clone.fetch_add(1, Ordering::SeqCst);
+  }))));
+
+  {
+    let _driver = RevolverSchedulerDriver::start(Arc::clone(&wheel));
+  }
+
+  assert!(wheel.is_closed(), "dropping the driver closes the wheel");
+  assert_eq!(wheel.closes.load(Ordering::SeqCst), 1, "the drop closes the wheel once");
+  assert_eq!(runs.load(Ordering::SeqCst), 1, "the work kept for closing runs once");
+}

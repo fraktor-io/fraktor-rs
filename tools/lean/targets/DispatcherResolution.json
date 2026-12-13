@@ -1,0 +1,21 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_kind_tag.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_ref.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_selection.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/execution_context_target.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/DispatcherResolution.lean",
+    "tools/lean/DispatcherResolution/*"
+  ],
+  "axioms_file": "DispatcherResolution/Axioms.lean",
+  "extract": null
+}

@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/system_scheduler_drive_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "system_scheduler_drive_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/system_scheduler_drive.qnt",
+  "test": "system_scheduler_drive_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/system_scheduler_drive_traces.json"
+}

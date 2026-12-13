@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: actor：ask の期限の時刻からタイマが走るまでに届いた返事が期限切れになる
+pekko_source: 'actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630,728-741'
+current_behavior: >-
+  crates/fraktor-actor-kernel/src/kernel/pattern/ask_protocol.rs:382-396 の AskSink::deliver が、結果を記録するのと同じロックの中で
+  AskState::due_at（同 :288）を見て、期限の時刻を過ぎていれば返事・停止を期限切れに置き換える（遅くとも PR #1640 から）。
+  そのため、期限の時刻からタイマの判定が走るまでの間に届いた返事は、pipe_to の宛先・.await・待つ口のどれにも期限切れとして見える。
+  原典 Pekko v2.0.0 の PromiseActorRef.! は時計を見ずに result.tryComplete で返事を採用し、期限は scheduleOnce の callback の
+  tryComplete で決まるので、callback より先に届いた返事が勝つ。crates/fraktor-actor/specs/ask_await.qnt の replyBeforeTimerTest と
+  変異 late-reply-replies は今の fraktor の振る舞いを写している。
+issue: '#2658'
+resolution_plan: '#2658 で AskSink::deliver の期限の判定を原典の競り合いに合わせ、ask の期限を扱う .qnt と 1:1 MBT を直し、この項目を消す。'
+status: open

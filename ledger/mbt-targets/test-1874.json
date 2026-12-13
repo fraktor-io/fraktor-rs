@@ -1,0 +1,19 @@
+{
+  "issue": 1874,
+  "tracking_issue": 1874,
+  "behavior": "stop(Failure(cause), newData) を含むすべての停止時に、onTermination ハンドラが要求された stopping (reason, state, data) を受け取ることを fsm_termination.qnt の handlerSawStoppingArgs（invariant）で縛り、旧データ渡し変異（stopWithDataBugOldData）を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:874-899,924-946）",
+  "spec": "crates/fraktor-actor/specs/fsm_termination.qnt",
+  "module": "fsm_termination",
+  "run": "stopWithDataTest",
+  "replay": "fsm-termination",
+  "evidence": {
+    "operation": "fsm_termination.qnt で stopWithData と stopWithDataBugOldData を実行し、quint-connect（fsm_termination_matches_quint_spec・fsm_termination_rejects_each_mutant）で本物の Fsm に再生する",
+    "observation": "修正前は stopWithDataBugOldData が旧 invariant を破らず通過していた。修正後は handlerSawStoppingArgs を含む invariant が bugOldDataTest・bugIgnoresGuardTest・bugKeepsReasonTest の 3 本すべてを not(invariant) で破り、Rust MBT も handler-sees-the-old-data を含む 3 変異すべてを退ける",
+    "pending": {
+      "reach": "fsm_termination_matches_quint_spec が 200 トレース×12 ステップを本物の Fsm で再生し、手元の cargo test（4 + 2）で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で failFirst_OldData が旧 invariant を破らないことを確認し、修正後は 7 本の quint test・quint run（1000 traces）・quint verify（max_steps=8）を手元で通した。CI の run の記録はまだない",
+      "rust": "fsm_termination_rejects_each_mutant が terminate-ignores-the-recorded-reason・handler-sees-the-old-data・stay-keeps-the-reason の 3 変異すべてを本物の Fsm で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の fsm_termination.qnt は alive == false 後の onTermination 引数を検査しておらず、Fail First（failFirst_OldData）が旧 invariant を破らず失敗した。CI の run の記録はまだない"
+    }
+  }
+}

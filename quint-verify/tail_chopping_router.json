@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/tail_chopping_router.qnt",
+  "main": "tail_chopping_router",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

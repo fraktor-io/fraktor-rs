@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/ask_pipe_timeout.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/ask_pipe_timeout_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "ask-pipe-timeout-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::pattern::ask_future::tests::ask_pipe_timeout_mbt_test::an_ask_pipes_its_reply_or_its_expiry_once_mbt"
+}

@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/fanout_ring_buffer.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/fanout_ring_buffer_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/fanout_ring_buffer_accept_full_write_traces.json",
+    "crates/fraktor-stream-kernel/tests/fanout_publisher_late_failure_completes_traces.json",
+    "crates/fraktor-stream-kernel/tests/fanout_publisher_reentrant_delivery_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "fanout_ring_buffer_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "fanout_ring_buffer_rejects_broken_modes"
+}

@@ -1,0 +1,3 @@
+{
+"spawnStartsWithTheHandleTest":[{"action":"init","runner":"none","suspended":false,"processed":[],"returnedUnprocessed":[],"senderFailed":false,"ranInsideDirect":false,"spawned":false,"startedWithoutHandle":false},{"action":"spawn(\"T1\")","runner":"none","suspended":false,"processed":[],"returnedUnprocessed":[],"senderFailed":false,"ranInsideDirect":false,"spawned":true,"startedWithoutHandle":true}]
+}

@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_actor_ignore.qnt",
+  "source": "crates/fraktor-testkit/src/test_kit/test_actor_ignore_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "test-actor-ignore-mutants"
+  ],
+  "test": "test_kit::test_actor::tests::test_actor_ignore_mbt_test::test_actor_ignore_matches_quint_spec"
+}

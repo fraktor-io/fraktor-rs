@@ -1,0 +1,6 @@
+counter-result: confirmed
+counter-result: rejected (counter cannot become negative)
+counter-result: confirmed
+counter-value: 3
+background-counter-value: 2
+count-down: done

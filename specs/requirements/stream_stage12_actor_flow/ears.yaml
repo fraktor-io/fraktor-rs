@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_flow
+domain_code: TAF
+requirements:
+- id: EARS-TAF-001
+  parent: SRS-TAF-001
+  pattern: ubiquitous
+  text: ActorFlow は、常に parallelism が 1 以上であり、同時実行中の in-flight ask 数を parallelism 以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:35-49
+- id: EARS-TAF-002
+  parent: SRS-TAF-001
+  pattern: ubiquitous
+  text: ActorFlow および MapAsyncPartitioned は、常に投入順または同一パーティション内順序と要素に紐づく文脈の対応を保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:89-93
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:174-212
+  - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-86
+- id: EARS-TAF-003
+  parent: SRS-TAF-001
+  pattern: event_driven
+  text: 監視対象の typed アクターが終了したとき、ActorFlow は実行中のストリームを WatchedActorTerminatedException で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:42-59
+- id: EARS-TAF-004
+  parent: SRS-TAF-002
+  pattern: state_driven
+  text: ストリームが終了状態の間、ActorFlow は未完了の in-flight ask を 0 件に破棄し終了後に要素を放出しない状態を保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:50-97
+- id: EARS-TAF-005
+  parent: SRS-TAF-002
+  pattern: ubiquitous
+  text: ActorFlow の応答完了コールバックは、常に再入深度を 1 以下に直列化し二重完了を防止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:43-49

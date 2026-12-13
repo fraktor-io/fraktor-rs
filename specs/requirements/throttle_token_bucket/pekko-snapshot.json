@@ -1,0 +1,177 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor/src/main/scala/org/apache/pekko/util/TokenBucket.scala": {
+      "lines": 98
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala": {
+      "cases": [
+        {
+          "line": 43,
+          "name": "work for the happy case"
+        },
+        {
+          "line": 53,
+          "name": "accept very high rates"
+        },
+        {
+          "line": 62,
+          "name": "accept very low rates"
+        },
+        {
+          "line": 72,
+          "name": "work if there are two throttles in different streams"
+        },
+        {
+          "line": 83,
+          "name": "emit single element per tick"
+        },
+        {
+          "line": 102,
+          "name": "not send downstream if upstream does not emit element"
+        },
+        {
+          "line": 118,
+          "name": "cancel when downstream cancels"
+        },
+        {
+          "line": 124,
+          "name": "send elements downstream as soon as time comes"
+        },
+        {
+          "line": 144,
+          "name": "burst according to its maximum if enough time passed"
+        },
+        {
+          "line": 161,
+          "name": "burst some elements if have enough time"
+        },
+        {
+          "line": 182,
+          "name": "throw exception when exceeding throughput in enforced mode"
+        },
+        {
+          "line": 190,
+          "name": "properly combine shape and throttle modes"
+        },
+        {
+          "line": 202,
+          "name": "work for happy case"
+        },
+        {
+          "line": 211,
+          "name": "emit elements according to cost"
+        },
+        {
+          "line": 227,
+          "name": "not send downstream if upstream does not emit element"
+        },
+        {
+          "line": 246,
+          "name": "cancel when downstream cancels"
+        },
+        {
+          "line": 252,
+          "name": "send elements downstream as soon as time comes"
+        },
+        {
+          "line": 272,
+          "name": "burst according to its maximum if enough time passed"
+        },
+        {
+          "line": 296,
+          "name": "burst some elements if have enough time"
+        },
+        {
+          "line": 320,
+          "name": "throw exception when exceeding throughput in enforced mode"
+        },
+        {
+          "line": 330,
+          "name": "properly combine shape and enforce modes"
+        },
+        {
+          "line": 340,
+          "name": "stop on cost calculation function exception with explicit stopping decider"
+        },
+        {
+          "line": 351,
+          "name": "stop on cost calculation function exception by default"
+        },
+        {
+          "line": 361,
+          "name": "resume on cost calculation function exception in shaping mode"
+        },
+        {
+          "line": 372,
+          "name": "resume and complete when the last element fails cost calculation"
+        },
+        {
+          "line": 383,
+          "name": "resume on cost calculation function exception in enforcing mode"
+        },
+        {
+          "line": 394,
+          "name": "restart on cost calculation function exception like resume"
+        },
+        {
+          "line": 405,
+          "name": "work for real scenario with automatic burst size"
+        }
+      ],
+      "lines": 473
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "work for the happy case"
+        },
+        {
+          "line": 49,
+          "name": "accept very high rates"
+        },
+        {
+          "line": 64,
+          "name": "accept very low rates"
+        },
+        {
+          "line": 80,
+          "name": "emit single element per tick"
+        },
+        {
+          "line": 105,
+          "name": "emit elements according to cost"
+        },
+        {
+          "line": 128,
+          "name": "work for the happy case"
+        },
+        {
+          "line": 142,
+          "name": "accept very high rates"
+        },
+        {
+          "line": 156,
+          "name": "accept very low rates"
+        },
+        {
+          "line": 171,
+          "name": "emit single element per tick"
+        },
+        {
+          "line": 195,
+          "name": "emit elements according to cost"
+        }
+      ],
+      "lines": 217
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/ThrottleMode.scala": {
+      "lines": 50
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala": {
+      "lines": 115
+    }
+  },
+  "ref": "v2.0.0"
+}

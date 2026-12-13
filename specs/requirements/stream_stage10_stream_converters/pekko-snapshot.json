@@ -1,0 +1,229 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 60,
+          "name": "read bytes from InputStream"
+        },
+        {
+          "line": 66,
+          "name": "read bytes correctly if requested by InputStream not in chunk size"
+        },
+        {
+          "line": 80,
+          "name": "returns less than was expected when the data source has provided some but not enough data"
+        },
+        {
+          "line": 90,
+          "name": "block read until get requested number of bytes from upstream"
+        },
+        {
+          "line": 103,
+          "name": "ignore an empty ByteString"
+        },
+        {
+          "line": 114,
+          "name": "fill up buffer by default"
+        },
+        {
+          "line": 124,
+          "name": "throw error when reactive stream is closed"
+        },
+        {
+          "line": 132,
+          "name": "return all data when upstream is completed"
+        },
+        {
+          "line": 146,
+          "name": "work when read chunks smaller than stream chunks"
+        },
+        {
+          "line": 156,
+          "name": "throw exception when call read with wrong parameters"
+        },
+        {
+          "line": 166,
+          "name": "successfully read several chunks at once"
+        },
+        {
+          "line": 182,
+          "name": "work when read chunks bigger than stream chunks"
+        },
+        {
+          "line": 197,
+          "name": "return -1 when read after stream is completed"
+        },
+        {
+          "line": 206,
+          "name": "return IOException when stream is failed"
+        },
+        {
+          "line": 222,
+          "name": "work when more bytes pulled from InputStream than available"
+        },
+        {
+          "line": 231,
+          "name": "read next byte as an int from InputStream"
+        },
+        {
+          "line": 238,
+          "name": "fail to materialize with zero sized input buffer"
+        },
+        {
+          "line": 250,
+          "name": "throw from inputstream read if terminated abruptly"
+        },
+        {
+          "line": 261,
+          "name": "propagate error to InputStream"
+        },
+        {
+          "line": 274,
+          "name": "a read of length 0 should not request bytes from upstream"
+        }
+      ],
+      "lines": 287
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "read bytes from InputStream"
+        },
+        {
+          "line": 55,
+          "name": "record number of bytes read"
+        },
+        {
+          "line": 63,
+          "name": "return fail if close fails"
+        },
+        {
+          "line": 78,
+          "name": "return failure if creation fails"
+        },
+        {
+          "line": 91,
+          "name": "handle failure on read"
+        },
+        {
+          "line": 102,
+          "name": "include number of bytes when downstream doesn't read all of it"
+        },
+        {
+          "line": 114,
+          "name": "handle actor materializer shutdown"
+        },
+        {
+          "line": 126,
+          "name": "close the input stream on actor materializer shutdown"
+        },
+        {
+          "line": 144,
+          "name": "emit as soon as read"
+        }
+      ],
+      "lines": 171
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "write bytes to void OutputStream"
+        },
+        {
+          "line": 56,
+          "name": "auto flush when enabled"
+        },
+        {
+          "line": 74,
+          "name": "close underlying stream when error received"
+        },
+        {
+          "line": 87,
+          "name": "complete materialized value with the error for upstream"
+        },
+        {
+          "line": 99,
+          "name": "complete materialized value with the error if creation fails"
+        },
+        {
+          "line": 113,
+          "name": "complete materialized value with the error if write fails"
+        },
+        {
+          "line": 128,
+          "name": "complete materialized value with the error if close fails"
+        },
+        {
+          "line": 142,
+          "name": "close underlying stream when completion received"
+        }
+      ],
+      "lines": 156
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/OutputStreamSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 67,
+          "name": "read bytes from OutputStream"
+        },
+        {
+          "line": 79,
+          "name": "not truncate the stream on close"
+        },
+        {
+          "line": 92,
+          "name": "not block flushes when buffer is empty"
+        },
+        {
+          "line": 110,
+          "name": "block writes when buffer is full"
+        },
+        {
+          "line": 136,
+          "name": "throw error when write after stream is closed"
+        },
+        {
+          "line": 145,
+          "name": "throw IOException when writing to the stream after the subscriber has cancelled the reactive stream"
+        },
+        {
+          "line": 161,
+          "name": "fail to materialize with zero sized input buffer"
+        },
+        {
+          "line": 173,
+          "name": "not leave blocked threads"
+        },
+        {
+          "line": 190,
+          "name": "not leave blocked threads when materializer shutdown"
+        },
+        {
+          "line": 205,
+          "name": "correctly complete the stage after close"
+        }
+      ],
+      "lines": 228
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala": {
+      "lines": 256
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala": {
+      "lines": 143
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala": {
+      "lines": 108
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala": {
+      "lines": 123
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/StreamConverters.scala": {
+      "lines": 228
+    }
+  },
+  "ref": "v2.0.0"
+}

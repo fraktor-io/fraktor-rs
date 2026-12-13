@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/smallest_mailbox_routing.qnt",
+  "main": "smallest_mailbox_routing",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

@@ -1,0 +1,7 @@
+category: 環境の違い（Rust には、どの型にもある等しさが無い。オーナー承認 2026-12-08）
+topic: '`BehaviorTestKit` が記録した効果 `Scheduled` どうしの等しさ'
+pekko_source: '`actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/Effect.scala:268-270`（`final case class Scheduled[U](delay, target, message)`）'
+current_behavior: '**違う点**：原典は、記録した効果どうしもメッセージの `equals` で比べる。fraktor は、記録した効果どうしはメッセージを値で比べない（Rust には、どの型にもある等しさが無く、`ActorContext::schedule_once` に `PartialEq` の縛りを足さないため）。遅延と宛先が同じで、メッセージが別の値の2つを比べると、「等しくない」と答えずに panic する。**同じ点**：`schedule_once` は `PartialEq` を求めず `U: Send + Sync + ''static` のメッセージを受け取る。期待と記録の比べ（`Scheduled::expected(delay, &target, message)` を使う）は値で比べる。原典の Spec（`BehaviorTestKitSpec.scala:552`）の比べ方はこの形で写せる（`behavior_test_kit_schedule_once_must_return_a_cancellable_that_follows_the_cancellable_contract`）。原典の Spec と文書に、記録した効果どうしを比べる使い方は0件（`BehaviorTestKitSpec.scala:552` は期待と記録の比べ、`BehaviorTestKitTest.java:396` は型だけ。#1989 のコメント）。本番の口（`schedule_once`・`spawn_message_adapter`）は原典と同じに保つ、とオーナーが 2026-12-08 に承認した（オーナー直接承認、#2031）'
+issue: '#2031'
+resolution_plan: 環境の違いとして確定（オーナー承認 2026-12-08）
+status: —

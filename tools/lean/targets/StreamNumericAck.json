@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "crates/fraktor-stream-kernel-domain/src/actor_interop/numeric_ack.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/StreamNumericAck.lean",
+    "tools/lean/StreamNumericAck/*"
+  ],
+  "axioms_file": "StreamNumericAck/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-stream-kernel-domain",
+    "start_from": "crate::actor_interop::numeric_ack::NumericAck::matches",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "StreamNumericAck.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "StreamNumericAck.lean",
+        "committed": "tools/lean/StreamNumericAck/Generated.lean"
+      }
+    ]
+  }
+}

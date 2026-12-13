@@ -1,0 +1,18 @@
+{
+  "issue": 1759,
+  "tracking_issue": 1759,
+  "behavior": "非同期の直列化器の同期の呼び出しは警告を 1 回出し、blocking-api のある構成では future の完了まで待ち、無い構成では 1 回だけ poll して終わっていなければ IllegalState で失敗し future を捨てる。",
+  "spec": "crates/fraktor-actor/specs/async_serializer_sync_call.qnt",
+  "module": "async_serializer_sync_call",
+  "run": "waitPendingTest",
+  "replay": "async-serializer-sync-call",
+  "evidence": {
+    "operation": "Quint が生成したトレースの呼び出しを SerializationExtension の serialize と deserialize に渡し、AsyncDelegatingSerializer を通す。保留中の future は再生が完了させる。",
+    "observation": "警告の数と向き、future の作成・poll・完了・破棄、呼び出しの結果を照合する。警告を出さない変異と、待てない構成で値を返す変異は、それぞれ最初の食い違いで退ける。",
+    "pending": {
+      "reach": "起票後に、no_std と std の両方の構成で公開の経路を再生した CI ジョブを登録する。",
+      "quint": "起票後に、正仕様の検査と変異の反例を掲載した CI ジョブを登録する。",
+      "rust": "起票後に、正負両方のフィクスチャを再生した CI ジョブを登録する。"
+    }
+  }
+}

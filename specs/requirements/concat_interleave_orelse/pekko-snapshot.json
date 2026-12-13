@@ -1,0 +1,221 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAppendSpec.scala": {
+      "cases": [],
+      "lines": 69
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatSpec.scala": {
+      "cases": [
+        {
+          "line": 58,
+          "name": "be able to concat Flow with a Source"
+        },
+        {
+          "line": 76,
+          "name": "be able to prepend a Source to a Flow"
+        },
+        {
+          "line": 167,
+          "name": "work with Source DSL"
+        },
+        {
+          "line": 181,
+          "name": "work with Flow DSL"
+        },
+        {
+          "line": 198,
+          "name": "work with Flow DSL2"
+        },
+        {
+          "line": 216,
+          "name": "subscribe at once to initial source and to one that it's concat to"
+        },
+        {
+          "line": 240,
+          "name": "optimize away empty concat"
+        },
+        {
+          "line": 247,
+          "name": "optimize single elem concat"
+        },
+        {
+          "line": 258,
+          "name": "optimize iterable concat"
+        },
+        {
+          "line": 267,
+          "name": "optimize range concat"
+        },
+        {
+          "line": 276,
+          "name": "optimize iterator concat"
+        },
+        {
+          "line": 285,
+          "name": "optimize java-stream concat"
+        },
+        {
+          "line": 300,
+          "name": "close the underlying java-stream after java-stream concat completes"
+        },
+        {
+          "line": 316,
+          "name": "close the underlying java-stream when downstream cancels mid java-stream concat"
+        },
+        {
+          "line": 333,
+          "name": "close the underlying java-stream when iterator.next() throws in java-stream concat"
+        },
+        {
+          "line": 353,
+          "name": "optimize repeat concat"
+        },
+        {
+          "line": 362,
+          "name": "optimize failed concat"
+        },
+        {
+          "line": 372,
+          "name": "optimize completed-future concat"
+        },
+        {
+          "line": 383,
+          "name": "optimize pending-future concat"
+        },
+        {
+          "line": 395,
+          "name": "treat pending-future resolved with null as completion in concat"
+        },
+        {
+          "line": 410,
+          "name": "fail the stream when pending-future resolves with failure in concat"
+        },
+        {
+          "line": 423,
+          "name": "optimize failed-future concat"
+        },
+        {
+          "line": 435,
+          "name": "fail eagerly when concat with a failed source even if upstream never finishes"
+        },
+        {
+          "line": 446,
+          "name": "fail eagerly when concat with a pending future that fails before upstream finishes"
+        },
+        {
+          "line": 461,
+          "name": "honor supervision Resume decider when the inlined iterator throws"
+        },
+        {
+          "line": 475,
+          "name": "honor supervision Restart decider by recreating the iterator after throw"
+        },
+        {
+          "line": 492,
+          "name": "fail when the inlined iterator throws and the default (Stop) decider applies"
+        },
+        {
+          "line": 503,
+          "name": "gate the value-presented fast path on detached=false (concatLazy only)"
+        },
+        {
+          "line": 516,
+          "name": "preserve `concat` (detached=true) eager-pull side-effect timing for IteratorSource"
+        },
+        {
+          "line": 556,
+          "name": "work in example"
+        },
+        {
+          "line": 573,
+          "name": "Make it possible to entirely avoid materialization of the second flow"
+        },
+        {
+          "line": 594,
+          "name": "work in example"
+        }
+      ],
+      "lines": 604
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveAllSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "work with none other sources"
+        },
+        {
+          "line": 44,
+          "name": "work with empty other source"
+        },
+        {
+          "line": 112,
+          "name": "work in example"
+        }
+      ],
+      "lines": 127
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInterleaveSpec.scala": {
+      "cases": [
+        {
+          "line": 215,
+          "name": "work with one immediately failed and one nonempty publisher"
+        },
+        {
+          "line": 228,
+          "name": "work with one delayed failed and one nonempty publisher"
+        },
+        {
+          "line": 252,
+          "name": "work in example"
+        }
+      ],
+      "lines": 267
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "pass elements from the first input"
+        },
+        {
+          "line": 37,
+          "name": "pass elements from the second input if the first completes with no elements emitted"
+        },
+        {
+          "line": 65,
+          "name": "pass elements from input two when input 1 has completed without elements (lazyEmpty)"
+        },
+        {
+          "line": 145,
+          "name": "work in the example"
+        }
+      ],
+      "lines": 173
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrependSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "work in entrance example"
+        },
+        {
+          "line": 40,
+          "name": "work in lazy entrance example"
+        }
+      ],
+      "lines": 50
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphConcatSpec.scala": {
+      "cases": [],
+      "lines": 165
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    }
+  },
+  "ref": "v2.0.0"
+}

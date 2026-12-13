@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_groupby_split
+domain_code: SGS
+requirements:
+- id: SRS-SGS-000
+  parent: null
+  title: Pekko v2.0.0 との GroupBy・SplitWhen・SplitAfter 互換
+  description: maxSubstreams 上限管理、allowClosedSubstreamRecreation、firstPush・背圧要素保持と keepGoing、keyFor・述語例外の監督、サブストリームキャンセルと eagerCancel、購読タイムアウトが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:385-775
+  - stream/src/main/scala/org/apache/pekko/stream/TooManySubstreamsOpenException.scala:14-24
+- id: SRS-SGS-001
+  parent: SRS-SGS-000
+  title: サブストリーム数上限・keepGoing 保持・異常中断解放・再入 pull 防止
+  description: active と closed の合計が maxSubstreams を超えず、未配送の初回要素や背圧要素がある間は完了せず、上流失敗や eagerCancel で全サブストリームを解放し、コールバック再入による重複 pull を起こさないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:445-570
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:599-775

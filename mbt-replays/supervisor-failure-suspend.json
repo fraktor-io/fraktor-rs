@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/supervisor_failure_suspend.qnt",
+  "source": "crates/fraktor-actor/tests/support/supervisor_failure_suspend_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "supervisor_hierarchy_spec",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_fixtures/supervisor_failure_suspend.py",
+  "role": "positive",
+  "negative_controls": [
+    "supervisor-failure-suspend-mutant"
+  ],
+  "test": "support::supervisor_failure_suspend_mbt_test::supervisor_failure_suspend_replays_the_quint_runs",
+  "fixture": "crates/fraktor-actor/tests/supervisor_failure_suspend_traces.json"
+}

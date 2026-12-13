@@ -1,0 +1,3 @@
+{
+"nestedSameLoggerTest":[{"action":"init","counted":[],"verdicts":[]},{"action":"arm(\"\", 1, true)","counted":[[0,0]],"verdicts":[]},{"action":"arm(\"\", 1, true)","counted":[[0,0],[1,0]],"verdicts":[]},{"action":"publish(\"a\", true)","counted":[[0,1],[1,1]],"verdicts":[]},{"action":"finish","counted":[[0,1],[1,1]],"verdicts":[[1,"ok"]]},{"action":"finish","counted":[[0,1],[1,1]],"verdicts":[[0,"ok"],[1,"ok"]]}]
+}

@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
+  "source": "crates/fraktor-actor/tests/dispatcher_fallback_executor_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "dispatcher_fallback_executor_mbt_test",
+  "test": "dispatcher_fallback_executor_rejects_no_fallback_for_balancing",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_fallback_executor_no_fallback_for_balancing_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

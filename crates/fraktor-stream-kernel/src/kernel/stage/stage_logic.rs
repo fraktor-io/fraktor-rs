@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
+
+use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
+use core::any::Any;
+
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef};
+use fraktor_actor_port::execution_host;
+use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
+
+use super::{
+  deferred_cancel::DeferredCancel, AsyncBinding, AsyncCallback, CancellationStrategy, InHandler, OutHandler,
+  StageAsync, StageContext,
+};
+use crate::kernel::{
+  error::StreamError,
+  shape::InletId,
+  stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
+  supervision::SupervisionDecider,
+};
+
+type PreStartHook = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
+type PostStopHook = Box<dyn FnOnce() -> Result<(), StreamError> + Send>;
+pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) + Send>;
+pub(crate) type EmitIter = Box<dyn Iterator<Item = Box<dyn Any + Send>> + Send>;
+pub(crate) type StagePartsMut<'a> = (
+  &'a [usize],
+  &'a [usize],
+  &'a mut ShutdownCounter,
+  &'a mut [EmittingLifecycleState],
+  &'a mut [Option<Box<dyn Any + Send>>],
+  &'a mut [VecDeque<EmitIter>],
+  CancellationStrategy,
+  &'a mut Vec<DeferredCancel>,
+  &'a mut StageAsync,
+);
+
+/// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
+pub struct StageLogic {
+  label: String,
+  in_connections: Vec<usize>,
+  out_connections: Vec<usize>,
+  in_handlers: Vec<Option<Box<dyn InHandler>>>,
+  out_handlers: Vec<Option<Box<dyn OutHandler>>>,
+  emitting: Vec<EmittingLifecycleState>,
+  emit_heads: Vec<Option<Box<dyn Any + Send>>>,
+  emit_iters: Vec<VecDeque<EmitIter>>,
+  shutdown: ShutdownCounter,
+  supervision_decider: SupervisionDecider,
+  cancellation_strategy: CancellationStrategy,
+  deferred_cancels: Vec<DeferredCancel>,
+  async_parts: StageAsync,
+  started: bool,
+  finalized: bool,
+  pre_start_count: usize,
+  post_stop_count: usize,
+  post_stop_error_seen: bool,
+  on_pre_start: Option<PreStartHook>,
+  on_post_stop: Option<PostStopHook>,
+  on_boundary_abort: Option<BoundaryAbortHook>,
+}
+
+impl StageLogic {
+  /// Creates a stage logic with `in_connections` and `out_connections`.
+  #[must_use]
+  pub fn new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self {
+    let total_ports = (in_connections.len() + out_connections.len()) as u32;
+    let in_handlers = (0..in_connections.len()).map(|_| None).collect();
+    let out_handlers = (0..out_connections.len()).map(|_| None).collect();
+    let emitting = (0..out_connections.len()).map(|_| EmittingLifecycleState::new()).collect();
+    let emit_heads = (0..out_connections.len()).map(|_| None).collect();
+    let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
+    Self {
+      label: String::from("stage"),
+      in_connections,
+      out_connections,
+      in_handlers,
+      out_handlers,
+      emitting,
+      emit_heads,
+      emit_iters,
+      shutdown: ShutdownCounter::new(total_ports),
+      supervision_decider: SupervisionDecider::stopping(),
+      cancellation_strategy: CancellationStrategy::PropagateFailure,
+      deferred_cancels: Vec::new(),
+      async_parts: StageAsync::new(),
+      started: false,
+      finalized: false,
+      pre_start_count: 0,
+      post_stop_count: 0,
+      post_stop_error_seen: false,
+      on_pre_start: None,
+      on_post_stop: None,
+      on_boundary_abort: None,
+    }
+  }
+
+  /// Creates an async callback through which code outside the stage hands `T` values to
+  /// `handler`, which runs inside this stage (`getAsyncCallback`, `GraphStage.scala:1433-1530`).
+  ///
+  /// The interpreter starts the callback before the stage's `preStart` and stops it after its
+  /// `postStop`: values invoked before the start are delivered first, in order, and values
+  /// invoked after the stop are dropped without running `handler`.
+  pub fn async_callback<T: Send + 'static>(
+    &mut self,
+    handler: impl FnMut(&mut StageContext<'_>, T) -> Result<(), StreamError> + Send + 'static,
+  ) -> AsyncCallback<T> {
+    self.async_parts.callback(Box::new(handler))
+  }
+
+  /// Names the stage actor this stage creates (`stageActorName`); the empty default makes the
+  /// supervisor generate one.
+  pub fn set_stage_actor_name(&mut self, name: impl Into<String>) {
+    self.async_parts.set_stage_actor_name(name.into());
+  }
+
+  /// Creates the stage actor while the stage is materialized, before it starts
+  /// (`getEagerStageActor(eagerMaterializer)`); messages wait until the stage starts.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the stage actor cannot be registered.
+  pub fn eager_stage_actor(
+    &mut self,
+    supervisor: &StreamSupervisor,
+    receive: StageActorReceive,
+  ) -> Result<ActorRef, StreamError> {
+    self.async_parts.get_stage_actor(Some(supervisor), receive, true)
+  }
+
+  /// Keeps `function_ref`, registered on `supervisor`'s cell, until the stage stops or is dropped,
+  /// then removes it (`postStop` / `afterPostStop`).
+  pub(crate) fn own_function_ref(&mut self, supervisor: &StreamSupervisor, function_ref: FunctionRef) {
+    self.async_parts.own_function_ref(supervisor, function_ref);
+  }
+
+  /// Returns the stage actor, once created.
+  #[must_use]
+  pub(crate) fn stage_actor(&self) -> Option<&StageActor> {
+    self.async_parts.stage_actor()
+  }
+
+  pub(crate) fn bind_async(&mut self, binding: AsyncBinding, supervisor: Option<StreamSupervisor>) {
+    self.async_parts.bind(binding, supervisor);
+  }
+
+  /// Sets a diagnostic label for snapshots (`GraphInterpreter.scala:948`).
+  pub fn set_label(&mut self, label: impl Into<String>) {
+    self.label = label.into();
+  }
+
+  /// Returns the diagnostic label of this stage.
+  #[must_use]
+  pub fn label(&self) -> &str {
+    &self.label
+  }
+
+  /// Sets the [`SupervisionDecider`] for this stage.
+  pub fn set_supervision_decider(&mut self, decider: SupervisionDecider) {
+    self.supervision_decider = decider;
+  }
+
+  /// Returns the stage's [`SupervisionDecider`].
+  #[must_use]
+  pub fn supervision_decider(&self) -> &SupervisionDecider {
+    &self.supervision_decider
+  }
+
+  /// Sets the [`CancellationStrategy`] applied when this stage cancels or is cancelled
+  /// (`Attributes.CancellationStrategy`).
+  pub fn set_cancellation_strategy(&mut self, strategy: CancellationStrategy) {
+    self.cancellation_strategy = strategy;
+  }
+
+  /// Returns the stage's [`CancellationStrategy`].
+  #[must_use]
+  pub const fn cancellation_strategy(&self) -> CancellationStrategy {
+    self.cancellation_strategy
+  }
+
+  /// Returns `true` while an `AfterDelay` cancellation waits for its timer
+  /// (`GraphStage.scala:775-789`).
+  #[must_use]
+  pub fn has_pending_cancellation_timer(&self) -> bool {
+    self.deferred_cancels.iter().any(DeferredCancel::is_pending)
+  }
+
+  /// Returns the inlets whose `AfterDelay` cancellation waits for its own timer.
+  #[must_use]
+  pub fn pending_cancellation_inlets(&self) -> Vec<InletId> {
+    self.deferred_cancels.iter().filter(|d| d.is_pending()).map(|d| InletId::new(d.inlet())).collect()
+  }
+
+  pub(crate) fn is_inlet_cancel_deferred(&self, index: usize) -> bool {
+    self.deferred_cancels.iter().any(|d| d.inlet() == index && d.is_pending())
+  }
+
+  pub(crate) fn mark_deferred_inlet_terminated(&mut self, index: usize) {
+    for deferred in self.deferred_cancels.iter_mut().filter(|d| d.inlet() == index) {
+      deferred.mark_terminated();
+    }
+  }
+
+  /// Installs an [`InHandler`] on inlet `index`.
+  pub fn set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>) {
+    self.in_handlers[index] = Some(handler);
+  }
+
+  /// Installs an [`OutHandler`] on outlet `index`.
+  pub fn set_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>) {
+    self.out_handlers[index] = Some(handler);
+  }
+
+  /// Returns whether inlet `index` currently has an installed handler.
+  #[must_use]
+  pub fn has_in_handler(&self, index: usize) -> bool {
+    self.in_handlers.get(index).is_some_and(Option::is_some)
+  }
+
+  /// Returns whether outlet `index` currently has an installed handler.
+  #[must_use]
+  pub fn has_out_handler(&self, index: usize) -> bool {
+    self.out_handlers.get(index).is_some_and(Option::is_some)
+  }
+
+  /// Registers a `preStart` hook executed once when the interpreter initializes.
+  pub fn set_pre_start(
+    &mut self,
+    hook: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
+  ) {
+    self.on_pre_start = Some(Box::new(hook));
+  }
+
+  /// Registers an infallible `postStop` hook executed once when the stage finalizes.
+  pub fn set_post_stop(&mut self, hook: impl FnOnce() + Send + 'static) {
+    self.on_post_stop = Some(Box::new(move || {
+      hook();
+      Ok(())
+    }));
+  }
+
+  /// Registers a fallible `postStop` hook (`GraphInterpreter.scala:860-868`).
+  pub fn set_post_stop_fallible(&mut self, hook: impl FnOnce() -> Result<(), StreamError> + Send + 'static) {
+    self.on_post_stop = Some(Box::new(hook));
+  }
+
+  /// Registers an abrupt-termination handler for an output boundary stage
+  /// (`GraphInterpreterShell.tryAbort`, `ActorGraphInterpreter.scala:887-942`).
+  ///
+  /// Invoked directly when the interpreter aborts while this stage has not finalized, bypassing
+  /// internal connections; dropped without running when the stage finalizes normally.
+  pub fn set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static) {
+    self.on_boundary_abort = Some(Box::new(hook));
+  }
+
+  /// Returns whether `preStart` has run.
+  #[must_use]
+  pub const fn is_started(&self) -> bool {
+    self.started
+  }
+
+  /// Returns whether `postStop` has run and the stage is finalized.
+  #[must_use]
+  pub const fn is_finalized(&self) -> bool {
+    self.finalized
+  }
+
+  /// Returns the number of times `preStart` ran (0 or 1).
+  #[must_use]
+  pub const fn pre_start_count(&self) -> usize {
+    self.pre_start_count
+  }
+
+  /// Returns the number of times `postStop` ran (0 or 1).
+  #[must_use]
+  pub const fn post_stop_count(&self) -> usize {
+    self.post_stop_count
+  }
+
+  /// Returns whether a `postStop` error or panic was caught and isolated.
+  #[must_use]
+  pub const fn post_stop_error_seen(&self) -> bool {
+    self.post_stop_error_seen
+  }
+
+  /// Returns the current [`ShutdownCounter`].
+  #[must_use]
+  pub const fn shutdown_counter(&self) -> ShutdownCounter {
+    self.shutdown
+  }
+
+  /// Returns the [`EmittingLifecycleState`] for outlet `index`.
+  #[must_use]
+  pub fn emitting_state(&self, index: usize) -> EmittingLifecycleState {
+    self.emitting[index]
+  }
+
+  pub(crate) fn in_connections(&self) -> &[usize] {
+    &self.in_connections
+  }
+
+  pub(crate) fn out_connections(&self) -> &[usize] {
+    &self.out_connections
+  }
+
+  pub(crate) fn split_parts_mut(&mut self) -> StagePartsMut<'_> {
+    (
+      &self.in_connections,
+      &self.out_connections,
+      &mut self.shutdown,
+      &mut self.emitting,
+      &mut self.emit_heads,
+      &mut self.emit_iters,
+      self.cancellation_strategy,
+      &mut self.deferred_cancels,
+      &mut self.async_parts,
+    )
+  }
+
+  pub(crate) fn shutdown_mut(&mut self) -> &mut ShutdownCounter {
+    &mut self.shutdown
+  }
+
+  pub(crate) fn has_pending_emit(&self, out_idx: usize) -> bool {
+    self.emit_heads[out_idx].is_some()
+  }
+
+  pub(crate) fn take_in_handler(&mut self, index: usize) -> Option<Box<dyn InHandler>> {
+    self.in_handlers[index].take()
+  }
+
+  pub(crate) fn restore_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>) {
+    if self.in_handlers[index].is_none() {
+      self.in_handlers[index] = Some(handler);
+    }
+  }
+
+  pub(crate) fn take_out_handler(&mut self, index: usize) -> Option<Box<dyn OutHandler>> {
+    self.out_handlers[index].take()
+  }
+
+  pub(crate) fn restore_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>) {
+    if self.out_handlers[index].is_none() {
+      self.out_handlers[index] = Some(handler);
+    }
+  }
+
+  pub(crate) fn take_pre_start(&mut self) -> Option<PreStartHook> {
+    self.on_pre_start.take()
+  }
+
+  pub(crate) fn take_boundary_abort(&mut self) -> Option<BoundaryAbortHook> {
+    if self.finalized {
+      return None;
+    }
+    self.on_boundary_abort.take()
+  }
+
+  pub(crate) fn mark_started(&mut self) {
+    self.started = true;
+    self.pre_start_count += 1;
+  }
+
+  pub(crate) fn finalize(&mut self) {
+    if self.started && !self.finalized && self.shutdown.is_completed() {
+      self.run_post_stop_and_release();
+    }
+  }
+
+  pub(crate) fn force_finalize(&mut self) {
+    if self.started && !self.finalized {
+      self.run_post_stop_and_release();
+    } else if !self.started {
+      self.release_resources();
+    }
+  }
+
+  fn run_post_stop_and_release(&mut self) {
+    self.finalized = true;
+    self.post_stop_count += 1;
+    if let Some(hook) = self.on_post_stop.take() {
+      let mut hook = Some(hook);
+      let mut outcome = Ok(());
+      let caught = execution_host().catch(&mut || {
+        if let Some(f) = hook.take() {
+          outcome = f();
+        }
+      });
+      if caught.is_err() || outcome.is_err() {
+        self.post_stop_error_seen = true;
+      }
+    }
+    self.release_resources();
+  }
+
+  fn release_resources(&mut self) {
+    self.on_pre_start = None;
+    self.on_post_stop = None;
+    self.on_boundary_abort = None;
+    self.supervision_decider = SupervisionDecider::stopping();
+    for slot in &mut self.in_handlers {
+      *slot = None;
+    }
+    for slot in &mut self.out_handlers {
+      *slot = None;
+    }
+    for head in &mut self.emit_heads {
+      *head = None;
+    }
+    for iters in &mut self.emit_iters {
+      iters.clear();
+    }
+    self.deferred_cancels.clear();
+    self.async_parts.close();
+  }
+}

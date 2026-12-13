@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: Apache-2.0
+// Pekko v2.0.0 Address.scala:38-116,122-145,186-211; AddressSpec.scala:26-35;
+// AddressTest.java:23-27; ActorPathSpec.scala:41-48,195-221.
+// Rust's Ord distinguishes missing host or port from an empty host or zero
+// port, so compare-equal implies Eq. The URI cases pair raw inputs with
+// lexed authorities and expected addresses. Rust ports are bounded by u16.
+module actor_address {
+  type Address = { protocol: str, system: str, host: List[str], port: List[int] }
+  type Inspection = {
+    creation: str, input: Address, uri: str, hostPort: str,
+    hostBytes: List[int], invalidHost: bool
+  }
+  type Pair = { left: Address, right: Address, order: int }
+  type Authority = { scheme: str, host: str, userInfo: List[str], port: List[int] }
+  type UriCase = {
+    input: List[str], authority: List[Authority], expected: List[Address], actorPath: bool
+  }
+  type Observation =
+    | Idle
+    | Inspected({ name: str, creation: str, input: Address, address: Address,
+        local: bool, global: bool, invalidHost: bool, uri: str, hostPort: str })
+    | Compared({ name: str, left: Address, right: Address, order: int, equal: bool })
+    | Parsed({ name: str, input: List[str], address: List[Address], actorPath: bool })
+
+  var observed: Observation
+
+  pure def local(protocol: str, system: str): Address =
+    { protocol: protocol, system: system, host: List(), port: List() }
+
+  pure def remote(protocol: str, system: str, host: str, port: int): Address =
+    { protocol: protocol, system: system, host: List(host), port: List(port) }
+
+  pure def sample(creation: str, input: Address, uri: str, hostPort: str,
+      hostBytes: List[int], invalidHost: bool): Inspection =
+    { creation: creation, input: input, uri: uri, hostPort: hostPort,
+      hostBytes: hostBytes, invalidHost: invalidHost }
+
+  // Host bytes include '.' (46), '_' (95), and ordinary bytes. The canonical
+  // URI and hostPort strings come from the source's separator rules.
+  pure val inspections = Map(
+    "local" -> sample("local", local("pekko", "sys"), "pekko://sys", "sys", List(), false),
+    "remote" -> sample("remote", remote("pekko", "MySystem", "localhost", 2525),
+      "pekko://MySystem@localhost:2525", "MySystem@localhost:2525", List(108, 111, 99, 97, 108, 104, 111, 115, 116), false),
+    "onlyHost" -> sample("optional", { ...local("pekko", "sys"), host: List("") },
+      "pekko://sys@", "sys@", List(), false),
+    "onlyPort" -> sample("optional", { ...local("pekko", "sys"), port: List(0) },
+      "pekko://sys:0", "sys:0", List(), false),
+    "beforeDot" -> sample("remote", remote("pekko", "sys", "a_b.org", 65535),
+      "pekko://sys@a_b.org:65535", "sys@a_b.org:65535", List(97, 95, 98, 46, 111, 114, 103), false),
+    "finalLabel" -> sample("remote", remote("pekko", "sys", "a._b", 0),
+      "pekko://sys@a._b:0", "sys@a._b:0", List(97, 46, 95, 98), true),
+    "trailingDot" -> sample("remote", remote("pekko", "sys", "a_b.", 0),
+      "pekko://sys@a_b.:0", "sys@a_b.:0", List(97, 95, 98, 46), false),
+    "singleLabel" -> sample("remote", remote("pekko", "sys", "a_b", 0),
+      "pekko://sys@a_b:0", "sys@a_b:0", List(97, 95, 98), true),
+    "ipv6" -> sample("remote", remote("pekko", "sys", "[::1]", 2552),
+      "pekko://sys@[::1]:2552", "sys@[::1]:2552", List(91, 58, 58, 49, 93), false)
+  )
+
+  pure def construct(c: Inspection): Address =
+    if (c.creation == "local") local(c.input.protocol, c.input.system)
+    else if (c.creation == "remote")
+      remote(c.input.protocol, c.input.system, c.input.host[0], c.input.port[0])
+    else c.input
+
+  pure def invalidHost(bytes: List[int]): bool =
+    bytes.foldl(false, (invalid, byte) => if (byte == 46) false else invalid or byte == 95)
+
+  // Ranks are for this finite alphabet in Java UTF-16 order. U+10000 has
+  // the lead unit D800, which sorts before the single unit E000.
+  pure val textRank = Map("" -> 0, "a" -> 1, "akka" -> 2, "b" -> 3, "host1" -> 4,
+    "host2" -> 5, "pekko" -> 6, "sys" -> 7, "z" -> 8, "𐀀" -> 9, "" -> 10)
+
+  pure def orderInt(left: int, right: int): int =
+    if (left < right) -1 else if (left > right) 1 else 0
+
+  pure def orderText(left: str, right: str): int =
+    orderInt(textRank.get(left), textRank.get(right))
+
+  pure def orderHost(left: List[str], right: List[str]): int =
+    if (left.length() == 1 and right.length() == 1) orderText(left[0], right[0])
+    else orderInt(left.length(), right.length())
+
+  pure def orderPort(left: List[int], right: List[int]): int =
+    if (left.length() == 1 and right.length() == 1) orderInt(left[0], right[0])
+    else orderInt(left.length(), right.length())
+
+  pure def orderAddress(left: Address, right: Address): int =
+    if (left.protocol != right.protocol) orderText(left.protocol, right.protocol)
+    else if (left.system != right.system) orderText(left.system, right.system)
+    else if (left.host != right.host) orderHost(left.host, right.host)
+    else orderPort(left.port, right.port)
+
+  pure def pair(left: Address, right: Address, order: int): Pair =
+    { left: left, right: right, order: order }
+
+  pure val pairs = Map(
+    "protocolFirst" -> pair(remote("akka", "z", "host2", 65535), local("pekko", "a"), -1),
+    "systemBeforeHost" -> pair(remote("pekko", "a", "z", 65535), remote("pekko", "b", "a", 0), -1),
+    "hostBeforePort" -> pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host2", 0), -1),
+    "port" -> pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host1", 0), 1),
+    "absentHost" -> pair(local("pekko", "sys"), remote("pekko", "sys", "", 0), -1),
+    "absentPort" -> pair({ ...local("pekko", "sys"), host: List("host1") },
+      remote("pekko", "sys", "host1", 0), -1),
+    "unicode" -> pair(local("pekko", "𐀀"), local("pekko", ""), -1),
+    "equal" -> pair(remote("pekko", "sys", "host1", 0), remote("pekko", "sys", "host1", 0), 0)
+  )
+
+  pure def uriCase(uri: str, scheme: str, host: str, userInfo: List[str], port: List[int],
+      expected: List[Address], actorPath: bool): UriCase =
+    { input: List(uri), authority: List({ scheme: scheme, host: host, userInfo: userInfo, port: port }),
+      expected: expected, actorPath: actorPath }
+
+  pure def malformed(uri: str): UriCase =
+    { input: List(uri), authority: List(), expected: List(), actorPath: false }
+
+  pure val uris = Map(
+    "local" -> uriCase("pekko://sys", "pekko", "sys", List(), List(), List(local("pekko", "sys")), false),
+    "remote" -> uriCase("akka://my_sys@host:1234", "akka", "host", List("my_sys"), List(1234),
+      List(remote("akka", "my_sys", "host", 1234)), false),
+    "ipv6Path" -> uriCase("pekko://sys@[::1]:2552/user/a#123", "pekko", "[::1]", List("sys"), List(2552),
+      List(remote("pekko", "sys", "[::1]", 2552)), true),
+    "maxPort" -> uriCase("pekko://sys@host:65535", "pekko", "host", List("sys"), List(65535),
+      List(remote("pekko", "sys", "host", 65535)), false),
+    "missingUser" -> uriCase("pekko://sys:2552", "pekko", "sys", List(), List(2552), List(), false),
+    "missingPort" -> uriCase("pekko://sys@host", "pekko", "host", List("sys"), List(), List(), false),
+    "absent" -> { input: List(), authority: List(), expected: List(), actorPath: false },
+    "empty" -> malformed(""),
+    "noScheme" -> malformed("sys@host:2552"),
+    "invalidHost" -> malformed("pekko://sys@in_valid:2552"),
+    "invalidIpv6" -> malformed("pekko://sys@[1::2::3]:2552"),
+    "portOverflow" -> malformed("pekko://sys@host:65536"),
+    "hostWithFinalDot" -> uriCase("pekko://sys@host.example.:2552", "pekko", "host.example.", List("sys"), List(2552),
+      List(remote("pekko", "sys", "host.example.", 2552)), false),
+    "localWithFinalDot" -> uriCase("pekko://sys.", "pekko", "sys.", List(), List(), List(local("pekko", "sys.")), false),
+    "encodedUser" -> uriCase("pekko://my%5Fsys@host:2552", "pekko", "host", List("my_sys"), List(2552),
+      List(remote("pekko", "my_sys", "host", 2552)), false),
+    "encodedOnce" -> uriCase("pekko://my%255Fsys@host:2552", "pekko", "host", List("my%5Fsys"), List(2552),
+      List(remote("pekko", "my%5Fsys", "host", 2552)), false),
+    "encodedUtf8" -> uriCase("pekko://caf%c3%a9@host:2552", "pekko", "host", List("café"), List(2552),
+      List(remote("pekko", "café", "host", 2552)), false),
+    "rawUtf8" -> uriCase("pekko://café@host:2552", "pekko", "host", List("café"), List(2552),
+      List(remote("pekko", "café", "host", 2552)), false),
+    "encodedSurrogate" -> uriCase("pekko://sys%ED%A0%80@host:2552", "pekko", "host", List("sys�"), List(2552),
+      List(remote("pekko", "sys�", "host", 2552)), false),
+    "encodedUserWithFinalDotPath" -> uriCase("pekko://my%5Fsys@host.example.:2552/user/a", "pekko", "host.example.",
+      List("my_sys"), List(2552), List(remote("pekko", "my_sys", "host.example.", 2552)), true),
+    "emptyRootLabel" -> malformed("pekko://sys@host..:2552"),
+    "numericTopLabel" -> malformed("pekko://sys@host.3com.:2552"),
+    "ipv4WithFinalDot" -> malformed("pekko://sys@127.0.0.1.:2552"),
+    "shortEscape" -> malformed("pekko://my%5@host:2552"),
+    "nonHexEscape" -> malformed("pekko://my%ZZ@host:2552"),
+    "escapedHost" -> malformed("pekko://sys%5F")
+  )
+
+  pure def fromAuthority(a: Authority): List[Address] =
+    if (a.userInfo.length() != a.port.length()) List()
+    else if (a.userInfo.length() == 0) List(local(a.scheme, a.host))
+    else List(remote(a.scheme, a.userInfo[0], a.host, a.port[0]))
+
+  action init = observed' = Idle
+
+  action inspect(name: str): bool = {
+    val c = inspections.get(name)
+    val address = construct(c)
+    observed' = Inspected({ name: name, creation: c.creation, input: c.input, address: address,
+      local: address.host.length() == 0, global: address.host.length() == 1,
+      invalidHost: invalidHost(c.hostBytes), uri: c.uri, hostPort: c.hostPort })
+  }
+
+  action compareAddresses(name: str): bool = {
+    val c = pairs.get(name)
+    observed' = Compared({ name: name, left: c.left, right: c.right,
+      order: orderAddress(c.left, c.right), equal: c.left == c.right })
+  }
+
+  action parseAddress(name: str): bool = {
+    val c = uris.get(name)
+    val address = if (c.authority.length() == 0) List() else fromAuthority(c.authority[0])
+    observed' = Parsed({ name: name, input: c.input, address: address, actorPath: c.actorPath })
+  }
+
+  action step = any {
+    nondet name = inspections.keys().oneOf()
+    inspect(name),
+    nondet name = pairs.keys().oneOf()
+    compareAddresses(name),
+    nondet name = uris.keys().oneOf()
+    parseAddress(name)
+  }
+
+  val inspectionMatches = match observed {
+    | Inspected(r) => all {
+        r.address == r.input,
+        r.local == (r.input.host.length() == 0),
+        r.global == not(r.local),
+        r.invalidHost == inspections.get(r.name).invalidHost,
+        r.uri == inspections.get(r.name).uri,
+        r.hostPort == inspections.get(r.name).hostPort
+      }
+    | _ => true
+  }
+
+  val orderingMatches = match observed {
+    | Compared(r) => r.order == pairs.get(r.name).order and r.equal == (r.order == 0)
+    | _ => true
+  }
+
+  val parseMatches = match observed {
+    | Parsed(r) => r.address == uris.get(r.name).expected
+    | _ => true
+  }
+
+  val invariant = all { inspectionMatches, orderingMatches, parseMatches }
+
+  run constructionsTest = init
+    .then(inspect("local")).expect(invariant)
+    .then(inspect("remote")).expect(invariant)
+    .then(inspect("onlyHost")).expect(invariant)
+    .then(inspect("onlyPort")).expect(invariant)
+    .then(inspect("beforeDot")).expect(invariant)
+    .then(inspect("finalLabel")).expect(invariant)
+    .then(inspect("trailingDot")).expect(invariant)
+    .then(inspect("singleLabel")).expect(invariant)
+    .then(inspect("ipv6")).expect(invariant)
+
+  run comparisonsTest = init
+    .then(compareAddresses("protocolFirst")).expect(invariant)
+    .then(compareAddresses("systemBeforeHost")).expect(invariant)
+    .then(compareAddresses("hostBeforePort")).expect(invariant)
+    .then(compareAddresses("port")).expect(invariant)
+    .then(compareAddresses("absentHost")).expect(invariant)
+    .then(compareAddresses("absentPort")).expect(invariant)
+    .then(compareAddresses("unicode")).expect(invariant)
+    .then(compareAddresses("equal")).expect(invariant)
+
+  run authorityTest = init
+    .then(parseAddress("local")).expect(invariant)
+    .then(parseAddress("remote")).expect(invariant)
+    .then(parseAddress("ipv6Path")).expect(invariant)
+    .then(parseAddress("maxPort")).expect(invariant)
+    .then(parseAddress("missingUser")).expect(invariant)
+    .then(parseAddress("missingPort")).expect(invariant)
+    .then(parseAddress("absent")).expect(invariant)
+    .then(parseAddress("empty")).expect(invariant)
+    .then(parseAddress("noScheme")).expect(invariant)
+    .then(parseAddress("invalidHost")).expect(invariant)
+    .then(parseAddress("invalidIpv6")).expect(invariant)
+    .then(parseAddress("portOverflow")).expect(invariant)
+    .then(parseAddress("hostWithFinalDot")).expect(invariant)
+    .then(parseAddress("localWithFinalDot")).expect(invariant)
+    .then(parseAddress("encodedUser")).expect(invariant)
+    .then(parseAddress("encodedOnce")).expect(invariant)
+    .then(parseAddress("encodedUtf8")).expect(invariant)
+    .then(parseAddress("rawUtf8")).expect(invariant)
+    .then(parseAddress("encodedSurrogate")).expect(invariant)
+    .then(parseAddress("encodedUserWithFinalDotPath")).expect(invariant)
+    .then(parseAddress("emptyRootLabel")).expect(invariant)
+    .then(parseAddress("numericTopLabel")).expect(invariant)
+    .then(parseAddress("ipv4WithFinalDot")).expect(invariant)
+    .then(parseAddress("shortEscape")).expect(invariant)
+    .then(parseAddress("nonHexEscape")).expect(invariant)
+    .then(parseAddress("escapedHost")).expect(invariant)
+
+  run hostWithFinalDotTest = init.then(parseAddress("hostWithFinalDot")).expect(parseMatches)
+  run encodedUserTest = init.then(parseAddress("encodedUser")).expect(parseMatches)
+  run portWithoutUserTest = init.then(parseAddress("missingUser")).expect(parseMatches)
+  run utf16BeforeBmpTest = init.then(compareAddresses("unicode")).expect(orderingMatches)
+}

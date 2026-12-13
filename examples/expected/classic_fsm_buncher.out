@@ -1,0 +1,5 @@
+unhandled in Idle (uninitialized=true)
+batch: [42, 43]
+batch: [44]
+batch: [45]
+terminated: reason=Shutdown state=Idle

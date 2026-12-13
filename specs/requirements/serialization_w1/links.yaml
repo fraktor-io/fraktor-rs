@@ -1,0 +1,395 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w1
+domain_code: SER
+quint:
+  specs:
+    - spec: crates/fraktor-actor/specs/serialization_extension_creation.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, idle]
+    - spec: crates/fraktor-actor/specs/primitive_serializer_bounds_and_null.qnt
+      invariant_root: invariant
+      step_action: step
+      model_internal: [init, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+    - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+scenarios:
+  SCN-SER-001:
+    quint_runs: [serialization_extension_creation::duplicateIdTest]
+    quint_invariants: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::registerSerializer]
+    mbt_replays: [mbt-replays/serialization-extension-creation.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::rejects_distinct_serializers_with_the_same_id_at_startup
+  SCN-SER-002:
+    quint_runs: [serialization_extension_creation::twoAliasesSameInstanceTest]
+    quint_invariants: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::lookupAgreesWithCreation]
+    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::registerSerializer, serialization_extension_creation::finishCreation, serialization_extension_creation::lookup]
+    mbt_replays: [mbt-replays/serialization-extension-creation.json]
+  SCN-SER-003:
+    quint_runs: [serialization_extension_creation::reentrantFactoryTest]
+    quint_invariants: [serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished, serialization_extension_creation::lookupAgreesWithCreation]
+    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::factoryAccessesExtension, serialization_extension_creation::lookup]
+    mbt_replays: [mbt-replays/serialization-extension-creation.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::rejects_reentry_from_a_serializer_factory_at_startup
+  SCN-SER-004:
+    quint_runs: [serialization_extension_creation::missingFactoryTest]
+    quint_invariants: [serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::failCreation]
+    mbt_replays: [mbt-replays/serialization-extension-creation.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/serialization_setup_spec.rs::startup_fails_when_the_configured_factory_name_cannot_be_found
+  SCN-SER-005:
+    quint_excluded_reason: 固定された設定で、具象型に割り当てられた直列化器の戻り値を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialization_setup_spec.rs::looks_up_the_programmatic_binding
+      - crates/fraktor-actor/tests/serialization_setup_spec.rs::resolves_a_configured_binding_to_the_programmatic_alias
+      - crates/fraktor-actor/tests/serialization_contract_test.rs::a_shadowed_alias_keeps_the_id_of_its_bound_serializer
+  SCN-SER-006:
+    quint_excluded_reason: バイト配列の内容と ByteBuffer のカーソルを原典の具体例と照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_serializer_round_trips_bytes_and_rejects_other_values
+      - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_serializer_writes_at_the_buffer_position_and_reads_the_remainder
+      - crates/fraktor-actor/tests/serialize_spec.rs::reference_configuration_binds_byte_arrays
+      - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_binding_is_independent_of_java_serialization
+  SCN-SER-007:
+    quint_excluded_reason: 一度の読み取りで型の割り当ての失敗を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::does_not_serialize_actor_cell
+      - crates/fraktor-actor/tests/serialize_spec.rs::rejects_a_type_without_a_binding
+      - crates/fraktor-actor/tests/serialize_spec.rs::reference_configuration_rejects_other_classes
+      - crates/fraktor-actor/tests/serialize_spec.rs::unsupported_classes_have_no_serializer_with_the_allow_java_fixture
+      - crates/fraktor-actor/tests/serialize_spec.rs::actor_cells_have_no_serializer_with_the_allow_java_fixture
+  SCN-SER-008:
+    quint_runs: [serialization_extension_creation::panickedFactoryTest]
+    quint_invariants: [serialization_extension_creation::failedCreationNeverPublished]
+    quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::factoryPanics]
+    mbt_replays: [mbt-replays/serialization-extension-creation.json]
+  SCN-SER-009:
+    quint_excluded_reason: 起動前の名前と TypeId の照合を入力の組ごとに Rust の試験で確かめる。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialization_contract_test.rs::a_direct_binding_requires_its_name_and_type_in_the_system_registry
+  SCN-SER-010:
+    quint_excluded_reason: 値の欠如と単位型の値の選択と往復を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialization_contract_test.rs::null_and_unit_use_distinct_serializers
+  SCN-SER-011:
+    quint_excluded_reason: 割り当ての表を既定の設定で一度引き、返った直列化器の名前と識別子を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::reference_configuration_binds_primitives
+      - crates/fraktor-actor/tests/serialize_spec.rs::primitive_bindings_are_independent_of_java_serialization
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_resolves_serializer_for_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::int_serializer_resolves_serializer_for_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_resolves_serializer_for_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_resolves_serializer_for_each_scenario
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_resolves_serializer_for_each_scenario
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_has_right_serializer_id
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::int_serializer_has_right_serializer_id
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_has_right_serializer_id
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_has_right_serializer_id
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_has_right_serializer_id
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
+  SCN-SER-012:
+    quint_excluded_reason: 値の変換で状態を持たない。原典の値と乱数の値の往復を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_serializes_and_deserializes_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_serializes_and_deserializes_each_value_using_byte_buffers
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::int_serializer_serializes_and_deserializes_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::int_serializer_serializes_and_deserializes_each_value_using_byte_buffers
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::serialization_bounds_tsv_rows_match_arrays_and_little_endian_buffers_built_by_allocate_put_slice_flip
+  SCN-SER-013:
+    quint_runs: [primitive_serializer_bounds_and_null::shortArrayReturnsArrayUnderflowTest]
+    quint_invariants: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
+    quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
+    mbt_excluded_reason: 状態を持たない固定長読み取りの境界判定のため MBT は不要とし、公開契約試験で実経路を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::serialization_bounds_tsv_rows_match_arrays_and_little_endian_buffers_built_by_allocate_put_slice_flip
+  SCN-SER-014:
+    quint_runs: [primitive_serializer_bounds_and_null::booleanFlagByteBoundaryTest]
+    quint_invariants: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
+    quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
+    mbt_excluded_reason: 状態を持たない 1 バイトのフラグ判定のため MBT は不要とし、全 256 値の独立公開契約試験で実経路を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::boolean_flag_bytes_cover_all_256_values_with_signed_byte_diagnostics_for_arrays_and_buffers
+  SCN-SER-015:
+    quint_excluded_reason: 値の変換で状態を持たない。原典の 4 つの値の往復を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_serializes_and_deserializes_each_value
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_serializes_and_deserializes_each_value_using_byte_buffers
+  SCN-SER-016:
+    quint_excluded_reason: 値の変換で状態を持たない。原典の 4 つの文字列と不正な UTF-8 を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_serializes_and_deserializes_each_scenario
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_serializes_and_deserializes_each_scenario_using_byte_buffers
+  SCN-SER-017:
+    quint_excluded_reason: 値の変換で状態を持たない。原典の 6 つの ByteString の往復を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_each_scenario
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_each_scenario_using_byte_buffers
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_byte_string2_as_contiguous_bytes
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_deserializes_bytes_to_an_equal_byte_string
+      - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_byte_string2_using_byte_buffers
+  SCN-SER-018:
+    quint_excluded_reason: 一度の書き込みのバッファの残りだけで決まる。容量ごとの位置と中身を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::vectors_tsv_rows_match_buffer_writes_up_to_the_limit_including_fragmented_byte_strings
+  SCN-SER-019:
+    quint_excluded_reason: 割り当ての表を一度引き、出た警告の数を EventFilter で数える。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialize_spec.rs::resolving_a_java_lang_class_logs_no_java_serializer_warning
+  SCN-SER-020:
+    quint_excluded_reason: 一度の書き込みの値の型だけで決まる。5 つの直列化器を Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::wrong_type_tsv_rows_reject_a_foreign_value_and_leave_the_buffer_up_to_the_limit_unchanged
+  SCN-SER-021:
+    quint_excluded_reason: 起動のたびに設定から一度だけ読む値で、識別子の表の重なりの判定は SCN-SER-001 の Quint が受け持つ。差し替えた識別子と重なりを Rust の試験で照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/serialization_identifiers_test.rs::configured_identifiers_replace_the_reference_ids
+      - crates/fraktor-actor/tests/serialization_identifiers_test.rs::a_configured_identifier_that_collides_fails_startup
+      - crates/fraktor-actor/tests/serialization_identifiers_test.rs::factories_read_identifiers_from_the_configuration
+  SCN-SER-022:
+    quint_excluded_reason: 割り当ての表を一度引いて決まる。具象の割り当ての有無で選ばれる直列化器を Rust の試験で照合する。親子の並べ替えは W2 の Quint が受け持つ。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::abstract_byte_string_binding_selects_configured_serializer_when_concrete_bindings_are_cleared
+  SCN-SER-023:
+    quint_excluded_reason: 一度の読み取りの入力だけで決まる。JVM の公開 API で観測した表と有効な UTF-8 の往復を Rust の試験で照合し、Rust の from_utf8_lossy の置き換えを負の対照にする。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
+  SCN-SER-024:
+    quint_runs: [primitive_serializer_bounds_and_null::nullEncodingBySerializerTest]
+    quint_invariants: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
+    quint_actions: [primitive_serializer_bounds_and_null::checkNullEncode]
+    mbt_excluded_reason: 状態を持たない組み込み直列化器の欠損値判定のため MBT は不要とし、公開契約試験で実経路を照合する。
+    rust_tests:
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers
+      - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::null_and_empty_string_share_empty_bytes_and_are_told_apart_by_serializer_id
+negative_control_runs:
+  serialization_extension_creation::duplicateIdTest:
+    ears_ids: [EARS-SER-001]
+    breaks: [serialization_extension_creation::firstOwnerKept, serialization_extension_creation::creationFailureKept, serialization_extension_creation::failedCreationNeverPublished]
+    mbt_replays: [mbt-replays/serialization-extension-creation-mutants.json]
+  serialization_extension_creation::reentrantFactoryTest:
+    ears_ids: [EARS-SER-002]
+    breaks: [serialization_extension_creation::failedCreationNeverPublished]
+    mbt_replays: [mbt-replays/serialization-extension-creation-mutants.json]
+  primitive_serializer_bounds_and_null::mutantShortArrayAsBufferUnderflowTest:
+    ears_ids: [EARS-SER-012]
+    breaks: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
+    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+  primitive_serializer_bounds_and_null::mutantLenientBooleanFlagTest:
+    ears_ids: [EARS-SER-013]
+    breaks: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
+    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+  primitive_serializer_bounds_and_null::mutantNullStringAsEmptyTest:
+    ears_ids: [EARS-SER-023]
+    breaks: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
+    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+gaps:
+  - id: GAP-SER-LATER-WAVES
+    issue: '#1759'
+    reason: 段の表で W2・W5 または承認済みの JVM 固有差の記録に割り当てられたケース。
+  - id: GAP-SER-PRIMITIVE-FORMATS
+    issue: '#1759'
+    ears_ids: [EARS-SER-010, EARS-SER-011, EARS-SER-014, EARS-SER-015, EARS-SER-016, EARS-SER-017, EARS-SER-018, EARS-SER-019, EARS-SER-020, EARS-SER-021, EARS-SER-022]
+    reason: ArrayUnderflow・Boolean フラグ・欠損値の純粋判定は primitive_serializer_bounds_and_null.qnt で検証する。残る段 W3 の状態を持たない値の往復・割り当て表照合は primitive_serializers_public_contract_test.rs の公開契約試験で検証する。
+  - id: GAP-SER-STATELESS
+    issue: '#1759'
+    ears_ids: [EARS-SER-004, EARS-SER-005, EARS-SER-006, EARS-SER-008, EARS-SER-009]
+    reason: 型の割り当て、名前と型の照合、ペイロードとバッファの値は、原典由来の試験と Rust の性質の試験で確かめる。
+  - id: GAP-SER-FACTORY-FAILURES
+    issue: '#1759'
+    ears_ids: [EARS-SER-003, EARS-SER-007]
+    reason: 未登録のファクトリ名とパニックは正のトレースで公開経路を照合する。変異は識別子の上書きと再入時の公開を検査する。
+source_cases:
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "allow for programmatic configuration of serializers"
+    scenarios: [SCN-SER-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "allow a configured binding to hook up to a programmatic serializer"
+    scenarios: [SCN-SER-005]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "fail during ActorSystem creation when misconfigured"
+    scenarios: [SCN-SER-004]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "throw if passed system to JavaSerializer has allow-java-serialization = off"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "have replaced java serializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
+    case: "disable java serialization also for incoming messages if serializer id usually would have found the serializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "have correct bindings"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not serialize ActorCell"
+    scenarios: [SCN-SER-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer by direct interface"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer by interface implemented by super class"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer by indirect interface"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer by indirect interface implemented by super class"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer for message with binding"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer for message extending class with binding"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "give JavaSerializer lower priority for message with several bindings"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "give warning for message with several bindings"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer in the order of the bindings"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "resolve serializer in the order of most specific binding first"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "throw java.io.NotSerializableException when no binding"
+    scenarios: [SCN-SER-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "use ByteArraySerializer for byte arrays"
+    scenarios: [SCN-SER-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "support ByteBuffer serialization for byte arrays"
+    scenarios: [SCN-SER-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "log warning if non-Pekko serializer is configured for Pekko message"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "detect duplicate serializer ids"
+    scenarios: [SCN-SER-001]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "look for various constructors"
+    excluded:
+      reason: 反射による構築子の選択を型つきのファクトリで置き換える（オーナー承認。
+      approval: docs/pekko-differences/1759.yaml
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "verify config"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "verify creators"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not verify pekko creators"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "verify messages"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not verify akka messages"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "declare Serializable classes to be use DisabledJavaSerializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "declare Array[Byte] to use ByteArraySerializer"
+    scenarios: [SCN-SER-006]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "declare Long, Int, String, ByteString to use primitive serializers"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not support serialization for other classes"
+    scenarios: [SCN-SER-007]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not allow serialize function"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "declare Serializable classes to be use JavaSerializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "serialize function with JavaSerializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "log a warning when serializing classes outside of java.lang package"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not log warning when serializing classes from java.lang package"
+    scenarios: [SCN-SER-019]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "serialize Address"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "serialize Person"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "serialize record with Java serializer"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "serialize DeadLetterActorRef"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "log a warning on classes without extending NoSerializationVerificationNeeded"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "still log warning on classes extending NoSerializationVerificationNeeded"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not log warning on classes extending NoSerializationVerificationNeeded"
+    gaps: [GAP-SER-LATER-WAVES]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
+    case: "not be accessed from constructor of serializer"
+    scenarios: [SCN-SER-003]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "resolve serializer for value $item"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize value $item"
+    scenarios: [SCN-SER-012]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize value $item using ByteBuffers"
+    scenarios: [SCN-SER-012]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "have right serializer id"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "resolve serializer for value $item ($i)"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize value $item  ($i)"
+    scenarios: [SCN-SER-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize value $item ($i) using ByteBuffers"
+    scenarios: [SCN-SER-015]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "have right serializer id  ($i)"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "resolve serializer for [$scenario]"
+    scenarios: [SCN-SER-011]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize [$scenario]"
+    scenarios: [SCN-SER-016, SCN-SER-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize value [$scenario] using ByteBuffers"
+    scenarios: [SCN-SER-016, SCN-SER-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize ByteString2 as contiguous bytes"
+    scenarios: [SCN-SER-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "de-serialize bytes to an equal ByteString"
+    scenarios: [SCN-SER-017]
+  - node: actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala
+    case: "serialize and de-serialize ByteString2 using ByteBuffers"
+    scenarios: [SCN-SER-017]

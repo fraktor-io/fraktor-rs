@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "lazy_future_unfold_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "lazy_future_unfold_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1893
+}

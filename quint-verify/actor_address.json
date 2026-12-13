@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "main": "actor_address",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 90
+}

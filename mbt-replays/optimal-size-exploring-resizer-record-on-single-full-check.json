@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/optimal_size_exploring_resizer_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "optimal_size_exploring_resizer_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/optimal_size_exploring_resizer.qnt",
+  "test": "optimal_size_exploring_resizer_rejects_record_on_single_full_check",
+  "fixture": "crates/fraktor-actor/tests/optimal_size_exploring_resizer_record_on_single_full_check_traces.json"
+}

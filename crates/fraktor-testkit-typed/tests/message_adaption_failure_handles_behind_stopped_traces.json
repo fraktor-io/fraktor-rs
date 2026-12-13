@@ -1,0 +1,3 @@
+{
+"anonymousChildStopsWithoutParentTest":[{"action":"init","status":"absent","starts":0,"consulted":false,"handled":[],"signals":[]},{"action":"spawn(Anonymous, Default)","status":"running","starts":1,"consulted":false,"handled":[],"signals":[]},{"action":"failThenTell","status":"stopped","starts":1,"consulted":false,"handled":["adapted"],"signals":["MessageAdaptionFailure(adapter)"]},{"action":"tellAdapted","status":"stopped","starts":1,"consulted":false,"handled":["adapted"],"signals":["MessageAdaptionFailure(adapter)"]}]
+}

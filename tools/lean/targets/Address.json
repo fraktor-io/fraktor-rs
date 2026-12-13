@@ -1,0 +1,14 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/address.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/Address.lean",
+    "tools/lean/Address/*"
+  ],
+  "axioms_file": "Address/Axioms.lean",
+  "extract": null,
+  "depends_on": [
+    "RestartHistory"
+  ]
+}

@@ -1,0 +1,1085 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The coordinated shutdown's `actor-system-terminate` phase, which ends its
+//! system (#1261; `CoordinatedShutdown.scala:238-276`, `:745-747`).
+
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use std::future::ready;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::{CondvarSignalFactory, ThreadPoolExecutorFactory};
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
+  CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
+};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+
+use core::error;
+use core::future;
+use core::pin;
+use core::task;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use std::num;
+use std::sync::mpsc;
+use std::sync::Mutex;
+use std::thread;
+use std::time::Instant;
+fn new_system(config: CoordinatedShutdownConfig) -> ActorSystem {
+  let settings = CoordinatedShutdownSettings::try_from(config).expect("the config is valid");
+  ActorSystem::with_setup(
+    "coordinatedShutdownWiring",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(settings),
+  )
+}
+
+// The end of the system closes the scheduler, which runs the phase's timeout
+// before it is due; the original treats it as too early and waits for the
+// end, so a phase that does not recover still succeeds.
+#[test]
+fn the_end_of_the_system_does_not_time_out_a_phase_that_does_not_recover() {
+  let mut config = CoordinatedShutdownConfig::default();
+  config.phases.insert(
+    "actor-system-terminate".to_owned(),
+    ShutdownPhaseConfig {
+      depends_on: ["before-actor-system-terminate".to_owned()].into(),
+      timeout: Some(Duration::from_secs(10)),
+      recover: Some(false),
+      enabled: Some(true),
+    },
+  );
+  let mut system = new_system(config);
+
+  system.terminate();
+  system.run_until_idle();
+
+  assert!(system.when_terminated().is_completed());
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let result = co.run_from(coordinated_shutdown::UnknownReason, None);
+  assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+}
+
+// The system ends after every task of `actor-system-terminate` has started,
+// as the original's tasks of one phase run beside the end it starts.
+#[test]
+fn a_task_of_the_last_phase_starts_before_the_system_ends() {
+  let mut system = new_system(CoordinatedShutdownConfig::default());
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let ended = system.when_terminated();
+  let ended_at_start = Arc::new(AtomicBool::new(true));
+  co.add_task("actor-system-terminate", "user-task", {
+    let ended_at_start = Arc::clone(&ended_at_start);
+    move || {
+      ended_at_start.store(ended.is_completed(), Ordering::SeqCst);
+      ready(Ok(()))
+    }
+  })
+  .unwrap();
+
+  system.terminate();
+  system.run_until_idle();
+
+  assert!(system.when_terminated().is_completed());
+  assert!(!ended_at_start.load(Ordering::SeqCst), "the task started while the system ran");
+}
+
+struct Idle;
+
+impl Actor for Idle {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+// The end of the system stops the actors of `/user` before those of
+// `/system`, so a task of `actor-system-terminate` that waits for a user actor
+// sees it end, as the original's watcher under `/system` does.
+#[test]
+fn a_task_of_the_last_phase_sees_a_user_actor_end_with_the_system() {
+  let mut system = new_system(CoordinatedShutdownConfig::default());
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let actor = system.actor_of(Props::new(|| Idle));
+  system.run_until_idle();
+  co.add_actor_termination_task("actor-system-terminate", "user-actor", &actor, None).unwrap();
+
+  system.terminate();
+  system.run_until_idle();
+
+  assert!(system.when_terminated().is_completed());
+  let result = co.run_from(coordinated_shutdown::UnknownReason, None);
+  assert!(matches!(result.result(), Some(Ok(()))), "the run ends when the actor has ended: {result:?}");
+}
+
+// The end of the system stops the actors of `/system` together, the one a
+// task of `actor-system-terminate` waits for among them; the task still sees
+// it end, so the run ends with the system.
+#[test]
+fn a_task_of_the_last_phase_sees_a_system_actor_end_with_the_system() {
+  let mut system = new_system(CoordinatedShutdownConfig::default());
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let actor = system.downgrade().system_actor_of(Props::new(|| Idle), "service").unwrap();
+  system.run_until_idle();
+  co.add_actor_termination_task("actor-system-terminate", "system-actor", &actor, None).unwrap();
+
+  system.terminate();
+  system.run_until_idle();
+
+  assert!(system.when_terminated().is_completed());
+  let result = co.run_from(coordinated_shutdown::UnknownReason, None);
+  assert!(matches!(result.result(), Some(Ok(()))), "the run ends when the actor has ended: {result:?}");
+}
+
+// A task may wait for an actor of another system; the run waits until that
+// actor has ended, as the original's watcher watches it, and does not take an
+// actor this system does not know for one that has ended.
+#[test]
+fn a_task_waits_for_an_actor_of_another_system_until_it_ends() {
+  let mut system = new_system(CoordinatedShutdownConfig::default());
+  let mut other = new_system(CoordinatedShutdownConfig::default());
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let actor = other.actor_of(Props::new(|| Idle));
+  other.run_until_idle();
+  co.add_actor_termination_task("before-actor-system-terminate", "other-actor", &actor, None).unwrap();
+
+  let result = co.run(coordinated_shutdown::UnknownReason);
+  system.run_until_idle();
+  other.run_until_idle();
+  system.run_until_idle();
+  assert!(!result.is_completed(), "the run waits for the live actor of the other system");
+
+  other.stop(&actor);
+  for _ in 0..4 {
+    other.run_until_idle();
+    system.run_until_idle();
+  }
+  assert!(matches!(result.result(), Some(Ok(()))), "the run ends when the actor has ended: {result:?}");
+  assert!(system.when_terminated().is_completed());
+}
+
+// #1229: Calling a CoordinatedShutdown task's Waker while holding a lock that
+// the task's Future::poll also acquires must not deadlock (Pekko runs task
+// continuations on internalDispatcher, CoordinatedShutdown.scala:717).
+#[test]
+fn coordinated_shutdown_waker_does_not_deadlock_when_woken_under_future_lock() {
+  struct LockHeldWakeFuture {
+    state: Arc<Mutex<(bool, Option<task::Waker>)>>,
+  }
+
+  impl future::Future for LockHeldWakeFuture {
+    type Output = Result<(), Box<dyn error::Error + Send + Sync>>;
+
+    fn poll(self: pin::Pin<&mut Self>, cx: &mut task::Context<'_>) -> task::Poll<Self::Output> {
+      let mut guard = self.state.lock().unwrap();
+      if guard.0 {
+        task::Poll::Ready(Ok(()))
+      } else {
+        guard.1 = Some(cx.waker().clone());
+        task::Poll::Pending
+      }
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let mut system = new_system(CoordinatedShutdownConfig::default());
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+    let state = Arc::new(Mutex::new((false, None)));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "lock-held-wake", move || {
+      Box::pin(LockHeldWakeFuture { state: Arc::clone(&task_state) })
+    })
+    .unwrap();
+
+    let result = co.run(UnknownReason);
+    system.run_until_idle();
+    assert!(!result.is_completed(), "task must still be pending before wake");
+
+    let (tx, rx) = mpsc::channel();
+    let notifier_state = Arc::clone(&state);
+    thread::spawn(move || {
+      // Intentionally hold the mutex across wake(), which deadlocks if wake()
+      // synchronously polls the future on the notifying thread.
+      let mut guard = notifier_state.lock().unwrap();
+      guard.0 = true;
+      let waker = guard.1.take().expect("first poll registered a waker");
+      waker.wake();
+      drop(guard);
+      let _ = tx.send(());
+    });
+
+    rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+      .expect("waking a CoordinatedShutdown task under its own lock timed out (deadlocked on waking thread)");
+    system.run_until_idle();
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("waking a CoordinatedShutdown task under its own lock timed out (deadlocked)");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: On a pooled system, waking a CoordinatedShutdown task while holding
+// its future's mutex dispatches the continuation to a dispatcher pool thread
+// without deadlocking.
+#[test]
+fn coordinated_shutdown_waker_runs_continuation_on_pool_thread_without_deadlocking_under_lock() {
+  #[derive(Default)]
+  struct PoolWakeState {
+    ready: bool,
+    waker: Option<task::Waker>,
+    polled_on: Option<thread::ThreadId>,
+  }
+
+  struct PoolLockHeldWakeFuture {
+    state: Arc<Mutex<PoolWakeState>>,
+    ready_tx: Option<mpsc::Sender<()>>,
+  }
+
+  impl future::Future for PoolLockHeldWakeFuture {
+    type Output = Result<(), Box<dyn error::Error + Send + Sync>>;
+
+    fn poll(mut self: pin::Pin<&mut Self>, cx: &mut task::Context<'_>) -> task::Poll<Self::Output> {
+      let mut guard = self.state.lock().unwrap();
+      if guard.ready {
+        guard.polled_on = Some(thread::current().id());
+        task::Poll::Ready(Ok(()))
+      } else {
+        guard.waker = Some(cx.waker().clone());
+        drop(guard);
+        if let Some(tx) = self.ready_tx.take() {
+          let _ = tx.send(());
+        }
+        task::Poll::Pending
+      }
+    }
+  }
+
+  struct ActiveDrop(Arc<AtomicUsize>);
+
+  impl Drop for ActiveDrop {
+    fn drop(&mut self) {
+      self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+  }
+
+  struct CountingExecutor {
+    active_tasks: Arc<AtomicUsize>,
+    inner: Box<dyn DispatcherExecutor>,
+  }
+
+  impl DispatcherExecutor for CountingExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+      self.active_tasks.fetch_add(1, Ordering::AcqRel);
+      let active = Arc::clone(&self.active_tasks);
+      self.inner.execute(Box::new(move || {
+        let _guard = ActiveDrop(active);
+        task();
+      }))
+    }
+
+    fn shutdown(&self) {
+      self.inner.shutdown();
+    }
+  }
+
+  struct CountingExecutorFactory {
+    active_tasks: Arc<AtomicUsize>,
+    inner: ThreadPoolExecutorFactory,
+  }
+
+  impl DispatcherExecutorFactory for CountingExecutorFactory {
+    fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(CountingExecutor { active_tasks: Arc::clone(&self.active_tasks), inner: self.inner.create(name) })
+    }
+
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let active_tasks = Arc::new(AtomicUsize::new(0));
+    let pool = Arc::new(CountingExecutorFactory {
+      active_tasks: Arc::clone(&active_tasks),
+      inner: ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()),
+    });
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system = ActorSystem::with_setup("CoordinatedShutdownPool", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let state = Arc::new(Mutex::new(PoolWakeState::default()));
+    let (polled_tx, polled_rx) = mpsc::channel();
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "pool-lock-held-wake", move || {
+      Box::pin(PoolLockHeldWakeFuture { state: Arc::clone(&task_state), ready_tx: Some(polled_tx) })
+    })
+    .unwrap();
+
+    let result = co.run(UnknownReason);
+    polled_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("first poll ran on the pool");
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    // Wait for the initial pool drive to finish so `wake()` must schedule a
+    // fresh drive rather than appending to an in-flight drive.
+    while active_tasks.load(Ordering::Acquire) > 0 {
+      assert!(std::time::Instant::now() < deadline, "initial pool drive did not finish");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(2)));
+    }
+    assert!(!result.is_completed(), "task must still be pending before wake");
+
+    let (tx, rx) = mpsc::channel();
+    let notifier_state = Arc::clone(&state);
+    thread::spawn(move || {
+      let notifier_thread = thread::current().id();
+      let mut guard = notifier_state.lock().unwrap();
+      guard.ready = true;
+      let waker = guard.waker.take().expect("first poll registered a waker");
+      waker.wake();
+      drop(guard);
+      let _ = tx.send(notifier_thread);
+    });
+
+    let notifier_thread = rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("waking a CoordinatedShutdown task under its own lock timed out");
+
+    let polled_thread = loop {
+      if let Some(id) = state.lock().unwrap().polled_on {
+        break id;
+      }
+      assert!(std::time::Instant::now() < deadline, "pooled CoordinatedShutdown did not poll continuation after wake");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
+    };
+    assert_ne!(polled_thread, notifier_thread, "continuation ran off the notifying thread");
+    while !result.is_completed() || !system.when_terminated().is_completed() {
+      assert!(std::time::Instant::now() < deadline, "pooled CoordinatedShutdown did not finish after wake");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+    .expect("pooled CoordinatedShutdown wake under lock timed out (deadlocked)");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: Even when `BootstrapSetup::with_default_execution_context` installs
+// an `InlineTaskExecutor` as the default dispatcher's executor, waking a
+// `CoordinatedShutdown` task while holding its future's mutex must not poll
+// inline on the notifying thread or deadlock.
+#[test]
+fn coordinated_shutdown_waker_does_not_deadlock_with_inline_bootstrap_execution_context() {
+  struct LockHeldWakeFuture {
+    state: Arc<Mutex<(bool, Option<task::Waker>)>>,
+  }
+
+  impl future::Future for LockHeldWakeFuture {
+    type Output = Result<(), Box<dyn error::Error + Send + Sync>>;
+
+    fn poll(self: pin::Pin<&mut Self>, cx: &mut task::Context<'_>) -> task::Poll<Self::Output> {
+      let mut guard = self.state.lock().unwrap();
+      if guard.0 {
+        task::Poll::Ready(Ok(()))
+      } else {
+        guard.1 = Some(cx.waker().clone());
+        task::Poll::Pending
+      }
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())));
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownInlineBootstrap", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let state = Arc::new(Mutex::new((false, None)));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "inline-bootstrap-lock-held-wake", move || {
+      Box::pin(LockHeldWakeFuture { state: Arc::clone(&task_state) })
+    })
+    .unwrap();
+
+    let result = co.run(UnknownReason);
+    system.run_until_idle();
+    assert!(!result.is_completed(), "task must still be pending before wake");
+
+    let (tx, rx) = mpsc::channel();
+    let notifier_state = Arc::clone(&state);
+    thread::spawn(move || {
+      let mut guard = notifier_state.lock().unwrap();
+      guard.0 = true;
+      let waker = guard.1.take().expect("first poll registered a waker");
+      waker.wake();
+      drop(guard);
+      let _ = tx.send(());
+    });
+
+    rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+      .expect("waking under future lock timed out with inline BootstrapSetup execution context");
+    system.run_until_idle();
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("waking under future lock timed out with inline BootstrapSetup execution context");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: A shutdown task calling `ActorSystem::terminate()` on the same system
+// must not spin waiting for its own active `InternalTaskExecutor::drain` frame.
+#[test]
+fn coordinated_shutdown_task_calling_terminate_does_not_spin_on_itself() {
+  let mut system = new_system(CoordinatedShutdownConfig::default());
+  let weak = system.downgrade();
+  let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+  let slot: Arc<Mutex<Option<ActorSystem>>> = Arc::new(Mutex::new(Some(system)));
+  let called_terminate = Arc::new(AtomicBool::new(false));
+  let task_slot = Arc::clone(&slot);
+  let task_called = Arc::clone(&called_terminate);
+  let (tx, rx) = mpsc::channel();
+  co.add_task("service-stop", "reentrant-terminate", move || {
+    let sys = task_slot.lock().unwrap().take().expect("system is available inside shutdown task");
+    drop(sys.terminate());
+    task_called.store(true, Ordering::SeqCst);
+    *task_slot.lock().unwrap() = Some(sys);
+    let _ = tx.send(());
+    ready(Ok(()))
+  })
+  .unwrap();
+
+  let result = co.run(UnknownReason);
+  let handle = thread::spawn(move || {
+    weak.run_until_idle();
+  });
+
+  rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)))
+    .expect("calling ActorSystem::terminate() from inside a shutdown task spun on itself");
+  handle.join().expect("drive thread returned");
+  assert!(called_terminate.load(Ordering::SeqCst), "shutdown task called terminate()");
+  let system = slot.lock().unwrap().take().expect("system returned to slot");
+  assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+  assert!(system.when_terminated().is_completed());
+}
+
+// #1229 / #1224: On a pooled system, an actor calling `ActorSystem::terminate()`
+// inside `receive` must not deadlock with an active pool shutdown task calling
+// back into the system.
+#[test]
+fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_task() {
+  struct TerminateInReceiveActor {
+    slot: Arc<Mutex<Option<ActorSystem>>>,
+    proceed_tx: Option<mpsc::Sender<()>>,
+    task_stopped_rx: Option<mpsc::Receiver<()>>,
+    done_tx: Option<mpsc::Sender<()>>,
+  }
+
+  impl Actor for TerminateInReceiveActor {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      if let Some(tx) = self.proceed_tx.take() {
+        let _ = tx.send(());
+      }
+      if let Some(rx) = self.task_stopped_rx.take() {
+        rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+          .expect("shutdown task ran stop on pool concurrently");
+      }
+      let sys = self.slot.lock().unwrap().take().expect("system is available inside receive");
+      drop(sys.terminate());
+      *self.slot.lock().unwrap() = Some(sys);
+      if let Some(tx) = self.done_tx.take() {
+        let _ = tx.send(());
+      };
+      Ok(())
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownPermitDeadlock", Arc::new(ChannelBoundary::new()), setup);
+    let weak = system.downgrade();
+    let when_terminated = system.when_terminated();
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+    let target = system.actor_of(Props::new(|| Idle));
+
+    let (task_started_tx, task_started_rx) = mpsc::channel();
+    let (task_stopped_tx, task_stopped_rx) = mpsc::channel();
+    let (proceed_tx, proceed_rx) = mpsc::channel();
+    let (receive_done_tx, receive_done_rx) = mpsc::channel();
+    let slot: Arc<Mutex<Option<ActorSystem>>> = Arc::new(Mutex::new(None));
+
+    let actor_slot = Arc::clone(&slot);
+    let actor_proceed = Mutex::new(Some(proceed_tx));
+    let actor_stopped_rx = Mutex::new(Some(task_stopped_rx));
+    let actor_done = Mutex::new(Some(receive_done_tx));
+    let caller = system.actor_of(Props::new(move || TerminateInReceiveActor {
+      slot: Arc::clone(&actor_slot),
+      proceed_tx: actor_proceed.lock().unwrap().take(),
+      task_stopped_rx: actor_stopped_rx.lock().unwrap().take(),
+      done_tx: actor_done.lock().unwrap().take(),
+    }));
+    system.run_until_idle();
+
+    let task_weak = weak.clone();
+    let task_target = target.clone();
+    let proceed_rx = Mutex::new(proceed_rx);
+    co.add_task("service-stop", "stop-target-concurrently", move || {
+      let _ = task_started_tx.send(());
+      let _ = proceed_rx.lock().unwrap().recv();
+      task_weak.stop(&task_target);
+      let _ = task_stopped_tx.send(());
+      ready(Ok(()))
+    })
+    .unwrap();
+
+    *slot.lock().unwrap() = Some(system);
+
+    let result = co.run(UnknownReason);
+    task_started_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("shutdown task started on pool");
+
+    caller.tell("trigger-terminate", caller.clone());
+    weak.run_until_idle();
+
+    receive_done_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("calling terminate() inside receive deadlocked with active pool task");
+
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !result.is_completed() || !when_terminated.is_completed() {
+      assert!(std::time::Instant::now() < deadline, "CoordinatedShutdown did not finish after receive returned");
+      weak.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
+    let system = slot.lock().unwrap().take().expect("system returned to slot");
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+    .expect("terminate() while holding permit deadlocked with active pool task");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: Calling `ActorSystem::terminate()` while another worker thread is
+// already executing a shutdown task that waits for a signal from the caller
+// after `terminate()` returns must return `TerminationFuture` without spinning.
+#[test]
+fn coordinated_shutdown_terminate_does_not_block_on_already_running_pool_task() {
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownNonBlockingTerminate", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Mutex::new(release_rx);
+    co.add_task("service-stop", "waits-for-post-terminate-signal", move || {
+      let _ = started_tx.send(());
+      let _ = release_rx.lock().unwrap().recv();
+      ready(Ok(()))
+    })
+    .unwrap();
+
+    let result = co.run(UnknownReason);
+    started_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("shutdown task started on pool");
+
+    let terminated = system.terminate();
+    assert!(!terminated.is_completed(), "shutdown task is still waiting for signal");
+
+    let _ = release_tx.send(());
+
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !result.is_completed() || !terminated.is_completed() {
+      assert!(std::time::Instant::now() < deadline, "CoordinatedShutdown did not finish after release");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(terminated.is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+    .expect("ActorSystem::terminate() blocked on already-running pool task");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: With `BootstrapSetup::with_default_execution_context(InlineTaskExecutor)`,
+// holding a Future's mutex while calling `actor.tell(...)` whose actor wakes
+// that Future must not run the continuation inline before `tell()` returns.
+#[test]
+fn coordinated_shutdown_nested_tell_wake_does_not_deadlock_with_inline_bootstrap_execution_context() {
+  struct LockHeldWakeFuture {
+    state: Arc<Mutex<(bool, Option<task::Waker>)>>,
+  }
+
+  impl future::Future for LockHeldWakeFuture {
+    type Output = Result<(), Box<dyn error::Error + Send + Sync>>;
+
+    fn poll(self: pin::Pin<&mut Self>, cx: &mut task::Context<'_>) -> task::Poll<Self::Output> {
+      let mut guard = self.state.lock().unwrap();
+      if guard.0 {
+        task::Poll::Ready(Ok(()))
+      } else {
+        guard.1 = Some(cx.waker().clone());
+        task::Poll::Pending
+      }
+    }
+  }
+
+  struct WakingActor {
+    waker_slot: Arc<Mutex<Option<task::Waker>>>,
+  }
+
+  impl Actor for WakingActor {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      if let Some(waker) = self.waker_slot.lock().unwrap().take() {
+        waker.wake();
+      };
+      Ok(())
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(InlineTaskExecutor::new())));
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownNestedInlineTell", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let state = Arc::new(Mutex::new((false, None)));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "nested-tell-wake", move || {
+      Box::pin(LockHeldWakeFuture { state: Arc::clone(&task_state) })
+    })
+    .unwrap();
+
+    let waker_slot = Arc::new(Mutex::new(None));
+    let actor_slot = Arc::clone(&waker_slot);
+    let actor = system.actor_of(Props::new(move || WakingActor { waker_slot: Arc::clone(&actor_slot) }));
+    system.run_until_idle();
+
+    let result = co.run(UnknownReason);
+    system.run_until_idle();
+    assert!(!result.is_completed(), "task must still be pending before wake");
+
+    {
+      let mut guard = state.lock().unwrap();
+      guard.0 = true;
+      *waker_slot.lock().unwrap() = guard.1.take();
+      // Hold `state` mutex across `tell()`; the actor wakes the future inside
+      // `receive` on the same thread via `ExecutionContextExecutor`.
+      actor.tell("wake", actor.clone());
+    }
+
+    system.run_until_idle();
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("nested tell -> wake under future lock deadlocked with inline BootstrapSetup execution context");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: If the default dispatcher executor panics inside `execute` when
+// scheduling an internal continuation, `InternalTaskExecutor` must keep the
+// queued task accepted for manual driving instead of unwinding and letting
+// `CoordinatedShutdown` schedule a duplicate concurrent driver.
+#[test]
+fn coordinated_shutdown_panicking_default_executor_falls_back_to_manual_drive() {
+  struct ActiveDrop(Arc<AtomicUsize>);
+
+  impl Drop for ActiveDrop {
+    fn drop(&mut self) {
+      self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+  }
+
+  struct PanickingExecutor {
+    panic_on_execute: Arc<AtomicBool>,
+    panicked: Arc<AtomicBool>,
+    active_tasks: Arc<AtomicUsize>,
+    inner: Box<dyn DispatcherExecutor>,
+  }
+
+  impl DispatcherExecutor for PanickingExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+      if self.panic_on_execute.load(Ordering::Acquire) {
+        self.panicked.store(true, Ordering::Release);
+        panic!("simulated default executor panic");
+      }
+      self.active_tasks.fetch_add(1, Ordering::AcqRel);
+      let active = Arc::clone(&self.active_tasks);
+      self.inner.execute(Box::new(move || {
+        let _guard = ActiveDrop(active);
+        task();
+      }))
+    }
+
+    fn shutdown(&self) {
+      self.inner.shutdown();
+    }
+  }
+
+  struct PanickingExecutorFactory {
+    panic_on_execute: Arc<AtomicBool>,
+    panicked: Arc<AtomicBool>,
+    active_tasks: Arc<AtomicUsize>,
+    inner: ThreadPoolExecutorFactory,
+  }
+
+  impl DispatcherExecutorFactory for PanickingExecutorFactory {
+    fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(PanickingExecutor {
+        panic_on_execute: Arc::clone(&self.panic_on_execute),
+        panicked: Arc::clone(&self.panicked),
+        active_tasks: Arc::clone(&self.active_tasks),
+        inner: self.inner.create(name),
+      })
+    }
+
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let panic_on_execute = Arc::new(AtomicBool::new(false));
+    let panicked = Arc::new(AtomicBool::new(false));
+    let active_tasks = Arc::new(AtomicUsize::new(0));
+    let factory = Arc::new(PanickingExecutorFactory {
+      panic_on_execute: Arc::clone(&panic_on_execute),
+      panicked: Arc::clone(&panicked),
+      active_tasks: Arc::clone(&active_tasks),
+      inner: ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(1).unwrap()),
+    });
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownPanickingExecutor", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let state = Arc::new(Mutex::new((false, None::<task::Waker>)));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "panic-fallback", move || {
+      let state = Arc::clone(&task_state);
+      Box::pin(future::poll_fn(move |cx| {
+        let mut guard = state.lock().unwrap();
+        if guard.0 {
+          task::Poll::Ready(Ok(()))
+        } else {
+          guard.1 = Some(cx.waker().clone());
+          task::Poll::Pending
+        }
+      }))
+    })
+    .unwrap();
+
+    let result = co.run(UnknownReason);
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    let waker = loop {
+      {
+        let mut guard = state.lock().unwrap();
+        if let Some(waker) = guard.1.take() {
+          guard.0 = true;
+          break waker;
+        }
+      }
+      assert!(std::time::Instant::now() < deadline, "first poll did not register a waker");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    };
+    // Wait for the initial pool drive to return so `wake()` must schedule a
+    // new drive through `PanickingExecutor::execute`.
+    while active_tasks.load(Ordering::Acquire) > 0 {
+      assert!(std::time::Instant::now() < deadline, "initial pool drive did not finish");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(2)));
+    }
+    assert!(!result.is_completed(), "task must be pending before wake");
+
+    // Arm the panic only for the wake's `execute_default` dispatch; must not
+    // unwind out of `wake()` and must fall back to manual driving.
+    panic_on_execute.store(true, Ordering::Release);
+    waker.wake();
+    panic_on_execute.store(false, Ordering::Release);
+    assert!(panicked.load(Ordering::Acquire), "wake() must have reached the panicking executor branch");
+
+    while !result.is_completed() || !system.when_terminated().is_completed() {
+      assert!(std::time::Instant::now() < deadline, "CoordinatedShutdown did not finish after manual fallback");
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
+    assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+    .expect("panicking default executor prevented manual fallback");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: A second `ActorSystem::terminate()` call after shutdown has already
+// started must return the existing `TerminationFuture` without polling queued
+// continuations inline on the calling thread.
+#[test]
+fn coordinated_shutdown_second_terminate_under_future_lock_does_not_poll_or_deadlock() {
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let mut system = new_system(CoordinatedShutdownConfig::default());
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+    let state = Arc::new(Mutex::new((false, None::<task::Waker>)));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "second-terminate-lock", move || {
+      let state = Arc::clone(&task_state);
+      Box::pin(future::poll_fn(move |cx| {
+        let mut guard = state.lock().unwrap();
+        if guard.0 {
+          task::Poll::Ready(Ok(()))
+        } else {
+          guard.1 = Some(cx.waker().clone());
+          task::Poll::Pending
+        }
+      }))
+    })
+    .unwrap();
+
+    let first = system.terminate();
+    assert!(!first.is_completed(), "task must still be pending after first terminate");
+
+    {
+      let mut guard = state.lock().unwrap();
+      guard.0 = true;
+      let waker = guard.1.take().expect("first poll registered a waker");
+      waker.wake();
+      // Holding the future's mutex across a second `terminate()` must not poll
+      // the queued continuation inline.
+      let second = system.terminate();
+      assert!(!second.is_completed(), "second terminate must not poll under caller's mutex");
+    }
+
+    system.run_until_idle();
+    assert!(first.is_completed());
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("second terminate() under future lock deadlocked");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: Dropping `ActorSystem` while holding an application mutex that an
+// in-flight pooled shutdown task is waiting to acquire must not spin waiting
+// for that task after `final_terminate()`.
+#[test]
+fn coordinated_shutdown_drop_under_future_lock_does_not_wait_for_active_pool_task() {
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(dispatchers);
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownDropUnderLock", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let app_lock = Arc::new(Mutex::new(()));
+    let (started_tx, started_rx) = mpsc::channel();
+    let task_lock = Arc::clone(&app_lock);
+    co.add_task("service-stop", "waits-on-app-lock", move || {
+      let _ = started_tx.send(());
+      let _guard = task_lock.lock().unwrap();
+      ready(Ok(()))
+    })
+    .unwrap();
+
+    let held = app_lock.lock().unwrap();
+    let _run = co.run(UnknownReason);
+    started_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("shutdown task started on pool");
+    // Drop `system` while still holding `app_lock`; must not spin waiting for
+    // the pool worker blocked on `app_lock`.
+    drop(system);
+    drop(held);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+    .expect("ActorSystem::drop() spun waiting for pooled shutdown task blocked on caller's mutex");
+  worker.join().expect("worker thread panicked");
+}
+
+// #1229: When `BootstrapSetup::with_default_execution_context` supplies an
+// asynchronous `TaskExecutor` (running tasks on a separate thread), waking a
+// pending `CoordinatedShutdown` task must advance shutdown into
+// `actor-system-terminate` on that executor without requiring explicit
+// `run_one()` / `run_until_idle()` calls, after which driving the system
+// completes `TerminationFuture` (#1964).
+#[test]
+fn coordinated_shutdown_waker_completes_without_manual_drive_with_async_bootstrap_execution_context() {
+  struct SpawnTaskExecutor;
+
+  impl TaskExecutor for SpawnTaskExecutor {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      thread::spawn(task);
+    }
+  }
+
+  let (done_tx, done_rx) = mpsc::channel();
+  let worker = thread::spawn(move || {
+    let worker_thread = thread::current().id();
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+      .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(SpawnTaskExecutor)));
+    let mut system =
+      ActorSystem::with_setup("CoordinatedShutdownAsyncBootstrap", Arc::new(ChannelBoundary::new()), setup);
+    let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+    let state = Arc::new(Mutex::new((false, None::<task::Waker>)));
+    let (polled_tx, polled_rx) = mpsc::channel();
+    let polled_tx = Mutex::new(Some(polled_tx));
+    let task_state = Arc::clone(&state);
+    co.add_task("service-stop", "async-bootstrap-wake", move || {
+      let state = Arc::clone(&task_state);
+      let polled_tx = polled_tx.lock().unwrap().take();
+      let mut polled_tx = polled_tx;
+      Box::pin(future::poll_fn(move |cx| {
+        let mut guard = state.lock().unwrap();
+        if guard.0 {
+          task::Poll::Ready(Ok(()))
+        } else {
+          guard.1 = Some(cx.waker().clone());
+          drop(guard);
+          if let Some(tx) = polled_tx.take() {
+            let _ = tx.send(());
+          }
+          task::Poll::Pending
+        }
+      }))
+    })
+    .unwrap();
+
+    let (terminate_phase_tx, terminate_phase_rx) = mpsc::channel();
+    let terminate_phase_tx = Mutex::new(Some(terminate_phase_tx));
+    co.add_task("actor-system-terminate", "observe-async-bootstrap-phase", move || {
+      let tx = terminate_phase_tx.lock().unwrap().take();
+      async move {
+        if let Some(tx) = tx {
+          let _ = tx.send(thread::current().id());
+        }
+        Ok(())
+      }
+    })
+    .unwrap();
+
+    let terminated = system.terminate();
+    polled_rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).expect("first poll ran");
+    assert!(!terminated.is_completed(), "task must still be pending before wake");
+
+    let waker = {
+      let mut guard = state.lock().unwrap();
+      guard.0 = true;
+      guard.1.take().expect("first poll registered a waker")
+    };
+    waker.wake();
+
+    // Must advance asynchronously via `SpawnTaskExecutor` into
+    // `actor-system-terminate` without any manual `run_one()` or
+    // `run_until_idle()` call.
+    let phase_thread = terminate_phase_rx
+      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
+      .expect("CoordinatedShutdown did not advance asynchronously with async BootstrapSetup execution context");
+    assert_ne!(phase_thread, worker_thread, "continuation ran off the caller thread");
+
+    // `final_terminate` only starts termination (#1964); driving the system
+    // completes `TerminationFuture`.
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !terminated.is_completed() {
+      assert!(
+        std::time::Instant::now() < deadline,
+        "TerminationFuture did not complete after driving async BootstrapSetup termination"
+      );
+      system.run_until_idle();
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+    }
+    assert!(system.when_terminated().is_completed());
+    drop(system);
+    let _ = done_tx.send(());
+  });
+  done_rx
+    .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(10)))
+    .expect("async BootstrapSetup CoordinatedShutdown did not complete");
+  worker.join().expect("worker thread panicked");
+}

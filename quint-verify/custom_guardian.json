@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/custom_guardian.qnt",
+  "main": "custom_guardian",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

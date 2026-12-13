@@ -1,0 +1,9 @@
+{
+  "rust_paths": [],
+  "lean_paths": [
+    "tools/lean/StartWait.lean",
+    "tools/lean/StartWait/*"
+  ],
+  "axioms_file": null,
+  "extract": null
+}

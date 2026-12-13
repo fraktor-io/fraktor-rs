@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Programmatic serialization configuration for an actor system.
+
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use core::fmt;
+
+use crate::kernel::{actor::setup::Setup, sync::Arc};
+
+use super::{Serializer, SerializerDetails, SerializerFactoryContext};
+
+type DetailsFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync;
+type NamedFactory = dyn Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync;
+
+/// Supplies serializer instances and named factories when the actor system starts.
+#[derive(Clone)]
+pub struct SerializationSetup {
+  pub(super) create: Arc<DetailsFactory>,
+  pub(super) factories: BTreeMap<String, Arc<NamedFactory>>,
+}
+
+impl SerializationSetup {
+  /// Supplies a function that declares types and returns serializers and their bindings.
+  pub fn new(
+    create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static,
+  ) -> Self {
+    Self { create: Arc::from(Box::new(create) as Box<DetailsFactory>), factories: BTreeMap::new() }
+  }
+
+  /// Registers a factory under the name used by a serializer setting.
+  pub fn with_named_factory(
+    mut self,
+    name: &str,
+    create: impl Fn(&mut SerializerFactoryContext<'_>) -> Arc<dyn Serializer> + Send + Sync + 'static,
+  ) -> Self {
+    self.factories.insert(String::from(name), Arc::from(Box::new(create) as Box<NamedFactory>));
+    self
+  }
+}
+
+impl Setup for SerializationSetup {}
+
+impl fmt::Debug for SerializationSetup {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.debug_struct("SerializationSetup").field("factory_names", &self.factories.keys()).finish_non_exhaustive()
+  }
+}

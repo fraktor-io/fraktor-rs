@@ -1,0 +1,1100 @@
+name: CI
+# A manual run names its branch and commit; other events keep the default
+# name, which GitHub uses when this is blank.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+    && format('CI branch run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs)
+    || '' }}
+
+on:
+  pull_request:
+    branches-ignore: [main]
+  push:
+    branches: [main]
+  workflow_call:
+    outputs:
+      check-result:
+        description: Outcome of the last required CI step
+        value: ${{ jobs.check.outputs.last-step-result }}
+      full-check:
+        description: Whether the full check job ran through syn_checker (true or false)
+        value: ${{ jobs.check.outputs.full-check }}
+      fast-gates-result:
+        description: Outcome of the fast-gates job's last step, check:aislop (empty when the job did not run)
+        value: ${{ jobs.fast-gates.outputs.last-step-result }}
+      quint-specs:
+        description: Whether quint-parts chose the spec and fixture parts (true, false, or unchanged for a merge group whose change has no Quint input)
+        value: ${{ jobs.quint-parts.outputs.specs }}
+      quint-ran:
+        description: Whether a part of the quint job ran through its last step (true, or empty when the job was skipped)
+        value: ${{ jobs.quint.outputs.ran }}
+      docs-only:
+        description: Whether pr-ci-jobs found a pull_request that changes only Markdown (true, false, or empty when it did not run)
+        value: ${{ jobs.pr-ci-jobs.outputs.docs-only }}
+      docs-check-result:
+        description: Outcome of the docs-check job's fast gates step
+        value: ${{ jobs.docs-check.outputs.last-step-result }}
+  # Runs the jobs on a branch without a PR, e.g. to see a test fail before
+  # its fix: `gh workflow run ci.yml --ref <branch> -f jobs=check`. Such a
+  # run reports no required check. Usage: docs/design/ci-branch-run.md.
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Jobs to run
+        type: choice
+        options: [all, check, docs-check, quint, no-std-reentry, kernel-no-std, id-allocator, execution-host-link-check, embedded-link-check, fsm-timer-scan-coverage, condition-one-coverage, windows, cargo-mutants, bug-pr-mbt, ignored-tests]
+        default: all
+      pr_numbers:
+        description: PRs that jobs=bug-pr-mbt judges, separated by spaces
+        type: string
+        default: ""
+      syn-check-base:
+        description: Commit used by syn-check and the MBT report (syn-check defaults to origin/main)
+        type: string
+        default: ""
+      runner:
+        description: Runner of quint-parts and quint; fraktor measures them as a merge group runs them (#2541)
+        type: choice
+        options: [ubuntu-latest, fraktor]
+        default: ubuntu-latest
+
+# A push to main runs one CI at a time, and a newer push replaces the one
+# waiting, so only the newest commit waits (#1839). The running one is not
+# cancelled: PR runs restore the Rust caches the push runs save. A replaced
+# run ends cancelled, which quint-net.yml skips; the newest run covers the
+# older commits, since a push runs every part. A re-run of a push run keeps
+# its old commit, so it takes a group of its own and never replaces the newest
+# commit's waiting run. Every other event, including a
+# call from main-pr-ci.yml (whose own group would deadlock with a shared
+# name), takes a group of its own.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && 'ci-push-main'
+      || format('ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
+
+env:
+  # The factor the test kits dilate their waits by (#1586), Pekko's
+  # pekko.test.timefactor. Tests are written with times that pass locally at
+  # the default of 1. The GitHub and self-hosted runners ran the tests of
+  # `cargo test` in the same 145 s on 2026-12-06, so both get the same factor.
+  # Pekko v2.0.0's CI sets 2 and leaves its timing tests out; fraktor runs
+  # them, so they must hold at this factor too.
+  FRAKTOR_TEST_TIME_FACTOR: "3"
+  MBT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || inputs.syn-check-base }}
+
+jobs:
+  check:
+    # A pull_request that changes only Markdown runs docs-check instead
+    # (docs/design/ci-md-only-skip-design.md). An empty output, as in
+    # merge_group and push, runs the check.
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    # Merge groups run on the ephemeral self-hosted runners (`fraktor`),
+    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / push /
+    # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    # About 3x the slowest recent successful run (18.0 minutes in the 25 runs
+    # on 2026-12-06; #1543). This bounds the job's run time instead of the
+    # 6-hour default; a test that runs out of memory before then is still
+    # killed with exit code 137 (#221). The last step warns when a run takes
+    # more than half of it, before the job outgrows it again. Keep
+    # CHECK_TIMEOUT_MINUTES equal to timeout-minutes.
+    timeout-minutes: 54
+    env:
+      CHECK_TIMEOUT_MINUTES: 54
+      # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      last-step-result: ${{ steps.syn_checker.outcome }}
+      full-check: ${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}
+    steps:
+      - name: Record the job's start
+        run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+      - name: Verify PR test merge parents
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash scripts/verify_pr_test_merge.sh "$GITHUB_SHA" "$GITHUB_BASE_REF" "$BASE_SHA" "$HEAD_SHA"
+          bash scripts/verify_pr_test_merge_test.sh
+      # The base must be on the first-parent chain of the merge group head,
+      # not only its direct parent, so that an entry built on earlier queue
+      # entries, or a group of several rebased commits, also passes.
+      - name: Verify merge group parents
+        if: ${{ github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not the merge group head.'
+            exit 1
+          fi
+          git fetch --no-tags --depth=100 origin "$HEAD_SHA"
+          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
+          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
+          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
+            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
+            exit 1
+          fi
+      # A PR that closes the issue an ignored test waits for removes that
+      # #[ignore] too, so the test sees the fix (#1557). The merge group run
+      # reads the closing issues of each PR in it; the step above fetched the
+      # group's commits. An issue closed outside a PR is left to the nightly
+      # run of ignored-tests.yml, so closing one by hand never stops every PR.
+      # An ignore the change adds must name an open issue too (#1923): the
+      # pull request run reads the change from the test merge's first parent,
+      # which the depth-2 fetch makes readable in the shallow checkout.
+      - name: Ignored tests name no issue this PR closes (#1557)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            args=(merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
+          else
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            args=(pr --repo "$GITHUB_REPOSITORY" --number "$PR_NUMBER")
+          fi
+          python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
+      - name: Report Quint and MBT gaps
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          git fetch --no-tags --depth=2 origin $(cd scripts && python3 -c 'import report_qnt_gaps_test as t; print(t.REPORT_INTRO, t.PR_820)')
+          python3 scripts/report_qnt_gaps_test.py
+      - uses: astral-sh/setup-uv@v6
+      - uses: Swatinem/rust-cache@v2
+      # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
+      - name: actor Cargo dependency directions (#930)
+        run: |
+          python3 scripts/check_crate_dependencies_test.py
+          python3 scripts/check_crate_dependencies.py
+      - name: actor source dependency directions (#930)
+        run: cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml
+      # Each crate that defines the execution host declares `links`, so that
+      # Cargo refuses a second one instead of the linker keeping one in
+      # silence (#999, design §2.8).
+      - name: execution host definers carry links (#999)
+        run: |
+          python3 scripts/check_execution_host_definers_test.py
+          python3 scripts/check_execution_host_definers.py
+      # tools/kernel-source-tests builds the kernel's source with a copy of the
+      # bundle's dependencies and features (#1021); the copy must not drift.
+      - name: kernel source tests manifest (#1021)
+        run: |
+          python3 scripts/check_kernel_source_tests_manifest_test.py
+          python3 scripts/check_kernel_source_tests_manifest.py
+      # The wrapper lists the tests the command selects before it runs it,
+      # for the check of the replays at the end of the job (#922).
+      - name: cargo test
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test" -- cargo test --locked --workspace
+      - name: cargo test (port contracts with tokio)
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
+      # The tracing logger is built only with the bundle's `tracing` feature (#1219).
+      - name: cargo test (tracing logger)
+        run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      - name: cargo clippy
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+          cargo clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+      # The kernel crate is one a user can depend on alone (#950), so each
+      # combination of its features that a user can select passes clippy on
+      # its own, not only the one the workspace unifies. A warning fails it:
+      # an item only one feature reads is built under that feature (#1041).
+      - name: cargo clippy (kernel crate alone, #950)
+        run: |
+          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings
+          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+      - name: cargo fmt
+        run: cargo fmt --check
+      # The kernel builds without std (#234 stage 0). thumbv7em has 32-bit CAS;
+      # thumbv6m, which has none, is added after stage 0b (#243).
+      # The port crate is checked on its own (#931 stage S1, #940), so is the
+      # kernel's domain crate (#1760), and the
+      # bundle without std keeps its public entry points as before. The typed
+      # layer builds without std too (#1200). So does the library of the
+      # examples, whose only module without std is no_std_minimal (#2494).
+      # A warning fails the check: an item that only std or test-support code
+      # reads must be built under the same cfg as its reader (#1041).
+      - name: cargo check (no_std, thumbv7em)
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          rustup target add thumbv7em-none-eabihf
+          cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf
+          cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
+          cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf
+          cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
+          cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf
+          cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+      # The kernel's blocking waits (#931 stage S7, #947) build only under the
+      # kernel crate's feature blocking-api, which the bundle's std turns on
+      # (#950). Turning it on without std checks that the waits use only the
+      # execution host's port, not the standard library.
+      - name: cargo check (no_std, thumbv7em, blocking waits)
+        run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+      # The actor-core API must not depend on test-support (#440). The verify
+      # crate sits outside the workspace so fraktor-testkit's dev-dependency
+      # does not unify the feature; it checks the public system API under
+      # no_std, exercises it under std, and compares both feature settings.
+      # Built without std, its tests also check that the binary links the
+      # execution host of a build without std (#941).
+      - name: no-test-support verify (#440)
+        run: |
+          if cargo tree --locked -e features -i fraktor-actor --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F '"test-support"'; then
+            echo "::error::fraktor-actor is built with test-support in the verify crate" >&2
+            exit 1
+          fi
+          # The bundle without std leaves adaptor-std out of its dependency
+          # graph, and the default build keeps it in (#946).
+          if cargo tree --locked -e normal --no-default-features --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F fraktor-actor-adaptor-std; then
+            echo "::error::fraktor-actor-adaptor-std is in the graph of the bundle without std" >&2
+            exit 1
+          fi
+          if ! cargo tree --locked -e normal --manifest-path tools/no-test-support-verify/Cargo.toml | grep -qF fraktor-actor-adaptor-std; then
+            echo "::error::fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
+            exit 1
+          fi
+          cargo check -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml
+          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
+          cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
+          cargo check -j2 -p fraktor-actor --no-default-features --features test-support
+      # The prototypes of the lock re-entry design: the detector's tests, the
+      # compile_fail doc tests of the keys, and their build without std.
+      - name: lock discipline trial (#1286, #1293, #1294)
+        run: |
+          cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
+          cargo check -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+      # The Rust model of the Quint PR shard planners: its replays of
+      # quint_shards.qnt and its comparison with the Python planners (#2620).
+      - name: quint shards domain (#2620)
+        run: |
+          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+          for seed in 1 2 3; do
+            python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
+              --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
+          done
+      # The checker's own tests, the public API lister's among them (#279).
+      - name: syn-check tests
+        run: cargo test --quiet --locked --manifest-path tools/syn-check/Cargo.toml
+      # Suppression comments are forbidden (#1044). This does not depend on
+      # the checker, so it holds while the checker itself is being changed.
+      - name: No syn-check suppression comments
+        shell: bash
+        run: |
+          # A line of a block comment that spans several lines has no opener, so
+          # a line whose text, after spaces and an optional `*`, starts with the
+          # marker counts too.
+          if git grep -n -I -i -E '(//[/!]?|/\*[*!]?)[[:space:]]*syn-check:|^[[:space:]]*(\*[[:space:]]*)?syn-check:' -- 'crates/*.rs' 'crates/**/*.rs'; then
+            echo '::error::syn-check suppression comments are forbidden (#1044). Fix the structure the rule is about.' >&2
+            exit 1
+          fi
+      # The checker of the base judges the crates of this change, so a change
+      # that loosens the checker and relies on it in the same change fails
+      # (#1044). The step sits before `syn checker`, whose outcome is the
+      # job's result, so that its failure skips that step.
+      - name: syn checker at the base
+        shell: bash
+        env:
+          BASE_SHA: ${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          base="$BASE_SHA"
+          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
+            git fetch --no-tags --depth=1 origin main
+            base=$(git rev-parse FETCH_HEAD)
+          fi
+          bash scripts/syn_check_at_base.sh "$base"
+      - name: syn checker
+        id: syn_checker
+        run: |
+          for dir in crates/*/; do
+            cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
+          done
+      # Lists the `pub` items this PR adds, in the job summary, so that the
+      # items of PRs merged in parallel can be checked for overlap (#279).
+      # It only reports: it never fails the job. The checkout is the test
+      # merge of base and head, so base..HEAD is what the PR adds.
+      - name: PR public API additions
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          uv run python3 scripts/pub_api_diff.py --base "$BASE_SHA" --head HEAD --summary "$GITHUB_STEP_SUMMARY"
+      # Every replay of mbt-replays/ that names this job must be selected
+      # by its step, from the lists the wrapped cargo test commands left (#922).
+      - name: MBT replays are selected
+        if: ${{ !cancelled() }}
+        run: python3 scripts/mbt_test_selection.py --job check check
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job check | tee -a "$GITHUB_STEP_SUMMARY"
+      # The run time against the limit (#1543): past half of it, the margin
+      # #221 chose is gone and the limit is due for a new look.
+      - name: Run time against the limit
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          elapsed=$(( $(date +%s) - CHECK_STARTED_AT ))
+          limit=$(( CHECK_TIMEOUT_MINUTES * 60 ))
+          echo "check took $(( elapsed / 60 )) of ${CHECK_TIMEOUT_MINUTES} minutes"
+          if (( elapsed * 2 > limit )); then
+            echo "::warning::check took $(( elapsed / 60 )) minutes, more than half of its ${CHECK_TIMEOUT_MINUTES}-minute limit; see #1543"
+          fi
+
+  # The fast gates run beside the Rust steps of check (#2704). In one job
+  # they ran first and held cargo test back for 500 to 540 s (runs
+  # 49062708541 and 49064074029); as two jobs a group takes the longer one.
+  # needs, if and runs-on are check's: a pull_request that changes only
+  # Markdown runs docs-check instead, and `!cancelled()` keeps the job in
+  # merge groups and pushes, where pr-ci-jobs is skipped (#2477). Fraktor CI
+  # Gate requires the outcome of the last step, so a skipped, cancelled or
+  # failed job fails the gate although ci.result counts a skipped job as a pass.
+  fast-gates:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    # About 3x the slowest fast gates step seen in check (539 s in run
+    # 49062708541) with its setup; the bound stops a runaway (#221).
+    timeout-minutes: 30
+    env:
+      # Some python tests start cargo and check:aislop runs cargo clippy; the
+      # same test profile as check keeps their builds and cache key as before.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      last-step-result: ${{ steps.aislop.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+      # The gates that compare with a base (check_direct_spin_mutex.py,
+      # check_changed_origins.py, spec_port_gaps_guard.py) read the test
+      # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
+      # In check, earlier steps fetched them; a gate that finds no base
+      # compares with nothing, so this job fetches them itself.
+      - name: Fetch the commits the gates compare with
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            git fetch --no-tags --depth=100 origin "$GITHUB_SHA"
+          else
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          fi
+          if [[ -n "$MBT_BASE_SHA" && "$MBT_BASE_SHA" != 0000000000000000000000000000000000000000 ]] \
+            && ! git cat-file -e "${MBT_BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$MBT_BASE_SHA"
+          fi
+      - uses: astral-sh/setup-uv@v6
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@aislop-check-v13
+      - name: npm ci
+        run: npm ci
+      - name: Pekko source
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
+      # via the same script contributors run locally (`check:aislop` stays its own step
+      # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
+      - name: Fast gates (python, ledger, license, hygiene)
+        run: bash scripts/check_fast_gates.sh --skip-aislop
+      - name: Install pinned cargo-deny (#2675)
+        shell: bash
+        run: |
+          version="0.20.2"
+          case "$(uname -m)" in
+            x86_64)
+              target="x86_64-unknown-linux-musl"
+              sha256="9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+              ;;
+            aarch64|arm64)
+              target="aarch64-unknown-linux-musl"
+              sha256="995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d"
+              ;;
+            *)
+              echo "::error::Unsupported architecture for cargo-deny: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          archive="$RUNNER_TEMP/cargo-deny.tar.gz"
+          bin_dir="$RUNNER_TEMP/cargo-deny-bin"
+          mkdir -p "$bin_dir"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${version}/cargo-deny-${version}-${target}.tar.gz"
+          echo "${sha256}  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$bin_dir" --strip-components=1 "cargo-deny-${version}-${target}/cargo-deny"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+      - name: Dependency licenses (#2675)
+        run: |
+          python3 scripts/check_cargo_deny_licenses_test.py
+          python3 scripts/check_cargo_deny_licenses.py
+      # Keep this step last and without an `if`: it runs only when every step
+      # before it passed, and Fraktor CI Gate requires its outcome.
+      - name: check:aislop
+        id: aislop
+        run: npm run check:aislop
+
+  # Every crates/*/specs/*.qnt is typechecked, its runs are executed and its
+  # `invariant` is simulated (scripts/quint-check-specs.sh). This checks the
+  # specs themselves; whether the Rust code keeps a spec's properties is checked
+  # by the Rust property tests that name the spec (e.g. test_kit_value_test.rs
+  # for receive_while.qnt). The glob is re-read on every run: a new crate with
+  # specs needs no change to this job. Design: docs/design/quint-in-ci.md.
+  #
+  # The spec check, the MBT and the fixture check run side by side (#928).
+  # As one job, its slowest successful run took 14.5 of its 15 minutes. Each
+  # bound is about 3x the part's slowest successful steps in the 200 runs up
+  # to 2026-12-04 06:00 UTC (specs 6.9, mbt 4.6, fixtures 2.7 minutes), which
+  # also leaves room for the runner's cleanup after the last step (up to 4.5
+  # minutes on 2026-12-04). The fixtures grew with the specs: on 2026-12-07
+  # their step took a median 6.9 and at most 9.9 minutes on GitHub's runners
+  # (pushes to main) and 7.9 to 8.5 minutes on the self-hosted ones (merge
+  # groups), and 6 push runs were cut at the 10-minute bound (#1921).
+  # On 2026-12-11 the last 4 finished fixtures jobs took 12.9 to 14.8 of
+  # their 15 minutes on the self-hosted runners (#2453).
+  # The bound is 25 minutes; it stops a runaway, and what the part runs and
+  # what makes it pass are unchanged.
+  # On 2026-12-11 specs took 18.7 of its 20 minutes on ubuntu-latest and was
+  # cut at 20, so specs and fixtures run as two shards each (#2541):
+  # scripts/quint-check-specs.sh and scripts/quint_fixture_checks.py split
+  # the work, and every shard of a chosen part is in the matrix. Fixtures
+  # run as three since the second shard reached 1161 s of its 1500 on
+  # ubuntu-latest on 2026-12-13 (#2691).
+  #
+  # A PR to main that changes no Quint input runs only the MBT part (#1457):
+  # scripts/ci_quint_parts.py picks the parts, and Fraktor CI Gate fails a
+  # merge group run in which it did not choose the spec and fixture parts.
+  # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
+  # run and their result is part of the workflow's result. Its `if` holds
+  # `!cancelled()`: pr-ci-jobs runs only on pull_request, and without it the
+  # skipped pr-ci-jobs skipped every part in merge groups and pushes to main
+  # (#2477). Its last step reports quint-ran, which Fraktor CI Gate requires.
+  # The MBT part keeps the job id `quint`, which the MBT replay registrations name.
+  quint-parts:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
+    # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
+    # workflow_dispatch asks for `fraktor` with the runner input (#2541).
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group'
+           || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+      specs: ${{ steps.choose.outputs.specs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Choose the quint parts
+        id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          # A merge group is judged on the whole group's change (#1786).
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: python3 scripts/ci_quint_parts.py --event "$EVENT" --base-ref "$BASE_REF" --merge-group-base "$MERGE_GROUP_BASE"
+
+  quint:
+    name: quint (${{ matrix.label }})
+    needs: quint-parts
+    if: ${{ !cancelled() && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
+    # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
+    # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
+    # workflow_dispatch asks for `fraktor` with the runner input (#2541).
+    runs-on: >-
+      ${{ (github.event_name == 'merge_group'
+           || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.quint-parts.outputs.matrix) }}
+    timeout-minutes: ${{ matrix.timeout }}
+    outputs:
+      ran: ${{ steps.ran.outputs.ran }}
+    steps:
+      - uses: actions/checkout@v6
+      # Only the MBT part builds Rust; the others would save an empty cache.
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ matrix.part == 'mbt' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      # The pinned Rust evaluator of quint (#1557 moved its steps into the action).
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      - name: quint typecheck, test, and a short run
+        if: ${{ matrix.part == 'specs' }}
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: bash scripts/quint-check-specs.sh
+      # The bound of condition 1 (#985) rejects a clone added to a path.
+      - name: quint mutants of condition_one_clones.qnt
+        if: ${{ matrix.part == 'mutants' }}
+        run: python3 scripts/quint_condition_one_mutants.py
+      # Apalache does not check actor_termination.qnt (#1743); its broken
+      # copies must still break an invariant under quint run.
+      - name: quint mutants of actor_termination.qnt
+        if: ${{ matrix.part == 'mutants' }}
+        run: python3 scripts/quint_actor_termination_mutants.py
+      - name: quint-connect MBT
+        if: ${{ matrix.part == 'mbt' }}
+        run: |
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "quint-connect MBT" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api _mbt_test:: -- --ignored
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "quint-connect MBT" -- cargo test -p fraktor-testkit --lib _mbt_test:: -- --ignored
+
+      - name: ActorSelection ask and resolve_one MBT
+        if: ${{ matrix.part == 'mbt' }}
+        run: |
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "ActorSelection ask and resolve_one MBT" -- cargo test -p fraktor-actor --test actor_selection_ask_mbt -- --ignored
+      - name: MBT replays are selected
+        if: ${{ !cancelled() && matrix.part == 'mbt' }}
+        run: python3 scripts/mbt_test_selection.py --job quint check
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && matrix.part == 'mbt' && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job quint | tee -a "$GITHUB_STEP_SUMMARY"
+      # The traces, sections and fixtures generated from the specs (#689,
+      # #739, #1158); a spec change without a new fixture fails here.
+      # scripts/quint_fixture_checks.py gives each check to one shard.
+      - name: quint run fixtures match the specs
+        if: ${{ matrix.part == 'fixtures' }}
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: python3 scripts/quint_fixture_checks.py
+      # Keep this step last and without an `if`: it runs only when every
+      # step before it passed, and Fraktor CI Gate fails a run without it.
+      - name: Report that the part ran
+        id: ran
+        run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
+
+  # Which of the six jobs below a PR to main runs (#2281). The test merge is
+  # compared with its first parent, as quint-parts does. Every other event,
+  # a PR to another branch, a failed diff and an unknown path run all six:
+  # a job runs unless this job says false, so a skipped or failed selector
+  # runs them too. Rules and the table of rule D:
+  # docs/design/ci-pr-path-skip-design.md.
+  pr-ci-jobs:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      no-std-reentry: ${{ steps.select.outputs.no-std-reentry }}
+      kernel-no-std: ${{ steps.select.outputs.kernel-no-std }}
+      embedded-link-check: ${{ steps.select.outputs.embedded-link-check }}
+      execution-host-link-check: ${{ steps.select.outputs.execution-host-link-check }}
+      fsm-timer-scan-coverage: ${{ steps.select.outputs.fsm-timer-scan-coverage }}
+      condition-one-coverage: ${{ steps.select.outputs.condition-one-coverage }}
+      docs-only: ${{ steps.select.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Choose the heavy jobs
+        id: select
+        continue-on-error: true
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$BASE_REF" --base HEAD^1 --head HEAD
+
+  # Runs in place of check for a pull_request that changes only Markdown
+  # (docs/design/ci-md-only-skip-design.md). The fast gates hold every check
+  # that reads Markdown; Fraktor CI Gate requires this job's last step then.
+  docs-check:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only == 'true' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'docs-check') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      last-step-result: ${{ steps.fast_gates.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify PR test merge parents
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash scripts/verify_pr_test_merge.sh "$GITHUB_SHA" "$GITHUB_BASE_REF" "$BASE_SHA" "$HEAD_SHA"
+          bash scripts/verify_pr_test_merge_test.sh
+      - uses: astral-sh/setup-uv@v6
+      # check_pr_scope_test.py runs node_modules/aislop/dist/cli.js.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - name: Pekko source
+        run: bash tools/pekko-source/prepare_pekko_source.sh
+      - name: Fast gates (python, ledger, license, hygiene)
+        id: fast_gates
+        run: bash scripts/check_fast_gates.sh --skip-aislop
+
+  # The no_std re-entry of #689. The verify crate sits outside the workspace,
+  # so fraktor-actor is built without std there: the default run is the
+  # no_std build and `--features std` the std one, each running the
+  # scenarios, the declared execution contexts and the replay of
+  # execution_permit.qnt's traces. The thumbv7em check builds the scenarios,
+  # the boundary written before `reentry_context_id` and the Cortex-M
+  # example for a board. It is its own job so the check job keeps its time.
+  no-std-reentry:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    # A first measured run sets a tighter bound (#221).
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/no-std-reentry-verify
+      - name: no-std reentry verify (#689)
+        run: |
+          rustup target add thumbv7em-none-eabihf
+          step="no-std reentry verify (#689)"
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
+          cargo check -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
+      - name: MBT replays are selected
+        if: ${{ !cancelled() }}
+        run: python3 scripts/mbt_test_selection.py --job no-std-reentry check
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job no-std-reentry | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The kernel's unit tests without the std feature (#964). The kernel's source
+  # is built as the library of tools/kernel-source-tests, a workspace of its
+  # own, whose unit tests link the test host of tools/kernel-test-host; the
+  # product defines no test-only host (#1021, #931 S10).
+  kernel-no-std:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    # A first measured run sets a tighter bound (#221).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/kernel-source-tests
+      - name: kernel unit tests without std (#964)
+        run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
+      # The tests the bundle's own unit tests ran before the split (#950): with
+      # the blocking waits, which the bundle's std turns on.
+      # The wrapper lists the tests the command selects before it runs it, for
+      # the check of the replays at the end of the job (#922).
+      - name: kernel unit tests with the blocking waits (#950)
+        run: python3 scripts/mbt_test_selection.py --job kernel-no-std run --step "kernel unit tests with the blocking waits (#950)" -- cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
+      # Every replay of mbt-replays/ that names this job must be selected
+      # by its step, from the lists the wrapped cargo test commands left (#922).
+      - name: MBT replays are selected
+        if: ${{ !cancelled() }}
+        run: python3 scripts/mbt_test_selection.py --job kernel-no-std check
+      - name: Report candidate MBT replay selection
+        if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          merge_parent=()
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            merge_parent=(--prefer-merge-parent)
+          fi
+          python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job kernel-no-std | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The identifier counter of targets without 64-bit atomics (#525, #986).
+  # The kernel builds it only on such targets, so the model crate compiles
+  # its source with a critical-section provider of its own. The provider
+  # raises an interrupt inside the counter's section, which must run after
+  # the section with the next value. It runs on the host and, under
+  # qemu-user, on armv5te, which has no 64-bit atomics.
+  id-allocator:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    # A first measured run sets a tighter bound (#221).
+    timeout-minutes: 15
+    env:
+      CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_LINKER: arm-linux-gnueabi-gcc
+      CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER: qemu-arm -L /usr/arm-linux-gnueabi
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: scripts/issue-263/irq-model
+      - name: armv5te linker and qemu-user
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
+          rustup target add armv5te-unknown-linux-gnueabi
+      - name: armv5te has no 64-bit atomics
+        run: |
+          rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep target_has_atomic
+          if rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep -qx 'target_has_atomic="64"'; then
+            echo '::error::armv5te-unknown-linux-gnueabi has 64-bit atomics, so it does not build the counter' >&2
+            exit 1
+          fi
+      - name: cargo test (host)
+        run: cargo test --locked --manifest-path scripts/issue-263/irq-model/Cargo.toml
+      - name: cargo test (armv5te under qemu-user)
+        run: cargo test --locked --manifest-path scripts/issue-263/irq-model/Cargo.toml --target armv5te-unknown-linux-gnueabi
+
+  # The execution host symbol of #931 (design §2.8, #946) across the crates
+  # of the split: each scenario links and runs with the expected host, or
+  # fails to link naming the symbol. Linkers differ, so both systems run it.
+  # single-definer/ is the prototype of #999. deadline/ holds the link
+  # controls of the deadline timer symbol (#931 S10, A2), and real-kernel/
+  # the control of the real kernel crate with blocking-api (#950).
+  execution-host-link-check:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The macOS row is Apple's ld64 of #999. It runs on the Intel pool of
+        # macOS 15 (same Xcode and linker as macos-15): on 2026-12-07 the
+        # arm64 pool did not give a runner within 16 minutes in 5 of 20 merge
+        # groups, and GitHub cancelled the job (#1971, as #1085 before).
+        # macos-15-intel retires with macos-15 on 2027-11-29.
+        os: [ubuntu-latest, macos-15-intel]
+    runs-on: >-
+      ${{ matrix.os == 'ubuntu-latest'
+        && github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || matrix.os }}
+    # The first three runs took at most 1.0 minute; 5 minutes is a floor
+    # with room for a cold cache (#221). The Intel macOS runner is slower: its
+    # check step took 3.7 and 4.7 minutes without a cache on 2026-12-07 (a
+    # merge group has no cache of its own), and saving the cache took up to
+    # 0.4 more, so the job came to about 5.5 minutes and its 5-minute limit
+    # cancelled a merge group (#1971, run 47850391499). The macOS row has
+    # three times that. A run from a branch with no cache took 4.8 minutes
+    # (run 47854422843), under half of it. With the aarch64-apple-darwin link
+    # of #1974 a run with no cache took 7.3 minutes (run 47863488729), 43%.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 17 || 5 }}
+    steps:
+      # The scenarios run build scripts; none of them needs the token.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            tools/execution-host-link-check
+            tools/execution-host-link-check/single-definer
+            tools/execution-host-link-check/deadline
+            tools/execution-host-link-check/real-kernel
+      # On macOS the Intel runner also links every scenario for
+      # aarch64-apple-darwin with the same ld64, link only (#1974): the arm64
+      # link #1971 moved off, without an arm64 runner.
+      - name: execution host link check (#946)
+        shell: bash
+        env:
+          ALSO_LINK: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+        run: |
+          rustup target add thumbv7em-none-eabihf ${ALSO_LINK}
+          python3 tools/execution-host-link-check/check_test.py
+          python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}
+
+  # Where an embedded binary's `library_extension!` registrations land
+  # (#1013, #852). The real fraktor-actor without std is linked for
+  # thumbv7em with cortex-m-rt's link.x, with and without -Tfraktor-ext.x:
+  # build.rs must write the script, and the script must put the
+  # registrations in flash. The link uses rust-lld on every host, so one
+  # system runs it.
+  embedded-link-check:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    # The first three runs, one of them with a cold cache, took at most 1.1
+    # minutes; 5 minutes is a floor (#221).
+    timeout-minutes: 5
+    steps:
+      # The link runs build scripts; none of them needs the token.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/embedded-link-check
+      - name: embedded link check (#1013)
+        run: |
+          rustup target add thumbv7em-none-eabihf
+          python3 tools/embedded-link-check/check_test.py
+          python3 tools/embedded-link-check/check.py
+
+  fsm-timer-scan-coverage:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: -C instrument-coverage
+      CARGO_TARGET_DIR: target/fsm-timer-scan-coverage
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fsm-timer-scan-coverage
+      - name: Install LLVM coverage tools
+        run: rustup component add llvm-tools
+      - name: Build and check FSM timer cancellation with coverage
+        run: |
+          set -o pipefail
+          binary=$(cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
+          test -x "$binary"
+          python3 scripts/fsm_timer_scan_coverage.py --binary "$binary" --out "$CARGO_TARGET_DIR/profiles"
+
+  # Condition 1 of the ownership model (#234 section 11.11.7, #985): the
+  # handle clones and walks back per message, read from the execution counts
+  # of the clone sites. Each test runs with 1,000 and 2,000 messages, so the
+  # setup and the teardown cancel out of the difference.
+  condition-one-coverage:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    # A first measured run sets a tighter bound (#221).
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: -C instrument-coverage
+      CARGO_TARGET_DIR: target/condition-one-coverage
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: condition-one-coverage
+      - name: Install LLVM coverage tools
+        run: rustup component add llvm-tools
+      - name: Build and count the clones per message with coverage
+        run: |
+          set -o pipefail
+          binary=$(cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "kernel_source_tests") | .executable')
+          test -x "$binary"
+          python3 scripts/condition_one_coverage.py --binary "$binary" --out "$CARGO_TARGET_DIR/profiles"
+
+  # The Windows IP Helper path of `SystemHostDnsConfiguration` (#160) is built
+  # and its real-host test runs only on Windows.
+  windows:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    runs-on: windows-latest
+    # About 3x the slowest successful run in the 200 runs up to 2026-12-04
+    # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's
+    # cleanup after the last step, which took up to 4.5 minutes on
+    # 2026-12-04 and cancelled five runs (#933).
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test (host DNS configuration)
+        # pwsh, the Windows default, does not stop when a command fails, so
+        # only the last line would decide the step (#1034). Bash runs with -e.
+        shell: bash
+        run: |
+          cargo test -p fraktor-actor-adaptor-std --lib system_host_dns_configuration
+          cargo test -p fraktor-actor-adaptor-std --lib windows_adapter
+          cargo test -p fraktor-actor-adaptor-std --lib windows_ip_helper
+      - name: cargo clippy
+        run: cargo clippy -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
+
+  cargo-mutants:
+    name: cargo-mutants (CounterMatrix)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'cargo-mutants' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust and cargo-mutants
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          archive="$RUNNER_TEMP/cargo-mutants.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test the baseline and CounterMatrix mutants
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
+          mkdir -p "$output"
+          {
+            git rev-parse HEAD
+            rustc -vV
+            cargo -V
+            cargo mutants --version
+          } | tee "$output/environment.txt"
+          status=0
+          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
+            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
+            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
+            -f counter_matrix.rs \
+            --output "$output" -- kernel::frequency_sketch:: \
+            2>&1 | tee "$output/console.txt" || status=$?
+          echo "$status" > "$output/exit-code.txt"
+          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: cargo-mutants-counter-matrix
+          path: ${{ runner.temp }}/cargo-mutants-counter-matrix/
+
+  # Judges given PRs with the bug PR MBT check of bug-pr-mbt.yml (#924), so
+  # that the check can run on a branch before that workflow is on main. Only
+  # `jobs=bug-pr-mbt` runs it; `jobs=all` does not.
+  bug-pr-mbt:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'bug-pr-mbt' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Judge the given PRs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBERS: ${{ inputs.pr_numbers }}
+        run: |
+          read -ra numbers <<< "$PR_NUMBERS"
+          if (( ${#numbers[@]} == 0 )); then
+            echo '::error::pr_numbers is empty.'
+            exit 1
+          fi
+          for number in "${numbers[@]}"; do
+            if [[ ! "$number" =~ ^[0-9]+$ ]]; then
+              printf '::error::Not a PR number: %s\n' "$number"
+              exit 1
+            fi
+            git fetch --no-tags --filter=blob:none origin "+refs/pull/$number/head:refs/remotes/origin/pr/$number"
+            python3 scripts/bug_pr_mbt.py --repo "$GITHUB_REPOSITORY" pr --number "$number" --base origin/main | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 scripts/bug_pr_shift_left.py --repo "$GITHUB_REPOSITORY" --annotate pr --number "$number" --base origin/main | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+  # The nightly run of ignored-tests.yml, on a branch (#1557). Like
+  # cargo-mutants, only a run that names it starts it.
+  ignored-tests:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'ignored-tests' }}
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/ignored-tests.yml

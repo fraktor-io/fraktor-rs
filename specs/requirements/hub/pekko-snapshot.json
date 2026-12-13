@@ -1,0 +1,234 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 56,
+          "name": "notify new producers if consumer cancels before first producer"
+        },
+        {
+          "line": 65,
+          "name": "do not throw exceptions when upstream completes normally"
+        },
+        {
+          "line": 75,
+          "name": "notify existing producers if consumer cancels after a few elements"
+        },
+        {
+          "line": 86,
+          "name": "notify new producers if consumer cancels after a few elements"
+        },
+        {
+          "line": 102,
+          "name": "respect buffer size"
+        },
+        {
+          "line": 155,
+          "name": "cancel new producers when maxTotalBufferSize is exceeded"
+        },
+        {
+          "line": 179,
+          "name": "allow new producers after elements are consumed from the aggregate buffer"
+        },
+        {
+          "line": 216,
+          "name": "allow already admitted producers to continue when buffer is full"
+        },
+        {
+          "line": 252,
+          "name": "work with long streams"
+        },
+        {
+          "line": 260,
+          "name": "work with long streams when buffer size is 1"
+        },
+        {
+          "line": 271,
+          "name": "work with long streams when consumer is slower"
+        },
+        {
+          "line": 291,
+          "name": "work with long streams if one of the producers is slower"
+        },
+        {
+          "line": 308,
+          "name": "work with different producers separated over time"
+        },
+        {
+          "line": 321,
+          "name": "keep working even if one of the producers fail"
+        },
+        {
+          "line": 332,
+          "name": "complete after draining control is invoked and all connected producers complete"
+        },
+        {
+          "line": 369,
+          "name": "immediately cancel new producers while draining"
+        },
+        {
+          "line": 410,
+          "name": "immediately complete if no producers are registered"
+        },
+        {
+          "line": 423,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 428,
+          "name": "send the same elements to consumers attaching around the same time"
+        },
+        {
+          "line": 441,
+          "name": "broadcast elements to downstream after at least one subscriber"
+        },
+        {
+          "line": 448,
+          "name": "broadcast all elements to all consumers"
+        },
+        {
+          "line": 465,
+          "name": "broadcast all elements to all consumers with hot upstream"
+        },
+        {
+          "line": 474,
+          "name": "broadcast all elements to all consumers with hot upstream even some subscriber unsubscribe"
+        },
+        {
+          "line": 487,
+          "name": "send the same prefix to consumers attaching around the same time if one cancels earlier"
+        },
+        {
+          "line": 500,
+          "name": "ensure that subsequent consumers see subsequent elements without gap"
+        },
+        {
+          "line": 506,
+          "name": "send the same elements to consumers of different speed attaching around the same time"
+        },
+        {
+          "line": 519,
+          "name": "send the same elements to consumers of attaching around the same time if the producer is slow"
+        },
+        {
+          "line": 537,
+          "name": "ensure that from two different speed consumers the slower controls the rate"
+        },
+        {
+          "line": 552,
+          "name": "send the same elements to consumers attaching around the same time with a buffer size of one"
+        },
+        {
+          "line": 565,
+          "name": "be able to implement a keep-dropping-if-unsubscribed policy with a simple Sink.ignore"
+        },
+        {
+          "line": 590,
+          "name": "properly signal error to consumers"
+        },
+        {
+          "line": 620,
+          "name": "properly signal completion to consumers arriving after producer finished"
+        },
+        {
+          "line": 629,
+          "name": "remember completion for materialisations after completion"
+        },
+        {
+          "line": 647,
+          "name": "properly signal error to consumers arriving after producer finished"
+        },
+        {
+          "line": 658,
+          "name": "notify consumers when hub materializer is shut down"
+        },
+        {
+          "line": 680,
+          "name": "handle cancelled Sink"
+        },
+        {
+          "line": 708,
+          "name": "handle unregistration concurrent with registration"
+        },
+        {
+          "line": 751,
+          "name": "deliver all elements in order to many consumers"
+        },
+        {
+          "line": 768,
+          "name": "handle many consumers when some cancel mid-stream"
+        },
+        {
+          "line": 799,
+          "name": "work in the happy case with one stream"
+        },
+        {
+          "line": 805,
+          "name": "work in the happy case with two streams"
+        },
+        {
+          "line": 816,
+          "name": "be able to use as round-robin router"
+        },
+        {
+          "line": 831,
+          "name": "be able to use as sticky session router"
+        },
+        {
+          "line": 853,
+          "name": "be able to use as fastest consumer router"
+        },
+        {
+          "line": 865,
+          "name": "route evenly"
+        },
+        {
+          "line": 900,
+          "name": "route unevenly"
+        },
+        {
+          "line": 932,
+          "name": "backpressure"
+        },
+        {
+          "line": 956,
+          "name": "ensure that from two different speed consumers the slower controls the rate"
+        },
+        {
+          "line": 975,
+          "name": "properly signal error to consumers"
+        },
+        {
+          "line": 1014,
+          "name": "properly signal completion to consumers arriving after producer finished"
+        },
+        {
+          "line": 1024,
+          "name": "remember completion for materialisations after completion"
+        },
+        {
+          "line": 1043,
+          "name": "properly signal error to consumers arriving after producer finished"
+        },
+        {
+          "line": 1055,
+          "name": "drop elements with negative index"
+        },
+        {
+          "line": 1067,
+          "name": "notify consumers when hub materializer is shut down"
+        }
+      ],
+      "lines": 1092
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala": {
+      "lines": 1575
+    }
+  },
+  "ref": "v2.0.0"
+}

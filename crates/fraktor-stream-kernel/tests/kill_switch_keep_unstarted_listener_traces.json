@@ -1,0 +1,3 @@
+{
+"unstartedFlowUnregistersOnDropTest":[{"action":"init","st":{"f0":0,"f1":0,"ignoredSignals":0,"passed":0,"pend0":false,"pend1":false,"signal":0,"signalSets":0,"term0":0,"term1":0,"registered":0}},{"action":"createUnstarted0","st":{"f0":5,"f1":0,"ignoredSignals":0,"passed":0,"pend0":false,"pend1":false,"signal":0,"signalSets":0,"term0":0,"term1":0,"registered":1}},{"action":"dropUnstarted0","st":{"f0":0,"f1":0,"ignoredSignals":0,"passed":0,"pend0":false,"pend1":false,"signal":0,"signalSets":0,"term0":0,"term1":0,"registered":1}}]
+}

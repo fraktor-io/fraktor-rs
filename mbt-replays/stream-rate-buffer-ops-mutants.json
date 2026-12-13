@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/rate_buffer_ops.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/rate_buffer_ops_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/rate_buffer_ops_backpressure_pulls_when_full_traces.json",
+    "crates/fraktor-stream-kernel/tests/rate_buffer_ops_batch_drops_pending_on_flush_traces.json",
+    "crates/fraktor-stream-kernel/tests/rate_buffer_ops_conflate_pull_keeps_demand_traces.json",
+    "crates/fraktor-stream-kernel/tests/rate_buffer_ops_expand_stays_running_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "rate_buffer_ops_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "rate_buffer_ops_rejects_mutants"
+}

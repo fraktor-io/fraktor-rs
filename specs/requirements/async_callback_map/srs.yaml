@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_callback_map
+domain_code: SAM
+requirements:
+- id: SRS-SAM-000
+  parent: null
+  title: Pekko v2.0.0 との AsyncCallback・mapAsync・foldAsync・scanAsync・foreachAsync 互換
+  description: 非同期コールバックの起動前キュー保持・停止後拒否と、mapAsync 一族・foldAsync・scanAsync・Sink.foreachAsync
+    の並列制御・順序保証・監督が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1433-1530
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1321-1635
+- id: SRS-SAM-001
+  parent: SRS-SAM-000
+  title: ConcurrentAsyncCallback の起動前バッファリングと停止後拒否
+  description: ステージ開始前の invoke を順序保持して開始時にフラッシュし、停止後の invoke ではハンドラを呼ばず invokeWithFeedback
+    を StreamDetachedException で失敗させること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1462-1530
+- id: SRS-SAM-002
+  parent: SRS-SAM-000
+  title: MapAsync 一族の並列上限・順序保証・パーティション直列化・監督
+  description: MapAsync・MapAsyncUnordered・MapAsyncPartitioned は同時進行数を parallelism
+    以下に保ち、順序保証・パーティション排他・decider 1 回キャッシュを守ること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1321-1635
+  - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-315
+- id: SRS-SAM-003
+  parent: SRS-SAM-000
+  title: FoldAsync・ScanAsync・Sink.foreachAsync の非同期完了制御
+  description: ScanAsync は初期値 zero を先に放出し、FoldAsync は上流完了かつ進行中 Future 完了後に最終結果を放出すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:352-375

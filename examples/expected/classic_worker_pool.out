@@ -1,0 +1,7 @@
+processed:job-1 by worker-1
+processed:job-2 by worker-2
+processed:job-3 by worker-3
+replaced:worker-1->worker-4 pool_size=3
+processed:job-4 by worker-2
+processed:job-5 by worker-3
+processed:job-6 by worker-4

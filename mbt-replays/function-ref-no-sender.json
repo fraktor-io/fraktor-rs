@@ -1,0 +1,9 @@
+{
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/function_ref_mbt_test.rs",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::function_ref_mbt_test::a_send_from_no_sender_reaches_the_function_as_none",
+  "spec": "crates/fraktor-actor/specs/function_ref.qnt"
+}

@@ -1,0 +1,13 @@
+import HeavyQueueGuard
+import RouterDelivery
+#print axioms RouterDelivery.Proofs.effective_virtual_nodes_factor_refines
+#print axioms RouterDelivery.Proofs.effective_virtual_nodes_factor_positive
+#print axioms RouterDelivery.Proofs.is_valid_virtual_nodes_factor_refines
+#print axioms RouterDelivery.Proofs.clockwise_index_empty
+#print axioms RouterDelivery.Proofs.clockwise_index_in_bounds
+#print axioms RouterDelivery.Proofs.clockwise_index_wraps_to_zero
+#print axioms RouterDelivery.Proofs.next_candidate_after_complete
+#print axioms RouterDelivery.Proofs.next_candidate_advances_in_bounds
+#print axioms RouterDelivery.Proofs.next_candidate_exhausted
+#print axioms RouterDelivery.Proofs.should_arm_next_interval_refines
+#print axioms RouterDelivery.Proofs.complete_single_winner

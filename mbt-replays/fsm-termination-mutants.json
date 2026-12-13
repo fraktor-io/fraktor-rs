@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/fsm_termination.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/fsm_termination_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::fsm_termination_mbt_test::fsm_termination_rejects_each_mutant"
+}

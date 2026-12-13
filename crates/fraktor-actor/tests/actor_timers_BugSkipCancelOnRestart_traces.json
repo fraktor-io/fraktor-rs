@@ -1,0 +1,3 @@
+{
+"restartCancelsActiveTimersTest":[{"action":"init","w":{"delivered":{"count":0},"alive":true,"timers":[],"preRestart":{"count":0},"postStop":{"count":0},"queued":0,"timerDeadlineRearms":0}},{"action":"startRepeating(\"T\", Tick(1))","w":{"delivered":{"count":0},"alive":true,"timers":["T"],"preRestart":{"count":0},"postStop":{"count":0},"queued":0,"timerDeadlineRearms":0}},{"action":"triggerRestart","w":{"delivered":{"count":0},"alive":true,"timers":[],"preRestart":{"count":1,"latest":[true,true]},"postStop":{"count":0},"queued":0,"timerDeadlineRearms":0}},{"action":"stopActor","w":{"delivered":{"count":0},"alive":false,"timers":[],"preRestart":{"count":1,"latest":[true,true]},"postStop":{"count":1,"latest":false},"queued":0,"timerDeadlineRearms":0}}]
+}

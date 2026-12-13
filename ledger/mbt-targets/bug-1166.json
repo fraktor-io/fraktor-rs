@@ -1,0 +1,36 @@
+{
+  "issue": 1166,
+  "behavior": "TestProbe に PoisonPill を送ると probe が止まり、watch している側に Terminated が一度だけ届く。PoisonPill は受信キューに入らない",
+  "spec": "crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
+  "module": "test_probe_poison_pill",
+  "run": "poisonPillStopsTheWatchedProbeTest",
+  "replay": "test-probe-poison-pill",
+  "evidence": {
+    "operation": "watcher の probe が target の probe を watch し、ふつうのメッセージ、PoisonPill、ふつうのメッセージ、PoisonPill の順に送る",
+    "observation": "最初の PoisonPill で target が止まり、watcher に Terminated が一度届く。止まる前のメッセージだけが target の受信キューに入り、PoisonPill は入らない",
+    "reach": {
+      "detail": "poisonPillStopsTheWatchedProbeTest と poisonPillStopsAnUnwatchedProbeTest を本物の 2 つの probe で再生し、各段の状態が一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47480972741/job/145551570647"
+    },
+    "quint": {
+      "target": "bug-1166",
+      "run": "bugPillIsAMessageTest",
+      "invariant": "pillNeverQueued",
+      "detail": "修正前を表す sendPoisonPillBugQueuesPill は PoisonPill を受信キューに積んで target を動かしたままにし、pillNeverQueued と stoppedByTheFirstPill が破れて invariant が成り立たない",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47494145582/job/145593335978"
+    },
+    "rust": {
+      "target": "bug-1166",
+      "replay": "test-probe-poison-pill-mutants",
+      "fixture_key": "poisonPillStopsTheWatchedProbeTest",
+      "detail": "最初の sendPoisonPill で、変異モデルは running=true と pillQueued=true を期待する。実装は止まって running=false になるため再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47480972741/job/145551570647"
+    },
+    "before_fix": {
+      "target": "bug-1166",
+      "commit": "ecf58020eca6045ea1f1b9b2ea1fcc37dd5dcc64",
+      "detail": "修正前は sendPoisonPill の段で probe が running=true のまま PoisonPill を受信キューに積み、正の run の再生が失敗した。変異モデルの再生は受理した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47479988357/job/145548380527"
+    }
+  }
+}

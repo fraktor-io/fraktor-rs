@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `Source.actorRefWithBackpressure` (`ActorRefBackpressureSource.scala:31-104`).
+
+use alloc::{boxed::Box, vec};
+use core::{any::Any, marker::PhantomData};
+
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+
+use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  operators::SharedCore,
+  stage::{OutHandler, StageContext, StageLogic},
+  stage_actor::{StageActorReceive, StreamSupervisor},
+};
+
+/// A source whose materialized value is an `ActorRef` that accepts one element at a time: each
+/// element is acked with `ack_message` once it is pushed downstream, and a second element before
+/// the ack fails the stage.
+pub struct ActorRefBackpressureSource<T> {
+  ack_to: Option<ActorRef>,
+  ack_message: Message,
+  completion_matcher: CompletionMatcher,
+  failure_matcher: FailureMatcher,
+  attributes: Attributes,
+  _element: PhantomData<fn() -> T>,
+}
+
+struct BackpressureSourceOutHandler<T> {
+  core: SharedCore<BackpressureSourceCore<T>>,
+}
+
+impl<T: Any + Send + Sync + Clone> OutHandler for BackpressureSourceOutHandler<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.core.run(|core| core.try_push(cx))
+  }
+}
+
+impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
+  /// Creates `Source.actorRefWithBackpressure(ackTo, ackMessage, completionMatcher, failureMatcher)`;
+  /// `ack_to == None` acks the sender of each element.
+  #[must_use]
+  pub fn new(
+    ack_to: Option<ActorRef>,
+    ack_message: Message,
+    completion_matcher: CompletionMatcher,
+    failure_matcher: FailureMatcher,
+  ) -> Self {
+    Self {
+      ack_to,
+      ack_message,
+      completion_matcher,
+      failure_matcher,
+      attributes: Attributes::none(),
+      _element: PhantomData,
+    }
+  }
+
+  /// Adds `attributes`, for example a name the stage actor carries.
+  #[must_use]
+  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
+    self.attributes = self.attributes.and(&attributes);
+    self
+  }
+
+  /// Materializes the stage wired to `out_conn` and returns it with its eager stage actor's
+  /// `ActorRef` (`getEagerStageActor(eagerMaterializer)`).
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the stage actor cannot be registered on `supervisor`.
+  pub fn create_logic(
+    self,
+    out_conn: usize,
+    inherited: &Attributes,
+    supervisor: &StreamSupervisor,
+  ) -> Result<(StageLogic, ActorRef), StreamError> {
+    let effective = inherited.and(&self.attributes);
+    let core = SharedCore::new(
+      BackpressureSourceCore::<T>::new(self.ack_to, self.ack_message, self.completion_matcher, self.failure_matcher),
+      "actorRefWithBackpressureSource",
+    );
+    let mut logic = StageLogic::new(vec![], vec![out_conn]);
+    logic.set_label("actorRefWithBackpressureSource");
+    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    if let Some(name) = effective.name_lifted() {
+      logic.set_stage_actor_name(name);
+    }
+    let receive_core = core.clone();
+    let receive =
+      StageActorReceive::new(move |cx, sender, message| receive_core.run(|core| core.on_message(cx, sender, message)));
+    let reference = logic.eager_stage_actor(supervisor, receive)?;
+    logic.set_out_handler(0, Box::new(BackpressureSourceOutHandler { core }));
+    Ok((logic, reference))
+  }
+}

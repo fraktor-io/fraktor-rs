@@ -1,0 +1,4 @@
+# 種別	前の名前	後の名前
+# #931 S7（#947）：終了の待ちの誤りの型と、その試験を kernel へ動かした
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::termination_wait_error::*	unittests src/lib.rs [fraktor_actor]::kernel::actor_system::termination_wait_error::*
+source	crates/fraktor-actor/src/adaptor/termination_wait_error_test.rs::*	crates/fraktor-actor/src/kernel/actor_system/termination_wait_error_test.rs::*

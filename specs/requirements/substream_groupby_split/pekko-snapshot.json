@@ -1,0 +1,215 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupBySpec.scala": {
+      "cases": [
+        {
+          "line": 103,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 141,
+          "name": "work in normal user scenario"
+        },
+        {
+          "line": 152,
+          "name": "fail when key function return null"
+        },
+        {
+          "line": 164,
+          "name": "accept cancellation of substreams"
+        },
+        {
+          "line": 183,
+          "name": "accept cancellation of master stream when not consumed anything"
+        },
+        {
+          "line": 196,
+          "name": "work with empty input stream"
+        },
+        {
+          "line": 204,
+          "name": "abort on onError from upstream"
+        },
+        {
+          "line": 222,
+          "name": "abort on onError from upstream when substreams are running"
+        },
+        {
+          "line": 250,
+          "name": "fail stream when groupBy function throws"
+        },
+        {
+          "line": 281,
+          "name": "resume stream when groupBy function throws"
+        },
+        {
+          "line": 325,
+          "name": "pass along early cancellation"
+        },
+        {
+          "line": 338,
+          "name": "fail when exceeding maxSubstreams"
+        },
+        {
+          "line": 358,
+          "name": "resume when exceeding maxSubstreams"
+        },
+        {
+          "line": 373,
+          "name": "emit subscribe before completed"
+        },
+        {
+          "line": 386,
+          "name": "work under fuzzing stress test"
+        },
+        {
+          "line": 414,
+          "name": "work if pull is exercised from both substream and main stream (#20829)"
+        },
+        {
+          "line": 445,
+          "name": "work if pull is exercised from multiple substreams while downstream is backpressuring (#24353)"
+        },
+        {
+          "line": 498,
+          "name": "allow to recreate an already closed substream (#24758)"
+        },
+        {
+          "line": 526,
+          "name": "cancel if downstream has cancelled & all substreams cancel"
+        },
+        {
+          "line": 566,
+          "name": "work with random demand"
+        },
+        {
+          "line": 666,
+          "name": "not block all substreams when one is blocked but has a buffer in front"
+        },
+        {
+          "line": 697,
+          "name": "should not fail when one sub stream completed"
+        },
+        {
+          "line": 710,
+          "name": "not throw tooManySubstreamsOpenException for element on closed substream"
+        }
+      ],
+      "lines": 729
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitAfterSpec.scala": {
+      "cases": [
+        {
+          "line": 90,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 115,
+          "name": "work when first element is split-by"
+        },
+        {
+          "line": 136,
+          "name": "work with single elem splits"
+        },
+        {
+          "line": 147,
+          "name": "support cancelling substreams"
+        },
+        {
+          "line": 164,
+          "name": "support cancelling the master stream"
+        },
+        {
+          "line": 179,
+          "name": "fail stream when splitAfter function throws"
+        },
+        {
+          "line": 213,
+          "name": "resume stream when splitAfter function throws"
+        },
+        {
+          "line": 262,
+          "name": "pass along early cancellation"
+        },
+        {
+          "line": 275,
+          "name": "support eager cancellation of master stream on cancelling substreams"
+        },
+        {
+          "line": 283,
+          "name": "work when last element is split-by"
+        },
+        {
+          "line": 299,
+          "name": "fail stream if substream not materialized in time"
+        }
+      ],
+      "lines": 316
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSplitWhenSpec.scala": {
+      "cases": [
+        {
+          "line": 83,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 110,
+          "name": "not emit substreams if the parent stream is empty"
+        },
+        {
+          "line": 124,
+          "name": "work when first element is split-by"
+        },
+        {
+          "line": 139,
+          "name": "support cancelling substreams"
+        },
+        {
+          "line": 158,
+          "name": "support cancelling both master and substream"
+        },
+        {
+          "line": 232,
+          "name": "support cancelling the master stream"
+        },
+        {
+          "line": 246,
+          "name": "fail stream when splitWhen function throws"
+        },
+        {
+          "line": 280,
+          "name": "work with single elem splits"
+        },
+        {
+          "line": 292,
+          "name": "fail substream if materialized twice"
+        },
+        {
+          "line": 314,
+          "name": "fail stream if substream not materialized in time"
+        },
+        {
+          "line": 329,
+          "name": "resume stream when splitWhen function throws"
+        },
+        {
+          "line": 376,
+          "name": "pass along early cancellation"
+        },
+        {
+          "line": 389,
+          "name": "support eager cancellation of master stream on cancelling substreams"
+        }
+      ],
+      "lines": 399
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/TooManySubstreamsOpenException.scala": {
+      "lines": 24
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala": {
+      "lines": 977
+    }
+  },
+  "ref": "v2.0.0"
+}

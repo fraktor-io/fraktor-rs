@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `ZstdDecompressionSettings` (`ZstdDecompressionSettings.scala:27-112`).
+
+use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
+
+use crate::kernel::compression::ZstdDictionary;
+
+/// Settings of the zstd decompression operator; every `with_*` validates and returns a new value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZstdDecompressionSettings {
+  max_bytes_per_chunk: i32,
+  window_log_max: i32,
+  dictionary: Option<ZstdDictionary>,
+}
+
+impl ZstdDecompressionSettings {
+  /// The defaults: chunks of at most one zstd block, the libzstd window limit, no dictionary.
+  #[must_use]
+  pub const fn new() -> Self {
+    Self { max_bytes_per_chunk: ZstdParameterBounds::MAX_BLOCK_SIZE, window_log_max: 0, dictionary: None }
+  }
+
+  /// The largest element the operator emits.
+  #[must_use]
+  pub const fn max_bytes_per_chunk(&self) -> i32 {
+    self.max_bytes_per_chunk
+  }
+
+  /// The log2 of the largest accepted window, 0 for the libzstd default.
+  #[must_use]
+  pub const fn window_log_max(&self) -> i32 {
+    self.window_log_max
+  }
+
+  /// The dictionary.
+  #[must_use]
+  pub const fn dictionary(&self) -> Option<&ZstdDictionary> {
+    self.dictionary.as_ref()
+  }
+
+  /// Sets the chunk limit (`withMaxBytesPerChunk`).
+  ///
+  /// # Panics
+  /// Panics for a value of 0 or less.
+  #[must_use]
+  pub fn with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Self {
+    assert!(
+      max_bytes_per_chunk > 0,
+      "requirement failed: maxBytesPerChunk must be greater than 0, was {max_bytes_per_chunk}"
+    );
+    Self { max_bytes_per_chunk, ..self.clone() }
+  }
+
+  /// Sets the window limit (`withWindowLogMax`).
+  ///
+  /// # Panics
+  /// Panics for a value other than 0 outside the zstd range.
+  #[must_use]
+  pub fn with_window_log_max(&self, window_log_max: i32) -> Self {
+    assert!(
+      ZstdParameterBounds::decompression_valid(self.max_bytes_per_chunk, window_log_max),
+      "requirement failed: windowLogMax must be 0 or between {} and {}, was {window_log_max}",
+      ZstdParameterBounds::MIN_WINDOW_LOG,
+      ZstdParameterBounds::MAX_WINDOW_LOG
+    );
+    Self { window_log_max, ..self.clone() }
+  }
+
+  /// Sets the dictionary (`withDictionary`).
+  #[must_use]
+  pub fn with_dictionary(&self, dictionary: ZstdDictionary) -> Self {
+    Self { dictionary: Some(dictionary), ..self.clone() }
+  }
+
+  /// Removes the dictionary (`withoutDictionary`).
+  #[must_use]
+  pub fn without_dictionary(&self) -> Self {
+    Self { dictionary: None, ..self.clone() }
+  }
+}
+
+impl Default for ZstdDecompressionSettings {
+  fn default() -> Self {
+    Self::new()
+  }
+}

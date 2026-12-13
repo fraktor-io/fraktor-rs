@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_thread_pool.qnt",
+  "source": "crates/fraktor-actor-adaptor-std/tests/std_thread_pool_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-adaptor-std/src/thread_pool_executor.rs",
+    "crates/fraktor-actor-adaptor-std/src/std_thread_factory.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_thread_pool_mbt_test",
+  "test": "std_thread_pool_rejects_negative_control_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-std/tests/std_thread_pool_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

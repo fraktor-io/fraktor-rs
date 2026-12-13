@@ -1,0 +1,200 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala": {
+      "cases": [
+        {
+          "line": 134,
+          "name": "notify with one Terminated message when an Actor is stopped"
+        },
+        {
+          "line": 144,
+          "name": "notify with one Terminated message when an Actor is already dead"
+        },
+        {
+          "line": 153,
+          "name": "notify with all monitors with one Terminated message when an Actor is stopped"
+        },
+        {
+          "line": 168,
+          "name": "notify with _current_ monitors with one Terminated message when an Actor is stopped"
+        },
+        {
+          "line": 194,
+          "name": "notify with a Terminated message once when an Actor is stopped but not when restarted"
+        },
+        {
+          "line": 215,
+          "name": "fail a monitor which does not handle Terminated()"
+        },
+        {
+          "line": 247,
+          "name": "be able to watch a child with the same name after the old died"
+        },
+        {
+          "line": 256,
+          "name": "only notify when watching"
+        },
+        {
+          "line": 267,
+          "name": "discard Terminated when unwatched between sysmsg and processing"
+        },
+        {
+          "line": 292,
+          "name": "watch with custom message"
+        },
+        {
+          "line": 304,
+          "name": "stash watchWith termination message correctly"
+        }
+      ],
+      "lines": 318
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala": {
+      "cases": [
+        {
+          "line": 104,
+          "name": "not arrive after restart"
+        }
+      ],
+      "lines": 114
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala": {
+      "cases": [
+        {
+          "line": 86,
+          "name": "remove one unrelated subscription or all subscriptions for the same actor"
+        },
+        {
+          "line": 108,
+          "name": "manage subscriptions"
+        },
+        {
+          "line": 124,
+          "name": "not allow null as subscriber"
+        },
+        {
+          "line": 130,
+          "name": "not allow null as unsubscriber"
+        },
+        {
+          "line": 137,
+          "name": "be able to log unhandled messages"
+        },
+        {
+          "line": 155,
+          "name": "manage log levels"
+        },
+        {
+          "line": 172,
+          "name": "manage sub-channels using classes"
+        },
+        {
+          "line": 198,
+          "name": "manage sub-channels using classes and traits (update on subscribe)"
+        },
+        {
+          "line": 221,
+          "name": "manage sub-channels using classes and traits (update on unsubscribe)"
+        },
+        {
+          "line": 243,
+          "name": "manage sub-channels using classes and traits (update on unsubscribe all)"
+        },
+        {
+          "line": 265,
+          "name": "manage sub-channels using classes and traits (update on publish)"
+        },
+        {
+          "line": 281,
+          "name": "manage sub-channels using classes and traits (unsubscribe classes used with trait)"
+        },
+        {
+          "line": 303,
+          "name": "manage sub-channels using classes and traits (subscribe after publish)"
+        },
+        {
+          "line": 320,
+          "name": "unsubscribe an actor on its termination"
+        },
+        {
+          "line": 349,
+          "name": "unsubscribe the actor, when it subscribes already in terminated state"
+        },
+        {
+          "line": 380,
+          "name": "not allow initializing a TerminatedUnsubscriber twice"
+        },
+        {
+          "line": 397,
+          "name": "unwatch an actor from unsubscriber when that actor unsubscribes from the stream"
+        },
+        {
+          "line": 417,
+          "name": "unwatch an actor from unsubscriber when that actor unsubscribes from channels it subscribed"
+        }
+      ],
+      "lines": 472
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/event/LoggingReceiveSpec.scala": {
+      "cases": [
+        {
+          "line": 75,
+          "name": "decorate a Receive"
+        },
+        {
+          "line": 97,
+          "name": "be added on Actor if requested"
+        },
+        {
+          "line": 131,
+          "name": "not duplicate logging"
+        },
+        {
+          "line": 148,
+          "name": "log with MDC"
+        },
+        {
+          "line": 165,
+          "name": "support various log level"
+        },
+        {
+          "line": 187,
+          "name": "log AutoReceiveMessages if requested"
+        },
+        {
+          "line": 207,
+          "name": "log Supervision events if requested"
+        },
+        {
+          "line": 231,
+          "name": "log DeathWatch events if requested"
+        },
+        {
+          "line": 255,
+          "name": "log LifeCycle events if requested"
+        }
+      ],
+      "lines": 321
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Actor.scala": {
+      "lines": 664
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala": {
+      "lines": 1111
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala": {
+      "lines": 679
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala": {
+      "lines": 266
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    },
+    "actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala": {
+      "lines": 322
+    }
+  },
+  "ref": "v2.0.0"
+}

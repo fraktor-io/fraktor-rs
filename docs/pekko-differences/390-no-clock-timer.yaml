@@ -1,0 +1,7 @@
+category: 環境の違い（単調時計を供給しない系）
+topic: 遷移ハンドラで張った有限タイマの登録
+pekko_source: 該当する系はない
+current_behavior: 時計のない系ではタイマを登録できず、呼び出し直後も無効である。ハンドラが正常に戻ると、新状態を記録したあとに時計の欠如で panic する。既定の catcher の下でハンドラ自身が panic すると、旧状態を保ち、その panic が呼び手に届く（設計 `issue-181-testfsmref.md` §10.4・§10.7 のケース10）
+issue: '#390'
+resolution_plan: 直さない（環境の違い）
+status: —

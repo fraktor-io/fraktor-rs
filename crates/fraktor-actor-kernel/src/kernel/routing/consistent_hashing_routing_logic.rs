@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Routing logic that selects a routee by consistent hashing of a message key.
+
+use alloc::vec::Vec;
+
+use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
+use fraktor_actor_port::sync::LockFactory;
+
+use crate::kernel::message::Message;
+use crate::kernel::routing::{
+  ConsistentHash, ConsistentHashKey, ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentRoutee, Routee,
+  RoutingLogic,
+};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+
+type RingCache = (Vec<Routee>, ConsistentHash<ConsistentRoutee>);
+
+/// Uses consistent hashing to select a routee based on the incoming message.
+///
+/// Mirrors `org.apache.pekko.routing.ConsistentHashingRoutingLogic`
+/// (`routing/ConsistentHashing.scala:161-260`). The hash key is resolved in
+/// Pekko's precedence order:
+///
+/// 1. `hash_mapping` (if defined for the message)
+/// 2. [`ConsistentHashableEnvelope`]
+/// 3. [`ConsistentHashable`](super::ConsistentHashable) attached via
+///    [`Message::from_hashable`]
+///
+/// Messages without a key yield [`Routee::NoRoutee`].
+pub struct ConsistentHashingRoutingLogic {
+  virtual_nodes_factor: u32,
+  hash_mapping: ConsistentHashMapping,
+  cache: LockCell<Option<Arc<RingCache>>>,
+}
+
+impl ConsistentHashingRoutingLogic {
+  /// Creates a `ConsistentHashingRoutingLogic` with `virtual_nodes_factor`
+  /// (`0` resolves to [`ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR`])
+  /// and `hash_mapping`.
+  #[must_use]
+  pub fn new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self {
+    let ring = ConsistentHashRing::new(ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR);
+    let effective = ring.effective_virtual_nodes_factor(virtual_nodes_factor);
+    Self {
+      virtual_nodes_factor: effective,
+      hash_mapping,
+      cache: LockCell::new(SpinLockFactory.new_lock(), "ConsistentHashingRoutingLogic::cache", None),
+    }
+  }
+
+  /// Returns the effective virtual-nodes factor used for the hash ring.
+  #[must_use]
+  pub const fn virtual_nodes_factor(&self) -> u32 {
+    self.virtual_nodes_factor
+  }
+
+  /// Returns a copy with `virtual_nodes_factor`.
+  #[must_use]
+  pub fn with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self {
+    Self::new(virtual_nodes_factor, self.hash_mapping.clone())
+  }
+
+  /// Returns a copy with `hash_mapping`.
+  #[must_use]
+  pub fn with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self {
+    Self::new(self.virtual_nodes_factor, hash_mapping)
+  }
+
+  fn extract_key(&self, message: &Message) -> Option<ConsistentHashKey> {
+    if let Some(key) = self.hash_mapping.map(message) {
+      return Some(key);
+    }
+    if let Some(envelope) = message.downcast_ref::<ConsistentHashableEnvelope>() {
+      return Some(envelope.hash_key().clone());
+    }
+    message.consistent_hash_key()
+  }
+
+  fn ring_for(&self, routees: &[Routee]) -> Arc<RingCache> {
+    let current = self.cache.with(|slot| slot.clone());
+    if let Some(cached) = current {
+      if cached.0.as_slice() == routees {
+        return cached;
+      }
+    }
+    let ring = ConsistentHash::new(routees.iter().cloned().map(ConsistentRoutee::new), self.virtual_nodes_factor);
+    let fresh = Arc::new((routees.to_vec(), ring));
+    let replaced = self.cache.with(|slot| slot.replace(Arc::clone(&fresh)));
+    drop(replaced);
+    fresh
+  }
+}
+
+impl RoutingLogic for ConsistentHashingRoutingLogic {
+  fn select(&self, message: &Message, routees: &[Routee]) -> Routee {
+    if routees.is_empty() {
+      return Routee::NoRoutee;
+    }
+    let Some(key) = self.extract_key(message) else {
+      return Routee::NoRoutee;
+    };
+    let cached = self.ring_for(routees);
+    if cached.1.is_empty() {
+      return Routee::NoRoutee;
+    }
+    cached.1.node_for_key(&key).map_or(Routee::NoRoutee, |entry| entry.routee().clone())
+  }
+}

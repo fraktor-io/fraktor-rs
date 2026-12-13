@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_dead_letter_trampoline.qnt",
+  "source": "crates/fraktor-actor-adaptor-std/tests/std_dead_letter_trampoline_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "std-dead-letter-trampoline-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-adaptor-std/src/dead_letter.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_dead_letter_trampoline_mbt_test",
+  "test": "std_dead_letter_trampoline_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-std/tests/std_dead_letter_trampoline_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

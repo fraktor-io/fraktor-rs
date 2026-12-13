@@ -1,0 +1,7 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: 生成中の JVM の割込み
+pekko_source: '`ActorCell.scala:677-684`、`dungeon/FaultHandling.scala:79-82・92-96・136-145・158-160・220-224・353-359`'
+current_behavior: 原典は Scala の `NonFatal` が除外する `InterruptedException` を `ActorCell.create` で別捕捉し、`FailedFatally` を残して `Thread.currentThread().interrupt()` を復元するため、再生成・再開時に `faultCreate` の `assert(perpetrator == self)` が破れ得る。Rust には JVM の `Thread.interrupt()` と `InterruptedException` に相当する言語・ランタイム機構がなく、`no_std` 核の `FailureCatcher` も割込みを別種として返さない。fraktor は生成時に捕捉した panic を通常の生成失敗（原典の `NonFatal` 経路）と同じ `FailureKind::Initialization` にまとめる（`actor_cell.rs:386-395`、`executor_value.rs:3543-3600・5407-5414・5858-5901`）。疑似的な割込み型は新設せず環境の違いとして扱う
+issue: '#489'
+resolution_plan: 直さない（環境の違い）
+status: —

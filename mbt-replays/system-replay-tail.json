@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/system_replay_tail.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/closed_mailbox_system_messages/system_replay_tail_mbt_test.rs",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::closed_mailbox_system_messages::system_replay_tail_mbt_test::replay_tail_matches_quint",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "fixture": "crates/fraktor-actor/tests/system_replay_tail_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt",
+  "fixture": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-actor",
+  "target": "supervisor_misc_lifecycle_mbt_test",
+  "source": "crates/fraktor-actor/tests/supervisor_misc_lifecycle_mbt_test.rs",
+  "test": "supervisor_misc_lifecycle_runs_replay_on_the_system",
+  "job": "check",
+  "step": "cargo test",
+  "excluded_runs": {
+    "topLevelLogsConfigInsteadOfInitBreaksInvariantTest": "壊した Mode（TopLevelLogsConfigInsteadOfInit）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "childLeaksReservedNameBreaksInvariantTest": "壊した Mode（ChildLeaksReservedName）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "stressProcessesWhileSuspendedBreaksInvariantTest": "壊した Mode（StressProcessesWhileSuspended）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "stressStopsWhileSuspendedBreaksInvariantTest": "壊した Mode（StressStopsWhileSuspended）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "pinnedDetachesOnRestartBreaksInvariantTest": "壊した Mode（PinnedDetachesOnRestart）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "hookReusesOldUidBreaksInvariantTest": "壊した Mode（HookReusesOldUid）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する",
+    "hookAllowsCreateWhileTerminatingBreaksInvariantTest": "壊した Mode（HookAllowsCreateWhileTerminating）の負の対照。supervisor-misc-lifecycle-mutants が Rust 再生で退け、quint test が not(invariant) を検査する"
+  }
+}

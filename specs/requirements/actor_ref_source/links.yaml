@@ -1,0 +1,346 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_source
+domain_code: SAS
+quint:
+  spec: crates/fraktor-stream-kernel/specs/actor_ref_source.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+scenarios:
+  SCN-SAS-001:
+    quint_runs:
+    - ownedOutOfTypeElementFollowsDemandTest
+    - emitReceivedMessagesTest
+    - sequentialPullsPushEachElementOnceTest
+    - reentrantPullDuringPushPushesEachElementOnceTest
+    quint_invariants:
+    - bufferWithinMaxBuffer
+    - emittedInSendOrderWithoutDuplicates
+    - emittedWithinDemand
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    - reentrantPull
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::emit_received_messages_to_the_stream
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::push_directly_without_buffer_round_trip_when_buffer_is_empty_and_demand_exists
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:185-196
+  SCN-SAS-002:
+    quint_runs:
+    - dropHeadKeepsNewestTest
+    - dropTailAndDropBufferTest
+    - overflowFailTest
+    quint_invariants:
+    - bufferWithinMaxBuffer
+    - failStrategiesNeverDrop
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::buffer_when_needed
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:128-163
+  SCN-SAS-003:
+    quint_runs:
+    - zeroBufferDropsWithoutDemandTest
+    quint_invariants:
+    - bufferWithinMaxBuffer
+    - emittedWithinDemand
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:164-177
+  SCN-SAS-004:
+    quint_runs:
+    - drainingCompletionEmitsBufferedThenCompletesTest
+    quint_invariants:
+    - drainingAcceptsNoNewElements
+    - drainingCompletesOnlyWhenEmpty
+    quint_actions:
+    - tellElement
+    - tellControl
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_status_success
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_companion
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::signal_buffered_elements_and_complete_the_stream_after_receiving_a_status_success_with_completion_strategy_draining
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_buffer_elements_after_receiving_status_success
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::complete_and_materialize_the_stream_after_receiving_completion_message
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:103-105
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:114-119
+  SCN-SAS-005:
+    quint_runs:
+    - immediateCompletionDiscardsBufferTest
+    - failureMessageFailsStageTest
+    quint_invariants:
+    - noEmissionAfterStop
+    - failureMessageAlwaysFailsStage
+    quint_actions:
+    - tellElement
+    - tellControl
+    - popMailbox
+    - handleCurrent
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_signal_buffered_elements_but_complete_immediately_the_stream_after_receiving_a_status_success_with_completion_strategy_immediately
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::fail_the_stream_when_receiving_failure_message
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:98-108
+  SCN-SAS-006:
+    quint_runs:
+    - poisonPillIgnoredThenElementEmittedTest
+    quint_invariants:
+    - controlMessagesNeverEmitted
+    quint_actions:
+    - tellPoisonPill
+    - tellElement
+    - tellControl
+    - popMailbox
+    - handleCurrent
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::ignore_poison_pill_and_not_emit_it_as_a_data_element
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::ignore_kill_and_not_emit_it_as_a_data_element
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:76-87
+  SCN-SAS-007:
+    quint_runs:
+    - cancelDropsQueuedAndInFlightThenDeadLettersTest
+    quint_invariants:
+    - noEmissionAfterStop
+    - stopReleasesRefAndQueuedWork
+    quint_actions:
+    - tellElement
+    - popMailbox
+    - cancelDownstream
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::terminate_when_the_stream_is_cancelled
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_0_buffer_space_and_demand_is_signalled
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::not_fail_when_messages_are_sent_after_stream_completion
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:92-96
+  SCN-SAS-008:
+    quint_excluded_reason: アクターのパス名と監督者セルの起動の競合は実行時の配線の性質で、ステージの状態遷移ではない。段 9B の Rust 試験で確かめる（GAP-SAS-002）
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::set_actor_name_equal_to_stage_name
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::be_possible_to_run_immediately_reproducer_of_26714
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::materialize_even_when_the_stream_supervisor_is_not_yet_started
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:67-75
+  SCN-SAS-009:
+    quint_runs:
+    - backpressureStrategyUnsupportedTest
+    quint_invariants:
+    - sourceUsesSupportedOverflow
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_spec.rs::rejects_backpressure_before_materialization
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_mbt_test.rs::actor_ref_source_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-761
+  SCN-SAS-010:
+    quint_runs:
+    - sharedOutOfTypeElementFollowsDemandTest
+    quint_invariants:
+    - emittedWithinDemand
+    - emittedInSendOrderWithoutDuplicates
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-source.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_reads_the_original_type_in_send_order
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::untyped_downstream_borrows_the_shared_string_in_send_order
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_payload_interop_test.rs::integer_map_rejects_the_wrong_type_before_calling_the_mapper
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::actor_ref_source_delivers_owned_out_of_type_value
+    - crates/fraktor-stream-kernel/tests/actor_ref_source_owned_payload_test.rs::both_sources_deliver_owned_strings_before_and_after_sharing
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-127
+negative_control_runs:
+  bugAcceptBackpressureTest:
+    ears_ids:
+    - EARS-SAS-011
+    breaks:
+    - sourceUsesSupportedOverflow
+    mbt_excluded_reason: 負の対照は構築済みのモデル状態に未対応の設定を入れる。Rust の再生は公開コンストラクターへ未対応の設定を渡し、ステージ生成前の拒否を観測する。
+  bugEnqueueBeyondMaxBufferTest:
+    ears_ids:
+    - EARS-SAS-001
+    - EARS-SAS-002
+    - EARS-SAS-003
+    breaks:
+    - bufferWithinMaxBuffer
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugDoublePushOnReentrantPullTest:
+    ears_ids:
+    - EARS-SAS-001
+    - EARS-SAS-004
+    breaks:
+    - emittedInSendOrderWithoutDuplicates
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugKeepQueuedWorkAfterStopTest:
+    ears_ids:
+    - EARS-SAS-009
+    breaks:
+    - stopReleasesRefAndQueuedWork
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugPoisonPillAsElementTest:
+    ears_ids:
+    - EARS-SAS-008
+    breaks:
+    - controlMessagesNeverEmitted
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugDrainAcceptsNewElementTest:
+    ears_ids:
+    - EARS-SAS-005
+    breaks:
+    - drainingAcceptsNoNewElements
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugFailStrategyDropsHeadTest:
+    ears_ids:
+    - EARS-SAS-002
+    breaks:
+    - failStrategiesNeverDrop
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugImmediateFlushesBufferTest:
+    ears_ids:
+    - EARS-SAS-006
+    breaks:
+    - emittedWithinDemand
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugFailureMessageCompletesTest:
+    ears_ids:
+    - EARS-SAS-007
+    breaks:
+    - failureMessageAlwaysFailsStage
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: emit received messages to the stream
+  scenarios:
+  - SCN-SAS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: buffer when needed
+  scenarios:
+  - SCN-SAS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: terminate when the stream is cancelled
+  scenarios:
+  - SCN-SAS-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: not fail when 0 buffer space and demand is signalled
+  scenarios:
+  - SCN-SAS-003
+  - SCN-SAS-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: signal buffered elements and complete the stream after receiving Status.Success
+  scenarios:
+  - SCN-SAS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: signal buffered elements and complete the stream after receiving a Status.Success companion
+  scenarios:
+  - SCN-SAS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: signal buffered elements and complete the stream after receiving a Status.Success with CompletionStrategy.Draining
+  scenarios:
+  - SCN-SAS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: not signal buffered elements but complete immediately the stream after receiving a Status.Success with CompletionStrategy.Immediately
+  scenarios:
+  - SCN-SAS-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: not buffer elements after receiving Status.Success
+  scenarios:
+  - SCN-SAS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: complete and materialize the stream after receiving completion message
+  scenarios:
+  - SCN-SAS-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: fail the stream when receiving failure message
+  scenarios:
+  - SCN-SAS-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: set actor name equal to stage name
+  scenarios:
+  - SCN-SAS-008
+  gaps:
+  - GAP-SAS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: 'be possible to run immediately, reproducer of #26714'
+  scenarios:
+  - SCN-SAS-008
+  gaps:
+  - GAP-SAS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: materialize even when the stream supervisor is not yet started
+  scenarios:
+  - SCN-SAS-008
+  gaps:
+  - GAP-SAS-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: push directly without buffer round-trip when buffer is empty and demand exists
+  scenarios:
+  - SCN-SAS-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: ignore PoisonPill and not emit it as a data element
+  scenarios:
+  - SCN-SAS-006
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: ignore Kill and not emit it as a data element
+  scenarios:
+  - SCN-SAS-006
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSourceSpec.scala
+  case: not fail when messages are sent after stream completion
+  scenarios:
+  - SCN-SAS-007
+gaps:
+- id: GAP-SAS-002
+  kind: runtime-wiring
+  issue: '#1898'
+  ears_ids:
+  - EARS-SAS-010
+  note: ActorRef のパス名と監督者の起動競合（#26714 の再現を含む）は実行時の配線で、Quint の状態遷移に落とさない。段 9B の Rust 試験（actor_ref_source_spec.rs の set_actor_name_equal_to_stage_name・be_possible_to_run_immediately_reproducer_of_26714・materialize_even_when_the_stream_supervisor_is_not_yet_started）で確かめる

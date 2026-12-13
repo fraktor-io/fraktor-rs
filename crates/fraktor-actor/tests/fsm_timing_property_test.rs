@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+mod support {
+  mod split_mix64;
+
+  pub(super) use split_mix64::SplitMix64;
+}
+
+use std::{
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
+  },
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::UnwindCatcher;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::{
+  ActorContext, DeadLetter, Fsm, FsmState, FsmTimeout, FsmView, Props, ReceiveTimeout, ReceiveTimeoutSetting,
+  StateTimeout,
+};
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_port::Clock;
+use support::SplitMix64;
+
+#[derive(Clone, Default)]
+struct ManualClock(Arc<AtomicU64>);
+impl ManualClock {
+  fn now(&self) -> u64 {
+    self.0.load(Ordering::SeqCst)
+  }
+
+  fn advance(&self, ms: u64) {
+    self.0.fetch_add(ms, Ordering::SeqCst);
+  }
+}
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_millis(self.now())
+  }
+}
+
+type Trace = Arc<Mutex<Vec<(u64, u32)>>>;
+struct World {
+  system: ActorSystem,
+  clock: ManualClock,
+  actor: ActorRef,
+  trace: Trace,
+  dead: Arc<AtomicU64>,
+}
+impl World {
+  fn new(factory: impl Fn(ManualClock, Trace) -> Fsm<u8, ()> + Send + Sync + 'static) -> Self {
+    let mut system =
+      ActorSystem::with_failure_catcher("Timing", Arc::new(ChannelBoundary::new()), Arc::new(UnwindCatcher));
+    let clock = ManualClock::default();
+    let trace = Trace::default();
+    system.set_clock(Arc::new(clock.clone()));
+    let (c, t) = (clock.clone(), trace.clone());
+    let actor = system.actor_of(Props::new(move || factory(c.clone(), t.clone())));
+    let dead = Arc::<AtomicU64>::default();
+    let count = dead.clone();
+    let sink = system.function_ref("sink", move |_: Option<&ActorRef>, msg: Message| {
+      if msg.is::<DeadLetter>() {
+        count.fetch_add(1, Ordering::SeqCst);
+      }
+    });
+    system.event_stream().subscribe(Some(sink), EventClass::of::<DeadLetter>());
+    system.run_until_idle();
+    Self { system, actor, clock, trace, dead }
+  }
+
+  fn queue(&self, cmd: impl Send + Sync + 'static) {
+    self.actor.tell(cmd, self.system.dead_letters());
+  }
+
+  fn advance(&mut self, ms: u64) {
+    self.clock.advance(ms);
+    self.system.run_until_idle();
+  }
+}
+
+const NAMES: [&str; 4] = ["*", "", "時計", "regular"];
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+  Single,
+  Delay,
+  Rate,
+}
+#[derive(Clone, Copy, Debug)]
+enum TimerOp {
+  Start(usize, Mode, u64, u32),
+  Cancel(usize),
+  Crash,
+  Ping,
+}
+
+fn timers(clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new();
+  fsm.start_with(0, ());
+  fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+    if let Some(&op) = msg.downcast_ref::<TimerOp>() {
+      match op {
+        | TimerOp::Start(slot, mode, delay, id) => {
+          let payload = Message::new(id);
+          let delay = Duration::from_millis(delay);
+          match mode {
+            | Mode::Single => view.start_single_timer(NAMES[slot], payload, delay),
+            | Mode::Delay => view.start_timer_with_fixed_delay(NAMES[slot], payload, delay),
+            | Mode::Rate => view.start_timer_at_fixed_rate(NAMES[slot], payload, delay),
+          }
+          if !view.is_timer_active(NAMES[slot]) {
+            trace.lock().unwrap().push((clock.now(), u32::MAX));
+          }
+        },
+        | TimerOp::Cancel(slot) => {
+          view.cancel_timer(NAMES[slot]);
+          if view.is_timer_active(NAMES[slot]) {
+            trace.lock().unwrap().push((clock.now(), u32::MAX));
+          }
+        },
+        | TimerOp::Crash => panic!("restart"),
+        | TimerOp::Ping => {},
+      }
+    } else if let Some(&id) = msg.downcast_ref::<u32>() {
+      trace.lock().unwrap().push((clock.now(), id));
+    }
+    Some(FsmState::stay())
+  });
+  fsm
+}
+
+const DEFAULT_TICK_MS: u64 = 10;
+const NANOS_PER_MS: u64 = 1_000_000;
+
+fn wheel_deadline_ms(origin: &mut Option<u64>, at: u64, delay: u64) -> u64 {
+  let start = *origin.get_or_insert(at);
+  if delay == 0 {
+    return at;
+  }
+  let ticks = delay.div_ceil(DEFAULT_TICK_MS);
+  let elapsed = at - start;
+  let base_tick = elapsed.div_ceil(DEFAULT_TICK_MS);
+  start + (base_tick + ticks) * DEFAULT_TICK_MS
+}
+
+fn fixed_rate_next_nanos(origin: &mut Option<u64>, now: u64, period: u64, prev_expected_ms: u64) -> (u64, u64) {
+  let start = *origin.get_or_insert(now);
+  let next_expected_ms = prev_expected_ms + period;
+  if period < DEFAULT_TICK_MS {
+    let first_later_reading = now * NANOS_PER_MS + 1;
+    return ((next_expected_ms * NANOS_PER_MS).max(first_later_reading), next_expected_ms);
+  }
+  let remaining_ms = next_expected_ms.saturating_sub(now);
+  let ticks = remaining_ms / DEFAULT_TICK_MS;
+  let due = if ticks == 0 {
+    now
+  } else {
+    let elapsed = now - start;
+    let base_tick = elapsed.div_ceil(DEFAULT_TICK_MS);
+    start + (base_tick + ticks) * DEFAULT_TICK_MS
+  };
+  (due * NANOS_PER_MS, next_expected_ms)
+}
+
+#[derive(Clone, Copy)]
+struct Reservation {
+  due_nanos: u64,
+  expected_run: u64,
+  seq: usize,
+  period: u64,
+  mode: Mode,
+  id: u32,
+}
+#[test]
+fn named_timer_deliveries_follow_due_time_then_reservation_order() {
+  for seed in 1..=16 {
+    let mut rng = SplitMix64::new(seed);
+    let mut world = World::new(timers);
+    let mut rows: [Option<Reservation>; 4] = [None; 4];
+    let mut origin: Option<u64> = None;
+    let mut seq = 0;
+    let mut expected = Vec::new();
+    for step in 0..128 {
+      let slot = rng.below(4) as usize;
+      let delay = [1, 3, 10, 100, 10000][rng.below(5) as usize];
+      let op = match rng.below(10) {
+        | 0 => TimerOp::Crash,
+        | 1..=2 => TimerOp::Cancel(slot),
+        | 3..=4 => TimerOp::Ping,
+        | n => TimerOp::Start(slot, [Mode::Single, Mode::Delay, Mode::Rate][n as usize % 3], delay, step),
+      };
+      world.queue(op);
+      world.advance(0);
+      match op {
+        | TimerOp::Crash => rows.fill(None),
+        | TimerOp::Cancel(slot) => rows[slot] = None,
+        | TimerOp::Start(slot, mode, period, id) => {
+          seq += 1;
+          let at = world.clock.now();
+          let due_nanos = wheel_deadline_ms(&mut origin, at, period) * NANOS_PER_MS;
+          rows[slot] = Some(Reservation { due_nanos, expected_run: at + period, seq, mode, period, id });
+        },
+        | TimerOp::Ping => {},
+      }
+      let by = rng.below(12);
+      let now = world.clock.now() + by;
+      while let Some((slot, row)) = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| r.map(|r| (i, r)))
+        .filter(|(_, r)| r.due_nanos <= now * NANOS_PER_MS)
+        .min_by_key(|(_, r)| (r.due_nanos, r.seq))
+      {
+        expected.push((now, row.id));
+        seq += 1;
+        rows[slot] = match row.mode {
+          | Mode::Single => None,
+          | Mode::Delay => {
+            let due_nanos = wheel_deadline_ms(&mut origin, now, row.period) * NANOS_PER_MS;
+            Some(Reservation { due_nanos, seq, ..row })
+          },
+          | Mode::Rate => {
+            let (due_nanos, expected_run) = fixed_rate_next_nanos(&mut origin, now, row.period, row.expected_run);
+            Some(Reservation { due_nanos, expected_run, seq, ..row })
+          },
+        };
+      }
+      world.advance(by);
+      assert_eq!(*world.trace.lock().unwrap(), expected, "seed {seed} step {step} {op:?}");
+    }
+    world.system.stop(&world.actor);
+    world.system.run_until_idle();
+    let before = world.dead.load(Ordering::SeqCst);
+    world.advance(10001);
+    assert_eq!(*world.trace.lock().unwrap(), expected);
+    assert_eq!(world.dead.load(Ordering::SeqCst), before);
+  }
+}
+
+#[test]
+fn queued_marks_do_not_survive_cancel_replace_or_restart() {
+  for (cancel, restart) in [(true, false), (false, false), (false, true)] {
+    let mut w = World::new(timers);
+    w.queue(TimerOp::Start(0, Mode::Single, 10, 1));
+    w.advance(0);
+    if restart {
+      w.queue(TimerOp::Crash);
+    }
+    if cancel {
+      w.queue(TimerOp::Cancel(0));
+    } else {
+      w.queue(TimerOp::Start(0, Mode::Single, 20, 2));
+    }
+    w.advance(10);
+    assert!(w.trace.lock().unwrap().is_empty());
+    w.advance(20);
+    let expected = if cancel { vec![] } else { vec![(30, 2)] };
+    assert_eq!(*w.trace.lock().unwrap(), expected);
+  }
+}
+
+// LightArrayRevolverScheduler rounds up to a tick, then checks that the
+// number of ticks fits an Int. The default tick in reference.conf is 10 ms.
+// The over-limit supervision cases are in fsm_timer_max_delay_test.
+#[test]
+fn all_timer_modes_fire_at_the_default_scheduler_limit() {
+  let limit_ms = 10 * i32::MAX as u64;
+  let mut w = World::new(timers);
+  w.advance(1000);
+  for (slot, mode) in [Mode::Single, Mode::Delay, Mode::Rate].into_iter().enumerate() {
+    w.queue(TimerOp::Start(slot, mode, limit_ms, slot as u32));
+  }
+  w.advance(0);
+  w.advance(limit_ms - 1);
+  assert!(w.trace.lock().unwrap().is_empty());
+  w.advance(1);
+  let first = 1000 + limit_ms;
+  assert_eq!(*w.trace.lock().unwrap(), [(first, 0), (first, 1), (first, 2)]);
+  w.advance(limit_ms);
+  let second = first + limit_ms;
+  assert_eq!(*w.trace.lock().unwrap(), [(first, 0), (first, 1), (first, 2), (second, 1), (second, 2)]);
+}
+
+#[test]
+fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
+  for cancel in [false, true] {
+    let mut w = World::new(move |clock, trace| {
+      let mut fsm = Fsm::new();
+      fsm.start_with(0, ());
+      fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+        let id = *msg.downcast_ref::<u32>()?;
+        trace.lock().unwrap().push((clock.now(), id));
+        if id == 0 {
+          view.start_single_timer("zero", Message::new(3u32), Duration::ZERO);
+          ctx.tell(&ctx.self_ref(), 2u32);
+          if cancel {
+            view.cancel_timer("zero");
+          }
+        }
+        Some(FsmState::stay())
+      });
+      fsm
+    });
+    w.queue(0u32);
+    w.queue(1u32);
+    w.advance(0);
+    w.advance(1);
+    let expected: Vec<_> = (0..if cancel { 3 } else { 4 }).map(|id| (0, id)).collect();
+    assert_eq!(*w.trace.lock().unwrap(), expected);
+  }
+}
+
+#[test]
+// Same-name replacement at period zero has a separate regression in #376.
+fn zero_repeat_period_fails_before_the_handler_continues_and_restarts() {
+  for mode in [Mode::Delay, Mode::Rate] {
+    let mut w = World::new(move |clock, trace| {
+      trace.lock().unwrap().push((clock.now(), 0));
+      let mut fsm = Fsm::new();
+      fsm.start_with(0, ());
+      fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, _: &Message, _: &()| {
+        if mode == Mode::Delay {
+          view.start_timer_with_fixed_delay("zero", Message::new(1u32), Duration::ZERO);
+        } else {
+          view.start_timer_at_fixed_rate("zero", Message::new(1u32), Duration::ZERO);
+        }
+        trace.lock().unwrap().push((clock.now(), 1));
+        Some(FsmState::stay())
+      });
+      fsm
+    });
+    w.queue("start");
+    w.advance(0);
+    assert_eq!(*w.trace.lock().unwrap(), [(0, 0), (0, 0)]);
+  }
+}
+
+#[test]
+fn named_and_receive_timeouts_share_deadline_order() {
+  for seed in 1..=16 {
+    let mut rng = SplitMix64::new(seed);
+    let mut w = World::new(|clock, trace| {
+      let mut fsm = Fsm::new();
+      fsm.start_with(0, ());
+      fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+        if let Some(&(named, receive)) = msg.downcast_ref::<(u64, u64)>() {
+          view.start_single_timer("named", Message::new("tick"), Duration::from_millis(named));
+          ctx.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_millis(receive)));
+        } else {
+          let id = if msg.is::<ReceiveTimeout>() { 2 } else { 1 };
+          trace.lock().unwrap().push((clock.now(), id));
+          ctx.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+        }
+        Some(FsmState::stay())
+      });
+      fsm
+    });
+    for step in 0..32 {
+      let named = (1 + rng.below(3)) * DEFAULT_TICK_MS;
+      let receive = (1 + rng.below(3)) * DEFAULT_TICK_MS;
+      w.queue((named, receive));
+      w.advance(0);
+      w.advance(3 * DEFAULT_TICK_MS);
+      let now = w.clock.now();
+      // Both marks are queued before dispatch. The receive timeout is
+      // reserved after the invoking message's state handler has completed.
+      let ids = if named <= receive { [1, 2] } else { [2, 1] };
+      assert_eq!(*w.trace.lock().unwrap(), ids.map(|id| (now, id)), "seed {seed} step {step}");
+      w.trace.lock().unwrap().clear();
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Transition {
+  Stay,
+  Goto(u8),
+  Unhandled,
+  Stop,
+}
+#[derive(Debug, Clone, Copy)]
+enum Timeout {
+  Default,
+  After(u64),
+  Infinite,
+}
+#[derive(Debug, Clone, Copy)]
+struct Move {
+  transition: Transition,
+  timeout: Timeout,
+  // Start a single timer whose handler moves to B. Equal deadlines reproduce
+  // FSMTimingSpec case 8: the named mark precedes the old state mark.
+  named: Option<u64>,
+  stop: bool,
+}
+
+const B: u8 = 2;
+const MISSING: u8 = 3;
+fn states(clock: ManualClock, trace: Trace) -> Fsm<u8, ()> {
+  let mut fsm = Fsm::new();
+  fsm.start_with(0, ());
+  for state in 0..=B {
+    let (clock, trace) = (clock.clone(), trace.clone());
+    let timeout = [None, Some(100), Some(900)][state as usize].map(Duration::from_millis);
+    fsm.when_with_state_timeout(
+      state,
+      timeout,
+      move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+        if msg.is::<StateTimeout>() {
+          trace.lock().unwrap().push((clock.now(), u32::from(state)));
+          return Some(FsmState::goto(0));
+        }
+        if msg == "named" {
+          trace.lock().unwrap().push((clock.now(), 10 + u32::from(state)));
+          return Some(FsmState::goto(B));
+        }
+        let cmd = msg.downcast_ref::<Move>()?;
+        if let Some(delay) = cmd.named {
+          view.start_single_timer("named", Message::new("named"), Duration::from_millis(delay));
+        }
+        if cmd.stop {
+          ctx.stop(&ctx.self_ref());
+        }
+        let next = match cmd.transition {
+          | Transition::Stay => FsmState::stay(),
+          | Transition::Goto(target) => FsmState::goto(target),
+          | Transition::Unhandled => return None,
+          | Transition::Stop => FsmState::stop(),
+        };
+        Some(match cmd.timeout {
+          | Timeout::Default => next,
+          | Timeout::Infinite => next.for_max(FsmTimeout::Infinite),
+          | Timeout::After(delay) => next.for_max(FsmTimeout::After(Duration::from_millis(delay))),
+        })
+      },
+    );
+  }
+  // Last finite registration wins, and a subsequent None preserves it.
+  fsm.when_with_state_timeout(B, Some(Duration::from_millis(300)), |_, _, _, _| None);
+  fsm.when_with_state_timeout(B, None, |_, _, _, _| None);
+  fsm
+}
+
+#[derive(Default)]
+struct StateModel {
+  current: u8,
+  reason: bool,
+  origin: Option<u64>,
+  named: Option<u64>,
+  timeout: Option<u64>,
+  expected: Vec<(u64, u32)>,
+}
+impl StateModel {
+  fn apply(&mut self, cmd: Move, now: u64) {
+    self.timeout = None;
+    if let Some(delay) = cmd.named {
+      self.named = Some(wheel_deadline_ms(&mut self.origin, now, delay));
+    }
+    if matches!(cmd.transition, Transition::Stop) {
+      if !self.reason {
+        self.named = None;
+      }
+      self.reason = true;
+      return;
+    }
+    if let Transition::Goto(target) = cmd.transition {
+      if target == MISSING {
+        if !self.reason {
+          self.named = None;
+        }
+        self.reason = true;
+        return;
+      }
+      self.current = target;
+    }
+    self.reason = false;
+    let selection = if matches!(cmd.transition, Transition::Unhandled) { Timeout::Default } else { cmd.timeout };
+    let delay = match selection {
+      | Timeout::Default => [None, Some(100), Some(300)][self.current as usize],
+      | Timeout::After(ms) => Some(ms),
+      | Timeout::Infinite => None,
+    };
+    self.timeout = delay.map(|ms| wheel_deadline_ms(&mut self.origin, now, ms));
+  }
+
+  // Stop immediately before each expected deadline so early, missing, and
+  // duplicate deliveries are distinguished even on large clock advances.
+  fn advance(&mut self, w: &mut World, by: u64, seed: u64, step: u32) {
+    let end = w.clock.now() + by;
+    while let Some(t) = self.named.into_iter().chain(self.timeout).min().filter(|t| *t <= end) {
+      w.advance(t - w.clock.now() - 1);
+      assert_eq!(*w.trace.lock().unwrap(), self.expected, "early at seed {seed} step {step}");
+      if self.named == Some(t) {
+        self.expected.push((t, 10 + u32::from(self.current)));
+        self.named = None;
+        self.current = B;
+        self.timeout = Some(wheel_deadline_ms(&mut self.origin, t, 300));
+      } else {
+        self.expected.push((t, u32::from(self.current)));
+        self.current = 0;
+        self.timeout = None;
+      }
+      self.reason = false;
+      w.advance(1);
+      assert_eq!(*w.trace.lock().unwrap(), self.expected, "at deadline {t}, seed {seed} step {step}");
+    }
+    w.advance(end - w.clock.now());
+    assert_eq!(*w.trace.lock().unwrap(), self.expected, "seed {seed} step {step}");
+  }
+}
+
+#[test]
+fn selected_state_timeouts_and_stop_reason_follow_transitions() {
+  for seed in 1..=32 {
+    let mut rng = SplitMix64::new(seed);
+    let mut w = World::new(states);
+    let mut model = StateModel::default();
+    for step in 0..96 {
+      let transition = match rng.below(6) {
+        | 0 => Transition::Unhandled,
+        | 1 => Transition::Stay,
+        | n => Transition::Goto((n - 2) as u8),
+      };
+      let delay = [1, 10, 100, 300, 10000][rng.below(5) as usize];
+      let timeout = match rng.below(3) {
+        | 0 => Timeout::Default,
+        | 1 => Timeout::After(delay),
+        | _ => Timeout::Infinite,
+      };
+      let named = (rng.below(3) == 0).then_some(delay);
+      let mut cmd = Move { transition, timeout, named, stop: false };
+      let mut by = [0, 1, 50, 100, 301, 10001][rng.below(6) as usize];
+      if step == 0 {
+        cmd = Move { transition: Transition::Goto(1), timeout: Timeout::Default, named: Some(100), stop: false };
+        by = 700;
+      }
+      w.queue(cmd);
+      w.advance(0);
+      model.apply(cmd, w.clock.now());
+      model.advance(&mut w, by, seed, step);
+    }
+    // Both histories can reach the same final stop. A recorded reason skips
+    // cleanup, leaving exactly one scheduled delivery to the dead actor.
+    let prep = Move {
+      transition: if seed % 2 == 0 { Transition::Goto(MISSING) } else { Transition::Stay },
+      timeout: Timeout::Infinite,
+      named: None,
+      stop: false,
+    };
+    w.queue(prep);
+    w.advance(0);
+    model.apply(prep, w.clock.now());
+    let stop = Move { transition: Transition::Goto(MISSING), named: Some(10), stop: true, ..prep };
+    w.queue(stop);
+    w.advance(0);
+    model.apply(stop, w.clock.now());
+    let before = w.dead.load(Ordering::SeqCst);
+    let wait = model.named.map_or(DEFAULT_TICK_MS, |t| t - w.clock.now());
+    w.advance(wait - 1);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before);
+    w.advance(1);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before + u64::from(model.named.is_some()), "seed {seed}");
+    w.advance(10001);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before + u64::from(model.named.is_some()));
+    assert_eq!(*w.trace.lock().unwrap(), model.expected);
+  }
+}
+
+#[test]
+fn issue368_r10_fsm_state_stop_ending_follows_recorded_stop_reason() {
+  for seed in 1..=32 {
+    let mut rng = SplitMix64::new(seed);
+    let mut w = World::new(states);
+    let mut model = StateModel::default();
+    for step in 0..96 {
+      let transition = match rng.below(6) {
+        | 0 => Transition::Unhandled,
+        | 1 => Transition::Stay,
+        | n => Transition::Goto((n - 2) as u8),
+      };
+      let delay = [1, 10, 100, 300, 10000][rng.below(5) as usize];
+      let timeout = match rng.below(3) {
+        | 0 => Timeout::Default,
+        | 1 => Timeout::After(delay),
+        | _ => Timeout::Infinite,
+      };
+      let named = (rng.below(3) == 0).then_some(delay);
+      let cmd = Move { transition, timeout, named, stop: false };
+      let by = [0, 1, 50, 100, 301, 10001][rng.below(6) as usize];
+      w.queue(cmd);
+      w.advance(0);
+      model.apply(cmd, w.clock.now());
+      model.advance(&mut w, by, seed, step);
+    }
+    let prep = Move {
+      transition: if seed % 2 == 0 { Transition::Goto(MISSING) } else { Transition::Stay },
+      timeout: Timeout::Infinite,
+      named: None,
+      stop: false,
+    };
+    w.queue(prep);
+    w.advance(0);
+    model.apply(prep, w.clock.now());
+    let stop = Move { transition: Transition::Stop, timeout: Timeout::After(5), named: Some(10), stop: false };
+    w.queue(stop);
+    w.advance(0);
+    model.apply(stop, w.clock.now());
+    assert!(w.system.is_actor_terminated(&w.actor), "seed {seed}");
+    let before = w.dead.load(Ordering::SeqCst);
+    let wait = model.named.map_or(DEFAULT_TICK_MS, |t| t - w.clock.now());
+    w.advance(wait - 1);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before, "seed {seed}");
+    w.advance(1);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before + u64::from(model.named.is_some()), "seed {seed}");
+    w.advance(10001);
+    assert_eq!(w.dead.load(Ordering::SeqCst), before + u64::from(model.named.is_some()), "seed {seed}");
+    assert_eq!(*w.trace.lock().unwrap(), model.expected, "seed {seed}");
+  }
+}

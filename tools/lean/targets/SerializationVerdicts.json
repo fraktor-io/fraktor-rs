@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/serialization/serializer_id_verdict.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/SerializationVerdicts.lean",
+    "tools/lean/SerializationVerdicts/*"
+  ],
+  "axioms_file": "SerializationVerdicts/Axioms.lean",
+  "extract": null
+}

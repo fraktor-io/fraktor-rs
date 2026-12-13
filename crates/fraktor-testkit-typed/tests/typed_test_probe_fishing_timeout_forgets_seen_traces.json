@@ -1,0 +1,3 @@
+{
+"bugTimeoutForgetsSeenTest":[{"action":"init","lastResult":[],"lastVerdict":"none","blocks":[],"lastWithin":"none"},{"action":"send(Continue)","lastResult":[],"lastVerdict":"none","blocks":[],"lastWithin":"none"},{"action":"bugTimeoutForgetsSeen","lastResult":[],"lastVerdict":"timeout","blocks":[],"lastWithin":"none"}]
+}

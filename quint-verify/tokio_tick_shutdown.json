@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/tokio_tick_shutdown.qnt",
+  "main": "tokio_tick_shutdown",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

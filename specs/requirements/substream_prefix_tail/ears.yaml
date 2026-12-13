@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_prefix_tail
+domain_code: SPT
+requirements:
+- id: EARS-SPT-001
+  parent: SRS-SPT-001
+  pattern: ubiquitous
+  text: PrefixAndTail および FlatMapPrefix は、常に実行中の先頭残数カウンタを 0 以上かつ初期 n 以下に保ち、負値 n のクランプまたは非負制約に従わなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:282-285
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:31-32
+- id: EARS-SPT-002
+  parent: SRS-SPT-001
+  pattern: event_driven
+  text: FlatMapPrefix で propagateToNestedMaterialization が有効かつ先頭未完了の間に下流キャンセルを受信したとき、ステージはキャンセル原因を保留し、materializeFlow の完了時に必ず入れ子フローへ適用しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-135
+- id: EARS-SPT-003
+  parent: SRS-SPT-001
+  pattern: event_driven
+  text: FlatMapPrefix が入れ子フローの materialize 前に上流失敗・非伝播キャンセル・または postStop の突然終了を迎えたとき、matPromise は未解決のまま残されず NeverMaterializedException または AbruptStageTerminationException で失敗完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:57-63
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:125-128
+- id: EARS-SPT-004
+  parent: SRS-SPT-001
+  pattern: event_driven
+  text: PrefixAndTail の tail サブストリームが未購読のまま CancelTermination モードの購読タイムアウトを迎えたとき、ステージは tailSource とタイマーを閉じて自身を完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:290-307
+- id: EARS-SPT-005
+  parent: SRS-SPT-001
+  pattern: event_driven
+  text: 先頭蓄積完了後にコールバックが再入したとき、PrefixAndTail および FlatMapPrefix は入れ子フローまたは tail の二重 materialize を起こさないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-85
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:330-359

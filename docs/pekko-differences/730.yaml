@@ -1,0 +1,7 @@
+category: 環境の違い（ブロッキング待機の仕組みがない `no_std`）
+topic: '`ActorSystem::close()` の提供範囲'
+pekko_source: '`ActorSystem.scala:682-700・1137-1141`、`ActorSystemSpec.scala:339-343`（ケース 15）'
+current_behavior: 終了を始めて完了を待つ `ActorSystem::close()` は、`std` アダプタでのみ提供する。`no_std` では、アプリが `terminate()` で終了を始め、ActorSystem を駆動しながら `when_terminated()` の Future で完了を確かめられる。`std` の `close()` は、待ちの上限を `CoordinatedShutdownSettings` から読み（既定 60 秒）、待つ間に自分で系を駆動する（#849）。
+issue: '#730'
+resolution_plan: 環境の違いとして確定
+status: —

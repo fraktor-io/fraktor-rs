@@ -1,0 +1,3 @@
+{
+"slotBeforeCallingThreadTest":[{"action":"initSlotBeforeCallingThread","builtinCached":false,"lastId":"","lastTarget":"","lastOrderMismatch":false},{"action":"queryCallingWithSlot","builtinCached":false,"lastId":"calling_with_slot","lastTarget":"pool_slot","lastOrderMismatch":false}]
+}

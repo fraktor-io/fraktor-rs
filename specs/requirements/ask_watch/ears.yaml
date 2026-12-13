@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: ask_watch
+domain_code: SAW
+requirements:
+- id: EARS-SAW-001
+  parent: SRS-SAW-001
+  pattern: ubiquitous
+  text: Flow.ask は、常に応答待ちの要素を parallelism 個以下に保ち、応答を上流の順に下流の要求の範囲で放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1517-1535
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1458-1492
+- id: EARS-SAW-002
+  parent: SRS-SAW-001
+  pattern: event_driven
+  text: 対象アクターが Status.Success で応答したとき、Flow.ask はその中身を応答として扱わなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:622
+- id: EARS-SAW-003
+  parent: SRS-SAW-002
+  pattern: event_driven
+  text: 応答が Status.Failure か ask のタイムアウトで失敗し監督の判断が Stop であるとき、Flow.ask はその例外で直ちにステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1399-1407
+  - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:623
+  - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:712
+- id: EARS-SAW-004
+  parent: SRS-SAW-002
+  pattern: event_driven
+  text: 期待した型でない応答が上流の順の先頭に来て下流の要求で引かれたとき、Flow.ask は ClassCastException を監督の判断に渡し、Stop ならステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1522-1528
+- id: EARS-SAW-005
+  parent: SRS-SAW-002
+  pattern: event_driven
+  text: 監督の判断が Resume で応答が失敗したとき、Flow.ask はその要素だけを飛ばし、後続の応答を上流の順のまま放出し続けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1475-1482
+- id: EARS-SAW-006
+  parent: SRS-SAW-003
+  pattern: event_driven
+  text: 上流の完了前に監視している対象アクターの終了通知を処理したとき、Flow.watch は Watch の名前を持つ WatchedActorTerminatedException で失敗し、Flow.ask は名前を ask()
+    に替えた同じ例外で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1617-1622
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1530-1534
+- id: EARS-SAW-007
+  parent: SRS-SAW-003
+  pattern: ubiquitous
+  text: Flow.watch は、常に対象アクターが生きているうちは要素を変えずに下流の要求の範囲で通さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1626-1630
+- id: EARS-SAW-008
+  parent: SRS-SAW-003
+  pattern: event_driven
+  text: 下流が取り消したとき、Flow.ask と Flow.watch は上流を取り消し、応答待ちの要素を捨て、後から届いた応答を放出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660

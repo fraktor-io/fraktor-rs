@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/actor_timers_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "actor_timers_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/actor_timers.qnt",
+  "test": "actor_timers_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/actor_timers_traces.json"
+}

@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/parallel_executor_lifecycle.qnt",
+  "source": "crates/fraktor-actor/tests/parallel_executor_lifecycle_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "parallel_executor_lifecycle_mbt_test",
+  "test": "parallel_executor_lifecycle_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/parallel_executor_lifecycle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: throttle_token_bucket
+domain_code: STH
+quint:
+  spec: crates/fraktor-stream-kernel/specs/throttle_token_bucket.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+scenarios:
+  SCN-STH-001:
+    quint_runs:
+    - shapingDelayAndUpstreamFinishTest
+    quint_invariants:
+    - tokensWithinBounds
+    - upstreamFinishWaitsForDelayedElem
+    - resumeDoesNotResetBucket
+    quint_actions:
+    - pushWithinBudget
+    - costFnResumeSkip
+    - pushOverBudget
+    - onUpstreamFinish
+    - onTimerEmit
+    mbt_replays:
+    - mbt-replays/stream-throttle-token-bucket.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:69-109
+  SCN-STH-002:
+    quint_runs:
+    - enforcingFailOnDeficitTest
+    quint_invariants:
+    - tokensWithinBounds
+    - enforcingFailsOnDeficit
+    quint_actions:
+    - selectEnforcingMode
+    - refillToken
+    - pushWithinBudget
+    - pushOverBudget
+    mbt_replays:
+    - mbt-replays/stream-throttle-token-bucket.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:91-100
+negative_control_runs:
+  bugTokensExceedBurstTest:
+    ears_ids:
+    - EARS-STH-001
+    breaks:
+    - tokensWithinBounds
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugEnforcingDelaysInsteadOfFailTest:
+    ears_ids:
+    - EARS-STH-002
+    breaks:
+    - enforcingFailsOnDeficit
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugCompleteBeforeDelayedElemEmittedTest:
+    ears_ids:
+    - EARS-STH-003
+    breaks:
+    - upstreamFinishWaitsForDelayedElem
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugResetBucketOnResumeTest:
+    ears_ids:
+    - EARS-STH-004
+    breaks:
+    - resumeDoesNotResetBucket
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: work for the happy case
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: accept very high rates
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: accept very low rates
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: work if there are two throttles in different streams
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: emit single element per tick
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: not send downstream if upstream does not emit element
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: cancel when downstream cancels
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: send elements downstream as soon as time comes
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: burst according to its maximum if enough time passed
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: burst some elements if have enough time
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: throw exception when exceeding throughput in enforced mode
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: properly combine shape and throttle modes
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: work for happy case
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: emit elements according to cost
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: properly combine shape and enforce modes
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: stop on cost calculation function exception with explicit stopping decider
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: stop on cost calculation function exception by default
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: resume on cost calculation function exception in shaping mode
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: resume and complete when the last element fails cost calculation
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: resume on cost calculation function exception in enforcing mode
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: restart on cost calculation function exception like resume
+  scenarios:
+  - SCN-STH-002
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala
+  case: work for real scenario with automatic burst size
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+  case: work for the happy case
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+  case: accept very high rates
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+  case: accept very low rates
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+  case: emit single element per tick
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextThrottleSpec.scala
+  case: emit elements according to cost
+  scenarios:
+  - SCN-STH-001
+  gaps:
+  - GAP-STH-001
+gaps:
+- id: GAP-STH-001
+  kind: unported-stage6
+  issue: '#1893'
+  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6D/6G で実施
+- id: GAP-STH-002
+  kind: cross-stage-dependency
+  issue: '#1895'
+  note: FlowThrottleSpec の groupBy 利用ケースは段 7（#1895）依存

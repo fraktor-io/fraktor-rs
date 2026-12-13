@@ -1,0 +1,6 @@
+{
+"bugBroadcastPullsWithOneMissingTest":[{"action":"initBcast(false, false)","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0},{"action":"bugBroadcastPullsWithOneMissing","out0Open":true,"out1Open":true,"out0Pulled":true,"out1Pulled":false,"inPulled":true,"stageState":0}],
+"bugBroadcastIgnoresEagerCancelTest":[{"action":"initBcast(true, false)","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0},{"action":"bugBroadcastIgnoresEagerCancel","out0Open":true,"out1Open":false,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0}],
+"bugBalanceDropsWaitForAllTest":[{"action":"initBalance(true, false)","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0},{"action":"bugBalanceDropsWaitForAll","out0Open":true,"out1Open":true,"out0Pulled":true,"out1Pulled":false,"inPulled":true,"stageState":0}],
+"bugWireTapCancelsMainTest":[{"action":"initWireTap","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0},{"action":"bugWireTapCancelsMain","out0Open":true,"out1Open":false,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":1}]
+}

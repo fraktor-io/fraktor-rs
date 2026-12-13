@@ -1,0 +1,19 @@
+{
+  "issue": 1385,
+  "tracking_issue": 1385,
+  "behavior": "BoundedPriorityMailbox・BoundedStablePriorityMailbox のキュー（BoundedPriorityQueue）は、メールボックスの手順（門の中で enqueue、門の外で wait_for_room、もう一度 enqueue、閉じるときは drain のあと wake_waiting_senders）で、原典の BoundedBlockingQueue と同じく、満杯の送り手を notFull で待たせ、dequeue で空きができたら先に待った送り手から起こし、起きた送り手は大きさを確かめ直してから入れる",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "module": "bounded_blocking_queue",
+  "run": "putBlocksUntilTakeTest",
+  "replay": "bounded-priority-queue-mailbox",
+  "evidence": {
+    "operation": "容量 2 の BoundedPriorityQueue に、送り手のスレッドが3通を enqueue し（3通目は wait_for_room で待つ）、次に dequeue を1回する",
+    "observation": "dequeue が待っている送り手を起こし、送り手は enqueue をやり直して入れ、キューは [1, 2] になり、待っている送り手は残らない",
+    "pending": {
+      "reach": "再生 bounded-priority-queue-mailbox が、taker の待たない正の run 7本をメールボックスの手順で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "test-1385 と同じ .qnt（invariant は手元の quint run と Apalache の8手・10手で破れない）。CI の記録はまだない",
+      "rust": "再生 bounded-priority-queue-mailbox-mutants が変異3つ（signal_dropped・poll_no_signal・no_recheck）の run を退ける。実装を壊した版（wait_for_room が待たない、wake_waiting_senders が何もしない、優先度を逆にする、enroll せずに戻る）は再生が落とすことを手元で確かめた。CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1385 は移植の issue）。修正前のコミットは無い"
+    }
+  }
+}

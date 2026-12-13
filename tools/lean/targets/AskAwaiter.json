@@ -1,0 +1,17 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/pattern/ask_awaiter.rs",
+    "crates/fraktor-actor-kernel-domain/src/pattern/awaiter_poll.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/AskAwaiter.lean",
+    "tools/lean/AskAwaiter/*",
+    "tools/lean/RestartHistory/Types.lean",
+    "tools/lean/RestartHistory/Funs.lean"
+  ],
+  "axioms_file": "AskAwaiter/Axioms.lean",
+  "extract": null
+}

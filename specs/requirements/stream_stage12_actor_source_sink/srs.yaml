@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_source_sink
+domain_code: TAS
+requirements:
+- id: SRS-TAS-000
+  parent: null
+  title: Pekko v2.0.0 との stream-typed ActorSource・ActorSink 互換
+  description: ActorSource（actorRef・actorRefWithBackpressure）と ActorSink（actorRef・actorRefWithBackpressure）の
+    バッファ・ack 背圧プロトコル・完了ドレイン・失敗即座伝播・キャンセル/アクター終了時の後始末・再入安全性が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:24-108
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:24-114
+- id: SRS-TAS-001
+  parent: SRS-TAS-000
+  title: ActorSource のバッファ上限・ドレイン完了・失敗即座伝播・アクター停止
+  description: ActorSource.actorRef は bufferSize 上限と OverflowStrategy（backpressure 拒否）に従い、
+    completionMatcher で既存バッファをドレインしてから完了し、failureMatcher はドレイン中でも即座に失敗させ、
+    完了・失敗・キャンセル時に実体化アクターを停止しバッファを破棄すること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:28-107
+- id: SRS-TAS-002
+  parent: SRS-TAS-000
+  title: ActorSink の初期化・ack 背圧プロトコル・終了通知 1 回性・対象アクター終了キャンセル
+  description: ActorSink.actorRefWithBackpressure は最初に onInitMessage(ackRef) を送り ack 後に要素を 1 件ずつ送信し、
+    完了時 onCompleteMessage・失敗時 onFailureMessage を高々 1 回送り、対象アクター終了時はストリームをキャンセルし、
+    同期再入 ack でも二重送信を起こさないこと。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113

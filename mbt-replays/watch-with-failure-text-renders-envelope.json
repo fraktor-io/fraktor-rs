@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/watch_with_failure_text.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/watch_with_failure_text_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/erased_watch_message.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "watch_with_failure_text_mbt_test",
+  "test": "watch_with_failure_text_rejects_a_text_that_names_the_envelope",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/watch_with_failure_text_renders_envelope_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

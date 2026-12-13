@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: cancellation_lifecycle
+domain_code: SCL
+quint:
+  spec: crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CancellationStrategySpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+scenarios:
+  SCN-SCL-001:
+    quint_runs:
+    - immediatePropagateFailureTest
+    quint_invariants:
+    - strategyOutcomeMatchesPekko
+    - onCompleteAtMostOnce
+    quint_actions:
+    - cancelImmediate
+    - onCompleteSignal
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_rejects_broken_modes
+    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::propagate_failure_propagates_failure
+    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::fail_stage_fails_if_no_failure_cancellation
+    - crates/fraktor-stream-testkit/tests/flow_on_complete_spec.rs::yield_the_first_error
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:932-951
+    - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala:33-105
+  SCN-SCL-002:
+    quint_runs:
+    - afterDelaySuppressedByCompleteTest
+    quint_invariants:
+    - alternateTerminalSuppressesDelay
+    quint_actions:
+    - cancelScheduleDelay
+    - upstreamComplete
+    - delayTimerExpire
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
+    - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_prevents_further_elements_from_coming_through
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:552
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
+  SCN-SCL-003:
+    quint_runs:
+    - doOnFirstRestartAndDoOnCancelTest
+    quint_invariants:
+    - doOnCancelClassifiesNormalCause
+    - doOnCancelAtMostOnce
+    - doOnFirstBoundedByRestarts
+    quint_actions:
+    - doOnFirstElem
+    - doOnFirstRestart
+    - doOnCancelTrigger
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
+    - crates/fraktor-stream-testkit/tests/flow_do_on_cancel_spec.rs::be_invoked_once_on_downstream_cancellation_on_failure
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnCancel.scala:46-55
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DoOnFirst.scala:34-77
+negative_control_runs:
+  bugPropagateFailureCompletesOnErrorTest:
+    ears_ids:
+    - EARS-SCL-001
+    breaks:
+    - strategyOutcomeMatchesPekko
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugDelayOverridesTerminalTest:
+    ears_ids:
+    - EARS-SCL-002
+    breaks:
+    - alternateTerminalSuppressesDelay
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugDoOnCancelMisclassifiesFailureTest:
+    ears_ids:
+    - EARS-SCL-003
+    breaks:
+    - doOnCancelClassifiesNormalCause
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugOnCompleteFiresTwiceTest:
+    ears_ids:
+    - EARS-SCL-005
+    breaks:
+    - onCompleteAtMostOnce
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+  bugDoOnFirstFiresTwiceWithoutRestartTest:
+    ears_ids:
+    - EARS-SCL-004
+    breaks:
+    - doOnFirstBoundedByRestarts
+    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
+      4B〜4F（#1889）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  case: be invoked once on normal cancellation
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  case: be invoked once on stream completed
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  case: Not be invoked on empty source
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  case: be invoked once on downstream cancellation with no more elements needed
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
+  case: be invoked once on downstream cancellation on failure
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: can only invoke on first
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: will not invoke on empty stream
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: fail the stream when f throws and supervision is Stop
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: fail the stream when f throws and no supervision attribute is set (default
+    Stop)
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: resume drops the first element, does not retry f, and passes the rest through
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: restart re-arms so f is retried on the next element
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnFirstSpec.scala
+  case: restart and continue with pass-through once f succeeds on retry
+  scenarios:
+  - SCN-SCL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+  case: invoke callback on normal completion
+  scenarios:
+  - SCN-SCL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+  case: yield the first error
+  scenarios:
+  - SCN-SCL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+  case: invoke callback for an empty stream
+  scenarios:
+  - SCN-SCL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+  case: 'invoke callback after transform and foreach steps '
+  scenarios:
+  - SCN-SCL-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnCompleteSpec.scala
+  case: yield error on abrupt termination
+  scenarios:
+  - SCN-SCL-001
+gaps:
+- id: GAP-SCL-001
+  issue: '#1896'
+  ears_ids:
+  - EARS-SCL-002
+  reason: SharedKillSwitch を用いる CancellationStrategySpec ケース（:145）は段 8（#1896）で解決する

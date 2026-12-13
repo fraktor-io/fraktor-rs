@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/stash_buffer.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/stash_buffer_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "stash_buffer_mbt_test",
+  "test": "stash_buffer_rejects_a_buffer_that_replaces_the_oldest_on_overflow",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/stash_buffer_replaces_the_oldest_on_overflow_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "role": "negative"
+}

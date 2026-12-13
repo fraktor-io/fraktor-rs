@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: '`no_std` の核の catcher の無い系'
+pekko_source: '`dungeon/FaultHandling.scala:102-108`、`ActorCell.scala:579-581`'
+current_behavior: std では原典どおり捕まえる（std の `ChannelBoundary` が既定の catcher `UnwindCatcher` を返すので、`ActorSystem::new` は既定で捕まえる）。`no_std` の核は `catch_unwind` を持たず、catcher を返さない境界の上で catcher を渡さない系ではどの panic も呼び手まで巻き戻り、次の呼び出しで系が終わる（原典の fatal の道に当てる。`ActorSystem.scala:875-896`）
+issue: '#336'
+resolution_plan: 直さない（環境の違い）
+status: —

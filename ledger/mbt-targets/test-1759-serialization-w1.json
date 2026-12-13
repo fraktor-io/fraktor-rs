@@ -1,0 +1,18 @@
+{
+  "issue": 1759,
+  "tracking_issue": 1759,
+  "behavior": "同じ直列化器の別名を許し、別の値による ID の重複と構築子からの再入で ActorSystem の起動を止める。",
+  "spec": "crates/fraktor-actor/specs/serialization_extension_creation.qnt",
+  "module": "serialization_extension_creation",
+  "run": "twoAliasesSameInstanceTest",
+  "replay": "serialization-extension-creation",
+  "evidence": {
+    "operation": "Quint が生成したトレースの別名と直列化器を ActorSystemSetup に渡し、起動時の拡張読み込みを実行する。",
+    "observation": "識別子の要求順、拡張の公開、再入で保持した失敗を確認する。重複を許す変異と再入後に公開する変異はそれぞれ最初の食い違いで退ける。",
+    "pending": {
+      "reach": "起票後に、Rust の公開の起動経路を再生した CI ジョブを登録する。",
+      "quint": "起票後に、正仕様の検査と変異の反例を掲載した CI ジョブを登録する。",
+      "rust": "起票後に、正負両方のフィクスチャを再生した CI ジョブを登録する。"
+    }
+  }
+}

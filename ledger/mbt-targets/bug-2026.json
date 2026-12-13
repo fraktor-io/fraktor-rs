@@ -1,0 +1,17 @@
+{
+  "issue": 2026,
+  "behavior": "start_default_loggers は、原典の addLogger と同じく各ロガーの購読後に Debug(EventStream(<system>), ..., \"logger <name> started\") を出し、全ロガー開始後に Debug(EventStream(<system>), ..., \"Default Loggers started\") を出す。失敗時は execution host の標準エラーへ \"error while starting up loggers\" とエラー詳細を出力する",
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "module": "event_stream_subscriptions",
+  "run": "startLoggersPublishesDebugTest",
+  "replay": "event-stream-subscriptions-start-debug",
+  "evidence": {
+    "operation": "Debug と Info の各水準で返事をするロガーに対して start_default_loggers を呼ぶ",
+    "observation": "EventStream(<system>) を送り元とする logger Logger started と Default Loggers started の 2 件の Debug が発行され、Debug 水準ではロガー自身もその 2 件を受ける",
+    "pending": {
+      "quint": "bugStartWithoutDebugBreaksTheInvariantTest で not(invariant) を手元の quint test で確かめた。CI の記録はまだない",
+      "rust": "再生 event-stream-subscriptions-mutants が変異 start-without-debug を StartLoggers の段の start_debugs の食い違いで退けることを手元で確かめた。CI の記録はまだない",
+      "before_fix": "Debug 発行と write_standard_err 実装前の状態で startup_stdout_logger_test の 2 件と event_stream_test の 2 件が落ちることを手元で確かめた。CI の記録はまだない"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "issue": 1796,
+  "behavior": "ActorTestKit の系は、渡された setup の FailureDescriptions を保ったまま TestException を載せ、TestException で失敗した typed のアクターの Error に原典の getMessage に当たる文面と型名を入れる。&str・String・箱の Error は今までどおり文面を持ち、どの setup も載せない型は文面を持たない（Pekko v2.0.0 actor/FaultHandling.scala:404-412、actor/dungeon/FaultHandling.scala:256）",
+  "spec": "crates/fraktor-testkit-typed/specs/failure_description.qnt",
+  "module": "failure_description",
+  "run": "bugKitListsNoTestExceptionTest",
+  "replay": "failure-description",
+  "evidence": {
+    "operation": "setup を渡さずに作った ActorTestKit で、TestException::new(\"test exception\") で panic する typed のアクターにメッセージを送る",
+    "observation": "系が発行する Error の message() は test exception、cause_name() は TestException の型名になる。修正前（系が TestException を載せない）は文面が空で、StashSpec の LoggingTestKit の期待が時間切れになった",
+    "reach": {
+      "fixture_key": "testExceptionTest"
+    },
+    "pending": {
+      "quint": "bugKitListsNoTestExceptionTest が quint test で testExceptionDescribed と invariant の破れを示し、quint run（2000 本・6 手・seed 0x1796）で正の仕様に違反が無いことを手元で確かめた。CI の記録はまだない",
+      "rust": "再生 failure-description-kit-lists-no-test-exception が、変異の testExceptionTest を panicWith(\"testException\") で（模型 false、系 true）として退けることを手元の cargo test で確かめた。CI の記録はまだない",
+      "before_fix": "修正前の ActorTestKit::new では、StashSpec の signal PostStop to the latest unstashed behavior on failure が LoggingTestKit の時間切れ（Timeout (3s) waiting for 1 messages）で落ちることを手元で確かめた",
+      "reach": "正の再生（failure-description）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

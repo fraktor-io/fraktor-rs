@@ -1,0 +1,7 @@
+ask: echo:hello
+forward: echo:via-proxy
+collector received: echo:piped
+status failure: division by zero
+collector received failure: division by zero
+status_reply ok: ok(5)
+status_reply err: error(division by zero)

@@ -1,0 +1,18 @@
+{
+  "issue": 1801,
+  "behavior": "log-dead-letters-during-shutdown = off かつ終了型 CoordinatedShutdown 中は dead letter をログせず、log-dead-letters-during-shutdown = on または非終了型（terminate-actor-system = off・reason-overrides）の CoordinatedShutdown ではログを継続する（Pekko v2.0.0 DeadLetterListener.scala:43,53,169-193・DeadLetterListenerShutdownSpec.scala:106-183）",
+  "spec": "crates/fraktor-actor/specs/dead_letter_listener.qnt",
+  "module": "dead_letter_listener",
+  "run": "shutdownOffSuppressesDuringTerminateTest",
+  "replay": "dead-letter-listener",
+  "evidence": {
+    "operation": "dead_letter_listener::init で logDuringShutdown の on/off を選び、Running から TerminatingShutdown・NonTerminatingShutdown・ReasonOverrideNonTerminatingShutdown へ遷移させて dead letter 受信を実行する",
+    "observation": "off かつ TerminatingShutdown のときだけ SuppressedByShutdown となり、on または非終了型・reason-override では Logged となる。終了中にログを出す変異と非終了型でログを止める変異は invariant と負の対照 run で破れる",
+    "pending": {
+      "reach": "shutdownOffSuppressesDuringTerminateTest など DeadLetterListenerShutdownSpec 相当の 4 本の証人 run と 10000 トレースの quint run を手元で通した（Rust 側の DeadLetterListenerShutdownSpec 実装は未移植のため dead_letter_listener_matches_quint_spec は shutdown 遷移を no-op 受理）。CI の run の記録はまだない",
+      "quint": "終了中にログを出す変異と非終了型でログを止める変異の双方が quint run で [violation]、負の対照 run 3 本（bugLogsDuringTerminatingShutdownTest・bugSuppressesNonTerminatingShutdownTest・bugSuppressesReasonOverrideShutdownTest）が quint test で通ることを手元で確認した。CI の run の記録はまだない",
+      "rust": "DeadLetterListenerShutdownSpec は ledger/nodes.yaml 上 unported で #1801 のスコープ外（Rust 製品コード非変更）。dead_letter_listener_matches_quint_spec（9/9）の通過は手元で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の dead_letter_listener.qnt には log-dead-letters-during-shutdown と終了中／非終了型 CoordinatedShutdown の遷移・不変条件が未記述だった。CI の run の記録はまだない"
+    }
+  }
+}

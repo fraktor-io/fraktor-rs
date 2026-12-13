@@ -1,0 +1,3 @@
+{
+"bugUnsubscribeKeepsTargetBreaksInvariantTest":[{"action":"init","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}},{"action":"subscribe(Present({ who: A1 }), At)","observed":{"delivered":{"#set":[]},"mutated":true,"outcome":{"tag":"Changed","value":{"value":true}}}},{"action":"subscribe(Present({ who: A1 }), Bt)","observed":{"delivered":{"#set":[]},"mutated":true,"outcome":{"tag":"Changed","value":{"value":true}}}},{"action":"bugUnsubscribeKeepsTarget(A1, At)","observed":{"delivered":{"#set":[]},"mutated":false,"outcome":{"tag":"Changed","value":{"value":true}}}},{"action":"publish(At)","observed":{"delivered":{"#set":[{"tag":"A1","value":{"#tup":[]}}]},"mutated":false,"outcome":{"tag":"Ok","value":{"#tup":[]}}}}]
+}

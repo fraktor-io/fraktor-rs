@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_behavior_lifecycle.qnt",
+  "main": "typed_behavior_lifecycle",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

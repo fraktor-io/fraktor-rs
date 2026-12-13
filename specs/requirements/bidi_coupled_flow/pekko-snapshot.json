@@ -1,0 +1,114 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 54,
+          "name": "work top/bottom in isolation"
+        },
+        {
+          "line": 69,
+          "name": "work as a Flow that is open on the left"
+        },
+        {
+          "line": 75,
+          "name": "work as a Flow that is open on the right"
+        },
+        {
+          "line": 81,
+          "name": "work when atop its inverse"
+        },
+        {
+          "line": 87,
+          "name": "work when reversed"
+        },
+        {
+          "line": 94,
+          "name": "materialize to its value"
+        },
+        {
+          "line": 104,
+          "name": "combine materialization values"
+        },
+        {
+          "line": 125,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 135,
+          "name": "short circuit identity in atop"
+        },
+        {
+          "line": 148,
+          "name": "semi-shortcuted atop with identity should still work"
+        }
+      ],
+      "lines": 178
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 87,
+          "name": "test interpreter: ${testName(testCase)}"
+        },
+        {
+          "line": 102,
+          "name": "completed out:Source => complete in:Sink"
+        },
+        {
+          "line": 111,
+          "name": "cancel in:Sink => cancel out:Source"
+        },
+        {
+          "line": 129,
+          "name": "error wrapped Sink when wrapped Source errors "
+        },
+        {
+          "line": 140,
+          "name": "support usage with Graphs"
+        }
+      ],
+      "lines": 279
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "allow for cycles"
+        },
+        {
+          "line": 64,
+          "name": "allow for merge cycle"
+        },
+        {
+          "line": 81,
+          "name": "allow for merge preferred cycle"
+        },
+        {
+          "line": 98,
+          "name": "allow for zip cycle"
+        },
+        {
+          "line": 128,
+          "name": "allow for concat cycle"
+        },
+        {
+          "line": 149,
+          "name": "allow for interleave cycle"
+        }
+      ],
+      "lines": 166
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala": {
+      "lines": 326
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala": {
+      "lines": 51
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    }
+  },
+  "ref": "v2.0.0"
+}

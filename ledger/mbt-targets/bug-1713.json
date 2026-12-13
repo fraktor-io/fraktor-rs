@@ -1,0 +1,18 @@
+{
+  "issue": 1713,
+  "behavior": "typed のアクターが stash の unstash の途中で失敗すると、PostStop は失敗したメッセージを扱っていた振る舞いに届く。unstash が入れ子なら、いちばん外の unstash の振る舞いに届く（Pekko の UnstashException がいちばん外で包む）。unstash が戻った後の失敗は、アクターの振る舞いに届く",
+  "spec": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
+  "module": "stash_unstash_failure",
+  "run": "failWhileUnstashingTest",
+  "replay": "stash-unstash-failure",
+  "evidence": {
+    "operation": "StashBuffer に溜めたメッセージを unstash で振る舞いに渡し、2通で振る舞いを替えた後の3通目で panic させる。入れ子の unstash の中でも panic させる",
+    "observation": "PostStop は3通目を扱った振る舞いに届く。入れ子の unstash の中の失敗は、外の unstash の振る舞いに届く",
+    "pending": {
+      "reach": "stash_unstash_failure_replays_the_selected_runs が4つの run を本物の系のアクターで再生することを手元の cargo test で確かめた。CI の run の記録はまだない",
+      "quint": "修正前の形（失敗の後も配達の始めの振る舞いに PostStop を送る）と、いちばん内の振る舞いを覚える形で invariant が破れることを手元の quint run で確かめた。CI の run の記録はまだない",
+      "rust": "stash_unstash_failure_rejects_post_stop_to_the_behavior_the_delivery_began_with と stash_unstash_failure_rejects_post_stop_to_the_innermost_behavior が、変異の版を crash の段で退けることを手元の cargo test で確かめた。CI の run の記録はまだない",
+      "before_fix": "stash_buffer.rs を修正前（振る舞いを預けない）に戻すと、正の再生 stash_unstash_failure_replays_the_selected_runs が crash の段で post_stop 1（配達の始めの振る舞い）を観測して落ち、2つの負の対照も外れることを手元の cargo test で確かめた。CI の run の記録はまだない"
+    }
+  }
+}

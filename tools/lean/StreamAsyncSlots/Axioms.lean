@@ -1,0 +1,17 @@
+import HeavyQueueGuard
+import StreamAsyncSlots
+#print axioms StreamAsyncSlots.Proofs.validate_ok_implies_at_least_one
+#print axioms StreamAsyncSlots.Proofs.validate_rejects_below_one
+#print axioms StreamAsyncSlots.Proofs.new_budget_is_empty
+#print axioms StreamAsyncSlots.Proofs.take_never_exceeds_parallelism
+#print axioms StreamAsyncSlots.Proofs.take_refused_when_full
+#print axioms StreamAsyncSlots.Proofs.release_keeps_bound
+#print axioms StreamAsyncSlots.Proofs.pre_start_queues
+#print axioms StreamAsyncSlots.Proofs.running_dispatches
+#print axioms StreamAsyncSlots.Proofs.stopped_rejects_every_invoke
+#print axioms StreamAsyncSlots.Proofs.stop_is_final
+#print axioms StreamAsyncSlots.Proofs.stopped_never_runs_handler
+#print axioms StreamAsyncSlots.Proofs.pending_head_never_emits
+#print axioms StreamAsyncSlots.Proofs.emit_requires_succeeded_head
+#print axioms StreamAsyncSlots.Proofs.decider_answer_is_cached
+#print axioms StreamAsyncSlots.Proofs.resolved_cache_needs_no_evaluation

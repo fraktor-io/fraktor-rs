@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bounded_queue
+domain_code: SBQ
+requirements:
+- id: SRS-SBQ-000
+  parent: null
+  title: Pekko v2.0.0 との Source.queue 互換
+  description: BoundedSourceQueue と QueueSource の offer の結果、背圧と溢れの扱い、complete と fail、watchCompletion、ステージが止まったときの
+    offer の解決が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:29-183
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:42-237
+- id: SRS-SBQ-001
+  parent: SRS-SBQ-000
+  title: BoundedSourceQueue の offer と終わり
+  description: 容量を超える offer は Dropped、待機中のステージは offer で起こされ、Enqueued の要素は取り消しか失敗が無い限り届き、complete
+    と fail は1度だけ効くこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/BoundedSourceQueue.scala:84-160
+- id: SRS-SBQ-002
+  parent: SRS-SBQ-000
+  title: QueueSource の背圧・完了・watchCompletion
+  description: buffer が満杯のときだけ offer を保留にし、complete は残りを渡し終えてから完了し、止まったときに未処理の offer
+    を解決し、watchCompletion が終わり方と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/QueueSource.scala:76-228

@@ -1,0 +1,9 @@
+{
+  "issue": 395,
+  "tracking_issue": 891,
+  "behavior": "Escalate を選んだ判断と、例外を投げた decider は失敗を publish せず、その上で判断した祖先が一度だけ publish する",
+  "spec": "crates/fraktor-actor/specs/escalate_supervision.qnt",
+  "module": "escalate_supervision",
+  "run": "escalationIsPublishedOnlyWhereItIsDecidedTest",
+  "replay": "escalation-publish"
+}

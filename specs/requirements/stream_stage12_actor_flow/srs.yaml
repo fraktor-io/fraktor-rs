@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_flow
+domain_code: TAF
+requirements:
+- id: SRS-TAF-000
+  parent: null
+  title: Pekko v2.0.0 との stream-typed ActorFlow・MapAsyncPartitioned 互換
+  description: typed ActorRef に対する ActorFlow.ask 系 4 種（ask・askWithContext・askWithStatus・askWithStatusAndContext）と
+    MapAsyncPartitioned（ordered/unordered）の並列度制御・順序保持・例外変換・キャンセル/終了時の in-flight 破棄・再入安全性が
+    Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:31-214
+  - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:39-244
+- id: SRS-TAF-001
+  parent: SRS-TAF-000
+  title: ActorFlow の並列度・投入順出力・文脈保持・StatusReply 展開・SupervisionStrategy と失敗伝播
+  description: ActorFlow.ask 系は parallelism >= 1（既定 2）の in-flight 上限で投入順に応答を放出し、文脈付き変種で元文脈を保持し、
+    StatusReply.Success を展開する。StatusReply.Error（後段 map）および AskTimeoutException→TimeoutException（mapAsync）は
+    ActorAttributes.SupervisionStrategy に従い既定の Stop でストリームを失敗させ、Resume 設定時は失敗要素を破棄して継続し、
+    監視対象アクター終了は WatchedActorTerminatedException("ask()", ref) で失敗させること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:35-213
+- id: SRS-TAF-002
+  parent: SRS-TAF-000
+  title: in-flight 破棄・再入直列化およびパーティション別順序保持
+  description: 下流キャンセルや対象アクター終了時に未完了の in-flight ask を破棄して終了後放出を防ぎ、再入的な応答完了を直列化し、
+    MapAsyncPartitioned では parallelism >= 1 のもとで同一パーティション内の要素順序を保持すること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:41-97
+  - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-90

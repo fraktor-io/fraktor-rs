@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w1
+domain_code: SER
+requirements:
+  - id: SRS-SER-000
+    parent: null
+    title: Pekko v2.0.0 の直列化基盤との互換性
+    description: ActorSystem の起動と既定のバイト配列の直列化に、Pekko v2.0.0 と同じ外部契約を持たせる。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:434-547
+  - id: SRS-SER-001
+    parent: SRS-SER-000
+    title: 直列化器の識別子の一意性
+    description: 別名と型の直接割り当てから参照される直列化器を識別子で引ける。同じインスタンスを複数の別名で登録でき、別のインスタンスが同じ識別子を指定すると起動に失敗する。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:534-547
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:298-319
+  - id: SRS-SER-002
+    parent: SRS-SER-000
+    title: 直列化器のファクトリからの再入
+    description: 直列化器の生成中に SerializationExtension の取得を求めると、同じ失敗を保持して起動を止める。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:598-615
+  - id: SRS-SER-003
+    parent: SRS-SER-000
+    title: 登録されていないファクトリ
+    description: 設定に名前のないファクトリを指定した系は起動できない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:451-455
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:123-134
+  - id: SRS-SER-004
+    parent: SRS-SER-000
+    title: 設定とプログラムによる型割り当て
+    description: 系の型登録表にある名前と具体型を直接割り当てに使う。型に直接割り当てた直列化器と、設定で別名を指定した直列化器を引ける。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:434-475
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:113-121
+  - id: SRS-SER-005
+    parent: SRS-SER-000
+    title: バイト配列の往復
+    description: 既定の割り当てでバイト配列を往復でき、バッファでは位置から残りを読み書きする。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:448-475
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:260-290
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:401-403
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:448-450
+  - id: SRS-SER-006
+    parent: SRS-SER-000
+    title: 割り当てのない型の拒否
+    description: 登録された割り当てを持たないメッセージとアクターの値を拒否する。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:293-323
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:193-204
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:254-258
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:416-418
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:462-464
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:507-518
+  - id: SRS-SER-007
+    parent: SRS-SER-000
+    title: 生成がパニックしたときの終了
+    description: ファクトリがパニックした場合、生成された拡張も系も呼び出し元へ返らない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:598-615
+  - id: SRS-SER-008
+    parent: SRS-SER-000
+    title: 値が欠けているメッセージの直列化
+    description: 値の欠如を識別子 0 と空のバイト列で表し、値がある単位型のメッセージはその型の割り当てで扱う。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:432-442
+  - id: SRS-SER-009
+    parent: SRS-SER-000
+    title: Pekko v2.0.0 のプリミティブの直列化器との互換性
+    description: 既定の設定で、Long・Int・String・ByteString・Boolean を Pekko v2.0.0 と同じ識別子と書式で直列化する。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:27-214
+      - actor/src/main/resources/reference.conf:847-879
+  - id: SRS-SER-010
+    parent: SRS-SER-009
+    title: 既定の割り当て
+    description: reference.conf の割り当ての名前で、5 つの型を識別子 18・19・20・21・35 の直列化器に割り当てる。Java の直列化の設定によらない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/resources/reference.conf:847-879
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:405-414
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:452-460
+  - id: SRS-SER-011
+    parent: SRS-SER-009
+    title: 整数の書式
+    description: Long と Int のバイト配列は固定長の little-endian で書き、先頭から読む。バッファではバッファのバイト順で読み書きする。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:27-102
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:71-115
+  - id: SRS-SER-012
+    parent: SRS-SER-009
+    title: 真偽値のフラグ
+    description: Boolean を 1 と 0 の 1 バイトで書き、それ以外のフラグのバイトを読むと失敗する。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:166-214
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:117-137
+  - id: SRS-SER-013
+    parent: SRS-SER-009
+    title: 文字列の書式
+    description: String を UTF-8 のバイト列で書き、読むときは不正な列を Java の new String(bytes, UTF_8) と同じ単位で置換文字にして失敗しない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:107-127
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:139-161
+  - id: SRS-SER-014
+    parent: SRS-SER-009
+    title: バイト列の書式
+    description: ByteString をどの表現でも連続したバイト列で書き、等しい ByteString として読む。バッファに入りきらないときは入る分を書いてから溢れを返す。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:132-161
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:164-218
+  - id: SRS-SER-015
+    parent: SRS-SER-009
+    title: java.lang の型に Java の直列化器の警告を出さない
+    description: java.lang.String の直列化器を引いても、Java の直列化器の警告を出さない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:481-485
+  - id: SRS-SER-016
+    parent: SRS-SER-009
+    title: 型の違う値の拒否
+    description: プリミティブの直列化器は、受け持つ型でない値を書かずに失敗する。値の欠如は、Long と Int では原典の unbox と同じく 0 として書き、String と ByteString では NullPointer、Boolean では IllegalArgument で拒む。原典の ClassCastException は ClassCast、IllegalArgumentException は IllegalArgument の失敗の種類で表し、利用者は種類で分けられる。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:34-36
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:179-186
+  - id: SRS-SER-017
+    parent: SRS-SER-009
+    title: 識別子の設定
+    description: 組み込みの直列化器は serialization-identifiers の設定から識別子を読む。バイト配列はクラスの名前、プリミティブは primitive-long などの名前を鍵にする。直列化器のファクトリも同じ設定を読める。
+    status: reverse-draft
+    sources:
+      - actor/src/main/resources/reference.conf:881-896
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:275-296
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:32-32
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:177-177

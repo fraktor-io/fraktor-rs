@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_actor_adapter_receive.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_actor_adapter_receive_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-actor-adapter-receive-child-reference-loses-messages",
+    "typed-actor-adapter-receive-logger-drops-name",
+    "typed-actor-adapter-receive-message-before-pending-signals",
+    "typed-actor-adapter-receive-same-replaces-the-behavior",
+    "typed-actor-adapter-receive-unhandled-replaces-the-behavior"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_actor_adapter_receive_mbt_test",
+  "test": "typed_actor_adapter_receive_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_actor_adapter_receive_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

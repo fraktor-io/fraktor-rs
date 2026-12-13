@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_backpressure_source
+domain_code: SAP
+requirements:
+- id: EARS-SAP-001
+  parent: SRS-SAP-001
+  pattern: ubiquitous
+  text: Source.actorRefWithBackpressure は、常に保留できる要素を 1 つに限り、要素を元の型のまま下流へ放出して保留を空にした後にだけ送り手へ ack を送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:57
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:86-92
+- id: EARS-SAP-002
+  parent: SRS-SAP-001
+  pattern: unwanted
+  text: もし前の要素への ack を送る前に次の要素を受け取った場合、Source.actorRefWithBackpressure は Received new element before ack was signaled back
+    の IllegalStateException でステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:73-76
+- id: EARS-SAP-003
+  parent: SRS-SAP-002
+  pattern: event_driven
+  text: completionMatcher が CompletionStrategy.Draining を返すメッセージを受け取ったとき、Source.actorRefWithBackpressure は保留中の要素を放出してから完了し、完了後に届いた要素へ
+    ack を送らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:65-69
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:94-96
+- id: EARS-SAP-004
+  parent: SRS-SAP-002
+  pattern: event_driven
+  text: completionMatcher が CompletionStrategy.Immediately を返すか failureMatcher に合うメッセージを受け取ったとき、Source.actorRefWithBackpressure
+    は保留中の要素を放出せずに直ちに完了または失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:63-64
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:70-71
+- id: EARS-SAP-005
+  parent: SRS-SAP-002
+  pattern: event_driven
+  text: 下流が取り消したとき、Source.actorRefWithBackpressure は保留中の要素と処理前のメッセージを ack なしで捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660

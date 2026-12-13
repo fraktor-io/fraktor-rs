@@ -1,0 +1,165 @@
+type	operation	input	result	output
+Integer	identify	0	ok	19;manifest=false
+Integer	encode	0	ok	00000000
+Integer	decode	00000000	ok	0
+Integer	encode-buffer-BIG_ENDIAN	0	ok	00000000;pos=5
+Integer	encode-buffer-LITTLE_ENDIAN	0	ok	00000000;pos=5
+Integer	encode-buffer-capacity-0	0	error	BufferOverflowException
+Integer	identify	16909060	ok	19;manifest=false
+Integer	encode	16909060	ok	04030201
+Integer	decode	04030201	ok	16909060
+Integer	encode-buffer-BIG_ENDIAN	16909060	ok	01020304;pos=5
+Integer	encode-buffer-LITTLE_ENDIAN	16909060	ok	04030201;pos=5
+Integer	encode-buffer-capacity-0	16909060	error	BufferOverflowException
+Integer	identify	-1	ok	19;manifest=false
+Integer	encode	-1	ok	ffffffff
+Integer	decode	ffffffff	ok	-1
+Integer	encode-buffer-BIG_ENDIAN	-1	ok	ffffffff;pos=5
+Integer	encode-buffer-LITTLE_ENDIAN	-1	ok	ffffffff;pos=5
+Integer	encode-buffer-capacity-0	-1	error	BufferOverflowException
+Integer	identify	-2147483648	ok	19;manifest=false
+Integer	encode	-2147483648	ok	00000080
+Integer	decode	00000080	ok	-2147483648
+Integer	encode-buffer-BIG_ENDIAN	-2147483648	ok	80000000;pos=5
+Integer	encode-buffer-LITTLE_ENDIAN	-2147483648	ok	00000080;pos=5
+Integer	encode-buffer-capacity-0	-2147483648	error	BufferOverflowException
+Long	identify	0	ok	18;manifest=false
+Long	encode	0	ok	0000000000000000
+Long	decode	0000000000000000	ok	0
+Long	encode-buffer-BIG_ENDIAN	0	ok	0000000000000000;pos=9
+Long	encode-buffer-LITTLE_ENDIAN	0	ok	0000000000000000;pos=9
+Long	encode-buffer-capacity-0	0	error	BufferOverflowException
+Long	identify	72623859790382856	ok	18;manifest=false
+Long	encode	72623859790382856	ok	0807060504030201
+Long	decode	0807060504030201	ok	72623859790382856
+Long	encode-buffer-BIG_ENDIAN	72623859790382856	ok	0102030405060708;pos=9
+Long	encode-buffer-LITTLE_ENDIAN	72623859790382856	ok	0807060504030201;pos=9
+Long	encode-buffer-capacity-0	72623859790382856	error	BufferOverflowException
+Long	identify	-1	ok	18;manifest=false
+Long	encode	-1	ok	ffffffffffffffff
+Long	decode	ffffffffffffffff	ok	-1
+Long	encode-buffer-BIG_ENDIAN	-1	ok	ffffffffffffffff;pos=9
+Long	encode-buffer-LITTLE_ENDIAN	-1	ok	ffffffffffffffff;pos=9
+Long	encode-buffer-capacity-0	-1	error	BufferOverflowException
+Long	identify	-9223372036854775808	ok	18;manifest=false
+Long	encode	-9223372036854775808	ok	0000000000000080
+Long	decode	0000000000000080	ok	-9223372036854775808
+Long	encode-buffer-BIG_ENDIAN	-9223372036854775808	ok	8000000000000000;pos=9
+Long	encode-buffer-LITTLE_ENDIAN	-9223372036854775808	ok	0000000000000080;pos=9
+Long	encode-buffer-capacity-0	-9223372036854775808	error	BufferOverflowException
+Boolean	identify	false	ok	35;manifest=false
+Boolean	encode	false	ok	00
+Boolean	decode	00	ok	false
+Boolean	encode-buffer-BIG_ENDIAN	false	ok	00;pos=2
+Boolean	encode-buffer-LITTLE_ENDIAN	false	ok	00;pos=2
+Boolean	encode-buffer-capacity-0	false	error	BufferOverflowException
+Boolean	identify	true	ok	35;manifest=false
+Boolean	encode	true	ok	01
+Boolean	decode	01	ok	true
+Boolean	encode-buffer-BIG_ENDIAN	true	ok	01;pos=2
+Boolean	encode-buffer-LITTLE_ENDIAN	true	ok	01;pos=2
+Boolean	encode-buffer-capacity-0	true	error	BufferOverflowException
+String	identify		ok	20;manifest=false
+String	encode		ok	
+String	decode		ok	
+String	encode-buffer-BIG_ENDIAN		ok	;pos=1
+String	encode-buffer-LITTLE_ENDIAN		ok	;pos=1
+String	encode-buffer-capacity-0		ok	pos=0
+String	identify	U+0041,U+0000,U+00E9,U+1F600	ok	20;manifest=false
+String	encode	U+0041,U+0000,U+00E9,U+1F600	ok	4100c3a9f09f9880
+String	decode	4100c3a9f09f9880	ok	U+0041,U+0000,U+00E9,U+1F600
+String	encode-buffer-BIG_ENDIAN	U+0041,U+0000,U+00E9,U+1F600	ok	4100c3a9f09f9880;pos=9
+String	encode-buffer-LITTLE_ENDIAN	U+0041,U+0000,U+00E9,U+1F600	ok	4100c3a9f09f9880;pos=9
+String	encode-buffer-capacity-0	U+0041,U+0000,U+00E9,U+1F600	error	BufferOverflowException
+byte[]	identify	00ff80	ok	4;manifest=false
+byte[]	encode	00ff80	ok	00ff80
+byte[]	decode	00ff80	ok	00ff80
+byte[]	encode-buffer-BIG_ENDIAN	00ff80	ok	00ff80;pos=4
+byte[]	encode-buffer-LITTLE_ENDIAN	00ff80	ok	00ff80;pos=4
+byte[]	encode-buffer-capacity-0	00ff80	error	BufferOverflowException
+ByteString	identify	00ff80	ok	21;manifest=false
+ByteString	encode	00ff80	ok	00ff80
+ByteString	decode	00ff80	ok	00ff80
+ByteString	encode-buffer-BIG_ENDIAN	00ff80	ok	00ff80;pos=4
+ByteString	encode-buffer-LITTLE_ENDIAN	00ff80	ok	00ff80;pos=4
+ByteString	encode-buffer-capacity-0	00ff80	error	BufferOverflowException
+Integer	decode		error	ArrayIndexOutOfBoundsException
+Integer	decode-buffer-BIG_ENDIAN		error	BufferUnderflowException
+Integer	decode-buffer-LITTLE_ENDIAN		error	BufferUnderflowException
+Integer	decode	00	error	ArrayIndexOutOfBoundsException
+Integer	decode-buffer-BIG_ENDIAN	00	error	BufferUnderflowException
+Integer	decode-buffer-LITTLE_ENDIAN	00	error	BufferUnderflowException
+Integer	decode	010203	error	ArrayIndexOutOfBoundsException
+Integer	decode-buffer-BIG_ENDIAN	010203	error	BufferUnderflowException
+Integer	decode-buffer-LITTLE_ENDIAN	010203	error	BufferUnderflowException
+Integer	decode	0102030405	ok	67305985
+Integer	decode-buffer-BIG_ENDIAN	0102030405	ok	16909060;pos=5
+Integer	decode-buffer-LITTLE_ENDIAN	0102030405	ok	67305985;pos=5
+Integer	encode-wrong-type	Object	error	ClassCastException
+Long	decode		error	ArrayIndexOutOfBoundsException
+Long	decode-buffer-BIG_ENDIAN		error	BufferUnderflowException
+Long	decode-buffer-LITTLE_ENDIAN		error	BufferUnderflowException
+Long	decode	00010203040506	error	ArrayIndexOutOfBoundsException
+Long	decode-buffer-BIG_ENDIAN	00010203040506	error	BufferUnderflowException
+Long	decode-buffer-LITTLE_ENDIAN	00010203040506	error	BufferUnderflowException
+Long	decode	010203040506070809	ok	578437695752307201
+Long	decode-buffer-BIG_ENDIAN	010203040506070809	ok	72623859790382856;pos=9
+Long	decode-buffer-LITTLE_ENDIAN	010203040506070809	ok	578437695752307201;pos=9
+Long	encode-wrong-type	Object	error	ClassCastException
+Boolean	decode		error	ArrayIndexOutOfBoundsException
+Boolean	decode-buffer-BIG_ENDIAN		error	BufferUnderflowException
+Boolean	decode-buffer-LITTLE_ENDIAN		error	BufferUnderflowException
+Boolean	decode-buffer-BIG_ENDIAN	00	ok	false;pos=2
+Boolean	decode-buffer-LITTLE_ENDIAN	00	ok	false;pos=2
+Boolean	decode-buffer-BIG_ENDIAN	01	ok	true;pos=2
+Boolean	decode-buffer-LITTLE_ENDIAN	01	ok	true;pos=2
+Boolean	decode	02	error	IllegalArgumentException
+Boolean	decode-buffer-BIG_ENDIAN	02	error	IllegalArgumentException
+Boolean	decode-buffer-LITTLE_ENDIAN	02	error	IllegalArgumentException
+Boolean	decode	80	error	IllegalArgumentException
+Boolean	decode-buffer-BIG_ENDIAN	80	error	IllegalArgumentException
+Boolean	decode-buffer-LITTLE_ENDIAN	80	error	IllegalArgumentException
+Boolean	decode	ff	error	IllegalArgumentException
+Boolean	decode-buffer-BIG_ENDIAN	ff	error	IllegalArgumentException
+Boolean	decode-buffer-LITTLE_ENDIAN	ff	error	IllegalArgumentException
+Boolean	decode	0100	ok	true
+Boolean	decode-buffer-BIG_ENDIAN	0100	ok	true;pos=2
+Boolean	decode-buffer-LITTLE_ENDIAN	0100	ok	true;pos=2
+Boolean	encode-wrong-type	Object	error	IllegalArgumentException
+String	decode	80	ok	U+FFFD
+String	decode-buffer-BIG_ENDIAN	80	ok	U+FFFD;pos=2
+String	decode-buffer-LITTLE_ENDIAN	80	ok	U+FFFD;pos=2
+String	decode	c0af	ok	U+FFFD,U+FFFD
+String	decode-buffer-BIG_ENDIAN	c0af	ok	U+FFFD,U+FFFD;pos=3
+String	decode-buffer-LITTLE_ENDIAN	c0af	ok	U+FFFD,U+FFFD;pos=3
+String	decode	e180	ok	U+FFFD
+String	decode-buffer-BIG_ENDIAN	e180	ok	U+FFFD;pos=3
+String	decode-buffer-LITTLE_ENDIAN	e180	ok	U+FFFD;pos=3
+String	decode	e18041	ok	U+FFFD,U+0041
+String	decode-buffer-BIG_ENDIAN	e18041	ok	U+FFFD,U+0041;pos=4
+String	decode-buffer-LITTLE_ENDIAN	e18041	ok	U+FFFD,U+0041;pos=4
+String	decode	eda080	ok	U+FFFD
+String	decode-buffer-BIG_ENDIAN	eda080	ok	U+FFFD;pos=4
+String	decode-buffer-LITTLE_ENDIAN	eda080	ok	U+FFFD;pos=4
+String	decode	eda041	ok	U+FFFD,U+0041
+String	decode-buffer-BIG_ENDIAN	eda041	ok	U+FFFD,U+0041;pos=4
+String	decode-buffer-LITTLE_ENDIAN	eda041	ok	U+FFFD,U+0041;pos=4
+String	decode	f09080	ok	U+FFFD
+String	decode-buffer-BIG_ENDIAN	f09080	ok	U+FFFD;pos=4
+String	decode-buffer-LITTLE_ENDIAN	f09080	ok	U+FFFD;pos=4
+String	decode	f4908080	ok	U+FFFD,U+FFFD,U+FFFD,U+FFFD
+String	decode-buffer-BIG_ENDIAN	f4908080	ok	U+FFFD,U+FFFD,U+FFFD,U+FFFD;pos=5
+String	decode-buffer-LITTLE_ENDIAN	f4908080	ok	U+FFFD,U+FFFD,U+FFFD,U+FFFD;pos=5
+String	decode	61e282ac	ok	U+0061,U+20AC
+String	decode-buffer-BIG_ENDIAN	61e282ac	ok	U+0061,U+20AC;pos=5
+String	decode-buffer-LITTLE_ENDIAN	61e282ac	ok	U+0061,U+20AC;pos=5
+String	encode-wrong-type	Object	error	ClassCastException
+AddressFromUriString	parse	pekko://system	ok	U+0073,U+0079,U+0073,U+0074,U+0065,U+006D;host=None;port=None
+AddressFromUriString	parse	pekko://system@www.example.:2552	ok	U+0073,U+0079,U+0073,U+0074,U+0065,U+006D;host=Some(www.example.);port=Some(2552)
+AddressFromUriString	parse	pekko://system@www.example:2552	ok	U+0073,U+0079,U+0073,U+0074,U+0065,U+006D;host=Some(www.example);port=Some(2552)
+AddressFromUriString	parse	pekko://sys%40tem	error	MalformedURLException
+AddressFromUriString	parse	pekko://system@bad%2G:2552	error	MalformedURLException
+AddressFromUriString	parse	pekko://sys%2Gtem	error	MalformedURLException
+AddressFromUriString	parse	pekko://sys%	error	MalformedURLException
+AddressFromUriString	parse	pekko://sys%C3tem	error	MalformedURLException
+AddressFromUriString	parse	pekko://sys%ED%A0%80tem	error	MalformedURLException

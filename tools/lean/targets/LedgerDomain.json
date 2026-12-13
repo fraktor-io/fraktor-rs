@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "tools/ledger-domain/*"
+  ],
+  "lean_paths": [
+    "tools/lean/ledger-domain/*"
+  ],
+  "axioms_file": "ledger-domain/LedgerDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/ledger-domain",
+    "start_from": "crate::domain::rollup_problems::is_done,crate::domain::rollup_problems::RollupProblems::of,crate::domain::count_problems::CountProblems::of,crate::domain::count_problems::CountProblems::green_counts_clean,crate::domain::goal_tally::GoalTally::start,crate::domain::goal_tally::GoalTally::add,crate::domain::goal_tally::GoalTally::is_complete",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LedgerDomain.llbc",
+    "aeneas_flags": [
+      "-all-computable",
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/ledger-domain/LedgerDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/ledger-domain/LedgerDomain/Funs.lean"
+      }
+    ]
+  },
+  "src_dir": "ledger-domain"
+}

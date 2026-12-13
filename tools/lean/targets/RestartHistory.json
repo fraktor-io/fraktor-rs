@@ -1,0 +1,43 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/*",
+    "crates/fraktor-actor-kernel-domain/src/supervision/restart_history.rs",
+    "crates/fraktor-actor-kernel-domain/src/supervision/retry_limit.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/RestartHistory.lean",
+    "tools/lean/RestartHistory/*",
+    "tools/lean/CoreTime.lean"
+  ],
+  "axioms_file": "RestartHistory/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": null,
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RestartHistory.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/RestartHistory/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/RestartHistory/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/RestartHistory/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/RestartHistory/FunsExternal_Template.lean"
+      }
+    ]
+  }
+}

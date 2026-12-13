@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-08-pr-2132-lean-charon-token-bucket-path",
+  "detected_at": "2026-12-08",
+  "summary": "PR #2132 の pekko.util 再配置で lean-verify.yml の TokenBucket Charon 抽出パス追従漏れを PR CI の Lean Verify がマージ前に捕捉",
+  "detection_stage": "ci-pr",
+  "detection_method": "lean",
+  "target": "tools/lean/TokenBucket/",
+  "prevented_before_merge": true,
+  "is_negative_control": false,
+  "issue": 2119,
+  "pr": 2132,
+  "evidence": {
+    "detail": "PR #2132 の commit c9411fdcf に対する Lean Verify (run 48096090789) の Charon ステップが旧パス crate::kernel::token_bucket::token_bucket_value::TokenBucket::offer の未解決を検出し、commit fad64a099 で修正してマージした",
+    "commit": "c9411fdcf36d57c505edfa27c485fb0cc19685da",
+    "fix_commit": "fad64a099ca9dc8b581b1c1c15148618011c1d6f",
+    "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/48096090789/job/147582478149",
+    "log_excerpt": "warning: failed to resolve item path `crate::kernel::token_bucket::token_bucket_value::TokenBucket::offer`: path `crate::kernel::token_bucket` does not correspond to any item"
+  }
+}

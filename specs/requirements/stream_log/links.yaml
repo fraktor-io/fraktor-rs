@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_log
+domain_code: SLG
+quint:
+  spec: crates/fraktor-stream-kernel/specs/stream_log.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+scenarios:
+  SCN-SLG-001:
+    quint_runs:
+    - defaultLevelsDebugEachElementThenFinishTest
+    quint_invariants:
+    - recordLevelMatchesConfiguredLevel
+    - eachPushedElementLoggedOnce
+    - atMostOneTerminationRecord
+    quint_actions:
+    - downstreamPull
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1704
+  SCN-SLG-002:
+    quint_runs:
+    - disabledElementLoggingSkipsExtractTest
+    quint_invariants:
+    - offLevelProducesNoRecord
+    - extractNotEvaluatedWhenElementLoggingOff
+    quint_actions:
+    - downstreamPull
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1671
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1718
+  SCN-SLG-003:
+    quint_runs:
+    - attributeLevelsAndMarkerTest
+    quint_invariants:
+    - markerOnlyOnElementRecordsWithMarker
+    - recordLevelMatchesConfiguredLevel
+    quint_actions:
+    - downstreamPull
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1825
+  SCN-SLG-004:
+    quint_runs:
+    - upstreamFailureErrorLevelLogsCauseTest
+    quint_invariants:
+    - failureRecordFormFollowsLevel
+    quint_actions:
+    - upstreamFail
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
+  SCN-SLG-005:
+    quint_runs:
+    - customAdapterIsRecordSourceTest
+    quint_invariants:
+    - recordSourceMatchesAdapter
+    quint_actions:
+    - downstreamPull
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
+  SCN-SLG-006:
+    quint_runs:
+    - extractFailureResumeSkipsEveryElementTest
+    - extractFailureStopFailsStageTest
+    quint_invariants:
+    - resumeDeciderNeverFailsOnExtract
+    quint_actions:
+    - downstreamPull
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
+  SCN-SLG-007:
+    quint_runs:
+    - downstreamCancelLogsOnceAndDropsPendingTest
+    quint_invariants:
+    - noRecordAfterStop
+    - atMostOneTerminationRecord
+    quint_actions:
+    - downstreamPull
+    - downstreamCancel
+    mbt_replays:
+    - mbt-replays/stream-log.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1706-1716
+negative_control_runs:
+  bugIgnoreLevelAttributesTest:
+    ears_ids:
+    - EARS-SLG-001
+    breaks:
+    - recordLevelMatchesConfiguredLevel
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugEvaluateExtractWhenOffTest:
+    ears_ids:
+    - EARS-SLG-002
+    breaks:
+    - extractNotEvaluatedWhenElementLoggingOff
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugErrorFormAtNonErrorLevelTest:
+    ears_ids:
+    - EARS-SLG-003
+    breaks:
+    - failureRecordFormFollowsLevel
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugReentrantDownstreamFinishRecordTest:
+    ears_ids:
+    - EARS-SLG-004
+    breaks:
+    - atMostOneTerminationRecord
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugFailOnExtractUnderResumeTest:
+    ears_ids:
+    - EARS-SLG-005
+    breaks:
+    - resumeDeciderNeverFailsOnExtract
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugMarkerOnFinishRecordTest:
+    ears_ids:
+    - EARS-SLG-006
+    breaks:
+    - markerOnlyOnElementRecordsWithMarker
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugRecordAfterCancelTest:
+    ears_ids:
+    - EARS-SLG-004
+    breaks:
+    - noRecordAfterStop
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugIgnoreCustomAdapterTest:
+    ears_ids:
+    - EARS-SLG-007
+    breaks:
+    - recordSourceMatchesAdapter
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: debug each element
+  scenarios:
+  - SCN-SLG-001
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: debug each element
+  scenarios:
+  - SCN-SLG-001
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: allow disabling element logging
+  scenarios:
+  - SCN-SLG-002
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: allow disabling element logging
+  scenarios:
+  - SCN-SLG-002
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: allow extracting value to be logged
+  scenarios:
+  - SCN-SLG-001
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: allow extracting value to be logged
+  scenarios:
+  - SCN-SLG-001
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: log upstream failure
+  scenarios:
+  - SCN-SLG-004
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: log upstream failure
+  scenarios:
+  - SCN-SLG-004
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: allow passing in custom LoggingAdapter
+  scenarios:
+  - SCN-SLG-005
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: allow passing in custom LoggingAdapter
+  scenarios:
+  - SCN-SLG-005
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: allow configuring log levels via Attributes
+  scenarios:
+  - SCN-SLG-003
+  - SCN-SLG-004
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: allow configuring log levels via Attributes
+  scenarios:
+  - SCN-SLG-003
+  - SCN-SLG-004
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala
+  case: follow supervision strategy when exception thrown
+  scenarios:
+  - SCN-SLG-006
+  gaps:
+  - GAP-SLG-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala
+  case: follow supervision strategy when exception thrown
+  scenarios:
+  - SCN-SLG-006
+  gaps:
+  - GAP-SLG-001
+gaps:
+- id: GAP-SLG-001
+  kind: unported-stage9
+  issue: '#1898'
+  note: 段 9A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 9B 以降で実施
+- id: GAP-SLG-002
+  kind: log-format
+  issue: '#1898'
+  ears_ids:
+  - EARS-SLG-007
+  note: '記録の文言（[name] Element: … の書式）とロガーの名前の文字列、javadsl の同名ケースは Quint の状態に落とさない。段 9B の Rust 試験で確かめる'

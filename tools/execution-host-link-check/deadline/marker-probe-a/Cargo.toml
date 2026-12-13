@@ -1,0 +1,7 @@
+[package]
+name = "marker-probe-a"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "A marker static declared as define_execution_host! declares it, for the marker probe."

@@ -1,0 +1,18 @@
+{
+  "issue": 1771,
+  "behavior": "deployment の節の resizer を持つ Pool を FromConfig で作ると、節の resizer を持ったまま Pool になり、開始の初期の resize が節の nr-of-instances（既定 1）を resizer の lower-bound まで増やす（原典 ActorRefProvider.scala:728-731、Resizer.scala:295-300、ResizerSpec.scala:144-158「be possible to define in configuration」）",
+  "spec": "crates/fraktor-actor/specs/resizable_pool.qnt",
+  "module": "resizable_pool",
+  "run": "sectionPoolStartsAtLowerBoundTest",
+  "replay": "resizable-pool",
+  "evidence": {
+    "operation": "round robin の節に lower-bound 2・upper-bound 4・messages-per-resize 2 の resizer を書き、nr-of-instances を書かずに FromConfig で Pool を作り、走らせてから通常のメッセージを1通送ってまた走らせる",
+    "observation": "開始の直後の routee は 2 本で、1通目の後も 2 本のまま（counter 1 は resize の時ではない）",
+    "pending": {
+      "reach": "再生 resizable-pool が sectionPoolStartsAtLowerBoundTest を本物の Deployer と FromConfig の Pool で再生する。CI の記録はまだない",
+      "quint": "bugSectionResizerDroppedTest が、節の resizer を落とした mode で expect(not(invariant)) を示す（startsAtLowerBound が破れ、routee は 1 本）。CI の記録はまだない",
+      "rust": "再生 resizable-pool-section-resizer-dropped が、initFromSection の段で、変異モデルの 1 本と Rust の 2 本の食い違いとして再生を退ける。CI の記録はまだない",
+      "before_fix": "#1771 の振る舞いは #1357（PR #1932）の初期の resize で直り、この PR はその仕様と再生を足す。#1932 の前の main（節の resizer は Pool に載るが resize しない）では、再生の Pool の初期の routee は 1 本で、正の run が initFromSection の段で食い違う"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/async_callback_map.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/async_callback_map_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/async_callback_map_decider_twice_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "async_callback_map_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "async_callback_map_rejects_a_decider_asked_twice_for_one_failure"
+}

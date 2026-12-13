@@ -1,0 +1,9 @@
+{
+  "issue": 445,
+  "tracking_issue": 884,
+  "behavior": "system message の再生の途中で閉じたとき、再生列の残りを dead letters へ流す",
+  "spec": "crates/fraktor-actor/specs/system_replay_tail.qnt",
+  "module": "system_replay_tail",
+  "run": "replayTailTest",
+  "replay": "system-replay-tail"
+}

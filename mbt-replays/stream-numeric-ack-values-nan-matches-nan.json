@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/numeric_ack_values.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/numeric_ack_values_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/numeric_ack_values_nan_matches_nan_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "numeric_ack_values_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "numeric_ack_values_reject_a_nan_that_matches_itself"
+}

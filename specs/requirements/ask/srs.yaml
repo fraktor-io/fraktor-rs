@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: ask
+domain_code: ASK
+requirements:
+  - id: SRS-ASK-000
+    parent: null
+    title: Pekko v2.0.0 との ask・pipeTo 振る舞い互換
+    description: ask・ActorSelection への ask・一時返信アドレス・pipeTo について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:33-290
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:27-104
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:365-467
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:28-53
+  - id: SRS-ASK-001
+    parent: SRS-ASK-000
+    title: ask 開始時の宛先・タイムアウト検証と基本応答
+    description: ask 開始時に宛先の状態とタイムアウト値を Pekko v2.0.0 の順序で検証し、有効な要求のみ配送して応答または期限切れで完了すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:371-383
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:34-92
+  - id: SRS-ASK-002
+    parent: SRS-ASK-000
+    title: ActorSelection 経由の ask と Identify
+    description: ActorSelection への期限付き ask は、スケジューラが終了済みなら送信前にタイムアウトの予約に失敗し、生存中のアクターへの Identify では対象の ActorRef を含む応答を返すこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:682-685
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:181-185
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:225-238
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:128-136
+  - id: SRS-ASK-003
+    parent: SRS-ASK-000
+    title: /temp 一時返信コンテナの選択経路制御
+    description: /temp 配下の ActorSelection は進行中 ask の登録済み子名1段のみに到達し、終了済み ask・ワイルドカード・親参照・不在の子・孫パスへは到達しないこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:554-555
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:608-618
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:138-225
+  - id: SRS-ASK-004
+    parent: SRS-ASK-000
+    title: 一時返信アドレスの寿命・DeathWatch・停止・遅延応答
+    description: 一時返信アドレス（PromiseActorRef 等）は応答・期限切れ・停止で1回だけ完了して全監視者へ通知し、完了後の遅延応答を deadLetters へ送ること。ScatterGather は問い合わせを送る routee にだけ期限を予約し、先に完了した結果を依頼元へ返すこと。routee が所属する系に期限を置き、標準スケジューラがその系の終了時に未発火の予約を破棄しても、未完了の返信参照はそれだけで完了しないこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:593-679
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:724-746
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-246
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-76
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
+  - id: SRS-ASK-005
+    parent: SRS-ASK-000
+    title: ask と pipeTo のタイムアウト競合とシステム終了
+    description: ask に複数の pipeTo を結んだとき完了前後を問わず各宛先へ1回ずつ結果が届くこと。標準スケジューラをもつ ask 先の系が終了すれば未発火の期限タイマーが破棄され、終了後も有効な返信参照への応答は別の稼働中の系の pipeTo 宛先に届くこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-745
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  - id: SRS-ASK-006
+    parent: SRS-ASK-000
+    title: pipeTo・pipeToSelection・forward による結果と送信者の伝播
+    description: pipeTo と pipeToSelection が成功値および Status.Failure を送信者付きで配送し、多段 forward 連鎖が元の送信者（tell・ask）を保持すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:30-53
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:155-162
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:27-104

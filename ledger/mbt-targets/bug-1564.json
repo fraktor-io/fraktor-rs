@@ -1,0 +1,18 @@
+{
+  "issue": 1564,
+  "behavior": "dispatcher の実行器が切符を 2 回断ったとき、断った予約がまだ列で待つなら取り下げて mailbox を idle にし（I15）、その予約が別の切符でもう走っていたり mailbox の無い仕事の切符だったり、系の終了が手で回していたりするなら、新しい予約を取り下げずに slot が切符を預かり、待つ仕事がどれも切符を持つ",
+  "spec": "crates/fraktor-actor/specs/dispatcher_tickets.qnt",
+  "module": "dispatcher_tickets",
+  "run": "takenReservationKeepsATicketTest",
+  "replay": "dispatcher-tickets",
+  "evidence": {
+    "operation": "同じ slot の mailbox a と b に送り、a の予約の切符を渡す途中で b の切符が a の run を走らせ、a が再び予約した後に、a の最初の切符を実行器が 2 回断る",
+    "observation": "断りは報告され、a の新しい予約は列に残り、slot は切符を 1 枚預かる（b の run の切符）。直す前の形は a の新しい予約を取り下げ、a の bit を下げ、切符を預からない",
+    "pending": {
+      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）。手元では quint verify --max-steps 5 で変異 takes_by_mailbox と takes_back_while_terminating がどちらも不変条件を破った",
+      "rust": "負の対照（dispatcher-tickets-takes-by-mailbox、dispatcher-tickets-takes-back-while-terminating）は手元で再生が refuseA の段で変異を退けた。CI の URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "before_fix": "ManualExecutor::hand_over を修正前の形（take_runs_of で mailbox の run をすべて取り下げ、切符を預からない）に戻すと、正の再生 dispatcher_tickets_replay が takenReservationKeepsATicketTest で落ちた（手元）。CI の記録はまだない",
+      "reach": "正の再生（dispatcher-tickets）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

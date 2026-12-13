@@ -1,0 +1,7 @@
+t=0ms: pre_start scheduled FirstTick (500ms) and Superseded (300ms)
+t=100ms: replaced timer key=replace-key active=true
+t=300ms: received Replaced (prior timer for key was superseded)
+t=500ms: received FirstTick -> started fixed-delay Tick (1000ms)
+t=1510ms: received Tick #1
+t=2510ms: received Tick #2
+t=2510ms: cancelled timer key=tick-key active=false

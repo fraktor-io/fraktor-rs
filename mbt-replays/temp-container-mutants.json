@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/temp_container.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/temp_container_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::actor_selection::tests::temp_container_mbt_test::rust_rejects_traces_that_reach_an_ended_or_walked_address"
+}

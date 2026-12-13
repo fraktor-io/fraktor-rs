@@ -1,0 +1,3 @@
+before failure: hello before
+failure: boss restarted
+after restart: hello after

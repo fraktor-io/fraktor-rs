@@ -1,0 +1,3 @@
+{
+"defaultLoggersTakeItOffTest":[{"action":"init","subs":[],"level":0},{"action":"startStdoutLogger","subs":[1,2],"level":2},{"action":"startDefaultLoggersWith(\"none\", false)","subs":[1,2],"level":3},{"action":"stopDefaultLoggersWith(\"none\")","subs":[1,2],"level":2}]
+}

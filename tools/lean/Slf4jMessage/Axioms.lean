@@ -1,0 +1,13 @@
+import HeavyQueueGuard
+import Slf4jMessage.Proofs
+
+#print axioms Slf4jMessage.Proofs.tracing_present_message_is_logged
+#print axioms Slf4jMessage.Proofs.tracing_error_takes_real_cause_message
+#print axioms Slf4jMessage.Proofs.tracing_warning_takes_any_cause_message
+#print axioms Slf4jMessage.Proofs.tracing_info_and_debug_write_null
+#print axioms Slf4jMessage.Proofs.typed_present_message_is_kept
+#print axioms Slf4jMessage.Proofs.typed_error_takes_real_cause_message
+#print axioms Slf4jMessage.Proofs.typed_warning_takes_any_cause_message
+#print axioms Slf4jMessage.Proofs.typed_info_and_debug_format_null
+#print axioms Slf4jMessage.Proofs.missing_reads_as_empty
+#print axioms Slf4jMessage.Proofs.typed_text_and_pattern_read_missing_as_empty

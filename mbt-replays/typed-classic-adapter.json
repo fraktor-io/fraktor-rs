@@ -1,0 +1,34 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_classic_adapter.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_classic_adapter_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-classic-adapter-drop-cancels-message",
+    "typed-classic-adapter-forgets-typed-children-on-restart",
+    "typed-classic-adapter-rejects-raw",
+    "typed-classic-adapter-rejects-typed-raw",
+    "typed-classic-adapter-stops-classic-children",
+    "typed-classic-adapter-unwatches-after-signal"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter_state.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/typed_children.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/classic_message_ref.rs",
+    "crates/fraktor-actor-typed/src/adapter/classic_actor_ref_ops.rs",
+    "crates/fraktor-actor-typed/src/adapter/classic_actor_system_ops.rs",
+    "crates/fraktor-actor-typed/src/adapter/props_adapter.rs",
+    "crates/fraktor-actor-typed/src/adapter/typed_actor_context_ops.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_classic_adapter_mbt_test",
+  "test": "typed_classic_adapter_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_classic_adapter_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

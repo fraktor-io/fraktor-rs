@@ -1,0 +1,36 @@
+{
+  "issue": 1282,
+  "behavior": "実行ホストが呼び手の文脈を名付ける（context_id が Some の）host では、Switch の action・fold の枝・locked の中から同じ Switch のロックを取る操作を呼んでも、原典の再入できるモニタと同じく戻り、別の文脈は外側の操作が戻るまで待つ。context_id が None の host（no_std の NoopExecutionHost など）では入り直しは戻らず、locked が渡す LockedSwitch の窓を使う",
+  "spec": "crates/fraktor-actor/specs/switch.qnt",
+  "module": "switch",
+  "run": "actionSwitchesTheSameSwitchOffTest",
+  "replay": "switch",
+  "evidence": {
+    "operation": "switch_mbt が switch.qnt の乱択のトレース（seed 0x2a03、50 本、25 段）を再生する。1 つの作業スレッドが switch_on_with・switch_off_with・locked を Switch 自身に対して呼び、その action や locked の閉包の中で、次の段の操作（入れ子の locked、switch_*_with、switch_on・switch_off）を同じ Switch に対して呼ぶ。再生は、入れ子の区間を開いた段と action の中で切り替えた段の数を数え、どちらかが 0 なら落ちる（手元の quint run で同じ seed のトレースはそれぞれ 247 段と 108 段を含む）",
+    "observation": "入れ子の操作が戻って応答を返し、on・hasOwner（モニタの保持）・frames・onAtLock がモデルと一致する。action の失敗は入れ子の変更があっても状態を from に戻す",
+    "pending": {
+      "before_fix": "修正前は、同じスレッドがモニタに入り直すと待ったまま進めない。状態の差で退ける今の負の対照ではこの形を表せず、修正前の実装を CI で流す probe ブランチも作らない。手元でモニタの入り直しを外した版で、switch_mbt が入れ子の段の応答の待ちの時間切れで落ちることだけを確かめた。待ちを表す負の対照は #1371 で作る"
+    },
+    "quint": {
+      "target": "bug-1282",
+      "run": "bugInnerExitFreesTheMonitorTest",
+      "invariant": "heldWhileInside",
+      "detail": "入れ子の区間を出ただけでモニタを手放す releaseBugFreesTheMonitor のあとで、外側の区間が残るのに hasOwner=false になり、heldWhileInside と invariant が破れることを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487643"
+    },
+    "rust": {
+      "target": "bug-1282",
+      "replay": "switch-mutants",
+      "detail": "switch_mbt_rejects_each_mutant が 4 つの変異（failure-keeps-the-flip、lock-reads-the-opposite、holder-cannot-change-inside、inner-exit-frees-the-monitor）のトレースを、seed 0x2a03 で on・onAtLock・hasOwner が最初に食い違う段で退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487906"
+    },
+    "reach": {
+      "seed": "0x2a03",
+      "samples": 50,
+      "steps": 25,
+      "detail": "quint (mbt) の switch_mbt が switch.qnt を seed 0x2a03・50 本・最大 25 段の乱択で本物の Switch に再生し、入れ子の区間を開いた段と action の中で切り替えた段を数えてどちらも 1 以上だった。各段の on・hasOwner・frames・onAtLock がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487906"
+    }
+  },
+  "tracking_issue": 1371
+}

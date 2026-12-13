@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/fanin_merge_variants_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": ["crates/fraktor-stream-kernel/tests/fanin_merge_variants_bug_runs_traces.json", "crates/fraktor-stream-kernel/tests/fanin_merge_variants_eager_keeps_other_open_traces.json"],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "fanin_merge_variants_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "fanin_merge_variants_rejects_broken_modes"
+}

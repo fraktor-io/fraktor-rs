@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_system_message
+domain_code: RSM
+requirements:
+- id: EARS-RSM-001
+  parent: SRS-RSM-001
+  pattern: event_driven
+  text: 送信バッファに空きがあるとき、送信側はシステムメッセージに世代内の連番を1から付け、コピーを送出しても累積応答が解放するまで原本を未確認キューに保持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:96-104
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:195-213
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:237-273
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:259-287
+- id: EARS-RSM-002
+  parent: SRS-RSM-002
+  pattern: event_driven
+  text: 期待どおりの連番を受け取ったとき、Acker は送信元の UniqueAddress ごとにそのメッセージを一度だけ配信し、その連番の ACK を返して次の連番を待たなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:351-382
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:54-65
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:106-133
+- id: EARS-RSM-003
+  parent: SRS-RSM-002
+  pattern: unwanted
+  text: もし受信連番が期待値と異なる場合、Acker は封筒を配信せず、期待値の1つ前を応答に入れ、期待値未満なら ACK、期待値より大きければ NACK を返さなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:374-407
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala:67-104
+- id: EARS-RSM-004
+  parent: SRS-RSM-002
+  pattern: event_driven
+  text: 受理済みの ACK または NACK が適用時点の採番済みの範囲に入るとき、送信側はその連番以下の未確認分だけを解放し、NACK の場合は残りを予定済みの再送 tick で再送しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-213
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:196-257
+- id: EARS-RSM-005
+  parent: SRS-RSM-002
+  pattern: unwanted
+  text: もし受信時点で既知の相手と応答の UID が異なるか、応答の適用時点でその連番が採番済みの最大値を超える場合、送信側は未確認分をキューに保持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-169
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:179-199
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:290-331
+- id: EARS-RSM-006
+  parent: SRS-RSM-002
+  pattern: state_driven
+  text: ACK コールバックによる未確認キュー処理の間、送信側は再入した再送を保留し、処理の完了後に再送バッチの順に送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-199
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:201-235
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:318-325
+- id: EARS-RSM-007
+  parent: SRS-RSM-003
+  pattern: unwanted
+  text: もし未確認キューが上限に達した状態で次のシステムメッセージが届いた場合、送信側はそのメッセージを dead letters へ送り、UID が確定した相手を検疫して未確認分をローカルの ClearSystemMessageDelivery
+    で解放しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-283
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-594
+- id: EARS-RSM-008
+  parent: SRS-RSM-003
+  pattern: unwanted
+  text: >-
+    もし未確認分を残して配信ステージが強制停止するか、空きのあるバッファへの追加送信や再送 tick で無応答期限の超過を検出した場合、送信側はステージを終了し、未確認分を dead letters へ送って相手の検疫を要求しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:147-156
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-261
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:295-315
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1048
+- id: EARS-RSM-009
+  parent: SRS-RSM-003
+  pattern: event_driven
+  text: 上流が正常終了するかアイドルによって制御接続が停止したとき、送信側は未確認分を保持し、上流の終了時に未確認分があれば最後の未確認封筒を累積応答で解放してから配信ステージを正常終了しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:140-145
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:201-213
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:709-735
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:141-193
+  - remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageDeliverySpec.scala:259-287
+- id: EARS-RSM-010
+  parent: SRS-RSM-001
+  pattern: event_driven
+  text: 相手の世代交代を送信または再送で認識したとき、送信側は旧世代の未確認キューを dead letters に送り、採番を初期化しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:56-68
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:215-235
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:243-261
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-315
+- id: EARS-RSM-011
+  parent: SRS-RSM-003
+  pattern: event_driven
+  text: ClearSystemMessageDelivery を受け取ったとき、送信ステージは通知の世代番号がステージ内の世代番号以下の場合にキューと採番を初期化し、それより新しい番号の場合はキューを保持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:99-107
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:278-283
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:302-308
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:584-606
+- id: EARS-RSM-012
+  parent: SRS-RSM-002
+  pattern: event_driven
+  text: 稼働中の送信ステージで既知の相手から ACK または NACK を受け取ったとき、送信側は先に受理した応答が適用待ちまたは適用中でも、新しい応答を待ち行列に加えなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:114-118
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:162-169
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1506-1523
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:695-703
+- id: EARS-RSM-013
+  parent: SRS-RSM-003
+  pattern: state_driven
+  text: 配信ステージが停止済みの間、送信側は保留応答を破棄し、相手が世代交代してもそのステージの停止状態を維持しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/SystemMessageDelivery.scala:131-138
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:295-320
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:582-607

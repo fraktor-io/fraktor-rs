@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/backoff_supervisor.qnt",
+  "source": "crates/fraktor-actor/tests/backoff_supervisor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "backoff_supervisor_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "role": "negative",
+  "test": "backoff_supervisor_rejects_each_mutant",
+  "fixtures": [
+    "crates/fraktor-actor/tests/backoff_supervisor_stop_limit_off_by_one_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_reset_keeps_count_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_stopped_answers_as_child_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_failure_limit_off_by_one_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/message_adaption_failure.qnt",
+  "main": "message_adaption_failure",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

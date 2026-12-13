@@ -1,0 +1,3 @@
+{
+"pipeToActorRefFailureTest":[{"action":"init","pipePending":false,"fwdHop":0,"lastDelivery":{"kind":"None","sender":0,"target":0},"deadLetters":0,"lastDeadLetterSender":0,"originTellReplies":0,"askCompleted":false},{"action":"startPipe(\"ActorRef\", OriginTell)","pipePending":true,"fwdHop":0,"lastDelivery":{"kind":"None","sender":0,"target":0},"deadLetters":0,"lastDeadLetterSender":0,"originTellReplies":0,"askCompleted":false},{"action":"completePipeFailureWith(\"none\")","pipePending":false,"fwdHop":0,"lastDelivery":{"kind":"RawError","sender":1,"target":6},"deadLetters":0,"lastDeadLetterSender":0,"originTellReplies":0,"askCompleted":false}]
+}

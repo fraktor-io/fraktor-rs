@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_mini_rate_limiter_example.qnt",
+  "source": "examples/tests/typed_timer_patterns_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "mode": "fixture",
+  "package": "fraktor-examples",
+  "target": "typed_timer_patterns_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "typed_mini_rate_limiter_replays",
+  "fixture": "examples/tests/fixtures/typed_mini_rate_limiter_example_traces.json",
+  "negative_controls": [
+    "typed-mini-rate-limiter-example-mutant"
+  ],
+  "target_files": [
+    "examples/src/typed_mini_rate_limiter.rs"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-typed/src/props/props_entry_kind.rs",
+    "crates/fraktor-actor-typed/src/props/props_lookup.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/TypedProps.lean",
+    "tools/lean/TypedProps/*"
+  ],
+  "axioms_file": "TypedProps/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-typed",
+    "start_from": "crate::props::props_lookup::PropsLookup::first_index_of,crate::props::props_lookup::PropsLookup::count_of,crate::props::props_lookup::PropsLookup::resolve_dispatcher_code",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TypedProps.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "TypedProps.lean",
+        "committed": "tools/lean/TypedProps/Generated.lean"
+      }
+    ]
+  }
+}

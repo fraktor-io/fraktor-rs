@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_groupby_split
+domain_code: SGS
+requirements:
+- id: EARS-SGS-001
+  parent: SRS-SGS-001
+  pattern: ubiquitous
+  text: GroupBy は、常に稼働中サブストリーム数と閉鎖済みサブストリーム数の合計を maxSubstreams 以下に保ち、上限到達時は TooManySubstreamsOpenException を監督指示に従って処理しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:481-494
+  - stream/src/main/scala/org/apache/pekko/stream/TooManySubstreamsOpenException.scala:14-24
+- id: EARS-SGS-002
+  parent: SRS-SGS-001
+  pattern: state_driven
+  text: 未配送の初回要素（firstPushPending）または背圧保持要素（nextElement）が残っている状態の間、GroupBy と Split は上流完了を受信しても全保持要素がサブストリームへ配送されるまでステージを完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:464-558
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:669-674
+- id: EARS-SGS-003
+  parent: SRS-SGS-001
+  pattern: event_driven
+  text: 上流失敗・サブストリーム eagerCancel・またはマスター閉鎖後の最終サブストリームキャンセルが発生したとき、ステージは全稼働サブストリームと保持要素を解放して終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:462-467
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:560-566
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:623-640
+- id: EARS-SGS-004
+  parent: SRS-SGS-001
+  pattern: event_driven
+  text: サブストリームの onPull または onDownstreamFinish コールバックから親入力へ再入するとき、ステージは重複 pull を発生させないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:544-566
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:706-728

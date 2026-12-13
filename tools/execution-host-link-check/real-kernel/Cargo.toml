@@ -1,0 +1,35 @@
+# Control (iii) of A2 on the real kernel crate (#931 S10, #950): the
+# crates/fraktor-actor-kernel the repository ships, with blocking-api, and an
+# execution host this binary defines itself. Without the feature `deadlines`
+# the host is registered with `define_execution_host!(Host)` alone, and the
+# kernel's system start, which reads the deadline timer under blocking-api,
+# fails the link naming the deadline symbol although the binary never asks.
+# With it, `define_execution_host!(Host, deadlines)` registers the timer too,
+# and the binary links and starts a system. check.py builds both; see
+# ../README.md.
+#
+# A workspace of its own, so that its features never unify with the other
+# fixtures' and its lock resolves the real kernel's dependencies alone.
+[workspace]
+
+[package]
+name = "real-kernel-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Starts an actor system of the real kernel crate with blocking-api, on a host it defines, with or without the deadline timer."
+autobins = false
+
+[features]
+# Registers the host's deadline timer with the host.
+deadlines = []
+
+[dependencies]
+fraktor-actor-kernel = { path = "../../../crates/fraktor-actor-kernel", features = ["blocking-api"] }
+fraktor-actor-port = { path = "../../../crates/fraktor-actor-port" }
+
+# Names the host it runs on, starts a system, and never asks.
+[[bin]]
+name = "start"
+path = "src/bin/start.rs"

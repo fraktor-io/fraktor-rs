@@ -1,0 +1,37 @@
+{
+  "issue": 389,
+  "behavior": "FSM のタイマーの上限は設定された tick の長さに従う",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "configuredTickNamedDelayLimitTest",
+  "replay": "fsm-timing-boundaries",
+  "evidence": {
+    "operation": "20 ms の系で、上限を 1 tick 超えるタイマーと上限ちょうどのタイマーを開始する",
+    "observation": "超過は拒否され、上限ちょうどの PoisonPill は期限に届く",
+    "reach": {
+      "fixture_key": "timer_boundaries",
+      "detail": "configuredTickNamedDelayLimitTest の開始 2 回と期限前後の生存状態を照合した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "quint": {
+      "target": "bug-389",
+      "run": "configuredTickNamedDelayLimitTest",
+      "invariant": "設定の上限ちょうどは timing.failure が空で予約される",
+      "detail": "M39 は 10 ms の上限で 20 ms の上限ちょうどの開始を拒み、expect に失敗する",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445471322/job/145433706569"
+    },
+    "rust": {
+      "target": "bug-389",
+      "replay": "fsm-timing-boundary-mutants",
+      "fixture_key": "timer_boundaries",
+      "detail": "startTimedPoisonPill で M39 は tooFar を返すが、実装は上限ちょうどを受け付ける",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445424079/job/145433542742"
+    },
+    "before_fix": {
+      "target": "bug-389",
+      "commit": "8352498e49eb441f77b614a5aa88fe4338a38b0a",
+      "detail": "上限の計算を 10 ms 固定に戻すと、20 ms の系で上限ちょうどの開始が tooFar になり、再生が失敗した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47445619040/job/145434210508"
+    }
+  }
+}

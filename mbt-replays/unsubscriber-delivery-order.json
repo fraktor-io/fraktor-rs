@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/unsubscriber_delivery_order.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/unsubscriber_delivery_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "unsubscriber-delivery-order-mutants"
+  ],
+  "test": "kernel_crate::kernel::executor::executor_value::tests::unsubscriber_delivery_order_mbt_test::unsubscriber_delivery_order_matches_quint_spec"
+}

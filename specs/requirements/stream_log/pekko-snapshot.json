@@ -1,0 +1,99 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "debug each element"
+        },
+        {
+          "line": 57,
+          "name": "allow disabling element logging"
+        },
+        {
+          "line": 70,
+          "name": "debug each element"
+        },
+        {
+          "line": 98,
+          "name": "debug each element"
+        },
+        {
+          "line": 106,
+          "name": "allow extracting value to be logged"
+        },
+        {
+          "line": 114,
+          "name": "log upstream failure"
+        },
+        {
+          "line": 120,
+          "name": "allow passing in custom LoggingAdapter"
+        },
+        {
+          "line": 131,
+          "name": "allow configuring log levels via Attributes"
+        },
+        {
+          "line": 153,
+          "name": "follow supervision strategy when exception thrown"
+        },
+        {
+          "line": 164,
+          "name": "debug each element"
+        }
+      ],
+      "lines": 192
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLogWithMarkerSpec.scala": {
+      "cases": [
+        {
+          "line": 49,
+          "name": "debug each element"
+        },
+        {
+          "line": 58,
+          "name": "allow disabling element logging"
+        },
+        {
+          "line": 71,
+          "name": "debug each element"
+        },
+        {
+          "line": 105,
+          "name": "debug each element"
+        },
+        {
+          "line": 113,
+          "name": "allow extracting value to be logged"
+        },
+        {
+          "line": 121,
+          "name": "log upstream failure"
+        },
+        {
+          "line": 127,
+          "name": "allow passing in custom LoggingAdapter"
+        },
+        {
+          "line": 139,
+          "name": "allow configuring log levels via Attributes"
+        },
+        {
+          "line": 166,
+          "name": "follow supervision strategy when exception thrown"
+        },
+        {
+          "line": 177,
+          "name": "debug each element"
+        }
+      ],
+      "lines": 211
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A call running through a circuit breaker.
+
+use alloc::boxed::Box;
+use core::future::Future;
+use core::mem;
+use core::pin::Pin;
+use core::task::{Context, Poll, Waker};
+use core::time::Duration;
+
+use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
+
+use super::{CallSettlement, CircuitBreakerError, CircuitBreakerOpenException, CircuitBreakerShared};
+use crate::kernel::actor::scheduler::{
+  Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
+};
+use crate::kernel::routing::TimeoutException;
+use crate::kernel::sync::Arc;
+
+type Body<T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send>>;
+
+/// The judgment of `defineFailureFn`: whether an outcome counts as a failure.
+pub(crate) type DefineFailureFn<T, E> =
+  dyn Fn(&CircuitBreakerShared, &Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync;
+
+type DefineFailure<T, E> = Arc<DefineFailureFn<T, E>>;
+
+/// The message of the breaker's `timeoutEx` (`CircuitBreaker.scala:727`).
+const CALL_TIMEOUT_MESSAGE: &str = "Circuit Breaker Timed out.";
+
+fn call_timeout_exception() -> TimeoutException {
+  TimeoutException::new(CALL_TIMEOUT_MESSAGE)
+}
+
+struct CallTimer<T, E> {
+  settlement: Arc<CallSettlement>,
+  cancellable: Arc<dyn Cancellable>,
+  define_failure: DefineFailure<T, E>,
+  ignores_failure: fn(&CircuitBreakerShared, &CircuitBreakerError<E>) -> bool,
+}
+
+/// One admitted call: where it runs through, when it started, and its call
+/// timer (none for a zero call timeout).
+struct Attempt<T, E> {
+  breaker: Arc<CircuitBreakerShared>,
+  origin: CircuitBreakerPhase,
+  start: Duration,
+  timer: Option<CallTimer<T, E>>,
+}
+
+struct RunningCall<T, E> {
+  attempt: Attempt<T, E>,
+  body: Body<T, E>,
+}
+
+enum CallState<T, E> {
+  Refused(CircuitBreakerOpenException),
+  Unscheduled(ScheduleError),
+  Running(RunningCall<T, E>),
+  Finished,
+}
+
+/// The future of a call made through a
+/// [`CircuitBreaker`](super::CircuitBreaker).
+///
+/// The breaker admits the call, arms its call timer and creates the body's
+/// future when the call is made, as Pekko's `withCircuitBreaker` does; polling
+/// drives the body. The call ends once, with the body's outcome or with the
+/// call timeout, whichever comes first. Dropping the future before it ends
+/// leaves its call timer armed, so the breaker still counts the call as timed
+/// out, and lets go of the waker its last poll left. With a zero call timeout there is no timer, and a dropped call is
+/// never counted: a dropped half-open probe keeps the probe taken, as a Pekko
+/// future that never completes does. When the scheduler refuses the call
+/// timer, the body is never created and the call ends with
+/// [`CircuitBreakerError::Unscheduled`].
+#[must_use = "a call starts when it is made; its outcome is returned only when polled"]
+pub struct CircuitBreakerCall<T, E> {
+  state: CallState<T, E>,
+}
+
+impl<T, E> CircuitBreakerCall<T, E>
+where
+  T: Send + 'static,
+  E: Send + 'static,
+{
+  pub(crate) const fn refused(open: CircuitBreakerOpenException) -> Self {
+    Self { state: CallState::Refused(open) }
+  }
+
+  /// Runs `body` through the breaker in `origin` (Pekko's `callThrough`,
+  /// `CircuitBreaker.scala:804-857`).
+  pub(crate) fn through<F>(
+    breaker: &Arc<CircuitBreakerShared>,
+    origin: CircuitBreakerPhase,
+    body: impl FnOnce() -> F,
+    define_failure: DefineFailure<T, E>,
+  ) -> Self
+  where
+    F: Future<Output = Result<T, E>> + Send + 'static,
+  {
+    match Attempt::begin(breaker, origin, define_failure) {
+      | Ok(attempt) => {
+        let body: Body<T, E> = Box::pin(body());
+        Self { state: CallState::Running(RunningCall { attempt, body }) }
+      },
+      | Err(error) => Self { state: CallState::Unscheduled(error) },
+    }
+  }
+}
+
+/// Runs `body` on the calling thread through the breaker in `origin`, with
+/// its call timer armed while it runs (Pekko's `withSyncCircuitBreaker`,
+/// `CircuitBreaker.scala:399-408`).
+pub(crate) fn run_sync<T, E>(
+  breaker: &Arc<CircuitBreakerShared>,
+  origin: CircuitBreakerPhase,
+  body: impl FnOnce() -> Result<T, E>,
+  define_failure: DefineFailure<T, E>,
+) -> Result<T, CircuitBreakerError<E>>
+where
+  T: 'static,
+  E: 'static,
+{
+  let attempt = Attempt::begin(breaker, origin, define_failure).map_err(CircuitBreakerError::Unscheduled)?;
+  attempt.complete(body())
+}
+
+impl<T: 'static, E: 'static> Attempt<T, E> {
+  fn begin(
+    breaker: &Arc<CircuitBreakerShared>,
+    origin: CircuitBreakerPhase,
+    define_failure: DefineFailure<T, E>,
+  ) -> Result<Self, ScheduleError> {
+    let start = breaker.now();
+    let timer = if breaker.settings().call_timeout().is_zero() {
+      None
+    } else {
+      Some(Self::arm_timer(breaker, origin, start, define_failure)?)
+    };
+    Ok(Self { breaker: Arc::clone(breaker), origin, start, timer })
+  }
+
+  fn arm_timer(
+    breaker: &Arc<CircuitBreakerShared>,
+    origin: CircuitBreakerPhase,
+    start: Duration,
+    define_failure: DefineFailure<T, E>,
+  ) -> Result<CallTimer<T, E>, ScheduleError> {
+    let settlement = Arc::new(CallSettlement::new());
+    let task = FnSchedulerTask::new({
+      let settlement = Arc::clone(&settlement);
+      let define_failure = Arc::clone(&define_failure);
+      let breaker = Arc::downgrade(breaker);
+      move || {
+        if !settlement.settle_by_timeout() {
+          return;
+        }
+        // A call that still waits holds the breaker, so a breaker that is
+        // gone leaves no poll to wake.
+        let Some(breaker) = breaker.upgrade() else {
+          return;
+        };
+        let timed_out: Result<T, CircuitBreakerError<E>> = Err(CircuitBreakerError::Timeout(call_timeout_exception()));
+        settle_judged(&breaker, origin, start, &*define_failure, &timed_out);
+        // The caller's future completes before the timeout listeners run, as
+        // Pekko's `tryFailure` completes it before
+        // `notifyCallTimeoutListeners` (`CircuitBreaker.scala:837-840`).
+        breaker.settle_reported(|| {
+          if let Some(waker) = settlement.take_waker() {
+            waker.wake();
+          }
+        });
+        breaker.settle_reported(|| breaker.notify_call_timeout(start));
+      }
+    });
+    let parasitic: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    let cancellable = breaker.schedule_call_timeout(Box::new(task) as Box<dyn SchedulerTask>, parasitic)?;
+    Ok(CallTimer { settlement, cancellable, define_failure, ignores_failure: CircuitBreakerShared::ignores_failure })
+  }
+}
+
+impl<T, E> Attempt<T, E> {
+  fn timed_out(&self) -> bool {
+    self.timer.as_ref().is_some_and(|timer| timer.settlement.timed_out())
+  }
+
+  /// Keeps `waker` for the call timer. Returns `false` when the timer ended the call.
+  fn wait(&self, waker: &Waker) -> bool {
+    self.timer.as_ref().is_none_or(|timer| timer.settlement.wait(waker))
+  }
+
+  /// Ends the call with the body's `result`, unless its call timer ended it first.
+  fn complete(&self, result: Result<T, E>) -> Result<T, CircuitBreakerError<E>> {
+    let result = result.map_err(CircuitBreakerError::Failed);
+    let Some(timer) = self.timer.as_ref() else {
+      self.breaker.settle_reported(|| {
+        if result.is_ok() {
+          self.breaker.notify_call_success(self.start);
+          self.breaker.call_succeeded(self.origin);
+        } else {
+          self.breaker.notify_call_failure(self.start);
+          self.breaker.call_failed(self.origin);
+        }
+      });
+      return result;
+    };
+    if !timer.settlement.settle_by_body() {
+      return Err(CircuitBreakerError::Timeout(call_timeout_exception()));
+    }
+    timer.cancellable.cancel();
+    settle_judged(&self.breaker, self.origin, self.start, &*timer.define_failure, &result);
+    if result.as_ref().err().is_some_and(|error| !(timer.ignores_failure)(&self.breaker, error)) {
+      self.breaker.settle_reported(|| self.breaker.notify_call_failure(self.start));
+    }
+    result
+  }
+}
+
+impl<T, E> Drop for Attempt<T, E> {
+  /// Lets go of the waker a dropped call left for its call timer, which
+  /// stays armed to count the call as timed out.
+  fn drop(&mut self) {
+    if let Some(timer) = self.timer.as_ref() {
+      drop(timer.settlement.take_waker());
+    }
+  }
+}
+
+/// Pekko's completion callback of a timed call (`CircuitBreaker.scala:828-834`):
+/// judges `result` with `define_failure` and counts it in `origin`, reporting
+/// a panic in the judgment or in what counting it runs (an inline listener)
+/// as [`CircuitBreakerShared::settle_reported`] does.
+fn settle_judged<T, E>(
+  breaker: &Arc<CircuitBreakerShared>,
+  origin: CircuitBreakerPhase,
+  start: Duration,
+  define_failure: &DefineFailureFn<T, E>,
+  result: &Result<T, CircuitBreakerError<E>>,
+) {
+  breaker.settle_reported(|| {
+    if define_failure(breaker, result) {
+      breaker.call_failed(origin);
+    } else {
+      breaker.notify_call_success(start);
+      breaker.call_succeeded(origin);
+    }
+  });
+}
+
+impl<T, E> RunningCall<T, E> {
+  fn poll(&mut self, context: &mut Context<'_>) -> Poll<Result<T, CircuitBreakerError<E>>> {
+    if self.attempt.timed_out() {
+      return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception())));
+    }
+    match self.body.as_mut().poll(context) {
+      | Poll::Ready(result) => Poll::Ready(self.attempt.complete(result)),
+      | Poll::Pending if self.attempt.wait(context.waker()) => Poll::Pending,
+      | Poll::Pending => Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception()))),
+    }
+  }
+}
+
+impl<T, E> Future for CircuitBreakerCall<T, E> {
+  type Output = Result<T, CircuitBreakerError<E>>;
+
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+    let this = self.get_mut();
+    match mem::replace(&mut this.state, CallState::Finished) {
+      | CallState::Refused(open) => Poll::Ready(Err(CircuitBreakerError::Open(open))),
+      | CallState::Unscheduled(error) => Poll::Ready(Err(CircuitBreakerError::Unscheduled(error))),
+      | CallState::Running(mut call) => {
+        let poll = call.poll(context);
+        if poll.is_pending() {
+          this.state = CallState::Running(call);
+        }
+        poll
+      },
+      | CallState::Finished => panic!("CircuitBreakerCall polled after it ended"),
+    }
+  }
+}

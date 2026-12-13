@@ -1,0 +1,13 @@
+category: 一時的（原典どおりに戻す）
+topic: stream：部分グラフに付けた属性が、包んだ GraphStage に届かない
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:56-70,121-127、stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-534,567-572,739-746'
+current_behavior: >-
+  crates/fraktor-stream-kernel/src/kernel/graph_ops/graph_stage.rs:24,38 の GraphStage::create_logic が
+  受け継いだ Attributes を受け取らず、crates/fraktor-stream-kernel/src/kernel/graph_ops/graph_fragment.rs:124-126 の
+  GraphFragment::from_stage も _attributes を捨てて builder.add(stage) を呼ぶ（PR #2499 で導入）。
+  そのため、部分グラフや外側に付けた属性（取り消しの方針・入力バッファ・監督の方針など）が包んだ
+  GraphStage の論理に届かない。原典 Pekko v2.0.0 は GraphStageWithMaterializedValue.createLogicAndMaterializedValue(inheritedAttributes)
+  および GraphStage.createLogic(inheritedAttributes) で実体化時に受け継いだ属性を段の論理へ渡す。
+issue: '#2517'
+resolution_plan: '#2504 の段 2 で全ステージの create_logic 署名を原典の createLogicAndMaterializedValue(inheritedAttributes) と同じく受け継いだ属性を受け取る形へ一括変更し、属性の解決と届け方の中身・属性を観察する原典 Spec の検証を #2517 で完了する。'
+status: open

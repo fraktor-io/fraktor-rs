@@ -1,0 +1,12 @@
+category: 一時的（原典どおりに戻す）
+topic: ByteString の表現ごとのクラスへの直列化の割り当て
+pekko_source: 'actor/src/main/resources/reference.conf:869-872、actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:306-321,510-523'
+current_behavior: >-
+  原典は ByteString1C・ByteString1・ByteString2・ByteStrings を別のクラスとして割り当てを表現ごとに効かせ、
+  抽象の org.apache.pekko.util.ByteString への割り当てを具象の割り当てが無い表現に効かせる。fraktor は 5 つの名前を
+  同じ TypeId の別名として登録し、割り当てを TypeId で照らすので、1 つの表現だけの割り当ては効かず、列の先頭の
+  ByteString1C の割り当て（既定は ID 21）が選ばれる。原典の Spec（PrimitivesSerializationSpec・SerializeSpec）は
+  既定の割り当てだけを試し、この経路を試さない。運用判断（PR #2529 のレビュー対応、W2 で扱う）による。
+issue: '#2530'
+resolution_plan: '#1759 の段 W2 で、親子の宣言と割り当ての並べ替えと一緒に、値の表現から原典のクラスを決めて照らす。D2 を変えるかを W2 の設計でオーナーに確認する。'
+status: open

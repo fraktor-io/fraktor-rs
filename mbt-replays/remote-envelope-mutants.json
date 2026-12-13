@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_envelope.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_envelope_bug_decode_short_header_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_bug_decode_wrong_wire_type_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_bug_replace_input_during_callback_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_accept_future_version_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_truncate_uid_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_accept_negative_literal_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_keep_buffer_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_envelope_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_envelope_rejects_each_mutant"
+}

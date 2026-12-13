@@ -1,0 +1,18 @@
+{
+  "issue": 1408,
+  "behavior": "EventFilter は、欠けた事象の文と原因の文を文字列 null として照合し、NoStackTrace の原因で両方が欠けた Error は発生元と文面を問わず一致させる",
+  "spec": "crates/fraktor-testkit/specs/event_filter_match.qnt",
+  "module": "event_filter_match",
+  "run": "noCauseWithoutMessagesMatchesAnySourceAndTextTest",
+  "replay": "event-filter-match",
+  "evidence": {
+    "operation": "モデルが選んだ水準・発生元・原因・照合の形・文のフィルターと、文・原因・原因の文の欠けを選んだ事象を作り、実際の EventFilter::apply にかける",
+    "observation": "一致の真偽が毎ステップでモデルと同じになる。欠けた文は null と同じに一致し、空文字とは一致しない。NoStackTrace の原因で両方の文が欠けた Error だけが、原因の型を確かめた後で発生元と文面を問わず一致する",
+    "pending": {
+      "reach": "Quint と同じトレースを event-filter-match が Rust で再生する。CI の記録待ち",
+      "quint": "event-filter-match-mutants が、欠けを空文字と読む・NoStackTrace の規則を外す・stack trace を見ない・発生元を先に見る、の4つの変異で不変条件が破れた遷移を確認する。CI の記録待ち",
+      "rust": "event-filter-match-mutants が同じ4つの変異で Rust とモデルの一致の差を検出する。CI の記録待ち",
+      "before_fix": "修正前は LogEvent::message() が &str で欠けを表せず、失敗の記録は欠けを空文字で出していた。手元での再現のため CI の記録はない"
+    }
+  }
+}

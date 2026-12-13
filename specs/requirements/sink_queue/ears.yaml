@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: sink_queue
+domain_code: SSQ
+requirements:
+- id: EARS-SSQ-001
+  parent: SRS-SSQ-001
+  pattern: event_driven
+  text: pull が処理されたとき、Sink.queue は buffer に要素があればそれで、なければ次に届いた要素でその future を完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:315-325
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:339-343
+- id: EARS-SSQ-002
+  parent: SRS-SSQ-001
+  pattern: unwanted
+  text: もし maxConcurrentPulls 個の pull が既に待っている場合、Sink.queue は次の pull を IllegalStateException
+    で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:317-320
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:291
+- id: EARS-SSQ-003
+  parent: SRS-SSQ-001
+  pattern: ubiquitous
+  text: Sink.queue は、常に buffer に空きがあるあいだ上流を pull し続けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:310-313
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:323
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:342
+- id: EARS-SSQ-004
+  parent: SRS-SSQ-002
+  pattern: event_driven
+  text: 上流が完了か失敗したとき、Sink.queue は buffer の要素を渡し終えた後の pull を None かその失敗で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:345-357
+- id: EARS-SSQ-005
+  parent: SRS-SSQ-002
+  pattern: event_driven
+  text: ステージが取り消しか異常な終わりで止まったとき、Sink.queue は待っている pull と未処理の pull をすべて失敗で解決しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:359-360
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-378
+- id: EARS-SSQ-006
+  parent: SRS-SSQ-001
+  pattern: ubiquitous
+  text: Sink.queue は、常に pull の結果の callback の中で呼ばれた pull を後の非同期の入力として扱い、入れ子で処理しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:365-375

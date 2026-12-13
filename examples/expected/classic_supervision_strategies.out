@@ -1,0 +1,15 @@
+[one_for_one]
+  initial=42
+  after_resume=42
+  after_restart=0
+  after_stop_terminated=Some(true)
+  child2_initial=0
+  after_escalate_kill_terminated=Some(true)
+[escalate_restart_and_fallback]
+  supervisor2_before_escalate=23
+  supervisor2_after_escalate=0
+  fallback_after_arithmetic=7
+  fallback_after_default_decider=0
+[all_for_one]
+  before=(10, 20)
+  after_sibling_a_failure=(0, 0)

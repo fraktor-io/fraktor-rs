@@ -1,0 +1,7 @@
+category: 環境の違い（Artery の US-ASCII リテラル）
+topic: '封筒のヘッダに US-ASCII でない文字を含むリテラル（manifest・送信者・受信者）を書くとき'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:139`（`tell`）、`actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:140-176`（`SerializerWithStringManifest`）、`remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:537-560`（リテラルの読み書き）'
+current_behavior: 'Pekko v2.0.0 の Artery TCP で、別の ActorSystem のアクターに manifest が「é」（U+00E9）のメッセージと「next」を順に送った。Java 26 の JVM の二つの起動構成で、先頭のメッセージはどちらも届き、受信側の fromBinary が受け取った manifest は一方が「?」（U+003F）、もう一方が U+FFE9 だった。後続の「next」はどちらもそのまま届いた。fraktor は送信時に非 ASCII リテラルを EnvelopeError::InvalidLiteral で拒否する。OutboundConnection はこの 1 通を破棄して数え、同じ接続で「next」を送る。受信時はリテラルのバイト 0xE9 を U+FFE9 として読む。書き込み時に 1 通を破棄して後続を送る扱いと代替試験は、オーナーがオーナー承認 で承認した。'
+issue: '#2404'
+resolution_plan: 直さない（環境の違い）
+status: —

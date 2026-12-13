@@ -1,0 +1,333 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala": {
+      "cases": [
+        {
+          "line": 75,
+          "name": "resolve serializer for value $item"
+        },
+        {
+          "line": 79,
+          "name": "serialize and de-serialize value $item"
+        },
+        {
+          "line": 83,
+          "name": "serialize and de-serialize value $item using ByteBuffers"
+        },
+        {
+          "line": 88,
+          "name": "have right serializer id"
+        },
+        {
+          "line": 98,
+          "name": "resolve serializer for value $item"
+        },
+        {
+          "line": 102,
+          "name": "serialize and de-serialize value $item"
+        },
+        {
+          "line": 106,
+          "name": "serialize and de-serialize value $item using ByteBuffers"
+        },
+        {
+          "line": 111,
+          "name": "have right serializer id"
+        },
+        {
+          "line": 120,
+          "name": "resolve serializer for value $item ($i)"
+        },
+        {
+          "line": 124,
+          "name": "serialize and de-serialize value $item  ($i)"
+        },
+        {
+          "line": 128,
+          "name": "serialize and de-serialize value $item ($i) using ByteBuffers"
+        },
+        {
+          "line": 133,
+          "name": "have right serializer id  ($i)"
+        },
+        {
+          "line": 144,
+          "name": "resolve serializer for [$scenario]"
+        },
+        {
+          "line": 148,
+          "name": "serialize and de-serialize [$scenario]"
+        },
+        {
+          "line": 152,
+          "name": "serialize and de-serialize value [$scenario] using ByteBuffers"
+        },
+        {
+          "line": 157,
+          "name": "have right serializer id"
+        },
+        {
+          "line": 177,
+          "name": "resolve serializer for [$scenario]"
+        },
+        {
+          "line": 182,
+          "name": "serialize and de-serialize [$scenario]"
+        },
+        {
+          "line": 186,
+          "name": "serialize and de-serialize value [$scenario] using ByteBuffers"
+        },
+        {
+          "line": 191,
+          "name": "serialize ByteString2 as contiguous bytes"
+        },
+        {
+          "line": 197,
+          "name": "de-serialize bytes to an equal ByteString"
+        },
+        {
+          "line": 203,
+          "name": "serialize and de-serialize ByteString2 using ByteBuffers"
+        },
+        {
+          "line": 214,
+          "name": "have right serializer id"
+        }
+      ],
+      "lines": 221
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala": {
+      "cases": [
+        {
+          "line": 113,
+          "name": "allow for programmatic configuration of serializers"
+        },
+        {
+          "line": 118,
+          "name": "allow a configured binding to hook up to a programmatic serializer"
+        },
+        {
+          "line": 123,
+          "name": "fail during ActorSystem creation when misconfigured"
+        },
+        {
+          "line": 172,
+          "name": "throw if passed system to JavaSerializer has allow-java-serialization = off"
+        },
+        {
+          "line": 184,
+          "name": "have replaced java serializer"
+        },
+        {
+          "line": 199,
+          "name": "disable java serialization also for incoming messages if serializer id usually would have found the serializer"
+        }
+      ],
+      "lines": 220
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala": {
+      "cases": [
+        {
+          "line": 186,
+          "name": "have correct bindings"
+        },
+        {
+          "line": 193,
+          "name": "not serialize ActorCell"
+        },
+        {
+          "line": 206,
+          "name": "resolve serializer by direct interface"
+        },
+        {
+          "line": 210,
+          "name": "resolve serializer by interface implemented by super class"
+        },
+        {
+          "line": 214,
+          "name": "resolve serializer by indirect interface"
+        },
+        {
+          "line": 218,
+          "name": "resolve serializer by indirect interface implemented by super class"
+        },
+        {
+          "line": 222,
+          "name": "resolve serializer for message with binding"
+        },
+        {
+          "line": 226,
+          "name": "resolve serializer for message extending class with binding"
+        },
+        {
+          "line": 230,
+          "name": "give JavaSerializer lower priority for message with several bindings"
+        },
+        {
+          "line": 234,
+          "name": "give warning for message with several bindings"
+        },
+        {
+          "line": 241,
+          "name": "resolve serializer in the order of the bindings"
+        },
+        {
+          "line": 248,
+          "name": "resolve serializer in the order of most specific binding first"
+        },
+        {
+          "line": 254,
+          "name": "throw java.io.NotSerializableException when no binding"
+        },
+        {
+          "line": 260,
+          "name": "use ByteArraySerializer for byte arrays"
+        },
+        {
+          "line": 273,
+          "name": "support ByteBuffer serialization for byte arrays"
+        },
+        {
+          "line": 292,
+          "name": "log warning if non-Pekko serializer is configured for Pekko message"
+        },
+        {
+          "line": 298,
+          "name": "detect duplicate serializer ids"
+        },
+        {
+          "line": 321,
+          "name": "look for various constructors"
+        },
+        {
+          "line": 336,
+          "name": "verify config"
+        },
+        {
+          "line": 341,
+          "name": "verify creators"
+        },
+        {
+          "line": 354,
+          "name": "not verify pekko creators"
+        },
+        {
+          "line": 364,
+          "name": "verify messages"
+        },
+        {
+          "line": 376,
+          "name": "not verify akka messages"
+        },
+        {
+          "line": 397,
+          "name": "declare Serializable classes to be use DisabledJavaSerializer"
+        },
+        {
+          "line": 401,
+          "name": "declare Array[Byte] to use ByteArraySerializer"
+        },
+        {
+          "line": 405,
+          "name": "declare Long, Int, String, ByteString to use primitive serializers"
+        },
+        {
+          "line": 416,
+          "name": "not support serialization for other classes"
+        },
+        {
+          "line": 420,
+          "name": "not allow serialize function"
+        },
+        {
+          "line": 444,
+          "name": "declare Serializable classes to be use JavaSerializer"
+        },
+        {
+          "line": 448,
+          "name": "declare Array[Byte] to use ByteArraySerializer"
+        },
+        {
+          "line": 452,
+          "name": "declare Long, Int, String, ByteString to use primitive serializers"
+        },
+        {
+          "line": 462,
+          "name": "not support serialization for other classes"
+        },
+        {
+          "line": 466,
+          "name": "serialize function with JavaSerializer"
+        },
+        {
+          "line": 475,
+          "name": "log a warning when serializing classes outside of java.lang package"
+        },
+        {
+          "line": 481,
+          "name": "not log warning when serializing classes from java.lang package"
+        },
+        {
+          "line": 487,
+          "name": "have correct bindings"
+        },
+        {
+          "line": 494,
+          "name": "serialize Address"
+        },
+        {
+          "line": 498,
+          "name": "serialize Person"
+        },
+        {
+          "line": 502,
+          "name": "serialize record with Java serializer"
+        },
+        {
+          "line": 507,
+          "name": "not serialize ActorCell"
+        },
+        {
+          "line": 520,
+          "name": "serialize DeadLetterActorRef"
+        },
+        {
+          "line": 554,
+          "name": "log a warning on classes without extending NoSerializationVerificationNeeded"
+        },
+        {
+          "line": 560,
+          "name": "still log warning on classes extending NoSerializationVerificationNeeded"
+        },
+        {
+          "line": 580,
+          "name": "log a warning on classes without extending NoSerializationVerificationNeeded"
+        },
+        {
+          "line": 586,
+          "name": "not log warning on classes extending NoSerializationVerificationNeeded"
+        },
+        {
+          "line": 598,
+          "name": "not be accessed from constructor of serializer"
+        }
+      ],
+      "lines": 707
+    },
+    "actor/src/main/resources/reference.conf": {
+      "lines": 1495
+    },
+    "actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala": {
+      "lines": 214
+    },
+    "actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala": {
+      "lines": 601
+    },
+    "actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala": {
+      "lines": 477
+    }
+  },
+  "ref": "v2.0.0"
+}

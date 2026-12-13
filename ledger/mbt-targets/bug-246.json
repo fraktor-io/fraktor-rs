@@ -1,0 +1,9 @@
+{
+  "issue": 246,
+  "tracking_issue": 885,
+  "behavior": "有界メールボックスが満杯なら、tell の封筒をその場で dead letters へ流す",
+  "spec": "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt",
+  "module": "mailbox_dead_letter_routing",
+  "run": "overflowAndRecoveryTest",
+  "replay": "bounded-mailbox-overflow"
+}

@@ -1,0 +1,3 @@
+{
+"restartedParentStopsItsTypedChildTest":[{"action":"init","classicStatus":"absent","classicStarts":0,"adaptedStarts":1,"typedStatus":"absent","signals":[],"handled":[]},{"action":"spawnTyped","classicStatus":"absent","classicStarts":0,"adaptedStarts":1,"typedStatus":"running","signals":[],"handled":[]},{"action":"restartAdapted","classicStatus":"absent","classicStarts":0,"adaptedStarts":2,"typedStatus":"running","signals":[],"handled":[]},{"action":"failTypedChild(false)","classicStatus":"absent","classicStarts":0,"adaptedStarts":2,"typedStatus":"running","signals":[],"handled":[]}]
+}

@@ -1,0 +1,24 @@
+[package]
+name = "no-test-support-verify"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Standalone verification crate isolating fraktor-actor from workspace test-support feature unification."
+
+[features]
+default = ["std"]
+std = ["fraktor-actor/std"]
+with-test-support = ["fraktor-actor/test-support"]
+
+[dependencies]
+fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false }
+fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
+
+[dev-dependencies]
+# The execution host the build links (#941).
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+
+# Keep this crate outside the root workspace so fraktor-actor's dev-dependencies
+# (which include fraktor-testkit) do not unify the `test-support` feature here.
+[workspace]

@@ -1,0 +1,17 @@
+{
+  "issue": 2474,
+  "behavior": "LoggingFSM は処理前の状態・データ・イベントを記録し、直近 logDepth 件を古い順に返す。",
+  "spec": "crates/fraktor-actor/specs/fsm_logging.qnt",
+  "module": "fsm_logging",
+  "run": "rollingLogHandsOutLatestEventsTest",
+  "replay": "fsm-logging",
+  "evidence": {
+    "operation": "同じ FSM に log、count、log、count、log を順に送る。",
+    "observation": "状態関数が get_log で読み出して返信した記録を照合する。",
+    "pending": {
+      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugReadsNewestFirstTest が破る不変条件を検査する。CI ジョブは未公開。",
+      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+    }
+  }
+}

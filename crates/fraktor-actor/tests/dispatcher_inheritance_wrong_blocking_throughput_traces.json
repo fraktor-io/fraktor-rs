@@ -1,0 +1,3 @@
+{
+"bugWrongBlockingThroughputTest":[{"action":"init","state":{"childDisp":"none","grandchildDisp":"none","guardianDisp":"default","lastAction":"init","lastConfigured":true,"lastDeployInput":"none","lastHasDeploy":false,"lastParentAtSpawn":"default","lastPropsInput":"default","lastResolved":"default","lastThroughput":{"#bigint":"5"},"parentDisp":"none"}},{"action":"bugWrongBlockingThroughputSpawn","state":{"childDisp":"none","grandchildDisp":"none","guardianDisp":"default","lastAction":"spawnParent","lastConfigured":true,"lastDeployInput":"none","lastHasDeploy":false,"lastParentAtSpawn":"default","lastPropsInput":"blocking","lastResolved":"blocking","lastThroughput":{"#bigint":"5"},"parentDisp":"blocking"}}]
+}

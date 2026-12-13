@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-testkit/specs/watch_handle.qnt",
+  "source": "crates/fraktor-testkit/src/coroner/watch_handle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "watch-handle-mutants"
+  ],
+  "test": "coroner::watch_handle::tests::watch_handle_mbt_test::watch_handle_matches_quint_spec"
+}

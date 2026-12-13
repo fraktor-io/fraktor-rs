@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/logging_test_kit.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/logging_test_kit_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "logging_test_kit_mbt_test",
+  "test": "logging_test_kit_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/logging_test_kit_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

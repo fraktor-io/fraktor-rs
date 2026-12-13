@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `scaladsl.StreamConverters` (`StreamConverters.scala`): `std::io` streams as stream ends.
+
+use std::io::{self, Read, Write};
+
+use fraktor_stream_adaptor_std::{StdBlockingByteSink, StdBlockingByteSource};
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  io::{InputStreamSourceStage, OutputStreamSinkStage},
+};
+use fraktor_stream_port::{BlockingByteSinkPort, BlockingByteSourcePort};
+
+const DEFAULT_CHUNK_SIZE: usize = 8192;
+
+/// Factories that bridge blocking `std::io` streams and streams of bytes.
+pub struct StreamConverters;
+
+impl StreamConverters {
+  /// Reads the stream `factory` opens, in chunks of 8192 bytes (`fromInputStream(in)`).
+  #[must_use]
+  pub fn from_input_stream<R: Read + Send + 'static>(
+    factory: impl FnOnce() -> io::Result<R> + Send + 'static,
+  ) -> InputStreamSourceStage {
+    Self::from_input_stream_with(factory, DEFAULT_CHUNK_SIZE)
+  }
+
+  /// Reads the stream `factory` opens, in chunks of `chunk_size` bytes (`fromInputStream(in, chunkSize)`).
+  #[must_use]
+  pub fn from_input_stream_with<R: Read + Send + 'static>(
+    factory: impl FnOnce() -> io::Result<R> + Send + 'static,
+    chunk_size: usize,
+  ) -> InputStreamSourceStage {
+    InputStreamSourceStage::new(
+      move || {
+        factory()
+          .map(|reader| Box::new(StdBlockingByteSource::new(reader)) as Box<dyn BlockingByteSourcePort>)
+          .map_err(StreamError::from_error)
+      },
+      chunk_size,
+    )
+  }
+
+  /// Writes to the stream `factory` opens (`fromOutputStream(out, autoFlush)`).
+  #[must_use]
+  pub fn from_output_stream<W: Write + Send + 'static>(
+    factory: impl FnOnce() -> io::Result<W> + Send + 'static,
+    auto_flush: bool,
+  ) -> OutputStreamSinkStage {
+    OutputStreamSinkStage::new(
+      move || {
+        factory()
+          .map(|writer| Box::new(StdBlockingByteSink::new(writer)) as Box<dyn BlockingByteSinkPort>)
+          .map_err(StreamError::from_error)
+      },
+      auto_flush,
+    )
+  }
+}

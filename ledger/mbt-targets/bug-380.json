@@ -1,0 +1,21 @@
+{
+  "issue": 380,
+  "behavior": "set_state の遷移で張った名前付きタイマは、呼び出しが返ったときに予約されている",
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt",
+  "module": "test_fsm_ref",
+  "run": "setStateReservesTransitionTimerTest",
+  "replay": "test-fsm-ref-runs",
+  "evidence": {
+    "operation": "状態9の機械に、遷移の手続きが単発のタイマ a を始める set_state(Some(1)) を呼ぶ",
+    "observation": "呼び出しが返った直後に is_timer_active(\"a\") が真",
+    "reach": {
+      "fixture_key": "runs"
+    },
+    "pending": {
+      "reach": "再生 test-fsm-ref-runs の fixture の `runs` が setStateReservesTransitionTimerTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 transition_timer_deferred（遷移の手続きが始めたタイマを表に入れない）は、setStateReservesTransitionTimerTest の expect(invariant) で不変条件 transitionTimerIsReserved（I14）を破って落ちる。setStateStartingTimer は step に入れていないので、quint run の乱択では届かない。CI の記録はまだない",
+      "rust": "再生 test-fsm-ref-before-fixes が fixture の `runs` を退ける。fixture の `runs` の transition_timer_deferred を、setStateStartingTimer の段で、変異は表が空と期待し、機械は a を持つ食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#474 の前）の FsmControl::SetState は on_transition_with_view が張ったタイマを pending_ops に積むだけで、次のメッセージまで届けなかった（#380 の本文）。変異はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

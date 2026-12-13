@@ -1,0 +1,19 @@
+{
+  "issue": 1544,
+  "tracking_issue": 1544,
+  "behavior": "購読・解除は対象の組が変わったときだけ true を返す。部分解除後は別チャネルの購読が残る。購読者として監視されるアクターが停止するとその購読を外し、購読者を兼ねないチャネル側アクターが停止しても配信を続ける。",
+  "spec": "crates/fraktor-actor/specs/event_bus_classification.qnt",
+  "module": "event_bus_classification",
+  "run": "managedSubscriptionsTest",
+  "replay": "event-bus-classification",
+  "evidence": {
+    "operation": "3 種の本番バスに購読・解除・配信を行う。ManagedActorClassification では実アクターを停止してから残りのチャネルへの配信と解除を行う。",
+    "observation": "各ステップの戻り値、配信先と件数、デッドレター、監視と停止状態を Quint のトレースと照合する。",
+    "pending": {
+      "reach": "event_bus_classification_replays_the_quint_runs が正の 7 run を再生する。",
+      "quint": "Apalache で invariant を検査し、scripts/quint_fixtures/event_bus_classification.py に登録した 6 変異を退ける。",
+      "rust": "event_bus_classification_rejects_the_quint_mutants が各変異を予測したステップの観測差で退ける。",
+      "before_fix": "固定シードの PBT が、成功した部分解除に別チャネルの解除を加えた実装を、その別チャネルへの配信欠落で退ける。"
+    }
+  }
+}

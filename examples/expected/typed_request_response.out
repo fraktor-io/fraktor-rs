@@ -1,0 +1,3 @@
+fire-and-forget: message 1
+fire-and-forget: not message 2
+request-response: Here are the cookies for [give me cookies]!

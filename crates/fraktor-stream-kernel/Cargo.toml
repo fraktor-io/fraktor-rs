@@ -1,0 +1,27 @@
+[package]
+name = "fraktor-stream-kernel"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-stream-kernel-domain = { path = "../fraktor-stream-kernel-domain" }
+fraktor-stream-port = { path = "../fraktor-stream-port" }
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
+[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+fraktor-actor = { path = "../fraktor-actor" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

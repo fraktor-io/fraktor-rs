@@ -1,0 +1,3 @@
+{
+"offerTimeoutAcceptsAndWakesTakerTest":[{"action":"init","queue":[],"parkedPutters":[],"wokenPutters":[],"parkedTakers":[],"wokenTakers":[],"received":[],"lastPolled":-1,"lastOfferAccepted":false,"lastRemoved":false,"lastPeeked":-1,"lastDrained":[]},{"action":"takeElement","queue":[],"parkedPutters":[],"wokenPutters":[],"parkedTakers":[0],"wokenTakers":[],"received":[],"lastPolled":-1,"lastOfferAccepted":false,"lastRemoved":false,"lastPeeked":-1,"lastDrained":[]},{"action":"offerTimeout","queue":[0],"parkedPutters":[],"wokenPutters":[],"parkedTakers":[0],"wokenTakers":[],"received":[],"lastPolled":-1,"lastOfferAccepted":true,"lastRemoved":false,"lastPeeked":-1,"lastDrained":[]}]
+}

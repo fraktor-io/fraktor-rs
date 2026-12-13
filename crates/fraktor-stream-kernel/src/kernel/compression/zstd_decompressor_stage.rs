@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! `ZstdDecompressor` (`ZstdDecompressor.scala:68-145`).
+
+use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
+use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_kernel_domain::compression::ZstdFinishDecision;
+use fraktor_stream_port::{ZstdCodecFactoryPort, ZstdDecompressContextPort};
+
+use crate::kernel::{
+  attributes::Attributes,
+  compression::{codec_call, dictionary_bytes, ZstdDecompressionSettings, ZstdError},
+  error::StreamError,
+  operators::{FlowStage, SharedCore},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+};
+
+/// Decompresses zstd frames into chunks of at most `max_bytes_per_chunk` bytes; it fails with
+/// `Truncated zstd stream` when the input ends inside a frame.
+pub struct ZstdDecompressorStage {
+  context: Box<dyn ZstdDecompressContextPort>,
+  max_bytes_per_chunk: usize,
+  window_log_max: i32,
+  dictionary: Option<Vec<u8>>,
+  attributes: Attributes,
+}
+
+impl ZstdDecompressorStage {
+  /// A decoder with `settings`; the dictionary bytes are copied here, so each materialization
+  /// loads its own copy into its own context.
+  ///
+  /// # Errors
+  /// Returns `IllegalArgumentError` for a dictionary slice outside the dictionary or an unpaired
+  /// offset and length (`ZstdDecompressor.dictionaryBytes`).
+  pub fn new(factory: &dyn ZstdCodecFactoryPort, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError> {
+    let dictionary = settings.dictionary().map(dictionary_bytes).transpose()?;
+    Ok(Self {
+      context: factory.new_decompress_context(),
+      max_bytes_per_chunk: settings.max_bytes_per_chunk() as usize,
+      window_log_max: settings.window_log_max(),
+      dictionary,
+      attributes: Attributes::name("zstdDecompress"),
+    })
+  }
+}
+
+struct ZstdDecoderState {
+  context: Option<Box<dyn ZstdDecompressContextPort>>,
+  output: Vec<u8>,
+  input: Vec<u8>,
+  input_offset: usize,
+  fragments: VecDeque<Vec<u8>>,
+  output_pending: bool,
+  frame_complete: bool,
+}
+
+impl ZstdDecoderState {
+  fn has_input(&mut self) -> bool {
+    while self.input.is_empty() {
+      match self.fragments.pop_front() {
+        | Some(fragment) => self.input = fragment,
+        | None => return false,
+      }
+    }
+    true
+  }
+
+  fn decompress(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    loop {
+      if self.has_input() || self.output_pending {
+        let context = self.context.as_mut().ok_or_else(|| StreamError::from_message("the zstd context is closed"))?;
+        let input = &self.input[self.input_offset..];
+        let progress = codec_call(|| context.decompress_stream(input, &mut self.output))?;
+        self.input_offset += progress.consumed;
+        if self.input_offset == self.input.len() {
+          self.input = Vec::new();
+          self.input_offset = 0;
+        }
+        self.frame_complete = progress.frame_complete;
+        self.output_pending =
+          ZstdFinishDecision::output_pending(progress.frame_complete, progress.produced == self.output.len());
+        if progress.produced > 0 {
+          let chunk = ByteString::from_array(&self.output, 0, progress.produced);
+          return cx.push(OutletId::new(0), chunk).map_err(StreamError::from_protocol);
+        }
+      } else if cx.is_closed_in(InletId::new(0)) {
+        self.finish(cx);
+        return Ok(());
+      } else {
+        return cx.pull(InletId::new(0)).map_err(StreamError::from_protocol);
+      }
+    }
+  }
+
+  fn finish(&self, cx: &mut StageContext<'_>) {
+    match ZstdFinishDecision::finish(self.frame_complete) {
+      | ZstdFinishDecision::Complete => cx.complete_stage(),
+      | _ => cx.fail_stage(StreamError::from_error(ZstdError::new("Truncated zstd stream"))),
+    }
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let has_input = self.has_input();
+    match ZstdFinishDecision::on_upstream_finish(
+      has_input,
+      self.output_pending,
+      self.frame_complete,
+      cx.is_available_out(OutletId::new(0)),
+    ) {
+      | ZstdFinishDecision::Decompress => self.decompress(cx),
+      | ZstdFinishDecision::Wait => Ok(()),
+      | _ => {
+        self.finish(cx);
+        Ok(())
+      },
+    }
+  }
+
+  fn close(&mut self) {
+    if let Some(mut context) = self.context.take() {
+      context.close();
+    }
+  }
+}
+
+struct ZstdDecoderInHandler {
+  state: SharedCore<ZstdDecoderState>,
+}
+
+impl InHandler for ZstdDecoderInHandler {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<ByteString>(InletId::new(0))?;
+    self.state.run(|state| {
+      state.fragments.extend(element.as_non_empty_byte_slices().map(<[u8]>::to_vec));
+      state.decompress(cx)
+    })
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.state.run(|state| state.on_upstream_finish(cx))
+  }
+}
+
+struct ZstdDecoderOutHandler {
+  state: SharedCore<ZstdDecoderState>,
+}
+
+impl OutHandler for ZstdDecoderOutHandler {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.state.run(|state| state.decompress(cx))
+  }
+}
+
+impl FlowStage for ZstdDecompressorStage {
+  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
+    let effective = inherited.and(&self.attributes);
+    let Self { mut context, max_bytes_per_chunk, window_log_max, dictionary, .. } = *self;
+    let setup = (|| {
+      if window_log_max != 0 {
+        codec_call(|| context.set_window_log_max(window_log_max))?;
+      }
+      if let Some(dictionary) = &dictionary {
+        codec_call(|| context.load_dictionary(dictionary))?;
+      }
+      Ok::<(), StreamError>(())
+    })();
+    let setup_failure = match setup {
+      | Ok(()) => None,
+      | Err(error) => {
+        context.close();
+        Some(error)
+      },
+    };
+    let state = SharedCore::new(
+      ZstdDecoderState {
+        context: if setup_failure.is_none() { Some(context) } else { None },
+        output: vec![0; max_bytes_per_chunk],
+        input: Vec::new(),
+        input_offset: 0,
+        fragments: VecDeque::new(),
+        output_pending: false,
+        frame_complete: true,
+      },
+      "ZstdDecompressor",
+    );
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_label("ZstdDecompressor");
+    logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
+    if let Some(error) = setup_failure {
+      logic.set_pre_start(move |cx| {
+        cx.fail_stage(error);
+        Ok(())
+      });
+    }
+    logic.set_in_handler(0, Box::new(ZstdDecoderInHandler { state: state.clone() }));
+    logic.set_out_handler(0, Box::new(ZstdDecoderOutHandler { state: state.clone() }));
+    logic.set_post_stop_fallible(move || state.run(|state| StreamError::catching(|| state.close())));
+    logic
+  }
+}

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: lazy_future_unfold
+domain_code: SLF
+requirements:
+- id: EARS-SLF-001
+  parent: SRS-SLF-001
+  pattern: ubiquitous
+  text: LazySource・LazyFlow・LazySink は、常に初回 pull または初回要素のトリガを受信するまでファクトリ関数を呼び出さないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-67
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:510-654
+- id: EARS-SLF-002
+  parent: SRS-SLF-001
+  pattern: event_driven
+  text: 初回トリガ前に下流キャンセルまたは空完了が発生したとき、Lazy 系ステージはファクトリを呼ばずに NeverMaterialized 状態へ遷移しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52
+  - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:92-99
+- id: EARS-SLF-003
+  parent: SRS-SLF-002
+  pattern: ubiquitous
+  text: UnfoldResourceSource および UnfoldResourceSourceAsync は、常にリソースの close 処理を高々 1
+    回だけ実行しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala:76-99
+- id: EARS-SLF-004
+  parent: SRS-SLF-002
+  pattern: state_driven
+  text: UnfoldResourceSourceAsync で非同期読取が進行中の状態の間、ステージは読取完了前にリソースを close しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:103-160
+- id: EARS-SLF-005
+  parent: SRS-SLF-002
+  pattern: unwanted
+  text: もしリソースがまだ生成されていない状態で停止が発生した場合、ステージは未生成のリソースに対して close を呼び出さないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala:95-100

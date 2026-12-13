@@ -1,0 +1,785 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CollectionSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "return a Seq[T] from a Source"
+        },
+        {
+          "line": 39,
+          "name": "return an empty Seq[T] from an empty Source"
+        },
+        {
+          "line": 46,
+          "name": "fail the future on abrupt termination"
+        },
+        {
+          "line": 55,
+          "name": "return a Vector[T] from a Source"
+        },
+        {
+          "line": 62,
+          "name": "return an empty Vector[T] from an empty Source"
+        }
+      ],
+      "lines": 71
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FailedSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "emit error immediately"
+        }
+      ],
+      "lines": 40
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowForeachSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "call the procedure for each element"
+        },
+        {
+          "line": 40,
+          "name": "complete the future for an empty stream"
+        },
+        {
+          "line": 47,
+          "name": "yield the first error"
+        },
+        {
+          "line": 59,
+          "name": "complete future with failure when function throws"
+        }
+      ],
+      "lines": 67
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIteratorSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "produce onError when iterator throws"
+        },
+        {
+          "line": 52,
+          "name": "produce onError when Source construction throws"
+        },
+        {
+          "line": 63,
+          "name": "produce onError when hasNext throws"
+        },
+        {
+          "line": 88,
+          "name": "produce elements"
+        },
+        {
+          "line": 102,
+          "name": "complete empty"
+        },
+        {
+          "line": 110,
+          "name": "produce elements with multiple subscribers"
+        },
+        {
+          "line": 134,
+          "name": "produce elements to later subscriber"
+        },
+        {
+          "line": 157,
+          "name": "produce elements with one transformation step"
+        },
+        {
+          "line": 169,
+          "name": "produce elements with two transformation steps"
+        },
+        {
+          "line": 180,
+          "name": "not produce after cancel"
+        }
+      ],
+      "lines": 193
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HeadSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "yield the first value for simple source"
+        },
+        {
+          "line": 42,
+          "name": "yield the first value"
+        },
+        {
+          "line": 52,
+          "name": "yield the first value when actively constructing"
+        },
+        {
+          "line": 66,
+          "name": "yield the first error"
+        },
+        {
+          "line": 73,
+          "name": "yield NoSuchElementException for empty stream"
+        },
+        {
+          "line": 82,
+          "name": "yield the first value"
+        },
+        {
+          "line": 92,
+          "name": "yield the first error"
+        },
+        {
+          "line": 99,
+          "name": "yield None for empty stream"
+        },
+        {
+          "line": 103,
+          "name": "fail on abrupt termination"
+        }
+      ],
+      "lines": 116
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/LastSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "yield the last value"
+        },
+        {
+          "line": 40,
+          "name": "yield the first error"
+        },
+        {
+          "line": 47,
+          "name": "yield NoSuchElementException for empty stream"
+        },
+        {
+          "line": 56,
+          "name": "yield the last value"
+        },
+        {
+          "line": 60,
+          "name": "yield the first error"
+        },
+        {
+          "line": 67,
+          "name": "yield None for empty stream"
+        }
+      ],
+      "lines": 79
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/MaybeSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "complete materialized promise with None when stream cancels"
+        },
+        {
+          "line": 47,
+          "name": "complete materialized promise with None when stream cancels with a failure cause"
+        },
+        {
+          "line": 56,
+          "name": "allow external triggering of empty completion"
+        },
+        {
+          "line": 70,
+          "name": "allow external triggering of empty completion when there was no demand"
+        },
+        {
+          "line": 80,
+          "name": "allow external triggering of non-empty completion"
+        },
+        {
+          "line": 92,
+          "name": "allow external triggering of onError"
+        },
+        {
+          "line": 106,
+          "name": "complete materialized future when materializer is shutdown"
+        }
+      ],
+      "lines": 122
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/NeverSourceSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "never completes"
+        }
+      ],
+      "lines": 42
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "return a Seq[T] from a Source"
+        },
+        {
+          "line": 37,
+          "name": "return an empty Seq[T] from an empty Source"
+        },
+        {
+          "line": 44,
+          "name": "fail the future on abrupt termination"
+        }
+      ],
+      "lines": 53
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkFoldSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "works in happy path"
+        }
+      ],
+      "lines": 35
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SinkSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "be composable without importing modules"
+        },
+        {
+          "line": 54,
+          "name": "be composable with importing 1 module"
+        },
+        {
+          "line": 72,
+          "name": "be composable with importing 2 modules"
+        },
+        {
+          "line": 94,
+          "name": "be composable with importing 3 modules"
+        },
+        {
+          "line": 117,
+          "name": "combine to many outputs with simplified API"
+        },
+        {
+          "line": 143,
+          "name": "combine many sinks to one"
+        },
+        {
+          "line": 157,
+          "name": "combine two sinks with combineMat"
+        },
+        {
+          "line": 171,
+          "name": "combine to two sinks with simplified API"
+        },
+        {
+          "line": 198,
+          "name": "combine single sink with Broadcast should work (type-preserving bypass)"
+        },
+        {
+          "line": 206,
+          "name": "combine single sink with Balance should work (type-preserving bypass)"
+        },
+        {
+          "line": 214,
+          "name": "combine single sink with Partition should route through strategy (not type-preserving)"
+        },
+        {
+          "line": 224,
+          "name": "combine single sink with wrapped Broadcast (.named) should still work"
+        },
+        {
+          "line": 233,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 243,
+          "name": "given one attribute of a class should correctly get it as first attribute with default value"
+        },
+        {
+          "line": 250,
+          "name": "given one attribute of a class should correctly get it as last attribute with default value"
+        },
+        {
+          "line": 257,
+          "name": "given no attributes of a class when getting first attribute with default value should get default value"
+        },
+        {
+          "line": 266,
+          "name": "given no attributes of a class when getting last attribute with default value should get default value"
+        },
+        {
+          "line": 273,
+          "name": "given multiple attributes of a class when getting first attribute with default value should get first attribute"
+        },
+        {
+          "line": 281,
+          "name": "given multiple attributes of a class when getting last attribute with default value should get last attribute"
+        },
+        {
+          "line": 288,
+          "name": "support contramap"
+        },
+        {
+          "line": 295,
+          "name": "fail its materialized value on abrupt materializer termination"
+        },
+        {
+          "line": 309,
+          "name": "always backpressure"
+        },
+        {
+          "line": 317,
+          "name": "can failed with upstream failure"
+        },
+        {
+          "line": 327,
+          "name": "fail its materialized value on abrupt materializer termination"
+        },
+        {
+          "line": 337,
+          "name": "sum up 1 to 10 correctly"
+        },
+        {
+          "line": 350,
+          "name": "collect the streamed elements into a sequence"
+        },
+        {
+          "line": 366,
+          "name": "count the number of elements in the stream"
+        },
+        {
+          "line": 380,
+          "name": "illustrate println"
+        },
+        {
+          "line": 397,
+          "name": "completes with `true` when all elements match"
+        },
+        {
+          "line": 403,
+          "name": "completes with `false` when any element match"
+        },
+        {
+          "line": 409,
+          "name": "completes with `true` if the stream is empty"
+        },
+        {
+          "line": 415,
+          "name": "completes with `Failure` if the stream failed"
+        },
+        {
+          "line": 421,
+          "name": "completes with `true` with restart strategy"
+        },
+        {
+          "line": 438,
+          "name": "completes with `true` when all elements not match"
+        },
+        {
+          "line": 444,
+          "name": "completes with `false` when any element match"
+        },
+        {
+          "line": 450,
+          "name": "completes with `true` if the stream is empty"
+        },
+        {
+          "line": 456,
+          "name": "completes with `Failure` if the stream failed"
+        },
+        {
+          "line": 462,
+          "name": "completes with `false` with restart strategy"
+        },
+        {
+          "line": 478,
+          "name": "completes with `false` when none element match"
+        },
+        {
+          "line": 484,
+          "name": "completes with `true` when any element match"
+        },
+        {
+          "line": 490,
+          "name": "completes with `false` if the stream is empty"
+        },
+        {
+          "line": 496,
+          "name": "completes with `Failure` if the stream failed"
+        },
+        {
+          "line": 502,
+          "name": "completes with `exists` with restart strategy"
+        },
+        {
+          "line": 518,
+          "name": "materialize the sink and wrap its exposed publisher in a Source"
+        },
+        {
+          "line": 531,
+          "name": "materialize the sink and wrap its exposed publisher(fanout) in a Source twice"
+        },
+        {
+          "line": 548,
+          "name": "materialize the sink and wrap its exposed publisher(not fanout), should fail the second materialization"
+        }
+      ],
+      "lines": 566
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "produce exactly one element"
+        },
+        {
+          "line": 56,
+          "name": "produce element"
+        },
+        {
+          "line": 66,
+          "name": "product elements with Array"
+        },
+        {
+          "line": 78,
+          "name": "reject later subscriber"
+        },
+        {
+          "line": 95,
+          "name": "complete immediately"
+        },
+        {
+          "line": 109,
+          "name": "merge from many inputs"
+        },
+        {
+          "line": 145,
+          "name": "combine from many inputs with simplified API"
+        },
+        {
+          "line": 166,
+          "name": "combine many sources into one"
+        },
+        {
+          "line": 181,
+          "name": "combine single source with MergeLatest should emit wrapped elements"
+        },
+        {
+          "line": 188,
+          "name": "combine single source with MergeLatest should emit all wrapped elements"
+        },
+        {
+          "line": 195,
+          "name": "combine single source with ZipWithN should apply zipper function"
+        },
+        {
+          "line": 202,
+          "name": "combine single source with Merge should still work (type-preserving)"
+        },
+        {
+          "line": 209,
+          "name": "combine single source with Concat should still work (type-preserving)"
+        },
+        {
+          "line": 216,
+          "name": "combine single source with Interleave should still work (type-preserving)"
+        },
+        {
+          "line": 223,
+          "name": "combine single source with wrapped Merge (.named) should still work"
+        },
+        {
+          "line": 234,
+          "name": "combine single source with wrapped MergeLatest (.named) should emit wrapped elements"
+        },
+        {
+          "line": 241,
+          "name": "combine single source with MergeSequence should still work (type-preserving)"
+        },
+        {
+          "line": 251,
+          "name": "combine single source with MergePrioritized should still work (type-preserving)"
+        },
+        {
+          "line": 258,
+          "name": "combine single source materialized value should be a singleton list"
+        },
+        {
+          "line": 267,
+          "name": "combine empty sources list should produce empty source"
+        },
+        {
+          "line": 275,
+          "name": "combine from two inputs with simplified API"
+        },
+        {
+          "line": 297,
+          "name": "combine using Concat strategy two inputs with simplified API"
+        },
+        {
+          "line": 304,
+          "name": "combine using Concat strategy 3 inputs with simplified API"
+        },
+        {
+          "line": 313,
+          "name": "combine from two inputs with combinedMat and take a materialized value"
+        },
+        {
+          "line": 355,
+          "name": "repeat as long as it takes"
+        },
+        {
+          "line": 361,
+          "name": "reject null element at construction time"
+        },
+        {
+          "line": 366,
+          "name": "repeat example"
+        },
+        {
+          "line": 378,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 387,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 398,
+          "name": "emit inclusive and exclusive ranges"
+        },
+        {
+          "line": 403,
+          "name": "emit stepped and empty ranges"
+        },
+        {
+          "line": 408,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 416,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 430,
+          "name": "generate a finite fibonacci sequence"
+        },
+        {
+          "line": 440,
+          "name": "terminate with a failure if there is an exception thrown"
+        },
+        {
+          "line": 454,
+          "name": "generate a finite fibonacci sequence asynchronously"
+        },
+        {
+          "line": 464,
+          "name": "generate an unbounded fibonacci sequence"
+        },
+        {
+          "line": 474,
+          "name": "be able to iterate properly"
+        },
+        {
+          "line": 480,
+          "name": "be able to generate an empty sequence"
+        },
+        {
+          "line": 486,
+          "name": "properly iterate"
+        },
+        {
+          "line": 491,
+          "name": "work when flattened through value-presented source fast path"
+        },
+        {
+          "line": 499,
+          "name": "work when recovered through value-presented source fast path"
+        },
+        {
+          "line": 507,
+          "name": "fail stream when iterator throws"
+        },
+        {
+          "line": 523,
+          "name": "use decider when iterator throws"
+        },
+        {
+          "line": 587,
+          "name": "complete when iterator factory throws and decider resumes"
+        },
+        {
+          "line": 595,
+          "name": "restart iterator factory when iterator factory throws and decider restarts"
+        },
+        {
+          "line": 609,
+          "name": "fail when restarted iterator factory throws again"
+        },
+        {
+          "line": 625,
+          "name": "properly zipN"
+        },
+        {
+          "line": 634,
+          "name": "properly zipWithN"
+        },
+        {
+          "line": 643,
+          "name": "continuously generate the same sequence"
+        },
+        {
+          "line": 655,
+          "name": "throw an exception in case of empty iterator"
+        },
+        {
+          "line": 669,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 674,
+          "name": "Apply a viaFlow with optional elements using optionalVia"
+        },
+        {
+          "line": 689,
+          "name": "ignore elements it outputs and only signal the completion of the processing"
+        },
+        {
+          "line": 696,
+          "name": "materialize the source and connect it to a publisher"
+        },
+        {
+          "line": 708,
+          "name": "allow for multiple downstream materialized sources"
+        },
+        {
+          "line": 722,
+          "name": "survive cancellations of downstream materialized sources"
+        },
+        {
+          "line": 734,
+          "name": "propagate failures to downstream materialized sources"
+        },
+        {
+          "line": 750,
+          "name": "correctly propagate materialization failures"
+        },
+        {
+          "line": 756,
+          "name": "materialize into source"
+        },
+        {
+          "line": 765,
+          "name": "work as empty source when the future source completes with null"
+        },
+        {
+          "line": 773,
+          "name": "work with a successful future"
+        },
+        {
+          "line": 782,
+          "name": "work with a failed future"
+        },
+        {
+          "line": 791,
+          "name": "work with a delayed future"
+        },
+        {
+          "line": 807,
+          "name": "not cancel substream twice"
+        },
+        {
+          "line": 817,
+          "name": "fail when the future completes with null"
+        },
+        {
+          "line": 825,
+          "name": "work with a successful future"
+        },
+        {
+          "line": 834,
+          "name": "work with a failed future source"
+        },
+        {
+          "line": 843,
+          "name": "work with a delayed future source"
+        },
+        {
+          "line": 859,
+          "name": "be able to concat with flatten"
+        },
+        {
+          "line": 873,
+          "name": "produce one element when Some"
+        },
+        {
+          "line": 881,
+          "name": "complete immediately when None"
+        },
+        {
+          "line": 890,
+          "name": "map and filter elements"
+        },
+        {
+          "line": 904,
+          "name": "retry when exceptions occur"
+        },
+        {
+          "line": 922,
+          "name": "should retry on a failed source"
+        }
+      ],
+      "lines": 955
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TakeLastSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "return the last 3 elements"
+        },
+        {
+          "line": 44,
+          "name": "return top three student based on GPA correctly"
+        },
+        {
+          "line": 79,
+          "name": "return the number of elements taken when the stream completes"
+        },
+        {
+          "line": 86,
+          "name": "fail future when stream abruptly terminated"
+        },
+        {
+          "line": 95,
+          "name": "yield empty seq for empty stream"
+        },
+        {
+          "line": 101,
+          "name": "return the last element"
+        }
+      ],
+      "lines": 108
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/EmptySource.scala": {
+      "lines": 40
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/FailedSource.scala": {
+      "lines": 46
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala": {
+      "lines": 95
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala": {
+      "lines": 773
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala": {
+      "lines": 96
+    }
+  },
+  "ref": "v2.0.0"
+}

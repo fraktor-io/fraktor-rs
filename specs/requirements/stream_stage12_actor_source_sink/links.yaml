@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_source_sink
+domain_code: TAS
+quint:
+  spec: crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - initWith
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+scenarios:
+  SCN-TAS-001:
+    quint_runs:
+    - actorSourceDrainAndAckTest
+    - actorSourceBackpressureSendBeforeAckFailsTest
+    - actorSourceImmediateCompletionAndRejectOverflowTest
+    - actorSourceFailAndCancelDropTest
+    - actorSourceRejectBackpressureOverflowTest
+    quint_invariants:
+    - sourceBufferWithinBound
+    - sourceBackpressureOverflowRejected
+    - sourceTerminalStopsActorAndClearsBuf
+    quint_actions:
+    - sourceCreateOrReject
+    - sourceEnqueueBuffered
+    - sourceEnqueueBackpressure
+    - sourceSendBeforeAckFails
+    - sourceEmitAndAck
+    - sourceMatchCompleteDraining
+    - sourceMatchCompleteImmediately
+    - sourceFinishDrain
+    - sourceMatchFailure
+    - sourceCancelDrop
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:28-107
+  SCN-TAS-002:
+    quint_runs:
+    - actorSinkNoBackpressureAcceptsDirectlyTest
+    - actorSinkBufferedElementDefersCompletionTest
+    - actorSinkBackpressureProtocolTest
+    - actorSinkTargetTerminationTest
+    quint_invariants:
+    - sinkInitPrecedesElements
+    - sinkNoCompleteWithPendingElement
+    - sinkBackpressureAckObeyed
+    - sinkTerminalMessageAtMostOnce
+    - sinkDeadTargetCancelsStream
+    - noReentrantDoubleSend
+    quint_actions:
+    - sinkSendElementNoBackpressure
+    - sinkSendInit
+    - sinkBufferElementWhileAwaitingAck
+    - sinkUpstreamCompleteDeferred
+    - sinkReceiveAck
+    - sinkSendElement
+    - sinkReentrantAckSerialized
+    - sinkComplete
+    - sinkFail
+    - sinkTargetTerminates
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113
+negative_control_runs:
+  bugSourceLeakActorAfterCancelTest:
+    ears_ids:
+    - EARS-TAS-001
+    breaks:
+    - sourceTerminalStopsActorAndClearsBuf
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugSinkSendBeforeInitOrAckTest:
+    ears_ids:
+    - EARS-TAS-002
+    breaks:
+    - sinkInitPrecedesElements
+    - sinkBackpressureAckObeyed
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugSinkDoubleTerminalMessageTest:
+    ears_ids:
+    - EARS-TAS-003
+    breaks:
+    - sinkTerminalMessageAtMostOnce
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugSinkIgnoreTargetTerminationTest:
+    ears_ids:
+    - EARS-TAS-004
+    breaks:
+    - sinkDeadTargetCancelsStream
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugReentrantDoubleSendTest:
+    ears_ids:
+    - EARS-TAS-005
+    breaks:
+    - noReentrantDoubleSend
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: accept messages
+  scenarios:
+  - SCN-TAS-002
+  gaps:
+  - GAP-TAS-001
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: obey protocol
+  scenarios:
+  - SCN-TAS-002
+  gaps:
+  - GAP-TAS-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: obey protocol without specific ack message
+  scenarios:
+  - SCN-TAS-002
+  gaps:
+  - GAP-TAS-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: send messages and complete
+  scenarios:
+  - SCN-TAS-001
+  gaps:
+  - GAP-TAS-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: fail the stream
+  scenarios:
+  - SCN-TAS-001
+  gaps:
+  - GAP-TAS-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
+  case: send message and ack
+  scenarios:
+  - SCN-TAS-001
+  gaps:
+  - GAP-TAS-002
+gaps:
+- id: GAP-TAS-001
+  kind: unported-stage12
+  issue: '#1903'
+  note: 段 12A は順方向仕様鎖と Quint のみ。fraktor-stream-typed 実装と Spec 移植は段 12B で実施
+- id: GAP-TAS-002
+  kind: cross-stage-dependency
+  issue: '#1898'
+  note: classic Source.actorRef/actorRefWithAck・Sink.actorRef/actorRefWithAck は段 9（#1898）および typed/classic adapter（#1882）依存

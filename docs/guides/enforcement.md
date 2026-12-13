@@ -1,0 +1,11 @@
+# PR 前の検査
+
+検査コマンドと各ゲートが強制する規約は、[ルールと強制手段の対応表](../../AGENTS.md#ルールと強制手段の対応表)を参照する。
+
+- ワークスペース全体の検査は `--all` を付けて実行する。
+- `check_pr.sh` の既定では、変更した crate とそれに依存する crate、変更に関わる軽量ゲート、Quint と Lean の対象を検査する。
+- `.qnt` は Rust の試験が読むので Rust の検査対象に含める。Rust を変えない差分では Rust の段を省く。`tools/syn-check/` だけを変えた場合、Rust の段ではチェッカー自体の試験と各 crate の構造検査を実行する。aislop が読むファイルに差分があれば、Rust の段を省く場合も aislop を実行する。
+- `scripts/select_fast_gates.py` が差分に応じて Python の試験を選ぶ。`scripts/select_check_pr_jobs.py` が `ci.yml` の `check` ジョブ以外の検査を選ぶ。必要なジョブとローカルでの実行箇所の対応は `scripts/check_workflows_check_pr.py` の `JOBS` に置く。`cargo test` は CI と同じく `scripts/mbt_test_selection.py` で包み、MBT 再生が選ばれたことを確認する。
+- ローカルで省いた検査は PR の CI で対象差分に応じて実行する。`merge_group` では統合結果に対して `check`、`quint-parts`、`quint`、`Fraktor CI Gate` を実行する。パスごとの選択とランナーの割り当ては [CI のワークフロー](../../.github/workflows/ci.yml) と [Main PR CI](../../.github/workflows/main-pr-ci.yml) を参照する。
+- `check_pr.sh` は `heavy-queue` を利用する。`heavy-queue-remote-check` が使える場合は、コミット済みの HEAD を遠隔で検査する。未コミットの差分がある場合や遠隔で実行できない場合はローカルの列に戻る。遠隔の検査結果が失敗なら、その結果を調べる。ローカルで直接実行する場合は `FRAKTOR_CHECK_PR_LOCAL=1 bash scripts/check_pr.sh` を使う。実行待ちは `heavy-queue status` で確認する。
+- 検査に必要な道具は `heavy-queue`、`uv`、`jq`、`npm ci` で用意する Node.js の依存、`rustup target add thumbv7em-none-eabihf` で追加する Rust ターゲット。Pekko 原典を読む検査は `tools/pekko-source/prepare_pekko_source.sh` で `pekko/` を用意する。

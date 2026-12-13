@@ -1,0 +1,68 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/PiercingShouldKeepQuarantineSpec.scala": {
+      "cases": [
+        {
+          "line": 63,
+          "name": "not lose existing quarantine marker"
+        }
+      ],
+      "lines": 98
+    },
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/RemoteQuarantinePiercingSpec.scala": {
+      "cases": [
+        {
+          "line": 80,
+          "name": "allow piercing through the quarantine when remote UID is new"
+        }
+      ],
+      "lines": 139
+    },
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/RemoteRestartedQuarantinedSpec.scala": {
+      "cases": [
+        {
+          "line": 74,
+          "name": "should not crash the other system (#17213)"
+        }
+      ],
+      "lines": 149
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala": {
+      "lines": 1145
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala": {
+      "lines": 1265
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala": {
+      "lines": 857
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala": {
+      "lines": 344
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala": {
+      "lines": 91
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala": {
+      "lines": 519
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/ActorRefResolveCacheQuarantineSpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "not use cached quarantined association"
+        }
+      ],
+      "lines": 69
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala": {
+      "cases": [],
+      "lines": 159
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala": {
+      "cases": [],
+      "lines": 305
+    }
+  },
+  "ref": "v2.0.0"
+}

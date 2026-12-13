@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tls
+domain_code: STL
+requirements:
+- id: SRS-STL-000
+  parent: null
+  title: Pekko v2.0.0 との TLS（TlsGraphStage・TLSClosing・SessionTruncated・実装の選択）互換
+  description: TLSClosing ごとの送信側の閉じ方、出力の取り消しでの受け付け済み平文の扱い、SessionTruncated の報告、unwrap の再入の上限、転送バッファの返却、実装の選択が Pekko v2.0.0
+    と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:78-158
+  - stream/src/main/scala/org/apache/pekko/stream/SslTlsOptions.scala:94-159
+- id: SRS-STL-001
+  parent: SRS-STL-000
+  title: TLSClosing と出力の取り消し
+  description: IgnoreCancel と IgnoreComplete に従って送信側を保ち、取り消しでは受け付けた平文を暗号化してから送信側を閉じること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-446
+- id: SRS-STL-002
+  parent: SRS-STL-000
+  title: SessionTruncated の報告と完了
+  description: 確立済みで受信側が閉じていないセッションに限り打ち切りを報告し、報告の前に完了しないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:233-240
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsEngineHelpers.scala:31-44
+- id: SRS-STL-003
+  parent: SRS-STL-000
+  title: unwrap の再入とバッファの返却
+  description: unwrap が wrap を求め続ける再入は上限で止まり、停止時に転送バッファを1回だけプールへ返すこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:499-560
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:791-840
+- id: SRS-STL-004
+  parent: SRS-STL-000
+  title: TLS 実装の選択
+  description: 空白でないシステムプロパティが設定値より優先されること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/bounded_queue.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "bounded_queue_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "bounded_queue_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1896
+}

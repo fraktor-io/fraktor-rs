@@ -1,0 +1,18 @@
+{
+  "issue": 2367,
+  "behavior": "型付きの親は、子を何体生成・停止・再生成しても、失敗した型付きの子を止め続け（Pekko v2.0.0 ActorAdapter.scala:244-265）、子の登録は止まった子の掃除を一覧が前回の掃除の後の 2 倍に育つまで遅らせて償却定数時間で行う",
+  "spec": "crates/fraktor-actor-typed/specs/typed_children_sweep.qnt",
+  "module": "typed_children_sweep",
+  "run": "sweepsStoppedChildrenTest",
+  "replay": "typed-children-sweep",
+  "evidence": {
+    "operation": "typed_children_sweep.qnt の 2 run（sweepsStoppedChildrenTest・regrowsAfterSweepTest）を 16 体ずつの生成・子の自己停止・子の失敗で実際の fraktor-actor-typed の親に再生し、走っている子の数と子の起動回数を照合する",
+    "observation": "掃除の後も、掃除の前に生成した子の失敗は停止になり（起動回数が増えない）、走っている子の数がモデルと一致する",
+    "pending": {
+      "reach": "typed-children-sweep（typed_children_sweep_replays_the_runs）が 2 run を実際の系で再生して通ることを手元で確認したが、CI の run 記録はまだない",
+      "quint": "typed_children_sweep.qnt の quint typecheck・quint test（2/2）・quint run・Apalache verify（正系 [ok]・変異 sweeps_running_children [violation]）を手元で確認したが、CI の run 記録はまだない",
+      "rust": "typed-children-sweep-sweeps-running-children（typed_children_sweep_rejects_sweeping_running_children）が、掃除で走っている子まで忘れる変異の fixture を sweepsStoppedChildrenTest の第 5 段 failChild(2)（再起動して running 30・starts 33 を期待、実装は停止して running 29・starts 32）で退けることを手元で確認したが、CI の run 記録はまだない",
+      "before_fix": "修正前は登録のたびに全件を複製して掃除しており、観測できる振る舞いは修正後と同じで、違いは計算量だけである。負の対照は修正前の形でなく、償却の掃除が走っている子を落とす壊し方を表す"
+    }
+  }
+}

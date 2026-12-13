@@ -1,0 +1,384 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_dsl_topology
+domain_code: GDT
+quint:
+  spec: crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+  - mutantStep
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+scenarios:
+  SCN-GDT-001:
+    quint_runs:
+    - wireAndBuildPartialGraphTest
+    - duplicateWireAndPortOpsAttrRejectTest
+    quint_invariants:
+    - builtGraphHasNoHiddenUnwiredPorts
+    - noDoubleWireAccepted
+    quint_actions:
+    - connectEdge00
+    - connectDuplicateRejected
+    - rejectPortOpsAttributes
+    - finalizeGraph
+    mbt_replays:
+    - mbt-replays/stream-graph-dsl-topology.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
+    - crates/fraktor-stream-testkit/tests/graph_broadcast_spec.rs::pass_along_early_cancellation
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1703-1745
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1944-1951
+  SCN-GDT-002:
+    quint_runs:
+    - autoAllocAndExhaustionRejectsTest
+    quint_invariants:
+    - autoAllocNeverPicksWiredPort
+    quint_actions:
+    - connectAutoFanIn
+    - connectAutoExhaustedRejected
+    mbt_replays:
+    - mbt-replays/stream-graph-dsl-topology.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/graph_dsl_topology_mbt_test.rs::graph_dsl_topology_runs_replay
+    - crates/fraktor-stream-testkit/tests/reverse_arrow_spec.rs::work_across_a_flow_shape
+    - crates/fraktor-stream-testkit/tests/reverse_arrow_spec.rs::work_towards_uniform_fan_out_shape
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1865-1920
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1962-1975
+  SCN-GDT-003:
+    quint_runs:
+    - sourceSinkWarnThenSubscribeTest
+    - sourceSinkCancelTimeoutTest
+    quint_invariants:
+    - sourceSinkSubscribedCancelsTimeout
+    quint_actions:
+    - sourceSinkTimeoutWarn
+    - sourceSinkSubscribe
+    - sourceSinkTimeoutCancel
+    mbt_replays:
+    - mbt-replays/stream-graph-dsl-topology.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:61-94
+negative_control_runs:
+  bugAllowUnwiredInternalPortTest:
+    ears_ids:
+    - EARS-GDT-001
+    breaks:
+    - builtGraphHasNoHiddenUnwiredPorts
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugDoubleWireAcceptedTest:
+    ears_ids:
+    - EARS-GDT-002
+    breaks:
+    - noDoubleWireAccepted
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugAutoAllocReusesWiredPortTest:
+    ears_ids:
+    - EARS-GDT-003
+    breaks:
+    - autoAllocNeverPicksWiredPort
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugSourceSinkTimeoutAfterSubscribeTest:
+    ears_ids:
+    - EARS-GDT-004
+    breaks:
+    - sourceSinkSubscribedCancelsTimeout
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build simple merge
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build simple broadcast
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build simple balance
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build simple merge - broadcast
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build simple merge - broadcast with implicits
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: 'detect cycle in '
+  gaps:
+  - GAP-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: express complex topologies in a readable way
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build broadcast - merge
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build wikipedia Topological_sorting
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: make it optional to specify flows
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build unzip - zip
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: throw an error if some ports are not connected
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: throw an error if a connected port is returned in the shape
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build with variance
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build with variance when indices are not specified
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build with implicits and variance
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: build with plain flow without junctions
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: suitably override attribute handling methods
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
+  case: support mapMaterializedValue
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from Inlets
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from SinkShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from Sink
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: not work from Outlets
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: not work from SourceShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: not work from Source
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from FlowShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from UniformFanInShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work from UniformFanOutShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards Outlets
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards SourceShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards Source
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards FlowShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards UniformFanInShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: fail towards already full UniformFanInShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work towards UniformFanOutShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: fail towards already full UniformFanOutShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work across a Flow
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala
+  case: work across a FlowShape
+  scenarios:
+  - SCN-GDT-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a Source and Sink
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: be transformable with a Pipe
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with another GraphFlow
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: be reusable multiple times
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a Sink
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a Sink when having KeyedSource inside
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with an GraphFlow
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a Source
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a Source when having KeyedSink inside
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: work with a GraphFlow
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: materialize properly
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala
+  case: allow connecting source to sink directly
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: support broadcast - merge layouts
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: support balance - merge (parallelization) layouts
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: support wikipedia Topological_sorting 2
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: allow adding of flows to sources and sinks to flows
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: be able to run plain flow
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: be possible to use as lego bricks
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: be possible to use with generated components
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala
+  case: be possible to use with generated components if list has no tail
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
+  case: be able to build and reuse simple partial graphs
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
+  case: be able to build and reuse simple materializing partial graphs
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
+  case: be able to build and reuse complex materializing partial graphs
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala
+  case: be able to expose the ports of imported graphs
+  scenarios:
+  - SCN-GDT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can be used as a Source with run twice
+  scenarios:
+  - SCN-GDT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can complete when upstream completes without elements
+  scenarios:
+  - SCN-GDT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can cancel when down stream cancel
+  scenarios:
+  - SCN-GDT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can timeout when no subscription
+  scenarios:
+  - SCN-GDT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can backpressure
+  scenarios:
+  - SCN-GDT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala
+  case: Can use with mapMaterializedValue
+  scenarios:
+  - SCN-GDT-003
+gaps:
+- id: GAP-GDT-001
+  kind: missing-in-quint
+  issue: '#1891'
+  note: 原典 GraphDSLCompileSpec:138 の pending（cycle detection）および複雑な型コンパイル境界ケースは段 5B
+    で追跡する

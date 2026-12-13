@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `stream-tests/.../scaladsl/GraphMergeSpec.scala` with the `commonTests` of
+//! `BaseTwoStreamsSetup` (#1891).
+//!
+//! `TestSubscriber` probes become `GraphSinkProbe`s that request one element at a time. The two
+//! `pending` cases of the original (`work with one immediately/delayed failed and one nonempty
+//! publisher`) stay pending under #1891.
+
+extern crate fraktor_actor;
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet},
+  shape::{InletId, OutletId},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+};
+use fraktor_stream_testkit::testkit::{
+  GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
+  GraphTwoStreamsSetup as Setup, GraphVecSource, InterpreterTestEvent,
+};
+
+const LIMIT: usize = 10_000;
+
+fn fixture(b: &mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>) {
+  let merge = b.add(Merge::<i32>::new(2, false).unwrap());
+  (merge.in_port(0), merge.in_port(1), merge.outlet())
+}
+
+fn next(value: i32) -> InterpreterTestEvent {
+  InterpreterTestEvent::OnNext(Setup::SUBSCRIBER.into(), value.to_string())
+}
+
+fn complete() -> InterpreterTestEvent {
+  InterpreterTestEvent::OnComplete(Setup::SUBSCRIBER.into())
+}
+
+fn error() -> InterpreterTestEvent {
+  InterpreterTestEvent::OnError(Setup::SUBSCRIBER.into(), Publisher::TEST_EXCEPTION.into())
+}
+
+struct MapStage {
+  f: fn(i32) -> i32,
+}
+
+struct MapIn {
+  f: fn(i32) -> i32,
+}
+
+impl InHandler for MapIn {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let value: i32 = cx.grab(InletId::new(0))?;
+    cx.push(OutletId::new(0), (self.f)(value)).map_err(|e| StreamError::from_message(format!("{e:?}")))
+  }
+}
+
+struct MapOut;
+
+impl OutHandler for MapOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(|e| StreamError::from_message(format!("{e:?}")))
+  }
+}
+
+impl GraphStage for MapStage {
+  type Shape = FlowShape<i32, i32>;
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0))
+  }
+
+  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+    let mut logic = StageLogic::new(in_connections, out_connections);
+    logic.set_in_handler(0, Box::new(MapIn { f: self.f }));
+    logic.set_out_handler(0, Box::new(MapOut));
+    logic
+  }
+}
+
+fn values(events: &[InterpreterTestEvent]) -> Vec<i32> {
+  events
+    .iter()
+    .filter_map(|event| match event {
+      | InterpreterTestEvent::OnNext(_, value) => value.parse().ok(),
+      | _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn work_in_the_happy_case() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let source1 = b.add(GraphVecSource::new(0..=3));
+  let source2 = b.add(GraphVecSource::new(4..=9));
+  let source3 = b.add(GraphVecSource::<i32>::new([]));
+  let m1 = b.add(Merge::<i32>::new(2, false).unwrap());
+  let m2 = b.add(Merge::<i32>::new(2, false).unwrap());
+  let double = b.add(MapStage { f: |x| x * 2 });
+  let halve_and_inc = b.add(MapStage { f: |x| x / 2 + 1 });
+  let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
+  b.connect(source1, m1.in_port(0)).unwrap();
+  b.connect(m1.outlet(), double.inlet()).unwrap();
+  b.connect(double.outlet(), m2.in_port(0)).unwrap();
+  b.connect(m2.outlet(), halve_and_inc.inlet()).unwrap();
+  b.connect(halve_and_inc.outlet(), probe).unwrap();
+  b.connect(source2, m1.in_port(1)).unwrap();
+  b.connect(source3, m2.in_port(1)).unwrap();
+  let (stages, connections) = b.build_parts().unwrap();
+  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let mut events = Vec::new();
+  for _ in 0..10 {
+    kit.request_downstream(probe.stage(), LIMIT);
+    events.extend(kit.last_events());
+  }
+  let collected = values(&events);
+  assert_eq!(collected.iter().copied().filter(|v| *v <= 4).collect::<Vec<_>>(), (1..=4).collect::<Vec<_>>());
+  assert_eq!(collected.iter().copied().filter(|v| *v >= 5).collect::<Vec<_>>(), (5..=10).collect::<Vec<_>>());
+  assert_eq!(collected.len(), 10);
+  assert_eq!(events.last(), Some(&InterpreterTestEvent::OnComplete("probe".into())));
+}
+
+#[test]
+fn work_with_one_way_merge() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let source = b.add(GraphVecSource::new(1..=3));
+  let merge = b.add(Merge::<i32>::new(1, false).unwrap());
+  let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
+  b.connect(source, merge.in_port(0)).unwrap();
+  b.connect(merge.outlet(), probe).unwrap();
+  let (stages, connections) = b.build_parts().unwrap();
+  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  for _ in 0..3 {
+    kit.request_downstream(probe.stage(), LIMIT);
+  }
+  assert_eq!(values(&kit.last_events()), vec![1, 2, 3]);
+}
+
+#[test]
+fn work_with_n_way_merge() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let merge = b.add(Merge::<i32>::new(6, false).unwrap());
+  for (index, elements) in [vec![1], vec![2], vec![3], vec![4], vec![5], vec![]].into_iter().enumerate() {
+    let source = b.add(GraphVecSource::new(elements));
+    b.connect(source, merge.in_port(index)).unwrap();
+  }
+  let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
+  b.connect(merge.outlet(), probe).unwrap();
+  let (stages, connections) = b.build_parts().unwrap();
+  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let mut events = Vec::new();
+  for _ in 0..5 {
+    kit.request_downstream(probe.stage(), LIMIT);
+    events.extend(kit.last_events());
+  }
+  let mut collected = values(&events);
+  collected.sort_unstable();
+  assert_eq!(collected, vec![1, 2, 3, 4, 5]);
+  assert_eq!(events.last(), Some(&InterpreterTestEvent::OnComplete("probe".into())));
+}
+
+#[test]
+fn work_with_two_immediately_completed_publishers() {
+  assert_eq!(Setup::new(Publisher::Completed, Publisher::Completed, fixture).events(), vec![complete()]);
+}
+
+#[test]
+fn work_with_two_delayed_completed_publishers() {
+  assert_eq!(Setup::new(Publisher::SoonToComplete, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+}
+
+#[test]
+fn work_with_one_immediately_completed_and_one_delayed_completed_publisher() {
+  assert_eq!(Setup::new(Publisher::Completed, Publisher::SoonToComplete, fixture).events(), vec![complete()]);
+}
+
+#[test]
+fn work_with_two_immediately_failed_publishers() {
+  assert_eq!(Setup::new(Publisher::Failed, Publisher::Failed, fixture).events(), vec![error()]);
+}
+
+#[test]
+fn work_with_two_delayed_failed_publishers() {
+  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::SoonToFail, fixture).events(), vec![error()]);
+}
+
+#[test]
+fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_1() {
+  assert_eq!(Setup::new(Publisher::SoonToFail, Publisher::Failed, fixture).events(), vec![error()]);
+}
+
+#[test]
+fn work_with_one_immediately_failed_and_one_delayed_failed_publisher_case_2() {
+  assert_eq!(Setup::new(Publisher::Failed, Publisher::SoonToFail, fixture).events(), vec![error()]);
+}
+
+fn expect_one_to_four(left: Publisher, right: Publisher) {
+  let mut setup = Setup::new(left, right, fixture);
+  assert_eq!(setup.request_n(4), vec![next(1), next(2), next(3), next(4), complete()]);
+}
+
+#[test]
+fn work_with_one_immediately_completed_and_one_nonempty_publisher() {
+  expect_one_to_four(Publisher::Completed, Publisher::Nonempty(vec![1, 2, 3, 4]));
+  expect_one_to_four(Publisher::Nonempty(vec![1, 2, 3, 4]), Publisher::Completed);
+}
+
+#[test]
+fn work_with_one_delayed_completed_and_one_nonempty_publisher() {
+  expect_one_to_four(Publisher::SoonToComplete, Publisher::Nonempty(vec![1, 2, 3, 4]));
+  expect_one_to_four(Publisher::Nonempty(vec![1, 2, 3, 4]), Publisher::SoonToComplete);
+}
+
+#[test]
+#[ignore = "pending in Pekko v2.0.0 (nondeterministic), tracked by #1891"]
+fn work_with_one_immediately_failed_and_one_nonempty_publisher() {}
+
+#[test]
+#[ignore = "pending in Pekko v2.0.0 (nondeterministic), tracked by #1891"]
+fn work_with_one_delayed_failed_and_one_nonempty_publisher() {}
+
+#[test]
+fn pass_along_early_cancellation() {
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let up1 = b.add(GraphSourceProbe::<i32>::new("up1", log.clone()));
+  let up2 = b.add(GraphSourceProbe::<i32>::new("up2", log.clone()));
+  let merge = b.add(Merge::<i32>::new(2, false).unwrap());
+  let down = b.add(GraphSinkProbe::<i32>::new("down", log.clone()));
+  b.connect(up1, merge.in_port(0)).unwrap();
+  b.connect(up2, merge.in_port(1)).unwrap();
+  b.connect(merge.outlet(), down).unwrap();
+  let (stages, connections) = b.build_parts().unwrap();
+  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  kit.cancel_downstream(down.stage(), None, LIMIT);
+  let events = kit.last_events();
+  assert!(events.contains(&InterpreterTestEvent::Cancel("up1".into(), None)));
+  assert!(events.contains(&InterpreterTestEvent::Cancel("up2".into(), None)));
+}

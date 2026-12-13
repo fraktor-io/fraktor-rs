@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/explicit_ask.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/pattern/explicit_ask_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "explicit-ask-mutants"
+  ],
+  "test": "kernel_crate::kernel::pattern::explicit_ask::tests::explicit_ask_mbt_test::an_explicit_ask_follows_the_runs_of_its_spec_mbt"
+}

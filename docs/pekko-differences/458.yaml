@@ -1,0 +1,7 @@
+category: 環境の違い／設計上の選択（直さない）
+topic: dead letter の Info の marker と log class
+pekko_source: '`DeadLetterListener.scala:156-164`、`ActorLogMarker.scala:31-32`、`Logging.scala:958-968・1738`'
+current_behavior: '型付き `Info`（PR #543）および `LogEvent` トレイト経由（`EventSink` 含む）で `pekkoDeadLetter`・`pekkoMessageClass`・宛先の `log_class` を観測できる。残差は現行設計を維持する：①`pekkoMessageClass` は末端の Rust 型名（環境の違い：原典は JVM クラス名）、②宛先の `log_class` は参照種別の既存整数値 `i32`（未分類は `0`、環境の違い：原典は JVM `Class[?]`）、③公開 `LogMarker` enum は網羅 `match` 互換を保つため `Security` のままとし dead letter の `Info::marker()` は `None`（設計上の選択）。[設計と固定回帰](../design/issue-458-dead-letter-info.md)'
+issue: '#458'
+resolution_plan: 直さない（環境の違い／設計上の選択。オーナー決定 2026-12-02・案 A により `LogEvent` 経由の観測を追加して完了）
+status: —

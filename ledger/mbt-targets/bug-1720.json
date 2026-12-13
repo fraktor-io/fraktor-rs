@@ -1,0 +1,18 @@
+{
+  "issue": 1720,
+  "behavior": "function reference へ noSender から送ると、関数は送り手を None で受ける（原典の FunctionRef.! が null の送り手をそのまま渡す）。止まった function reference へ noSender から送った dead letter は、系の dead letters を送り手にする（原典の DeadLetterActorRef.! が null を deadLetters に置き換える）",
+  "spec": "crates/fraktor-actor/specs/function_ref.qnt",
+  "module": "function_ref",
+  "run": "noSenderReachesTheFunctionAsNoneTest",
+  "replay": "function-ref-no-sender",
+  "evidence": {
+    "operation": "function reference を作り、宛先の no_sender() と、送り手のアクターから1つずつ送る。function reference を外してから、同じ2通りで送る",
+    "observation": "noSender からの送信だけ、関数が受ける送り手は None になる。外した後の送信は dead letter になり、noSender からのものだけ送り手が系の dead letters になる（再生が比べるのは noneSeen と deadFromDeadLetters の数）",
+    "pending": {
+      "reach": "a_send_from_no_sender_reaches_the_function_as_none の再生は CI の quint の job で流す。CI の run の記録はまだない",
+      "quint": "bugNoSenderReachesTheFunctionAsAStandInTest と bugANoSenderDeadLetterNamesAStandInTest で不変条件が破れることを quint test で確かめる。CI の run の記録はまだない",
+      "rust": "function_ref_rejects_each_mutant が sendToBugNoSenderAsAStandIn の版を noneSeen と deadFromDeadLetters の違いで退ける。CI の run の記録はまだない",
+      "before_fix": "修正前の実装は noSender の代わりに受け取ったものを捨てる参照を関数と dead letter の送り手に渡す。正の再生をそのコミットに載せて CI の quint の job で流し、noneSeen の違いで落ちることを確かめる（run は PR の本文に書く）"
+    }
+  }
+}

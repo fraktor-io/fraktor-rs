@@ -1,0 +1,256 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllLazySpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 48,
+          "name": "concat single upstream elements to its downstream"
+        },
+        {
+          "line": 54,
+          "name": "can cancel other upstream sources"
+        },
+        {
+          "line": 68,
+          "name": "can cancel other upstream sources with error"
+        },
+        {
+          "line": 82,
+          "name": "lazy materialization other sources"
+        },
+        {
+          "line": 97,
+          "name": "work in example"
+        }
+      ],
+      "lines": 112
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "work in the happy case"
+        },
+        {
+          "line": 51,
+          "name": "work together with SplitWhen"
+        },
+        {
+          "line": 68,
+          "name": "on onError on master stream cancel the current open substream and signal error"
+        },
+        {
+          "line": 92,
+          "name": "on onError on master stream cancel the currently opening substream and signal error"
+        },
+        {
+          "line": 119,
+          "name": "on onError on opening substream, cancel the master stream and signal error "
+        },
+        {
+          "line": 136,
+          "name": "on onError on open substream, cancel the master stream and signal error "
+        },
+        {
+          "line": 160,
+          "name": "on cancellation cancel the current open substream and the master stream"
+        },
+        {
+          "line": 185,
+          "name": "on cancellation cancel the currently opening substream and the master stream"
+        },
+        {
+          "line": 212,
+          "name": "pass along early cancellation"
+        }
+      ],
+      "lines": 231
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapConcatParallelismSpec.scala": {
+      "cases": [
+        {
+          "line": 59,
+          "name": "work with value presented sources with parallelism: $i"
+        },
+        {
+          "line": 108,
+          "name": "work with generated value presented sources with parallelism: $i "
+        },
+        {
+          "line": 119,
+          "name": "work with generated value sequenced sources with parallelism: $i "
+        },
+        {
+          "line": 136,
+          "name": "work with value presented failed sources"
+        },
+        {
+          "line": 152,
+          "name": "treat Success(null) future inner sources as completion-without-element"
+        },
+        {
+          "line": 168,
+          "name": "propagate inner-source failure queued behind a Success(null) pending future"
+        },
+        {
+          "line": 185,
+          "name": "emit completed future queued behind a Success(null) pending future"
+        },
+        {
+          "line": 199,
+          "name": "work with value presented sources when demands slow"
+        },
+        {
+          "line": 217,
+          "name": "can do pre materialization when parallelism > 1, parallelism is $parallelism"
+        }
+      ],
+      "lines": 266
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala": {
+      "cases": [
+        {
+          "line": 53,
+          "name": "work in the nominal case"
+        },
+        {
+          "line": 60,
+          "name": "work in the nominal case with flattenMerge"
+        },
+        {
+          "line": 67,
+          "name": "not be held back by one slow stream"
+        },
+        {
+          "line": 75,
+          "name": "respect breadth"
+        },
+        {
+          "line": 86,
+          "name": "propagate early failure from main stream"
+        },
+        {
+          "line": 93,
+          "name": "propagate late failure from main stream"
+        },
+        {
+          "line": 100,
+          "name": "propagate failure from map function"
+        },
+        {
+          "line": 107,
+          "name": "bubble up substream exceptions"
+        },
+        {
+          "line": 114,
+          "name": "bubble up substream materialization exception"
+        },
+        {
+          "line": 132,
+          "name": "cancel substreams when failing from main stream"
+        },
+        {
+          "line": 146,
+          "name": "cancel substreams when failing from substream"
+        },
+        {
+          "line": 160,
+          "name": "cancel substreams when failing map function"
+        },
+        {
+          "line": 180,
+          "name": "cancel substreams when being cancelled"
+        },
+        {
+          "line": 193,
+          "name": "work with many concurrently queued events"
+        },
+        {
+          "line": 217,
+          "name": "propagate attributes to inner streams"
+        },
+        {
+          "line": 230,
+          "name": "work with optimized Source.single"
+        },
+        {
+          "line": 234,
+          "name": "work with optimized Source.single when slow demand"
+        },
+        {
+          "line": 249,
+          "name": "work with mix of Source.single and other sources when slow demand"
+        },
+        {
+          "line": 295,
+          "name": "work with value presented sources with breadth: $b"
+        },
+        {
+          "line": 328,
+          "name": "work with generated value presented sources with breadth: $b "
+        },
+        {
+          "line": 338,
+          "name": "work with value presented failed sources"
+        },
+        {
+          "line": 354,
+          "name": "treat Success(null) future inner sources as completion-without-element"
+        },
+        {
+          "line": 371,
+          "name": "avoid pre-materialization for value-presented sources, breadth = $breadth"
+        },
+        {
+          "line": 391,
+          "name": "only materialize non-value-presented inner sources, breadth = $breadth"
+        },
+        {
+          "line": 418,
+          "name": "close JavaStream-backed inner sources on exhaustion"
+        },
+        {
+          "line": 433,
+          "name": "close JavaStream-backed inner sources on downstream cancel"
+        }
+      ],
+      "lines": 457
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeAllSpec.scala": {
+      "cases": [
+        {
+          "line": 25,
+          "name": "merge all upstream elements to its downstream"
+        },
+        {
+          "line": 38,
+          "name": "merge all elements of the first completed source to its downstream "
+        },
+        {
+          "line": 47,
+          "name": "merge single upstream elements to its downstream"
+        },
+        {
+          "line": 56,
+          "name": "works in merge numbers example"
+        }
+      ],
+      "lines": 67
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala": {
+      "lines": 346
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala": {
+      "lines": 977
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    }
+  },
+  "ref": "v2.0.0"
+}

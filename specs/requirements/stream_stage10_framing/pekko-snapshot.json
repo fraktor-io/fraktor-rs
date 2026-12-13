@@ -1,0 +1,268 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/io/ByteStringParserSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "respect backpressure"
+        },
+        {
+          "line": 72,
+          "name": "continue parsing with multistep parsing logic if step doesn't produce element"
+        },
+        {
+          "line": 101,
+          "name": "don't spin when logic is flawed"
+        },
+        {
+          "line": 127,
+          "name": "complete eagerly"
+        },
+        {
+          "line": 149,
+          "name": "fail eagerly on truncation"
+        }
+      ],
+      "lines": 173
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FramingSpec.scala": {
+      "cases": [
+        {
+          "line": 101,
+          "name": "work with various delimiters and test sequences"
+        },
+        {
+          "line": 124,
+          "name": "Respect maximum line settings"
+        },
+        {
+          "line": 151,
+          "name": "work with empty streams"
+        },
+        {
+          "line": 156,
+          "name": "report truncated frames"
+        },
+        {
+          "line": 166,
+          "name": "allow truncated frames if configured so"
+        },
+        {
+          "line": 207,
+          "name": "work with various byte orders, frame lengths and offsets"
+        },
+        {
+          "line": 239,
+          "name": "work with various byte orders, frame lengths and offsets using computeFrameSize"
+        },
+        {
+          "line": 283,
+          "name": "work with empty streams"
+        },
+        {
+          "line": 290,
+          "name": "work with grouped frames"
+        },
+        {
+          "line": 316,
+          "name": "report oversized frames"
+        },
+        {
+          "line": 332,
+          "name": "report truncated frames"
+        },
+        {
+          "line": 365,
+          "name": "support simple framing adapter"
+        },
+        {
+          "line": 378,
+          "name": "fail the stage on negative length field values (#22367)"
+        },
+        {
+          "line": 394,
+          "name": "ignore length field value when provided computeFrameSize (#27884)"
+        },
+        {
+          "line": 410,
+          "name": "fail the stage on computeFrameSize values less than minimum chunk size"
+        },
+        {
+          "line": 429,
+          "name": "let zero length field values pass through (#22367)"
+        }
+      ],
+      "lines": 445
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/JsonFramingSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "parse json array"
+        },
+        {
+          "line": 54,
+          "name": "parse json array with object size smaller than maximumObjectLength"
+        },
+        {
+          "line": 76,
+          "name": "parse multiple arrays"
+        },
+        {
+          "line": 100,
+          "name": "emit single json element from string"
+        },
+        {
+          "line": 117,
+          "name": "parse line delimited"
+        },
+        {
+          "line": 135,
+          "name": "parse comma delimited"
+        },
+        {
+          "line": 147,
+          "name": "parse chunks successfully"
+        },
+        {
+          "line": 169,
+          "name": "emit all elements after input completes"
+        },
+        {
+          "line": 201,
+          "name": "return nothing"
+        },
+        {
+          "line": 209,
+          "name": "successfully parse empty object"
+        },
+        {
+          "line": 215,
+          "name": "successfully parse single field having string value"
+        },
+        {
+          "line": 221,
+          "name": "successfully parse single field having string value containing space"
+        },
+        {
+          "line": 227,
+          "name": "successfully parse single field having string value containing single quote"
+        },
+        {
+          "line": 233,
+          "name": "successfully parse single field having string value containing curly brace"
+        },
+        {
+          "line": 244,
+          "name": "successfully parse single field having string value containing curly brace and escape character"
+        },
+        {
+          "line": 260,
+          "name": "successfully parse single field having integer value"
+        },
+        {
+          "line": 266,
+          "name": "successfully parse single field having decimal value"
+        },
+        {
+          "line": 272,
+          "name": "successfully parse single field having nested object"
+        },
+        {
+          "line": 292,
+          "name": "successfully parse single field having multiple level of nested object"
+        },
+        {
+          "line": 318,
+          "name": "successfully parse an escaped backslash followed by a double quote"
+        },
+        {
+          "line": 331,
+          "name": "successfully parse a string that contains an escaped quote"
+        },
+        {
+          "line": 344,
+          "name": "successfully parse a string that contains escape sequence"
+        },
+        {
+          "line": 359,
+          "name": "successfully parse"
+        },
+        {
+          "line": 383,
+          "name": "successfully parse"
+        },
+        {
+          "line": 436,
+          "name": "parse successfully"
+        },
+        {
+          "line": 442,
+          "name": "parse successfully despite valid whitespaces around json"
+        },
+        {
+          "line": 456,
+          "name": "pops the right object as buffer is filled"
+        },
+        {
+          "line": 492,
+          "name": "returns none until valid json is encountered"
+        },
+        {
+          "line": 505,
+          "name": "fail if it's broken from the start"
+        },
+        {
+          "line": 511,
+          "name": "fail if it's broken at the end"
+        },
+        {
+          "line": 518,
+          "name": "maximumObjectLength is near Int.MaxValue"
+        },
+        {
+          "line": 525,
+          "name": "fail on too large initial object"
+        },
+        {
+          "line": 544,
+          "name": "fail when 2nd object is too large"
+        },
+        {
+          "line": 566,
+          "name": "fail when completing inside an object"
+        },
+        {
+          "line": 574,
+          "name": "complete when completing inside an empty chars"
+        },
+        {
+          "line": 582,
+          "name": "complete when completing with an empty byte string"
+        },
+        {
+          "line": 590,
+          "name": "fail when pushing and inside an object"
+        }
+      ],
+      "lines": 600
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala": {
+      "lines": 182
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala": {
+      "lines": 266
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala": {
+      "lines": 470
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/JsonFraming.scala": {
+      "lines": 110
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala": {
+      "lines": 2176
+    }
+  },
+  "ref": "v2.0.0"
+}

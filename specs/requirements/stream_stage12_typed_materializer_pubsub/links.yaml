@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_typed_materializer_pubsub
+domain_code: TMP
+quint:
+  spec: crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - initWith
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
+  - stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
+scenarios:
+  SCN-TMP-001:
+    quint_runs:
+    - boundMaterializerAbruptTerminationTest
+    quint_invariants:
+    - deadBoundActorStopsMaterializerAndStreams
+    - noReentrantDoubleAbrupt
+    quint_actions:
+    - materializeOnBoundActor
+    - boundActorStops
+    - reentrantStopIdempotent
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-290
+  SCN-TMP-002:
+    quint_runs:
+    - pubSubSourceAndSinkDeliveryTest
+    - pubSubOverflowAndDeadTopicTest
+    - pubSubOverflowDropBufferTest
+    - pubSubOverflowFailTest
+    - pubSubDeadTopicAndCancelDropTest
+    quint_invariants:
+    - pubSubBufferWithinBound
+    - cancelledPubSubHasEmptyBuffer
+    - pubSubConservation
+    quint_actions:
+    - pubSubSourceMaterialize
+    - pubSubTopicConfirmSubscribe
+    - pubSubSinkPublish
+    - pubSubSourceDeliver
+    - pubSubSourceCancel
+    - topicActorStops
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:29-74
+negative_control_runs:
+  bugKeepBoundStreamsAliveAfterActorStopTest:
+    ears_ids:
+    - EARS-TMP-001
+    breaks:
+    - deadBoundActorStopsMaterializerAndStreams
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugLeakBufferOnPubSubCancelTest:
+    ears_ids:
+    - EARS-TMP-002
+    breaks:
+    - cancelledPubSubHasEmptyBuffer
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugDropPublishWithoutDeadLetterTest:
+    ears_ids:
+    - EARS-TMP-003
+    breaks:
+    - pubSubConservation
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugReentrantDoubleAbruptTest:
+    ears_ids:
+    - EARS-TMP-004
+    breaks:
+    - noReentrantDoubleAbrupt
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
+  case: use system materializer by default
+  gaps:
+  - GAP-TMP-001
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
+  case: allow for custom instances for special cases
+  gaps:
+  - GAP-TMP-001
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
+  case: allow for actor context bound instances
+  scenarios:
+  - SCN-TMP-001
+  gaps:
+  - GAP-TMP-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
+  case: should kill streams with bound actor context
+  scenarios:
+  - SCN-TMP-001
+  gaps:
+  - GAP-TMP-002
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
+  case: emit messages from the topic
+  scenarios:
+  - SCN-TMP-002
+  gaps:
+  - GAP-TMP-003
+- node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
+  case: publish messages
+  scenarios:
+  - SCN-TMP-002
+  gaps:
+  - GAP-TMP-003
+gaps:
+- id: GAP-TMP-001
+  kind: unported-stage12
+  issue: '#1903'
+  note: ClassicActorSystemProvider は #2351 で実装済み。typed の系で既定とカスタムの Materializer を使う経路を段 12B で移植する
+- id: GAP-TMP-002
+  kind: unported-stage12
+  issue: '#1903'
+  note: typed の ActorContext を classic 側で扱うアダプタは #2282 で実装済み。ActorContext 束縛 Materializer と停止時の AbruptStageTerminationException を段 12B で移植する
+- id: GAP-TMP-003
+  kind: unported-stage12
+  issue: '#1903'
+  note: PubSub.source / PubSub.sink は ActorSource.actorRef（段 9 #1898 依存）と typed Topic 統合を段 12B（#1903）で実装

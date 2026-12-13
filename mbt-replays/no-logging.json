@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/no_logging.qnt",
+  "source": "crates/fraktor-actor/tests/no_logging_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "no-logging-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "no_logging_mbt_test",
+  "test": "no_logging_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/no_logging_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "excluded_runs": {
+    "bugEnablesErrorTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として no-logging-mutants が退ける（quint test が検査する）",
+    "bugEmitsEventTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として no-logging-mutants が退ける（quint test が検査する）",
+    "bugFormatsArgsTest": "bug 引数で壊した遷移を示す負の対照の run。再生には壊した遷移を起こす呼び出しが無く、同じ欠陥は変異の fixture として no-logging-mutants が退ける（quint test が検査する）"
+  }
+}

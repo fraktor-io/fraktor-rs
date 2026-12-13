@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_routing
+domain_code: FOR
+requirements:
+- id: SRS-FOR-000
+  parent: null
+  title: Pekko v2.0.0 との Broadcast・Balance・Partition・WireTap・alsoTo 互換
+  description: 1:N 分岐ステージの要求同期・キャンセル伝播・nonEagerCancelOutputs・境界検証・非背圧タップが Apache Pekko
+    v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:603-1084
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3918-4038
+- id: SRS-FOR-001
+  parent: SRS-FOR-000
+  title: Broadcast の全下流同期配布と nonEagerCancelOutputs
+  description: Broadcast は全稼働出力の pull が揃うまで上流を pull せず、eagerCancel と nonEagerCancelOutputs
+    に従ってキャンセルを判定すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:647-755
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala:30-350
+- id: SRS-FOR-002
+  parent: SRS-FOR-000
+  title: Balance・Partition・WireTap の出力選択とキャンセル分離
+  description: Balance は waitForAllDownstreams を守り、Partition は範囲外で失敗し、WireTap は tap
+    側キャンセルを main へ伝播しないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:760-1084
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala:30-397
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala:25-67

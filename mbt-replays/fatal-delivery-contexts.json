@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/fatal_delivery_contexts.qnt",
+  "source": "crates/fraktor-actor/tests/fatal_delivery_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "fatal_delivery_replay_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/fatal_delivery_traces.py",
+  "role": "positive",
+  "negative_controls": [
+    "fatal-delivery-contexts-mutants"
+  ],
+  "test": "fatal_delivery_contexts_match_quint_traces",
+  "fixture": "crates/fraktor-actor/tests/fatal_delivery_contexts_traces.json"
+}

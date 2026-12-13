@@ -1,0 +1,18 @@
+{
+  "issue": 1300,
+  "behavior": "ゼロの timeout の ask は、生きている宛先に問いを送らず、原典の文面の引数の誤り（NonPositiveAskTimeoutError）で失敗する",
+  "spec": "crates/fraktor-actor/specs/ask_start.qnt",
+  "module": "ask_start",
+  "run": "zeroTimeoutIsNotSentTest",
+  "replay": "ask-start",
+  "evidence": {
+    "operation": "生きているアクターに、ゼロの timeout の ask を送る",
+    "observation": "future は「Timeout length must be positive, question not sent to [...]」の NonPositiveAskTimeoutError で失敗し、アクターは問いを受け取らず、DeadLetter も出ない",
+    "pending": {
+      "quint": "変異 dead-letters-wait・empty-reference-waits・stopped-recipient-checked-after-the-timeout・zero-timeout-sends は Rust の再生の側で仕様を書き換えて作り、仕様の run にはしていない。CI の記録はまだない",
+      "rust": "再生 ask-start-mutants が、各変異の run を AskPositive か AskZero の段で outcome の食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前の形は同じ PR の中で消える。手元で終了済みの判定とゼロの timeout の判定を外した版で、正の再生の deadLetters・emptyReference・stoppedRecipient・zeroTimeout の4つの run が落ち、positiveTimeout の2つは通ることを確かめた。CI の記録はない",
+      "reach": "正の再生（ask-start）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

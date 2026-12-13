@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: ask
+domain_code: ASK
+requirements:
+  - id: EARS-ASK-001
+    parent: SRS-ASK-001
+    pattern: event_driven
+    text: 生存中のアクターへ正のタイムアウトで ask を開始したとき、システムは質問を1回だけ配送し最初の応答または期限切れで Future を完了させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:375-381
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:34-39
+  - id: EARS-ASK-002
+    parent: SRS-ASK-001
+    pattern: unwanted
+    text: もし deadLetters・空の ActorRef・停止済みアクターへ ask を開始した場合、システムはタイムアウト判定より先に質問を deadLetters へ送り即座に AskTimeoutException で失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:372-374
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:41-59
+  - id: EARS-ASK-003
+    parent: SRS-ASK-001
+    pattern: unwanted
+    text: もし生存中の InternalActorRef、または有効な InternalActorRef をアンカーとする ActorSelection に 0 以下のタイムアウトで ask を開始した場合、システムは質問を配送せず即座に IllegalArgumentException で失敗させなければならない。
+    # 停止済み ActorRef への期限0は、終了を先に判定する EARS-ASK-002 の例。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:371-382
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:72-92
+  - id: EARS-ASK-004
+    parent: SRS-ASK-001
+    pattern: unwanted
+    text: もし未対応の ActorRef または未対応アンカーの ActorSelection へ ask を開始した場合、システムは質問を配送せず deadLetters へも送らず即座に IllegalArgumentException で失敗させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:382-382
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:465-465
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:61-70
+  - id: EARS-ASK-019
+    parent: SRS-ASK-001
+    pattern: event_driven
+    text: 送り手を指定して ActorRef または ActorSelection に ask（askWithStatus と messageFactory を取る ask を含む）を開始したとき、システムは質問を一時返信アドレスから送り、ask が AskTimeoutException または IllegalArgumentException で失敗する場合はその文面の質問の型の後に ` was sent by [<送り手>]` を入れなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:94-97
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:112-113
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:160-163
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:225-227
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:283-285
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:290-294
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:348-357
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:365-382
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:392-393
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:449-466
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:474-475
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:728-735
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:111-118
+  - id: EARS-ASK-005
+    parent: SRS-ASK-002
+    pattern: unwanted
+    text: もし終了済みのスケジューラを使う ActorSelection に正のタイムアウトで ask を開始した場合、システムは質問を送信する前にタイムアウトの予約に失敗しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:461-463
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:682-685
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:181-185
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:225-238
+  - id: EARS-ASK-006
+    parent: SRS-ASK-002
+    pattern: event_driven
+    text: 生存中のアクターを指す ActorSelection に正のタイムアウトで Identify を ask したとき、システムは対象の ActorRef を含む ActorIdentity を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:128-136
+  - id: EARS-ASK-007
+    parent: SRS-ASK-003
+    pattern: event_driven
+    text: 進行中の ask の一時返信アドレス名を /temp の直下1段で選択したとき、システムはその返信アドレスへ配送して ask を完了させ登録を解除しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:598-600
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:138-151
+  - id: EARS-ASK-008
+    parent: SRS-ASK-003
+    pattern: unwanted
+    text: もし /temp 配下でワイルドカード・親参照・不在の子・孫パスを選択した場合、システムは一時返信アドレスへ配送せず deadLetters へ送り /temp 自身への選択は破棄しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:735-805
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:153-225
+  - id: EARS-ASK-009
+    parent: SRS-ASK-004
+    pattern: event_driven
+    text: 一時返信アドレスが応答・期限切れ・停止で完了したとき、システムは結果を1回だけ確定し監視中の全監視者へ終了通知を1回だけ送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-246
+  - id: EARS-ASK-010
+    parent: SRS-ASK-004
+    pattern: unwanted
+    text: もし完了済みまたは停止済みの ask 一時返信アドレスへ遅延応答が届いた場合、システムは結果を上書きせず各遅延応答を deadLetters へ送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
+  - id: EARS-ASK-011
+    parent: SRS-ASK-004
+    pattern: event_driven
+    text: 通常の期限付き ask が応答で完了したとき、システムは一時返信参照を停止してタイムアウトの予約を取り消し、監視者へ終了を一度だけ通知しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:654-678
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
+  - id: EARS-ASK-012
+    parent: SRS-ASK-005
+    pattern: event_driven
+    text: ask の結果を複数の宛先へ pipeTo したとき、システムは完了前後の登録順によらず各宛先へ成功値または期限切れの失敗を1回ずつ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:727-745
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  - id: EARS-ASK-013
+    parent: SRS-ASK-005
+    pattern: event_driven
+    text: 標準スケジューラを使う ask 先の系が、期限の発火前に終了したとき、システムは未発火の予約を破棄し、有効な一時返信参照への後続の応答で ask を完了して、別の稼働中の系の pipeTo 宛先に結果を届けなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:389-392
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-626
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1093
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+  - id: EARS-ASK-014
+    parent: SRS-ASK-006
+    pattern: event_driven
+    text: Future を ActorRef または ActorSelection へ pipeTo したとき、システムは成功値を指定送信者付きで宛先へ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-52
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:29-33
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:41-60
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:66-71
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:80-102
+  - id: EARS-ASK-015
+    parent: SRS-ASK-006
+    pattern: unwanted
+    text: もし pipeTo 対象の Future が失敗で完了した場合、システムは生の例外ではなく Status.Failure で包んで指定送信者付きで宛先へ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:34-35
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:40-41
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:35-39
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:73-78
+  - id: EARS-ASK-016
+    parent: SRS-ASK-006
+    pattern: event_driven
+    text: 多段 forward 連鎖で tell または ask のメッセージを中継したとき、システムは元の送信者を保持したまま応答を元の送信者へ届けなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:155-162
+      - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:26-36
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:45-60
+  - id: EARS-ASK-017
+    parent: SRS-ASK-004
+    pattern: ubiquitous
+    text: ScatterGather は、常に実際に問い合わせる routee の返信参照にだけ期限を予約し、routee に所属する系があればそこで期限を管理し、期限を管理する系が標準スケジューラを使う場合、その系の終了時に未発火の予約を結果や通知を変えずに破棄し、返信参照が完了すればその結果を一度だけ確定してその参照の予約を解放しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-75
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:371-381
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:725-728
+      - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196
+      - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:742-745
+  - id: EARS-ASK-018
+    parent: SRS-ASK-004
+    pattern: event_driven
+    text: 複数の routee のうち最初の問い合わせが完了したとき、ScatterGather はその結果を一度だけ返し、後続の routee で結果を上書きせず、完了済みの返信参照に同じ routee から再度届いた応答を deadLetters に送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:38-47
+      - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-76
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630

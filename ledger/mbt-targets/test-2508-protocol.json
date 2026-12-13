@@ -1,0 +1,18 @@
+{
+  "issue": 2508,
+  "tracking_issue": 2508,
+  "behavior": "close が退避を解除し、待機中の write より先に open を閉じた振る舞いへ戻す。",
+  "spec": "crates/fraktor-actor/specs/classic_stash_protocol.qnt",
+  "module": "classic_stash_protocol",
+  "run": "supportProtocolsTest",
+  "replay": "classic-stash-protocol",
+  "evidence": {
+    "operation": "実際の classic ActorSystem に原典のメッセージ列を順に送る。",
+    "observation": "5 回目の配送で open を待機中の write の後へ戻す変異を退ける。",
+    "pending": {
+      "reach": "CI のジョブ URL は PR 起票後に確定する。",
+      "quint": "CI のジョブ URL は PR 起票後に確定する。",
+      "rust": "CI のジョブ URL は PR 起票後に確定する。"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_pipe_to_self_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-pipe-to-self-loses-wake-during-poll",
+    "typed-pipe-to-self-maps-outside-the-actor",
+    "typed-pipe-to-self-keeps-the-done-future",
+    "typed-pipe-to-self-map-failure-skips-supervision",
+    "typed-pipe-to-self-polls-on-every-wake",
+    "typed-pipe-to-self-keeps-the-future-at-system-stop",
+    "typed-pipe-to-self-releases-only-with-the-pollers-name",
+    "typed-pipe-to-self-keeps-the-future-when-a-scheduled-run-is-dropped"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/context/actor_context.rs",
+    "crates/fraktor-actor-typed/src/context/pipe_to_self_request.rs",
+    "crates/fraktor-actor-typed/src/internal/context/pipe_poller.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
+    "crates/fraktor-actor-typed-domain/src/context/pipe_poll_state.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe_poll_actor.rs",
+    "crates/fraktor-actor-typed/src/context/piped_run.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_pipe_to_self_mbt_test",
+  "test": "typed_pipe_to_self_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_pipe_to_self_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,20 @@
+{
+  "notice": "この一覧に足すにはオーナーの許可が要る",
+  "entries": [
+    {
+      "id": "spin-raw-lock",
+      "category": "definition",
+      "reason": "SpinRawLock の実装: LockCell が既定で乗る port の RawLock の spin による実装そのもの",
+      "issue": null,
+      "locations": [
+        {
+          "path": "crates/fraktor-actor-kernel/src/kernel/sync/spin_lock_factory.rs",
+          "lines": [
+            "pub(crate) struct SpinRawLock(spin::Mutex<()>);",
+            "Self(spin::Mutex::new(()))"
+          ]
+        }
+      ]
+    }
+  ]
+}

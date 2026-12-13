@@ -1,0 +1,46 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala": {
+      "lines": 74
+    },
+    "stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "use system materializer by default"
+        },
+        {
+          "line": 40,
+          "name": "allow for custom instances for special cases"
+        },
+        {
+          "line": 47,
+          "name": "allow for actor context bound instances"
+        },
+        {
+          "line": 64,
+          "name": "should kill streams with bound actor context"
+        }
+      ],
+      "lines": 80
+    },
+    "stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "emit messages from the topic"
+        },
+        {
+          "line": 53,
+          "name": "publish messages"
+        }
+      ],
+      "lines": 72
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Materializer.scala": {
+      "lines": 306
+    }
+  },
+  "ref": "v2.0.0"
+}

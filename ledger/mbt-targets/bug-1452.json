@@ -1,0 +1,17 @@
+{
+  "issue": 1452,
+  "behavior": "ask の期限は宛先の系の scheduler に載り、その系が終了すると、期限の来ていない ask の期限は捨てられる。ask は期限を過ぎても未完了のままで、pipe の宛先にも watcher にも何も届かない。後から返事が届けば ask は完了する。終了の時点で期限を過ぎていた ask は期限切れになる。ScatterGather の各問い合わせの期限も routee の系に載り、pool の系だけの終了では期限で失敗する",
+  "spec": "crates/fraktor-actor/specs/ask_pipe_timeout.qnt",
+  "module": "ask_pipe_timeout",
+  "run": "terminateThenExpireTest",
+  "replay": "ask-pipe-timeout",
+  "evidence": {
+    "operation": "手で進める時計と期限のタイマで期限 1 秒の ask を別の系の宛先へ送り、観測用の系の宛先へ pipe_to する。宛先の系を終了させ、時計を期限の先へ進めて期限のタイマの判定を走らせる。続けて返事を送り、2つ目の宛先へ pipe_to する",
+    "observation": "期限を過ぎても ask は未完了のままで、1つ目の宛先は何も受け取らない。後の返事で ask は完了し、1つ目と2つ目の宛先は返事を1回ずつ受け取る",
+    "pending": {
+      "quint": "変異 termination-keeps-deadline は Rust の再生の側で仕様を書き換えて作り、仕様の run にはしていない。CI の記録はまだない",
+      "rust": "再生 ask-pipe-timeout-mutants が、termination-keeps-deadline の run を Expire の段で、1つ目の宛先の失敗の数の食い違いとして退ける。temporary_reply.qnt の再生（temporary-reply-mutants）は、pool の系だけの終了で返信アドレスを閉じる変異 terminate-closes-address を Terminate の段で、routee の系の終了の後も期限が残る変異 deadline-system-keeps-deadline を TerminateDeadlineSystem の段で退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前の main は、ask の期限を系の外の deadline_timer と待つ側の確かめで決めるので、宛先の系の終了の後も Expire で期限切れになる。これは変異 termination-keeps-deadline の形で、正の再生の terminateThenExpireTest が Expire の段で落ちる。CI の記録はない"
+    }
+  }
+}

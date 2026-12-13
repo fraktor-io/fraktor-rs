@@ -1,0 +1,3 @@
+{
+"bugNoEnvelopeUnwrapTest":[{"action":"initWith(3, 10, false, NoEnvelopeUnwrap)","state":{"deliveredTarget":{"#bigint":"-1"},"effectiveVnodes":{"#bigint":"10"},"envelopeUnwrapped":true,"fallbackApplied":false,"hasMapping":false,"lastKeySource":"none","mode":{"tag":"NoEnvelopeUnwrap","value":{"#tup":[]}},"ringLen":{"#bigint":"3"}}},{"action":"sendEnvelope(1)","state":{"deliveredTarget":{"#bigint":"1"},"effectiveVnodes":{"#bigint":"10"},"envelopeUnwrapped":false,"fallbackApplied":false,"hasMapping":false,"lastKeySource":"envelope","mode":{"tag":"NoEnvelopeUnwrap","value":{"#tup":[]}},"ringLen":{"#bigint":"3"}}}]
+}

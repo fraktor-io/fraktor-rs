@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The port that makes the executor of a dispatcher.
+
+use alloc::boxed::Box;
+
+use crate::dispatcher_executor::DispatcherExecutor;
+
+/// Makes the executor a dispatcher runs its mailboxes on.
+///
+/// Plays the part of Pekko's `ExecutorServiceFactoryProvider`
+/// (`AbstractDispatcher.scala`), which a dispatcher's configurator asks for
+/// the `ExecutorService` of the dispatcher. The kernel cannot start threads,
+/// and the names of the threads (`<system name>-<dispatcher id>`, as Pekko's
+/// `MonitorableThreadFactory` names them) are known only once the system
+/// starts, so a system takes the way to make the executor and makes it then.
+pub trait DispatcherExecutorFactory: Send + Sync {
+  /// Returns a new executor whose threads are named after `name`.
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor>;
+
+  /// Returns a new executor of one thread named after `name`, for one actor
+  /// of a pinned dispatcher.
+  ///
+  /// Mirrors `PinnedDispatcher`, which runs its actor on the factory's
+  /// thread pool with `corePoolSize` and `maxPoolSize` set to one
+  /// (`PinnedDispatcher.scala`). It has no default, so that a factory of
+  /// executors with more threads cannot run a pinned actor on all of them.
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>;
+}

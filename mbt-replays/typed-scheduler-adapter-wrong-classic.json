@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_scheduler_adapter.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_scheduler_adapter_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_scheduler_adapter_mbt_test",
+  "test": "typed_scheduler_adapter_rejects_wrong_classic_instance",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_scheduler_adapter_wrong_classic_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

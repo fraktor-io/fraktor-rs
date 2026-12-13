@@ -1,0 +1,13 @@
+import HeavyQueueGuard
+import RoundRobinCursor
+#print axioms RoundRobinCursor.Proofs.first_diff_index_nil_right
+#print axioms RoundRobinCursor.Proofs.first_diff_index_drop
+#print axioms RoundRobinCursor.Proofs.updated_idx_le
+#print axioms RoundRobinCursor.Proofs.first_diff_index_erase
+#print axioms RoundRobinCursor.Proofs.no_skip_on_removal
+#print axioms RoundRobinCursor.Proofs.select_refines
+#print axioms RoundRobinCursor.Proofs.select_in_bounds
+#print axioms RoundRobinCursor.Proofs.first_diff_index_loop_refines
+#print axioms RoundRobinCursor.Proofs.first_diff_index_refines
+#print axioms RoundRobinCursor.Proofs.routees_updated_refines
+#print axioms RoundRobinCursor.Proofs.routees_updated_keeps_cursor_bounded

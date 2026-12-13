@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Ordered, immutable stream attribute collection (`Attributes.scala:54-383`).
+
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use core::any::TypeId;
+
+use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeLookup};
+
+use super::{
+  AsyncBoundaryAttribute, Attribute, CancellationStrategyAttribute, DispatcherAttribute, InputBufferAttribute,
+  MaxFixedBufferSizeAttribute, NameAttribute, StreamAttributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode,
+  SupervisionStrategyAttribute, SyncProcessingLimitAttribute,
+};
+use crate::kernel::{error::StreamError, stage::CancellationStrategy, supervision::SupervisionDecider, sync::Arc};
+
+/// Ordered collection of stream attributes, most-specific first (`Attributes.scala:54-383`).
+use alloc::format;
+#[derive(Debug, Clone)]
+pub struct Attributes {
+  attribute_list: Vec<Arc<dyn Attribute>>,
+  mandatory_map: BTreeMap<TypeId, Arc<dyn Attribute>>,
+}
+
+impl Attributes {
+  /// Returns an empty attribute set.
+  #[must_use]
+  pub const fn none() -> Self {
+    Self { attribute_list: Vec::new(), mandatory_map: BTreeMap::new() }
+  }
+
+  /// Returns the default mandatory attributes used by `StreamMaterializer`.
+  #[must_use]
+  pub fn defaults() -> Self {
+    let Ok(input_buf) = InputBufferAttribute::new(4, 16) else {
+      panic!("default input buffer sizes (4, 16) are valid");
+    };
+    Self::none()
+      .and_attribute(input_buf)
+      .and_attribute(DispatcherAttribute::new(DispatcherAttribute::DEFAULT_DISPATCHER))
+      .and_attribute(SyncProcessingLimitAttribute::new(SyncProcessingLimitAttribute::DEFAULT_LIMIT))
+      .and_attribute(MaxFixedBufferSizeAttribute::new(MaxFixedBufferSizeAttribute::DEFAULT_SIZE))
+      .and_attribute(SubscriptionTimeoutAttribute::new(
+        SubscriptionTimeoutMode::Cancel,
+        SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS,
+      ))
+  }
+
+  /// Creates an `Attributes` containing a single attribute.
+  #[must_use]
+  pub fn from_attribute<A: Attribute>(attr: A) -> Self {
+    Self::none().and_attribute(attr)
+  }
+
+  /// Creates an `Attributes` with a single [`NameAttribute`].
+  #[must_use]
+  pub fn name(name: impl Into<String>) -> Self {
+    Self::from_attribute(NameAttribute::new(name))
+  }
+
+  /// Creates an `Attributes` with a single [`AsyncBoundaryAttribute`].
+  #[must_use]
+  pub fn async_boundary() -> Self {
+    Self::from_attribute(AsyncBoundaryAttribute)
+  }
+
+  /// Creates an `Attributes` with a single [`DispatcherAttribute`].
+  #[must_use]
+  pub fn dispatcher(dispatcher: impl Into<String>) -> Self {
+    Self::from_attribute(DispatcherAttribute::new(dispatcher))
+  }
+
+  /// Creates an `Attributes` with a single [`SupervisionStrategyAttribute`]
+  /// (`ActorAttributes.supervisionStrategy`).
+  #[must_use]
+  pub fn supervision_strategy(decider: SupervisionDecider) -> Self {
+    Self::from_attribute(SupervisionStrategyAttribute::new(decider))
+  }
+
+  /// Creates an `Attributes` with a single [`CancellationStrategyAttribute`]
+  /// (`Attributes.CancellationStrategy`).
+  #[must_use]
+  pub fn cancellation_strategy(strategy: CancellationStrategy) -> Self {
+    Self::from_attribute(CancellationStrategyAttribute::new(strategy))
+  }
+
+  /// Returns the effective [`SupervisionDecider`], defaulting to `Supervision.stoppingDecider`.
+  #[must_use]
+  pub fn supervision_decider(&self) -> SupervisionDecider {
+    self.get::<SupervisionStrategyAttribute>().map(|attr| attr.decider().clone()).unwrap_or_default()
+  }
+
+  /// Returns the effective [`CancellationStrategy`], defaulting to `PropagateFailure`.
+  #[must_use]
+  pub fn effective_cancellation_strategy(&self) -> CancellationStrategy {
+    self.get::<CancellationStrategyAttribute>().map(CancellationStrategyAttribute::strategy).unwrap_or_default()
+  }
+
+  /// Creates an `Attributes` with a validated [`InputBufferAttribute`].
+  pub fn input_buffer(initial: u32, max: u32) -> Result<Self, StreamError> {
+    let attr = InputBufferAttribute::new(initial, max)
+      .map_err(|err| StreamError::from_message(format!("invalid input buffer: {err:?}")))?;
+    Ok(Self::from_attribute(attr))
+  }
+
+  /// Combines `self` (outer / less specific) with `other` (inner / more specific)
+  /// (`Attributes.scala:179-192`).
+  #[must_use]
+  pub fn and(&self, other: &Self) -> Self {
+    if other.attribute_list.is_empty() && other.mandatory_map.is_empty() {
+      return self.clone();
+    }
+    if self.attribute_list.is_empty() && self.mandatory_map.is_empty() {
+      return other.clone();
+    }
+    let mut attribute_list = Vec::with_capacity(other.attribute_list.len() + self.attribute_list.len());
+    attribute_list.extend(other.attribute_list.iter().cloned());
+    attribute_list.extend(self.attribute_list.iter().cloned());
+    let mut mandatory_map = self.mandatory_map.clone();
+    for (type_id, attr) in &other.mandatory_map {
+      let prev = mandatory_map.insert(*type_id, attr.clone());
+      drop(prev);
+    }
+    Self { attribute_list, mandatory_map }
+  }
+
+  /// Prepends a single more-specific attribute (`Attributes.scala:198-205`).
+  #[must_use]
+  pub fn and_attribute<A: Attribute>(&self, attr: A) -> Self {
+    let boxed: Box<dyn Attribute> = Box::new(attr);
+    let arc: Arc<dyn Attribute> = Arc::from(boxed);
+    let mut attribute_list = Vec::with_capacity(self.attribute_list.len() + 1);
+    attribute_list.push(arc.clone());
+    attribute_list.extend(self.attribute_list.iter().cloned());
+    let mut mandatory_map = self.mandatory_map.clone();
+    if arc.is_mandatory() {
+      let prev = mandatory_map.insert(arc.attribute_type_id(), arc);
+      drop(prev);
+    }
+    Self { attribute_list, mandatory_map }
+  }
+
+  /// Returns the most-specific (head-most) attribute of type `A` (`Attributes.scala:126-145`).
+  #[must_use]
+  pub fn get<A: Attribute>(&self) -> Option<&A> {
+    self.attribute_list.iter().find_map(|a| a.as_any().downcast_ref::<A>())
+  }
+
+  /// Returns the least-specific (tail-most) attribute of type `A` (`Attributes.scala:331-347`).
+  #[must_use]
+  pub fn get_first<A: Attribute>(&self) -> Option<&A> {
+    self.attribute_list.iter().rev().find_map(|a| a.as_any().downcast_ref::<A>())
+  }
+
+  /// Returns the mandatory attribute of exact type `A`, or fails if absent
+  /// (`Attributes.scala:153-163`).
+  pub fn mandatory_attribute<A: Attribute>(&self) -> Result<&A, StreamError> {
+    let type_id = TypeId::of::<A>();
+    self
+      .mandatory_map
+      .get(&type_id)
+      .and_then(|a| a.as_any().downcast_ref::<A>())
+      .ok_or_else(|| StreamError::from_message("mandatory attribute is missing"))
+  }
+
+  /// Returns all attributes of type `A` in most-specific-first order (`Attributes.scala:300-303`).
+  #[must_use]
+  pub fn filtered<A: Attribute>(&self) -> Vec<&A> {
+    self.attribute_list.iter().filter_map(|a| a.as_any().downcast_ref::<A>()).collect()
+  }
+
+  /// Concatenates all [`NameAttribute`] values from outermost (least-specific) to innermost
+  /// separated by `-` (`Attributes.scala:210-226`).
+  #[must_use]
+  pub fn name_lifted(&self) -> Option<String> {
+    let mut joined = String::new();
+    for attr in self.attribute_list.iter().rev() {
+      if let Some(name) = attr.as_any().downcast_ref::<NameAttribute>() {
+        if !joined.is_empty() {
+          joined.push('-');
+        }
+        joined.push_str(name.name());
+      }
+    }
+    if joined.is_empty() {
+      None
+    } else {
+      Some(joined)
+    }
+  }
+
+  /// Returns `true` iff this attribute set contains [`AsyncBoundaryAttribute`] or
+  /// [`DispatcherAttribute`], delegated to [`AttributeLookup::is_async`]
+  /// (`Attributes.scala:86-92`).
+  #[must_use]
+  pub fn is_async(&self) -> bool {
+    let entries: Vec<AttributeEntry> = self
+      .attribute_list
+      .iter()
+      .enumerate()
+      .map(|(idx, attr)| AttributeEntry::new(attr.attribute_kind(), idx as u32))
+      .collect();
+    AttributeLookup::is_async(&entries)
+  }
+
+  /// Returns the underlying most-specific-first attribute slice.
+  #[must_use]
+  pub fn attribute_list(&self) -> &[Arc<dyn Attribute>] {
+    &self.attribute_list
+  }
+
+  /// Projects mandatory buffer and timeout attributes into [`StreamAttributes`].
+  #[must_use]
+  pub fn to_stream_attributes(&self) -> StreamAttributes {
+    let mut out = StreamAttributes::defaults();
+    if let Some(buf) = self.get::<InputBufferAttribute>() {
+      if let Ok(updated) = out.with_input_buffer(buf.initial(), buf.max()) {
+        out = updated;
+      }
+    }
+    if let Some(timeout) = self.get::<SubscriptionTimeoutAttribute>() {
+      out =
+        out.with_subscription_timeout_mode(timeout.mode()).with_subscription_timeout_millis(timeout.timeout_millis());
+    }
+    out
+  }
+}
+
+impl Default for Attributes {
+  fn default() -> Self {
+    Self::none()
+  }
+}

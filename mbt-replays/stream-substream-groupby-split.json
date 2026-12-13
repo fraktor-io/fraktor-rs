@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/substream_groupby_split.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "substream_groupby_split_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "substream_groupby_split_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1895
+}

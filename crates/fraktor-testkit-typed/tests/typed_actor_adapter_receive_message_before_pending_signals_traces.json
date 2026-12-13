@@ -1,0 +1,3 @@
+{
+"signalBeforeTheNextMessageTest":[{"action":"init","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"0"},"lastOrder":"","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"}},{"action":"signalBehindMessage","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"1"},"lastOrder":"message,signal","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"}},{"action":"messageSame","behaviorVersion":{"#bigint":"1"},"lastHandledBy":{"#bigint":"1"},"lastOrder":"message,signal","unhandledCount":{"#bigint":"0"},"lastLogger":"","childDelivered":{"#bigint":"0"}}]
+}

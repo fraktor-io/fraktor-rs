@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_handshake
+domain_code: RHS
+requirements:
+- id: SRS-RHS-000
+  parent: null
+  title: Artery の基本ハンドシェイク
+  description: 接続先のアドレスと UID を確定してから通常メッセージを流し、失敗したレーンの待機を終える。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:43-56
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-109
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:133-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-335
+- id: SRS-RHS-001
+  parent: SRS-RHS-000
+  title: 送信レーンの開始と待機
+  description: 最初の pull でリクエストを送り、既知の相手でなければ完了を待つ。送信レーンの開始時に期限タイマを設定し、レーンの完了時に期限と再送のタイマを解除する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:98-109
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:112-164
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:191-219
+- id: SRS-RHS-002
+  parent: SRS-RHS-000
+  title: 受信側の照合と応答
+  description: リクエストの宛先と association の接続先を照合し、相手の UID を記録してから自分の UniqueAddress を返す。制御レーンで応答を受け取ったときと既存 UID を置き換えたときに最終利用時刻を更新する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:246-315
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:774-799
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-209
+- id: SRS-RHS-003
+  parent: SRS-RHS-000
+  title: 完了後の通信と停止
+  description: 制御フレームの挿入と生存確認を扱う。段 1B では、隔離によって失効した UID をハンドシェイクで再登録せず、その UID からの要求に応答しない。受信側は隔離した相手からの通常メッセージを破棄する。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:111-144
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-204
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76

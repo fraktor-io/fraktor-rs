@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: mailbox
+domain_code: MBX
+requirements:
+  - id: EARS-MBX-001
+    parent: SRS-MBX-001
+    pattern: event_driven
+    text: アクターを作るときにメールボックスの種類を決めるとき、システムは Props の mailbox、dispatcher を明示して親と同じでないときの dispatcher の mailbox-type、アクターの RequiresMessageQueue（引けず dispatcher に mailbox-requirement があればその要件）、dispatcher の mailbox-requirement、既定のメールボックスの順に最初に当たるものを選び、作るキューが dispatcher とアクターの要件を満たさなければ IllegalArgumentException で拒み、stash の容量は既定以外のメールボックス、dispatcher、既定のメールボックスの設定の順に引かなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:105-214
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:285-321
+      - actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala:256-461
+  - id: EARS-MBX-002
+    parent: SRS-MBX-002
+    pattern: event_driven
+    text: 閉じたメールボックスが監視要求を受けたとき、システムは監視される側も監視する側も dead letters 自身でなければ存在未確認の終了通知を監視者へ返し、どちらかが dead letters 自身なら何も返さず、どちらの場合も監視要求を DeadLetter として出さないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:711
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:717-723
+  - id: EARS-MBX-003
+    parent: SRS-MBX-002
+    pattern: event_driven
+    text: 閉じたメールボックスが監視要求以外のシステムメッセージを受けたとき、システムは DeadLetterSuppression の印のあるもの（再送された停止の Terminate など）を SuppressedDeadLetter に、印の無いもの（Resume・Recreate など）を DeadLetter に振り分け、Unwatch は捨てなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-66
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-697
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
+  - id: EARS-MBX-004
+    parent: SRS-MBX-002
+    pattern: unwanted
+    text: もし有界メールボックスが満杯で、待てる時間（pushTimeOut、0 以上）のうちに空きが出なかった場合、システムは容量を超えずに、送信者のスレッドでメッセージを元の送り手からの DeadLetter として dead letters へ送り、DeadLetterSuppression の印のあるメッセージは SuppressedDeadLetter として出さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:688-697
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:82-89
+  - id: EARS-MBX-005
+    parent: SRS-MBX-002
+    pattern: unwanted
+    text: もし停止したアクター（メールボックスが dead letters のメールボックスに替わった後）へ通常のメッセージが送られた場合、システムは配送を遅らせず送信者のスレッドで、メッセージを元の送り手と宛先をつけた DeadLetter として dead letters へ渡し、DeadLetterSuppression の印のあるものは SuppressedDeadLetter として出し、DeadLetter そのものは捨てなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-75
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:688-697
+  - id: EARS-MBX-006
+    parent: SRS-MBX-003
+    pattern: event_driven
+    text: アクターの終了でメールボックスが閉じたとき、システムは閉じた後にアクターを呼び出さず、残りのシステムメッセージ、通常メッセージ、取り出し済みのシステムメッセージの残りの順に、システムメッセージは各群の中で到着順、通常メッセージは使用するキューの取り出し順で欠落なく dead letters へ送り、送れなかったものはエラーとして出して残りを続けなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-555
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:559-562
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:764-769
+  - id: EARS-MBX-007
+    parent: SRS-MBX-004
+    pattern: ubiquitous
+    text: メールボックスは、常に同時実行者を最大 1 つに保ちスケジュール予約状態と実行状態の一致を維持しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
+  - id: EARS-MBX-008
+    parent: SRS-MBX-004
+    pattern: event_driven
+    text: 実行の終わりに遅れて届いたメッセージか、スループット（throughput の件数か、定義されていれば throughput-deadline-time の時間）の上限で残したメッセージがあるとき、メールボックスは取り残しなく再スケジュールしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-294
+  - id: EARS-MBX-009
+    parent: SRS-MBX-004
+    pattern: state_driven
+    text: アクターが一時停止中の間、メールボックスは通常メッセージを呼び出さずシステムメッセージの処理と再開を待たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302
+  - id: EARS-MBX-010
+    parent: SRS-MBX-004
+    pattern: event_driven
+    text: システムメッセージが届いているとき、メールボックスは実行の始めと各通常メッセージの処理の後に、閉じるまで届いたシステムメッセージをすべて処理してから次の通常メッセージに進まなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:303-370
+  - id: EARS-MBX-011
+    parent: SRS-MBX-004
+    pattern: state_driven
+    text: メールボックスが閉鎖済みの間、システムはアクターを呼び出さず、残りと遅れて届いた通常・システムメッセージを dead letters の経路へ渡し、EARS-MBX-002・003・005 に従って分類しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:54-75
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:665-697
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:705-724
+  - id: EARS-MBX-012
+    parent: SRS-MBX-004
+    pattern: unwanted
+    text: もしメッセージまたはシステムメッセージの処理が失敗した場合、システムはアクターを一時停止して失敗を親へ報告し、メールボックスの実行の終わりに予約を外して残りのために再スケジュールしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-370
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-234
+  - id: EARS-MBX-013
+    parent: SRS-MBX-008
+    pattern: ubiquitous
+    text: メールボックスは、常にロック保持中に外部起床やアクター解放および再入を行わないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  - id: EARS-MBX-014
+    parent: SRS-MBX-004
+    pattern: unwanted
+    text: もしディスパッチャのスレッドプールがメールボックスの実行を 1 回の再試行を含めて 2 回続けて拒否した場合、ディスパッチャはメールボックスの予約を外して後の送信が再び予約できるようにし、拒否をエラーとして報告して、拒否の例外を呼び出し側へ投げなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+      - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+  - id: EARS-MBX-015
+    parent: SRS-MBX-005
+    pattern: event_driven
+    text: ControlAware メールボックスがメッセージを取り出すとき、システムは ControlMessage を通常メッセージより優先して取り出さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-916
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala:36-46
+  - id: EARS-MBX-016
+    parent: SRS-MBX-005
+    pattern: ubiquitous
+    text: ControlAware メールボックスは、常に制御キューと通常キューのそれぞれで FIFO 順序とメッセージ保存性を保たなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:897-916
+  - id: EARS-MBX-017
+    parent: SRS-MBX-005
+    pattern: unwanted
+    text: もし有界の ControlAware メールボックスで制御と通常のメッセージを合わせた数が容量に達していて、待てる時間（pushTimeOut）のうちに空きが出なかった場合、システムは容量を超えずに、メッセージを元の送り手からの DeadLetter として dead letters へ送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:968-1057
+  - id: EARS-MBX-018
+    parent: SRS-MBX-006
+    pattern: event_driven
+    text: 有界メールボックスが満杯のときに送信を受けたとき、システムは pushTimeOut が 0 なら待たず、正ならその時間まで、負なら空きが出るまで送信者を待たせ、待つ間に空きが出れば起こして入れなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-596
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:57-95
+  - id: EARS-MBX-019
+    parent: SRS-MBX-008
+    pattern: event_driven
+    text: 有界メールボックスが閉じたとき、システムは原典の cleanUp と enqueue の競合で起こりうる結果のうち DeadLetter の側へ決定的に寄せ、負の pushTimeOut で待つ送信者を含めて空きを待つ送信者をすべて起こし、閉じた後に破棄されるキューへ入れさせず DeadLetter へ送らなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-368
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-595
+  - id: EARS-MBX-020
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue が満杯での put または空での take を受けたとき、キューは待機者を登録し空きまたは要素の出現時に取りこぼしなく起床させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:92-235
+  - id: EARS-MBX-021
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue の待機者が起床したとき、キューは背後のキューの容量と要素数を再確認し容量上限を超えないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:50-85
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:144-235
+  - id: EARS-MBX-022
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue が期限付きの offer か poll を受けたとき、キューは期限まで空きか要素を待ち、期限に起きたときも含めて空きか要素があれば受理か取得をして相手の待ち手を起こし、無いまま期限を過ぎれば offer は false を、poll は null を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:99-131
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:275-366
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:395-465
+  - id: EARS-MBX-023
+    parent: SRS-MBX-007
+    pattern: unwanted
+    text: もし BoundedBlockingQueue の remove の途中で要素の比較が例外を投げた場合、キューはロックを解き既存の要素を消失させず保持しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-153
+  - id: EARS-MBX-024
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue の反復子が remove を実行するとき、キューは値が等しい別オブジェクトではなく直前の next が返したのと同じオブジェクト（eq）だけを背後のキューから 1 つ取り除いて空きを待つ putter を起こし、next の前か続けての remove には IllegalStateException を投げなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:244-280
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:646-670
+  - id: EARS-MBX-025
+    parent: SRS-MBX-008
+    pattern: unwanted
+    text: もしシステムメッセージのドレインの途中でパニックするか致死的なパニックが起きた場合、メールボックスはシステムメッセージの印を立て直して残りを処理させ、致死的なときはアクターの終了を果たさなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:262-302
+  - id: EARS-MBX-026
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue が即時の offer・poll・peek を受けたとき、キューは待たずに、満杯なら offer を拒否し、空なら poll と peek は null を返し、peek は先頭を取り除かずに返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:86-98
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:132-143
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:183-188
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:246-273
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:368-393
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:521-534
+  - id: EARS-MBX-027
+    parent: SRS-MBX-007
+    pattern: event_driven
+    text: BoundedBlockingQueue が remove・clear・drainTo で要素を取り除いたとき、キューは空きを待つ putter を起こし、drainTo は背後のキューの取り出しの順に最大数まで移さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:144-153
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:162-169
+      - actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:189-213
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:791-795
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:467-519
+      - actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:536-574
+  - id: EARS-MBX-028
+    parent: SRS-MBX-006
+    pattern: event_driven
+    text: 有界メールボックスの pushTimeOut を非負の期間から作るとき、システムは 0 を待たない即時の待ち方に、正の期間を秒とナノ秒を変えない同じ期限の有限の待ち方にし、即時の定数を待たない待ち方、無期限の定数を空きが出るまで待つ待ち方としなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:581-591
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:729-735

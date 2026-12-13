@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: throttle_token_bucket
+domain_code: STH
+requirements:
+- id: SRS-STH-000
+  parent: null
+  title: Pekko v2.0.0 との Throttle（Shaping・Enforcing・TokenBucket 連携）互換
+  description: トークン残量の上限維持、Shaping 遅延放出、Enforcing 即時失敗、遅延中上流完了の保持、costCalculation
+    失敗時のバケット非リセットが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:39-115
+  - stream/src/main/scala/org/apache/pekko/stream/ThrottleMode.scala:24-50
+- id: SRS-STH-001
+  parent: SRS-STH-000
+  title: TokenBucket 境界と Shaping・Enforcing 分岐・監督
+  description: トークン数は 0..=burst を超えず、Enforcing の不足時は即失敗し、Shaping のタイマー稼働中に上流完了しても保持要素の放出後に完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:69-110
+  - actor/src/main/scala/org/apache/pekko/util/TokenBucket.scala:19-98

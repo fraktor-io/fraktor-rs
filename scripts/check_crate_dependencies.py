@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Checks declared crate dependencies in the product and kernel test workspaces (#930).
+
+The kernel's domain crate declares no dependency at all, of any kind and on
+any crate (#1760): the whole crate is translated to Lean with Charon and Aeneas.
+The stream, typed actor, and reserved remote domain crates do the same.
+
+The stream kernel and its std adaptor take no new external crate, the compression codecs
+live in their own adaptor crates with only their approved codec crate (#1900, owner approval
+owner approval), and no stream crate uses `parking_lot`. The bundle's integration tests
+may declare the codecs as reference implementations.
+
+The port, the kernel and the kernel's test packages also declare no logging
+facade (#1219): the kernel only publishes log events, and the logger that
+hands them to `tracing` lives in the bundle.
+The reserved remote kernel follows the same rule, and the remote port has no dependencies.
+
+Cargo reports declarations even when their feature or target is inactive and
+when no Rust source uses them. The kernel test workspace resolves dependencies
+so the same check can examine its separate execution host package.
+
+Usage:
+    python3 scripts/check_crate_dependencies.py                    # both workspaces
+    python3 scripts/check_crate_dependencies.py --metadata <file>  # saved root workspace metadata
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+PORT = "fraktor-actor-port"
+ADAPTOR_STD = "fraktor-actor-adaptor-std"
+ADAPTOR_TOKIO = "fraktor-actor-adaptor-tokio"
+KERNEL = "fraktor-actor-kernel"
+KERNEL_DOMAIN = "fraktor-actor-kernel-domain"
+BUNDLE = "fraktor-actor"
+TYPED = "fraktor-actor-typed"
+TYPED_DOMAIN = "fraktor-actor-typed-domain"
+STREAM_KERNEL_DOMAIN = "fraktor-stream-kernel-domain"
+STREAM_KERNEL = "fraktor-stream-kernel"
+STREAM_TESTKIT = "fraktor-stream-testkit"
+REMOTE_PORT = "fraktor-remote-port"
+REMOTE_ADAPTOR_STD = "fraktor-remote-adaptor-std"
+REMOTE_ADAPTOR_TOKIO = "fraktor-remote-adaptor-tokio"
+REMOTE_KERNEL_DOMAIN = "fraktor-remote-kernel-domain"
+REMOTE_KERNEL = "fraktor-remote-kernel"
+REMOTE_BUNDLE = "fraktor-remote"
+REMOTE_TESTKIT = "fraktor-remote-testkit"
+STREAM_PORT = "fraktor-stream-port"
+STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
+STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
+STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
+STREAM_BUNDLE = "fraktor-stream"
+TESTKIT_TYPED = "fraktor-testkit-typed"
+KERNEL_TESTS = "kernel-source-tests"
+KERNEL_TEST_HOST = "kernel-test-host"
+
+# The remote crates enter the workspace in stages (docs/design/remote-port-plan.md:27).
+REMOTE_ALLOWED = {
+    REMOTE_PORT: set(),
+    REMOTE_ADAPTOR_STD: {REMOTE_PORT},
+    REMOTE_ADAPTOR_TOKIO: {REMOTE_PORT},
+    REMOTE_KERNEL_DOMAIN: set(),
+    REMOTE_KERNEL: {REMOTE_PORT, REMOTE_KERNEL_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL},
+    REMOTE_BUNDLE: {REMOTE_PORT, REMOTE_KERNEL, REMOTE_ADAPTOR_STD, REMOTE_ADAPTOR_TOKIO, BUNDLE, "fraktor-stream"},
+    REMOTE_TESTKIT: {REMOTE_KERNEL, "fraktor-testkit"},
+}
+REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
+ALLOWED = {
+    PORT: set(),
+    ADAPTOR_STD: {PORT},
+    ADAPTOR_TOKIO: {PORT},
+    KERNEL_DOMAIN: set(),
+    KERNEL: {PORT, KERNEL_DOMAIN},
+    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO},
+    TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
+    TYPED_DOMAIN: set(),
+    STREAM_KERNEL_DOMAIN: set(),
+    STREAM_PORT: set(),
+    STREAM_KERNEL: {PORT, KERNEL, STREAM_KERNEL_DOMAIN, STREAM_PORT},
+    STREAM_ADAPTOR_STD: {STREAM_PORT},
+    STREAM_ADAPTOR_DEFLATE: {STREAM_PORT},
+    STREAM_ADAPTOR_ZSTD: {STREAM_PORT},
+    # The bundle wires the adaptors into the kernel stages and names `ByteString` from the actor kernel and the
+    # zstd limits from the stream kernel domain (#1900).
+    STREAM_BUNDLE: {
+        KERNEL,
+        STREAM_KERNEL,
+        STREAM_KERNEL_DOMAIN,
+        STREAM_PORT,
+        STREAM_ADAPTOR_STD,
+        STREAM_ADAPTOR_DEFLATE,
+        STREAM_ADAPTOR_ZSTD,
+    },
+    STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
+    # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
+    TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, "fraktor-testkit"},
+    **REMOTE_ALLOWED,
+}
+KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
+DEV_ONLY = {
+    BUNDLE: {"fraktor-testkit"},
+    STREAM_KERNEL: {BUNDLE},
+    STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT},
+    # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
+    STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
+    KERNEL_TESTS: {KERNEL_TEST_HOST},
+}
+# The only external crates these packages may take outside their tests (#1900).
+EXTERNAL_ALLOWED = {
+    STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
+    STREAM_ADAPTOR_STD: set(),
+    STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
+    STREAM_ADAPTOR_ZSTD: {"zstd"},
+}
+STREAM_CODECS = {"miniz_oxide", "zstd"}
+STREAM_PACKAGES = {
+    STREAM_KERNEL_DOMAIN,
+    STREAM_KERNEL,
+    STREAM_PORT,
+    STREAM_ADAPTOR_STD,
+    STREAM_ADAPTOR_DEFLATE,
+    STREAM_ADAPTOR_ZSTD,
+    STREAM_BUNDLE,
+    STREAM_TESTKIT,
+}
+LOGGING_FACADES = {"log", "tracing", "tracing-core", "tracing-log", "tracing-subscriber"}
+FACADE_FREE = {PORT, KERNEL, STREAM_KERNEL, STREAM_PORT, REMOTE_KERNEL, KERNEL_TESTS, KERNEL_TEST_HOST}
+DEPENDENCY_FREE = {KERNEL_DOMAIN, STREAM_KERNEL_DOMAIN, STREAM_PORT, TYPED_DOMAIN, REMOTE_KERNEL_DOMAIN, REMOTE_PORT}
+# Enforce the actor and remote domain boundaries for packages without an allowlist.
+DOMAIN_USERS = {KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS}, REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL}}
+
+
+def violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> list[str]:
+    """Returns one line for each forbidden dependency, sorted."""
+    found = []
+    for package in metadata["packages"]:
+        name = package["name"]
+        if name not in allowed:
+            forbidden = {domain for domain, users in DOMAIN_USERS.items() if name not in users}
+            if name in REMOTE_PREREQUISITES:
+                forbidden.update(REMOTE_ALLOWED)
+            found.extend(
+                f"{name} depends on {dependency['name']} ({dependency.get('kind') or 'normal'})"
+                for dependency in package["dependencies"]
+                if dependency["name"] in forbidden
+            )
+            continue
+        for dependency in package["dependencies"]:
+            target = dependency["name"]
+            kind = dependency.get("kind") or "normal"
+            local = dependency.get("path") is not None or target.startswith("fraktor-") or target in KERNEL_TEST_ALLOWED
+            platform = dependency.get("target")
+            suffix = f" for {platform}" if platform else ""
+            if name in DEPENDENCY_FREE or (name in REMOTE_ALLOWED and target == "parking_lot"):
+                found.append(f"{name} depends on {target} ({kind}){suffix}")
+                continue
+            if not local:
+                restrict_external = name in EXTERNAL_ALLOWED and kind != "dev"
+                restrict_codec = (
+                    name in STREAM_PACKAGES and target in STREAM_CODECS and (name, kind) != (STREAM_BUNDLE, "dev")
+                )
+                if name in FACADE_FREE and target in LOGGING_FACADES:
+                    found.append(f"{name} depends on the logging facade {target} ({kind}){suffix}")
+                elif name in STREAM_PACKAGES and target == "parking_lot":
+                    found.append(f"{name} depends on {target} ({kind}){suffix}")
+                elif (restrict_external or restrict_codec) and target not in EXTERNAL_ALLOWED.get(name, ()):
+                    found.append(f"{name} depends on the external crate {target} ({kind}){suffix}")
+                continue
+            if target in allowed[name] or (kind == "dev" and target in DEV_ONLY.get(name, ())):
+                continue
+            found.append(f"{name} depends on {target} ({kind}){suffix}")
+    missing = set(allowed) - REMOTE_ALLOWED.keys() - {package["name"] for package in metadata["packages"]}
+    found.extend(f"{name} is missing from Cargo metadata" for name in missing)
+    return sorted(found)
+
+
+def cargo_metadata(*flags: str) -> dict:
+    result = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", *flags],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--metadata", type=Path, help="check saved root workspace metadata only")
+    args = parser.parse_args(argv)
+    if args.metadata is None:
+        metadata = cargo_metadata("--no-deps")
+    else:
+        metadata = json.loads(args.metadata.read_text(encoding="utf-8"))
+    found = violations(metadata)
+    checked = sum(package["name"] in ALLOWED for package in metadata["packages"])
+    if args.metadata is None and not found:
+        test_metadata = cargo_metadata(
+            "--locked", "--all-features", "--manifest-path", "tools/kernel-source-tests/Cargo.toml"
+        )
+        found = violations(test_metadata, KERNEL_TEST_ALLOWED)
+        checked += len(KERNEL_TEST_ALLOWED)
+    for line in found:
+        print(f"ERROR {line}", file=sys.stderr)
+    print(f"crate dependencies: {checked} crate(s) checked, {len(found)} violation(s)")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

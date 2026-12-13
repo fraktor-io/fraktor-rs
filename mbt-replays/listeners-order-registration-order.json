@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/listeners_order.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/routing/broadcast/listeners_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::routing::broadcast::subscriber_registry::tests::listeners_order_mbt_test::rust_rejects_traces_that_walk_in_registration_order"
+}

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "main": "test_actor_auto_receive",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

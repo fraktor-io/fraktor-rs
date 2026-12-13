@@ -1,0 +1,13 @@
+[package]
+name = "fraktor-remote-port"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+# No dependencies: the sans-IO boundary of the remote kernel builds without `std`
+# and without other crates (docs/design/remote-port-plan.md §1.1, #2404).
+
+[lints]
+workspace = true

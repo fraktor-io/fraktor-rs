@@ -1,0 +1,21 @@
+[package]
+name = "link-check-indirect-user"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Reaches the single-definer bundle only through link-check-middle."
+autobins = false
+
+[features]
+default = ["std"]
+std = ["fraktor-actor/std"]
+
+[dependencies]
+# Under the bundle's name, so that the main fixture's binaries build as they are.
+fraktor-actor = { package = "link-check-middle", path = "../middle", default-features = false }
+fraktor-actor-kernel = { path = "../../kernel" }
+
+[[bin]]
+name = "example1"
+path = "../../user/src/bin/example1.rs"

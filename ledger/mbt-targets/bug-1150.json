@@ -1,0 +1,18 @@
+{
+  "issue": 1150,
+  "behavior": "停止していない子に Recreate が届くと、faultRecreate の assert の失敗がその子自身の失敗として巻き戻り、親へ Failed が届く。プロセスは落ちず、再起動も続けない",
+  "spec": "crates/fraktor-actor/specs/actor_termination_tests.qnt",
+  "module": "actor_termination_tests",
+  "run": "aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest",
+  "replay": "actor-termination",
+  "evidence": {
+    "operation": "古い Failed の封筒で Suspend を飛ばされた c1 に、親 p の再起動が Recreate を送る",
+    "observation": "c1 は preRestart のあと停止の確かめで失敗し、suspend 1・perpetrator c1 で p に NonException の Failed を送る。p の Restart のあと c1 は再起動を終える",
+    "pending": {
+      "quint": "#1278 で faultRecreate を assert の前（runSysWith が w.unwinding を残す）と巻き戻し（unwind）に分け、修正前を step に入れない assertBugGoesOnRestarting と unwindBugEndsTheProcess にした。assertBugGoesOnRestartingTest と unwindBugEndsTheProcessTest は sysFailureReachesTheSupervisor が破れる。bug の action を step に入れた写しの quint run（--max-steps 40）でも違反になった（手元）。CI の記録はまだない",
+      "rust": "変異 assert_bug_goes_on_restarting と unwind_bug_ends_the_process の bug の action の段で、変異は c1 が停止せず失敗も持たないことを期待し、実装は c1 の失敗を親へ届けるので、actor_termination_replay_rejects_each_broken_mode が再生を退ける（手元）。CI の記録はまだない",
+      "before_fix": "fault_recreate の停止の確かめを外した修正前の release の形では、正の再生が aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest で落ち、負の対照は系が assertBugGoesOnRestartingTest を再生して落ちた（手元）。CI の記録はまだない",
+      "reach": "正の再生（actor-termination）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

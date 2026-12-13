@@ -1,0 +1,84 @@
+use std::sync::{Arc, Mutex};
+
+pub trait EventSink {}
+
+/// Caught today: the field type names a trait object.
+pub struct Caught {
+  sink: Mutex<Option<Arc<dyn EventSink>>>,
+}
+
+impl Caught {
+  pub fn set(&self, s: Arc<dyn EventSink>) {
+    *self.sink.lock().unwrap() = Some(s);
+  }
+}
+
+/// Hole 1: the struct's own generic is bounded by a closure trait, but the impl names it
+/// differently, so the bound in scope does not match the field's type.
+pub struct Renamed<F: Fn()> {
+  action: Mutex<Option<F>>,
+}
+
+impl<G: Fn()> Renamed<G> {
+  pub fn set(&self, g: G) {
+    *self.action.lock().unwrap() = Some(g);
+  }
+}
+
+/// Hole 2: a tuple struct field has no name.
+pub struct Tuple(Mutex<Option<Arc<dyn EventSink>>>);
+
+impl Tuple {
+  pub fn set(&self, s: Arc<dyn EventSink>) {
+    *self.0.lock().unwrap() = Some(s);
+  }
+}
+
+/// Hole 3: a type alias hides the trait object.
+pub type SharedSink = Arc<dyn EventSink>;
+
+pub struct Aliased {
+  shared: Mutex<Option<SharedSink>>,
+}
+
+impl Aliased {
+  pub fn set(&self, s: SharedSink) {
+    *self.shared.lock().unwrap() = Some(s);
+  }
+}
+
+/// Hole 4: a trait whose supertrait is a closure trait.
+pub trait Callback: Fn() {}
+
+pub struct Super<C: Callback> {
+  callback: Mutex<Option<C>>,
+}
+
+impl<C: Callback> Super<C> {
+  pub fn set(&self, c: C) {
+    *self.callback.lock().unwrap() = Some(c);
+  }
+}
+
+/// Hole 5: writing through the guard by a method call loses the guard's fields.
+pub struct ViaMethod {
+  sink: Mutex<Option<Arc<dyn EventSink>>>,
+}
+
+impl ViaMethod {
+  pub fn set(&self, s: Arc<dyn EventSink>) {
+    let mut slot = self.sink.lock().unwrap();
+    *slot.as_mut().unwrap() = s;
+  }
+}
+
+/// Over-report: another struct's field of the same name decides.
+pub struct Counter {
+  sink: Mutex<u32>,
+}
+
+impl Counter {
+  pub fn reset(&self) {
+    *self.sink.lock().unwrap() = 0;
+  }
+}

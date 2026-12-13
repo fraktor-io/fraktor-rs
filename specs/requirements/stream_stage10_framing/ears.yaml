@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_framing
+domain_code: SFR
+requirements:
+- id: EARS-SFR-001
+  parent: SRS-SFR-001
+  pattern: unwanted
+  text: もし区切りの候補より前にある未終端のバイト数が最大フレーム長を超えた場合、delimiter framing は FramingException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:271-281
+- id: EARS-SFR-002
+  parent: SRS-SFR-001
+  pattern: event_driven
+  text: 上流が完了し未完のフレームがバッファに残っていたとき、delimiter framing は allowTruncation が偽なら FramingException で失敗し、真なら残りを最後のフレームとして放出して完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:242-257
+- id: EARS-SFR-003
+  parent: SRS-SFR-001
+  pattern: event_driven
+  text: 長さフィールドを復号したとき、lengthField framing は最大長を超えるフレームと最小チャンク長未満のフレームを失敗させ、computeFrameSize が無い場合に限り負の長さも FramingException
+    で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:420-443
+- id: EARS-SFR-004
+  parent: SRS-SFR-001
+  pattern: state_driven
+  text: emitMultiple で取り出したフレームの後始末が終わるまでの間、framing ステージは完了を保留しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:309-324
+- id: EARS-SFR-005
+  parent: SRS-SFR-001
+  pattern: event_driven
+  text: 下流が取り消したとき、framing ステージは待っているフレームと送出中のフレームを放出せずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:222-223
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:2154-2156
+- id: EARS-SFR-006
+  parent: SRS-SFR-003
+  pattern: unwanted
+  text: もし要素を出さない解析の段が recursionLimit 回続いた場合、ByteStringParser は IllegalStateException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:108-118
+- id: EARS-SFR-007
+  parent: SRS-SFR-003
+  pattern: state_driven
+  text: 解析ループの実行の間、ByteStringParser は1回のハンドラ呼び出しの中で解析を末尾再帰で進め入れ子の解析を始めないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:108-122
+- id: EARS-SFR-008
+  parent: SRS-SFR-002
+  pattern: event_driven
+  text: JSON オブジェクトの途中で上流が完了したとき、JsonFraming は PartialObjectException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/JsonFraming.scala:87-106
+- id: EARS-SFR-010
+  parent: SRS-SFR-001
+  pattern: event_driven
+  text: 上流が完了し未完のフレームがバッファに残っていたとき、lengthField framing は設定によらず FramingException で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:445-449
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Framing.scala:458-464
+- id: EARS-SFR-009
+  parent: SRS-SFR-002
+  pattern: ubiquitous
+  text: JsonFraming は、常に入れ子の深さを 0 以上に保ち、深さが 0 に戻ったオブジェクトだけを1要素として放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala:147-168

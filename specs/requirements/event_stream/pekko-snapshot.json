@@ -1,0 +1,364 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala": {
+      "cases": [
+        {
+          "line": 41,
+          "name": "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(deadActor)})"
+        },
+        {
+          "line": 74,
+          "name": "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
+        }
+      ],
+      "lines": 107
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala": {
+      "cases": [
+        {
+          "line": 70,
+          "name": "must suspend dead-letters logging when reaching 'pekko.log-dead-letters', and then re-enable"
+        }
+      ],
+      "lines": 105
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala": {
+      "cases": [
+        {
+          "line": 106,
+          "name": "not log dead letters during shutdown when log-dead-letters-during-shutdown is off (#3256)"
+        },
+        {
+          "line": 124,
+          "name": "still log dead letters during shutdown when log-dead-letters-during-shutdown is on"
+        },
+        {
+          "line": 137,
+          "name": "still log dead letters during a coordinated shutdown that does not terminate the system (#3256)"
+        },
+        {
+          "line": 159,
+          "name": "still log dead letters when a shutdown reason overrides terminate-actor-system to off (#3256)"
+        }
+      ],
+      "lines": 185
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala": {
+      "cases": [
+        {
+          "line": 61,
+          "name": "ActorEventBus: allow subscribers"
+        },
+        {
+          "line": 65,
+          "name": "ActorEventBus: allow to unsubscribe already existing subscriber"
+        },
+        {
+          "line": 69,
+          "name": "ActorEventBus: not allow to unsubscribe non-existing subscriber"
+        },
+        {
+          "line": 75,
+          "name": "ActorEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+        },
+        {
+          "line": 81,
+          "name": "ActorEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+        },
+        {
+          "line": 87,
+          "name": "ActorEventBus: allow to add multiple subscribers"
+        },
+        {
+          "line": 99,
+          "name": "ActorEventBus: publishing events without any subscribers shouldn't be a problem"
+        },
+        {
+          "line": 103,
+          "name": "ActorEventBus: publish the given event to the only subscriber"
+        },
+        {
+          "line": 111,
+          "name": "ActorEventBus: publish to the only subscriber multiple times"
+        },
+        {
+          "line": 123,
+          "name": "ActorEventBus: publish the given event to all intended subscribers"
+        },
+        {
+          "line": 138,
+          "name": "ActorEventBus: not publish the given event to any other subscribers than the intended ones"
+        },
+        {
+          "line": 150,
+          "name": "ActorEventBus: not publish the given event to a former subscriber"
+        },
+        {
+          "line": 157,
+          "name": "ActorEventBus: cleanup subscriber"
+        },
+        {
+          "line": 201,
+          "name": "ActorEventBus: must unsubscribe subscriber when it terminates"
+        },
+        {
+          "line": 224,
+          "name": "ActorEventBus: must keep subscriber even if its subscription-actors have died"
+        },
+        {
+          "line": 248,
+          "name": "ActorEventBus: must unregister subscriber only after it unsubscribes from all of it's subscriptions"
+        },
+        {
+          "line": 61,
+          "name": "ScanningEventBus: allow subscribers"
+        },
+        {
+          "line": 65,
+          "name": "ScanningEventBus: allow to unsubscribe already existing subscriber"
+        },
+        {
+          "line": 69,
+          "name": "ScanningEventBus: not allow to unsubscribe non-existing subscriber"
+        },
+        {
+          "line": 75,
+          "name": "ScanningEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+        },
+        {
+          "line": 81,
+          "name": "ScanningEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+        },
+        {
+          "line": 87,
+          "name": "ScanningEventBus: allow to add multiple subscribers"
+        },
+        {
+          "line": 99,
+          "name": "ScanningEventBus: publishing events without any subscribers shouldn't be a problem"
+        },
+        {
+          "line": 103,
+          "name": "ScanningEventBus: publish the given event to the only subscriber"
+        },
+        {
+          "line": 111,
+          "name": "ScanningEventBus: publish to the only subscriber multiple times"
+        },
+        {
+          "line": 123,
+          "name": "ScanningEventBus: publish the given event to all intended subscribers"
+        },
+        {
+          "line": 138,
+          "name": "ScanningEventBus: not publish the given event to any other subscribers than the intended ones"
+        },
+        {
+          "line": 150,
+          "name": "ScanningEventBus: not publish the given event to a former subscriber"
+        },
+        {
+          "line": 157,
+          "name": "ScanningEventBus: cleanup subscriber"
+        },
+        {
+          "line": 61,
+          "name": "LookupEventBus: allow subscribers"
+        },
+        {
+          "line": 65,
+          "name": "LookupEventBus: allow to unsubscribe already existing subscriber"
+        },
+        {
+          "line": 69,
+          "name": "LookupEventBus: not allow to unsubscribe non-existing subscriber"
+        },
+        {
+          "line": 75,
+          "name": "LookupEventBus: not allow for the same subscriber to subscribe to the same channel twice"
+        },
+        {
+          "line": 81,
+          "name": "LookupEventBus: not allow for the same subscriber to unsubscribe to the same channel twice"
+        },
+        {
+          "line": 87,
+          "name": "LookupEventBus: allow to add multiple subscribers"
+        },
+        {
+          "line": 99,
+          "name": "LookupEventBus: publishing events without any subscribers shouldn't be a problem"
+        },
+        {
+          "line": 103,
+          "name": "LookupEventBus: publish the given event to the only subscriber"
+        },
+        {
+          "line": 111,
+          "name": "LookupEventBus: publish to the only subscriber multiple times"
+        },
+        {
+          "line": 123,
+          "name": "LookupEventBus: publish the given event to all intended subscribers"
+        },
+        {
+          "line": 138,
+          "name": "LookupEventBus: not publish the given event to any other subscribers than the intended ones"
+        },
+        {
+          "line": 150,
+          "name": "LookupEventBus: not publish the given event to a former subscriber"
+        },
+        {
+          "line": 157,
+          "name": "LookupEventBus: cleanup subscriber"
+        }
+      ],
+      "lines": 360
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala": {
+      "cases": [
+        {
+          "line": 86,
+          "name": "remove one unrelated subscription or all subscriptions for the same actor"
+        },
+        {
+          "line": 108,
+          "name": "manage subscriptions"
+        },
+        {
+          "line": 124,
+          "name": "not allow null as subscriber"
+        },
+        {
+          "line": 130,
+          "name": "not allow null as unsubscriber"
+        },
+        {
+          "line": 137,
+          "name": "be able to log unhandled messages"
+        },
+        {
+          "line": 155,
+          "name": "manage log levels"
+        },
+        {
+          "line": 172,
+          "name": "manage sub-channels using classes"
+        },
+        {
+          "line": 198,
+          "name": "manage sub-channels using classes and traits (update on subscribe)"
+        },
+        {
+          "line": 221,
+          "name": "manage sub-channels using classes and traits (update on unsubscribe)"
+        },
+        {
+          "line": 243,
+          "name": "manage sub-channels using classes and traits (update on unsubscribe all)"
+        },
+        {
+          "line": 265,
+          "name": "manage sub-channels using classes and traits (update on publish)"
+        },
+        {
+          "line": 281,
+          "name": "manage sub-channels using classes and traits (unsubscribe classes used with trait)"
+        },
+        {
+          "line": 303,
+          "name": "manage sub-channels using classes and traits (subscribe after publish)"
+        },
+        {
+          "line": 320,
+          "name": "unsubscribe an actor on its termination"
+        },
+        {
+          "line": 349,
+          "name": "unsubscribe the actor, when it subscribes already in terminated state"
+        },
+        {
+          "line": 380,
+          "name": "not allow initializing a TerminatedUnsubscriber twice"
+        },
+        {
+          "line": 397,
+          "name": "unwatch an actor from unsubscriber when that actor unsubscribes from the stream"
+        },
+        {
+          "line": 417,
+          "name": "unwatch an actor from unsubscriber when that actor unsubscribes from channels it subscribed"
+        }
+      ],
+      "lines": 472
+    },
+    "actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala": {
+      "lines": 105
+    },
+    "actor/src/main/scala/org/apache/pekko/event/DeadLetterListener.scala": {
+      "lines": 206
+    },
+    "actor/src/main/scala/org/apache/pekko/event/EventBus.scala": {
+      "lines": 431
+    },
+    "actor/src/main/scala/org/apache/pekko/event/EventStream.scala": {
+      "lines": 174
+    },
+    "actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala": {
+      "lines": 97
+    },
+    "actor/src/main/scala/org/apache/pekko/event/Logging.scala": {
+      "lines": 2138
+    },
+    "actor/src/main/scala/org/apache/pekko/util/SubclassifiedIndex.scala": {
+      "lines": 231
+    },
+    "testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala": {
+      "lines": 611
+    },
+    "testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala": {
+      "cases": [
+        {
+          "line": 24,
+          "name": "filter errors without cause"
+        },
+        {
+          "line": 29,
+          "name": "filter errors with cause"
+        },
+        {
+          "line": 36,
+          "name": "not filter errors without cause"
+        },
+        {
+          "line": 41,
+          "name": "not filter errors with an unrelated cause"
+        },
+        {
+          "line": 47,
+          "name": "filter errors with a matching cause"
+        },
+        {
+          "line": 54,
+          "name": "filter errors without cause"
+        },
+        {
+          "line": 60,
+          "name": "filter errors with (any) cause"
+        },
+        {
+          "line": 67,
+          "name": "filter warnings without cause"
+        },
+        {
+          "line": 71,
+          "name": "filter warning with cause"
+        }
+      ],
+      "lines": 84
+    }
+  },
+  "ref": "v2.0.0"
+}

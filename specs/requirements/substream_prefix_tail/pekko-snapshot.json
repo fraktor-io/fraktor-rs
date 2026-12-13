@@ -1,0 +1,226 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "work in the simple identity case"
+        },
+        {
+          "line": 58,
+          "name": "expose mat value in the simple identity case"
+        },
+        {
+          "line": 71,
+          "name": "work when source is exactly the required prefix"
+        },
+        {
+          "line": 84,
+          "name": "work when source has less than the required prefix"
+        },
+        {
+          "line": 97,
+          "name": "simple identity case when downstream completes before consuming the entire stream"
+        },
+        {
+          "line": 111,
+          "name": "propagate failure to create the downstream flow"
+        },
+        {
+          "line": 125,
+          "name": "propagate flow failures"
+        },
+        {
+          "line": 141,
+          "name": "produce multiple elements per input"
+        },
+        {
+          "line": 154,
+          "name": "succeed when upstream produces no elements"
+        },
+        {
+          "line": 168,
+          "name": "apply materialized flow's semantics when upstream produces no elements"
+        },
+        {
+          "line": 182,
+          "name": "handles upstream completion"
+        },
+        {
+          "line": 214,
+          "name": "work when materialized flow produces no downstream elements"
+        },
+        {
+          "line": 227,
+          "name": "work when materialized flow does not consume upstream"
+        },
+        {
+          "line": 245,
+          "name": "work when materialized flow cancels upstream but keep producing"
+        },
+        {
+          "line": 258,
+          "name": "propagate materialization failure (when application of 'f' succeeds)"
+        },
+        {
+          "line": 272,
+          "name": "succeed when materialized flow completes downstream but keep consuming elements"
+        },
+        {
+          "line": 291,
+          "name": "propagate downstream cancellation via the materialized flow"
+        },
+        {
+          "line": 326,
+          "name": "early downstream cancellation is later handed out to materialized flow"
+        },
+        {
+          "line": 372,
+          "name": "early downstream failure is deferred until prefix completion"
+        },
+        {
+          "line": 417,
+          "name": "downstream failure is propagated via the materialized flow"
+        },
+        {
+          "line": 458,
+          "name": "complete mat value with failures on abrupt termination before materializing the flow"
+        },
+        {
+          "line": 488,
+          "name": "respond to abrupt termination after flow materialization"
+        },
+        {
+          "line": 510,
+          "name": "behave like via when n = 0"
+        },
+        {
+          "line": 524,
+          "name": "behave like via when n = 0 and upstream produces no elements"
+        },
+        {
+          "line": 539,
+          "name": "propagate errors during flow's creation when n = 0"
+        },
+        {
+          "line": 554,
+          "name": "propagate materialization failures when n = 0"
+        },
+        {
+          "line": 569,
+          "name": "run a detached flow"
+        },
+        {
+          "line": 604,
+          "name": "complete newShells registration when all active interpreters are done"
+        },
+        {
+          "line": 632,
+          "name": "complete when downstream cancels before pulling"
+        },
+        {
+          "line": 649,
+          "name": "complete when downstream cancels before pulling, prefix=0"
+        },
+        {
+          "line": 666,
+          "name": "complete when downstream cancels before pulling and upstream does not produce"
+        },
+        {
+          "line": 682,
+          "name": "complete when downstream cancels before pulling and upstream does not produce, prefix=0"
+        },
+        {
+          "line": 717,
+          "name": "baseline behavior"
+        },
+        {
+          "line": 727,
+          "name": "propagate attribute applied to flatMapPrefix"
+        },
+        {
+          "line": 738,
+          "name": "respect attributes override"
+        }
+      ],
+      "lines": 749
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "work on empty input"
+        },
+        {
+          "line": 47,
+          "name": "work on short input"
+        },
+        {
+          "line": 57,
+          "name": "work on longer inputs"
+        },
+        {
+          "line": 68,
+          "name": "handle zero take count"
+        },
+        {
+          "line": 79,
+          "name": "handle negative take count"
+        },
+        {
+          "line": 90,
+          "name": "work if size of take is equal to stream size"
+        },
+        {
+          "line": 101,
+          "name": "throw if tail is attempted to be materialized twice"
+        },
+        {
+          "line": 124,
+          "name": "signal error if substream has been not subscribed in time"
+        },
+        {
+          "line": 145,
+          "name": "not fail the stream if substream has not been subscribed in time and configured subscription timeout is noop"
+        },
+        {
+          "line": 165,
+          "name": "shut down main stage if substream is empty, even when not subscribed"
+        },
+        {
+          "line": 172,
+          "name": "handle onError when no substream open"
+        },
+        {
+          "line": 190,
+          "name": "handle onError when substream is open"
+        },
+        {
+          "line": 217,
+          "name": "handle master stream cancellation"
+        },
+        {
+          "line": 235,
+          "name": "handle substream cancellation"
+        },
+        {
+          "line": 261,
+          "name": "pass along early cancellation"
+        },
+        {
+          "line": 274,
+          "name": "work even if tail subscriber arrives after substream completion"
+        }
+      ],
+      "lines": 293
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala": {
+      "lines": 203
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala": {
+      "lines": 977
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,3 @@
+{
+"maxSizeOneTest":[{"action":"start(1)","seen":[]},{"action":"add(\"one\")","seen":[["one"]]},{"action":"tick","seen":[["one"]]},{"action":"add(\"two\")","seen":[["one"],["two"]]},{"action":"tick","seen":[["one"],["two"]]},{"action":"add(\"three\")","seen":[["one"],["two"],["three"]]},{"action":"tick","seen":[["one"],["two"],["three"]]},{"action":"tick","seen":[["one"],["two"],["three"]]}]
+}

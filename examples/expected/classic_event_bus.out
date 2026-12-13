@@ -1,0 +1,10 @@
+[lookup-bus] subscribe=true duplicate=false unsubscribe=true
+[lookup-bus] lookup:hello
+[subchannel-bus] subchannel:c
+[subchannel-bus] subchannel:d
+[scanning-bus] scanning:ab
+[scanning-bus] scanning:abc
+[actor-bus] sub1:notification-100
+[actor-bus] sub2:notification-100
+[actor-bus] sub2:notification-101
+[actor-bus] sub2:notification-102

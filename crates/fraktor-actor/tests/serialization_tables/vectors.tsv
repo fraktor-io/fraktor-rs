@@ -1,0 +1,15 @@
+type	serializer_id	api	value	fragments_hex	before_position_remaining_hex	after_position_remaining_hex	public_result	settled_rust_kind
+byte[]	4	Serializer.toBinary(Object)	new Object()	-	-	-	throw:java.lang.IllegalArgumentException	IllegalArgument
+byte[]	4	ByteBufferSerializer.toBinary(Object,ByteBuffer)	new Object()	-	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	2,12,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf	throw:java.lang.IllegalArgumentException	IllegalArgument
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=7	1122334455	2,7,a0a1a2a3a4a5a6a7a8a9aa	7,2,a0a11122334455a7a8a9aa	return:void	-
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=5	1122334455	2,5,a0a1a2a3a4a5a6a7a8	7,0,a0a11122334455a7a8	return:void	-
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=4	1122334455	2,4,a0a1a2a3a4a5a6a7	6,0,a0a111223344a6a7	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=2	1122334455	2,2,a0a1a2a3a4a5	4,0,a0a11122a4a5	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=1	1122334455	2,1,a0a1a2a3a4	3,0,a0a111a3a4	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=0	1122334455	2,0,a0a1a2a3	2,0,a0a1a2a3	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=7	1122+334455	2,7,a0a1a2a3a4a5a6a7a8a9aa	7,2,a0a11122334455a7a8a9aa	return:void	-
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=5	1122+334455	2,5,a0a1a2a3a4a5a6a7a8	7,0,a0a11122334455a7a8	return:void	-
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=4	1122+334455	2,4,a0a1a2a3a4a5a6a7	6,0,a0a111223344a6a7	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=2	1122+334455	2,2,a0a1a2a3a4a5	4,0,a0a11122a4a5	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=1	1122+334455	2,1,a0a1a2a3a4	3,0,a0a111a3a4	throw:java.nio.BufferOverflowException	BufferOverflow
+org.apache.pekko.util.ByteString	21	ByteBufferSerializer.toBinary(Object,ByteBuffer)	capacity=0	1122+334455	2,0,a0a1a2a3	2,0,a0a1a2a3	throw:java.nio.BufferOverflowException	BufferOverflow

@@ -1,0 +1,18 @@
+{
+  "issue": 2163,
+  "tracking_issue": 2163,
+  "behavior": "Address の構築、スコープ、ホスト判定、順序、URI の読み書き。",
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "module": "actor_address",
+  "run": "constructionsTest",
+  "replay": "actor-address",
+  "evidence": {
+    "operation": "Quint の入力を Address、kernel の書式と公開 URI パーサに渡す。",
+    "observation": "全フィールドと書式、スコープ、ホスト判定、比較結果および URI の受理範囲を照合する。user info のないポートを受理する変異と UTF-8 順の変異を最初の不一致で退ける。",
+    "pending": {
+      "reach": "起票後に公開 API の再生を確認できる CI ジョブを登録する。",
+      "quint": "起票後に Quint の正負の結果を確認できる CI ジョブを登録する。",
+      "rust": "起票後に再生の結果を確認できる CI ジョブを登録する。"
+    }
+  }
+}

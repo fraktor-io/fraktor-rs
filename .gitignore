@@ -1,0 +1,7 @@
+# Pekko 原典（基準タグは tools/pekko-source/pekko-baseline.env。作業ツリー内に置く。takt が opencode の sandbox に
+# external_directory: deny を固定し、../ の読み取りを拒むため）
+/pekko/
+/target
+/node_modules/
+__pycache__/
+_apalache-out/

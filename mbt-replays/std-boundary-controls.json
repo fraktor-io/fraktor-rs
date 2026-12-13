@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_boundary.qnt",
+  "source": "crates/fraktor-actor-adaptor-std/tests/std_boundary_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-adaptor-std/src/boundary.rs",
+    "crates/fraktor-actor-adaptor-std/src/dispatch.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_boundary_mbt_test",
+  "test": "std_boundary_rejects_negative_control_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-std/tests/std_boundary_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

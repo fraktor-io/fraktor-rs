@@ -1,0 +1,332 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBackedFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 82,
+          "name": "work with a Source and Sink"
+        },
+        {
+          "line": 95,
+          "name": "be transformable with a Pipe"
+        },
+        {
+          "line": 107,
+          "name": "work with another GraphFlow"
+        },
+        {
+          "line": 123,
+          "name": "be reusable multiple times"
+        },
+        {
+          "line": 143,
+          "name": "work with a Sink"
+        },
+        {
+          "line": 157,
+          "name": "work with a Sink when having KeyedSource inside"
+        },
+        {
+          "line": 166,
+          "name": "be transformable with a Pipe"
+        },
+        {
+          "line": 181,
+          "name": "work with an GraphFlow"
+        },
+        {
+          "line": 199,
+          "name": "be reusable multiple times"
+        },
+        {
+          "line": 223,
+          "name": "work with a Source"
+        },
+        {
+          "line": 237,
+          "name": "work with a Source when having KeyedSink inside"
+        },
+        {
+          "line": 251,
+          "name": "be transformable with a Pipe"
+        },
+        {
+          "line": 268,
+          "name": "work with a GraphFlow"
+        },
+        {
+          "line": 289,
+          "name": "materialize properly"
+        },
+        {
+          "line": 330,
+          "name": "allow connecting source to sink directly"
+        }
+      ],
+      "lines": 362
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala": {
+      "cases": [
+        {
+          "line": 63,
+          "name": "build simple merge"
+        },
+        {
+          "line": 75,
+          "name": "build simple broadcast"
+        },
+        {
+          "line": 87,
+          "name": "build simple balance"
+        },
+        {
+          "line": 97,
+          "name": "build simple merge - broadcast"
+        },
+        {
+          "line": 112,
+          "name": "build simple merge - broadcast with implicits"
+        },
+        {
+          "line": 137,
+          "name": "detect cycle in "
+        },
+        {
+          "line": 157,
+          "name": "express complex topologies in a readable way"
+        },
+        {
+          "line": 173,
+          "name": "build broadcast - merge"
+        },
+        {
+          "line": 186,
+          "name": "build wikipedia Topological_sorting"
+        },
+        {
+          "line": 218,
+          "name": "make it optional to specify flows"
+        },
+        {
+          "line": 232,
+          "name": "build unzip - zip"
+        },
+        {
+          "line": 248,
+          "name": "throw an error if some ports are not connected"
+        },
+        {
+          "line": 265,
+          "name": "throw an error if a connected port is returned in the shape"
+        },
+        {
+          "line": 282,
+          "name": "build with variance"
+        },
+        {
+          "line": 293,
+          "name": "build with variance when indices are not specified"
+        },
+        {
+          "line": 328,
+          "name": "build with implicits and variance"
+        },
+        {
+          "line": 365,
+          "name": "build with plain flow without junctions"
+        },
+        {
+          "line": 411,
+          "name": "suitably override attribute handling methods"
+        },
+        {
+          "line": 429,
+          "name": "support mapMaterializedValue"
+        }
+      ],
+      "lines": 439
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphOpsIntegrationSpec.scala": {
+      "cases": [
+        {
+          "line": 58,
+          "name": "support broadcast - merge layouts"
+        },
+        {
+          "line": 76,
+          "name": "support balance - merge (parallelization) layouts"
+        },
+        {
+          "line": 96,
+          "name": "support wikipedia Topological_sorting 2"
+        },
+        {
+          "line": 148,
+          "name": "allow adding of flows to sources and sinks to flows"
+        },
+        {
+          "line": 167,
+          "name": "be able to run plain flow"
+        },
+        {
+          "line": 186,
+          "name": "be possible to use as lego bricks"
+        },
+        {
+          "line": 217,
+          "name": "be possible to use with generated components"
+        },
+        {
+          "line": 246,
+          "name": "be possible to use with generated components if list has no tail"
+        }
+      ],
+      "lines": 272
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartialSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "be able to build and reuse simple partial graphs"
+        },
+        {
+          "line": 54,
+          "name": "be able to build and reuse simple materializing partial graphs"
+        },
+        {
+          "line": 80,
+          "name": "be able to build and reuse complex materializing partial graphs"
+        },
+        {
+          "line": 115,
+          "name": "be able to expose the ports of imported graphs"
+        }
+      ],
+      "lines": 134
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "work from Inlets"
+        },
+        {
+          "line": 42,
+          "name": "work from SinkShape"
+        },
+        {
+          "line": 53,
+          "name": "work from Sink"
+        },
+        {
+          "line": 66,
+          "name": "not work from Outlets"
+        },
+        {
+          "line": 75,
+          "name": "not work from SourceShape"
+        },
+        {
+          "line": 84,
+          "name": "not work from Source"
+        },
+        {
+          "line": 88,
+          "name": "work from FlowShape"
+        },
+        {
+          "line": 101,
+          "name": "work from UniformFanInShape"
+        },
+        {
+          "line": 115,
+          "name": "work from UniformFanOutShape"
+        },
+        {
+          "line": 129,
+          "name": "work towards Outlets"
+        },
+        {
+          "line": 141,
+          "name": "work towards SourceShape"
+        },
+        {
+          "line": 153,
+          "name": "work towards Source"
+        },
+        {
+          "line": 164,
+          "name": "work towards FlowShape"
+        },
+        {
+          "line": 177,
+          "name": "work towards UniformFanInShape"
+        },
+        {
+          "line": 191,
+          "name": "fail towards already full UniformFanInShape"
+        },
+        {
+          "line": 206,
+          "name": "work towards UniformFanOutShape"
+        },
+        {
+          "line": 220,
+          "name": "fail towards already full UniformFanOutShape"
+        },
+        {
+          "line": 237,
+          "name": "work across a Flow"
+        },
+        {
+          "line": 248,
+          "name": "work across a FlowShape"
+        }
+      ],
+      "lines": 261
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "Can be used as a Source with run twice"
+        },
+        {
+          "line": 36,
+          "name": "Can complete when upstream completes without elements"
+        },
+        {
+          "line": 41,
+          "name": "Can cancel when down stream cancel"
+        },
+        {
+          "line": 52,
+          "name": "Can timeout when no subscription"
+        },
+        {
+          "line": 70,
+          "name": "Can backpressure"
+        },
+        {
+          "line": 80,
+          "name": "Can use with mapMaterializedValue"
+        }
+      ],
+      "lines": 87
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Shape.scala": {
+      "lines": 390
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala": {
+      "lines": 121
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    }
+  },
+  "ref": "v2.0.0"
+}

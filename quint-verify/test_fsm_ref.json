@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/test_fsm_ref.qnt",
+  "main": "test_fsm_ref",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 4,
+  "full_timeout_sec": 600
+}

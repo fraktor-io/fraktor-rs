@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: substream_lifecycle
+domain_code: SSU
+quint:
+  spec: crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala
+scenarios:
+  SCN-SSU-001:
+    quint_runs:
+    - subSinkPreMatCancelAndMatTest
+    quint_invariants:
+    - singleMaterializationEnforced
+    quint_actions:
+    - subSinkScheduleRequestBeforeMat
+    - subSinkCancelBeforeMat
+    - subSinkMaterialize
+    - subSinkSecondMaterializeFails
+    mbt_replays:
+    - mbt-replays/stream-substream-lifecycle.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:817-886
+  SCN-SSU-002:
+    quint_runs:
+    - subSourceTimeoutAndParentCleanupTest
+    quint_invariants:
+    - parentTerminationClosesAllChildren
+    - noCallbackDeliveredAfterClose
+    quint_actions:
+    - enqueueInFlightCallback
+    - reentrantCallbackCloseOutlet
+    - deliverInFlightCallbackSafe
+    - parentStageTerminateClosesChildren
+    mbt_replays:
+    - mbt-replays/stream-substream-lifecycle.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1711-1865
+  SCN-SSU-003:
+    quint_runs:
+    - subSourceSingleMaterializationTest
+    quint_invariants:
+    - singleMaterializationEnforced
+    - parentTerminationClosesAllChildren
+    quint_actions:
+    - subSourceMaterialize
+    - subSourceSecondMaterializeFails
+    - parentStageTerminateClosesChildren
+    mbt_replays:
+    - mbt-replays/stream-substream-lifecycle.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:949-973
+  SCN-SSU-004:
+    quint_runs:
+    - subSourceLateSubscribeAfterTimeoutTest
+    quint_invariants:
+    - timeoutClosesUnmaterializedSource
+    - parentTerminationClosesAllChildren
+    - noCallbackDeliveredAfterClose
+    quint_actions:
+    - enqueueInFlightCallback
+    - subSourceSubscriptionTimeout
+    - subSourceMaterializeAfterTimeout
+    - deliverInFlightCallbackSafe
+    - parentStageTerminateClosesChildren
+    mbt_replays:
+    - mbt-replays/stream-substream-lifecycle.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:933-958
+negative_control_runs:
+  bugAllowSecondMaterializationTest:
+    ears_ids:
+    - EARS-SSU-001
+    breaks:
+    - singleMaterializationEnforced
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7B（#1895）で
+      Rust 負の対照へ接続する
+  bugParentStopLeaksChildTest:
+    ears_ids:
+    - EARS-SSU-003
+    breaks:
+    - parentTerminationClosesAllChildren
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7B（#1895）で
+      Rust 負の対照へ接続する
+  bugDeliverCallbackAfterCloseTest:
+    ears_ids:
+    - EARS-SSU-004
+    breaks:
+    - noCallbackDeliveredAfterClose
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7B（#1895）で
+      Rust 負の対照へ接続する
+  bugTimeoutLeavesSourceOpenTest:
+    ears_ids:
+    - EARS-SSU-002
+    breaks:
+    - timeoutClosesUnmaterializedSource
+    mbt_excluded_reason: 壊れたモード。段 7A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 7B（#1895）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  case: complete automatically when parent stage completes
+  scenarios:
+  - SCN-SSU-002
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  case: complete automatically when parent stage cancels
+  scenarios:
+  - SCN-SSU-002
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  case: fail automatically when parent stage fails
+  scenarios:
+  - SCN-SSU-002
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  case: cancel automatically when all parent ins and outs are closed
+  scenarios:
+  - SCN-SSU-002
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala
+  case: timeout and cancel substream publishers when no-one subscribes to them after
+    some time (time them out)
+  scenarios:
+  - SCN-SSU-004
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala
+  case: timeout and stop groupBy parent actor if none of the substreams are actually
+    consumed
+  scenarios:
+  - SCN-SSU-004
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SubstreamSubscriptionTimeoutSpec.scala
+  case: not timeout and cancel substream publishers when they have been subscribed
+    to
+  scenarios:
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+gaps:
+- id: GAP-SSU-001
+  kind: unported-stage7
+  issue: '#1895'
+  note: 段 7A は順方向仕様鎖と Quint のみ。Rust 実装・Lean 4 証明・Spec 移植は段 7B で実施

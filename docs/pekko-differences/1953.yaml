@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の値の型は参照の同一性を持たない。写していないのではない）
+topic: '`BoundedBlockingQueue` の反復子の `remove` で、比べ方を渡さないときに、入れ直した同じ参照の要素を消さない'
+pekko_source: '`actor/src/main/scala/org/apache/pekko/util/BoundedBlockingQueue.scala:265-276`（`next()` が返した要素と参照が同じ `eq` の要素を消す）'
+current_behavior: 要素の比べ方を `BoundedBlockingQueue::with_identity` で渡したキューは原典と同じで、snapshot のあとに同じ参照を入れ直しても反復子の `remove` が消す（`Arc` の要素なら `Arc::ptr_eq` を渡す。`bounded_blocking_queue_reentry_test.rs`、`bounded_blocking_queue_iterator.qnt`）。渡さないキューは、要素の値の型に参照の同一性が無いので挿入の通し番号で比べ、入れ直した同じ参照を別の挿入として残す。同じ値の別の要素を消さないのはどちらも原典と同じ。メールボックスの要素（封筒）は値で動き反復子も作れないので、メールボックスからはこの差は起こせない。オーナーの承認（2026-12-07、オーナー承認）
+issue: '#1953'
+resolution_plan: 直さない（環境の違い）
+status: —

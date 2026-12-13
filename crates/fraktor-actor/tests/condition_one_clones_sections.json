@@ -1,0 +1,81 @@
+{
+  "spec": {
+    "Queued": {
+      "clones": 2,
+      "upgrades": 0,
+      "live": 0
+    },
+    "Wins": {
+      "clones": 3,
+      "upgrades": 1,
+      "live": 0
+    },
+    "Refused": {
+      "clones": 4,
+      "upgrades": 0,
+      "live": 0
+    }
+  },
+  "mutants": {
+    "transient-clone": {
+      "breaks": "the tell clones the recipient and drops it in the same call",
+      "paths": {
+        "Queued": {
+          "clones": 3,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Wins": {
+          "clones": 4,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 5,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    },
+    "retained-recipient": {
+      "breaks": "the queued envelope also holds its recipient, and keeps it",
+      "paths": {
+        "Queued": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 2
+        },
+        "Wins": {
+          "clones": 3,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    },
+    "second-walk-back": {
+      "breaks": "the winning send walks back to the dispatcher twice",
+      "paths": {
+        "Queued": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Wins": {
+          "clones": 3,
+          "upgrades": 2,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    }
+  }
+}

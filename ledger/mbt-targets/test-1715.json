@@ -1,0 +1,18 @@
+{
+  "issue": 1715,
+  "tracking_issue": 1715,
+  "behavior": "同じパスに作り直した新 UID の子を監視している間に旧 UID の停止通知が届いても、監視が解除されず Terminated も追加されない（Pekko v2.0.0 UidClashTest.scala:104、dungeon/DeathWatch.scala:100-124）",
+  "spec": "crates/fraktor-actor/specs/death_watch.qnt",
+  "module": "death_watch",
+  "run": "uidClashPreRestartWitnessTest",
+  "replay": "death-watch",
+  "evidence": {
+    "operation": "旧 UID の停止通知を watcher の system mailbox に保留し、旧 watch の解除と同名の新 UID の子への watch を終えてから、その mailbox を実 executor で走らせる",
+    "observation": "uidClashPreRestartWitnessTest は新 UID の watch の存続と Terminated 0 件を照合する。ignoreUidOnDwnTest は deliverDwnIgnoreUidFault で新 UID の watch を失い旧 UID の Terminated が 1 件残るため、death-watch-ignore-uid-on-dwn の再生で退ける",
+    "pending": {
+      "reach": "death_watch_runs_replay_on_the_executor で正の 16 run を確認した。CI job の記録は公開後に得られる",
+      "quint": "quint test で正負の 2 run と fixture の再生成一致を確認した。CI job の記録は公開後に得られる",
+      "rust": "death_watch_mbt_test で 10 件が通過し、状態 13 の deliverDwnIgnoreUidFault で負の対照を退けた。CI job の記録は公開後に得られる"
+    }
+  }
+}

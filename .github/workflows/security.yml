@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The runs of one PR share a group, and a push cancels the run of the head it
+# replaces; the cancelled checks stay on that older head. A re-run keeps the
+# head of its first attempt, so it takes a group of its own and never cancels
+# the run of the current head (#1139, #1453). A reopen keeps the head, so it
+# waits instead of cancelling.
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id)
+      || format('security-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event_name == 'push' }}
+
+jobs:
+  # One job per run (#1453): both scans run on one runner, and the secrets
+  # scan runs even when the vulnerability scan fails.
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-latest
+    # Each scan had 10 minutes of its own as a matrix job; the two share this.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Scan vulnerabilities
+        id: vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          scan-type: fs
+          scan-ref: .
+          trivy-config: .trivy/config.yaml
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          format: json
+          output: ${{ runner.temp }}/trivy-vulnerabilities.json
+          cache: true
+          cache-dir: ${{ runner.temp }}/trivy-cache
+          exit-code: '0'
+      - name: Scan secrets
+        id: secrets
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          scan-type: fs
+          scan-ref: .
+          trivy-config: .trivy/config.yaml
+          scanners: secret
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          format: json
+          output: ${{ runner.temp }}/trivy-secrets.json
+          cache: false
+          cache-dir: ${{ runner.temp }}/trivy-cache
+          exit-code: '0'
+      - name: Summarize scans
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          VULNERABILITIES_OUTCOME: ${{ steps.vulnerabilities.outcome }}
+          SECRETS_OUTCOME: ${{ steps.secrets.outcome }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP"/trivy-vulnerabilities.json "$RUNNER_TEMP"/trivy-secrets.json' EXIT
+          failed=0
+          for scan in vulnerabilities secrets; do
+            report="$RUNNER_TEMP/trivy-$scan.json"
+            outcome_var="${scan^^}_OUTCOME"
+            printf '## Trivy (%s)\n\n' "$scan" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "${!outcome_var}" != success ]]; then
+              printf 'Trivy failed before completing the scan.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+
+            # Report only IDs and counts. The JSON may contain secret values.
+            if ! findings=$(jq -r '
+              [.Results[]? | .Vulnerabilities[]?.VulnerabilityID, .Misconfigurations[]?.ID, .Secrets[]?.RuleID]
+              | group_by(.) | map("- `\(.[0])` (\(length))") | join("\n")
+            ' "$report" 2>/dev/null); then
+              printf 'Could not read the Trivy report.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+
+            if [[ "$scan" == vulnerabilities ]]; then
+              jq -r '
+                [.Results[]? | select(.Class == "lang-pkgs") | .Target] | unique
+                | "Dependency manifests scanned: " + (map("`" + . + "`") | join(", ")),
+                  (if any(.[]; . == "uv.lock" or endswith("/uv.lock")) then empty
+                   else "uv-managed Python dependencies: not scanned (no uv.lock in the report)." end)
+              ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+              printf '%s\n\n' 'Directories excluded: target, node_modules, pekko, .git.' | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+
+            if [[ -n "$findings" ]]; then
+              printf 'Trivy found issues (ID and count)\n\n%s\n\n' "$findings" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::error::Trivy ($scan) found issues. See the job summary for rule IDs and counts."
+              failed=1
+              continue
+            fi
+            printf 'Trivy finished with 0 findings.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          trivy --version || true
+          exit "$failed"

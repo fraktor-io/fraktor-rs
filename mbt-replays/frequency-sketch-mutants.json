@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/frequency_sketch_test.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/collections/frequency_sketch/frequency_sketch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::collections::frequency_sketch::frequency_sketch_value::tests::frequency_sketch_mbt_test::rust_rejects_the_broken_counter_models"
+}

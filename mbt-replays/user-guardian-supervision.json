@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/user_guardian_supervision.qnt",
+  "source": "crates/fraktor-actor/tests/guardian_supervisor_strategy_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "user-guardian-supervision-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "guardian_supervisor_strategy_test",
+  "test": "user_guardian_supervision_replays_quint_traces",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/user_guardian_supervision_traces.json",
+  "generator": "scripts/guardian_delivery_traces.py"
+}

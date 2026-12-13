@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Pekko v2.0.0 FSM.scala:593-618, 700-702, 885-890, 924-945.
+// An undefined initial state records Failure and clears the timers already
+// present. Later requests still take effect. postStop does not terminate
+// twice, so it leaves those later reservations alone.
+module fsm_failed_initialize_timers {
+  type Command = Init | StartT | StartU | CancelT | InitMissing | Start | Stop
+  var lastAction: Command
+
+  pure val Building = 0
+  pure val Running = 1
+  pure val Stopped = 2
+
+  var phase: int
+  var failed: bool
+  var table: Set[str]
+  // Rust flushes constructor requests into the executor when it starts.
+  var registered: Set[str]
+  // The uncancelled requests made since the first failed initialize.
+  var later: Set[str]
+
+  action init = all {
+    lastAction' = Init,
+    phase' = Building,
+    failed' = false,
+    table' = Set(),
+    registered' = Set(),
+    later' = Set(),
+  }
+
+  action request(tableAfter: Set[str], laterAfter: Set[str], command: Command): bool = all {
+    phase == Building,
+    lastAction' = command,
+    phase' = phase,
+    failed' = failed,
+    table' = tableAfter,
+    later' = if (failed) laterAfter else later,
+    registered' = registered,
+  }
+
+  action startT = request(table.union(Set("T")), later.union(Set("T")), StartT)
+  action startU = request(table.union(Set("U")), later.union(Set("U")), StartU)
+  action cancelT = request(table.exclude(Set("T")), later.exclude(Set("T")), CancelT)
+
+  action initializeWith(keepEarlier: bool): bool = all {
+    phase == Building,
+    phase' = phase,
+    lastAction' = InitMissing,
+    failed' = true,
+    table' = if (failed or keepEarlier) table else Set(),
+    later' = later,
+    registered' = registered,
+  }
+
+  action initMissing = initializeWith(false)
+
+  action start = all {
+    phase == Building,
+    lastAction' = Start,
+    phase' = Running,
+    failed' = failed,
+    table' = table,
+    later' = later,
+    registered' = table,
+  }
+
+  action stopWith(clearLater: bool): bool = all {
+    phase == Running,
+    lastAction' = Stop,
+    phase' = Stopped,
+    failed' = failed,
+    table' = Set(),
+    later' = later,
+    registered' = if (failed and not(clearLater)) registered else Set(),
+  }
+
+  action stop = stopWith(false)
+  // Starting an already present name and cancelling an absent one leave
+  // the projected name sets unchanged. A second failed initialize is also
+  // a stutter: the recorded reason makes it skip cleanup.
+  action step = any {
+    all { not(table.contains("T")), startT },
+    all { not(table.contains("U")), startU },
+    all { table.contains("T"), cancelT },
+    all { not(failed), initMissing },
+    start,
+    stop,
+  }
+
+  action stepKeepsEarlier = any { startT, initializeWith(true) }
+  action stepClearsLater = any { initMissing, startU, start, stopWith(true) }
+
+  val failedInitializeKeepsOnlyLaterTimers = failed implies
+    (if (phase == Building) table else registered) == later
+
+  val invariant = failedInitializeKeepsOnlyLaterTimers
+
+  run timersAfterAFailedInitializeStandTest =
+    init.then(startT).then(initMissing).then(startU).then(start)
+      .expect(registered == Set("U") and invariant)
+
+  run stopAfterAFailedInitializeKeepsLaterTimersTest =
+    init.then(startT).then(initMissing).then(startT).then(startU).then(cancelT)
+      .then(start).then(stop)
+      .expect(registered == Set("U") and invariant)
+
+  run bugKeepsTimersTest =
+    init.then(startT).then(initializeWith(true))
+      .expect(not(failedInitializeKeepsOnlyLaterTimers))
+      .then(start).expect(registered == Set("T") and not(invariant))
+
+  run bugStopEndsLaterTimersTest =
+    init.then(initMissing).then(startU).then(start).then(stopWith(true))
+      .expect(registered == Set() and not(failedInitializeKeepsOnlyLaterTimers))
+}

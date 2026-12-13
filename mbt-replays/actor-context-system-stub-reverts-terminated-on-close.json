@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_context_system_stub.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/actor_context_system_stub_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "actor_context_system_stub_mbt_test",
+  "test": "actor_context_system_stub_rejects_reverts_terminated_on_close",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_system_stub_reverts_terminated_on_close_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

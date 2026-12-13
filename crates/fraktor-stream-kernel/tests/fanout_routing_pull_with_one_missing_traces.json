@@ -1,0 +1,3 @@
+{
+"broadcastSyncPullPushTest":[{"action":"initBcast(false, false)","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0},{"action":"bcastPull0","out0Open":true,"out1Open":true,"out0Pulled":true,"out1Pulled":false,"inPulled":true,"stageState":0},{"action":"bcastPull1","out0Open":true,"out1Open":true,"out0Pulled":true,"out1Pulled":true,"inPulled":true,"stageState":0},{"action":"bcastPush","out0Open":true,"out1Open":true,"out0Pulled":false,"out1Pulled":false,"inPulled":false,"stageState":0}]
+}

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_sink
+domain_code: SAK
+requirements:
+- id: SRS-SAK-000
+  parent: null
+  title: Pekko v2.0.0 との Sink.actorRef・Sink.actorRefWithBackpressure 互換
+  description: 要素の転送順、onInitMessage と ack、入力バッファ、完了・失敗・対象の終了・突然の停止の通知が Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:27-82
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:29-117
+- id: SRS-SAK-001
+  parent: SRS-SAK-000
+  title: 転送と終了の通知
+  description: 上流の要素を順に転送し、停止までに完了か失敗のメッセージをちょうど 1 回送ること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:56-80
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:81-111
+- id: SRS-SAK-002
+  parent: SRS-SAK-000
+  title: 背圧つきの ack と入力バッファ
+  description: onInitMessage の後、ack 1 つにつき要素を 1 つ送り、入力バッファが満杯なら ack で引き直すこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:45-99

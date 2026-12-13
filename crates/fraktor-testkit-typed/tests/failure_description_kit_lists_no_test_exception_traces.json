@@ -1,0 +1,3 @@
+{
+"testExceptionTest":[{"action":"init","setupLists":false,"kinds":[],"described":[]},{"action":"start(false)","setupLists":false,"kinds":[],"described":[]},{"action":"panicWith(\"testException\")","setupLists":false,"kinds":["testException"],"described":[false]},{"action":"panicWith(\"text\")","setupLists":false,"kinds":["testException","text"],"described":[false,true]}]
+}

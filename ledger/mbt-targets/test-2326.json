@@ -1,0 +1,19 @@
+{
+  "issue": 2326,
+  "tracking_issue": 2326,
+  "behavior": "子の名前は生成の前に予約され、同じ名前の生成は拒否される。停止を頼んだ子の名前は親がその終了を処理するまで予約されたまま残り、child(name)・children()・パスからの解決はその子を返し続ける。終了の処理の後は同じ名前で新しい子を作れる。children() は名前の順に並ぶ。",
+  "spec": "crates/fraktor-actor/specs/child_name_reservation.qnt",
+  "module": "child_name_reservation",
+  "run": "reservedNameTest",
+  "replay": "child-name-reservation",
+  "evidence": {
+    "operation": "実アクターシステムの親の receive の中で、名前つきの子の生成と停止を行い、settle でシステムを走らせて停止を終わらせる。",
+    "observation": "各ステップの生成の成否と、親の context の child(name)・children()、システムの resolve_actor_ref の結果を Quint のトレースと照合する。",
+    "pending": {
+      "reach": "child_name_reservation_replays_the_quint_runs が正の 3 run を再生する。",
+      "quint": "Apalache で invariant を検査し、scripts/quint_fixtures/child_name_reservation.py に登録した 4 変異を退ける。",
+      "rust": "child_name_reservation_rejects_the_quint_mutants が各変異を予測したステップの観測差で退ける。",
+      "before_fix": "変更前の ActorTree（文字列キーの全体の表）でも同じ 3 run を再生して通ることを手元で確かめた。性能の変更で観測できる振る舞いは変わらない。"
+    }
+  }
+}

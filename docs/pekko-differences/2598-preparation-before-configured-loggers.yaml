@@ -1,0 +1,7 @@
+category: 意図した違い（初回取得の競合を起こさない順序。オーナー承認 2026-12-13）
+topic: 準備する系は、typed の拡張を設定済みロガーより前に作る
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1090-1111`（`provider.init` が既定のロガーを起動した後に、`loadExtensions`（:1104）で library-extensions の受付を作る）'
+current_behavior: '`ExtensionPreparation` は、ログフィルターの適用の後、設定済みロガー・dead letter の listener・unsubscriber・ライブラリ拡張・user guardian より前に走る（`ActorSystem::try_start`）。設定済みロガーは利用者の actor で、typed の公開の入口から受付に触れうる。準備をその前に置くと、準備の呼び手が系の起動だけになり、どのホストでも並行の初回取得に出会わない。ログフィルターの工場は系への入口を持たないので、原典どおり先に適用する'
+issue: '#2598'
+resolution_plan: 直さない（設計の判断）
+status: —

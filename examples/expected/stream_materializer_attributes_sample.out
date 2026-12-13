@@ -1,0 +1,7 @@
+attributes: name=app-pipeline-source buf=Some((2, 4)) dispatcher=Some("io-dispatcher") is_async=true
+graph-mat: materialized-ok
+keep-direct: ("left-direct", 99)
+traversal-keep-both: (src-mat, 42)
+traversal-keep-left-transformed: 30 keep-none: NotUsed
+fusing: slot_a=0 same_island_fused=true slot_b_local=0 cross_island_fused=false
+island-actor: before_resume=(0, 1, true) after_resume=(1, 0, false) completed=true stopped=true

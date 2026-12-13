@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/double_linked_list.qnt",
+  "main": "double_linked_list_bounded",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 600
+}

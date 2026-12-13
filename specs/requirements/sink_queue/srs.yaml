@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: sink_queue
+domain_code: SSQ
+requirements:
+- id: SRS-SSQ-000
+  parent: null
+  title: Pekko v2.0.0 との Sink.queue 互換
+  description: pull の future の完了、maxConcurrentPulls、上流の完了と失敗、取り消しと異常な終わりでの pull の解決、背圧が
+    Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:288-383
+- id: SRS-SSQ-001
+  parent: SRS-SSQ-000
+  title: pull の受け付けと要素の受け渡し
+  description: pull は buffer の要素か次に届く要素で完了し、同時の pull の上限を超えたものは失敗し、buffer に空きがあれば上流を
+    pull し続けること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:315-343
+- id: SRS-SSQ-002
+  parent: SRS-SSQ-000
+  title: 終わりでの pull の解決
+  description: 上流の完了と失敗、取り消し、異常な終わりで、待っている pull と未処理の pull がすべて解決されること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:345-378

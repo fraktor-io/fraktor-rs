@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/bounded_stash.qnt",
+  "main": "bounded_stash",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

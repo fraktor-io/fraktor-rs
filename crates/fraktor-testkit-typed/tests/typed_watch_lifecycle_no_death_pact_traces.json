@@ -1,0 +1,3 @@
+{
+"bugNoDeathPactTest":[{"action":"init","watcher":{"alive":false,"delivered":[]}},{"action":"spawnWatcher(false, false)","watcher":{"alive":true,"delivered":[]}},{"action":"tell(\"watch\")","watcher":{"alive":true,"delivered":[]}},{"action":"bugNoDeathPact","watcher":{"alive":true,"delivered":[]}}]
+}

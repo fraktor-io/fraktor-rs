@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/termination_drive_handoff.qnt",
+  "main": "termination_drive_handoff",
+  "invariant": "invariant",
+  "max_steps": 12,
+  "timeout_sec": 60,
+  "full_max_steps": 14,
+  "full_timeout_sec": 90
+}

@@ -1,0 +1,17 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/pattern.rs",
+    "crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_failure_class.rs",
+    "crates/fraktor-actor-kernel-domain/src/pattern/resolve_circuit_breaker_setting.rs",
+    "crates/fraktor-actor-kernel-domain/src/pattern/circuit_breaker_duration_millis.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/CircuitBreakerRegistry.lean",
+    "tools/lean/CircuitBreakerRegistry/*"
+  ],
+  "axioms_file": "CircuitBreakerRegistry/Axioms.lean",
+  "extract": null
+}

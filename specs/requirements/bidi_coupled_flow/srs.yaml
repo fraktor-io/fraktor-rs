@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bidi_coupled_flow
+domain_code: BCF
+requirements:
+- id: SRS-BCF-000
+  parent: null
+  title: Pekko v2.0.0 との BidiFlow・Flow.join・CoupledTerminationFlow 互換
+  description: BidiFlow の独立双方向チャネル合成と CoupledTerminationBidi の双方向終端結合が Apache Pekko
+    v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:21-51
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:247-330
+- id: SRS-BCF-001
+  parent: SRS-BCF-000
+  title: 標準 BidiFlow の往路・復路チャネル独立性
+  description: CoupledTerminationBidi を介さない BidiFlow は往路と復路の完了・失敗・キャンセルを互いに独立して扱うこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
+- id: SRS-BCF-002
+  parent: SRS-BCF-000
+  title: CoupledTerminationBidi の双方向終端即伝播
+  description: CoupledTerminationBidi はいずれかの入力が完了・失敗したとき他方へ完了・失敗を伝播し、通常の下流キャンセル時は残る入力をキャンセルし残る出力を完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:21-51

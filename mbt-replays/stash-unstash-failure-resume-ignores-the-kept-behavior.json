@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/stash_unstash_failure.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/stash_unstash_failure_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "stash_unstash_failure_mbt_test",
+  "test": "stash_unstash_failure_rejects_resuming_with_the_behavior_the_delivery_began_with",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/stash_unstash_failure_resume_ignores_the_kept_behavior_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,77 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala": {
+      "lines": 1145
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala": {
+      "lines": 1265
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala": {
+      "lines": 344
+    },
+    "remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala": {
+      "lines": 91
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/HandshakeDenySpec.scala": {
+      "cases": [
+        {
+          "line": 41,
+          "name": "be denied when originating address is unknown"
+        }
+      ],
+      "lines": 58
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala": {
+      "cases": [
+        {
+          "line": 68,
+          "name": "send HandshakeRsp as reply to HandshakeReq"
+        },
+        {
+          "line": 81,
+          "name": "complete remoteUniqueAddress when receiving HandshakeReq"
+        },
+        {
+          "line": 95,
+          "name": "drop message from unknown (receiving system restarted)"
+        }
+      ],
+      "lines": 118
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala": {
+      "cases": [
+        {
+          "line": 66,
+          "name": "send HandshakeReq when first pulled"
+        },
+        {
+          "line": 76,
+          "name": "send HandshakeReq also when uniqueRemoteAddress future completed at startup"
+        },
+        {
+          "line": 89,
+          "name": "timeout if handshake not completed"
+        },
+        {
+          "line": 99,
+          "name": "retry HandshakeReq"
+        },
+        {
+          "line": 111,
+          "name": "not deliver messages from upstream until handshake completed"
+        },
+        {
+          "line": 128,
+          "name": "inject HandshakeReq"
+        },
+        {
+          "line": 152,
+          "name": "send HandshakeReq for liveness probing"
+        }
+      ],
+      "lines": 169
+    }
+  },
+  "ref": "v2.0.0"
+}

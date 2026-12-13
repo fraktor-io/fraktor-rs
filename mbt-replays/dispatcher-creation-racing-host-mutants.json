@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_creation.qnt",
+  "source": "tools/no-std-reentry-verify/tests/dispatcher_creation_racing_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/dispatch/lazy_dispatcher_executor.rs",
+    "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_execution_context.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/no-std-reentry-verify/Cargo.toml",
+  "target": "dispatcher_creation_racing_mbt",
+  "test": "dispatcher_creation_racing_host_replay_rejects_refusal",
+  "job": "no-std-reentry",
+  "step": "no-std reentry verify (#689)",
+  "fixtures": ["crates/fraktor-actor/tests/dispatcher_creation_refuse_without_waiting_traces.json"],
+  "generator": "scripts/quint_run_fixtures.py"
+}

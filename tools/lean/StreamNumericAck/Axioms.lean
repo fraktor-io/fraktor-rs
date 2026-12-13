@@ -1,0 +1,30 @@
+import HeavyQueueGuard
+import StreamNumericAck
+
+#print axioms RoundCorrespondence.rustRoundMeetsGrid
+#print axioms StreamNumericAck.Equality.extractedBinary64Equal
+#print axioms StreamNumericAck.Equality.binary32BitRelation
+#print axioms StreamNumericAck.Equality.extractedBinary32Equal
+#print axioms StreamNumericAck.Specification.widenNormalFields
+#print axioms StreamNumericAck.Specification.widenSubnormalFields
+#print axioms StreamNumericAck.IntegerParts.signedMagnitude
+#print axioms StreamNumericAck.IntegerParts.floorExponent
+#print axioms StreamNumericAck.Layout.decodeBinary64Fields
+#print axioms StreamNumericAck.Layout.decodeBinary32Fields
+#print axioms StreamNumericAck.Widen.widenNatPreserves
+#print axioms StreamNumericAck.Widen.extractedWidenValue
+#print axioms StreamNumericAck.Widen.extractedWidenPreserves
+#print axioms RoundCorrespondence.rustRoundValue
+#print axioms StreamNumericAck.IntegerRounding.gridNearest
+#print axioms StreamNumericAck.IntegerRounding.roundedNearest
+#print axioms StreamNumericAck.IntegerRounding.binary32Rounds
+#print axioms StreamNumericAck.IntegerRounding.binary64Rounds
+#print axioms StreamNumericAck.IntegerExtraction.extractedBinary32Bits
+#print axioms StreamNumericAck.IntegerExtraction.extractedBinary64Bits
+#print axioms StreamNumericAck.EqualitySemantics.binary32FieldEqual
+#print axioms StreamNumericAck.EqualitySemantics.binary64FieldEqual
+#print axioms StreamNumericAck.Matches.extractedBinary32EqualWide
+#print axioms StreamNumericAck.Matches.extractedMatches
+#print axioms StreamNumericAck.IntegerRounding.oppositeSignNotNearer
+#print axioms StreamNumericAck.IntegerRounding.binary32OppositeSign
+#print axioms StreamNumericAck.IntegerRounding.binary64OppositeSign

@@ -1,0 +1,3 @@
+{
+"utf16BeforeBmpTest":[{"action":"init","observed":{"tag":"Idle","value":{"#tup":[]}}},{"action":"compareAddresses(\"unicode\")","observed":{"tag":"Compared","value":{"equal":false,"left":{"host":[],"port":[],"protocol":"pekko","system":"\ud800\udc00"},"name":"unicode","order":{"#bigint":"1"},"right":{"host":[],"port":[],"protocol":"pekko","system":"\ue000"}}}}]
+}

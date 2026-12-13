@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/tokio_spawner.qnt",
+  "main": "tokio_spawner",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

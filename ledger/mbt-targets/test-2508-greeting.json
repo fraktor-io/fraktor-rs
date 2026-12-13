@@ -1,0 +1,18 @@
+{
+  "issue": 2508,
+  "tracking_issue": 2508,
+  "behavior": "hello が退避を解除し、切り替え後の振る舞いが bye を処理する。",
+  "spec": "crates/fraktor-actor/specs/classic_stash_protocol.qnt",
+  "module": "classic_stash_protocol",
+  "run": "stashMessagesTest",
+  "replay": "classic-stash-greeting",
+  "evidence": {
+    "operation": "実際の classic ActorSystem に原典のメッセージ列を順に送る。",
+    "observation": "3 回目の配送で旧振る舞いを使う変異を退ける。",
+    "pending": {
+      "reach": "CI のジョブ URL は PR 起票後に確定する。",
+      "quint": "CI のジョブ URL は PR 起票後に確定する。",
+      "rust": "CI のジョブ URL は PR 起票後に確定する。"
+    }
+  }
+}

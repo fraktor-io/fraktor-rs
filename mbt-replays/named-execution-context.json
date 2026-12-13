@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/named_execution_context.qnt",
+  "source": "crates/fraktor-actor/tests/dispatcher_named_execution_context_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_dispatchers.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "named-execution-context-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "dispatcher_named_execution_context_test",
+  "test": "named_execution_context_replays_on_real_system",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/named_execution_context_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

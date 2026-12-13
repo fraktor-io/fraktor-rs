@@ -1,0 +1,18 @@
+{
+  "issue": 1927,
+  "behavior": "stop_and_reply_after_termination の返事は、原典の pipeTo の暗黙の self どおり宛先自身ではなく止まったアクター自身を送り手にする",
+  "spec": "crates/fraktor-actor/specs/system_termination.qnt",
+  "module": "system_termination",
+  "run": "deferredReplySenderTest",
+  "replay": "system-termination",
+  "evidence": {
+    "operation": "アクターが受信したメッセージに対して stop_and_reply_after_termination(context.sender(), \"done\") を呼び出し、終了後に宛先が受け取る返事の context.sender() を観測する",
+    "observation": "宛先が観測する返事の送り手は宛先自身ではなく止まったアクター（leaf）であり、InvDeferredReplySenderIsStoppedActor が成り立つ",
+    "pending": {
+      "reach": "正の再生（system-termination）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）",
+      "quint": "Quint の不変条件・変異検出（deferredReplyRecipientAsSenderTest）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "rust": "負の対照（system_termination_replay_rejects_the_deferred_reply_recipient_as_sender_mutant）の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
+      "before_fix": "修正前の失敗の証跡は負の対照の CI URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

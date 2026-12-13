@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stage_lifecycle
+domain_code: SSL
+requirements:
+  - id: SRS-SSL-000
+    parent: null
+    title: Pekko v2.0.0 との GraphStageLogic ライフサイクル互換（段 1・段 2 完全範囲）
+    description: GraphStageLogic の preStart・postStop・ポート閉鎖・keepGoing・EmittingCompletion 延期・completeStage・failStage・cancelStage の抽象状態遷移が Apache Pekko v2.0.0 と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:904-979
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1270
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1690
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:825-868
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala:106-216
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:193-241
+  - id: SRS-SSL-001
+    parent: SRS-SSL-000
+    title: preStart と postStop の順序と一回性
+    description: ステージの preStart は最初に高々 1 回、postStop は全ポート閉鎖かつ keepGoing 解除後の最後に高々 1 回だけ実行され、開始前・終了後にハンドラを呼ばないこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1684-1690
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:752-781
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:860-868
+  - id: SRS-SSL-002
+    parent: SRS-SSL-000
+    title: keepGoing・completeStage・failStage による終了判定
+    description: keepGoing が有効な間は全ポートが閉じても終了せず、保留 emit が無い前提（EmittingCompletion 延期は段 2 #1886 で拡張）において completeStage および failStage は全ポートを閉鎖して keepGoing を解除し終了処理へ遷移させること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:904-975
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1246
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:825-858
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-916
+  - id: SRS-SSL-003
+    parent: SRS-SSL-000
+    title: 保留 Emitting ハンドラによる完了延期（EmittingCompletion）と失敗時の即時打切り
+    description: 出力ポートに保留中の Emitting ハンドラがある間は complete および completeStage による出力閉鎖を EmittingCompletion として延期し、保留要素の送出完了後に出力閉鎖と終了処理へ進み、failStage は保留 Emitting を即時打ち切って出力を失敗閉鎖すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:910-979
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1241-1270
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala:193-205
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/KeepGoingStageSpec.scala:106-216

@@ -1,0 +1,3 @@
+{
+"mergeEagerCompleteTest":[{"action":"initOp(0, true)","in0Open":true,"in1Open":true,"in0Avail":false,"in1Avail":false,"lastEmittedSide":-1,"stageState":0,"emitCount":0},{"action":"arrive0With(0)","in0Open":true,"in1Open":true,"in0Avail":true,"in1Avail":false,"lastEmittedSide":-1,"stageState":0,"emitCount":0},{"action":"upstream0Finish","in0Open":false,"in1Open":true,"in0Avail":true,"in1Avail":false,"lastEmittedSide":-1,"stageState":0,"emitCount":0},{"action":"mergeEmit","in0Open":false,"in1Open":true,"in0Avail":false,"in1Avail":false,"lastEmittedSide":0,"stageState":1,"emitCount":1}]
+}

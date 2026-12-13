@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_callback_map
+domain_code: SAM
+requirements:
+- id: EARS-SAM-001
+  parent: SRS-SAM-001
+  pattern: event_driven
+  text: ステージ開始前に AsyncCallback が invoke を受けたとき、コールバックは事象を順序通りに保持し開始時のフラッシュを後続の実行中
+    invoke より先に配送しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1462-1478
+- id: EARS-SAM-002
+  parent: SRS-SAM-001
+  pattern: unwanted
+  text: もしステージ停止後に AsyncCallback へ invoke または invokeWithFeedback が呼ばれた場合、コールバックはハンドラを実行せず
+    invokeWithFeedback を StreamDetachedException で失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1483-1506
+- id: EARS-SAM-003
+  parent: SRS-SAM-002
+  pattern: ubiquitous
+  text: MapAsync 一族のステージは、常に同時進行する未完了 Future 数を parallelism 以下に制限しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1355-1475
+- id: EARS-SAM-004
+  parent: SRS-SAM-002
+  pattern: ubiquitous
+  text: MapAsync は、常に後続スロットが先に完了しても先頭スロットが完了するまで入力順で要素を下流へ放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1475
+- id: EARS-SAM-005
+  parent: SRS-SAM-002
+  pattern: state_driven
+  text: MapAsyncPartitioned で同一パーティションの要素が進行中の状態の間、ステージは同じパーティションの後続要素を同時に起動しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:112-172
+- id: EARS-SAM-006
+  parent: SRS-SAM-002
+  pattern: event_driven
+  text: MapAsync 内の Future が失敗して decider が Stop を返したとき、ステージは同一要素への decider 呼出を 1 回以内に留めて即座に
+    failStage しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1325-1337
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1403-1408
+- id: EARS-SAM-007
+  parent: SRS-SAM-003
+  pattern: ubiquitous
+  text: FoldAsync は、常に上流が完了し進行中の非同期 Future が 0 件になった後にのみ最終結果を下流へ放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:660-756
+- id: EARS-SAM-008
+  parent: SRS-SAM-003
+  pattern: ubiquitous
+  text: ScanAsync は、常に最初の通常結果を放出するより前に初期値 zero を下流へ放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-589

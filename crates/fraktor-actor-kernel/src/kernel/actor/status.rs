@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The status envelope an actor sends to report a value or a failure.
+
+use alloc::boxed::Box;
+use core::any::Any;
+use core::error::Error;
+use core::fmt;
+
+use crate::kernel::message::Message;
+use crate::kernel::sync::Arc;
+
+/// A reply that carries either a successful value or a failure.
+///
+/// Mirrors `org.apache.pekko.actor.Status` (`Actor.scala:311-328`). An actor
+/// sends `Status::success(value)` or `Status::failure(cause)` to the sender,
+/// and an ordinary actor receives it still wrapped. An `ask` unwraps a
+/// `Status::success` by one level and fails with the original cause of a
+/// `Status::failure`.
+#[derive(Clone)]
+pub struct Status {
+  repr: StatusRepr,
+}
+
+#[derive(Clone)]
+enum StatusRepr {
+  Success(Message),
+  Failure(Arc<dyn Error + Send + Sync>),
+}
+
+impl Status {
+  /// Creates a success carrying `value`.
+  pub fn success<M: Any + Send + Sync>(value: M) -> Self {
+    Self::success_message(Message::new(value))
+  }
+
+  /// Creates a success carrying an already wrapped message.
+  pub fn success_message(message: Message) -> Self {
+    Self { repr: StatusRepr::Success(message) }
+  }
+
+  /// Creates a failure carrying `cause` and its concrete type.
+  pub fn failure<E: Error + Send + Sync + 'static>(cause: E) -> Self {
+    let cause: Box<dyn Error + Send + Sync> = Box::new(cause);
+    Self { repr: StatusRepr::Failure(Arc::from(cause)) }
+  }
+
+  /// Returns whether this status reports a value.
+  pub fn is_success(&self) -> bool {
+    matches!(self.repr, StatusRepr::Success(_))
+  }
+
+  /// Returns whether this status reports a failure.
+  pub fn is_failure(&self) -> bool {
+    matches!(self.repr, StatusRepr::Failure(_))
+  }
+
+  /// Returns the carried value, if this is a success.
+  pub fn value(&self) -> Option<&Message> {
+    match &self.repr {
+      | StatusRepr::Success(message) => Some(message),
+      | StatusRepr::Failure(_) => None,
+    }
+  }
+
+  /// Returns the carried cause, if this is a failure.
+  pub fn cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
+    match &self.repr {
+      | StatusRepr::Success(_) => None,
+      | StatusRepr::Failure(cause) => Some(cause.as_ref()),
+    }
+  }
+
+  // The adaptor's ask futures, built under the blocking waits, are the only
+  // readers. The adaptor is built only with `std`, and on a std target
+  // `kernel::sync::Arc` is `alloc::sync::Arc`, so the adaptor passes its own
+  // `Arc` to these helpers without a conversion.
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn result(&self) -> Result<Message, Arc<dyn Error + Send + Sync>> {
+    match &self.repr {
+      | StatusRepr::Success(message) => Ok(message.clone()),
+      | StatusRepr::Failure(cause) => Err(cause.clone()),
+    }
+  }
+
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn from_cause_arc(cause: Arc<dyn Error + Send + Sync>) -> Self {
+    Self { repr: StatusRepr::Failure(cause) }
+  }
+}
+
+impl fmt::Debug for Status {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match &self.repr {
+      | StatusRepr::Success(message) => write!(formatter, "Success({message:?})"),
+      | StatusRepr::Failure(cause) => write!(formatter, "Failure({cause})"),
+    }
+  }
+}

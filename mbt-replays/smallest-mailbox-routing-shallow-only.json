@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/smallest_mailbox_routing.qnt",
+  "source": "crates/fraktor-actor/tests/smallest_mailbox_routing_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "smallest_mailbox_routing_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "smallest_mailbox_routing_rejects_a_first_pass_only_scan",
+  "fixture": "crates/fraktor-actor/tests/smallest_mailbox_routing_shallow_only_traces.json"
+}

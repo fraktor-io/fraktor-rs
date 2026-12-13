@@ -1,0 +1,19 @@
+{
+  "issue": 1548,
+  "tracking_issue": 1548,
+  "behavior": "ExplicitlyTriggeredScheduler (ManualScheduler) の仮想時刻進行・初回遅延・one-shot の期限直前と期限到達・1 回限り実行・同一コールバック複数登録・個別キャンセル・即時キャンセル・in-flight 自己キャンセル・コールバックの panic 後の復旧・再入 time_passes 拒否・スケジューラ Drop 後キャンセル（Pekko v2.0.0 ExplicitlyTriggeredSchedulerSpec.scala:24-105）",
+  "spec": "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt",
+  "module": "explicitly_triggered_scheduler",
+  "run": "cancelOneOutOfManyScheduledTasksTest",
+  "replay": "explicitly-triggered-scheduler",
+  "evidence": {
+    "operation": "explicitly_triggered_scheduler.qnt の正の 13 run を本物の ManualScheduler に再生し、4 変異（cancelled_task_fires / cancel_one_cancels_all / once_repeats / in_flight_cancel_reschedules）を Quint と Rust MBT の双方で棄却する",
+    "observation": "正の 13 run が本物の ManualScheduler と一致し、負の対照 4 本をすべて棄却する",
+    "pending": {
+      "reach": "explicitly_triggered_scheduler_replays_positive_runs が本物の ManualScheduler で 13 run を再生済み",
+      "quint": "explicitly_triggered_scheduler.qnt の quint test・quint run・Apalache quint verify と変異検証を確認済み",
+      "rust": "explicitly_triggered_scheduler_mbt_test の 5/5 テストが手元で通過済み",
+      "before_fix": "ExplicitlyTriggeredSchedulerSpec の .qnt と 1:1 Rust MBT が未整備だった"
+    }
+  }
+}

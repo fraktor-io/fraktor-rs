@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
+  "main": "test_probe_poison_pill",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 90
+}

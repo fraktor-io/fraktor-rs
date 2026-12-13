@@ -1,0 +1,12 @@
+import HeavyQueueGuard
+import RouterFallback.Proofs
+
+#print axioms RouterFallback.Proofs.is_pool_refines
+#print axioms RouterFallback.Proofs.decide_refines
+#print axioms RouterFallback.Proofs.no_router_takes_the_fallback
+#print axioms RouterFallback.Proofs.a_pool_fills_only_from_a_pool
+#print axioms RouterFallback.Proofs.a_balancing_pool_takes_no_resizer
+#print axioms RouterFallback.Proofs.only_hashing_takes_the_hash_mapping
+#print axioms RouterFallback.Proofs.from_config_groups_and_custom_keep_themselves
+#print axioms RouterFallback.Proofs.refusal_is_hashing_over_another_kind
+#print axioms RouterFallback.Proofs.refutes_mutant_balancing_takes_resizer

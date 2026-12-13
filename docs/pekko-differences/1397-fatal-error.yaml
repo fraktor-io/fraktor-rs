@@ -1,0 +1,17 @@
+category: 環境の違い（JVM の致命的な例外と Rust の abort）
+topic: typed の監督から致命的なエラーが伝播する場合
+pekko_source: >-
+  `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:216-224`、
+  `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:336-354`
+current_behavior: >-
+  Pekko は `NonFatal` に当たる例外を監督に渡す。原典の試験は `StackOverflowError` が呼び手まで伝播し、
+  `PreRestart` や `PostStop` が届かないことを確かめる。
+  Rust のスタックあふれや `panic = "abort"` ではプロセスが終了する。
+  std の `catch_unwind` は巻き戻る panic を捕捉する。その場合は
+  `supervision_spec.rs` の `std_stubbed_restart_handles_an_unwinding_panic` で、
+  `on_failure_any(restart)` が `PreRestart` を届け、次のメッセージに応答することを確かめる。
+  既定の catcher を持たない `no_std` の扱いは `336-no-std-catcher.yaml`、
+  `737-no-std-fatal-panic.yaml`、`2191-2196-no-std-receive-panic.yaml` に従う。
+issue: '#1397'
+resolution_plan: '環境の違いとして確定（2026-12-12 のオーナー裁定、PR #2411 の前例）'
+status: —

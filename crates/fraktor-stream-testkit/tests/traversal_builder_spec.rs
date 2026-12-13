@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2015-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `stream-tests/.../impl/TraversalBuilderSpec.scala` (#1888).
+
+extern crate fraktor_actor;
+
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  materializer::StreamMaterializer,
+  traversal::{MatValue, NotUsed, Traversal, TraversalBuilder, TraversalStep},
+};
+
+#[test]
+fn rejects_traversal_while_output_ports_remain_unwired() {
+  let mut b = TraversalBuilder::new(2);
+  assert_eq!(b.unwired_outs(), 2);
+  assert!(b.complete().is_err());
+  assert!(b.build_traversal().is_err());
+  b.wire_out(0, 1).unwrap();
+  assert_eq!(b.unwired_outs(), 1);
+  assert!(b.complete().is_err());
+  b.wire_out(1, 2).unwrap();
+  assert_eq!(b.unwired_outs(), 0);
+  b.push_atomic(1, 0, 0, |_| Ok(MatValue::not_used()));
+  b.complete().unwrap();
+  assert!(b.build_traversal().is_ok());
+}
+
+#[test]
+fn composite_import_and_nested_async_islands() {
+  let mat = StreamMaterializer::defaults();
+  let mut inner = TraversalBuilder::atomic(1, 0, 1, |_| Ok(MatValue::new(42u32)));
+  inner.set_attributes(Attributes::dispatcher("child-island"));
+
+  let mut outer = TraversalBuilder::new(0);
+  outer.import_steps(inner);
+  assert_eq!(outer.unwired_outs(), 1);
+  outer.wire_out(0, 1).unwrap();
+  outer.push_atomic(2, 1, 0, |_| Ok(MatValue::new(99u32)));
+  outer.add_keep_both();
+  outer.set_attributes(Attributes::async_boundary());
+  outer.complete().unwrap();
+
+  let t = outer.build_traversal().unwrap();
+  assert!(matches!(t.steps()[0], TraversalStep::PushAttributes(_)));
+  assert!(matches!(t.steps()[1], TraversalStep::EnterIsland(_)));
+  let (l, r) = mat.materialize_traversal(&t).unwrap().downcast::<(MatValue, MatValue)>().unwrap();
+  assert_eq!(l.downcast::<u32>().unwrap(), 42);
+  assert_eq!(r.downcast::<u32>().unwrap(), 99);
+}
+
+#[test]
+fn empty_traversal_produces_not_used() {
+  let mat = StreamMaterializer::defaults();
+  let res = mat.materialize_traversal(&Traversal::empty()).unwrap();
+  assert_eq!(res.downcast::<NotUsed>().unwrap(), NotUsed);
+}

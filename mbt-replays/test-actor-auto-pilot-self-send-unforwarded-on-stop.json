@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_pilot.qnt",
+  "source": "crates/fraktor-testkit/tests/test_actor_auto_pilot_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-testkit",
+  "target": "test_actor_auto_pilot_mbt_test",
+  "test": "test_actor_auto_pilot_rejects_self_send_unforwarded_on_stop",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit/tests/test_actor_auto_pilot_self_send_unforwarded_on_stop_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

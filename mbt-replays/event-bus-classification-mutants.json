@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_bus_classification.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_bus_classification_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "role": "negative",
+  "test": "kernel_crate::kernel::event::actor_event_bus::tests::event_bus_classification_mbt_test::event_bus_classification_rejects_the_quint_mutants",
+  "fixtures": [
+    "crates/fraktor-actor/tests/event_bus_classification_duplicate_subscribe_succeeds_traces.json",
+    "crates/fraktor-actor/tests/event_bus_classification_missing_unsubscribe_succeeds_traces.json",
+    "crates/fraktor-actor/tests/event_bus_classification_unsubscribe_removes_other_channels_traces.json",
+    "crates/fraktor-actor/tests/event_bus_classification_classifier_death_removes_pairs_traces.json",
+    "crates/fraktor-actor/tests/event_bus_classification_subscriber_death_keeps_pairs_traces.json",
+    "crates/fraktor-actor/tests/event_bus_classification_partial_unsubscribe_keeps_watch_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

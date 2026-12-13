@@ -1,0 +1,28 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_window.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/supervision/restart_window_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "restart-window-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-actor/tests/restart_window_traces.json",
+  "test": "kernel_crate::kernel::actor::supervision::restart_limit::tests::restart_window_mbt_test::restart_window_replays_the_runs",
+  "excluded_runs": {
+    "deadRevivesViolatesInvariantTest": "壊れたモードで始める負の対照の run（quint test が検査する）",
+    "immortalCapsAtOneViolatesInvariantTest": "壊れたモードで始める負の対照の run（quint test が検査する）",
+    "noWindowResetViolatesInvariantTest": "壊れたモードで始める負の対照の run。同じモードは変異の fixture として restart-window-mutants が退ける（quint test が検査する）",
+    "resetWithoutWindowViolatesInvariantTest": "壊れたモードで始める負の対照の run。同じモードは変異の fixture として restart-window-mutants が退ける（quint test が検査する）",
+    "stopTwiceViolatesInvariantTest": "stopTwice を実行する負の対照の run。stopAgain をこの変異に差し替えた fixture は restart-window-mutants が退ける",
+    "strictWindowBoundaryViolatesInvariantTest": "壊れたモードで始める負の対照の run。同じモードは変異の fixture として restart-window-mutants が退ける（quint test が検査する）",
+    "windowOnlyUnlimitedViolatesInvariantTest": "壊れたモードで始める負の対照の run。同じモードは変異の fixture として restart-window-mutants が退ける（quint test が検査する）",
+    "zeroRetriesAllowsOneViolatesInvariantTest": "壊れたモードで始める負の対照の run。同じモードは変異の fixture として restart-window-mutants が退ける（quint test が検査する）"
+  }
+}

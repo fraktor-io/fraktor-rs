@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_execution_context.qnt",
+  "source": "crates/fraktor-actor/tests/dispatcher_execution_context_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "dispatcher_execution_context_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_fixtures/dispatcher_execution_context.py",
+  "role": "positive",
+  "negative_controls": [
+    "dispatcher-execution-context-mutants"
+  ],
+  "test": "dispatcher_execution_context_replays_every_run_of_the_spec",
+  "fixture": "crates/fraktor-actor/tests/dispatcher_execution_context_traces.json"
+}

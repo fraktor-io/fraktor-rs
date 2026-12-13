@@ -1,0 +1,8 @@
+/.aeneas
+/.lake/
+/out/
+/correspondence/target/
+/syn-check/.extract/
+/RestartHistory/.extract/
+/ReceiveTimeout/.extract/
+/AskPipeTimeout/.extract/

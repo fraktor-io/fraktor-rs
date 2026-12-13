@@ -1,0 +1,3 @@
+{
+"differentMessageTest":[{"action":"init","debug":false,"registered":"none","stopped":false,"fromText":"","toText":""},{"action":"start(false)","debug":false,"registered":"none","stopped":false,"fromText":"","toText":""},{"action":"watchWith(\"first\")","debug":false,"registered":"first","stopped":false,"fromText":"","toText":""},{"action":"watchWith(\"second\")","debug":false,"registered":"first","stopped":true,"fromText":"Envelope","toText":"Envelope"}]
+}

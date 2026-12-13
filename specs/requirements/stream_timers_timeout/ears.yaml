@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_timers_timeout
+domain_code: STT
+requirements:
+- id: EARS-STT-001
+  parent: SRS-STT-001
+  pattern: ubiquitous
+  text: TimerGraphStageLogic は、常にキャンセル済みまたは古い世代 ID のタイマー通知を破棄し onTimer を呼び出さないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1956-1985
+- id: EARS-STT-002
+  parent: SRS-STT-002
+  pattern: ubiquitous
+  text: GroupedWeightedWithin は、常に要素数が 0 件の空グループをタイマー満了時に放出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1881-2065
+- id: EARS-STT-003
+  parent: SRS-STT-002
+  pattern: ubiquitous
+  text: GroupedWeightedWithin は、常にバッファ内の累積重みが maxWeight 未満かつ要素数が maxNumber 未満に収まるよう上限到達時に即座にフラッシュしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1887-1960
+- id: EARS-STT-004
+  parent: SRS-STT-002
+  pattern: state_driven
+  text: TakeWithin の期限満了によりステージが完了した状態の間、ステージは後続要素を下流へ放出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2228-2255
+- id: EARS-STT-005
+  parent: SRS-STT-002
+  pattern: event_driven
+  text: Delay の DelayOverflowStrategy が Fail でバッファが容量上限に達している状態でさらに要素を受信したとき、ステージは容量上限を超過させずに失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2076-2227

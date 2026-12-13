@@ -1,0 +1,19 @@
+{
+  "issue": 1687,
+  "tracking_issue": 1687,
+  "behavior": "子の再起動の許可は原典 ChildRestartStats.requestRestartPermission どおり：上限が1未満なら拒んで何も変えず、上限も窓も無ければ許して何も変えず、窓が無い上限は拒んだ要求も数え、窓の中（境界を含む）は数えて上限（省けば1）まで許し、窓を過ぎた要求は許して数を1に戻し、窓を今に開き直す",
+  "spec": "crates/fraktor-actor/specs/restart_permission.qnt",
+  "module": "restart_permission",
+  "run": "boundaryIsInsideTest",
+  "replay": "restart-permission",
+  "evidence": {
+    "operation": "上限1・窓5ナノ秒で時刻1に1回要求し、時刻6（窓の境界）でもう1回要求する",
+    "observation": "2回目は拒まれ、数は2、窓の始まりは1のまま",
+    "pending": {
+      "reach": "restart_permission_matches_quint_spec の CI の run の記録はまだない",
+      "quint": "変異5つ（exclusive・noReset・plainNoCount・zeroAllows・windowUnlimited）は bug*Test の run で invariant を破る。CI の記録はまだない",
+      "rust": "restart_permission_rejects_each_mutant が5つの変異を答えか状態の食い違いで退ける。CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1687 は証明の issue）。変異は原典の行（FaultHandling.scala:56-86）から外れた形で、修正前のコミットは無い"
+    }
+  }
+}

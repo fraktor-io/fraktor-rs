@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of `stream-tests/.../scaladsl/GraphStageTimersSpec.scala` (#1893).
+//!
+//! The original's side channel is an async callback into the stage; here the test invokes the
+//! stage through the interpreter's callback entry. The probe actor is a shared log of ticks,
+//! and the clock is advanced by hand.
+
+extern crate fraktor_actor;
+
+use std::{
+  fmt::Debug,
+  sync::{Arc, Mutex},
+  time::Duration,
+};
+
+use fraktor_stream_kernel::{
+  async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
+  kernel::{
+    error::StreamError,
+    shape::{InletId, OutletId},
+    stage::{InHandler, OutHandler, StageContext, StageLogic},
+  },
+};
+use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe};
+
+const TEST_SINGLE_TIMER: TimerKey = TimerKey::new(1);
+const TEST_SINGLE_TIMER_RESUBMIT: TimerKey = TimerKey::new(2);
+const TEST_CANCEL_TIMER: TimerKey = TimerKey::new(3);
+const TEST_REPEATED_TIMER: TimerKey = TimerKey::new(4);
+const TICK: TimerKey = TimerKey::new(5);
+const STAGE: usize = 1;
+
+fn ms(millis: u64) -> Duration {
+  Duration::from_millis(millis)
+}
+
+fn protocol(error: impl Debug) -> StreamError {
+  StreamError::from_message(format!("{error:?}"))
+}
+
+type Log = Arc<Mutex<Vec<(Duration, String)>>>;
+
+struct PassIn;
+
+impl InHandler for PassIn {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element: i32 = cx.grab(InletId::new(0))?;
+    cx.push(OutletId::new(0), element).map_err(protocol)
+  }
+}
+
+struct PullIn;
+
+impl OutHandler for PullIn {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(protocol)
+  }
+}
+
+// `TestStage`: logs `Tick(n)` to the probe on every timer.
+struct TestStageTimer {
+  log: Log,
+  tick_count: u32,
+  timers: StageTimers,
+}
+
+impl TimerHandler for TestStageTimer {
+  fn on_timer(&mut self, _cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
+    self.tick_count += 1;
+    let at = Duration::from_nanos((self.timers.now_nanos() - 1_000_000_000).unsigned_abs());
+    self.log.lock().expect("log").push((at, format!("Tick({})", self.tick_count)));
+    if key == TEST_SINGLE_TIMER_RESUBMIT && self.tick_count == 1 {
+      self.timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500));
+    } else if key == TEST_REPEATED_TIMER && self.tick_count == 5 {
+      self.timers.cancel(TEST_REPEATED_TIMER);
+    }
+    Ok(())
+  }
+}
+
+fn test_stage(log: Log) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain {
+  move |chain| {
+    chain.via(move |id, i, o, registry: &StageTimerRegistry| {
+      let mut logic = StageLogic::new(vec![i], vec![o]);
+      logic.set_in_handler(0, Box::new(PassIn));
+      logic.set_out_handler(0, Box::new(PullIn));
+      registry.install(
+        &mut logic,
+        id,
+        Box::new(TestStageTimer { log, tick_count: 0, timers: registry.stage_timers(id) }),
+      );
+      logic
+    })
+  }
+}
+
+/// `Source.maybe.via(TestStage).to(Sink.ignore)` with its side channel.
+fn setup_isolated_stage() -> (AsyncTimeProbe<i32, i32>, Log, StageTimers) {
+  let log: Log = Arc::new(Mutex::new(Vec::new()));
+  let probe = AsyncTimeProbe::<i32, i32>::manual(test_stage(log.clone()));
+  let timers = probe.registry().stage_timers(STAGE);
+  (probe, log, timers)
+}
+
+fn ticks(log: &Log) -> Vec<(Duration, String)> {
+  log.lock().expect("log").clone()
+}
+
+#[test]
+fn graph_stage_timer_support_must_receive_single_shot_timer() {
+  let (mut probe, log, timers) = setup_isolated_stage();
+  probe.invoke(STAGE, |_| {
+    timers.schedule_once(TEST_SINGLE_TIMER, ms(500));
+    Ok(())
+  });
+  probe.advance(ms(1000));
+  let seen = ticks(&log);
+  assert_eq!(seen.len(), 1, "{seen:?}");
+  assert_eq!(seen[0].1, "Tick(1)");
+  assert!((ms(500)..=ms(1000)).contains(&seen[0].0), "{seen:?}");
+  probe.advance(ms(1000));
+  assert_eq!(ticks(&log).len(), 1, "expectNoMessage(1.second)");
+}
+
+#[test]
+fn graph_stage_timer_support_must_resubmit_single_shot_timer() {
+  let (mut probe, log, timers) = setup_isolated_stage();
+  probe.invoke(STAGE, |_| {
+    timers.schedule_once(TEST_SINGLE_TIMER_RESUBMIT, ms(500));
+    Ok(())
+  });
+  probe.advance(ms(1000));
+  let seen = ticks(&log);
+  assert_eq!(seen.len(), 2, "{seen:?}");
+  assert_eq!((seen[0].1.as_str(), seen[1].1.as_str()), ("Tick(1)", "Tick(2)"));
+  assert!((ms(500)..=ms(1000)).contains(&seen[0].0) && seen[1].0 - seen[0].0 <= ms(1000), "{seen:?}");
+  probe.advance(ms(1000));
+  assert_eq!(ticks(&log).len(), 2, "expectNoMessage(1.second)");
+}
+
+#[test]
+fn graph_stage_timer_support_must_correctly_cancel_a_named_timer() {
+  let (mut probe, log, timers) = setup_isolated_stage();
+  let acked = Arc::new(Mutex::new(false));
+  let ack = acked.clone();
+  probe.invoke(STAGE, |_| {
+    timers.schedule_once(TEST_CANCEL_TIMER, ms(1));
+    timers.cancel(TEST_CANCEL_TIMER);
+    *ack.lock().expect("ack") = true;
+    timers.schedule_once(TEST_CANCEL_TIMER, ms(500));
+    Ok(())
+  });
+  assert!(*acked.lock().expect("ack"), "TestCancelTimerAck");
+  probe.advance(ms(1000));
+  let seen = ticks(&log);
+  assert_eq!(seen.len(), 1, "{seen:?}");
+  assert!((ms(300)..=ms(1000)).contains(&seen[0].0), "{seen:?}");
+  probe.advance(ms(1000));
+  assert_eq!(ticks(&log).len(), 1, "expectNoMessage(1.second)");
+}
+
+#[test]
+fn graph_stage_timer_support_must_receive_and_cancel_a_repeated_timer() {
+  let (mut probe, log, timers) = setup_isolated_stage();
+  probe.invoke(STAGE, |_| {
+    timers.schedule_with_fixed_delay(TEST_REPEATED_TIMER, ms(100), ms(100));
+    Ok(())
+  });
+  probe.advance(ms(2000));
+  assert_eq!(ticks(&log).len(), 5, "{:?}", ticks(&log));
+  probe.advance(ms(1000));
+  assert_eq!(ticks(&log).len(), 5, "expectNoMessage(1.second)");
+}
+
+// `TestStage2`: pushes its tick count downstream on each of three ticks.
+struct TickTimer {
+  tick_count: i32,
+  timers: StageTimers,
+}
+
+impl TimerHandler for TickTimer {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
+    self.tick_count += 1;
+    if cx.is_available_out(OutletId::new(0)) {
+      cx.push(OutletId::new(0), self.tick_count).map_err(protocol)?;
+    }
+    if self.tick_count == 3 {
+      self.timers.cancel(TICK);
+    }
+    Ok(())
+  }
+}
+
+struct IgnoreIn;
+
+impl InHandler for IgnoreIn {
+  fn on_push(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+struct IgnorePull;
+
+impl OutHandler for IgnorePull {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+#[test]
+fn graph_stage_timer_support_must_produce_scheduled_ticks_as_expected() {
+  let stage2 = |chain: AsyncTimeChain| {
+    chain.via(|id, i, o, registry: &StageTimerRegistry| {
+      let mut logic = StageLogic::new(vec![i], vec![o]);
+      let timers = registry.stage_timers(id);
+      let start = timers.clone();
+      logic.set_pre_start(move |_| {
+        start.schedule_with_fixed_delay(TICK, ms(100), ms(100));
+        Ok(())
+      });
+      logic.set_in_handler(0, Box::new(IgnoreIn));
+      logic.set_out_handler(0, Box::new(IgnorePull));
+      registry.install(&mut logic, id, Box::new(TickTimer { tick_count: 0, timers }));
+      logic
+    })
+  };
+  let mut probe = AsyncTimeProbe::<i32, i32>::manual(stage2);
+  probe.request(5).expect_next(1).expect_next(2).expect_next(3);
+  probe.expect_no_message(ms(1000));
+  probe.send_complete().expect_complete();
+}
+
+struct ThrowingTimer;
+
+impl TimerHandler for ThrowingTimer {
+  fn on_timer(&mut self, _cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
+    Err(StreamError::from_message("Expected exception to the rule"))
+  }
+}
+
+#[test]
+fn graph_stage_timer_support_must_propagate_error_if_on_timer_throws_an_exception() {
+  let throwing = |chain: AsyncTimeChain| {
+    chain.via(|id, i, o, registry: &StageTimerRegistry| {
+      let mut logic = StageLogic::new(vec![i], vec![o]);
+      let timers = registry.stage_timers(id);
+      logic.set_pre_start(move |_| {
+        timers.schedule_once(TICK, ms(100));
+        Ok(())
+      });
+      logic.set_in_handler(0, Box::new(IgnoreIn));
+      logic.set_out_handler(0, Box::new(PullIn));
+      registry.install(&mut logic, id, Box::new(ThrowingTimer));
+      logic
+    })
+  };
+  let mut probe = AsyncTimeProbe::<i32, i32>::manual(throwing);
+  probe.request(1);
+  assert_eq!(probe.expect_error().to_string(), "Expected exception to the rule");
+}

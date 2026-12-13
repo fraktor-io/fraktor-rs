@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/guardian_delivery.qnt",
+  "source": "crates/fraktor-actor/tests/user_guardian_child_terminated_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "user_guardian_child_terminated_spec",
+  "test": "guardian_delivery_replay_m1_rejects_a_direct_kill_that_leaves_user_running",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/guardian_delivery_no_user_stop_traces.json",
+  "generator": "scripts/guardian_delivery_traces.py"
+}

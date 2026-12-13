@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: port_protocol
+domain_code: SPP
+quint:
+  spec: crates/fraktor-stream-kernel/specs/port_protocol.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step, idle]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes: []
+
+scenarios:
+  SCN-SPP-001:
+    quint_runs: [singleElementPullPushCompleteTest]
+    quint_invariants: [atMostOneActivePhase, noPushWithoutPull, pendingPushDeliveredBeforeClose, terminalSignalAtMostOnce]
+    quint_actions: [pullIn, deliverPull, pushOut, completeOut, deliverPush, deliverCompleteOrFail]
+    mbt_replays: [mbt-replays/stream-port-protocol.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:655-694
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+  SCN-SPP-002:
+    quint_runs: [failAfterPendingPushDeliversElementFirstTest]
+    quint_invariants: [pendingPushDeliveredBeforeClose, terminalSignalAtMostOnce, failedFlagRequiresOutClosed]
+    quint_actions: [pullIn, deliverPull, pushOut, failOut, deliverPush, deliverCompleteOrFail]
+    mbt_replays: [mbt-replays/stream-port-protocol.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-694
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-917
+  SCN-SPP-003:
+    quint_runs: [cancelBeforePushDeliversCancelOnlyTest]
+    quint_invariants: [noPushDeliveredAfterCancel, terminalSignalAtMostOnce]
+    quint_actions: [cancelIn, deliverCancel, dropStaleClosedEvent]
+    mbt_replays: [mbt-replays/stream-port-protocol.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_runs_replay_on_interpreter
+      - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_produce_element
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:663-673
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+  SCN-SPP-004:
+    quint_runs: [chasedPushThenCompleteReenqueuesTest, chasedPushThenFailReenqueuesTest]
+    quint_invariants: [noChasedPushWhenClosed, chaseMutuallyExclusiveWithQueue, pendingPushDeliveredBeforeClose]
+    quint_actions: [pullInChased, deliverChasedPull, pushOutChased, deliverChasedPush, completeOut, failOut, deliverPush, deliverCompleteOrFail]
+    mbt_replays: [mbt-replays/stream-port-protocol.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/fraktor-stream-testkit/tests/chasing_events_spec.rs::propagate_complete_if_enqueued_immediately_after_push
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-917
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:111-129
+  SCN-SPP-005:
+    quint_runs: [chasedPullThenCancelReenqueuesTest]
+    quint_invariants: [noChasedPullWhenCancelled, chaseMutuallyExclusiveWithQueue, terminalSignalAtMostOnce]
+    quint_actions: [pullInChased, cancelIn, deliverCancel]
+    mbt_replays: [mbt-replays/stream-port-protocol.json]
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs::port_protocol_rejects_broken_modes
+      - crates/fraktor-stream-testkit/tests/chasing_events_spec.rs::propagate_cancel_if_enqueued_immediately_after_pull
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-109
+
+negative_control_runs:
+  bugDoublePullTest:
+    ears_ids: [EARS-SPP-001]
+    breaks: [atMostOneActivePhase]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugPushWithoutPullTest:
+    ears_ids: [EARS-SPP-002]
+    breaks: [noPushWithoutPull]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test と Apalache mutantStep が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDeliverPushAfterCancelTest:
+    ears_ids: [EARS-SPP-003]
+    breaks: [noPushDeliveredAfterCancel]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDeliverCloseBeforePendingPushTest:
+    ears_ids: [EARS-SPP-004]
+    breaks: [pendingPushDeliveredBeforeClose]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugDoubleCompleteTest:
+    ears_ids: [EARS-SPP-005]
+    breaks: [terminalSignalAtMostOnce]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugFailWithoutOutClosedTest:
+    ears_ids: [EARS-SPP-006]
+    breaks: [failedFlagRequiresOutClosed]
+    mbt_excluded_reason: 壊れたモード。Stage 1A では quint test が不変条件破綻を検証し、Stage 1B（#1884）で Rust 負の対照へ接続する
+  bugLoseCloseOnChasedPushTest:
+    ears_ids: [EARS-SPP-007]
+    breaks: [noChasedPushWhenClosed]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+  bugLoseCancelOnChasedPullTest:
+    ears_ids: [EARS-SPP-008]
+    breaks: [noChasedPullWhenCancelled]
+    mbt_excluded_reason: 壊れたモード。Stage 2A では quint test が不変条件破綻を検証し、Stage 2B（#1886）で Rust 負の対照へ接続する
+
+source_cases:
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
+    case: produce element
+    scenarios: [SCN-SPP-001]
+
+gaps: []

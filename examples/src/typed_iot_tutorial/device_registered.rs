@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reply to a track-device request.
+
+use fraktor_actor_typed::actor_ref::ActorRef;
+
+use super::DeviceCommand;
+
+/// Device actor registered for the requested device id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceRegistered {
+  /// The registered device.
+  pub device: ActorRef<DeviceCommand>,
+}

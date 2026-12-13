@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: concat_interleave_orelse
+domain_code: CIO
+requirements:
+- id: SRS-CIO-000
+  parent: null
+  title: Pekko v2.0.0 との Concat・Prepend・Append・Interleave・OrElse 互換
+  description: 厳密逐次連結・セグメント単位交互切替・一次空時フォールバック切替の振る舞いが Apache Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:440-542
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1364-1546
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3414-3915
+- id: SRS-CIO-001
+  parent: SRS-CIO-000
+  title: Concat の逐次切替と Interleave のセグメント計数折返し
+  description: Concat は現在入力完了後のみ次入力へ進み、Interleave は segmentSize 到達ごとにカウンタを 0 へ戻して次入力へ切り替えること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:469-541
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1411-1459
+- id: SRS-CIO-002
+  parent: SRS-CIO-000
+  title: OrElse の一次要素時二次キャンセルと失敗時非切替
+  description: OrElse は一次要素送出時に二次入力を即キャンセルし、一次失敗時は二次へ切り替えず失敗終了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1489-1545

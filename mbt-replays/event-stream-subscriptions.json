@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/event_stream_subscriptions_mbt_test.rs",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::event::event_stream::tests::event_stream_subscriptions_mbt_test::event_stream_subscriptions_match_quint",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "event-stream-subscriptions-mutants"
+  ]
+}

@@ -1,0 +1,11 @@
+import HeavyQueueGuard
+import ExtensionRegistration
+
+#print axioms ExtensionRegistration.Proofs.reentry_refines
+#print axioms ExtensionRegistration.Proofs.typed_wait_refines
+#print axioms ExtensionRegistration.Preparation.then_keeps_first_preparations
+#print axioms ExtensionRegistration.Preparation.prepend_to_keeps_first_preparations
+#print axioms ExtensionRegistration.Preparation.prepend_to_refines
+#print axioms ExtensionRegistration.Preparation.prepares_refines
+#print axioms ExtensionRegistration.Preparation.new_prepares_once
+#print axioms ExtensionRegistration.Preparation.steps_refines

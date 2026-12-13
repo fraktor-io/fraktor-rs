@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Unified stream failure types (`StreamError` and Pekko-aligned error kinds, #1884).
+
+mod abrupt_stage_termination_error;
+mod abrupt_termination_error;
+mod buffer_overflow_error;
+mod message_stream_error;
+mod no_more_elements_needed_error;
+mod spec_violation_error;
+mod stream_detached_error;
+mod stream_error;
+mod subscription_timeout_error;
+
+pub use abrupt_stage_termination_error::AbruptStageTerminationError;
+pub use abrupt_termination_error::AbruptTerminationError;
+pub use buffer_overflow_error::BufferOverflowError;
+pub use message_stream_error::MessageStreamError;
+pub use no_more_elements_needed_error::NoMoreElementsNeededError;
+pub use spec_violation_error::SpecViolationError;
+pub use stream_detached_error::StreamDetachedError;
+pub use stream_error::StreamError;
+pub use subscription_timeout_error::SubscriptionTimeoutError;

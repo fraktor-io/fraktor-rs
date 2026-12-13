@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: hub
+domain_code: SHB
+requirements:
+- id: EARS-SHB-001
+  parent: SRS-SHB-001
+  pattern: event_driven
+  text: MergeHub の排水が始まった後に新しい生産者が materialize されたとき、MergeHub はその生産者を登録せずに即座に完了させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:302
+- id: EARS-SHB-002
+  parent: SRS-SHB-001
+  pattern: event_driven
+  text: MergeHub の消費者が取り消すか止まったとき、MergeHub は登録待ちの生産者と登録済みの生産者のすべてを取り消さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:424-427
+- id: EARS-SHB-003
+  parent: SRS-SHB-001
+  pattern: state_driven
+  text: MergeHub が排水中で生産者か要素が残っている状態の間、MergeHub は完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-251
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:257-261
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:285-297
+- id: EARS-SHB-004
+  parent: SRS-SHB-002
+  pattern: ubiquitous
+  text: BroadcastHub は、常に最も遅い消費者がまだ読んでいない要素を bufferSize 個までしか持たず、それを超えると上流を止めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:623-632
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:710
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:756-768
+- id: EARS-SHB-005
+  parent: SRS-SHB-002
+  pattern: ubiquitous
+  text: BroadcastHub の各消費者は、常に登録の時点の先頭から隙間なく要素を受け取り、先頭は最も遅い消費者を越えないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-674
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:940-963
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:749-768
+- id: EARS-SHB-006
+  parent: SRS-SHB-002
+  pattern: event_driven
+  text: BroadcastHub が完了か失敗か materializer の停止で閉じたとき、BroadcastHub は登録待ちを含むすべての消費者と閉じた後に
+    materialize された消費者へ同じ終わりを知らせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:813-852
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-921
+- id: EARS-SHB-007
+  parent: SRS-SHB-002
+  pattern: ubiquitous
+  text: BroadcastHub は、常に消費者の Initialize の callback を登録の一覧を守るロックの外で呼ばなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-670
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:905-927
+- id: EARS-SHB-008
+  parent: SRS-SHB-003
+  pattern: ubiquitous
+  text: PartitionHub は、常に消費者のキューと保留中の要素の合計を bufferSize 以下に保ち、満杯のときは上流を止めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1346
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1383-1386
+- id: EARS-SHB-009
+  parent: SRS-SHB-003
+  pattern: ubiquitous
+  text: PartitionHub は、常に要素を partitioner が選んだ登録中の消費者のキューにだけ入れ、負の添字の要素を捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1348-1359
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
+- id: EARS-SHB-010
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: PartitionHub の上流が失敗したとき、PartitionHub は読み残しの要素を飛ばす場合があっても登録中のすべての消費者をその例外で失敗させ、止まった後に
+    materialize された消費者も同じ終わり方で終わらせなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
+- id: EARS-SHB-011
+  parent: SRS-SHB-003
+  pattern: event_driven
+  text: PartitionHub の上流が完了したとき、PartitionHub の各消費者は自分のキューに残った要素を読み切ってから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550

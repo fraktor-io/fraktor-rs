@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/bounded_blocking_queue_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "bounded_blocking_queue_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/bounded_blocking_queue.qnt",
+  "test": "bounded_blocking_queue_rejects_each_mutant",
+  "fixture": "crates/fraktor-actor/tests/bounded_blocking_queue_signal_dropped_traces.json"
+}

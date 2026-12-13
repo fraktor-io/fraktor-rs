@@ -1,0 +1,338 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropRepeatedSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "remove duplicated elements"
+        },
+        {
+          "line": 42,
+          "name": "only distinct with the previous element"
+        },
+        {
+          "line": 51,
+          "name": "continue if error"
+        },
+        {
+          "line": 64,
+          "name": "restart if error"
+        }
+      ],
+      "lines": 79
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "drop"
+        },
+        {
+          "line": 38,
+          "name": "not drop anything for negative n"
+        }
+      ],
+      "lines": 50
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWhileSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "drop while predicate is true"
+        },
+        {
+          "line": 31,
+          "name": "complete the future for an empty stream"
+        },
+        {
+          "line": 35,
+          "name": "continue if error"
+        },
+        {
+          "line": 44,
+          "name": "restart with strategy"
+        }
+      ],
+      "lines": 60
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedAdjacentByWeightedSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "produce no group when source is empty"
+        },
+        {
+          "line": 38,
+          "name": "group adjacent elements by predicate"
+        },
+        {
+          "line": 50,
+          "name": "group adjust elements by leading char"
+        },
+        {
+          "line": 62,
+          "name": "be able to act like bufferUntilChanged"
+        },
+        {
+          "line": 74,
+          "name": "Be able to limit the chunk size"
+        },
+        {
+          "line": 86,
+          "name": "Be able to handle single heavy weighted element"
+        },
+        {
+          "line": 99,
+          "name": "fail when costFn throws and supervision decides to stop"
+        },
+        {
+          "line": 109,
+          "name": "fail when costFn throws with default supervision strategy"
+        },
+        {
+          "line": 118,
+          "name": "resume when costFn throws and keep surrounding groups"
+        },
+        {
+          "line": 130,
+          "name": "restart when costFn throws and drop current in-progress group"
+        },
+        {
+          "line": 141,
+          "name": "fail when groupedAdjacentBy key function throws and supervision decides to stop"
+        },
+        {
+          "line": 151,
+          "name": "resume when groupedAdjacentBy key function throws and skip offending elements"
+        },
+        {
+          "line": 163,
+          "name": "resume when the key function throws on the last element and flush the kept group at completion"
+        },
+        {
+          "line": 174,
+          "name": "restart when groupedAdjacentBy key function throws and drop current group"
+        }
+      ],
+      "lines": 187
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "group evenly"
+        },
+        {
+          "line": 40,
+          "name": "group with rest"
+        }
+      ],
+      "lines": 51
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWeightedSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "produce no group (empty sink sequence) when source is empty"
+        },
+        {
+          "line": 37,
+          "name": "always exhaust a source into a single group if cost is 0"
+        },
+        {
+          "line": 46,
+          "name": "exhaust source into one group if minWeight equals the accumulated cost of the source"
+        },
+        {
+          "line": 55,
+          "name": "exhaust a source into one group if minWeight is greater than the accumulated cost of source"
+        },
+        {
+          "line": 64,
+          "name": "emit a group each time the grouped weight is greater than minWeight"
+        },
+        {
+          "line": 73,
+          "name": "not emit group when grouped weight is less than minWeight and upstream has not completed"
+        },
+        {
+          "line": 86,
+          "name": "fail during stream initialization when minWeight is negative"
+        },
+        {
+          "line": 94,
+          "name": "fail during stream initialization when minWeight is 0"
+        },
+        {
+          "line": 102,
+          "name": "fail the stage when costFn has a negative result"
+        }
+      ],
+      "lines": 114
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIntersperseSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "inject element between existing elements"
+        },
+        {
+          "line": 35,
+          "name": "inject element between existing elements, when downstream is fold"
+        },
+        {
+          "line": 41,
+          "name": "inject element between existing elements, and surround with []"
+        },
+        {
+          "line": 47,
+          "name": "demonstrate how to prepend only"
+        },
+        {
+          "line": 53,
+          "name": "surround empty stream with []"
+        },
+        {
+          "line": 60,
+          "name": "surround single element stream with []"
+        },
+        {
+          "line": 67,
+          "name": "complete the stage when the Source has been completed"
+        },
+        {
+          "line": 74,
+          "name": "complete the stage when the Sink has been cancelled"
+        }
+      ],
+      "lines": 83
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "produce empty sequence when source is empty and n = 0"
+        },
+        {
+          "line": 36,
+          "name": "produce output that is identical to the input when n = input.length"
+        },
+        {
+          "line": 44,
+          "name": "produce output that is identical to the input when n > input.length"
+        },
+        {
+          "line": 52,
+          "name": "produce n messages before throwing a StreamLimitReachedException when n < input.size"
+        },
+        {
+          "line": 64,
+          "name": "throw a StreamLimitReachedException when n < 0"
+        }
+      ],
+      "lines": 74
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitWeightedSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "produce empty sequence regardless of cost when source is empty and n = 0"
+        },
+        {
+          "line": 37,
+          "name": "always exhaust a source regardless of n (as long as n > 0) if cost is 0"
+        },
+        {
+          "line": 46,
+          "name": "exhaust source if n equals to input length and cost is 1"
+        },
+        {
+          "line": 55,
+          "name": "exhaust a source if n >= accumulated cost"
+        },
+        {
+          "line": 64,
+          "name": "throw a StreamLimitReachedException when n < accumulated cost"
+        }
+      ],
+      "lines": 75
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSlidingSpec.scala": {
+      "cases": [
+        {
+          "line": 55,
+          "name": "behave just like collections sliding with step < window"
+        },
+        {
+          "line": 63,
+          "name": "behave just like collections sliding with step == window"
+        },
+        {
+          "line": 71,
+          "name": "behave just like collections sliding with step > window"
+        },
+        {
+          "line": 79,
+          "name": "work with empty sources"
+        }
+      ],
+      "lines": 84
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "take"
+        },
+        {
+          "line": 46,
+          "name": "not take anything for negative n"
+        },
+        {
+          "line": 53,
+          "name": "complete eagerly when zero or less is taken independently of upstream completion"
+        }
+      ],
+      "lines": 60
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWhileSpec.scala": {
+      "cases": [
+        {
+          "line": 28,
+          "name": "take while predicate is true"
+        },
+        {
+          "line": 32,
+          "name": "complete the future for an empty stream"
+        },
+        {
+          "line": 36,
+          "name": "can be used to implemented takeUntil"
+        },
+        {
+          "line": 43,
+          "name": "continue if error"
+        },
+        {
+          "line": 55,
+          "name": "emit the element that caused the predicate to return false and then no more with inclusive set"
+        }
+      ],
+      "lines": 66
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/StreamLimitReachedException.scala": {
+      "lines": 16
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/DropRepeated.scala": {
+      "lines": 78
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GroupedAdjacentByWeighted.scala": {
+      "lines": 191
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    }
+  },
+  "ref": "v2.0.0"
+}

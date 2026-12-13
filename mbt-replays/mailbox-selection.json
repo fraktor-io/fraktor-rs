@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/mailbox_selection.qnt",
+  "source": "crates/fraktor-actor/tests/actor_mailbox_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "mailbox-selection-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "actor_mailbox_spec",
+  "test": "mailbox_selection_matches_quint",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/fixtures/mailbox_selection.json",
+  "generator": "scripts/mailbox_selection_fixtures.py"
+}

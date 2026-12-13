@@ -1,0 +1,12 @@
+[package]
+name = "root"
+version = "0.0.0"
+edition = "2024"
+
+# 自動検出は有効のまま。src/lib.rs、src/bin/tool.rs、src/bin/other/main.rs が根になる。
+[[bin]]
+name = "explicit"
+path = "src/explicit.rs"
+
+# 対照の crate を単独で `cargo metadata --offline --no-deps` にかけられるようにする。
+[workspace]

@@ -1,0 +1,36 @@
+{
+  "issue": 1191,
+  "behavior": "系を別のスレッドが駆動している間に、permit を持たないスレッドから TestProbe に PoisonPill を送っても、送り手は失敗せず、probe は次の駆動で止まり、watch している側に Terminated が一度届く",
+  "spec": "crates/fraktor-testkit/specs/test_probe_poison_pill.qnt",
+  "module": "test_probe_poison_pill",
+  "run": "poisonPillFromAnotherThreadStopsTheWatchedProbeTest",
+  "replay": "test-probe-poison-pill",
+  "evidence": {
+    "operation": "watcher の probe が target の probe を watch し、ふつうのメッセージを送ったあと、中継のアクターが receive の中で起こしたスレッドから PoisonPill を送って join し、もう一度ふつうのメッセージを送る",
+    "observation": "送り手のスレッドは panic せず、target は止まって watcher に Terminated が一度届く。止まる前のメッセージだけが target の受信キューに入る",
+    "reach": {
+      "detail": "poisonPillFromAnotherThreadStopsTheWatchedProbeTest を本物の 2 つの probe と中継のアクターで再生し、各段の状態が一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47493529460/job/145591399536"
+    },
+    "quint": {
+      "target": "bug-1191",
+      "run": "bugSenderEntersTheSystemTest",
+      "invariant": "senderNeverFails",
+      "detail": "修正前を表す sendPoisonPillFromAnotherThreadBugSenderFails のあとで senderNeverFails・stoppedByTheFirstPill・invariant が破れることを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078394"
+    },
+    "rust": {
+      "target": "bug-1191",
+      "replay": "test-probe-poison-pill-sender-mutants",
+      "fixture_key": "poisonPillFromAnotherThreadStopsTheWatchedProbeTest",
+      "detail": "sendPoisonPillFromAnotherThread の段で、変異モデルは senderFailed=true と running=true を期待する。実装は送り手を失敗させずに止まるため再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47493529460/job/145591399536"
+    },
+    "before_fix": {
+      "target": "bug-1191",
+      "commit": "28c554702ebbca01013bd4880ca422e478451873",
+      "detail": "修正前は送り手のスレッドが already borrowed で panic し、target は running=true、Terminated は 0 のままで、正の run の再生が sendPoisonPillFromAnotherThread の段で失敗した。変異モデルの再生は受理した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47491829322/job/145586102840"
+    }
+  }
+}

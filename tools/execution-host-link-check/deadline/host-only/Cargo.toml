@@ -1,0 +1,10 @@
+[package]
+name = "deadline-host-only"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Host A of the deadline link controls: define_execution_host!(Host), without a deadline timer."
+
+[dependencies]
+fraktor-actor-port = { path = "../../../../crates/fraktor-actor-port" }

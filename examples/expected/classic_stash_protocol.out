@@ -1,0 +1,10 @@
+stashed: first
+stashed: second
+state: closed -> open
+write: first
+write: second
+write: third
+state: open -> closed
+stashed: fourth
+state: closed -> open
+write: fourth

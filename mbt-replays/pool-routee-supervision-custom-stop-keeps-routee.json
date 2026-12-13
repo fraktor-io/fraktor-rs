@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "pool_routee_supervision_mbt_test",
+  "test": "pool_routee_supervision_rejects_custom_stop_that_keeps_routee",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/pool_routee_supervision_custom_stop_keeps_routee_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt"
+}

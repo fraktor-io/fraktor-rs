@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-testkit/specs/explicitly_triggered_scheduler.qnt",
+  "source": "crates/fraktor-testkit/tests/explicitly_triggered_scheduler_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-testkit",
+  "target": "explicitly_triggered_scheduler_mbt_test",
+  "test": "explicitly_triggered_scheduler_rejects_cancel_one_cancelling_all",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-testkit/tests/explicitly_triggered_scheduler_cancel_one_cancels_all_traces.json",
+    "crates/fraktor-testkit/tests/explicitly_triggered_scheduler_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

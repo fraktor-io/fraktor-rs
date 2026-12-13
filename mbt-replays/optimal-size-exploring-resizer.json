@@ -1,0 +1,20 @@
+{
+  "source": "crates/fraktor-actor/tests/optimal_size_exploring_resizer_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "optimal_size_exploring_resizer_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/optimal_size_exploring_resizer.qnt",
+  "test": "optimal_size_exploring_resizer_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/optimal_size_exploring_resizer_traces.json",
+  "excluded_runs": {
+    "bugSkipReportBeforeResizeTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-skip-report-before-resize の再生が退ける（quint test が検査する）",
+    "bugRecordOnSingleFullCheckTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-record-on-single-full-check の再生が退ける（quint test が検査する）",
+    "bugResetStreakStartTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-reset-streak-start の再生が退ける（quint test が検査する）",
+    "bugDownsizeCanGrowTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-downsize-can-grow の再生が退ける（quint test が検査する）",
+    "bugNoClampTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-no-clamp の再生が退ける（quint test が検査する）",
+    "bugWrongOptimizeStepTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-wrong-optimize-step の再生が退ける（quint test が検査する）",
+    "bugNoRestoreOnInitialResizeFailureTest": "壊れた mode で始める負の対照の run。同じ欠陥は変異の fixture として optimal-size-exploring-resizer-no-restore-on-initial-resize-failure の再生が退ける（quint test が検査する）"
+  }
+}

@@ -1,0 +1,22 @@
+# The single-definer bundle's sources under another version.
+[package]
+name = "fraktor-actor"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+links = "fraktor_actor_execution_host"
+build = "../../bundle/build.rs"
+
+[lib]
+path = "../../bundle/src/lib.rs"
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-actor-adaptor-std"]
+tokio = ["std"]
+
+[dependencies]
+fraktor-actor-kernel = { path = "../../../kernel" }
+fraktor-actor-port = { path = "../../../../../crates/fraktor-actor-port" }
+fraktor-actor-adaptor-std = { path = "../../../adaptor-std", optional = true }

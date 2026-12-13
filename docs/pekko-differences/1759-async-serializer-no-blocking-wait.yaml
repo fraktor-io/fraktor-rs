@@ -1,0 +1,7 @@
+category: 環境の違い（ブロッキング待機の仕組みがない `no_std`。写していないのではない）
+topic: blocking-api の無い構成での、非同期の直列化器の同期の呼び出し
+pekko_source: '`actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:52-70`（`AsyncSerializerWithStringManifest` の `toBinary`・`fromBinary` は警告を 1 回出してから `Await.result(..., Duration.Inf)` で待つ）、`actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:124-140`'
+current_behavior: '**同じ点**：`AsyncDelegatingSerializer` の同期の呼び出し（`Serializer::to_binary`・`SerializerWithStringManifest::from_binary_with_manifest`）は、原典と同じ文面の警告を系のイベントストリームに 1 回出してから、非同期の操作を呼ぶ。kernel の `blocking-api` の feature がある構成（バンドルの `std`）は、原典と同じく future が終わるまで期限なしで待ち、値か失敗を返す。**違う点**：`blocking-api` の無い構成は、呼び手のスレッドを止めて待つ手段が無いので、何もしない waker で future を 1 回だけ poll し、終わっていればその値か失敗を返し、終わっていなければ `SerializationErrorKind::IllegalState` の失敗を返して future を捨てる（値をでっち上げない）。そのため、完了が後になる future は、この構成の同期の呼び出しからは使えない。**原典と同じに待つには**：`blocking-api` の構成で呼ぶか、`Serializer::as_async` から非同期の操作を直接使う。再現と回帰の試験は `crates/fraktor-actor/specs/async_serializer_sync_call.qnt` と `tools/no-std-reentry-verify/tests/async_serializer_sync_call_mbt.rs`（std を外した構成と `--features std` の構成の両方で流す）。オーナーの承認（判断 J2、オーナー承認、設計はオーナー裁定、前例は #730・#1925'
+issue: '#1759'
+resolution_plan: 環境の違いとして確定（オーナーの承認 オーナー承認
+status: —

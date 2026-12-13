@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor/specs/tokio_tick_shutdown.qnt",
+  "source": "crates/fraktor-actor/tests/port_contract/tick_shutdown_replay.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "tokio-tick-shutdown-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-adaptor-tokio/src/scheduler.rs"
+  ],
+  "package": "fraktor-actor",
+  "target": "port_contract",
+  "test": "tick_shutdown_replay::shutdown_quint_runs_replay_on_the_tokio_driver",
+  "job": "check",
+  "step": "cargo test (port contracts with tokio)",
+  "fixture": "crates/fraktor-actor/tests/tokio_tick_shutdown_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

@@ -1,0 +1,181 @@
+//! The execution host the kernel's unit tests link (#1021, #931 S10).
+//!
+//! The kernel's crate defines no host; the final binary links exactly one
+//! (design §2.8). A kernel unit test binary is not a product, so it takes its
+//! host from this crate, a dev-dependency of the kernel's crate. The product's
+//! code then needs no test-only host and no `cfg(test)` switch, as the owner
+//! ruled (#990, #1012).
+//!
+//! It depends on the port alone, so the kernel's dev graph holds no adaptor.
+//! It behaves as the standard library's host of `fraktor-actor-adaptor-std`:
+//! it catches with `catch_unwind`, raises with `resume_unwind`, names each
+//! thread, reads the wait clock from `Instant`, and sleeps a blocking wait on a
+//! condition variable, so the kernel's blocking waits (`blocking-api`) run as
+//! they do in the bundle. It is also the deadline timer of the kernel's asks
+//! (#931 S10, A2): under `blocking-api` the kernel's system start reads the
+//! deadline symbol, so the test binary links one, defined here with the host
+//! by `define_execution_host!(KernelTestHost, deadlines)`.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use fraktor_actor_port::{DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
+
+/// The next thread's name. It starts at 1 and only grows, so it never
+/// reaches `usize::MAX`, which names no context.
+use core::mem;
+use fraktor_actor_port::define_execution_host;
+use std::panic;
+use std::thread;
+use std::thread_local;
+static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
+
+thread_local! {
+  static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The instant the process first read the wait clock; `wait_time` counts
+/// from it.
+static WAIT_CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
+/// A wait signal on a condition variable: a raise before the wait is kept,
+/// and the wait lowers it.
+#[derive(Default)]
+struct TestWaitSignal {
+  raised: Mutex<bool>,
+  wakeup: Condvar,
+}
+
+impl WakeSignal for TestWaitSignal {
+  fn notify(&self) {
+    let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *raised = true;
+    self.wakeup.notify_all();
+  }
+
+  fn wait(&self, max: Duration) -> bool {
+    let deadline = Instant::now() + max;
+    let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !*raised {
+      let left = deadline.saturating_duration_since(Instant::now());
+      if left.is_zero() {
+        break;
+      }
+      raised = match self.wakeup.wait_timeout(raised, left) {
+        | Ok((guard, _)) => guard,
+        | Err(poisoned) => poisoned.into_inner().0,
+      };
+    }
+    mem::replace(&mut *raised, false)
+  }
+}
+
+/// The host of the kernel's unit tests: it catches and raises panics with the
+/// standard library, names each thread, and gives blocking waits a clock and
+/// a signal.
+pub struct KernelTestHost;
+
+impl ExecutionHost for KernelTestHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    panic::catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    panic::resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    Some(THREAD.with(|thread| *thread))
+  }
+
+  fn wait_time(&self) -> Option<Duration> {
+    Some(WAIT_CLOCK_ORIGIN.get_or_init(Instant::now).elapsed())
+  }
+
+  /// Draws from the standard library's per-process random keys, as the std
+  /// adaptor does.
+  fn random_u64(&self) -> u64 {
+    RandomState::new().build_hasher().finish()
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    Some(Box::new(TestWaitSignal::default()))
+  }
+}
+
+/// A deadline that neither ran nor was stopped yet.
+const PENDING: u8 = 0;
+/// A deadline that a stop reached before it ran.
+const CANCELLED: u8 = 1;
+/// A deadline whose decision ran.
+const RAN: u8 = 2;
+
+/// One scheduled decision: its state, which moves once from pending, and the
+/// signal that wakes its thread when a stop moves it.
+#[derive(Default)]
+struct Deadline {
+  state: Mutex<u8>,
+  changed: Condvar,
+}
+
+impl Deadline {
+  /// Waits on the deadline's own thread until `at` or a stop. At `at`, takes
+  /// the deadline from pending and runs `decide` here; the delivery it hands
+  /// back runs on a thread of its own, so a delivery that blocks delays no
+  /// other deadline.
+  fn run_at(&self, at: Instant, decide: DeadlineDecision) {
+    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    loop {
+      if *state != PENDING {
+        return;
+      }
+      let now = Instant::now();
+      if now >= at {
+        break;
+      }
+      state = match self.changed.wait_timeout(state, at - now) {
+        | Ok((guard, _)) => guard,
+        | Err(poisoned) => poisoned.into_inner().0,
+      };
+    }
+    *state = RAN;
+    drop(state);
+    if let Ok(Some(delivery)) = panic::catch_unwind(AssertUnwindSafe(decide)) {
+      thread::Builder::new()
+        .name(String::from("kernel-test-deadline-delivery"))
+        .spawn(move || drop(panic::catch_unwind(AssertUnwindSafe(delivery))))
+        .expect("start a deadline delivery");
+    }
+  }
+
+  /// Stops the deadline if it has not run: the same one move from pending
+  /// that running takes, so exactly one of the two happens.
+  fn cancel(&self) {
+    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *state == PENDING {
+      *state = CANCELLED;
+      self.changed.notify_all();
+    }
+  }
+}
+
+impl DeadlineTimer for KernelTestHost {
+  fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
+    let deadline = Arc::new(Deadline::default());
+    // A delay too long for `Instant` never comes.
+    if let Some(at) = Instant::now().checked_add(delay) {
+      let waiting = Arc::clone(&deadline);
+      thread::Builder::new()
+        .name(String::from("kernel-test-deadline"))
+        .spawn(move || waiting.run_at(at, decide))
+        .expect("start a deadline");
+    }
+    Box::new(move || deadline.cancel())
+  }
+}
+
+define_execution_host!(KernelTestHost, deadlines);

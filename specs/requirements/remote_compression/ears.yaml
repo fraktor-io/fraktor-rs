@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: remote_compression
+domain_code: RCP
+requirements:
+- id: EARS-RCP-001
+  parent: SRS-RCP-001
+  pattern: event_driven
+  text: 圧縮辞書を逆引きテーブルにするとき、圧縮テーブルは ID が0から連続する辞書を ID 順に並べ、0始まりでない辞書や途中に欠けがある辞書を拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:40-80
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala:22-44
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:588-592
+- id: EARS-RCP-002
+  parent: SRS-RCP-001
+  pattern: unwanted
+  text: もし圧縮タグの版が無効か未保持であるか、ID がテーブルの範囲外である場合、受信側はそのタグの復号失敗を返さなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:422-465
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala:21-34
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/DecompressionTable.scala:42-49
+- id: EARS-RCP-003
+  parent: SRS-RCP-002
+  pattern: event_driven
+  text: 広告と同じ版の ACK またはその版を使う最初の圧縮フレームが届いたとき、受信側は広告中のテーブルを有効にし、フレームが先着した場合にも同じテーブルで復号しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionProtocol.scala:45-54
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:422-451
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-487
+- id: EARS-RCP-004
+  parent: SRS-RCP-002
+  pattern: event_driven
+  text: 有効なテーブルを更新するとき、受信側は直前の版を最も新しい旧版として保持し、旧版を最大3世代とし、127 の次に広告する版を 0 にしなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:305-324
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:333-374
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala:391-414
+- id: EARS-RCP-005
+  parent: SRS-RCP-002
+  pattern: state_driven
+  text: 広告が確認されるまでの間、受信側は別の版の ACK で切り替えず、広告を3回まで再送し、次の再送機会に確認待ちを打ち切って次の版へ進めなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:392-397
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-487
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:550-573
+- id: EARS-RCP-006
+  parent: SRS-RCP-003
+  pattern: event_driven
+  text: 現在の双方の UID に対応する広告を受理したとき、送信側は版と辞書を一緒に切り替え、その完了後に ACK を送り、辞書にない値を literal として送らなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-578
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:105-116
+  - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:316-325
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:100-110
+- id: EARS-RCP-007
+  parent: SRS-RCP-003
+  pattern: event_driven
+  text: 同じ宛先の別の UID とハンドシェイクを完了するとき、圧縮処理は旧 UID のテーブルと広告状態を破棄し、新しい UID の版と衝突する遅延フレームを破棄しなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-321
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:217-220
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
+  - remote/src/test/scala/org/apache/pekko/remote/artery/compress/HandshakeShouldDropCompressionTableSpec.scala:63-121
+- id: EARS-RCP-008
+  parent: SRS-RCP-001
+  pattern: event_driven
+  text: CountMinSketch のバケットを求めるとき、圧縮の頻度集計は幅を2のべき乗として、0以上かつ幅未満の添字を使わなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java:42-55
+  - remote/src/main/java/org/apache/pekko/remote/artery/compress/CountMinSketch.java:233-243
+  - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:399-403

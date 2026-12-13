@@ -1,0 +1,11 @@
+import HeavyQueueGuard
+import ResizerBounds
+#print axioms ResizerBounds.Proofs.bound_as_int_of_le_max
+#print axioms ResizerBounds.Proofs.is_time_for_resize_refines
+#print axioms ResizerBounds.Proofs.initial_resize_fires_at_zero
+#print axioms ResizerBounds.Proofs.clamp_size_refines
+#print axioms ResizerBounds.Proofs.clamp_size_within_bounds
+#print axioms ResizerBounds.Proofs.clamp_delta_refines
+#print axioms ResizerBounds.Proofs.starts_at_lower_bound
+#print axioms ResizerBounds.Proofs.within_upper_bound
+#print axioms ResizerBounds.Proofs.section_initial_size_reaches_lower_bound

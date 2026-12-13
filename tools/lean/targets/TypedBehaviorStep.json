@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-typed-domain/*"
+  ],
+  "lean_paths": [
+    "tools/lean/TypedBehaviorStep.lean",
+    "tools/lean/TypedBehaviorStep/*"
+  ],
+  "axioms_file": "TypedBehaviorStep/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "start_from": "crate::behavior::next_behavior_step::NextBehaviorStep::of,crate::behavior::canonical_step::CanonicalStep::of",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TypedBehaviorStep.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "TypedBehaviorStep.lean",
+        "committed": "tools/lean/TypedBehaviorStep/Generated.lean"
+      }
+    ]
+  }
+}

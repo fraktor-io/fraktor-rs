@@ -1,0 +1,54 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala": {
+      "cases": [
+        {
+          "line": 48,
+          "name": "contain a sample for fire and forget"
+        },
+        {
+          "line": 78,
+          "name": "contain a sample for request response"
+        },
+        {
+          "line": 116,
+          "name": "contain a sample for adapted response"
+        },
+        {
+          "line": 186,
+          "name": "contain a sample for scheduling messages to self"
+        },
+        {
+          "line": 244,
+          "name": "contain a sample for ask"
+        },
+        {
+          "line": 311,
+          "name": "contain a sample for outside ask with status"
+        },
+        {
+          "line": 366,
+          "name": "contain a sample for per session child"
+        },
+        {
+          "line": 462,
+          "name": "contain a sample for ask from outside the actor system"
+        },
+        {
+          "line": 530,
+          "name": "contain a sample for ask with status from outside the actor system"
+        },
+        {
+          "line": 594,
+          "name": "contain a sample for pipeToSelf"
+        }
+      ],
+      "lines": 657
+    },
+    "actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala": {
+      "lines": 72
+    }
+  },
+  "ref": "v2.0.0"
+}

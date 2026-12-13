@@ -1,0 +1,129 @@
+# fraktor-examples
+
+`fraktor-examples` は、`crates/` の外に独立して配置したサンプル専用ワークスペースクレートです。
+各サンプルは再エクスポートに頼らず、型を定義元のクレートパス（`fraktor_actor_port::...`・`fraktor_actor_kernel::...`・`fraktor_actor_adaptor_std::...`・`fraktor_actor_typed::...` 等）から直接 import します。
+
+## 実行方法
+
+```sh
+cargo run -p fraktor-examples --example <example-name>
+```
+
+最小の疎通サンプル:
+
+```sh
+cargo run -p fraktor-examples --example smoke_hello
+```
+
+`std` アダプタと `tokio` アダプタの比較サンプル:
+
+```sh
+cargo run -p fraktor-examples --example adaptor_std_hello
+cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
+```
+
+`fraktor-actor-port` 自前実装サンプル:
+
+```sh
+cargo run -p fraktor-examples --example custom_port_minimal
+```
+
+## `no_std`・組込みビルドの検証
+
+`examples/src/no_std_minimal.rs` は `std` と `fraktor-actor-adaptor-std` を使わず、`alloc` だけで `fraktor-actor-kernel` を駆動する最小例です。
+実行ファイルは持たず、ライブラリのモジュールと結合試験（`examples/tests/no_std_minimal_test.rs`）で構成します。
+`fraktor-examples` の既定の feature `std` を外すと、ライブラリは `no_std` でビルドされ、`no_std_minimal` だけが残ります。
+`std` を外したビルドで確かめるのはライブラリ（組込みターゲット `thumbv7em-none-eabihf` 向けの `cargo check`）と、`no_std_minimal_test` だけです。
+ほかの example と試験は `std` が前提なので、`--no-default-features` に `--examples` や `--tests` を付けたビルドは通りません。
+組込みターゲット向けのビルド確認とホスト側テストは以下で実行します（ホスト側テストは `--no-default-features` を付けても付けなくても通ります）。
+
+```sh
+cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test no_std_minimal_test
+cargo test -p fraktor-examples --no-default-features --test no_std_minimal_test
+```
+
+組込みターゲット向けの `cargo check` は、CI の `cargo check (no_std, thumbv7em)` と `scripts/check_pr.sh` の `[rust 4/7] cargo check (no_std, thumbv7em)` でも流れます（警告も失敗として扱います）。
+
+## 出力照合の検証
+
+各サンプルの期待標準出力は `examples/expected/<example-name>.out` に置きます。
+以下のどちらでも、全サンプルの実行結果と期待出力の一致を検証できます（feature 必須サンプルを含める場合は `--all-features` を付けます）。
+
+```sh
+cargo test -p fraktor-examples
+uv run python3 scripts/check_examples_output.py --all-features
+```
+
+## サンプル索引
+
+| 番号 | サンプル名 | 題材 | 難易度 | 区分 | Pekko v2.0.0 原典パス |
+|---|---|---|---|---|---|
+| 00 | `smoke_hello` | 最小疎通（`ActorSystem` 起動・送受信・終了） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
+| 01 | `classic_01_hello` | アクター生成・`Props`・`actor_of`・`tell` | 入門 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#my-actor`, `#creating-props`, `#props-factory`, `#system-actorOf`, `#context-actorOf`, `#tell`） |
+| 02 | `classic_02_request_response_ask` | `sender` 返信・`forward`・`ask_with_timeout`・`pipe_to`・`Status::failure`・`StatusReply` | 初級 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#reply-with-sender`, `#ask-pipeTo`, `#forward`, `#using-explicit-timeout`, `#reply-exception`）、`docs/src/test/scala/docs/future/FutureDocSpec.scala`（`#pipe-to-usage`） |
+| 03 | `classic_03_selection_identify` | `ActorSelection`・ワイルドカード・`Identify` / `ActorIdentity` | 初級 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#selection-local`, `#selection-wildcard`, `#identify`） |
+| 04 | `classic_lifecycle_stop_watch` | 生存期間フック（`pre_start` / `post_stop` / `pre_restart` / `post_restart`）・初期化・停止（`stop` / `PoisonPill` / `Kill`）・`watch` / `Terminated` | 基礎 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`, `docs/src/test/scala/docs/actor/InitializationDocSpec.scala` |
+| 05 | `classic_supervision_strategies` | 監督戦略（`OneForOneStrategy` / `AllForOneStrategy`・4 決定・エスカレーション・既定 decider フォールバック） | 中級 | classic | `docs/src/test/scala/docs/actor/FaultHandlingDocSpec.scala` |
+| 06 | `classic_fault_handling_sample` | 監督完成アプリ（`Listener`・`Worker`・`CounterService`・`Counter`・`Storage`・再起動上限と再接続） | 実践 | classic | `docs/src/test/scala/docs/actor/FaultHandlingDocSample.scala` |
+| 07 | `classic_coordinated_shutdown` | `CoordinatedShutdown`（フェーズ実行・`add_task`・`add_cancellable_task`・`add_actor_termination_task`・カスタム `Reason`） | 中級 | classic | `docs/src/test/scala/docs/actor/typed/CoordinatedActorShutdownSpec.scala`, `docs/src/test/scala/docs/actor/ActorDocSpec.scala` |
+| 08 | `classic_event_bus` | `EventBus` 4 分類器（`LookupEventBus`・`SubchannelClassification`・`ScanningEventBus`・`ActorEventBus`） | 中級 | classic | `docs/src/test/scala/docs/event/EventBusDocSpec.scala` |
+| 09 | `classic_event_stream_dead_letter` | `EventStream` 親クラス購読・`DeadLetter` 購読と `DeadLetterSuppression` 抑制 | 中級 | classic | `docs/src/test/scala/docs/event/LoggingDocSpec.scala` |
+| 10 | `classic_testkit_guide`（結合試験） | classic TestKit（`FraktorSpec`・`TestProbe`・`within`・`TestActorRef`・`TestFsmRef`・`EventFilter`・親子試験） | 中級 | classic | `docs/src/test/scala/docs/testkit/TestkitDocSpec.scala`, `docs/src/test/scala/docs/testkit/ParentChildSpec.scala` |
+| 11 | `classic_timers` | アクター `Timers`（単発・キー置換・固定遅延周期・キャンセル） | 中級 | classic | `docs/src/test/scala/docs/actor/TimerDocSpec.scala`（`#timers`） |
+| 12 | `classic_scheduler` | `ActorSystem::scheduler()`（単発メッセージ・クロージャ・固定遅延/固定レート周期・キャンセル） | 中級 | classic | `docs/src/test/scala/docs/actor/SchedulerDocSpec.scala`（`#schedule-one-off-message`・`#schedule-one-off-thunk`・`#schedule-recurring`） |
+| 13 | `classic_hotswap_become` | HotSwap（`change_behavior` / `push_behavior` / `pop_behavior`） | 基本 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#hot-swap-actor`, `#swapper`） |
+| 14 | `classic_fsm_buncher` | classic `Fsm`（Buncher・`StateTimeout`・`on_transition_with_data`・`when_unhandled`・`on_termination`） | 中級 | classic | `docs/src/test/scala/docs/actor/FSMDocSpec.scala`（`#simple-fsm`, `#simple-state`, `#simple-events`, `#when-syntax`, `#transition-syntax`, `#unhandled-syntax`, `#termination-syntax`） |
+| 15 | `classic_stash_protocol` | `stash` / `unstash_all` と振る舞いスタック | 基本 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#stash`） |
+| 16 | `classic_receive_timeout` | `ReceiveTimeout` と `NotInfluenceReceiveTimeout` | 基本 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#receive-timeout`） |
+| 17 | `typed_intro_hello_world` | Typed 入門（`HelloWorld`・`HelloWorldBot`・`HelloWorldMain`） | 入門 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala` |
+| 18 | `typed_request_response` | Typed 相互作用（fire-and-forget・`reply_to` Request-Response） | 入門 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` |
+| 19 | `typed_style_guide` | Typed Style Guide（enum プロトコル・可視性による公開/非公開・factory・functional style） | 初級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/StyleGuideDocExamples.scala` |
+| 20 | `stream_quickstart_sample` | `Source`・`Flow`・`Sink`・`RunnableGraph`・需要駆動配送・完了とエラー伝播・`StreamMaterializer::shutdown` | 入門 | stream | `docs/src/test/scala/docs/stream/QuickStartDocSpec.scala` |
+| 21 | `stream_materializer_attributes_sample` | `StreamMaterializer`・`Attributes`（入力バッファ・名前・設定継承）・materialized value 合成・fusing / 非同期境界 | 初級 | stream | `docs/src/test/scala/docs/stream/CompositionDocSpec.scala`, `docs/src/test/scala/docs/stream/StreamBuffersRateSpec.scala` |
+| 22 | `stream_custom_graph_stage_sample` | `StageLogic`（`InHandler` / `OutHandler`）によるカスタム変換ステージ（偶数フィルタ・累積集計）・`GraphInterpreter`・`DetacherLogic` | 中級 | stream | `docs/src/test/scala/docs/stream/customization/CustomLinearProcessingSpec.scala` |
+| 23 | `classic_router_pool_group` | ルータ（RoundRobin / Random / Broadcast / ScatterGatherFirstCompleted の pool・group、SmallestMailbox の pool と直接選択、routee 管理・`Broadcast(PoisonPill)`） | 中級 | classic | `docs/src/test/scala/docs/routing/RouterDocSpec.scala` |
+| 24 | `classic_custom_routing_logic` | カスタム `RoutingLogic`（`RedundancyRoutingLogic`）と `CustomRoutee` テスト | 上級 | classic | `docs/src/test/scala/docs/routing/CustomRouterDocSpec.scala` |
+| 25 | `classic_worker_pool` | ワーカープール（`Master` 内蔵 `Router` と `Terminated` 時の自動補充） | 中級 | classic | `docs/src/test/scala/docs/routing/RouterDocSpec.scala`（`#router-in-actor`） |
+| 26 | `classic_mini_rate_limiter` | ミニアプリ：rate limiter（`Limiter` アクターによるトークン補充・待機・拒否） | 応用 | classic | `docs/src/test/scala/docs/stream/cookbook/RecipeGlobalRateLimit.scala`（`#global-limiter-actor`） |
+| 27 | `adaptor_std_hello` | `fraktor-actor-adaptor-std` による同期入口（hello + `ask`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
+| 28 | `adaptor_tokio_hello` | `fraktor-actor-adaptor-tokio` による Tokio 入口（hello + `async fn` の中で `ask` を `.await`、`--features tokio`） | 入門 | classic | Pekko 原典なし（fraktor の拡張） |
+| 29 | `typed_fsm_buncher` | Behavior 切り替え FSM（`Buncher`・明示 `Flush`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FSMDocSpec.scala`（`#simple-events`, `#simple-state`, `#storing-state`） |
+| 30 | `typed_stash_buffer` | `Behaviors::with_stash`・`StashBuffer::stash` / `unstash_all`（`DataAccess`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/StashDocSpec.scala`（`#stashing`） |
+| 31 | `typed_lifecycle_watch` | 生存期間（`Behaviors::stopped`・`stop`・`watch`・`watch_with`・`Terminated` / `PostStop`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/GracefulStopDocSpec.scala`（`#master-actor`, `#worker-actor`, `#master-actor-watch`, `#master-actor-watchWith`） |
+| 32 | `typed_behavior_interceptor` | `Behaviors::intercept`・`BehaviorInterceptor` による部分ハンドラ合成 | 応用 | typed | Pekko 原典なし（fraktor の拡張） |
+| 33 | `typed_mini_chatroom` | ミニアプリ：チャットルーム（`ChatRoom`・`Session`・`Gabbler`・`Main`） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala`（`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`） |
+| 34 | `typed_mini_bank_account` | ミニアプリ：銀行口座（永続化なし・開設・入金・出金・残高不足拒否・照会・閉鎖） | 中級 | typed | Pekko 原典なし（fraktor の拡張） |
+| 35 | `typed_iot_tutorial` | IoT チュートリアル（階層・`IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery`） | 応用 | typed | `docs/src/test/scala/typed/tutorial_1/`〜`tutorial_5/` |
+| 36 | `custom_port_minimal` | `fraktor-actor-port` 自前実装（仮想時計・手動駆動ループ） | 中級 | port / extension | Pekko 原典なし（fraktor の拡張） |
+| 37 | `no_std_minimal`（結合試験） | `std` なし・`alloc` だけの組込みビルド（`thumbv7em-none-eabihf`） | 中級 | no_std / extension | Pekko 原典なし（fraktor の拡張） |
+| 38 | `typed_adapted_response` | `message_adapter` で開始・進捗・完了を受け取り、翻訳結果を依頼元へ返す | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#adapted-response`） |
+| 39 | `typed_actor_ask` | `ActorContext::ask` で応答を自分宛てのメッセージに変換し、依頼 ID を保持する | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#actor-ask`） |
+| 40 | `typed_actor_ask_with_status` | `ActorContext::ask_with_status` で `StatusReply` から成功値と拒否理由を取り出す | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#actor-ask-with-status`） |
+| 41 | `typed_supervision_strategies` | `restart` と `resume` で失敗後の状態を比べ、エラー型ごとの監督と再起動の上限を確かめる | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/supervision/SupervisionCompileOnly.scala`（`#restart`、`#resume`、`#restart-limit`、`#multiple`、`#wrap`、`#top-level`） |
+| 42 | `typed_supervision_lifecycle` | 再起動時に子を作り直す場合と維持する場合を比べ、`PreRestart` と `PostStop` を受け取る | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/supervision/SupervisionCompileOnly.scala`（`#restart-stop-children`、`#restart-keep-children`、`#restart-PreRestart-signal`） |
+| 43 | `typed_supervision_backoff` | ローカルアクターで `restart_with_backoff` の再起動間隔が伸びることを確かめる | 中級 | typed | `cluster-typed/src/test/scala/docs/org/apache/pekko/cluster/typed/SingletonCompileOnlySpec.scala`（`#backoff` の監督戦略） |
+| 44 | `typed_supervision_bubbling` | `Terminated` を処理しない親が `DeathPactException` で順に失敗し、最上位のアクターが再起動する | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FaultToleranceDocSpec.scala`（`#bubbling-example`） |
+| 45 | `typed_timer_buncher` | 最初のメッセージから単発タイマーを開始し、期限か上限件数でバッチを送る | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#timer`） |
+| 46 | `typed_tail_chopping` | 応答が来ないときに予備の宛先へ問い合わせ、最初の応答か最終タイムアウトを返す | 応用 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala`（`#behavior`） |
+| 47 | `typed_mini_rate_limiter` | 固定遅延タイマーで許可を1件ずつ補充し、待機順に渡す。待機枠が満杯なら拒否する | 中級 | typed | Pekko 原典なし（fraktor の拡張） |
+| 48 | `typed_logging` | メッセージを受け取ったアクターが `ActorContext::log().info` で出したログを `LoggingTestKit::info(...).expect(...)` で確認する | 初級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/LoggingDocExamples.scala`（`#context-log`, `#test-logging`） |
+| 49 | `typed_mailbox_selection` | `spawn_with_props` で子のメールボックスを容量または設定名で選び、各子が受け取ったメッセージを表示する | 初級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/MailboxDocSpec.scala`（`#select-mailbox`） |
+| 50 | `typed_dispatcher_selection` | 子のディスパッチャーを選び、暗黙と明示の既定、親と同じ指定、名前付き設定でメッセージを処理するワーカーを比較する | 初級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/DispatchersDocSpec.scala`（`#spawn-dispatcher`） |
+| 51 | `classic_consistent_hashing_router` | 鍵の consistent hash で routee を選ぶ pool に cache を分け、`ConsistentHashable`・hash mapping・`ConsistentHashableEnvelope` の3通りで鍵を渡す | 中級 | classic | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala`（`#cache-actor`, `#consistent-hashing-router`） |
+| 52 | `classic_graceful_stop` | `graceful_stop_with` と独自の停止メッセージ（`Shutdown`）でコーディネーターを止める。コーディネーターはワーカーを `watch` して `PoisonPill` で止め、`change_behavior` で停止中の振る舞いに切り替えて新しい仕事を断り、ワーカーの `Terminated` で自分を止める | 中級 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#gracefulStop-actor`, `#gracefulStop`） |
+
+### テスト例（`examples/tests/`）
+
+- `typed_sync_testing`: `BehaviorTestKit` / `TestInbox` による同期テスト例（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/SyncTestingExampleSpec.scala`）
+- `typed_async_testing`: `ActorTestKit` / `TestProbe` による非同期テスト例（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/AsyncTestingExampleSpec.scala`）
+- `typed_timer_patterns`: 上のタイマー3例と同じアクターを `ActorTestKit` で起動し、実際のタイマー発火と応答を確認する（`cargo test -p fraktor-examples --test typed_timer_patterns`）
+- `typed_logging`: 実行例と同じアクターに異なるメッセージを送り、それぞれの受信内容が INFO ログに含まれることを実際の `ActorSystem` で確認する（`cargo test -p fraktor-examples --test typed_logging`）
+- `typed_mailbox_selection` は実行例と同じ親子を起動する。各子が処理を始める前に 3 件ずつ送り、容量 2 の子が `[1, 2]`、名前付き設定で容量 1 を指定した子が `[1]` を受け取ることを確認する（`cargo test -p fraktor-examples --test typed_mailbox_selection`）。
+- `typed_dispatcher_selection` は実行例と同じ親子にメッセージを送り、各子の応答を既定ディスパッチャーのタスクと親の応答に照らして、どのワーカーが処理したかを確かめる（`cargo test -p fraktor-examples --test typed_dispatcher_selection`）。
+- `classic_consistent_hashing_router` は実行例と同じ pool を起動し、40 個の鍵を `ConsistentHashableEnvelope` で入れてから `Get` で全部読め、半分を `Evict` したあとに消した鍵だけが `None` になることを確かめる（`cargo test -p fraktor-examples --test classic_consistent_hashing_router`）。
+- `classic_graceful_stop` は実行例と同じコーディネーターを起動し、停止前の仕事には断りが返らないこと、`Shutdown` の後に届いた仕事が2件とも断られること、ワーカーと自分が止まって `graceful_stop_with` の結果が `true` になることを確かめる（`cargo test -p fraktor-examples --test classic_graceful_stop`）。
+
+結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
+後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
+原典が存在しないサンプルには「Pekko 原典なし（fraktor の拡張）」と記載します。

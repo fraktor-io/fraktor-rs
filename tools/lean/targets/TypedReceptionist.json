@@ -1,0 +1,31 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-typed-domain/src/lib.rs",
+    "crates/fraktor-actor-typed-domain/src/receptionist.rs",
+    "crates/fraktor-actor-typed-domain/src/receptionist/*.rs",
+    "crates/fraktor-actor-typed/src/receptionist/listing.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/TypedReceptionist.lean",
+    "tools/lean/TypedReceptionist/*"
+  ],
+  "axioms_file": "TypedReceptionist/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "start_from": "crate::receptionist::membership::Membership::apply,crate::receptionist::membership::Membership::holds_a_role,crate::receptionist::membership::Membership::merge,crate::receptionist::membership::Membership::needs_watch,crate::receptionist::membership::Membership::ends_service_watch",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TypedReceptionist.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "TypedReceptionist.lean",
+        "committed": "tools/lean/TypedReceptionist/Generated.lean"
+      }
+    ]
+  }
+}

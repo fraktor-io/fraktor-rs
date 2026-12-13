@@ -1,0 +1,3 @@
+{
+"poisonPillFromAnotherThreadStopsTheWatchedProbeTest":[{"action":"init","running":true,"watched":false,"queued":0,"pillQueued":false,"terminated":0,"senderFailed":false},{"action":"watchTarget","running":true,"watched":true,"queued":0,"pillQueued":false,"terminated":0,"senderFailed":false},{"action":"sendMessage","running":true,"watched":true,"queued":1,"pillQueued":false,"terminated":0,"senderFailed":false},{"action":"sendPoisonPillFromAnotherThread","running":true,"watched":true,"queued":1,"pillQueued":false,"terminated":0,"senderFailed":true},{"action":"sendMessage","running":true,"watched":true,"queued":2,"pillQueued":false,"terminated":0,"senderFailed":true}]
+}

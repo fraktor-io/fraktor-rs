@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_source
+domain_code: SAS
+requirements:
+- id: SRS-SAS-000
+  parent: null
+  title: Pekko v2.0.0 との Source.actorRef 互換
+  description: Source.actorRef のバッファとオーバーフロー戦略、Draining と Immediately の完了、failureMatcher による失敗、PoisonPill と Kill の無視、停止後の
+    FunctionRef の扱いが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:34-203
+- id: SRS-SAS-001
+  parent: SRS-SAS-000
+  title: バッファ・オーバーフロー戦略・直接 push
+  description: 要素は受け取った順に要求の範囲で放出され、バッファは maxBuffer を超えず、満杯時は OverflowStrategy に従うこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:59-64
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:110-194
+- id: SRS-SAS-002
+  parent: SRS-SAS-000
+  title: 完了と失敗の照合
+  description: failureMatcher を completionMatcher より先に評価し、Draining はバッファを流してから、Immediately は直ちに完了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:98-109
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:185-194
+- id: SRS-SAS-003
+  parent: SRS-SAS-000
+  title: FunctionRef の寿命と制御メッセージ
+  description: PoisonPill と Kill を無視し、停止時に FunctionRef を外して以後のメッセージを dead letters に回すこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:67-96

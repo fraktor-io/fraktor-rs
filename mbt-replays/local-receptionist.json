@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/local_receptionist.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/local_receptionist_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "local_receptionist_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "local-receptionist-silent-duplicate",
+    "local-receptionist-deregister-all-keys",
+    "local-receptionist-retain-terminated-service",
+    "local-receptionist-merge-watches",
+    "local-receptionist-conflict-on-queued-notice"
+  ],
+  "test": "local_receptionist_replays_the_runs",
+  "fixture": "crates/fraktor-testkit-typed/tests/local_receptionist_traces.json"
+}

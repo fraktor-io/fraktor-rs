@@ -1,0 +1,4 @@
+{
+"runningSiblingTest":[{"input":"ready","target":"","calls":[]},{"input":"begin_receive","target":"a","calls":[]},{"input":"stop","target":"b","calls":[]},{"input":"parent_run","target":"","calls":[{"child":"b","siblings":{"#set":[]}}]},{"input":"end_receive","target":"a","calls":[{"child":"b","siblings":{"#set":[]}}]}],
+"queuedSiblingTest":[{"input":"ready","target":"","calls":[]},{"input":"stop","target":"a","calls":[]},{"input":"stop","target":"b","calls":[]},{"input":"parent_run","target":"","calls":[{"child":"a","siblings":{"#set":["b"]}},{"child":"b","siblings":{"#set":[]}}]}]
+}

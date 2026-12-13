@@ -1,0 +1,18 @@
+{
+  "issue": 1802,
+  "behavior": "受信タイムアウトが有限のとき、タイムアウトに影響するふつうのメッセージを処理すると、原典 checkReceiveTimeoutIfNeeded（ReceiveTimeout.scala:50-78）どおり reschedule = true で期限を張り直す（ReceiveTimeoutSpec.scala:122-142「reschedule timeout after regular receive」）",
+  "spec": "crates/fraktor-actor/specs/receive_timeout.qnt",
+  "module": "receive_timeout",
+  "run": "influencingReschedulesTest",
+  "replay": "receive-timeout-schedule",
+  "evidence": {
+    "operation": "有限の受信タイムアウトを設定し、時計を1秒進めてからタイムアウトに影響するメッセージを1つ処理させる",
+    "observation": "処理の後もタスクは Scheduled のまま期限が1秒後ろへ動き、期限の世代（epoch）が1つ進む",
+    "pending": {
+      "reach": "receive_timeout_schedule_mbt が influencingReschedulesTest を本物の Executor で再生する。手元の cargo test（--include-ignored）で確かめるが、CI の run の記録はまだない",
+      "quint": "processInfluencing を checked(setting, task, false) にした変異は、修正前の invariant では手元の quint run（seed 42、2000 本×20 手）で破れず、influencingReschedules を足した invariant では破れる。bugInfluencingKeepsTheDeadlineTest が expect(not(influencingReschedules)) を示す。CI の run の記録はまだない",
+      "rust": "receive_timeout_rejects_each_mutant の influencing-keeps-the-deadline が、ProcessInfluencing の段で、変異モデルの epoch 1 と Rust の 2 の食い違いとして再生を退ける。CI の run の記録はまだない",
+      "before_fix": "製品の bug の修正ではない（#1802 は仕様の漏れ）。変異は原典の行（ReceiveTimeout.scala:50-54）から外れた形で、修正前のコミットは無い"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1596,
+  "behavior": "ActorEventBus で watch している購読者が止まったとき、Pekko の dissociate(actor) と同じく、そのアクターを購読者とする組に加えて classifier とする組も消す。classifier の組の購読者の watch は残す",
+  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "module": "actor_event_bus_order",
+  "run": "stoppingASubscriberThatIsAClassifierDropsBothSidesTest",
+  "replay": "actor-event-bus-order",
+  "evidence": {
+    "operation": "classifier 2 を購読者 3 と同じ function ref にし、購読者を2つの classifier へ subscribe・unsubscribe し、購読者を止め、止めた後にも subscribe する",
+    "observation": "watch している購読者 3 が止まると、3 を購読者とする組と、classifier 2 の組が全部消え、止まった購読者の subscribe は両方の側からすぐ消える（再生が比べるのは classifier ごとの受け手の集合と順の対だけ。classifier 2 の購読者の watch が残ることは Quint のモデルの watched でだけ確かめる）",
+    "pending": {
+      "reach": "actor_event_bus_order_matches_quint_spec の再生は手元の cargo test（--include-ignored）で通したが、CI の run の記録はまだない",
+      "quint": "stepBugStopKeepsClassifier で invariant が破れることを手元の quint run で、bugStopKeepsClassifierBreaksTheInvariantTest で not(invariant) を手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "rust_rejects_traces_that_keep_the_stopped_subscriber_as_a_classifier が stepBugStopKeepsClassifier の版を bugStopKeepsClassifier の段の members の違いで退けることを手元の cargo test で確かめる。CI の run の記録はまだない",
+      "before_fix": "actor_event_bus.rs を修正前（止まった購読者を購読者の側だけから消す）に戻すと、正の再生と stopping_a_subscriber_that_is_a_classifier_drops_both_sides が落ちることを手元で確かめる。CI の run の記録はまだない"
+    }
+  }
+}

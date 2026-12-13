@@ -1,0 +1,8 @@
+{
+"waitBlocksUntilNotifyTest":[{"action":"initWith(Fixed)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":0,"waiting":true,"returned":0}},{"action":"notify","s":{"notifies":1,"waiting":false,"returned":1}}],
+"notifyBeforeWaitIsKeptTest":[{"action":"initWith(Fixed)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"notify","s":{"notifies":1,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":1,"waiting":false,"returned":1}}],
+"laterWaitsReturnTest":[{"action":"initWith(Fixed)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":0,"waiting":true,"returned":0}},{"action":"notify","s":{"notifies":1,"waiting":false,"returned":1}},{"action":"beginWait","s":{"notifies":1,"waiting":false,"returned":2}},{"action":"beginWait","s":{"notifies":1,"waiting":false,"returned":3}}],
+"forgetEarlyNotifyViolatesInvariantTest":[{"action":"initWith(ForgetEarlyNotify)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"notify","s":{"notifies":1,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":1,"waiting":true,"returned":0}}],
+"oneShotWakeViolatesInvariantTest":[{"action":"initWith(OneShotWake)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"notify","s":{"notifies":1,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":1,"waiting":false,"returned":1}},{"action":"beginWait","s":{"notifies":1,"waiting":true,"returned":1}}],
+"wakeWithoutNotifyViolatesInvariantTest":[{"action":"initWith(WakeWithoutNotify)","s":{"notifies":0,"waiting":false,"returned":0}},{"action":"beginWait","s":{"notifies":0,"waiting":false,"returned":1}}]
+}

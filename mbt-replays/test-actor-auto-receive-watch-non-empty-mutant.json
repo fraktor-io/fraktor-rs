@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt",
+  "source": "crates/fraktor-testkit/tests/test_actor_auto_receive_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-testkit",
+  "target": "test_actor_auto_receive_mbt_test",
+  "test": "test_actor_auto_receive_rejects_watch_non_empty_dropping_terminated",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit/tests/test_actor_auto_receive_watch_non_empty_drops_terminated_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

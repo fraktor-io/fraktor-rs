@@ -1,0 +1,19 @@
+{
+  "issue": 1548,
+  "tracking_issue": 1548,
+  "behavior": "TestActor の AutoPilot 遷移（KeepRunning / 差し替え / NoAutoPilot / ignore_msg との評価順 / コールバック内 self 送信再入と mailbox で待つ follow-up / 停止の依頼と成立 / 差し替え・停止時の Drop 会計 / 停止後の dead letters）（Pekko v2.0.0 TestKit.scala:130-149・TestProbeSpec.scala:126-149・ActorSystem.scala:970-978・CallingThreadDispatcher.scala:279-310・Mailbox.scala:354-368）",
+  "spec": "crates/fraktor-testkit/specs/test_actor_auto_pilot.qnt",
+  "module": "test_actor_auto_pilot",
+  "run": "haveAnAutoPilotTest",
+  "replay": "test-actor-auto-pilot",
+  "evidence": {
+    "operation": "test_actor_auto_pilot.qnt の正の 7 run を本物の TestProbe に再生し、5 変異（continues_after_no_auto_pilot / pilot_suppresses_queue / replace_keeps_old_pilot / self_send_unforwarded_on_stop / stop_keeps_pilot）を Quint と Rust MBT の双方で棄却する",
+    "observation": "正の 7 run で実 TestProbe の受信順・転送内容・送り手・AutoPilot の寿命・mailbox で待つ follow-up の数・probe 宛ての dead letters を照合し、負の対照 5 本を棄却する",
+    "pending": {
+      "reach": "test_actor_auto_pilot_replays_positive_runs が本物の TestProbe で 7 run を再生済み",
+      "quint": "test_actor_auto_pilot.qnt の quint test・quint run・Apalache quint verify と変異検証を確認済み",
+      "rust": "test_actor_auto_pilot_mbt_test の 6/6 テストが手元で通過済み",
+      "before_fix": "AutoPilot 専用の .qnt と 1:1 Rust MBT が未整備だった"
+    }
+  }
+}

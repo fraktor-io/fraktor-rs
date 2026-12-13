@@ -1,0 +1,15 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/routing/router_fallback.rs",
+    "crates/fraktor-actor-kernel-domain/src/routing/router_family.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/RouterFallback.lean",
+    "tools/lean/RouterFallback/*"
+  ],
+  "axioms_file": "RouterFallback/Axioms.lean",
+  "extract": null
+}

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/sink_queue.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "sink_queue_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "sink_queue_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1896
+}

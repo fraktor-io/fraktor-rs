@@ -1,0 +1,19 @@
+{
+  "issue": 1857,
+  "tracking_issue": 1857,
+  "behavior": "unsubscribe 後の再購読でも CurrentState を返信する契約を fsm_transition.qnt の currentSent と subscribeAnswersCurrent で縛り、再購読未返信変異を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:834-848）",
+  "spec": "crates/fraktor-actor/specs/fsm_transition.qnt",
+  "module": "fsm_transition",
+  "run": "resubscribeSendsCurrentStateTest",
+  "replay": "fsm-transition",
+  "evidence": {
+    "operation": "fsm_transition.qnt で subscribe -> unsubscribe -> subscribe の再購読経路を走り、subscribeBugNoCurrent 変異を Quint（not(invariant)）と fsm_transition_rejects_each_mutant で検証する",
+    "observation": "修正前は currentSent が unsubscribe で消えず再購読未返信変異が旧 invariant をすり抜けた。修正後は Quint の bugResubscribeOmitsCurrentStateTest が not(invariant) で破れ、Rust MBT も resubscribe-omits-current-state 変異を退ける",
+    "pending": {
+      "reach": "fsm_transition_matches_quint_spec が 200 トレース×30 ステップを本物の Fsm で再生し、手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "修正前仕様で failFirst_ResubscribeNoCurrent が旧 invariant を破らないことを確認し、修正後は quint test・quint run・quint verify を手元で通した。CI の run の記録はまだない",
+      "rust": "fsm_transition_rejects_each_mutant が resubscribe-omits-current-state 変異を本物の Fsm で退けることを手元の cargo test で確認したが、CI の run の記録はまだない",
+      "before_fix": "修正前の fsm_transition.qnt は unsubscribe で currentSent から外しておらず、Fail First（failFirst_ResubscribeNoCurrent）が旧 invariant を破らず失敗した。CI の run の記録はまだない"
+    }
+  }
+}

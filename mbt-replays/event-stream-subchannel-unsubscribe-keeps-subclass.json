@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/event_stream_subchannel.qnt",
+  "source": "crates/fraktor-actor/tests/event_stream_subchannel_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "event_stream_subchannel_mbt_test",
+  "test": "event_stream_subchannel_rejects_unsubscribe_keeps_subclass",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/event_stream_subchannel_unsubscribe_keeps_subclass_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

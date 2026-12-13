@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/event_message_lending.qnt",
+  "source": "crates/fraktor-actor-typed/src/internal/adapter/event_message_lending_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-actor-typed/src/internal/adapter/carried_message.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/lent_message.rs"
+  ],
+  "package": "fraktor-actor-typed",
+  "target": "fraktor_actor_typed",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "internal::adapter::carried_message::tests::event_message_lending_mbt_test::event_message_lending_rejects_a_comparison_that_returns_one_envelope_on_panic",
+  "fixture": "crates/fraktor-actor-typed/tests/event_message_lending_returns_one_on_compare_panic_traces.json"
+}

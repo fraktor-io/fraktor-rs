@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanin_merge_variants
+domain_code: FMV
+requirements:
+- id: EARS-FMV-001
+  parent: SRS-FMV-001
+  pattern: event_driven
+  text: MergePreferred で preferred 入力と secondary 入力が同時に利用可能なとき、MergePreferred ステージは
+    preferred 入力を優先して放出しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:225-315
+- id: EARS-FMV-002
+  parent: SRS-FMV-001
+  pattern: ubiquitous
+  text: MergePrioritized ステージは、常に利用可能かつ正の重みを持つ入力のみを選択しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:343-435
+- id: EARS-FMV-003
+  parent: SRS-FMV-002
+  pattern: state_driven
+  text: MergeLatest で全入力からの初回要素が未揃いの状態の間、MergeLatest ステージは要素を放出しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/MergeLatest.scala:47-98
+- id: EARS-FMV-004
+  parent: SRS-FMV-002
+  pattern: ubiquitous
+  text: MergeSequence ステージは、常に 0 起算の厳密連番順で要素を放出し逆行や欠落を検出して失敗終了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1589-1680

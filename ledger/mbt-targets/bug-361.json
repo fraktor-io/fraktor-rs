@@ -1,0 +1,21 @@
+{
+  "issue": 361,
+  "behavior": "止めても機械の状態タイマの枠は残る（原典の terminate は timeoutFuture を None にしない）",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "stopKeepsStateTimerSlotTest",
+  "replay": "fsm-timing-fix-runs",
+  "evidence": {
+    "operation": "FsmHandle を付けたふつうのアクターの機械を状態1（既定の期限あり）へ移し、ActorSystem::stop で止める",
+    "observation": "止まったあとも FsmHandle の is_state_timer_active は真を返す",
+    "reach": {
+      "fixture_key": "stop_slot"
+    },
+    "pending": {
+      "reach": "再生 fsm-timing-fix-runs の fixture の `stop_slot` が stopKeepsStateTimerSlotTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 M13（stopWithTiming で stActive' = false）は quint test で stopKeepsStateTimerSlotTest を落とす。不変条件は破らない。CI の記録はまだない",
+      "rust": "再生 fsm-timing-before-fixes が fixture の `m13` を退ける。stop の段で、変異は枠が空と期待し、FsmHandle は枠が残っていると読む。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#385 の前）は FsmHandle::clear が止めたときに枠を空にした（#361 の本文）。M13 はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

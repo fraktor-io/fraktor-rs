@@ -1,0 +1,15 @@
+{
+  "source": "crates/fraktor-actor/tests/ask_deadline_delivery_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "ask_deadline_delivery_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/ask_deadline_delivery.qnt",
+  "test": "ask_deadline_delivery_replays_the_runs",
+  "fixture": "crates/fraktor-actor/tests/ask_deadline_delivery_traces.json",
+  "excluded_runs": {
+    "bugFixedPoolStarvesFastAskTest": "固定 2 スレッドプールの欠陥を示す負の対照の run。同じ欠陥は変異の fixture として ask-deadline-delivery-mutants が退ける（quint test が検査する）",
+    "bugFixedPoolStarvesThirdBlockedTest": "固定 2 スレッドプールの欠陥を示す負の対照の run。同じ欠陥は変異の fixture として ask-deadline-delivery-mutants が退ける（quint test が検査する）"
+  }
+}

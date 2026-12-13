@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: with_context_propagation
+domain_code: SWC
+requirements:
+- id: SRS-SWC-000
+  parent: null
+  title: Pekko v2.0.0 との SourceWithContext・FlowWithContext 文脈伝播互換
+  description: タプル委譲された要素と文脈の対応が map・filter・mapConcat・grouped・alsoTo・unsafeDataVia
+    を通じて Pekko v2.0.0 と同じに保たれること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/SourceWithContext.scala:109-200
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala:121-193
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:1-511
+- id: SRS-SWC-001
+  parent: SRS-SWC-000
+  title: 要素変換・展開・グルーピング・分岐での文脈対応保持
+  description: map/filter で文脈を入れ替えず、mapConcat で元文脈を複製し、grouped で要素列と文脈列の長さを一致させ、alsoTo
+    と unsafeDataVia で要素と文脈の分離・再結合を保つこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala:130-164
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala:50-350

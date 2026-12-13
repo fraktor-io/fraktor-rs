@@ -1,0 +1,7 @@
+[package]
+name = "broken"
+version = "0.0.0"
+# Cargo が読めない edition。`cargo metadata` は失敗する。
+edition = "1999"
+
+[workspace]

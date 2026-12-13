@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/logging_test_kit.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/logging_test_kit_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "logging_test_kit_mbt_test",
+  "test": "logging_test_kit_rejects_keeping_a_finished_filter",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/logging_test_kit_keeps_finished_filters_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

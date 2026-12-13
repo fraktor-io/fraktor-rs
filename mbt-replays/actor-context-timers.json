@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/actor_context_timers_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "actor_context_timers_mbt_test",
+  "test": "actor_context_timers_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/actor_context_timers_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

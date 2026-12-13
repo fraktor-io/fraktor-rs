@@ -1,0 +1,19 @@
+{
+  "issue": 1551,
+  "tracking_issue": 1551,
+  "behavior": "FrequencyList の頻度バケット移動・空バケット削除・全体の新旧順・時刻窓・動的エージングと LFU の退避順を確かめる",
+  "spec": "crates/fraktor-actor/specs/frequency_list.qnt",
+  "module": "frequency_list",
+  "run": "agingPromotesNewKeysPastOlderEntriesTest",
+  "replay": "frequency-list",
+  "evidence": {
+    "operation": "異なる頻度に更新した 2 要素のうち最小頻度の要素を削除してから、新規要素を追加する",
+    "observation": "新規要素は削除で記録した age から頻度を得る。同じ優先度のバケットでは既存要素が先に退避される",
+    "pending": {
+      "reach": "frequency-list が 6 本の Quint トレースを FrequencyList の公開 API でステップごとに再生する",
+      "quint": "Apalache の invariant がバケットの所属・空バケット除去・全体の両方向・LFU 後の age を検査する",
+      "rust": "frequency-list-mutants が頻度昇格漏れ・逆方向の全体順更新漏れ・age 更新漏れのトレースを初めて結果が食い違うステップで退ける",
+      "before_fix": "試験強化のため、修正前の不具合に対応するコミットはない"
+    }
+  }
+}

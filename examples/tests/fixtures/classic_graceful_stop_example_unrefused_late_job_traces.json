@@ -1,0 +1,3 @@
+{
+"gracefulStopTest":[{"action":"init","seen":[],"deliveries":0},{"action":"job","seen":[],"deliveries":2},{"action":"shutdown","seen":[],"deliveries":2},{"action":"lateJob","seen":[],"deliveries":2},{"action":"deliverCoordinator","seen":[],"deliveries":3},{"action":"deliverWorker","seen":["worker-stopped"],"deliveries":4},{"action":"deliverCoordinator","seen":["worker-stopped"],"deliveries":5},{"action":"deliverCoordinator","seen":["worker-stopped","coordinator-stopped","graceful-stop-true"],"deliveries":6}]
+}

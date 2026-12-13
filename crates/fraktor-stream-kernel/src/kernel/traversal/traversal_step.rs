@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Traversal VM instructions (`TraversalBuilder.scala:51-205`).
+
+use core::fmt;
+
+use super::MatValue;
+use crate::kernel::{attributes::Attributes, error::StreamError, sync::Arc};
+
+type AtomicFactory = Arc<dyn Fn(&Attributes) -> Result<MatValue, StreamError> + Send + Sync>;
+type TransformFn = Arc<dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync>;
+type ComposeFn = Arc<dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync>;
+
+/// Single instruction executed by the materializer traversal stack machine.
+#[derive(Clone)]
+pub enum TraversalStep {
+  /// Materialize an atomic module, pushing its materialized value onto `matValueStack`.
+  MaterializeAtomic {
+    /// Module identifier for diagnostics.
+    module_id: usize,
+    /// Number of inlets exposed by this atomic module.
+    inlets: usize,
+    /// Number of outlets exposed by this atomic module.
+    outlets: usize,
+    /// Relative input wiring offset (`-1` for default linear wiring, or rewired offset).
+    input_offset: isize,
+    /// Factory creating the stage's materialized value given effective attributes.
+    factory: AtomicFactory,
+  },
+  /// Pop and discard the top materialized value.
+  Pop,
+  /// Push [`NotUsed`](super::NotUsed) onto `matValueStack`.
+  PushNotUsed,
+  /// Transform the top materialized value in place (always evaluated for side effects).
+  Transform(TransformFn),
+  /// Pop two materialized values and push their combined result.
+  Compose {
+    /// Combiner function `(left, right) -> combined`.
+    combine: ComposeFn,
+    /// Whether the stack order is reversed (right on top, left below).
+    reverse: bool,
+  },
+  /// Push a nested attribute scope.
+  PushAttributes(Attributes),
+  /// Pop the most recent attribute scope.
+  PopAttributes,
+  /// Enter an asynchronous execution island.
+  EnterIsland(u32),
+  /// Exit the current asynchronous execution island.
+  ExitIsland,
+}
+
+impl fmt::Debug for TraversalStep {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::MaterializeAtomic { module_id, inlets, outlets, input_offset, .. } => f
+        .debug_struct("MaterializeAtomic")
+        .field("module_id", module_id)
+        .field("inlets", inlets)
+        .field("outlets", outlets)
+        .field("input_offset", input_offset)
+        .finish(),
+      | Self::Pop => f.write_str("Pop"),
+      | Self::PushNotUsed => f.write_str("PushNotUsed"),
+      | Self::Transform(_) => f.write_str("Transform(..)"),
+      | Self::Compose { reverse, .. } => f.debug_struct("Compose").field("reverse", reverse).finish(),
+      | Self::PushAttributes(attrs) => f.debug_tuple("PushAttributes").field(attrs).finish(),
+      | Self::PopAttributes => f.write_str("PopAttributes"),
+      | Self::EnterIsland(id) => f.debug_tuple("EnterIsland").field(id).finish(),
+      | Self::ExitIsland => f.write_str("ExitIsland"),
+    }
+  }
+}

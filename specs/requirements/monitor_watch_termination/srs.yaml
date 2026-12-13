@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: monitor_watch_termination
+domain_code: SMW
+requirements:
+- id: SRS-SMW-000
+  parent: null
+  title: Pekko v2.0.0 との FlowMonitor・watchTermination 互換
+  description: FlowMonitor の状態の報告と watchTermination の future の完了が、完了・取り消し・失敗・異常な終わりのそれぞれで
+    Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:134-242
+  - stream/src/main/scala/org/apache/pekko/stream/FlowMonitor.scala:25-77
+- id: SRS-SMW-001
+  parent: SRS-SMW-000
+  title: 終わり方ごとの結果
+  description: FlowMonitor が Initialized・Received・Finished・Failed を報告し、watchTermination
+    が終わり方に応じて完了か失敗すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:143-170
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:197-227
+- id: SRS-SMW-002
+  parent: SRS-SMW-000
+  title: 結果の一意性と callback
+  description: 結果は1度だけ決まり postStop が上書きせず、異常な終わりでも失敗が届き、future の callback は結果の後に走ること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:168-170
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:222-227

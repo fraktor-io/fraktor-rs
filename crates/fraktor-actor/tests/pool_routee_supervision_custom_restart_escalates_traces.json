@@ -1,0 +1,3 @@
+{
+"customRestartEscalatesTest":[{"action":"initCustomRestartEscalates","pool":{"escalated":{"#bigint":"0"},"failed":{"#bigint":"0"},"grown":{"#bigint":"0"},"mode":{"tag":"CustomRestartEscalates","value":{"#tup":[]}},"restarted":{"#bigint":"0"},"routees":{"#bigint":"3"},"routerStopped":false,"strategy":{"tag":"CustomRestart","value":{"#tup":[]}},"strategyCalls":{"#bigint":"0"}}},{"action":"failFirst","pool":{"escalated":{"#bigint":"1"},"failed":{"#bigint":"1"},"grown":{"#bigint":"0"},"mode":{"tag":"CustomRestartEscalates","value":{"#tup":[]}},"restarted":{"#bigint":"3"},"routees":{"#bigint":"3"},"routerStopped":false,"strategy":{"tag":"CustomRestart","value":{"#tup":[]}},"strategyCalls":{"#bigint":"0"}}}]
+}

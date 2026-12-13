@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_file.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/io_file_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream-kernel",
+  "target": "io_file_mbt_test",
+  "test": "io_file_rejects_negative_controls",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/io_file_sink_finish_fails_traces.json",
+    "crates/fraktor-stream-kernel/tests/io_file_source_never_completes_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

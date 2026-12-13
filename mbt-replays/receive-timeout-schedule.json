@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/receive_timeout.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/receive_timeout_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "receive-timeout-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::receive_timeout_mbt_test::receive_timeout_schedule_mbt",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

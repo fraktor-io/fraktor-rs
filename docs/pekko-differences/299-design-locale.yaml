@@ -1,0 +1,7 @@
+category: 環境の違い（JVM 固有。写していないのではない）
+topic: '`Locale`'
+pekko_source: '`PekkoConsoleReporter.scala` 74〜157行'
+current_behavior: 原典の `"...".format` は JVM の既定のロケールを使うため、小数点が `,` のロケールでは Pekko も `,` を出す。Rust は常に `.` である。CI のロケールでは差は出ない
+issue: '#299（設計）'
+resolution_plan: 直さない（環境の違い）
+status: —

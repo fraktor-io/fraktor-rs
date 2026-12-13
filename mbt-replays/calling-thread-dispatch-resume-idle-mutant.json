@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-actor/specs/calling_thread_dispatch.qnt",
+  "source": "crates/fraktor-actor/tests/calling_thread_dispatch_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "calling_thread_dispatch_mbt_test",
+  "test": "calling_thread_dispatch_rejects_the_idle_resume",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/calling_thread_dispatch_resume_idle_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

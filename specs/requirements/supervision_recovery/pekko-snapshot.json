@@ -1,0 +1,334 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapErrorSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "mapError when there is a handler"
+        },
+        {
+          "line": 44,
+          "name": "fail the stream with exception thrown in handler (and log it)"
+        },
+        {
+          "line": 56,
+          "name": "pass through the original exception if partial function does not handle it"
+        },
+        {
+          "line": 68,
+          "name": "not influence stream when there is no exceptions"
+        },
+        {
+          "line": 78,
+          "name": "finish stream if it's empty"
+        }
+      ],
+      "lines": 82
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorCompleteSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "can complete with all exceptions"
+        },
+        {
+          "line": 43,
+          "name": "can complete with dedicated exception type"
+        },
+        {
+          "line": 55,
+          "name": "can fail if an unexpected exception occur"
+        },
+        {
+          "line": 68,
+          "name": "can complete if the pf is applied"
+        },
+        {
+          "line": 83,
+          "name": "can fail if the pf is not applied"
+        }
+      ],
+      "lines": 99
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOnErrorContinueSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "can complete with all exceptions"
+        },
+        {
+          "line": 43,
+          "name": "can complete with dedicated exception type"
+        },
+        {
+          "line": 55,
+          "name": "can fail if an unexpected exception occur"
+        },
+        {
+          "line": 68,
+          "name": "can complete if the pf is applied"
+        },
+        {
+          "line": 83,
+          "name": "can fail if the pf is not applied"
+        }
+      ],
+      "lines": 99
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverSpec.scala": {
+      "cases": [
+        {
+          "line": 31,
+          "name": "recover when there is a handler"
+        },
+        {
+          "line": 45,
+          "name": "failed stream if handler is not for such exception type"
+        },
+        {
+          "line": 57,
+          "name": "not influence stream when there is no exceptions"
+        },
+        {
+          "line": 67,
+          "name": "finish stream if it's empty"
+        },
+        {
+          "line": 71,
+          "name": "not log error when exception is thrown from recover block"
+        }
+      ],
+      "lines": 82
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowRecoverWithSpec.scala": {
+      "cases": [
+        {
+          "line": 44,
+          "name": "recover when there is a handler"
+        },
+        {
+          "line": 60,
+          "name": "recover with empty source"
+        },
+        {
+          "line": 73,
+          "name": "recover with a completed future source"
+        },
+        {
+          "line": 82,
+          "name": "recover with a failed future source"
+        },
+        {
+          "line": 100,
+          "name": "recover with a failed source"
+        },
+        {
+          "line": 118,
+          "name": "recover with a java stream source"
+        },
+        {
+          "line": 127,
+          "name": "recover with single source"
+        },
+        {
+          "line": 141,
+          "name": "cancel substream if parent is terminated when there is a handler"
+        },
+        {
+          "line": 155,
+          "name": "failed stream if handler is not for such exception type"
+        },
+        {
+          "line": 168,
+          "name": "be able to recover with the same unmaterialized source if configured"
+        },
+        {
+          "line": 184,
+          "name": "not influence stream when there is no exceptions"
+        },
+        {
+          "line": 194,
+          "name": "finish stream if it's empty"
+        },
+        {
+          "line": 204,
+          "name": "switch the second time if alternative source throws exception"
+        },
+        {
+          "line": 224,
+          "name": "terminate with exception if partial function fails to match after an alternative source failure"
+        },
+        {
+          "line": 242,
+          "name": "terminate with exception after set number of retries"
+        },
+        {
+          "line": 261,
+          "name": "terminate with exception after set number of retries with failed source"
+        },
+        {
+          "line": 273,
+          "name": "terminate with exception after set number of retries with failed future source"
+        },
+        {
+          "line": 285,
+          "name": "count retries correctly with failed source"
+        },
+        {
+          "line": 305,
+          "name": "count retries correctly with failed future source"
+        },
+        {
+          "line": 325,
+          "name": "exhaust retries with failed source and then fail"
+        },
+        {
+          "line": 341,
+          "name": "exhaust retries with failed future source and then fail"
+        },
+        {
+          "line": 357,
+          "name": "not attempt recovering when attempts is zero"
+        },
+        {
+          "line": 369,
+          "name": "recover infinitely when negative (-1) number of attempts given"
+        },
+        {
+          "line": 382,
+          "name": "recover infinitely when negative (smaller than -1) number of attempts given"
+        },
+        {
+          "line": 395,
+          "name": "fail correctly when materialization of recover source fails"
+        },
+        {
+          "line": 417,
+          "name": "fail when failed source carries an exception not matched by the partial function"
+        },
+        {
+          "line": 430,
+          "name": "allow exactly one retry with recoverWithRetries(1, ...)"
+        },
+        {
+          "line": 447,
+          "name": "fail after exactly one retry with failed source and recoverWithRetries(1, ...)"
+        },
+        {
+          "line": 463,
+          "name": "recover with iterable source from failed source"
+        },
+        {
+          "line": 473,
+          "name": "terminate after set number of retries with iterable source"
+        },
+        {
+          "line": 487,
+          "name": "recover with a pending future source"
+        },
+        {
+          "line": 501,
+          "name": "recover infinitely with failed source when negative (-1) number of attempts given"
+        },
+        {
+          "line": 521,
+          "name": "recover infinitely with failed future source when negative (-1) number of attempts given"
+        },
+        {
+          "line": 541,
+          "name": "count retries correctly with mixed failed source and failed future source"
+        },
+        {
+          "line": 563,
+          "name": "recover with failed source then iterable source"
+        },
+        {
+          "line": 582,
+          "name": "recover with failed source then java stream source"
+        },
+        {
+          "line": 601,
+          "name": "recover with failed source then empty source"
+        },
+        {
+          "line": 619,
+          "name": "recover with failed source then single source"
+        },
+        {
+          "line": 638,
+          "name": "recover with failed source then completed future source"
+        },
+        {
+          "line": 657,
+          "name": "recover with failed source carrying different exception types"
+        },
+        {
+          "line": 678,
+          "name": "recover on a Flow"
+        },
+        {
+          "line": 692,
+          "name": "recover on a Flow with failed source retries"
+        }
+      ],
+      "lines": 714
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSupervisionSpec.scala": {
+      "cases": [
+        {
+          "line": 39,
+          "name": "stop and complete stream with failure by default"
+        },
+        {
+          "line": 45,
+          "name": "support resume "
+        },
+        {
+          "line": 50,
+          "name": "support restart "
+        },
+        {
+          "line": 55,
+          "name": "complete stream with NPE failure when null is emitted"
+        },
+        {
+          "line": 61,
+          "name": "resume stream when null is emitted"
+        }
+      ],
+      "lines": 70
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWireTapSpec.scala": {
+      "cases": [
+        {
+          "line": 29,
+          "name": "call the procedure for each element"
+        },
+        {
+          "line": 36,
+          "name": "complete the future for an empty stream"
+        },
+        {
+          "line": 43,
+          "name": "yield the first error"
+        },
+        {
+          "line": 55,
+          "name": "not cause subsequent stages to be failed if throws (same as wireTap(Sink))"
+        }
+      ],
+      "lines": 62
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/Supervision.scala": {
+      "lines": 106
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    }
+  },
+  "ref": "v2.0.0"
+}

@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/user_guardian_supervision.qnt",
+  "source": "crates/fraktor-actor/tests/guardian_supervisor_strategy_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "guardian_supervisor_strategy_test",
+  "test": "user_guardian_supervision_rejects_each_mutant",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-actor/tests/user_guardian_supervision_decided_in_child_turn_traces.json",
+    "crates/fraktor-actor/tests/user_guardian_supervision_restart_skips_pre_restart_traces.json",
+    "crates/fraktor-actor/tests/user_guardian_supervision_kill_leaves_user_running_traces.json"
+  ],
+  "generator": "scripts/guardian_delivery_traces.py"
+}

@@ -1,0 +1,261 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: ask_watch
+domain_code: SAW
+quint:
+  spec: crates/fraktor-stream-kernel/specs/ask_watch.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
+scenarios:
+  SCN-SAW-001:
+    quint_runs:
+    - askEmitsRepliesInOrderWithinDemandTest
+    quint_invariants:
+    - inFlightWithinParallelism
+    - emittedInUpstreamOrder
+    - noEmissionOvertakesPendingSlot
+    - emittedWithinDemand
+    quint_actions:
+    - upstreamPush
+    - reply
+    - requestDemand
+    - pushReady
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1458-1492
+  SCN-SAW-002:
+    quint_runs:
+    - askFailureFailsFastUnderStopTest
+    - askTimeoutFailsStageTest
+    - wrongReplyTypeFailsUnderStopTest
+    - wrongReplyTypeFailsOnlyAtHeadWithDemandTest
+    quint_invariants:
+    - stopDeciderNeverSkips
+    - emittedOnlySuccessfulReplies
+    quint_actions:
+    - upstreamPush
+    - reply
+    - requestDemand
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1399-1407
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1522-1528
+  SCN-SAW-003:
+    quint_runs:
+    - resumeSkipsFailedReplyKeepsOrderTest
+    quint_invariants:
+    - emittedOnlySuccessfulReplies
+    - noEmissionOvertakesPendingSlot
+    quint_actions:
+    - upstreamPush
+    - reply
+    - requestDemand
+    - pushReady
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1475-1482
+  SCN-SAW-004:
+    quint_runs:
+    - askTargetTerminationNamesAskStageTest
+    - watchPassesThroughUntilTerminationTest
+    - askUpstreamFinishStopsWatchTest
+    quint_invariants:
+    - terminationFailureNamesOperator
+    - watchTerminationOnlyBeforeUpstreamFinish
+    quint_actions:
+    - upstreamPush
+    - requestDemand
+    - upstreamFinish
+    - reply
+    - targetTerminates
+    - handleTermination
+    - lateReply
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1617-1630
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1530-1534
+  SCN-SAW-005:
+    quint_runs:
+    - askCancelDropsInFlightTest
+    - watchCompletesAndCancelsTest
+    quint_invariants:
+    - noEmissionAfterStop
+    - stopDropsInFlightSlots
+    quint_actions:
+    - upstreamPush
+    - requestDemand
+    - upstreamFinish
+    - cancelDownstream
+    - lateReply
+    mbt_replays:
+    - mbt-replays/stream-ask-watch.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
+negative_control_runs:
+  bugEmitCompletedReplyOutOfOrderTest:
+    ears_ids:
+    - EARS-SAW-001
+    breaks:
+    - noEmissionOvertakesPendingSlot
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugKeepWatchNameInAskTest:
+    ears_ids:
+    - EARS-SAW-006
+    breaks:
+    - terminationFailureNamesOperator
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugTerminationAfterUpstreamFinishTest:
+    ears_ids:
+    - EARS-SAW-006
+    breaks:
+    - watchTerminationOnlyBeforeUpstreamFinish
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugResumeUnderStopDeciderTest:
+    ears_ids:
+    - EARS-SAW-003
+    - EARS-SAW-004
+    breaks:
+    - stopDeciderNeverSkips
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugExceedParallelismTest:
+    ears_ids:
+    - EARS-SAW-001
+    breaks:
+    - inFlightWithinParallelism
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugEmitLateReplyAfterCancelTest:
+    ears_ids:
+    - EARS-SAW-008
+    breaks:
+    - noEmissionAfterStop
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugWatchPushesWithoutDemandTest:
+    ears_ids:
+    - EARS-SAW-007
+    breaks:
+    - emittedWithinDemand
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugEmitFailedReplyTest:
+    ears_ids:
+    - EARS-SAW-005
+    breaks:
+    - emittedOnlySuccessfulReplies
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: produce asked elements
+  scenarios:
+  - SCN-SAW-001
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: produce asked elements (simple ask)
+  scenarios:
+  - SCN-SAW-001
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: produce asked elements, when replies are org.apache.pekko.actor.Status.Success
+  scenarios:
+  - SCN-SAW-001
+  gaps:
+  - GAP-SAW-001
+  - GAP-SAW-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: produce future elements in order
+  scenarios:
+  - SCN-SAW-001
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: signal ask timeout failure
+  scenarios:
+  - SCN-SAW-002
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: signal ask failure
+  scenarios:
+  - SCN-SAW-002
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: signal failure when target actor is terminated
+  scenarios:
+  - SCN-SAW-004
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: a failure mid-stream must skip element with resume strategy
+  scenarios:
+  - SCN-SAW-003
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: resume after ask failure
+  scenarios:
+  - SCN-SAW-003
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: resume after multiple failures
+  scenarios:
+  - SCN-SAW-003
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAskSpec.scala
+  case: should handle cancel properly
+  scenarios:
+  - SCN-SAW-005
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
+  case: pass through elements while actor is alive
+  scenarios:
+  - SCN-SAW-004
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
+  case: signal failure when target actor is terminated
+  scenarios:
+  - SCN-SAW-004
+  gaps:
+  - GAP-SAW-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWatchSpec.scala
+  case: should handle cancel properly
+  scenarios:
+  - SCN-SAW-005
+  gaps:
+  - GAP-SAW-001
+gaps:
+- id: GAP-SAW-001
+  kind: unported-stage9
+  issue: '#1898'
+  note: 段 9A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 9B 以降で実施
+- id: GAP-SAW-002
+  kind: pure-judgment
+  issue: '#1898'
+  ears_ids:
+  - EARS-SAW-002
+  note: Status.Success の中身の取り出しと応答の型の判定は純粋な判定で、ステージの状態遷移に現れない。段 9B で domain の判定に切り出して Lean 4 で証明する

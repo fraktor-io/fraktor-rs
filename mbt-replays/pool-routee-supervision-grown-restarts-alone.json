@@ -1,0 +1,11 @@
+{
+  "source": "crates/fraktor-actor/tests/pool_routee_supervision_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "pool_routee_supervision_mbt_test",
+  "test": "pool_routee_supervision_rejects_a_grown_routee_restarted_alone",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/pool_routee_supervision_grown_restarts_alone_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "spec": "crates/fraktor-actor/specs/pool_routee_supervision.qnt"
+}

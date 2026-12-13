@@ -1,0 +1,8 @@
+{
+  "issue": 1549,
+  "behavior": "同じ拡張 ID に対して初期化は一度だけ実行され、成功したインスタンスまたは初期化失敗が後続の呼び出しに返る。起動時はライブラリ列を先に読み、初期化失敗で ActorSystem が終了する。",
+  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "module": "extension_registry",
+  "run": "concurrentRegistrationTest",
+  "replay": "extension-registry"
+}

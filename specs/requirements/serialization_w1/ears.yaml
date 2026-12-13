@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: serialization_w1
+domain_code: SER
+requirements:
+  - id: EARS-SER-001
+    parent: SRS-SER-001
+    pattern: unwanted
+    text: もし互いに異なる直列化器が同じ識別子を指定した場合、ActorSystem は識別子の重複を示して起動を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:534-547
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:298-319
+  - id: EARS-SER-002
+    parent: SRS-SER-002
+    pattern: unwanted
+    text: もし直列化器のファクトリが生成中の SerializationExtension を取得しようとした場合、ActorSystem はその後の取得にも同じ失敗を返し、起動を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:598-615
+  - id: EARS-SER-003
+    parent: SRS-SER-003
+    pattern: unwanted
+    text: もし直列化器の設定が未登録のファクトリ名を指定した場合、ActorSystem はその名前を示して起動を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:451-455
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:123-134
+  - id: EARS-SER-004
+    parent: SRS-SER-004
+    pattern: event_driven
+    text: 型に割り当てた直列化器を引くとき、ActorSystem は型と識別子のどちらからも設定またはプログラムで指定した同じインスタンスを返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:434-475
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala:113-121
+  - id: EARS-SER-005
+    parent: SRS-SER-005
+    pattern: event_driven
+    text: 既定の設定でバイト配列を往復させるとき、直列化器は書いたバイト列をそのまま返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:448-475
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:260-290
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:401-403
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:448-450
+  - id: EARS-SER-006
+    parent: SRS-SER-006
+    pattern: unwanted
+    text: もしメッセージの型に直列化器の割り当てがない場合、Serialization は NotSerializable を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:293-323
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:193-204
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:254-258
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:416-418
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:462-464
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:507-518
+  - id: EARS-SER-007
+    parent: SRS-SER-007
+    pattern: unwanted
+    text: もし直列化器のファクトリがパニックした場合、ActorSystem は生成途中の拡張を公開せず、起動を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:598-615
+  - id: EARS-SER-008
+    parent: SRS-SER-004
+    pattern: unwanted
+    text: もし型の直接割り当てが系の登録表にない名前と具体型の組を指定した場合、ActorSystem はその名前を示して起動を中止しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:434-475
+  - id: EARS-SER-009
+    parent: SRS-SER-008
+    pattern: event_driven
+    text: 値の欠如と単位型の値を往復させるとき、Serialization は欠如を識別子 0 と空のバイト列で往復させ、単位型の値をその型に割り当てた識別子で往復させなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:432-442
+  - id: EARS-SER-010
+    parent: SRS-SER-010
+    pattern: event_driven
+    text: 既定の設定で reference.conf の型の名前から直列化器を引くとき、Serialization はその名前に割り当てたプリミティブの直列化器を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/resources/reference.conf:847-879
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:405-414
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:452-460
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:71-77
+  - id: EARS-SER-011
+    parent: SRS-SER-011
+    pattern: event_driven
+    text: Long か Int の値を直列化するとき、直列化器はバイト配列を固定長の little-endian で書き、バッファにはバッファのバイト順で書き、どちらからも同じ値を読まなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:27-102
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:44-62
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:71-115
+  - id: EARS-SER-012
+    parent: SRS-SER-011
+    pattern: unwanted
+    text: もし Long か Int のバイト配列が固定長より短い場合、直列化器はパニックせずに失敗を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:54-63
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:92-101
+  - id: EARS-SER-013
+    parent: SRS-SER-012
+    pattern: unwanted
+    text: もし読んだフラグのバイトが 0 でも 1 でもない場合、直列化器は IllegalArgument の失敗を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:188-194
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:207-213
+  - id: EARS-SER-014
+    parent: SRS-SER-012
+    pattern: event_driven
+    text: Boolean の値を往復させるとき、直列化器は true を 1、false を 0 の 1 バイトで書き、同じ値を読まなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:166-214
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:117-137
+  - id: EARS-SER-015
+    parent: SRS-SER-013
+    pattern: event_driven
+    text: String の値を往復させるとき、直列化器は UTF-8 のバイト列を書き、同じ文字列を読まなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:107-127
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:139-161
+  - id: EARS-SER-016
+    parent: SRS-SER-014
+    pattern: event_driven
+    text: ByteString の値を往復させるとき、直列化器はどの表現でも連続したバイト列を書き、等しい ByteString を読まなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:132-161
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/PrimitivesSerializationSpec.scala:164-218
+  - id: EARS-SER-017
+    parent: SRS-SER-014
+    pattern: unwanted
+    text: もし ByteString がバッファの残りに入りきらない場合、直列化器は入る分を書いてから BufferOverflow を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:139-145
+  - id: EARS-SER-018
+    parent: SRS-SER-015
+    pattern: event_driven
+    text: java.lang.String の直列化器を引くとき、Serialization は Java の直列化器の警告を出さずに StringSerializer を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala:481-485
+  - id: EARS-SER-019
+    parent: SRS-SER-016
+    pattern: unwanted
+    text: もしプリミティブの直列化器に別の型の値を渡した場合、直列化器はバッファに何も書かずに、Long・Int・String・ByteString では ClassCast、Boolean では IllegalArgument の失敗を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:34-36
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:76-76
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:122-122
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:139-145
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:179-186
+  - id: EARS-SER-020
+    parent: SRS-SER-017
+    pattern: event_driven
+    text: serialization-identifiers に識別子を設定して系を起動するとき、ActorSystem は組み込みの直列化器をその識別子で登録し、型と識別子のどちらから引いても同じ直列化器を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/resources/reference.conf:881-896
+      - actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:289-295
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:32-32
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:74-74
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:112-112
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:137-137
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:177-177
+  - id: EARS-SER-021
+    parent: SRS-SER-010
+    pattern: event_driven
+    text: 抽象のクラスの名前 org.apache.pekko.util.ByteString に割り当てを書くとき、Serialization は具象の表現の名前の割り当てが無い ByteString にその直列化器を使わなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/resources/reference.conf:869-872
+      - actor/src/main/scala/org/apache/pekko/serialization/Serialization.scala:510-523
+  - id: EARS-SER-022
+    parent: SRS-SER-013
+    pattern: unwanted
+    text: もし読んだバイト列が不正な UTF-8 を含む場合、直列化器は Java の new String(bytes, UTF_8) と同じ単位で不正な列を置換文字 1 つに置き換えなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:116-125
+  - id: EARS-SER-023
+    parent: SRS-SER-016
+    pattern: unwanted
+    text: もしプリミティブの直列化器に値の欠如を渡した場合、直列化器は Long と Int では 0 を書き、String と ByteString では NullPointer、Boolean では IllegalArgument の失敗を返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:34-36
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:76-76
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:122-122
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:139-145
+      - actor/src/main/scala/org/apache/pekko/serialization/PrimitiveSerializers.scala:179-186

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: kill_switch
+domain_code: SKS
+requirements:
+- id: SRS-SKS-000
+  parent: null
+  title: Pekko v2.0.0 との KillSwitch 互換
+  description: UniqueKillSwitch と SharedKillSwitch の shutdown・abort による流れの完了と失敗、最初の結果だけが効くこと、後から
+    materialize した流れの即時の終わりが Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:65-81
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:167-198
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:216-233
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:257-321
+- id: SRS-SKS-001
+  parent: SRS-SKS-000
+  title: shutdown と abort の知らせ
+  description: shutdown は稼働中の流れを完了させ、abort は同じ例外で失敗させ、最初の呼び出しの結果だけが効き、登録済みの流れと後から
+    materialize した流れのすべてに届くこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:177-193
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:223
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:231
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:267-280
+- id: SRS-SKS-002
+  parent: SRS-SKS-000
+  title: 聞き手の寿命と callback の呼び方
+  description: 止まった流れに残った知らせが効かないこと、聞き手の callback を共有の状態のロックの外で呼ぶこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:65-81
+  - stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:311-314

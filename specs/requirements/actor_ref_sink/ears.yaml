@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_sink
+domain_code: SAK
+requirements:
+- id: EARS-SAK-001
+  parent: SRS-SAK-001
+  pattern: ubiquitous
+  text: Sink.actorRef と Sink.actorRefWithBackpressure は、常に上流の要素を受け取った順に対象アクターへ転送し、ステージの停止までに完了か失敗のメッセージをちょうど 1 回だけ送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:56-80
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:77-111
+- id: EARS-SAK-002
+  parent: SRS-SAK-001
+  pattern: event_driven
+  text: 上流が完了したとき、Sink.actorRef は onCompleteMessage を送ってから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:62-66
+- id: EARS-SAK-003
+  parent: SRS-SAK-001
+  pattern: event_driven
+  text: 上流が失敗したとき、Sink.actorRef と Sink.actorRefWithBackpressure は onFailureMessage の結果を対象アクターへ送ってからステージを失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:70-74
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:101-105
+- id: EARS-SAK-004
+  parent: SRS-SAK-001
+  pattern: event_driven
+  text: 監視している対象アクターが終了したとき、Sink.actorRef と Sink.actorRefWithBackpressure はステージを完了させて上流を取り消さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:46-53
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:53-55
+- id: EARS-SAK-005
+  parent: SRS-SAK-002
+  pattern: ubiquitous
+  text: >-
+    Sink.actorRefWithBackpressure は、常に開始時に onInitMessage を送り、受け取った ack 1 つにつき要素を 1 つだけ送り、
+    ackMessage を指定しなければどのメッセージも ack として扱い（型や送信元を問わず、対象外の利用者型を含めて比較せず受理する）、
+    指定した場合は設定値を比較の左辺に置いて一致しないメッセージを無視し、
+    Scala のプリミティブ数値型と文字型に対応する値は Scala の数値昇格規則で照合し、
+    ackMessage を指定した場合に限り、Rust の Classic 入口では docs/pekko-differences/1898-sink-ack-types.yaml に記載のとおり、
+    利用者定義 ACK の設定型または明示指定した返信型の値を照合し、対象外の利用者型のメッセージは比較せず無視しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:53-79
+- id: EARS-SAK-006
+  parent: SRS-SAK-002
+  pattern: state_driven
+  text: 入力バッファが満杯で上流から引いていない状態の間、Sink.actorRefWithBackpressure は ack を受け取ったら上流から引き直してから次の要素を送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:60-64
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:93
+- id: EARS-SAK-007
+  parent: SRS-SAK-002
+  pattern: event_driven
+  text: 上流が完了したとき、Sink.actorRefWithBackpressure は入力バッファの要素をすべて送り終えるまで onCompleteMessage を送らず、空になってから完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:56-60
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:96-99
+- id: EARS-SAK-008
+  parent: SRS-SAK-002
+  pattern: unwanted
+  text: もし入力バッファの大きさが 0 以下の場合、Sink.actorRefWithBackpressure は IllegalArgumentException で実体化を失敗させなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:45-46
+- id: EARS-SAK-009
+  parent: SRS-SAK-001
+  pattern: unwanted
+  text: もし完了も失敗も送らないままステージが止まった場合、Sink.actorRef と Sink.actorRefWithBackpressure は AbruptStageTerminationException を onFailureMessage
+    に渡した結果を送らなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:76-80
+  - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:107-111

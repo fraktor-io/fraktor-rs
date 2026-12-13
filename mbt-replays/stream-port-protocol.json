@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/port_protocol.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/port_protocol_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": ["stream-port-protocol-mutants"],
+  "package": "fraktor-stream-kernel",
+  "target": "port_protocol_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "port_protocol_runs_replay_on_interpreter"
+}

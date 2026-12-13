@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/classic_actor_system_provider.qnt",
+  "main": "classic_actor_system_provider",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 600
+}

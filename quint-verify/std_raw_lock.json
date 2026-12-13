@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-std/specs/std_raw_lock.qnt",
+  "main": "std_raw_lock",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 120,
+  "full_max_steps": 10,
+  "full_timeout_sec": 1200
+}

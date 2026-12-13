@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt",
+  "main": "mailbox_dead_letter_routing",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 11,
+  "full_timeout_sec": 120
+}

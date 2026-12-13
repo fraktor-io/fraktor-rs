@@ -1,0 +1,43 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs",
+    "crates/fraktor-actor-port/src/time.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/RoundUp.lean",
+    "tools/lean/RoundUp/*",
+    "tools/lean/CoreTime.lean"
+  ],
+  "axioms_file": null,
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel",
+    "start_from": "crate::kernel::actor::scheduler::round_up::round_up",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "-p",
+      "fraktor-actor-kernel"
+    ],
+    "llbc_name": "RoundUp.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/RoundUp/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/RoundUp/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/RoundUp/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/RoundUp/FunsExternal_Template.lean"
+      }
+    ]
+  }
+}

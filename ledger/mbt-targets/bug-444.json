@@ -1,0 +1,9 @@
+{
+  "issue": 444,
+  "tracking_issue": 884,
+  "behavior": "閉じた子への止めの送り直しを、抑制された dead letter として流す",
+  "spec": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
+  "module": "closed_mailbox_routing",
+  "run": "closedChildTest",
+  "replay": "closed-mailbox-watch"
+}

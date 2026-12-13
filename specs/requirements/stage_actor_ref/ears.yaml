@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stage_actor_ref
+domain_code: SSA
+requirements:
+- id: EARS-SSA-001
+  parent: SRS-SSA-001
+  pattern: ubiquitous
+  text: StageActor は、常にステージごとに ActorRef を 1 つだけ持ち、ハンドラの中で getStageActor を呼んでも同じ ActorRef を返して振る舞いだけを替えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1589-1602
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:298-300
+- id: EARS-SSA-002
+  parent: SRS-SSA-002
+  pattern: ubiquitous
+  text: StageActor は、常に受け取ったメッセージを届いた順にグラフインタプリタの上で 1 つずつ処理し、ハンドラの中から自分へ送ったメッセージを入れ子で処理しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:396-470
+- id: EARS-SSA-003
+  parent: SRS-SSA-001
+  pattern: event_driven
+  text: become で振る舞いを替えたとき、StageActor は以後のメッセージを新しい振る舞いで処理しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:292-300
+- id: EARS-SSA-004
+  parent: SRS-SSA-003
+  pattern: event_driven
+  text: ステージが停止したとき、StageActor は FunctionRef を外して処理前のメッセージを捨て、監視者へ Terminated を 1 回送り、停止後に監視を始めた者にも Terminated を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:302-304
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1650-1660
+- id: EARS-SSA-005
+  parent: SRS-SSA-003
+  pattern: event_driven
+  text: 監視者が監視をやめたとき、StageActor はその監視者へ Terminated を送らないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:306-308
+- id: EARS-SSA-006
+  parent: SRS-SSA-003
+  pattern: unwanted
+  text: もし PoisonPill か Kill が送られた場合、StageActor は警告を記録して無視し、ステージを止めないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:255-268
+- id: EARS-SSA-007
+  parent: SRS-SSA-001
+  pattern: event_driven
+  text: 監視している相手の Terminated を受け取ったとき、StageActor は監視中の場合に限り監視を外してから振る舞いへ渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:283-296
+- id: EARS-SSA-008
+  parent: SRS-SSA-002
+  pattern: state_driven
+  text: ドレインが IDLE へ戻る処理の間、StageActor はキューを確かめ直し、メッセージが残っていれば次のドレインを予約しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:419-423
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:483-495
+- id: EARS-SSA-009
+  parent: SRS-SSA-002
+  pattern: ubiquitous
+  text: StageActor は、常にストリーム監督者の子として作られ、先行して実体化した StageActor は下流の要求の前から使えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:213-249
+  - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1612-1625

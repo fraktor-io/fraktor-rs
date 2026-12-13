@@ -1,0 +1,833 @@
+// SPDX-License-Identifier: Apache-2.0
+// `pipe_to_self` of the typed `ActorContext` (#2468), modeling the contract of Pekko v2.0.0:
+// - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:331-338`
+//   (`pipeToSelf`: the result of the future, adapted by the function, is sent
+//   to the actor itself)
+// - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:280-294`
+//   (`future.onComplete(value => self ! AdaptMessage(value, mapResult))(parasitic)`:
+//   the function does not run when the future completes; an `AdaptMessage`
+//   carries it to the actor)
+// - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:108-114`, `:202-222`
+//   (the actor runs the function through `withSafelyAdapted`; a function that
+//   fails is the signal `MessageAdaptionFailure`)
+// - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/BehaviorImpl.scala:73-76`
+//   (a behavior that leaves `MessageAdaptionFailure` unhandled throws its
+//   cause, so its supervisor restarts it)
+// - `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1582-1615`
+// - `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala:45-102`
+//
+// Written from the contract. One typed actor, supervised with `restart`,
+// pipes one future at a time to itself. The future is complete when it is
+// piped (`pipeReady`) or its source completes it later from outside the
+// actor (`complete`). The function maps the result to "ok" or "ko", or fails
+// (`MapFails`). Each action is one delivery the system is driven through to
+// rest.
+//
+// Rust-specific path, with no Pekko counterpart: a Rust future runs only when
+// it is polled, and a poll re-enters the future. fraktor polls it once where
+// `pipe_to_self` is called; after that a wake never polls it on the waker's
+// stack: it hands one run to a later turn of the system's poller, and a run
+// polls the future once. `wakeStep`, `pollStartStep` and `pollEndStep` are
+// that poller, whose states are `Idle` (waiting for a wake), `Scheduled` (a
+// run is handed over), `Polling`, `Notified` (woken while polled) and `Done`
+// (the result was sent). Between actions `drive` is `Idle`, `Done`, `NoPipe`
+// before the first pipe, or `Dropped` once a pending future was dropped.
+// `live` counts the piped futures not dropped yet.
+//
+// The three Rust-specific abnormal transitions:
+// - in-flight/deferred (`completeBehindStop`): the result reaches the
+//   mailbox, and the actor stops before it handles it; the function never
+//   runs and the result goes to dead letters.
+// - an unexecuted `Drop` (`dropSource`): the source drops the future's waker
+//   without waking it; the future is dropped, nothing is sent and the
+//   function never runs.
+// - callback re-entrance (`completeReentrant`): the future wakes itself while
+//   it is polled; the poller hands another run over instead of losing the
+//   wake or polling again in the same run. Two wakes before the run
+//   (`wakeTwice`) hand one run over.
+// - the system stops (`stopSystem`) while the source keeps the waker of a
+//   pending future: the system's poller releases the future on its own
+//   thread as it stops, so a later wake (`wakeAfterStop`) finds the poller
+//   done, hands nothing over and releases nothing on the waker's stack. A
+//   future piped after the poller stopped is released where it is piped.
+//   While another caller creates the system's poller, a pipe retries a
+//   bounded number of times and then goes without a poller
+//   (`pipePendingWhileThePollerIsCreated`): the future is released where it
+//   is piped after its first poll, and its result is lost. Pekko loses no
+//   result there (#2676).
+//   When another actor took the poller's name first (`takePollerName`), the
+//   poller takes the name with a number after it, so the stop releases the
+//   futures all the same.
+//
+// Scope & check size: bounded by `max_steps` in
+// `quint-verify/typed_pipe_to_self.json`.
+module typed_pipe_to_self {
+  pure val Running = "running"
+  pure val Stopped = "stopped"
+
+  pure val NoPipe = "none"
+  pure val Idle = "idle"
+  pure val Scheduled = "scheduled"
+  pure val Polling = "polling"
+  pure val Notified = "notified"
+  pure val Done = "done"
+  pure val Dropped = "dropped"
+  pure val PollerStates = Set(Idle, Scheduled, Polling, Notified, Done)
+
+  pure val Ok = "ok"
+  pure val Ko = "ko"
+  pure val MapFails = "map-fails"
+  pure val Outcomes = Set(Ok, Ko, MapFails)
+
+  // Observed by the MBT replay.
+  var status: str
+  var starts: int
+  var handled: List[str]
+  var signals: List[str]
+  var polls: int
+  var live: int
+  var mapRuns: int
+  // The contract's bookkeeping.
+  var drive: str
+  var sourceCompleted: bool
+  var completions: int
+  var deadLettered: int
+  var mapFailures: int
+  var pollerGone: bool
+  var nameTaken: bool
+  var pollerReady: bool
+  var parkedClosed: bool
+  var parkedRuns: int
+
+  // A wake: an idle poller hands one run to a later turn; a wake while a run
+  // is outstanding changes nothing; a wake while the future is polled asks
+  // for another run when the poll ends; a done poller ignores it.
+  pure def wakeStep(state: str): { next: str, schedule: bool } =
+    if (state == Idle) { next: Scheduled, schedule: true }
+    else if (state == Scheduled) { next: Scheduled, schedule: false }
+    else if (state == Polling or state == Notified) { next: Notified, schedule: false }
+    else { next: state, schedule: false }
+
+  // The start of a run: only the run handed over polls the future.
+  pure def pollStartStep(state: str): { next: str, poll: bool } =
+    if (state == Scheduled) { next: Polling, poll: true }
+    else { next: state, poll: false }
+
+  // The end of a poll: a ready future is done; a pending one waits for a
+  // wake, unless it was woken while polled, which hands another run over.
+  pure def pollEndStep(state: str, ready: bool): { next: str, again: bool } =
+    if (ready) { next: Done, again: false }
+    else if (state == Notified) { next: Scheduled, again: true }
+    else if (state == Polling) { next: Idle, again: false }
+    else { next: state, again: false }
+
+  // The end of a poll that left the future pending, and what the run that
+  // polled does next, decided from the state the poll ends in: a poller done
+  // then was stopped during this poll, and the run releases the future. No
+  // run decides from a state a later run moved on.
+  pure def pendingPollEndStep(state: str): { next: str, again: bool, release: bool } =
+    if (state == Notified) { next: Scheduled, again: true, release: false }
+    else if (state == Polling) { next: Idle, again: false, release: false }
+    else if (state == Done) { next: Done, again: false, release: true }
+    else { next: state, again: false, release: false }
+
+  // A run dropped before it runs: the poller is done and releases the future.
+  pure def runDropStep(state: str): { next: str, release: bool } =
+    if (state == Scheduled) { next: Done, release: true }
+    else { next: state, release: false }
+
+  // The system that polls the future stops: the poller is done, and a future
+  // that is not being polled is released now; one being polled is released
+  // by its run when the poll ends, which finds the poller done.
+  pure def stopStep(state: str): { next: str, release: bool } =
+    if (state == Idle or state == Scheduled) { next: Done, release: true }
+    else { next: Done, release: false }
+
+  // Parks a delayed run for an unkept future, or refuses it once closed.
+  pure def parkStep(closed: bool, held: int): { held: int, refused: bool } =
+    if (closed) { held: held, refused: true }
+    else { held: 1, refused: false }
+
+  // Closes the parked slot and takes any run parked before.
+  pure def closeParkedStep(held: int): { closed: bool, held: int, taken: int } =
+    { closed: true, held: 0, taken: held }
+
+  action init = all {
+    status' = Running,
+    starts' = 1,
+    handled' = [],
+    signals' = [],
+    polls' = 0,
+    live' = 0,
+    mapRuns' = 0,
+    drive' = NoPipe,
+    sourceCompleted' = false,
+    completions' = 0,
+    deadLettered' = 0,
+    mapFailures' = 0,
+    pollerGone' = false,
+    nameTaken' = false,
+    pollerReady' = false,
+    parkedClosed' = false,
+    parkedRuns' = 0,
+  }
+
+  // The result was sent to the actor after `newPolls` polls and the future
+  // dropped. A running actor runs the function and handles what it returns,
+  // or restarts when it fails; a stopped one, or one stopped before the
+  // result (`behindStop`), never runs it and the result goes to dead letters.
+  action deliver(outcome: str, newPolls: int, behindStop: bool, marksReady: bool): bool = {
+    val reaches = status == Running and not(behindStop)
+    val runs = reaches
+    val fails = reaches and outcome == MapFails
+    all {
+      status' = if (behindStop) Stopped else status,
+      starts' = if (fails) starts + 1 else starts,
+      handled' = if (reaches and not(fails)) handled.append(outcome) else handled,
+      signals' = if (fails) signals.append("PreRestart") else signals,
+      polls' = polls + newPolls,
+      live' = 0,
+      mapRuns' = if (runs) mapRuns + 1 else mapRuns,
+      drive' = Done,
+      sourceCompleted' = true,
+      completions' = completions + 1,
+      deadLettered' = if (reaches) deadLettered else deadLettered + 1,
+      mapFailures' = if (fails) mapFailures + 1 else mapFailures,
+      pollerGone' = pollerGone,
+      nameTaken' = nameTaken,
+      pollerReady' = if (marksReady and not(pollerGone)) true else pollerReady,
+      parkedClosed' = parkedClosed,
+      parkedRuns' = parkedRuns,
+    }
+  }
+
+  // The poller holds the pending future after `newPolls` polls.
+  action stayIdle(newPolls: int, completed: bool): bool = all {
+    drive' = Idle,
+    live' = 1,
+    polls' = polls + newPolls,
+    sourceCompleted' = completed,
+    status' = status,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    mapRuns' = mapRuns,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  // The pending future was released after `newPolls` polls, its result
+  // never sent.
+  action released(newPolls: int): bool = all {
+    drive' = Dropped,
+    live' = 0,
+    polls' = polls + newPolls,
+    sourceCompleted' = sourceCompleted,
+    status' = status,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    mapRuns' = mapRuns,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = false,
+    parkedRuns' = 0,
+  }
+
+  // The behavior pipes a future that is already complete: `pipe_to_self`
+  // polls it once and sends its result.
+  action pipeReady(outcome: str): bool = all {
+    status == Running,
+    drive != Idle,
+    Outcomes.contains(outcome),
+    pollEndStep(pollStartStep(Scheduled).next, true).next == Done,
+    deliver(outcome, 1, false, true),
+  }
+
+  // The behavior pipes a future whose source completes it later. Once the
+  // system's poller has stopped, the future is released where it is piped,
+  // after its first poll.
+  action pipePending: bool = {
+    val polled = pendingPollEndStep(pollStartStep(Scheduled).next)
+    val dropsHere = pollerGone and stopStep(polled.next).release
+    all {
+      status == Running,
+      drive != Idle,
+      polled.next == Idle,
+      drive' = if (dropsHere) Dropped else Idle,
+      live' = if (dropsHere) 0 else 1,
+      polls' = polls + 1,
+      sourceCompleted' = if (dropsHere) sourceCompleted else false,
+      status' = status,
+      starts' = starts,
+      handled' = handled,
+      signals' = signals,
+      mapRuns' = mapRuns,
+      completions' = completions,
+      deadLettered' = deadLettered,
+      mapFailures' = mapFailures,
+      pollerGone' = pollerGone,
+      nameTaken' = nameTaken,
+      pollerReady' = if (pollerGone) pollerReady else true,
+      parkedClosed' = if (dropsHere) false else parkedClosed,
+      parkedRuns' = if (dropsHere) 0 else parkedRuns,
+    }
+  }
+
+  // The source completes the future and wakes it; the run polls it.
+  action complete(outcome: str): bool = {
+    val handed = pollStartStep(wakeStep(drive).next)
+    all {
+      not(pollerGone),
+      drive == Idle,
+      Outcomes.contains(outcome),
+      handed.poll,
+      pollEndStep(handed.next, true).next == Done,
+      deliver(outcome, 1, false, false),
+    }
+  }
+
+  // The source completes the future, which wakes itself when it is polled
+  // first and is ready the second time.
+  action completeReentrant(outcome: str): bool = {
+    val firstRun = pollStartStep(wakeStep(drive).next)
+    val firstEnd = pendingPollEndStep(wakeStep(firstRun.next).next)
+    val secondRun = pollStartStep(firstEnd.next)
+    all {
+      not(pollerGone),
+      drive == Idle,
+      Outcomes.contains(outcome),
+      firstRun.poll,
+      if (firstEnd.again and secondRun.poll) deliver(outcome, 2, false, false) else stayIdle(1, true),
+    }
+  }
+
+  // The source wakes the future without completing it.
+  action wakeSpurious: bool = {
+    val handed = pollStartStep(wakeStep(drive).next)
+    all {
+      not(pollerGone),
+      drive == Idle,
+      handed.poll,
+      pendingPollEndStep(handed.next).next == Idle,
+      stayIdle(1, false),
+    }
+  }
+
+  // The source wakes the future twice without completing it before the run
+  // the first wake handed over polls it.
+  action wakeTwice: bool = {
+    val first = wakeStep(drive)
+    val second = wakeStep(first.next)
+    val firstRun = pollStartStep(second.next)
+    val afterFirst = if (firstRun.poll) pendingPollEndStep(firstRun.next).next else firstRun.next
+    val secondRun = pollStartStep(afterFirst)
+    val polls = (if (firstRun.poll) 1 else 0) + (if (second.schedule and secondRun.poll) 1 else 0)
+    all {
+      not(pollerGone),
+      drive == Idle,
+      first.schedule,
+      stayIdle(polls, false),
+    }
+  }
+
+  // The source completes the future, and the actor is stopped before it
+  // handles the result.
+  action completeBehindStop(outcome: str): bool = all {
+    not(pollerGone),
+    drive == Idle,
+    status == Running,
+    Outcomes.contains(outcome),
+    deliver(outcome, 1, true, false),
+  }
+
+  // The system stops while the source keeps the waker of the pending
+  // future: its poller releases the future as it stops, whatever name the
+  // poller took.
+  action stopSystem: bool = {
+    val stopped = stopStep(drive)
+    val releases = stopped.release
+    all {
+      not(pollerGone),
+      drive == Idle,
+      pollerGone' = true,
+      nameTaken' = nameTaken,
+      pollerReady' = pollerReady,
+      parkedClosed' = parkedClosed,
+      parkedRuns' = parkedRuns,
+      drive' = if (releases) Dropped else drive,
+      live' = if (releases) 0 else live,
+      status' = status,
+      starts' = starts,
+      handled' = handled,
+      signals' = signals,
+      polls' = polls,
+      mapRuns' = mapRuns,
+      sourceCompleted' = sourceCompleted,
+      completions' = completions,
+      deadLettered' = deadLettered,
+      mapFailures' = mapFailures,
+    }
+  }
+
+  // After the system stopped, the source wakes the future whose waker it
+  // kept: the poller is done and hands nothing over.
+  action wakeAfterStop: bool = all {
+    pollerGone,
+    drive != NoPipe,
+    not(wakeStep(Done).schedule),
+    status' = status,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    polls' = polls,
+    live' = live,
+    mapRuns' = mapRuns,
+    drive' = drive,
+    sourceCompleted' = sourceCompleted,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  // The behavior pipes a pending future while another caller creates the
+  // system's poller, and the bounded retries run out: the pipe goes without
+  // a poller, and the future is released after its first poll. Its result
+  // is lost. Only possible before the poller extension has been created.
+  action pipePendingWhileThePollerIsCreated: bool = {
+    val polled = pendingPollEndStep(pollStartStep(Scheduled).next)
+    all {
+      status == Running,
+      not(pollerReady),
+      not(pollerGone),
+      drive != Idle,
+      polled.next == Idle,
+      released(1),
+    }
+  }
+
+  // Another actor takes the poller's name before the first pipe: the poller
+  // takes the name with a number after it, polls as before and releases the
+  // futures as it stops; the other actor is handed nothing.
+  action takePollerName: bool = all {
+    drive == NoPipe,
+    not(pollerGone),
+    not(nameTaken),
+    nameTaken' = true,
+    status' = status,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    polls' = polls,
+    live' = live,
+    mapRuns' = mapRuns,
+    drive' = drive,
+    sourceCompleted' = sourceCompleted,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  // The actor is stopped.
+  action stopActor: bool = all {
+    status == Running,
+    status' = Stopped,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    polls' = polls,
+    live' = live,
+    mapRuns' = mapRuns,
+    drive' = drive,
+    sourceCompleted' = sourceCompleted,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  // The source drops the future's waker without waking it.
+  action dropSource: bool = all {
+    drive == Idle,
+    drive' = Dropped,
+    live' = 0,
+    status' = status,
+    starts' = starts,
+    handled' = handled,
+    signals' = signals,
+    polls' = polls,
+    mapRuns' = mapRuns,
+    sourceCompleted' = sourceCompleted,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  // A run handed over by a wake is dropped before it runs (as when the
+  // system tears down while a run is queued): `runDropStep` marks the poller
+  // done and releases the future.
+  action dropScheduledRun: bool = {
+    val woken = wakeStep(drive)
+    val dropped = runDropStep(woken.next)
+    all {
+      not(pollerGone),
+      drive == Idle,
+      woken.schedule,
+      status' = Stopped,
+      starts' = starts,
+      handled' = handled,
+      signals' = signals,
+      polls' = polls,
+      live' = if (dropped.release) 0 else live,
+      mapRuns' = mapRuns,
+      drive' = if (dropped.release) Dropped else drive,
+      sourceCompleted' = sourceCompleted,
+      completions' = completions,
+      deadLettered' = deadLettered,
+      mapFailures' = mapFailures,
+      pollerGone' = true,
+      nameTaken' = nameTaken,
+      pollerReady' = pollerReady,
+      parkedClosed' = parkedClosed,
+      parkedRuns' = parkedRuns,
+    }
+  }
+
+  // A delayed wake of an unkept future hands a run to `ParkedRun`: parked
+  // while open, refused once closed.
+  action parkDelayedRun: bool = {
+    val parked = parkStep(parkedClosed, parkedRuns)
+    all {
+      pollerGone,
+      drive == Dropped,
+      parkedRuns' = parked.held,
+      parkedClosed' = parkedClosed,
+      status' = status,
+      starts' = starts,
+      handled' = handled,
+      signals' = signals,
+      polls' = polls,
+      live' = live,
+      mapRuns' = mapRuns,
+      drive' = drive,
+      sourceCompleted' = sourceCompleted,
+      completions' = completions,
+      deadLettered' = deadLettered,
+      mapFailures' = mapFailures,
+      pollerGone' = pollerGone,
+      nameTaken' = nameTaken,
+      pollerReady' = pollerReady,
+    }
+  }
+
+  // The piping actor closes `ParkedRun` after releasing the unkept future,
+  // taking any run parked before to drop outside the lock.
+  action closeParkedRun: bool = {
+    val closed = closeParkedStep(parkedRuns)
+    all {
+      pollerGone,
+      drive == Dropped,
+      not(parkedClosed),
+      parkedClosed' = closed.closed,
+      parkedRuns' = closed.held,
+      status' = status,
+      starts' = starts,
+      handled' = handled,
+      signals' = signals,
+      polls' = polls,
+      live' = live,
+      mapRuns' = mapRuns,
+      drive' = drive,
+      sourceCompleted' = sourceCompleted,
+      completions' = completions,
+      deadLettered' = deadLettered,
+      mapFailures' = mapFailures,
+      pollerGone' = pollerGone,
+      nameTaken' = nameTaken,
+      pollerReady' = pollerReady,
+    }
+  }
+
+  // The actor is told a message of its own type.
+  action tellMessage: bool = all {
+    handled' = if (status == Running) handled.append("message") else handled,
+    status' = status,
+    starts' = starts,
+    signals' = signals,
+    polls' = polls,
+    live' = live,
+    mapRuns' = mapRuns,
+    drive' = drive,
+    sourceCompleted' = sourceCompleted,
+    completions' = completions,
+    deadLettered' = deadLettered,
+    mapFailures' = mapFailures,
+    pollerGone' = pollerGone,
+    nameTaken' = nameTaken,
+    pollerReady' = pollerReady,
+    parkedClosed' = parkedClosed,
+    parkedRuns' = parkedRuns,
+  }
+
+  action step = any {
+    nondet outcome = Outcomes.oneOf()
+    any {
+      pipeReady(outcome),
+      complete(outcome),
+      completeReentrant(outcome),
+      completeBehindStop(outcome),
+    },
+    pipePending,
+    wakeSpurious,
+    wakeTwice,
+    takePollerName,
+    pipePendingWhileThePollerIsCreated,
+    stopSystem,
+    wakeAfterStop,
+    stopActor,
+    dropSource,
+    dropScheduledRun,
+    parkDelayedRun,
+    closeParkedRun,
+    tellMessage,
+  }
+
+  // The poller: only an idle poller hands a run over on a wake, so at most
+  // one run is outstanding.
+  pure val onlyIdleSchedulesOnWake = PollerStates.forall(state => wakeStep(state).schedule == (state == Idle))
+  // The poller: only the run handed over polls the future.
+  pure val onlyScheduledRunPolls = PollerStates.forall(state => pollStartStep(state).poll == (state == Scheduled))
+  // The poller: a wake during a poll hands another run over when the poll
+  // ends pending (via `pendingPollEndStep`, which the runtime uses).
+  pure val wakeDuringPollIsKept = and {
+    pendingPollEndStep(wakeStep(Polling).next).again,
+    pendingPollEndStep(wakeStep(Polling).next).next == Scheduled,
+  }
+  // The poller: a run dropped before it runs leaves the poller done and
+  // releases the future, and only the run handed over does.
+  pure val aDroppedRunReleases = and {
+    runDropStep(Scheduled) == { next: Done, release: true },
+    PollerStates.forall(state => runDropStep(state).release == (state == Scheduled)),
+  }
+  // The poller: a system stop leaves every poller done and releases now only
+  // a future that is not being polled; a poll that ends pending after the
+  // stop leaves the poller done, and its run releases the future.
+  pure val aSystemStopReleases = and {
+    PollerStates.forall(state => stopStep(state).next == Done),
+    PollerStates.forall(state => stopStep(state).release == (state == Idle or state == Scheduled)),
+    pollEndStep(Done, false) == { next: Done, again: false },
+  }
+  // The poller: a run releases the future at the end of a pending poll only
+  // when the poller is done then, which a stop during the poll leaves it,
+  // and the end moves the state and `again` flag as `pollEndStep` does.
+  pure val aRunReleasesOnlyWhenStoppedDuringItsPoll = and {
+    PollerStates.forall(state => pendingPollEndStep(state).release == (state == Done)),
+    pendingPollEndStep(stopStep(Polling).next).release,
+    PollerStates.forall(state => pendingPollEndStep(state).next == pollEndStep(state, false).next),
+    PollerStates.forall(state => pendingPollEndStep(state).again == pollEndStep(state, false).again),
+  }
+  // The poller: a done poller stays done and is not polled again.
+  pure val doneStaysDone = wakeStep(Done).next == Done and not(pollStartStep(Done).poll)
+
+  // A closed `ParkedRun` never holds a run (no `ParkedRun -> PipedRun -> PipePoller` cycle).
+  val closedParkedHoldsNoRun = parkedClosed implies parkedRuns == 0
+
+  // The function runs only in the actor, once per result it handles; every
+  // other result goes to dead letters. A future released before it
+  // completed (`released`, as by `stopSystem` or
+  // `pipePendingWhileThePollerIsCreated`) has no result, and is counted
+  // neither as a completion nor as a dead letter.
+  val everyResultRunsOrIsDeadLettered = mapRuns + deadLettered == completions
+
+  // A completed source never leaves the poller waiting.
+  val completedNeverWaits = sourceCompleted implies drive != Idle
+
+  // No poller is left with a run handed over that nothing will run.
+  val noPollerLeftScheduled = drive != Scheduled
+
+  // A stopped system leaves no pending future, whatever name its poller took.
+  val stopLeavesNoPendingFuture = pollerGone implies drive != Idle
+
+  // Only a pending future is kept; a done or dropped one is released.
+  val onlyPendingFutureIsKept = live == (if (drive == Idle) 1 else 0)
+
+  // Every failure of the function restarts the actor, and none reaches the
+  // behavior as a message.
+  val restartsOnEveryMapFailure = and {
+    starts == 1 + mapFailures,
+    signals.length() == mapFailures,
+    handled.foldl(true, (kept, message) => kept and message != MapFails),
+  }
+
+  val invariant = and {
+    onlyIdleSchedulesOnWake,
+    onlyScheduledRunPolls,
+    wakeDuringPollIsKept,
+    aDroppedRunReleases,
+    aSystemStopReleases,
+    aRunReleasesOnlyWhenStoppedDuringItsPoll,
+    noPollerLeftScheduled,
+    doneStaysDone,
+    closedParkedHoldsNoRun,
+    everyResultRunsOrIsDeadLettered,
+    completedNeverWaits,
+    onlyPendingFutureIsKept,
+    stopLeavesNoPendingFuture,
+    restartsOnEveryMapFailure,
+  }
+
+  // ActorContextPipeToSelfSpec.scala:46 "handle success".
+  run readySuccessTest =
+    init
+      .then(pipeReady(Ok))
+      .expect(handled == ["ok"] and polls == 1 and live == 0 and mapRuns == 1)
+
+  // ActorContextPipeToSelfSpec.scala:47 "handle failure".
+  run readyFailureTest =
+    init
+      .then(pipeReady(Ko))
+      .expect(handled == ["ko"] and live == 0)
+
+  // A result completed later from outside the actor.
+  run laterCompletionTest =
+    init
+      .then(pipePending)
+      .then(wakeSpurious)
+      .then(complete(Ok))
+      .then(pipePending)
+      .then(complete(Ko))
+      .expect(handled == ["ok", "ko"] and polls == 5 and live == 0)
+
+  // SupervisionSpec.scala:1582 "apply supervision to adapter function".
+  run mapFailureRestartsTest =
+    init
+      .then(pipePending)
+      .then(complete(MapFails))
+      .then(tellMessage)
+      .expect(starts == 2 and signals == ["PreRestart"] and handled == ["message"])
+
+  run readyMapFailureRestartsTest =
+    init
+      .then(pipeReady(MapFails))
+      .then(pipeReady(Ok))
+      .expect(starts == 2 and handled == ["ok"])
+
+  run reentrantWakeIsKeptTest =
+    init
+      .then(pipePending)
+      .then(completeReentrant(Ok))
+      .expect(handled == ["ok"] and polls == 3 and live == 0)
+
+  run resultBehindStopIsDeadLetteredTest =
+    init
+      .then(pipePending)
+      .then(completeBehindStop(Ok))
+      .then(tellMessage)
+      .expect(status == Stopped and handled == [] and mapRuns == 0 and deadLettered == 1)
+
+  run resultAfterStopIsDeadLetteredTest =
+    init
+      .then(pipePending)
+      .then(stopActor)
+      .then(complete(MapFails))
+      .expect(status == Stopped and starts == 1 and mapRuns == 0 and live == 0)
+
+  run duplicateWakesHandOneRunOverTest =
+    init
+      .then(pipePending)
+      .then(wakeTwice)
+      .then(complete(Ok))
+      .expect(handled == ["ok"] and polls == 3 and live == 0)
+
+  run systemStopReleasesThePendingFutureTest =
+    init
+      .then(pipePending)
+      .then(stopSystem)
+      .then(wakeAfterStop)
+      .expect(live == 0 and drive == Dropped and polls == 1 and handled == [] and mapRuns == 0)
+
+  run aFuturePipedAfterTheStopIsReleasedWhereItIsPipedTest =
+    init
+      .then(pipePending)
+      .then(stopSystem)
+      .then(pipePending)
+      .then(wakeAfterStop)
+      .expect(live == 0 and drive == Dropped and polls == 2 and handled == [] and mapRuns == 0)
+
+  run aStopReleasesThePendingFutureWhenThePollersNameWasTakenTest =
+    init
+      .then(takePollerName)
+      .then(pipePending)
+      .then(wakeSpurious)
+      .then(stopSystem)
+      .then(wakeAfterStop)
+      .expect(live == 0 and drive == Dropped and polls == 2 and handled == [] and mapRuns == 0)
+
+  // Not replayed: the test binaries' host waits for the creation, so the
+  // retries never run out there; `pipe_to_self_poller_test.rs` and
+  // `pipe_to_self_request_test.rs` fix the giving up and the release.
+  run aFuturePipedWhileThePollerIsCreatedIsReleasedAndItsResultLostTest =
+    init
+      .then(pipePendingWhileThePollerIsCreated)
+      .then(tellMessage)
+      .expect(live == 0 and drive == Dropped and polls == 1 and handled == ["message"] and mapRuns == 0 and completions == 0)
+
+  run droppedSourceReleasesFutureTest =
+    init
+      .then(pipePending)
+      .then(dropSource)
+      .then(pipeReady(Ok))
+      .expect(handled == ["ok"] and live == 0 and polls == 2)
+
+  run droppedScheduledRunReleasesFutureTest =
+    init
+      .then(pipePending)
+      .then(dropScheduledRun)
+      .expect(status == Stopped and live == 0 and drive == Dropped and polls == 1 and handled == [] and mapRuns == 0)
+
+  run delayedRunParkedBeforeCloseTest =
+    init
+      .then(pipePending)
+      .then(stopSystem)
+      .then(pipePending)
+      .then(parkDelayedRun)
+      .then(closeParkedRun)
+      .expect(live == 0 and drive == Dropped and parkedClosed and parkedRuns == 0)
+
+  run delayedRunRefusedAfterCloseTest =
+    init
+      .then(pipePending)
+      .then(stopSystem)
+      .then(pipePending)
+      .then(closeParkedRun)
+      .then(parkDelayedRun)
+      .expect(live == 0 and drive == Dropped and parkedClosed and parkedRuns == 0)
+}

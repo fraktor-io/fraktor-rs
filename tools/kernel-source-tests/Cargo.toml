@@ -1,0 +1,47 @@
+[package]
+name = "kernel-source-tests"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Builds the kernel's source as a library of its own and runs its unit tests without std, linking the test host (#1021, #964, #931 S10)."
+
+# The kernel's source as this crate's library. The root (src/lib.rs) loads the
+# same `kernel` module tree `fraktor-actor-kernel` builds (#950); its unit
+# tests then link the test host instead of a host the product defines.
+[lib]
+path = "src/lib.rs"
+
+# The kernel crate's features. `scripts/check_kernel_source_tests_manifest.py`
+# keeps this list and the dependencies below in step with fraktor-actor-kernel.
+[features]
+default = []
+blocking-api = []
+test-support = []
+
+[dependencies]
+fraktor-actor-kernel-domain = { path = "../../crates/fraktor-actor-kernel-domain" }
+fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
+linkme = "=0.3.38"
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once", "portable_atomic"] }
+
+[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
+portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
+
+[target.'cfg(not(target_has_atomic = "64"))'.dependencies]
+critical-section = { version = "1.2", default-features = false }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+itf = "0.4.0"
+kernel-test-host = { path = "../kernel-test-host" }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+
+# A resolution of its own: the root workspace never sees the test host, whose
+# `links` would collide with the bundle's (docs/design/issue-1021-kernel-test-host.md).
+[workspace]
+
+[profile.dev]
+debug = 0

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanin_merge_variants
+domain_code: FMV
+requirements:
+- id: SRS-FMV-000
+  parent: null
+  title: Pekko v2.0.0 との Merge 系 7 変種互換
+  description: Merge・MergePreferred・MergePrioritized/N・MergeLatest・MergeSequence・MergeSorted
+    の入力選択・完了規則・異常検出が Apache Pekko v2.0.0 と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:76-438
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:543-602
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1548-1680
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/MergeLatest.scala:34-98
+- id: SRS-FMV-001
+  parent: SRS-FMV-000
+  title: MergePreferred の優先選択と MergePrioritized の有効入力選択
+  description: MergePreferred は preferred 入力を最優先し、MergePrioritized は利用可能かつ正重みの入力のみを選択すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:225-435
+- id: SRS-FMV-002
+  parent: SRS-FMV-000
+  title: MergeLatest の初回全揃いと MergeSequence の単調連番検証
+  description: MergeLatest は全入力初回到着後のみ放出し、MergeSequence は 0 起算連番を守り逆行や欠落で失敗終了すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/MergeLatest.scala:47-98
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1589-1680

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: restart_retry_backoff
+domain_code: SRR
+requirements:
+- id: EARS-SRR-001
+  parent: SRS-SRR-001
+  pattern: ubiquitous
+  text: RestartWithBackoffLogic は、常に restartCount を 0 以上かつ maxRestarts 以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:305-322
+- id: EARS-SRR-002
+  parent: SRS-SRR-001
+  pattern: unwanted
+  text: もし finishing 状態または resetDeadline 未超過で maxRestarts に到達した状態で終了が起きた場合、RestartWithBackoffLogic は再起動を予約しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:277-283
+- id: EARS-SRR-003
+  parent: SRS-SRR-002
+  pattern: ubiquitous
+  text: RetryFlowCoordinator は、常に単一要素に対する再試行回数 retryNo を 0 以上かつ maxRetries 以下に制限しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:108-152
+- id: EARS-SRR-004
+  parent: SRS-SRR-002
+  pattern: state_driven
+  text: RetryFlowCoordinator に進行中要素が存在する状態の間、ステージは外部上流完了を受信しても進行中要素の放出完了までステージを完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:77-80
+  - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:136-144

@@ -1,0 +1,38 @@
+{
+  "issue": 1283,
+  "behavior": "Index の比較関数と、キーと値の Ord・PartialEq・Clone から同じ Index を読んでも戻る。比較関数の中で同じ Index に書くと、その書き込みは残り、外側の書き込みは新しい表でやり直す",
+  "spec": "crates/fraktor-actor/specs/index_reentry.qnt",
+  "module": "index_reentry",
+  "run": "nestedReadFromTheComparatorReturnsTest",
+  "replay": "index-reentry",
+  "evidence": {
+    "operation": "worker のスレッドが Index<u8, u8> に put・remove をし、比較関数の中から同じ Index を読み（value_iterator）、書く（put・remove）",
+    "observation": "比較関数が走る間、呼び手は Index のロックを持たない。入れ子の読み出しは戻り、入れ子の書き込みが公開されると外側の書き込みは写し直してやり直し、どちらの書き込みも残る",
+    "reach": {
+      "seed": "0x1283",
+      "samples": 50,
+      "steps": 25,
+      "detail": "quint (mbt) の index_mbt が index_reentry.qnt を seed 0x1283・50 試行・最大 25 段の乱択で Rust の Index に再生し、比較関数の中の読み出しと書き込みを含む各段の状態がモデルと一致した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078278"
+    },
+    "rust": {
+      "target": "bug-1283",
+      "replay": "index-reentry-mutants",
+      "detail": "index_mbt_rejects_each_mutant が、比較関数をロックの中で走らせる user-code-under-the-lock（holdsLock の差）と、古い表を新しい表の上に公開する publish-over-a-newer-table（present か結果の差）の 2 つの変異のトレースを、同じ seed で最初に違う段で退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078278"
+    },
+    "quint": {
+      "target": "bug-1283",
+      "run": "bugUserCodeUnderTheLockTest",
+      "invariant": "noUserCodeUnderTheLock",
+      "detail": "修正前を表す beginBugUnderTheLock は比較関数をロックの中で呼び、noUserCodeUnderTheLock と invariant が破れることを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47568762578/job/145826487643"
+    },
+    "before_fix": {
+      "target": "bug-1283",
+      "replay": "index-reentry-mutants",
+      "detail": "変異 user-code-under-the-lock は、比較関数をロックの中で呼ぶ修正前の形を表し、比較関数に入った段で holdsLock=true を期待する。実装はロックを持たないため、index_mbt_rejects_each_mutant が同じ seed でその段の holdsLock の差で再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078278"
+    }
+  }
+}

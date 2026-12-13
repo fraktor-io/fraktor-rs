@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/control_aware_mailbox.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/dispatch/control_aware_mailbox_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": ["control-aware-mailbox-mutants"],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-actor/tests/control_aware_mailbox_traces.json",
+  "test": "kernel_crate::kernel::dispatch::message_queue::tests::control_aware_mailbox_mbt_test::control_aware_mailbox_replays_the_runs",
+  "excluded_runs": {
+    "bugControlLifoTest": "バグの action を使う負の対照の run。再生にはその手が無く、同じ欠陥は変異の fixture として control-aware-mailbox-mutants が退ける（quint test が検査する）",
+    "bugExceedsCapacityTest": "バグの action を使う負の対照の run。再生にはその手が無く、同じ欠陥は変異の fixture として control-aware-mailbox-mutants が退ける（quint test が検査する）",
+    "bugNormalBeforeControlTest": "バグの action を使う負の対照の run。再生にはその手が無く、同じ欠陥は変異の fixture として control-aware-mailbox-mutants が退ける（quint test が検査する）",
+    "bugReusesRejectedIdTest": "拒否済みの番号を再利用するバグ専用の action を使う。control-aware-mailbox-mutants が通常の action を使う変異の fixture で同じ欠陥を退ける"
+  }
+}

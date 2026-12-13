@@ -1,0 +1,18 @@
+{
+  "issue": 2271,
+  "behavior": "classic ActorSystem は同じ typed adapter を返し続ける。typed ハンドルを破棄しても系は動き、typed からの明示的な terminate と classic 所有者の Drop は元の系を終了する。",
+  "spec": "crates/fraktor-actor-typed/specs/classic_actor_system_to_typed.qnt",
+  "module": "classic_actor_system_to_typed",
+  "run": "sameInstanceTest",
+  "replay": "classic-actor-system-to-typed",
+  "evidence": {
+    "operation": "同名の classic 系を二つ立て、それぞれの変換、round-trip、typed ハンドルの破棄、明示終了、classic 所有者の破棄を実行する。",
+    "observation": "同一系の変換は Arc の同一性を保ち、別の系の adapter は異なる。classic 系の終了 future は明示終了と所有者の破棄で完了する。",
+    "pending": {
+      "reach": "同じ Rust 再生で sameInstanceTest、keepsCacheTest、terminateTest、dropOwnerTest を通す。CI の実行結果はまだない。",
+      "quint": "adapter の再生成と typed ハンドル破棄による終了を負の対照にする。CI の実行結果はまだない。",
+      "rust": "負の対照の adapt(\"a\") は adapter 2 と 1、dropView(\"a\") は終了済みと稼働中で初めて食い違う。CI の実行結果はまだない。",
+      "before_fix": "AdapterSpec の同一インスタンスの試験は to_typed が未実装のため E0599 でコンパイルできなかった。"
+    }
+  }
+}

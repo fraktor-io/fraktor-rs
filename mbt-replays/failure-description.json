@@ -1,0 +1,11 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/failure_description.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/failure_description_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "failure_description_mbt_test",
+  "test": "failure_description_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/failure_description_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

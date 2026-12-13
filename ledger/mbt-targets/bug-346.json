@@ -1,0 +1,18 @@
+{
+  "issue": 346,
+  "behavior": "同時に2本の shutdown_metrics が走るとき、報告のスレッドを join しない2本目も、スレッドが終わるまで待ってから返る",
+  "spec": "crates/fraktor-testkit/specs/console_reporter.qnt",
+  "module": "console_reporter",
+  "run": "concurrentShutdownWaitsForTheJoinTest",
+  "replay": "console-reporter-runs",
+  "evidence": {
+    "operation": "報告のスレッドが動いている MetricsKit に、A が shutdown_metrics を呼んで join に入ったあと、B も shutdown_metrics を呼ぶ",
+    "observation": "B はスレッドが最後の報告を終えて A の join が返るまで返らない。A と B が返ったあとに報告は出ない",
+    "pending": {
+      "reach": "console-reporter-runs が concurrentShutdownWaitsForTheJoinTest を本物の MetricsKit で再生する。CI の記録はまだない",
+      "quint": "変異 concurrent_stop_returns_early（lookAtTheThread の Joining => Returned）は scripts/quint_fixtures/console_reporter.py の書き換えで作り、仕様の run にはしていない。手元の quint run --invariant=noReportOnceACallReturned（seed 0x346、2000 本×20 手）で、変異は不変条件を破り、元の仕様は破らないことを確かめた。CI の記録はまだない",
+      "rust": "再生 console-reporter-mutants の console_reporter_rejects_each_mutant が、変異の concurrentShutdownWaitsForTheJoinTest を、最後の段で B の呼び出しが返っていない食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#529 の前）の実装は、JoinHandle を取れた呼び出しだけが join し、取れなかった2本目は待たずに返った（#346 の本文）。変異はこの形を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

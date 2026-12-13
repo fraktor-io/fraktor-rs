@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: port_protocol
+domain_code: SPP
+requirements:
+  - id: EARS-SPP-001
+    parent: SRS-SPP-001
+    pattern: ubiquitous
+    text: 接続のポート状態は、常に InReady・Pulling・OutReady・Pushing のうち高々 1 つだけを真に保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+  - id: EARS-SPP-002
+    parent: SRS-SPP-001
+    pattern: ubiquitous
+    text: 上流ポートは、常に下流から pull が配送されて OutReady になった後にのみ要素を push しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:720-728
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+  - id: EARS-SPP-003
+    parent: SRS-SPP-002
+    pattern: state_driven
+    text: 入力ポートがキャンセル済みの状態の間、GraphInterpreter はその接続に対して onPush を配送しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:655-673
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+  - id: EARS-SPP-004
+    parent: SRS-SPP-002
+    pattern: event_driven
+    text: 入力ポートが未キャンセルかつ未配送の push が存在する接続で上流が complete または fail を呼んだとき、GraphInterpreter は保留中の push を先に配送してから完了または失敗を配送しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:674-694
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-917
+  - id: EARS-SPP-005
+    parent: SRS-SPP-002
+    pattern: ubiquitous
+    text: GraphInterpreter は、常に同一接続への完了・失敗・キャンセルの終端通知を高々 1 回かつ互いに排他的に配送しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:663-694
+  - id: EARS-SPP-006
+    parent: SRS-SPP-002
+    pattern: event_driven
+    text: 上流が fail により InFailed フラグを立てたとき、GraphInterpreter は同時に OutClosed フラグを立てて出力ポートを閉じなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:900-917
+  - id: EARS-SPP-007
+    parent: SRS-SPP-003
+    pattern: event_driven
+    text: 接続が chasedPush スロットにある状態で上流が complete または fail を呼んだとき、GraphInterpreter は chasedPush を空にして接続をイベントキューへ戻し保留要素の後に終端信号を配送しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-917
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:111-129
+  - id: EARS-SPP-008
+    parent: SRS-SPP-003
+    pattern: event_driven
+    text: 接続が chasedPull スロットにある状態で下流が cancel を呼んだとき、GraphInterpreter は chasedPull を空にして接続をイベントキューへ戻し上流へ cancel を配送しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:877-882
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:920-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-109

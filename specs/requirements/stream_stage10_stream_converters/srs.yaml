@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_stream_converters
+domain_code: SSC
+requirements:
+- id: SRS-SSC-000
+  parent: null
+  title: Pekko v2.0.0 との StreamConverters（ブロッキングの InputStream・OutputStream との橋渡し）互換
+  description: asInputStream と asOutputStream の待ち行列と許可、fromInputStream と fromOutputStream の資源の開閉と IOResult が Pekko v2.0.0
+    と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/StreamConverters.scala:56-115
+- id: SRS-SSC-001
+  parent: SRS-SSC-000
+  title: asInputStream の待ち行列と読み手
+  description: maxBuffer + 2 の待ち行列に Initialized と終端通知の枠を残して pull し、読み切ったチャンクだけを知らせ、ステージの停止で読み手を失敗で起こすこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:53-256
+- id: SRS-SSC-002
+  parent: SRS-SSC-000
+  title: asOutputStream の許可と書き手
+  description: 未送出の書き込みを maxBuffer 以下に抑え、ステージの停止で書き手を IOException で起こすこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:37-123
+- id: SRS-SSC-003
+  parent: SRS-SSC-000
+  title: fromInputStream と fromOutputStream の資源
+  description: 資源のストリームを1回だけ閉じ、先に失敗した IOResult を後から上書きしないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:40-142
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:35-104

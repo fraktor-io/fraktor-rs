@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: throttle_token_bucket
+domain_code: STH
+requirements:
+- id: EARS-STH-001
+  parent: SRS-STH-001
+  pattern: ubiquitous
+  text: Throttle のトークンバケットは、常に残トークン数を 0 以上かつ実効バースト上限以下に保たなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/util/TokenBucket.scala:55-68
+- id: EARS-STH-002
+  parent: SRS-STH-001
+  pattern: event_driven
+  text: Enforcing モードでトークン不足が発生したとき、Throttle は遅延タイマーを予約せず即座に RateExceededException
+    で失敗しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:94-96
+  - stream/src/main/scala/org/apache/pekko/stream/ThrottleMode.scala:34-50
+- id: EARS-STH-003
+  parent: SRS-STH-001
+  pattern: state_driven
+  text: Shaping モードの遅延タイマーが稼働中かつ要素を保持している状態の間、Throttle は上流完了を受信しても保持要素を放出するまでステージを完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:69-72
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:105-109
+- id: EARS-STH-004
+  parent: SRS-STH-001
+  pattern: event_driven
+  text: costCalculation が失敗し監督指示が Resume または Restart であったとき、Throttle はトークンバケットをリセットせず当該要素のみをスキップしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/Throttle.scala:76-90

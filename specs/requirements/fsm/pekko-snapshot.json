@@ -1,0 +1,141 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala": {
+      "cases": [
+        {
+          "line": 120,
+          "name": "unlock the lock"
+        },
+        {
+          "line": 171,
+          "name": "log termination"
+        },
+        {
+          "line": 189,
+          "name": "run onTermination upon ActorRef.stop()"
+        },
+        {
+          "line": 209,
+          "name": "run onTermination with updated state upon stop(reason, stateData)"
+        },
+        {
+          "line": 224,
+          "name": "cancel all timers when terminated"
+        },
+        {
+          "line": 263,
+          "name": "log events and transitions if asked to do so"
+        },
+        {
+          "line": 315,
+          "name": "fill rolling event log and hand it out"
+        },
+        {
+          "line": 335,
+          "name": "allow transforming of state results"
+        },
+        {
+          "line": 354,
+          "name": "allow cancelling stateTimeout by issuing forMax(Duration.Inf)"
+        }
+      ],
+      "lines": 390
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/FSMTimingSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "receive StateTimeout"
+        },
+        {
+          "line": 45,
+          "name": "cancel a StateTimeout"
+        },
+        {
+          "line": 55,
+          "name": "cancel a StateTimeout when actor is stopped"
+        },
+        {
+          "line": 64,
+          "name": "allow StateTimeout override"
+        },
+        {
+          "line": 77,
+          "name": "receive single-shot timer"
+        },
+        {
+          "line": 88,
+          "name": "resubmit single-shot timer"
+        },
+        {
+          "line": 102,
+          "name": "correctly cancel a named timer"
+        },
+        {
+          "line": 115,
+          "name": "not get confused between named and state timers"
+        },
+        {
+          "line": 131,
+          "name": "receive and cancel a repeated timer"
+        },
+        {
+          "line": 142,
+          "name": "notify unhandled messages"
+        }
+      ],
+      "lines": 302
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala": {
+      "cases": [
+        {
+          "line": 83,
+          "name": "not trigger onTransition for stay"
+        },
+        {
+          "line": 92,
+          "name": "notify listeners"
+        },
+        {
+          "line": 106,
+          "name": "not fail when listener goes away"
+        },
+        {
+          "line": 121,
+          "name": "remove stopped listeners"
+        },
+        {
+          "line": 143,
+          "name": "make previous and next state data available in onTransition"
+        },
+        {
+          "line": 151,
+          "name": "trigger transition event when goto() the same state"
+        },
+        {
+          "line": 168,
+          "name": "not trigger transition event on stay()"
+        },
+        {
+          "line": 180,
+          "name": "not leak memory in nextState"
+        }
+      ],
+      "lines": 206
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala": {
+      "lines": 753
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/FSM.scala": {
+      "lines": 1026
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala": {
+      "lines": 450
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala": {
+      "lines": 534
+    }
+  },
+  "ref": "v2.0.0"
+}

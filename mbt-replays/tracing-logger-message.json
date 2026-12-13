@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/tracing_logger_message.qnt",
+  "source": "crates/fraktor-actor/tests/tracing_logger_message_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "tracing_logger_message_mbt_test",
+  "job": "check",
+  "step": "cargo test (tracing logger)",
+  "generator": "scripts/quint_fixtures/tracing_logger_message.py",
+  "role": "positive",
+  "negative_controls": [
+    "tracing-logger-message-mutants"
+  ],
+  "test": "tracing_logger_message_replays_every_run_of_the_spec",
+  "fixture": "crates/fraktor-actor/tests/tracing_logger_message_traces.json"
+}

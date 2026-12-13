@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: switch_map
+domain_code: SSM
+requirements:
+- id: EARS-SSM-001
+  parent: SRS-SSM-001
+  pattern: event_driven
+  text: 上流が新しい Source を出したとき、switchMap は現在の部分ストリームを取り消してから新しい部分ストリームへ切り替えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-95
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
+- id: EARS-SSM-002
+  parent: SRS-SSM-001
+  pattern: unwanted
+  text: もし取り消した前の部分ストリームの要素が切り替えの後に届いた場合、switchMap はそれを下流へ渡さずに捨てなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:86-88
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:97-115
+- id: EARS-SSM-003
+  parent: SRS-SSM-002
+  pattern: state_driven
+  text: 最後の部分ストリームが活動中の間、switchMap は上流が完了しても完了しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:65
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-109
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:117-120
+- id: EARS-SSM-004
+  parent: SRS-SSM-002
+  pattern: event_driven
+  text: 上流か部分ストリームか関数の失敗、または下流の取り消しでステージが止まったとき、switchMap は現在の部分ストリームを取り消さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:131
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:122-129
+- id: EARS-SSM-005
+  parent: SRS-SSM-001
+  pattern: ubiquitous
+  text: switchMap は、常に上流が完了するまで上流を pull し続けて背圧をかけないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:54-63
+- id: EARS-SSM-006
+  parent: SRS-SSM-001
+  pattern: unwanted
+  text: もし取り消した前の部分ストリームの完了の知らせが切り替えの後に届いた場合、switchMap は現在の部分ストリームを外さないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:107-112
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:117-120

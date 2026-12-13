@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/fraktor-remote-kernel-domain/*",
+    "crates/fraktor-remote-kernel/src/kernel/handshake/handshake_transport_settings.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/RemoteDomain.lean",
+    "tools/lean/RemoteDomain/*"
+  ],
+  "axioms_file": "RemoteDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-remote-kernel-domain",
+    "start_from": "crate::framing::tcp_magic::TcpMagic::new,crate::framing::tcp_magic::TcpMagic::connection_header,crate::framing::tcp_magic::TcpMagic::bytes,crate::framing::tcp_magic::TcpMagic::is_accepted_by,crate::framing::tcp_magic::TcpMagic::DEFAULT,crate::framing::tcp_magic::TcpMagic::LEGACY,crate::framing::stream_id::StreamId::from_byte,crate::framing::stream_id::StreamId::to_byte,crate::framing::frame_limits::FrameLimits::new,crate::framing::frame_limits::FrameLimits::limit_for,crate::framing::frame_limits::FrameLimits::DEFAULT,crate::framing::frame_limits::FrameLimits::remaining_after,crate::framing::frame_length::FrameLength::decode,crate::framing::frame_length::FrameLength::encode_header,crate::framing::frame_length::FrameLength::value,crate::envelope_header::le_word::LeWord::encode,crate::envelope_header::le_word::LeWord::decode,crate::envelope_header::fixed_header::FixedHeader::encode,crate::envelope_header::fixed_header::FixedHeader::decode,crate::envelope_header::fixed_header::FixedHeader::has_metadata,crate::envelope_header::header_tag::HeaderTag::compressed,crate::envelope_header::header_tag::HeaderTag::is_compressed,crate::envelope_header::header_tag::HeaderTag::compressed_index,crate::envelope_header::wire_type::WireType::from_bits,crate::envelope_header::wire_type::WireType::bits,crate::envelope_header::proto_key::ProtoKey::new,crate::envelope_header::proto_key::ProtoKey::decode,crate::envelope_header::proto_key::ProtoKey::raw,crate::envelope_header::proto_key::ProtoKey::field,crate::envelope_header::proto_key::ProtoKey::wire_type,crate::envelope_header::varint::Varint::decode,crate::envelope_header::varint::Varint::encode,crate::envelope_header::proto_field::ProtoField::read,crate::envelope_header::key_set::KeySet::with,crate::envelope_header::key_set::KeySet::contains_all,crate::envelope_header::key_set::KeySet::from_bits,crate::envelope_header::key_set::KeySet::EMPTY,crate::envelope_header::key_set::KeySet::UNIQUE_ADDRESS,crate::envelope_header::key_set::KeySet::ADDRESS,crate::envelope_header::control_manifest::ControlManifest::from_byte,crate::envelope_header::control_manifest::ControlManifest::to_byte,crate::envelope_header::control_manifest::ControlManifest::required_outer,crate::envelope_header::control_manifest::ControlManifest::has_destination,crate::handshake::handshake_phase::HandshakePhase::deadline_armed,crate::handshake::handshake_phase::HandshakePhase::retry_armed,crate::handshake::handshake_phase::HandshakePhase::is_running,crate::handshake::handshake_phase::HandshakePhase::passes_user_messages,crate::handshake::handshake_phase::HandshakePhase::on_first_pull,crate::handshake::handshake_phase::HandshakePhase::on_peer_known,crate::handshake::handshake_phase::HandshakePhase::on_deadline,crate::handshake::handshake_phase::HandshakePhase::on_stop,crate::handshake::handshake_phase::HandshakePhase::callback_deadline,crate::handshake::handshake_phase::HandshakePhase::callback_action,crate::handshake::handshake_phase::HandshakePhase::input_disposition,crate::handshake::handshake_acceptance::HandshakeAcceptance::completes,crate::handshake::handshake_acceptance::HandshakeAcceptance::registers,crate::handshake::handshake_acceptance::HandshakeAcceptance::renews,crate::handshake::handshake_acceptance::HandshakeAcceptance::records_use,crate::handshake::handshake_acceptance::HandshakeAcceptance::delivers,crate::compression_table::table_version::TableVersion::new,crate::compression_table::table_version::TableVersion::from_wire,crate::compression_table::table_version::TableVersion::next,crate::compression_table::table_version::TableVersion::value,crate::compression_table::inbound_table_versions::InboundTableVersions::new,crate::compression_table::inbound_table_versions::InboundTableVersions::active,crate::compression_table::inbound_table_versions::InboundTableVersions::next_version,crate::compression_table::inbound_table_versions::InboundTableVersions::old_versions,crate::compression_table::inbound_table_versions::InboundTableVersions::is_advertising,crate::compression_table::inbound_table_versions::InboundTableVersions::resends,crate::compression_table::inbound_table_versions::InboundTableVersions::start_advertisement,crate::compression_table::inbound_table_versions::InboundTableVersions::promote,crate::compression_table::inbound_table_versions::InboundTableVersions::confirm,crate::compression_table::inbound_table_versions::InboundTableVersions::on_resend_tick,crate::compression_table::inbound_table_versions::InboundTableVersions::select,crate::compression_table::inbound_table_versions::InboundTableVersions::resolve,crate::compression_table::compression_index::CompressionIndex::lookup,crate::compression_table::compression_index::CompressionIndex::is_gapless,crate::compression_table::count_min_bucket::CountMinBucket::index,crate::handshake::liveness_probe_interval::LivenessProbeInterval::is_enabled,crate::handshake::liveness_probe_interval::LivenessProbeInterval::nanos",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RemoteDomain.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/RemoteDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/RemoteDomain/Funs.lean"
+      }
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+backoff: restart 1 waited at least the initial delay
+backoff: restart 2 waited at least double the initial delay
+backoff: service is ready

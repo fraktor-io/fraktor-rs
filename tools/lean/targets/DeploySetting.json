@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/deploy_setting.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/DeploySetting.lean",
+    "tools/lean/DeploySetting/*"
+  ],
+  "axioms_file": "DeploySetting/Axioms.lean",
+  "extract": null
+}

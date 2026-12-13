@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The typed inputs to serialization configuration.
+
+use alloc::{string::String, vec::Vec};
+
+use crate::kernel::actor::setup::Setup;
+
+use super::{
+  boolean_serializer::BooleanSerializer, byte_string_serializer::ByteStringSerializer, int_serializer::IntSerializer,
+  long_serializer::LongSerializer, string_serializer::StringSerializer, ByteArraySerializer, SerializerId,
+};
+
+// The `serializers` section of Pekko's `reference.conf` without the Java
+// serializer.
+const REFERENCE_SERIALIZERS: [(&str, &str); 6] = [
+  ("bytes", ByteArraySerializer::NAME),
+  ("primitive-long", LongSerializer::NAME),
+  ("primitive-int", IntSerializer::NAME),
+  ("primitive-string", StringSerializer::NAME),
+  ("primitive-bytestring", ByteStringSerializer::NAME),
+  ("primitive-boolean", BooleanSerializer::NAME),
+];
+
+// The `serialization-bindings` section of Pekko's `reference.conf`, in its
+// order, without the `java.io.Serializable` row.
+const REFERENCE_BINDINGS: [(&str, &str); 12] = [
+  ("[B", "bytes"),
+  ("java.lang.String", "primitive-string"),
+  ("org.apache.pekko.util.ByteString$ByteString1C", "primitive-bytestring"),
+  ("org.apache.pekko.util.ByteString$ByteString1", "primitive-bytestring"),
+  ("org.apache.pekko.util.ByteString$ByteString2", "primitive-bytestring"),
+  ("org.apache.pekko.util.ByteString$ByteStrings", "primitive-bytestring"),
+  ("java.lang.Long", "primitive-long"),
+  ("scala.Long", "primitive-long"),
+  ("java.lang.Integer", "primitive-int"),
+  ("scala.Int", "primitive-int"),
+  ("java.lang.Boolean", "primitive-boolean"),
+  ("scala.Boolean", "primitive-boolean"),
+];
+
+// The `serialization-identifiers` section of Pekko's `reference.conf`
+// without the Java serializer.
+const REFERENCE_IDENTIFIERS: [(&str, SerializerId); 6] = [
+  (ByteArraySerializer::NAME, SerializerId::BYTES),
+  (LongSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_LONG),
+  (IntSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_INT),
+  (StringSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_STRING),
+  (ByteStringSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_BYTESTRING),
+  (BooleanSerializer::IDENTIFIER_KEY, SerializerId::PRIMITIVE_BOOLEAN),
+];
+
+/// Maps serializer aliases to factories and message type names to aliases.
+#[derive(Clone, Debug)]
+pub struct SerializationSettings {
+  pub(super) serializers: Vec<(String, String)>,
+  pub(super) bindings: Vec<(String, String)>,
+  identifiers: Vec<(String, SerializerId)>,
+}
+
+impl SerializationSettings {
+  /// Sets the factory name for a serializer alias.
+  pub fn with_serializer(mut self, alias: &str, factory_name: &str) -> Self {
+    Self::set(&mut self.serializers, alias, factory_name);
+    self
+  }
+
+  /// Sets the serializer alias for a type name. The alias `"none"` removes the binding.
+  pub fn with_binding(mut self, type_name: &str, alias: &str) -> Self {
+    Self::set(&mut self.bindings, type_name, alias);
+    self
+  }
+
+  /// Sets the wire identifier under a key of `serialization-identifiers`.
+  ///
+  /// The built-in byte-array serializer reads the key of its class name and
+  /// each primitive serializer reads its key such as `"primitive-long"`.
+  pub fn with_identifier(mut self, key: &str, id: SerializerId) -> Self {
+    if let Some((_, existing)) = self.identifiers.iter_mut().find(|(name, _)| name == key) {
+      *existing = id;
+    } else {
+      self.identifiers.push((String::from(key), id));
+    }
+    self
+  }
+
+  pub(super) fn identifier(&self, key: &str) -> Option<SerializerId> {
+    self.identifiers.iter().find(|(name, _)| name == key).map(|(_, id)| *id)
+  }
+
+  fn entries(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+    rows.iter().map(|(key, value)| (String::from(*key), String::from(*value))).collect()
+  }
+
+  fn set(entries: &mut Vec<(String, String)>, key: &str, value: &str) {
+    if let Some((_, existing)) = entries.iter_mut().find(|(name, _)| name == key) {
+      *existing = String::from(value);
+    } else {
+      entries.push((String::from(key), String::from(value)));
+    }
+  }
+}
+
+impl Default for SerializationSettings {
+  fn default() -> Self {
+    Self {
+      serializers: Self::entries(&REFERENCE_SERIALIZERS),
+      bindings: Self::entries(&REFERENCE_BINDINGS),
+      identifiers: REFERENCE_IDENTIFIERS.iter().map(|(key, id)| (String::from(*key), *id)).collect(),
+    }
+  }
+}
+
+impl Setup for SerializationSettings {}

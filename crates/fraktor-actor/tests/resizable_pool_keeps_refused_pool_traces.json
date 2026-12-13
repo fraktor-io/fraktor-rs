@@ -1,0 +1,4 @@
+{
+"refusedInitialResizeTest":[{"action":"initRefusedAtStart","pool":{"counter":{"#bigint":"1"},"delivered":{"#bigint":"0"},"emptied":false,"headAlive":true,"inProgress":false,"mode":{"tag":"KeepsRefusedPool","value":{"#tup":[]}},"pending":false,"refusedAtStart":true,"resizeRefused":false,"routees":{"#bigint":"0"},"sent":{"#bigint":"0"},"sentWhileEmpty":{"#bigint":"0"}}}],
+"resizerThrowingAtStartTest":[{"action":"initThrowingResizer","pool":{"counter":{"#bigint":"1"},"delivered":{"#bigint":"0"},"emptied":false,"headAlive":true,"inProgress":false,"mode":{"tag":"KeepsRefusedPool","value":{"#tup":[]}},"pending":false,"refusedAtStart":true,"resizeRefused":false,"routees":{"#bigint":"0"},"sent":{"#bigint":"0"},"sentWhileEmpty":{"#bigint":"0"}}}]
+}

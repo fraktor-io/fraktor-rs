@@ -1,0 +1,26 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_supervision.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-supervision-parent-logs-typed-actor-failed",
+    "typed-supervision-mismatched-type-caught-mutant",
+    "typed-supervision-restart-before-children-stop-mutant",
+    "typed-supervision-unlimited-start-restart-loops-mutant",
+    "typed-supervision-dropped-without-input-mutant",
+    "typed-supervision-bypassed-message-unsupervised-mutant",
+    "typed-supervision-unowned-signal-swallowed-mutant",
+    "typed-supervision-start-limit-counts-from-zero-mutant",
+    "typed-supervision-unlimited-chain-restarts-mutant"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "typed_supervision_mbt_test",
+  "test": "typed_supervision_replays_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_supervision_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

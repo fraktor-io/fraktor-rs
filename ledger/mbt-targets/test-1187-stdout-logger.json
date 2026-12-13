@@ -1,0 +1,19 @@
+{
+  "issue": 1187,
+  "tracking_issue": 1187,
+  "behavior": "系の event stream は原典 LoggingBus どおり、系の開始で StandardOutLogger を pekko.stdout-loglevel で購読させ（startStdoutLogger）、系が始まった時点で外し（startDefaultLoggers、設定で名指しされていれば外さない）、既定の logger を止めるときに付け直す（stopDefaultLoggers）",
+  "spec": "crates/fraktor-actor/specs/stdout_logger.qnt",
+  "module": "stdout_logger",
+  "run": "systemLifeTest",
+  "replay": "stdout-logger",
+  "evidence": {
+    "operation": "系から作った event stream に startStdoutLogger（Warning）、end_startup_logging（Info）、stop_default_loggers の順で呼ぶ",
+    "observation": "StandardOutLogger は Error・Warning の channel を購読し、開始の終わりで全部外れ、停止で Error・Warning に戻る。保存した level は Warning、Info、Warning と移る",
+    "pending": {
+      "reach": "再生 stdout-logger が3本の正の run を本物の event stream で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異3つ（keep_after_start・default_keeps・no_resetup）は bug*Test の run で expect を示す。CI の記録はまだない",
+      "rust": "再生 stdout-logger-mutants が各変異の run を退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "bug の修正ではない（#1187 は移植の issue）。修正前の kernel には StandardOutLogger を購読させる経路が無く、どの run も最初の startStdoutLogger で食い違う"
+    }
+  }
+}

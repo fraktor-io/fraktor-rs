@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: routing
+domain_code: ROU
+requirements:
+  - id: SRS-ROU-000
+    parent: null
+    title: Pekko v2.0.0 との Routing 振る舞い互換
+    description: Pool・Group・Resizer・起動ハンドオフ・選択再入・メールボックス選択・Listeners について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:1-218
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:1-457
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:1-378
+      - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:1-62
+  - id: SRS-ROU-001
+    parent: SRS-ROU-000
+    title: Pool routee の既定監督戦略（Escalate）と全 routee 再起動
+    description: 監督戦略を明示しない Pool では初期 routee および AdjustPoolSize で増員された routee の失敗が親へエスカレートされ、親によるヘッド再起動時に全 routee が再起動されること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:180-182
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-317
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:185-204
+  - id: SRS-ROU-002
+    parent: SRS-ROU-000
+    title: ResizablePool の初期リサイズ・周期起動・クランプ・空プール維持
+    description: Resizer 付き Pool はヘッド開始前に初期リサイズを行い、通常メッセージのみで周期リサイズを起動し、AdjustPoolSize を上下限へクランプし、全 routee 停止時もヘッドを停止しないこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-372
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:249-250
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ResizerSpec.scala:138-282
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
+  - id: SRS-ROU-003
+    parent: SRS-ROU-000
+    title: RoutedActorCell の起動時ハンドオフと配送順序保証
+    description: ルータの起動中は起動キューの排出完了まで経路配送を解放せず、切替後は起動キューのメッセージが後続の経路配送より先に届く順序を保つこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-249
+      - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-281
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-129
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:206-220
+  - id: SRS-ROU-004
+    parent: SRS-ROU-000
+    title: ルータの配送と routee 一覧の更新
+    description: ルータは選択中の再入送信を配送し、NoRoutee と Broadcast をそれぞれの配送規則に従って処理する。選択ロジックの実行と一覧から外れた routee の参照の解放は、内部ロックの外で行う。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:64-144
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:168-171
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
+  - id: SRS-ROU-005
+    parent: SRS-ROU-000
+    title: ルータおよび routee のメールボックス選択と生成拒否時の整合
+    description: Pool および Group のヘッドと routee に対して dispatcher・actor・mailbox の要件検証を行い、routee の deployment 拒否またはキュー生成失敗時は生成全体を拒否し動的増員時はヘッドを失敗させること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-708
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:739-762
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:157-200
+      - actor/src/main/scala/org/apache/pekko/dispatch/Mailboxes.scala:314-321
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-128
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:203-215
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:212-215
+  - id: SRS-ROU-006
+    parent: SRS-ROU-000
+    title: Listeners の購読順序（ActorRef.compareTo 昇順）と重複抑止
+    description: Listeners ブロードキャスタは Listen の登録順に依らず ActorRef.compareTo の昇順かつ重複なしで購読者を走査し、Deafen で購読者を外すこと。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:40-60
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:127-131
+      - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
+  - id: SRS-ROU-007
+    parent: SRS-ROU-000
+    title: コードで与えた Deploy と Props・deployment の節との重ね合わせ
+    description: Props.withDeploy はコードの Deploy を Props の Deploy に withFallback で重ね、生成時は deployment の節の router を Props の router に withFallback で重ねること。router は種類ごとの withFallback、path は与えた側、scope・config・dispatcher・mailbox は与えた側にあるものを優先すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/actor/Props.scala:198-203
+      - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:674-713
+      - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:728-733
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:373
+  - id: SRS-ROU-008
+    parent: SRS-ROU-000
+    title: Pool に渡した監督戦略による Escalate
+    description: 直接設定または FromConfig で Pool に渡した監督戦略が対象 routee の障害を受け取り、Escalate を返すと同じ障害がヘッドの親に届くこと。
+    status: reverse-draft
+    sources:
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-183
+      - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
+      - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-317

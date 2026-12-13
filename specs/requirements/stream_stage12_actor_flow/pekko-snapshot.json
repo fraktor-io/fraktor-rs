@@ -1,0 +1,57 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala": {
+      "cases": [],
+      "lines": 521
+    },
+    "stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala": {
+      "lines": 214
+    },
+    "stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala": {
+      "cases": [
+        {
+          "line": 77,
+          "name": "produce asked elements"
+        },
+        {
+          "line": 88,
+          "name": "produce asked elements with context "
+        },
+        {
+          "line": 100,
+          "name": "produced status success elements unwrap "
+        },
+        {
+          "line": 112,
+          "name": "produced status success elements unwrap with context "
+        },
+        {
+          "line": 125,
+          "name": "produce status error elements unwrap "
+        },
+        {
+          "line": 139,
+          "name": "produce status error elements unwrap with context"
+        },
+        {
+          "line": 154,
+          "name": "produce asked elements in order"
+        },
+        {
+          "line": 181,
+          "name": "signal ask timeout failure"
+        },
+        {
+          "line": 198,
+          "name": "signal failure when target actor is terminated"
+        }
+      ],
+      "lines": 212
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala": {
+      "lines": 315
+    }
+  },
+  "ref": "v2.0.0"
+}

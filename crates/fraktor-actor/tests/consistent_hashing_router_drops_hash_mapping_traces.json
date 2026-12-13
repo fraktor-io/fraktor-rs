@@ -1,0 +1,3 @@
+{
+"bugDropsHashMappingTest":[{"action":"initWith(3, 0, true, DropsHashMapping)","state":{"deliveredTarget":{"#bigint":"-1"},"effectiveVnodes":{"#bigint":"10"},"envelopeUnwrapped":true,"fallbackApplied":false,"hasMapping":true,"lastKeySource":"none","mode":{"tag":"DropsHashMapping","value":{"#tup":[]}},"ringLen":{"#bigint":"3"}}},{"action":"applySectionFallback","state":{"deliveredTarget":{"#bigint":"-1"},"effectiveVnodes":{"#bigint":"10"},"envelopeUnwrapped":true,"fallbackApplied":true,"hasMapping":false,"lastKeySource":"none","mode":{"tag":"DropsHashMapping","value":{"#tup":[]}},"ringLen":{"#bigint":"3"}}}]
+}

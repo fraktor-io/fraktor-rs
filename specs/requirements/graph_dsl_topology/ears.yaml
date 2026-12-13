@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_dsl_topology
+domain_code: GDT
+requirements:
+- id: EARS-GDT-001
+  parent: SRS-GDT-001
+  pattern: ubiquitous
+  text: 構築完了したグラフは、常に公開ポート以外の未接続ポートを 0 件に保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1703-1745
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala:25-135
+- id: EARS-GDT-002
+  parent: SRS-GDT-001
+  pattern: unwanted
+  text: もし既に接続済みのポートへ二重接続しようとした場合、GraphDSL ビルダーは構築エラーで拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1711-1725
+- id: EARS-GDT-003
+  parent: SRS-GDT-001
+  pattern: event_driven
+  text: 暗黙のファンインまたはファンアウト配線を行うとき、GraphDSL ビルダーは未接続の最小ポートを選択し枯渇後は拒否しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1865-1920
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1962-1975
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala:30-260
+- id: EARS-GDT-004
+  parent: SRS-GDT-002
+  pattern: event_driven
+  text: SourceSink が下流購読を受け付けたとき、SourceSink は購読タイムアウトを解除して以降のタイムアウト終了を抑止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:61-94
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSinkSpec.scala:25-86

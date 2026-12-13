@@ -1,0 +1,3 @@
+{
+"directReceiveQueuesTheSelfSendTest":[{"action":"init","runner":"none","suspended":false,"processed":[],"returnedUnprocessed":[],"senderFailed":false,"ranInsideDirect":false,"spawned":false,"startedWithoutHandle":false},{"action":"directReceive(\"T1\", 1)","runner":"none","suspended":false,"processed":[1,11],"returnedUnprocessed":[],"senderFailed":false,"ranInsideDirect":true,"spawned":false,"startedWithoutHandle":false}]
+}

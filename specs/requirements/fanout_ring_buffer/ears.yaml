@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanout_ring_buffer
+domain_code: SFB
+requirements:
+  - id: EARS-SFB-001
+    parent: SRS-SFB-001
+    pattern: event_driven
+    text: Buffer の生成が呼ばれたとき、実装は size が 128 未満または maxFixed 未満なら FixedSizeBuffer を生成しそれ以外は BoundedBuffer を生成しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:42-51
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:67-70
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala:139-158
+  - id: EARS-SFB-002
+    parent: SRS-SFB-001
+    pattern: event_driven
+    text: ModuloFixedSizeBuffer で readIdx が Int.MaxValue を超えて dropHead が実行されるとき、バッファは readIdx と writeIdx を等量巻き戻して要素順序と残要素数を保存しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Buffers.scala:129-143
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala:110-137
+  - id: EARS-SFB-003
+    parent: SRS-SFB-002
+    pattern: ubiquitous
+    text: ResizableMultiReaderRingBuffer は、常に 2 のべき乗の容量境界内で全登録カーソルを readIx 以上かつ writeIx 以下に保ち使用量を maxSize 以下に維持しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:34-40
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:65
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-92
+  - id: EARS-SFB-004
+    parent: SRS-SFB-002
+    pattern: event_driven
+    text: 現在の配列が満杯で write が呼ばれたとき、ResizableMultiReaderRingBuffer は maxSize 未満なら 2 倍へ拡張して全カーソルを rebase し maxSize 到達時は書き込まず拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:98-125
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBufferSpec.scala:58-131
+  - id: EARS-SFB-005
+    parent: SRS-SFB-003
+    pattern: event_driven
+    text: FanoutPublisherBridgeStage で部分キャンセルまたは上流終端が発生したとき、ステージは残存購読者を維持し、上流完了後は排出済みの購読を終了し、未読要素が残る間に接続した購読者には最古の未読位置を割り当て、ステージ終端後の購読者には終端シグナルを伝播しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:78-81
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-220
+      - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-248
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala:45-127
+  - id: EARS-SFB-006
+    parent: SRS-SFB-003
+    pattern: event_driven
+    text: 購読者が接続されないまま StreamSubscriptionTimeout が満了したとき、FanoutPublisherBridgeStage は CancelTermination でステージを失敗させ WarnTermination では稼働を維持しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:92-113
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala:232-268
+  - id: EARS-SFB-007
+    parent: SRS-SFB-003
+    pattern: event_driven
+    text: 購読者が on_subscribe の実行中にバッファ済み要素を要求したとき、FanoutPublisherBridge は on_subscribe が戻った後に要素を配送しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:72-76
+      - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:85-88

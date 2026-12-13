@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: bidi_coupled_flow
+domain_code: BCF
+quint:
+  spec: crates/fraktor-stream-kernel/specs/bidi_coupled_flow.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+  - mutantStep
+  - initMode
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+scenarios:
+  SCN-BCF-001:
+    quint_runs:
+    - uncoupledBidiIndependentChannelsTest
+    - uncoupledFailAndCancelIndependentTest
+    quint_invariants:
+    - uncoupledChannelsStayIndependent
+    quint_actions:
+    - ch1Complete
+    - ch2Complete
+    - ch1Cancel
+    - ch2Fail
+    mbt_replays:
+    - mbt-replays/stream-bidi-coupled-flow.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
+    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::work_top_bottom_in_isolation
+    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::materialize_to_its_value
+    - crates/fraktor-stream-testkit/tests/bidi_flow_spec.rs::combine_materialization_values
+    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_merge_cycle
+    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_concat_cycle
+    - crates/fraktor-stream-testkit/tests/flow_join_spec.rs::allow_for_interleave_cycle
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/BidiFlow.scala:23-325
+  SCN-BCF-002:
+    quint_runs:
+    - coupledCompletePropagatesTest
+    - coupledFailPropagatesTest
+    - coupledCancelCompletesOppositeOutputTest
+    quint_invariants:
+    - coupledAnyCompleteCompletesBoth
+    - coupledAnyFailOrCancelPropagates
+    quint_actions:
+    - ch1Complete
+    - ch1Fail
+    - ch2Cancel
+    mbt_replays:
+    - mbt-replays/stream-bidi-coupled-flow.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/bidi_coupled_flow_mbt_test.rs::bidi_coupled_flow_runs_replay
+    - crates/fraktor-stream-testkit/tests/coupled_termination_flow_spec.rs::test_interpreter_effects_table
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlow.scala:21-51
+negative_control_runs:
+  bugUncoupledKillsOtherChannelTest:
+    ears_ids:
+    - EARS-BCF-001
+    breaks:
+    - uncoupledChannelsStayIndependent
+    mbt_replays:
+    - mbt-replays/stream-bidi-coupled-flow-mutants.json
+  bugCoupledLeavesOtherChannelOpenOnCompleteTest:
+    ears_ids:
+    - EARS-BCF-002
+    breaks:
+    - coupledAnyCompleteCompletesBoth
+    mbt_replays:
+    - mbt-replays/stream-bidi-coupled-flow-mutants.json
+  bugCoupledSwallowsCancelTest:
+    ears_ids:
+    - EARS-BCF-003
+    breaks:
+    - coupledAnyFailOrCancelPropagates
+    mbt_replays:
+    - mbt-replays/stream-bidi-coupled-flow-mutants.json
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: work top/bottom in isolation
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: work as a Flow that is open on the left
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: work as a Flow that is open on the right
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: work when atop its inverse
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: work when reversed
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: materialize to its value
+  gaps:
+  - GAP-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: combine materialization values
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: suitably override attribute handling methods
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: short circuit identity in atop
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BidiFlowSpec.scala
+  case: semi-shortcuted atop with identity should still work
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  case: 'test interpreter: ${testName(testCase)}'
+  scenarios:
+  - SCN-BCF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  case: completed out:Source => complete in:Sink
+  scenarios:
+  - SCN-BCF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  case: cancel in:Sink => cancel out:Source
+  scenarios:
+  - SCN-BCF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  case: 'error wrapped Sink when wrapped Source errors '
+  scenarios:
+  - SCN-BCF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CoupledTerminationFlowSpec.scala
+  case: support usage with Graphs
+  scenarios:
+  - SCN-BCF-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for cycles
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for merge cycle
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for merge preferred cycle
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for zip cycle
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for concat cycle
+  scenarios:
+  - SCN-BCF-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowJoinSpec.scala
+  case: allow for interleave cycle
+  scenarios:
+  - SCN-BCF-001
+gaps:
+- id: GAP-BCF-001
+  kind: missing-in-quint
+  issue: '#1891'
+  note: Quint の終端モデルは materialized value を持たないため、bidi_flow_spec.rs の materialize_to_its_value と combine_materialization_values で検証する

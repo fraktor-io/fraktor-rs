@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/deploy_fallback.qnt",
+  "source": "crates/fraktor-actor/tests/deploy_fallback_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "deploy_fallback_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "negative_controls": [
+    "deploy-fallback-code-beats-section",
+    "deploy-fallback-empty-name-overrides",
+    "deploy-fallback-nested-whole",
+    "deploy-fallback-factory-sees-kept",
+    "deploy-fallback-both-enabled-not-refused"
+  ],
+  "test": "deploy_fallback_replay",
+  "fixture": "crates/fraktor-actor/tests/deploy_fallback_traces.json"
+}

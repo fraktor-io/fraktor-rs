@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: supervision_recovery
+domain_code: SSR
+requirements:
+- id: SRS-SSR-000
+  parent: null
+  title: Pekko v2.0.0 との Supervision・回復・エラー変換・wireTap 互換および try_* 拡張
+  description: 直列演算子の監督指示（Stop・Resume・Restart）、recover/recoverWith/onErrorComplete/onErrorContinue/mapError/wireTap
+    の振る舞いが Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-85
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-352
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2353-2441
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:902-1158
+- id: SRS-SSR-001
+  parent: SRS-SSR-000
+  title: Supervision 指示（Stop・Resume・Restart）と onErrorContinue
+  description: 演算子内のユーザー関数失敗時に decider が返す Stop・Resume・Restart と onErrorContinue の振る舞いが原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-85
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:1021-1059
+- id: SRS-SSR-002
+  parent: SRS-SSR-000
+  title: recover・recoverWithRetries・onErrorComplete・mapError・wireTap 異常隔離
+  description: 上流失敗時の代替要素放出・代替 Source 切替とリトライ上限・正常完了変換・エラー変換・wireTap 副作用例外隔離が原典と同じであること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:279-352
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2353-2441
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:902-1158

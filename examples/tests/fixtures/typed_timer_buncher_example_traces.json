@@ -1,0 +1,4 @@
+{
+"maxSizeOneTest":[{"action":"start(1)","seen":[]},{"action":"add(\"one\")","seen":[]},{"action":"tick","seen":[]},{"action":"add(\"two\")","seen":[]},{"action":"tick","seen":[["one","two"]]},{"action":"add(\"three\")","seen":[["one","two"]]},{"action":"tick","seen":[["one","two"]]},{"action":"tick","seen":[["one","two"],["three"]]}],
+"fullBatchTest":[{"action":"start(3)","seen":[]},{"action":"add(\"one\")","seen":[]},{"action":"add(\"two\")","seen":[]},{"action":"add(\"three\")","seen":[["one","two","three"]]},{"action":"tick","seen":[["one","two","three"]]},{"action":"tick","seen":[["one","two","three"]]}]
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1648,
+  "behavior": "ask の返信アドレスは /temp の下に登録され、/temp/<名前> の選択はその ask に届いて終える。.. ・* ・孫・未登録の名前は dead letters に届き、/temp そのものへの選択は捨てられる。終えた ask のアドレスは登録から外れる",
+  "spec": "crates/fraktor-actor/specs/temp_container.qnt",
+  "module": "temp_container",
+  "run": "replyThroughSelectionTest",
+  "replay": "temp-container",
+  "evidence": {
+    "operation": "holder に ask し、holder が保つ返信アドレスの名前で /temp/<名前>・/temp/../temp/<名前>・/temp/<名前>/missing・/temp/*・/temp/missing・/temp に送り、別の ask は返信アドレスへ直に返して終える",
+    "observation": "/temp/<名前> だけが ask をその値で終え、ほかは dead letter が1件届き、/temp は何も起きない。終えた ask の名前への選択は dead letter になる",
+    "pending": {
+      "reach": "temp_container_matches_quint_spec の CI の run の記録はまだない",
+      "quint": "stepBugFinish と stepBugParent は invariant を破る。CI の記録はまだない",
+      "rust": "rust_rejects_traces_that_reach_an_ended_or_walked_address が2つの壊した step を registered か delivered の食い違いで退ける。CI の記録はまだない",
+      "before_fix": "直す前の実装は /temp を解決できず、replyThroughSelectionTest の selectName(1) で delivered 0（dead letter）になり、モデルの 1 と食い違う。CI の記録はない"
+    }
+  }
+}

@@ -1,0 +1,274 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToAllSpec.scala": {
+      "cases": [
+        {
+          "line": 25,
+          "name": "publish elements to all its downstream"
+        },
+        {
+          "line": 38,
+          "name": "publish elements to its only downstream"
+        }
+      ],
+      "lines": 46
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowAlsoToSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "cancel the stream when side sink cancels"
+        },
+        {
+          "line": 51,
+          "name": "forward elements to both downstreams"
+        },
+        {
+          "line": 76,
+          "name": "continue main stream when side sink cancels"
+        },
+        {
+          "line": 106,
+          "name": "continue main stream when side sink fails"
+        },
+        {
+          "line": 134,
+          "name": "cancel side sink when main downstream cancels"
+        },
+        {
+          "line": 152,
+          "name": "forward elements to both downstreams before side cancels"
+        },
+        {
+          "line": 174,
+          "name": "complete normally when upstream completes"
+        },
+        {
+          "line": 192,
+          "name": "handle side sink cancelling before any element is emitted"
+        },
+        {
+          "line": 214,
+          "name": "propagate upstream failure to both downstreams"
+        },
+        {
+          "line": 231,
+          "name": "backpressure when side sink is slow"
+        },
+        {
+          "line": 262,
+          "name": "handle side sink cancelling while pending element exists"
+        }
+      ],
+      "lines": 288
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBalanceSpec.scala": {
+      "cases": [
+        {
+          "line": 32,
+          "name": "balance between subscribers which signal demand"
+        },
+        {
+          "line": 60,
+          "name": "support waiting for demand from all downstream subscriptions"
+        },
+        {
+          "line": 91,
+          "name": "support waiting for demand from all non-cancelled downstream subscriptions"
+        },
+        {
+          "line": 128,
+          "name": "work with one-way merge"
+        },
+        {
+          "line": 142,
+          "name": "work with 5-way balance"
+        },
+        {
+          "line": 162,
+          "name": "balance between all three outputs"
+        },
+        {
+          "line": 185,
+          "name": "fairly balance between three outputs"
+        },
+        {
+          "line": 211,
+          "name": "produce to second even though first cancels"
+        },
+        {
+          "line": 235,
+          "name": "produce to first even though second cancels"
+        },
+        {
+          "line": 259,
+          "name": "cancel upstream when all downstreams cancel if eagerCancel is false"
+        },
+        {
+          "line": 292,
+          "name": "cancel upstream when any downstream cancel if eagerCancel is true"
+        },
+        {
+          "line": 325,
+          "name": "not push output twice"
+        },
+        {
+          "line": 358,
+          "name": "not dequeue from empty outlet buffer"
+        }
+      ],
+      "lines": 398
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphBroadcastSpec.scala": {
+      "cases": [
+        {
+          "line": 33,
+          "name": "broadcast to other subscriber"
+        },
+        {
+          "line": 65,
+          "name": "work with one-way broadcast"
+        },
+        {
+          "line": 80,
+          "name": "work with n-way broadcast"
+        },
+        {
+          "line": 102,
+          "name": "work with 22-way broadcast"
+        },
+        {
+          "line": 171,
+          "name": "produce to other even though downstream cancels"
+        },
+        {
+          "line": 195,
+          "name": "produce to downstream even though other cancels"
+        },
+        {
+          "line": 219,
+          "name": "cancel upstream when downstreams cancel"
+        },
+        {
+          "line": 251,
+          "name": "pass along early cancellation"
+        },
+        {
+          "line": 276,
+          "name": "alsoTo must broadcast"
+        },
+        {
+          "line": 287,
+          "name": "cancel if alsoTo side branch cancels"
+        },
+        {
+          "line": 296,
+          "name": "cancel if alsoTo main branch cancels"
+        },
+        {
+          "line": 305,
+          "name": "continue to remaining outputs when a non-eager output cancels"
+        },
+        {
+          "line": 343,
+          "name": "reject nonEagerCancelOutputs when eagerCancel is false"
+        }
+      ],
+      "lines": 351
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphPartitionSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "partition to three subscribers"
+        },
+        {
+          "line": 59,
+          "name": "complete stage after upstream completes"
+        },
+        {
+          "line": 89,
+          "name": "remember first pull even though first element targeted another out"
+        },
+        {
+          "line": 112,
+          "name": "cancel upstream when all downstreams cancel if eagerCancel is false"
+        },
+        {
+          "line": 145,
+          "name": "cancel upstream when any downstream cancel if eagerCancel is true"
+        },
+        {
+          "line": 173,
+          "name": "handle upstream completes and downstream cancel"
+        },
+        {
+          "line": 200,
+          "name": "handle upstream completes and downstream pulls"
+        },
+        {
+          "line": 229,
+          "name": "work with merge"
+        },
+        {
+          "line": 250,
+          "name": "stage completion is waiting for pending output"
+        },
+        {
+          "line": 273,
+          "name": "must fail stage if partitioner outcome is out of bound"
+        },
+        {
+          "line": 293,
+          "name": "partition to three subscribers, with Resume supervision"
+        },
+        {
+          "line": 318,
+          "name": "partition to three subscribers, with Restart supervision"
+        },
+        {
+          "line": 342,
+          "name": "support supervision for PartitionOutOfBoundsException"
+        },
+        {
+          "line": 369,
+          "name": "divertTo must send matching elements to the sink"
+        },
+        {
+          "line": 382,
+          "name": "divertTo must cancel when any of the downstreams cancel"
+        }
+      ],
+      "lines": 397
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphWireTapSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "wireTap must broadcast to the tap"
+        },
+        {
+          "line": 37,
+          "name": "wireTap must drop elements while the tap has no demand, buffering up to one element"
+        },
+        {
+          "line": 51,
+          "name": "wireTap must cancel if main sink cancels"
+        },
+        {
+          "line": 59,
+          "name": "wireTap must continue if tap sink cancels"
+        }
+      ],
+      "lines": 68
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala": {
+      "lines": 2094
+    }
+  },
+  "ref": "v2.0.0"
+}

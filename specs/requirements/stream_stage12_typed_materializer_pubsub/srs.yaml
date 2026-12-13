@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_typed_materializer_pubsub
+domain_code: TMP
+requirements:
+- id: SRS-TMP-000
+  parent: null
+  title: Pekko v2.0.0 との typed Materializer 寿命・stream-typed PubSub 互換
+  description: typed ActorSystem/ActorContext から生成した Materializer の寿命管理（既定・カスタム・アクター束縛による強制終了）と
+    PubSub.source・PubSub.sink の Topic 購読・発行・キャンセル時破棄・停止トピックの dead letters 処理が Pekko v2.0.0 と一致すること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:204-290
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:29-74
+- id: SRS-TMP-001
+  parent: SRS-TMP-000
+  title: typed Materializer のアクター寿命束縛と再入終了冪等性
+  description: Materializer(typedActorContext) で生成された Materializer に束縛されたストリームは、
+    所有アクター停止時にすべて AbruptStageTerminationException で終了し、再入的な停止通知でも二重失敗を起こさないこと。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-231
+- id: SRS-TMP-002
+  parent: SRS-TMP-000
+  title: PubSub.source・PubSub.sink の購読・配送・OverflowStrategy（破棄/失敗）・キャンセル破棄・発行保存則
+  description: PubSub.source は実体化時に Topic.Subscribe を送り購読確定後の発行要素をバッファ上限内で配送し、
+    満杯時は指定された OverflowStrategy に従い dropHead（1 件破棄）・dropBuffer（既存バッファ全破棄＋新要素格納）・
+    fail（下流へストリーム失敗通知＋バッファ破棄）を区別して処理し、キャンセル時に未配送バッファを破棄して購読解除し、
+    単一 source モデルで PubSub.sink の全発行メッセージは配送・バッファ・キャンセル破棄・overflow 破棄・dead letters のいずれかに保存されること。
+  status: reverse-draft
+  sources:
+  - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:45-73

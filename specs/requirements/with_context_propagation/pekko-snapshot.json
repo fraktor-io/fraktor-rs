@@ -1,0 +1,195 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextLogSpec.scala": {
+      "cases": [
+        {
+          "line": 42,
+          "name": "log each element"
+        },
+        {
+          "line": 55,
+          "name": "allow extracting value to be logged"
+        },
+        {
+          "line": 63,
+          "name": "allow disabling element logging"
+        },
+        {
+          "line": 81,
+          "name": "log each element"
+        },
+        {
+          "line": 93,
+          "name": "allow extracting value to be logged"
+        },
+        {
+          "line": 104,
+          "name": "allow disabling element logging"
+        }
+      ],
+      "lines": 121
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowWithContextSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "get created from Flow.asFlowWithContext"
+        },
+        {
+          "line": 47,
+          "name": "be able to map materialized value via FlowWithContext.mapMaterializedValue"
+        },
+        {
+          "line": 62,
+          "name": "be able to map error via FlowWithContext.mapError"
+        },
+        {
+          "line": 84,
+          "name": "pass through contexts using additional filtering operators"
+        },
+        {
+          "line": 128,
+          "name": "pass through contexts using truncating operators"
+        },
+        {
+          "line": 176,
+          "name": "pass through all data when using alsoTo"
+        },
+        {
+          "line": 200,
+          "name": "pass through all data when using alsoToContext"
+        },
+        {
+          "line": 221,
+          "name": "pass through all data when using wireTap"
+        },
+        {
+          "line": 241,
+          "name": "pass through all data when using wireTapContext"
+        },
+        {
+          "line": 261,
+          "name": "keep the same order for data and context when using unsafeDataVia"
+        },
+        {
+          "line": 278,
+          "name": "Apply a viaFlow with optional elements using unsafeOptionalVia"
+        }
+      ],
+      "lines": 300
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceWithContextSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "get created from Source.asSourceWithContext"
+        },
+        {
+          "line": 45,
+          "name": "get created from a source of tuple2"
+        },
+        {
+          "line": 56,
+          "name": "be able to get turned back into a normal Source"
+        },
+        {
+          "line": 69,
+          "name": "add only the requested operators to the Java DSL graph"
+        },
+        {
+          "line": 91,
+          "name": "pass through contexts using map and filter"
+        },
+        {
+          "line": 105,
+          "name": "pass through contexts using additional filtering operators"
+        },
+        {
+          "line": 154,
+          "name": "pass through contexts using truncating operators"
+        },
+        {
+          "line": 198,
+          "name": "pass through all data when using alsoTo"
+        },
+        {
+          "line": 218,
+          "name": "pass through all data when using alsoToContext"
+        },
+        {
+          "line": 235,
+          "name": "pass through all data when using wireTap"
+        },
+        {
+          "line": 252,
+          "name": "pass through all data when using wireTapContext"
+        },
+        {
+          "line": 269,
+          "name": "pass through contexts via a FlowWithContext"
+        },
+        {
+          "line": 283,
+          "name": "pass through contexts via mapConcat"
+        },
+        {
+          "line": 296,
+          "name": "pass through a sequence of contexts per element via grouped"
+        },
+        {
+          "line": 311,
+          "name": "be able to change materialized value via mapMaterializedValue"
+        },
+        {
+          "line": 321,
+          "name": "be able to map error via mapError"
+        },
+        {
+          "line": 341,
+          "name": "keep the same order for data and context when using unsafeDataVia"
+        },
+        {
+          "line": 353,
+          "name": "Apply a viaFlow with optional elements using unsafeOptionalVia"
+        }
+      ],
+      "lines": 370
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/WithContextUsageSpec.scala": {
+      "cases": [
+        {
+          "line": 26,
+          "name": "be able to commit on offset change"
+        },
+        {
+          "line": 52,
+          "name": "only commit filtered offsets on offset change"
+        },
+        {
+          "line": 78,
+          "name": "only commit after mapConcat on offset change"
+        },
+        {
+          "line": 104,
+          "name": "commit offsets after grouped on offset change"
+        },
+        {
+          "line": 130,
+          "name": "commit offsets after mapConcat + grouped on offset change"
+        }
+      ],
+      "lines": 225
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContext.scala": {
+      "lines": 193
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/FlowWithContextOps.scala": {
+      "lines": 511
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/SourceWithContext.scala": {
+      "lines": 200
+    }
+  },
+  "ref": "v2.0.0"
+}

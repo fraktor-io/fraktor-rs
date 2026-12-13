@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/default_pinned_dispatcher.qnt",
+  "source": "crates/fraktor-actor/tests/default_pinned_dispatcher_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "default_pinned_dispatcher_mbt_test",
+  "test": "default_pinned_dispatcher_rejects_broken_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/default_pinned_dispatcher_default_kind_always_default_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture"
+}

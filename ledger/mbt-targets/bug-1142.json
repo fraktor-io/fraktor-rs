@@ -1,0 +1,36 @@
+{
+  "issue": 1142,
+  "behavior": "idle 中に駆動 Future を中止しても、同じ current-thread runtime の別 task が終了 callback に返信できる",
+  "spec": "crates/fraktor-actor/specs/tokio_tick_shutdown.qnt",
+  "module": "tokio_tick_shutdown",
+  "run": "abortIdleDriveTest",
+  "replay": "tokio-tick-shutdown",
+  "evidence": {
+    "operation": "駆動 Future が idle 待機に入ってから中止し、終了 callback が待つ返信を同じ runtime の別 task から送る",
+    "observation": "callback は runtime の worker と別のスレッドで実行され、返信を受けて完了する",
+    "reach": {
+      "detail": "abortIdleDriveTest で idle 待機から中止し、別 task から返信を届けて callback の完了を確認した",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47473002903/job/145525800739"
+    },
+    "quint": {
+      "target": "bug-1142",
+      "run": "inlineDropBlocksReplyTest",
+      "invariant": "cancellationKeepsWorkerFree",
+      "detail": "#1279 で駆動 Future の drop を cancelIdleDrive・handOffTermination・awaitReply に分けた。修正前を表す dropBugTerminatesInline のあとの awaitReply で cancellationKeepsWorkerFree と invariant が破れることを、quint test の run が expect(not(...)) で示して通った",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078394"
+    },
+    "rust": {
+      "target": "bug-1142",
+      "replay": "tokio-tick-shutdown-controls",
+      "fixture_key": "inlineDropBlocksReplyTest",
+      "detail": "dropBugTerminatesInline の段で、負の対照は callback が worker にいることを期待する。実装は worker の外で観測するため、shutdown_quint_controls_fail_at_the_expected_actions が再生を退けた",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47559449082/job/145797078026"
+    },
+    "before_fix": {
+      "target": "bug-1142",
+      "commit": "ce3328ba5b09d866ccb3ea1d13b3fae9f862f603",
+      "detail": "修正前は cancelIdleDrive で WorkerCallback になり、DetachedCallback を期待する再生が失敗した。同じ runtime からの返信待ちも Err(Timeout) になった",
+      "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/47473134095/job/145526225372"
+    }
+  }
+}

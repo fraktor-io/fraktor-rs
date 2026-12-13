@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_log
+domain_code: SLG
+requirements:
+- id: EARS-SLG-001
+  parent: SRS-SLG-001
+  pattern: ubiquitous
+  text: log と logWithMarker は、常に Attributes の LogLevels か、無ければ onElement と onFinish を Debug、onFailure を Error とする既定の水準で記録し、Off
+    の事象は記録しないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1656
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1718
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1749-1750
+- id: EARS-SLG-002
+  parent: SRS-SLG-002
+  pattern: event_driven
+  text: 要素を受け取ったとき、log と logWithMarker は onElement が Off でなければ extract を評価して要素を記録してから同じ要素を下流へ渡し、Off なら extract も marker も評価せずに渡さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1665-1671
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1786-1791
+- id: EARS-SLG-003
+  parent: SRS-SLG-001
+  pattern: event_driven
+  text: 上流が失敗したとき、log と logWithMarker は onFailure が Error なら原因の例外を添えて記録し、ほかの水準なら原因のクラス名と文言を文中に入れて記録しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1683-1697
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1804-1818
+- id: EARS-SLG-004
+  parent: SRS-SLG-001
+  pattern: event_driven
+  text: 上流が完了するか下流が取り消したとき、log と logWithMarker は onFinish の水準で 1 回だけ記録してから停止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1699-1716
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1837
+- id: EARS-SLG-005
+  parent: SRS-SLG-002
+  pattern: event_driven
+  text: extract か marker が例外を投げたとき、log と logWithMarker は監督の判断が Stop ならステージを失敗させ、それ以外なら要素を飛ばして次を引かなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1672-1678
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1793-1799
+- id: EARS-SLG-006
+  parent: SRS-SLG-002
+  pattern: ubiquitous
+  text: logWithMarker は、常に要素の記録にだけ marker 関数の結果の LogMarker を付けなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1789-1790
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1820-1825
+- id: EARS-SLG-007
+  parent: SRS-SLG-002
+  pattern: event_driven
+  text: LoggingAdapter が渡されたとき、log と logWithMarker はそのアダプタで記録し、渡されなければマテリアライザの監督者のパスを名前に含む既定のロガーで記録しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1655-1662
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1727-1745

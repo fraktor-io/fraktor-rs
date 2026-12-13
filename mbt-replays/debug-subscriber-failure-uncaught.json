@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/debug_subscriber_failure.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/debug_subscriber_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::debug_subscriber_failure_mbt_test::rust_rejects_traces_where_the_debug_subscriber_failure_escapes",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

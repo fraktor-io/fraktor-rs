@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/double_linked_list.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/collections/double_linked_list/double_linked_list_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "double-linked-list-model-mutants"
+  ],
+  "test": "kernel_crate::kernel::collections::double_linked_list::double_linked_list_value::tests::double_linked_list_mbt_test::double_linked_list_model_matches_rust"
+}

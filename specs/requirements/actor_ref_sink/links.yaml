@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: actor_ref_sink
+domain_code: SAK
+quint:
+  spec: crates/fraktor-stream-kernel/specs/actor_ref_sink.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSinkSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+scenarios:
+  SCN-SAK-001:
+    quint_runs:
+    - plainSinkForwardsThenCompletesTest
+    quint_invariants:
+    - atMostOneTerminalSignal
+    - dataForwardedInUpstreamOrder
+    - stoppedStageSentTerminalSignal
+    - completionOnlyAfterAllElementsForwarded
+    quint_actions:
+    - upstreamPush
+    - upstreamFinish
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_sink_spec.rs::send_the_elements_to_the_actor_ref
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:56-66
+  SCN-SAK-002:
+    quint_runs:
+    - plainSinkUpstreamFailureSendsFailureTest
+    quint_invariants:
+    - atMostOneTerminalSignal
+    quint_actions:
+    - upstreamPush
+    - upstreamFail
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_sink_spec.rs::sends_error_message_if_upstream_fails
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:70-74
+  SCN-SAK-003:
+    quint_runs:
+    - targetTerminationCancelsStreamTest
+    quint_invariants:
+    - noForwardingAfterStop
+    - stoppedStageSentTerminalSignal
+    - targetTerminationStopsStage
+    quint_actions:
+    - upstreamPush
+    - targetTerminates
+    - popStageQueue
+    - handleCurrent
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_sink_spec.rs::cancel_stream_when_actor_terminates
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::cancel_stream_when_actor_terminates
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:46-53
+  SCN-SAK-004:
+    quint_runs:
+    - backpressureSendsOnlyOnAckTest
+    - otherMessagesIgnoredTest
+    - numericAcknowledgementComparesTheValueAcrossTypesTest
+    - selectedAckTypeMatchesConfiguredValueTest
+    - anyMessageCountsAsAckWithoutAckMessageTest
+    quint_invariants:
+    - backpressureSendsOnlyWithAckCredit
+    - initMessageBeforeData
+    - inputBufferWithinMax
+    - completionOnlyAfterAllElementsForwarded
+    - anyMessageIsAckWithoutAckMessage
+    quint_actions:
+    - upstreamPush
+    - upstreamFinish
+    - targetAcks
+    - targetSendsOther
+    - targetSendsLongAck
+    - targetSendsSelectedAck
+    - popStageQueue
+    - handleCurrent
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    - mbt-replays/stream-actor-ref-sink-require-same-ack-type.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::send_the_elements_to_the_actor_ref
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::send_the_elements_to_the_actor_ref2
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::send_message_only_when_backpressure_received
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::send_message_only_when_backpressure_received_with_any_ack_message
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::signal_completion_after_last_message_has_been_acked
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::equal_scala_primitive_acks_advance_the_sink_across_types
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::same_type_ack_compares_from_the_configured_value_once
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::explicit_ack_reply_type_compares_from_the_configured_value_once
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::explicit_ack_type_with_no_value_accepts_every_reply
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:53-99
+  SCN-SAK-005:
+    quint_runs:
+    - fullBufferRepullsOnAckTest
+    quint_invariants:
+    - pullResumesUnlessBufferFull
+    - inputBufferWithinMax
+    quint_actions:
+    - upstreamPush
+    - targetAcks
+    - popStageQueue
+    - handleCurrent
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::keep_on_sending_even_after_the_buffer_has_been_full
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::work_with_one_element_buffer
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:60-64
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:93
+  SCN-SAK-006:
+    quint_runs:
+    - zeroInputBufferRejectedTest
+    quint_invariants:
+    - inputBufferPositive
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::fail_to_materialize_with_zero_sized_input_buffer
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:45-46
+  SCN-SAK-007:
+    quint_runs:
+    - abruptTerminationSignalsFailureOnceTest
+    quint_invariants:
+    - stoppedStageSentTerminalSignal
+    - atMostOneTerminalSignal
+    quint_actions:
+    - upstreamPush
+    - targetAcks
+    - abruptTermination
+    mbt_replays:
+    - mbt-replays/stream-actor-ref-sink.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/actor_ref_backpressure_sink_spec.rs::signal_failure_on_abrupt_termination
+    - crates/fraktor-stream-kernel/src/kernel/stage_actor/stage_actor_mailbox/tests/actor_ref_sink_mbt_test.rs::actor_ref_sink_runs_replay_on_interpreter
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:107-111
+negative_control_runs:
+  bugCompleteStageBeforeSignalFlagTest:
+    ears_ids:
+    - EARS-SAK-001
+    - EARS-SAK-002
+    breaks:
+    - atMostOneTerminalSignal
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugSendWithoutAckCreditTest:
+    ears_ids:
+    - EARS-SAK-005
+    breaks:
+    - backpressureSendsOnlyWithAckCredit
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugIgnoreOtherWithoutAckMessageTest:
+    ears_ids:
+    - EARS-SAK-005
+    breaks:
+    - anyMessageIsAckWithoutAckMessage
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugForgetPullOnAckWhenFullTest:
+    ears_ids:
+    - EARS-SAK-006
+    breaks:
+    - pullResumesUnlessBufferFull
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugCompleteBeforeBufferDrainedTest:
+    ears_ids:
+    - EARS-SAK-007
+    breaks:
+    - completionOnlyAfterAllElementsForwarded
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugSilentAbruptStopTest:
+    ears_ids:
+    - EARS-SAK-009
+    breaks:
+    - stoppedStageSentTerminalSignal
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugFailWithoutFailureMessageTest:
+    ears_ids:
+    - EARS-SAK-003
+    breaks:
+    - stoppedStageSentTerminalSignal
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugIgnoreTargetTerminatedTest:
+    ears_ids:
+    - EARS-SAK-004
+    breaks:
+    - targetTerminationStopsStage
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+  bugAcceptZeroInputBufferTest:
+    ears_ids:
+    - EARS-SAK-008
+    breaks:
+    - inputBufferPositive
+    mbt_excluded_reason: 壊れたモード。段 9A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 9B 以降（#1898）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSinkSpec.scala
+  case: send the elements to the ActorRef
+  scenarios:
+  - SCN-SAK-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSinkSpec.scala
+  case: cancel stream when actor terminates
+  scenarios:
+  - SCN-SAK-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefSinkSpec.scala
+  case: sends error message if upstream fails
+  scenarios:
+  - SCN-SAK-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: send the elements to the ActorRef
+  scenarios:
+  - SCN-SAK-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: send the elements to the ActorRef2
+  scenarios:
+  - SCN-SAK-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: cancel stream when actor terminates
+  scenarios:
+  - SCN-SAK-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: send message only when backpressure received
+  scenarios:
+  - SCN-SAK-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: send message only when backpressure received with any ack message
+  scenarios:
+  - SCN-SAK-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: keep on sending even after the buffer has been full
+  scenarios:
+  - SCN-SAK-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: work with one element buffer
+  scenarios:
+  - SCN-SAK-005
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: fail to materialize with zero sized input buffer
+  scenarios:
+  - SCN-SAK-006
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: signal failure on abrupt termination
+  scenarios:
+  - SCN-SAK-007
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSinkSpec.scala
+  case: signal completion after last message has been acked
+  scenarios:
+  - SCN-SAK-004
+gaps: []

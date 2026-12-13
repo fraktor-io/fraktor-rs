@@ -1,0 +1,612 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: hub
+domain_code: SHB
+quint:
+  spec: crates/fraktor-stream-kernel/specs/hub.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+scenarios:
+  SCN-SHB-001:
+    quint_runs:
+    - mergeHappyPathTest
+    quint_invariants:
+    - mergeNoAdmissionWhileDraining
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProducerStart1
+    - mergeProcessRegister
+    - mergeProducerPush
+    - mergeConsumerPull
+    - mergeProducerFinish
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-298
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:377-430
+  SCN-SHB-002:
+    quint_runs:
+    - mergeAdmissionAndDrainingTest
+    quint_invariants:
+    - mergeNoAdmissionWhileDraining
+    - mergeDrainCompletesWhenEmpty
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProducerStart1
+    - mergeProcessRegister
+    - mergeProducerPush
+    - mergeStartDraining
+    - mergeConsumerPull
+    - mergeProducerFinish
+    - mergeDrainComplete
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:184-190
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:244-261
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:384-398
+  SCN-SHB-003:
+    quint_runs:
+    - mergeConsumerCancelTest
+    quint_invariants:
+    - mergeStopCancelsProducers
+    quint_actions:
+    - mergeProducerStart0
+    - mergeProducerStart1
+    - mergeProcessRegister
+    - mergeProducerPush
+    - mergeConsumerCancel
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
+  SCN-SHB-004:
+    quint_runs:
+    - broadcastSlowestControlsRateTest
+    quint_invariants:
+    - broadcastBufferBounded
+    - broadcastNoGap
+    - broadcastNoCallbackUnderLock
+    quint_actions:
+    - broadcastRegister0
+    - broadcastRegister1
+    - broadcastReleaseLock
+    - broadcastInitialize
+    - broadcastExitCallback
+    - broadcastPublish
+    - broadcastConsume0
+    - broadcastConsume1
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:623-632
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:636-643
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:756-768
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:854-861
+  SCN-SHB-005:
+    quint_runs:
+    - broadcastCompletionTest
+    - broadcastFailureNotifiesPendingTest
+    quint_invariants:
+    - broadcastClosedNotifiesConsumers
+    quint_actions:
+    - broadcastRegister0
+    - broadcastRegister1
+    - broadcastReleaseLock
+    - broadcastInitialize
+    - broadcastExitCallback
+    - broadcastPublish
+    - broadcastUpstreamFinish
+    - broadcastConsume0
+    - broadcastConsumerReachesEnd
+    - broadcastHubStop
+    - broadcastUpstreamFail
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:801-852
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:917-921
+  SCN-SHB-006:
+    quint_runs:
+    - broadcastUnregisterDuringRegistrationTest
+    quint_invariants:
+    - broadcastNoGap
+    - broadcastNoCallbackUnderLock
+    quint_actions:
+    - broadcastRegister0
+    - broadcastRegister1
+    - broadcastReleaseLock
+    - broadcastInitialize
+    - broadcastExitCallback
+    - broadcastPublish
+    - broadcastConsumerCancel0
+    - broadcastConsumerCancel1
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-688
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:965-973
+  SCN-SHB-007:
+    quint_runs:
+    - partitionRoutingTest
+    quint_invariants:
+    - partitionBufferBounded
+    - partitionRoutesOnlyToActive
+    - partitionElementsAccounted
+    quint_actions:
+    - partitionPublishPending
+    - partitionRegister0
+    - partitionRegister1
+    - partitionPublishTo0
+    - partitionPublishTo1
+    - partitionPublishDrop
+    - partitionConsume
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1359
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1403-1420
+  SCN-SHB-008:
+    quint_runs:
+    - partitionUnregisterTest
+    quint_invariants:
+    - partitionRoutesOnlyToActive
+    quint_actions:
+    - partitionRegister0
+    - partitionRegister1
+    - partitionPublishTo0
+    - partitionPublishTo1
+    - partitionUnregister0
+    - partitionUnregister1
+    - partitionConsume
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
+  SCN-SHB-009:
+    quint_runs:
+    - partitionCloseNotifiesConsumersTest
+    quint_invariants:
+    - partitionClosedNotifiesConsumers
+    - partitionElementsAccounted
+    quint_actions:
+    - partitionRegister0
+    - partitionRegister1
+    - partitionPublishTo0
+    - partitionUpstreamFail
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
+  SCN-SHB-010:
+    quint_runs:
+    - partitionUpstreamFinishTest
+    - partitionUpstreamFinishWithoutConsumersTest
+    quint_invariants:
+    - partitionElementsAccounted
+    - partitionClosedNotifiesConsumers
+    quint_actions:
+    - partitionRegister0
+    - partitionRegister1
+    - partitionPublishTo0
+    - partitionUpstreamFinish
+    - partitionConsume
+    - partitionConsumerCompletes
+    mbt_replays:
+    - mbt-replays/stream-hub.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1537-1550
+negative_control_runs:
+  bugAdmitWhileDrainingTest:
+    ears_ids:
+    - EARS-SHB-001
+    breaks:
+    - mergeNoAdmissionWhileDraining
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugAdmitAfterProducerSwapWhileDrainingTest:
+    ears_ids:
+    - EARS-SHB-001
+    breaks:
+    - mergeNoAdmissionWhileDraining
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugStopLeavesQueuedRegisterTest:
+    ears_ids:
+    - EARS-SHB-002
+    breaks:
+    - mergeStopCancelsProducers
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugDrainCompletesWithBufferedTest:
+    ears_ids:
+    - EARS-SHB-003
+    breaks:
+    - mergeDrainCompletesWhenEmpty
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPublishBeyondBufferTest:
+    ears_ids:
+    - EARS-SHB-004
+    breaks:
+    - broadcastBufferBounded
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugHeadPassesSlowConsumerTest:
+    ears_ids:
+    - EARS-SHB-005
+    breaks:
+    - broadcastNoGap
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugCloseSkipsPendingRegistrationTest:
+    ears_ids:
+    - EARS-SHB-006
+    breaks:
+    - broadcastClosedNotifiesConsumers
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugInitializeUnderLockTest:
+    ears_ids:
+    - EARS-SHB-007
+    breaks:
+    - broadcastNoCallbackUnderLock
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPartitionIgnoresBackpressureTest:
+    ears_ids:
+    - EARS-SHB-008
+    breaks:
+    - partitionBufferBounded
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugRouteToUnregisteredTest:
+    ears_ids:
+    - EARS-SHB-009
+    breaks:
+    - partitionRoutesOnlyToActive
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPartitionCloseSkipsConsumerTest:
+    ears_ids:
+    - EARS-SHB-010
+    breaks:
+    - partitionClosedNotifiesConsumers
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+  bugPartitionFinishDropsBufferedTest:
+    ears_ids:
+    - EARS-SHB-011
+    breaks:
+    - partitionElementsAccounted
+    mbt_excluded_reason: 壊れたモード。段 8A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 8B
+      以降（#1896）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work in the happy case
+  scenarios:
+  - SCN-SHB-001
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: notify new producers if consumer cancels before first producer
+  scenarios:
+  - SCN-SHB-003
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: do not throw exceptions when upstream completes normally
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: notify existing producers if consumer cancels after a few elements
+  scenarios:
+  - SCN-SHB-003
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: notify new producers if consumer cancels after a few elements
+  scenarios:
+  - SCN-SHB-003
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: respect buffer size
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: cancel new producers when maxTotalBufferSize is exceeded
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: allow new producers after elements are consumed from the aggregate buffer
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: allow already admitted producers to continue when buffer is full
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work with long streams
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work with long streams when buffer size is 1
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work with long streams when consumer is slower
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work with long streams if one of the producers is slower
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work with different producers separated over time
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: keep working even if one of the producers fail
+  scenarios:
+  - SCN-SHB-001
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: complete after draining control is invoked and all connected producers complete
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: immediately cancel new producers while draining
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: immediately complete if no producers are registered
+  scenarios:
+  - SCN-SHB-002
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: send the same elements to consumers attaching around the same time
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: broadcast elements to downstream after at least one subscriber
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: broadcast all elements to all consumers
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: broadcast all elements to all consumers with hot upstream
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: broadcast all elements to all consumers with hot upstream even some subscriber
+    unsubscribe
+  scenarios:
+  - SCN-SHB-006
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: send the same prefix to consumers attaching around the same time if one cancels
+    earlier
+  scenarios:
+  - SCN-SHB-006
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: ensure that subsequent consumers see subsequent elements without gap
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: send the same elements to consumers of different speed attaching around the
+    same time
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: send the same elements to consumers of attaching around the same time if the
+    producer is slow
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: ensure that from two different speed consumers the slower controls the rate
+  scenarios:
+  - SCN-SHB-004
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: send the same elements to consumers attaching around the same time with a
+    buffer size of one
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: be able to implement a keep-dropping-if-unsubscribed policy with a simple
+    Sink.ignore
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: properly signal error to consumers
+  scenarios:
+  - SCN-SHB-005
+  - SCN-SHB-009
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: properly signal completion to consumers arriving after producer finished
+  scenarios:
+  - SCN-SHB-005
+  - SCN-SHB-010
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: remember completion for materialisations after completion
+  scenarios:
+  - SCN-SHB-005
+  - SCN-SHB-010
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: properly signal error to consumers arriving after producer finished
+  scenarios:
+  - SCN-SHB-005
+  - SCN-SHB-009
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: notify consumers when hub materializer is shut down
+  scenarios:
+  - SCN-SHB-005
+  - SCN-SHB-009
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: handle cancelled Sink
+  scenarios:
+  - SCN-SHB-006
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: handle unregistration concurrent with registration
+  scenarios:
+  - SCN-SHB-006
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: deliver all elements in order to many consumers
+  scenarios:
+  - SCN-SHB-004
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: handle many consumers when some cancel mid-stream
+  scenarios:
+  - SCN-SHB-006
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work in the happy case with one stream
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: work in the happy case with two streams
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: be able to use as round-robin router
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: be able to use as sticky session router
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: be able to use as fastest consumer router
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: route evenly
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: route unevenly
+  scenarios:
+  - SCN-SHB-007
+  - SCN-SHB-008
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: backpressure
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala
+  case: drop elements with negative index
+  scenarios:
+  - SCN-SHB-007
+  gaps:
+  - GAP-SHB-001
+gaps:
+- id: GAP-SHB-001
+  kind: unported-stage8
+  issue: '#1896'
+  note: 段 8A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 8B 以降で実施

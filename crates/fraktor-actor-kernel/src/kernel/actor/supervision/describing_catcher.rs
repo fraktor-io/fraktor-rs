@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A failure catcher that names the values its inner catcher cannot.
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::any::Any;
+
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
+
+use crate::kernel::actor::supervision::FailureDescriptions;
+use crate::kernel::sync::Arc;
+
+/// Runs work under the boundary's catcher and fills in the text and the type
+/// name of a payload that catcher could not read.
+///
+/// The catcher lives in the adaptor and reads only string payloads. The
+/// system wraps it once, when it is installed, so every failure it reports
+/// carries what [`FailureDescriptions`] knows, as Pekko's `Error` carries
+/// `getMessage` and the class of the cause.
+use core::mem;
+pub(crate) struct DescribingCatcher {
+  inner: Arc<dyn FailureCatcher>,
+  descriptions: FailureDescriptions,
+}
+
+impl DescribingCatcher {
+  /// Wraps `inner` so its failures are described by `descriptions`.
+  pub(crate) fn wrap(inner: Arc<dyn FailureCatcher>, descriptions: FailureDescriptions) -> Arc<dyn FailureCatcher> {
+    Arc::from(Box::new(Self { inner, descriptions }) as Box<dyn FailureCatcher>)
+  }
+
+  /// Describes `payload` under the inner catcher, so a `Display` that panics
+  /// leaves the failure undescribed instead of unwinding through the caller's
+  /// supervision.
+  fn describe(&self, payload: &(dyn Any + Send)) -> Option<(&'static str, String)> {
+    let mut described = None;
+    if let RunOutcome::Failed { payload: Some(thrown), .. } =
+      self.inner.run(&mut || described = self.descriptions.describe(payload))
+    {
+      self.drop_caught(thrown);
+    }
+    described
+  }
+
+  /// Drops the value a panicking description threw under the inner catcher,
+  /// a few times over for a value whose `Drop` panics again, and leaks what
+  /// is left after that.
+  fn drop_caught(&self, thrown: Box<dyn Any + Send>) {
+    let mut later = thrown;
+    for _ in 0..3 {
+      let mut slot = Some(later);
+      match self.inner.run(&mut || drop(slot.take())) {
+        | RunOutcome::Failed { payload: Some(next), .. } => later = next,
+        | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
+      }
+    }
+    mem::forget(later);
+  }
+}
+
+impl FailureCatcher for DescribingCatcher {
+  fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
+    match self.inner.run(body) {
+      | RunOutcome::Failed { message: None, cause_type, payload: Some(payload) } => {
+        match self.describe(payload.as_ref()) {
+          | Some((cause_type, message)) => {
+            RunOutcome::Failed { message: Some(message), cause_type, payload: Some(payload) }
+          },
+          | None => RunOutcome::Failed { message: None, cause_type, payload: Some(payload) },
+        }
+      },
+      | outcome => outcome,
+    }
+  }
+}

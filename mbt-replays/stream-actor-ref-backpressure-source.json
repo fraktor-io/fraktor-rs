@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt",
+  "source": "crates/fraktor-stream-kernel/src/kernel/interpreter/graph_interpreter_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/actor_ref_backpressure_source_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-actor-ref-backpressure-source-mutants",
+    "stream-actor-ref-backpressure-source-drop-owned-out-of-type",
+    "stream-actor-ref-backpressure-source-drop-shared-out-of-type",
+    "stream-actor-ref-backpressure-source-ack-before-push"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "fraktor_stream_kernel",
+  "job": "check",
+  "step": "cargo test",
+  "test": "kernel::interpreter::graph_interpreter::tests::actor_ref_backpressure_source_runs_replay_on_interpreter"
+}

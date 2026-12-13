@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: virtual_publisher
+domain_code: SVP
+requirements:
+  - id: EARS-SVP-001
+    parent: SRS-SVP-001
+    pattern: ubiquitous
+    text: VirtualPublisher は、常に実 Publisher への利用者購読者の接続を高々 1 回に制限し 2 人目以降の購読者を拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:477-497
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:78-93
+  - id: EARS-SVP-002
+    parent: SRS-SVP-002
+    pattern: state_driven
+    text: CancelTermination による購読タイムアウトで CancellingSubscriber が接続済みの状態の間、VirtualPublisher は利用者購読者を実 Publisher へ接続しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
+  - id: EARS-SVP-003
+    parent: SRS-SVP-001
+    pattern: ubiquitous
+    text: VirtualPublisher は、常に実 Publisher が登録された後にのみ利用者購読者の実接続を成立させなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:480-516
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+  - id: EARS-SVP-004
+    parent: SRS-SVP-001
+    pattern: event_driven
+    text: 利用者購読者が実 Publisher へ接続されたとき、VirtualPublisher は内部状態を Inert へ遷移させて保持中の参照を解放しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:485-488
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:505-507

@@ -1,0 +1,12 @@
+[package]
+name = "samename"
+version = "0.0.0"
+edition = "2024"
+
+# 明示した bin と同じ名前の src/bin/tool.rs は、Cargo のターゲットにならない。根は src/explicit.rs だけ。
+[[bin]]
+name = "tool"
+path = "src/explicit.rs"
+
+# 対照の crate を単独で `cargo metadata --offline --no-deps` にかけられるようにする。
+[workspace]

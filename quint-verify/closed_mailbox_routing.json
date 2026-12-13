@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
+  "main": "closed_mailbox_routing",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}

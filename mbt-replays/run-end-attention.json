@@ -1,0 +1,14 @@
+{
+  "spec": "crates/fraktor-actor/specs/run_end_attention.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/executor/run_end_attention_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": ["run-end-attention-mutants"],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::run_end_attention_mbt_test::run_end_attention_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

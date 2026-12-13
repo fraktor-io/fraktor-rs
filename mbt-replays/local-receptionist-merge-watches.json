@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/local_receptionist.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/local_receptionist_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "local_receptionist_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "local_receptionist_rejects_one_watch_for_both_roles",
+  "fixture": "crates/fraktor-testkit-typed/tests/local_receptionist_merge_watches_traces.json"
+}

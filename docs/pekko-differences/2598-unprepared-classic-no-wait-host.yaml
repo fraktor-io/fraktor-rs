@@ -1,0 +1,7 @@
+category: 環境の違い（呼び手を止めて待つ手段を host が渡さない。オーナー承認 2026-12-13）
+topic: 待てないホストで、準備していない classic の系の typed の拡張（受付）に、並行して初めて触る
+pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala:132-137`（後続は生成の完了を待ち、同じ値か同じ失敗を得る）'
+current_behavior: '`ExecutionHost::new_completion_signal` が `None` の host で、`ExtensionPreparation` を選ばずに起動した classic の系を後から `to_typed()` し、2つの呼び手が並行して初めて受付に触ると、生成中に来た後続は `ExtensionInProgress` で panic する。先行は成功し、その後の取得は同じ受付を返す。逐次の取得はこれまでどおり成功する。待てる host と、typed のコンストラクタで作った系では起きない。回避は、classic の系の setup に受付の準備（`Receptionist::preparation()`、#2596 で入る）を入れるか、共有する前に1回逐次に取ること。公開の入口の文書にも同じ条件と回避を書く（#2596）'
+issue: '#2598'
+resolution_plan: 直さない（環境の違い。回避の setup を用意する）
+status: —

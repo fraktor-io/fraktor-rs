@@ -1,0 +1,23 @@
+import HeavyQueueGuard
+import DispatcherLifecycle
+#print axioms DispatcherLifecycle.Proofs.attach_refines
+#print axioms DispatcherLifecycle.Proofs.on_idle_refines
+#print axioms DispatcherLifecycle.Proofs.detach_refines
+#print axioms DispatcherLifecycle.Proofs.shut_if_idle_refines
+#print axioms DispatcherLifecycle.Proofs.shutdown_timer_fired_refines
+#print axioms DispatcherLifecycle.Proofs.schedule_refused_refines
+#print axioms DispatcherLifecycle.Proofs.ensure_executor_refines
+#print axioms DispatcherLifecycle.Proofs.terminate_refines
+#print axioms DispatcherLifecycle.Proofs.invariant_init
+#print axioms DispatcherLifecycle.Proofs.invariant_step
+#print axioms DispatcherLifecycle.Proofs.rust_shutdown_only_when_idle
+#print axioms DispatcherLifecycle.Proofs.rust_creates_only_for_an_inhabitant
+#print axioms DispatcherLifecycle.Proofs.rust_inhabitant_gets_an_executor
+#print axioms DispatcherLifecycle.Proofs.rust_last_detach_schedules
+#print axioms DispatcherLifecycle.Proofs.refutes_mutant_no_recreate
+#print axioms DispatcherLifecycle.Proofs.refutes_mutant_ignore_inhabitants
+#print axioms DispatcherLifecycle.Proofs.refutes_mutant_forget_schedule
+#print axioms DispatcherLifecycle.Proofs.creation_join_refines
+#print axioms DispatcherLifecycle.Proofs.creation_join_refuses_reentry
+#print axioms DispatcherLifecycle.Proofs.creation_join_races_an_unnamed_caller
+#print axioms DispatcherLifecycle.Proofs.refutes_mutant_refuse_without_waiting

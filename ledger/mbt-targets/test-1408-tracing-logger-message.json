@@ -1,0 +1,18 @@
+{
+  "issue": 1408,
+  "behavior": "TracingLogger は、欠けた事象の文を、Error では NoCause 以外の原因の文、Warning では原因の文で埋め、それでも欠ければ null と書く。空文字の文はそのまま書く",
+  "spec": "crates/fraktor-actor/specs/tracing_logger_message.qnt",
+  "module": "tracing_logger_message",
+  "run": "errorTakesTheRealCauseMessageTest",
+  "replay": "tracing-logger-message",
+  "evidence": {
+    "operation": "TracingLogger を既定のロガーにしたシステムで、モデルが選んだ水準・文・原因・原因の文の事象を公開の構築子で作ってイベントストリームに流す",
+    "observation": "tracing の message の欄が毎ステップでモデルと同じになる",
+    "pending": {
+      "reach": "Quint と同じトレースを tracing-logger-message が Rust で再生する。CI の記録待ち",
+      "quint": "tracing-logger-message-mutants の 3 つの変異で不変条件が破れることを生成器が確かめる。CI の記録待ち",
+      "rust": "tracing-logger-message-mutants が同じ 3 つの変異で Rust とモデルの差を検出する。CI の記録待ち",
+      "before_fix": "修正前は LogEvent::message() が &str で、欠けた文を空文字として書いていた。手元での再現のため CI の記録はない"
+    }
+  }
+}

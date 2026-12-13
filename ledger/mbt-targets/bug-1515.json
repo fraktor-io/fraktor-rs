@@ -1,0 +1,18 @@
+{
+  "issue": 1515,
+  "behavior": "autoreceive と lifecycle の debug を有効にした系で、アクターが出す Debug を、その場で呼ばれる購読者が受けて panic しても、publish の場で捨てる（原典 ActorCell.publish）。アクターは Identify に答え続けて止まり、失敗は系を駆動する呼び手へ巻き戻らない",
+  "spec": "crates/fraktor-actor/specs/debug_subscriber_failure.qnt",
+  "module": "debug_subscriber_failure",
+  "run": "failingSubscriberIsDroppedTest",
+  "replay": "debug-subscriber-failure",
+  "evidence": {
+    "operation": "debug.autoreceive と debug.lifecycle を有効にし、failure catcher を持つ系で、アクターの Debug ごとに panic する function_ref を Debug に購読させてから、そのアクターに Identify を送り、アクターを止める",
+    "observation": "アクターは各 Identify に ActorIdentity で答え、止めると watcher に Terminated が届き、run_until_idle へ panic は戻らない",
+    "pending": {
+      "reach": "debug_subscriber_failure_matches_quint_spec の再生は手元の cargo test で通したが、CI の run の記録はまだない",
+      "quint": "stepBugUncaught で invariant が破れることを手元の quint run で、bugUncaughtIdentifyEscapesTest と bugUncaughtStopEscapesTest で noEscape が破れることを手元の quint test で通したが、CI の run の記録はまだない",
+      "rust": "stepBugUncaught の版を escaped の違いで再生が退けることを手元の cargo test で通したが、CI の run の記録はまだない",
+      "before_fix": "修正前の実装は Debug を failure catcher の外で publish するため、正の版の再生は購読者の panic で系が fatal になり、プロセスが終わって失敗する（手元で確かめた）。CI の run の記録はまだない"
+    }
+  }
+}

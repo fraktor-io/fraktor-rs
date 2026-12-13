@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: fanin_merge_variants
+domain_code: FMV
+quint:
+  spec: crates/fraktor-stream-kernel/specs/fanin_merge_variants.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+  - mutantStep
+  - initOp
+  - arrive0With
+  - arrive1With
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSequenceSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSortedSpec.scala
+scenarios:
+  SCN-FMV-001:
+    quint_runs:
+    - mergeEagerCompleteTest
+    - mergeNormalBothFinishTest
+    - mergePreferredSelectsPrimaryTest
+    - mergePrioritizedSelectsAvailableTest
+    quint_invariants:
+    - preferredAlwaysWinsWhenAvailable
+    - prioritizedOnlyPicksAvailableWithPositiveWeight
+    quint_actions:
+    - arrive0
+    - arrive1
+    - mergeEmit
+    - mergePreferredPick
+    - mergePrioritizedPick
+    - upstream0Finish
+    - upstream1Finish
+    mbt_replays:
+    - mbt-replays/stream-fanin-merge-variants.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/fanin_merge_variants_mbt_test.rs::fanin_merge_variants_runs_replay
+    - crates/fraktor-stream-testkit/tests/graph_merge_spec.rs::work_with_one_immediately_completed_and_one_nonempty_publisher
+    - crates/fraktor-stream-testkit/tests/graph_merge_prioritized_spec.rs::stream_data_with_priority
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:100-435
+  SCN-FMV-002:
+    quint_runs:
+    - mergeLatestEmitsEachUpdateAfterAllReadyTest
+    - mergeSequenceOrdersAndFailsOnAnomalyTest
+    - mergeSortedComparesAndPassesThroughTest
+    quint_invariants:
+    - mergeLatestEmitsOnlyAfterAllReady
+    - mergeSequenceStrictMonotonicOrFails
+    quint_actions:
+    - arrive0
+    - arrive1
+    - mergeLatestEmit
+    - mergeSeqEmitExpected
+    - mergeSeqFailAnomaly
+    - mergeSortedEmit
+    mbt_replays:
+    - mbt-replays/stream-fanin-merge-variants.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/MergeLatest.scala:47-98
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:562-601
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1589-1680
+negative_control_runs:
+  bugMergePreferredPicksSecondaryTest:
+    ears_ids:
+    - EARS-FMV-001
+    breaks:
+    - preferredAlwaysWinsWhenAvailable
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugMergePrioritizedPicksUnavailableTest:
+    ears_ids:
+    - EARS-FMV-002
+    breaks:
+    - prioritizedOnlyPicksAvailableWithPositiveWeight
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugMergeLatestEmitsPartialTest:
+    ears_ids:
+    - EARS-FMV-003
+    breaks:
+    - mergeLatestEmitsOnlyAfterAllReady
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+  bugMergeSeqIgnoresRegressionTest:
+    ears_ids:
+    - EARS-FMV-004
+    breaks:
+    - mergeSequenceStrictMonotonicOrFails
+    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
+      5B-5F（#1891）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  gaps:
+  - GAP-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: works in number example for mergePreferred
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: works in number example for mergePrioritized
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: works in number example for mergePrioritizedN
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: works in number example for merge sorted
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMergeSpec.scala
+  case: works in number example for merge
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala
+  case: work with one-way merge
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala
+  case: work with n-way merge
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala
+  case: work with one immediately failed and one nonempty publisher
+  gaps:
+  - GAP-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSpec.scala
+  case: work with one delayed failed and one nonempty publisher
+  gaps:
+  - GAP-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala
+  case: prefer selected input more than others
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala
+  case: eventually pass through all elements without corrupting the ordering
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala
+  case: disallow multiple preferred inputs
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePreferredSpec.scala
+  case: disallow multiple outputs
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala
+  case: stream data from all sources
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala
+  case: stream data with priority
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala
+  case: stream data when only one source produces
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedSpec.scala
+  case: stream data with priority when only two sources produce
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  case: stream data from all sources
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  case: stream data with priority
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  case: stream data when only one source produces
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  case: stream data with priority when only two sources produce
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergePrioritizedNSpec.scala
+  case: get Priority from graph
+  scenarios:
+  - SCN-FMV-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeLatestSpec.scala
+  case: work with one-way merge
+  scenarios:
+  - SCN-FMV-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMergeSortedSpec.scala
+  case: work in the nominal case
+  scenarios:
+  - SCN-FMV-002
+gaps:
+- id: GAP-FMV-001
+  kind: missing-in-quint
+  issue: '#1891'
+  note: 原典 FlowMergeSpec:87,:92 および GraphMergeSpec:173,:178 の pending（非決定失敗レース）は段
+    5D で追跡する

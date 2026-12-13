@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: port_protocol
+domain_code: SPP
+requirements:
+  - id: SRS-SPP-000
+    parent: null
+    title: Pekko v2.0.0 との GraphInterpreter ポートプロトコル互換
+    description: 単一接続における pull・push・complete・fail・cancel の状態遷移と配送順序が Apache Pekko v2.0.0 の GraphInterpreter および GraphStage と同じであること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-728
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-935
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+  - id: SRS-SPP-001
+    parent: SRS-SPP-000
+    title: ポート相の排他性と要求先行の要素送出
+    description: 1 本の接続は InReady・Pulling・OutReady・Pushing の相を同時に 1 つだけ持ち、上流は pull 配送後の OutReady 状態でのみ push できること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:46-58
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:735-752
+      - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-893
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+  - id: SRS-SPP-002
+    parent: SRS-SPP-000
+    title: 終端信号の配送順序と一回性
+    description: 未キャンセルかつ未配送の push がある状態で complete または fail が呼ばれたときは push を先に配送してから終端信号を届け、cancel 後は保留 push を含めて onPush を配送せず、終端信号は高々 1 回だけ配送すること。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:646-695
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:884-935
+  - id: SRS-SPP-003
+    parent: SRS-SPP-000
+    title: Event chasing 中の終端信号による追従中止とキュー復帰
+    description: push または pull が chasing スロットに載っている間に complete・fail・cancel が呼ばれたときは、追従を中止して接続を通常のイベントキューへ戻し、保留要素と終端信号の配送順序を保つこと。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:870-935
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ChasingEventsSpec.scala:101-129
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala:27-96

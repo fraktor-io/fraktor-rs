@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/dead_letter_listener.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/dead_letter_listener_mbt_test.rs",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::event::dead_letter_listener::tests::dead_letter_listener_mbt_test::dead_letter_listener_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

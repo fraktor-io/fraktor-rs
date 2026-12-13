@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: traversal_builder
+domain_code: STB
+requirements:
+  - id: EARS-STB-001
+    parent: SRS-STB-001
+    pattern: unwanted
+    text: もし未配線の出力ポートが残った状態で traversal を取得しようとした場合、TraversalBuilder は IllegalStateException で拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:847-850
+  - id: EARS-STB-002
+    parent: SRS-STB-001
+    pattern: event_driven
+    text: すべての出力ポートが相対オフセットへ割り当てられたとき、TraversalBuilder は完了ビルダーへ遷移して有効な Traversal を生成しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:1312-1330
+  - id: EARS-STB-003
+    parent: SRS-STB-001
+    pattern: ubiquitous
+    text: LinearTraversalBuilder は、常に線形連結時の既定相対配線 -1 を保ち、埋め込み composite により入力オフセットがずれる場合のみ先頭 MaterializeAtomic を rewireFirstTo で再配線しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:816-821
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:877-881
+  - id: EARS-STB-004
+    parent: SRS-STB-002
+    pattern: event_driven
+    text: LinearTraversalBuilder の addMatCompose が Keep 合成関数を受け取ったとき、生成される MaterializedValueOp 列は逆順連結されたスタック上で左・右・NotUsed・Compose の順で評価されなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:175-183
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:739-748
+      - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Materialization.scala:23-32
+  - id: EARS-STB-005
+    parent: SRS-STB-002
+    pattern: ubiquitous
+    text: PhasedFusingActorMaterializer の materialize は、常に各 MaterializeAtomic 後にスタックへ 1 値を積み、完了時点で matValueStack の頂上にちょうど 1 つの最終 materialized value を残さなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:590
+  - id: EARS-STB-006
+    parent: SRS-STB-002
+    pattern: event_driven
+    text: mapMaterializedValue の Transform が適用されて最終値が破棄されるとき、マテリアライザは変換関数を 1 回評価して副作用を実行しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:556-560
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphMatValueSpec.scala:143-157
+  - id: EARS-STB-007
+    parent: SRS-STB-003
+    pattern: event_driven
+    text: setAttributes に isAsync が真の属性が渡されたとき、TraversalBuilder は PushAttributes の内側に EnterIsland と ExitIsland を挟みその外側に PopAttributes を配置しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
+      - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:856-869

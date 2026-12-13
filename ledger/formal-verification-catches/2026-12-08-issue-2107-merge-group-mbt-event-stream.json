@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-08-issue-2107-merge-group-mbt-event-stream",
+  "detected_at": "2026-12-08",
+  "summary": "event_stream_subscriptions MBT で応答ありロガーに 20ms タイムアウトを誤適用していた欠陥を merge_group の Run CI / quint (mbt) が捕捉",
+  "detection_stage": "ci-merge-group",
+  "detection_method": "mbt",
+  "target": "crates/fraktor-actor/specs/event_stream_subscriptions.qnt",
+  "prevented_before_merge": true,
+  "is_negative_control": false,
+  "issue": 2107,
+  "pr": 2108,
+  "evidence": {
+    "detail": "merge_group 実行 (run 48018661195 / job 147314042892) で event_stream_subscriptions_match_quint (QUINT_SEED=0x888) が State invariant failed で失敗し、PR #2108 で応答ありロガーのタイムアウトを原典どおり 5s に修正した",
+    "commit": "8970a4161",
+    "fix_commit": "c5cebf86c0d7b77f13d62ba8a31bf1dd1f561fee",
+    "url": "https://github.com/fraktor-io/fraktor-rs/actions/runs/48018661195/job/147314042892",
+    "test": "kernel_crate::kernel::event::event_stream::tests::event_stream_subscriptions_mbt_test::event_stream_subscriptions_match_quint",
+    "log_excerpt": "Specification and implementation states diverge / State invariant failed"
+  }
+}

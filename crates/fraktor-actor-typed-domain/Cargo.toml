@@ -1,0 +1,12 @@
+[package]
+name = "fraktor-actor-typed-domain"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+# Charon and Aeneas extract decision functions directly from this crate.
+
+[lints]
+workspace = true

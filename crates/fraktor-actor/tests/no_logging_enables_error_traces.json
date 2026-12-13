@@ -1,0 +1,3 @@
+{
+"allLevelsDisabledTest":[{"action":"init","enabledLevels":[],"publishedCount":0,"formatEvaluations":0,"mdcEmpty":true},{"action":"checkLevelsWith(\"none\")","enabledLevels":[1],"publishedCount":0,"formatEvaluations":0,"mdcEmpty":true},{"action":"checkMdc","enabledLevels":[1],"publishedCount":0,"formatEvaluations":0,"mdcEmpty":true}]
+}

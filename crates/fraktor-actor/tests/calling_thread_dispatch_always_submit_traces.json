@@ -1,0 +1,3 @@
+{
+"sendRunsOnTheSenderTest":[{"action":"init","runner":"none","suspended":false,"processed":[],"returnedUnprocessed":[],"senderFailed":false,"ranInsideDirect":false,"spawned":false,"startedWithoutHandle":false},{"action":"send(\"T1\", 2)","runner":"none","suspended":false,"processed":[],"returnedUnprocessed":[2],"senderFailed":false,"ranInsideDirect":false,"spawned":false,"startedWithoutHandle":false}]
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1803,
+  "behavior": "ハンドラが受信タイムアウトを有限に設定すると、版が変わるので処理の後の検査が期限をスケジュールし、無限か未設定にするとタスクを取り消す（原典 ReceiveTimeout.scala:39-78、ReceiveTimeoutSpec.scala:90-103・244-258）",
+  "spec": "crates/fraktor-actor/specs/receive_timeout.qnt",
+  "module": "receive_timeout",
+  "run": "setTimeoutMatchesTheSettingTest",
+  "replay": "receive-timeout-schedule",
+  "evidence": {
+    "operation": "ハンドラで受信タイムアウトを有限に設定させ、次のメッセージで Infinite に設定させる",
+    "observation": "有限の設定の直後はタスクが Scheduled で期限の世代（epoch）が1つ進み、Infinite の設定の直後はタスクが Empty になる",
+    "pending": {
+      "reach": "receive_timeout_schedule_mbt が setTimeoutMatchesTheSettingTest を本物の Executor で再生する。手元の cargo test（--include-ignored）で確かめるが、CI の run の記録はまだない",
+      "quint": "setTimeout の after を (Empty, 0) にした変異は、修正前の invariant では手元の quint run（seed 42、2000 本×20 手）で破れず、setTimeoutMatchesTask を足した invariant では破れる。bugSetTimeoutSkipsSchedulingTest が expect(not(setTimeoutMatchesTask)) を示す。CI の run の記録はまだない",
+      "rust": "receive_timeout_rejects_each_mutant の set-timeout-skips-scheduling が、最初の SetTimeout の段で、変異モデルの Empty と Rust の Scheduled の食い違いとして再生を退ける。CI の run の記録はまだない",
+      "before_fix": "製品の bug の修正ではない（#1803 は仕様の漏れ）。変異は原典の行（ReceiveTimeout.scala:56-78）から外れた形で、修正前のコミットは無い"
+    }
+  }
+}

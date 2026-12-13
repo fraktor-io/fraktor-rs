@@ -1,0 +1,21 @@
+{
+  "issue": 424,
+  "behavior": "状態タイムアウトの印は世代だけで照合し、前の個体の印も世代が合えば受理する（instance_id で落とさない）",
+  "spec": "crates/fraktor-actor/specs/fsm_timing.qnt",
+  "module": "fsm_timing",
+  "run": "restartAcceptsPriorStateMarkInUnarmedStateTest",
+  "replay": "fsm-timing-fix-runs",
+  "evidence": {
+    "operation": "状態1へ移ったあと、失敗するメッセージと通常のメッセージを mailbox に積み、状態タイマの期限まで時計を進めて走らせる",
+    "observation": "再起動した個体が前の個体の世代1の印を受理して状態2へ移る",
+    "reach": {
+      "fixture_key": "prior_state_mark"
+    },
+    "pending": {
+      "reach": "再生 fsm-timing-fix-runs の fixture の `prior_state_mark` が restartAcceptsPriorStateMarkInUnarmedStateTest の形を本物の機械で再生する。手元の cargo test で通したが、CI の記録はまだない",
+      "quint": "変異 M06（receiveStateMark に m.inst == curInst）は、scripts/quint_fsm_timing_mutants.py の quint run（seed 0x1、10000 本×20 手）で不変条件 matchingStateMarkIsAccepted を破り、quint test で restartAcceptsPriorStateMarkInUnarmedStateTest・restartDropsOldNamedMarkAndAcceptsMatchingStateMarkTest を落とす。CI の記録はまだない",
+      "rust": "再生 fsm-timing-before-fixes が fixture の `m06` を退ける。最後の段で、変異は印を捨てて状態0のままと期待し、機械は状態2へ移る。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前（#604 の前）の fsm.rs は状態タイムアウトの印にも instance_id の照合を足していた（#424 の本文、fsm.rs:1035-1036）。M06 はこの照合を写す。修正前のコミットでの実行はしていない"
+    }
+  }
+}

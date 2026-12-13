@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: stream：設計図（Source・Flow・Sink・RunnableGraph・GraphStage 等）が一度しか実体化・組み込みできない
+pekko_source: 'stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1725-1755、stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:56-70,121-127、stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566'
+current_behavior: >-
+  crates/fraktor-stream-kernel/src/kernel/ の dsl/source.rs:31,57・dsl/flow.rs:25-26,29・dsl/sink.rs:30,33・
+  dsl/runnable_graph.rs:23,26 および graph_ops/graph_fragment.rs:30,33 が内部の組み立て閉包を Box<dyn FnOnce> で持ち、
+  Clone を実装していない。また graph_ops/graph_stage.rs:38・operators/flow_stage.rs:28・operators/sink_stage.rs:26・
+  operators/source_stage.rs:26 の create_logic と graph_ops/graph_dsl.rs:83 の GraphDsl::add も段を値で消費する。
+  そのため、同じ設計図インスタンスを 2 回以上実体化したり 1 つのグラフの複数箇所へ組み込んだりすると所有権の移動でコンパイルできない。
+  原典 Pekko v2.0.0 の設計図は不変であり、同じインスタンスを何度でも実体化・組み込みでき、実体化ごとに独立した段の論理と状態を生成し、
+  実体化値も実体化ごとに評価して返す（NotUsed や利用者が共有するオブジェクトを除く）。
+issue: '#2500'
+resolution_plan: 'sub-issue #2504（設計書 docs/design/issue-2504-stream-blueprint-reuse.md、オーナー裁定 2026-12-12）で DSL 4 型・StageNode・PartialGraph・GraphFragment を Arc<dyn Fn> と Clone へ、4 ステージトレイトを create_logic_and_materialized_value(&self, ...) へ一括移行し、差を隠していた移植済み試験を原典どおりの同一設計図再利用へ戻す（GraphMatValueSpec.scala:282 は #2516）。'
+status: open

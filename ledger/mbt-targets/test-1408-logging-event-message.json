@@ -1,0 +1,18 @@
+{
+  "issue": 1408,
+  "behavior": "testkit-typed の LoggingEvent は Slf4jLogger の規則で文を作り、LoggingTestKit は欠けた文を contains と regex でだけ空文字として読む",
+  "spec": "crates/fraktor-testkit-typed/specs/logging_event_message.qnt",
+  "module": "logging_event_message",
+  "run": "onlyAnErrorLeavesOutNoCauseTest",
+  "replay": "logging-event-message",
+  "evidence": {
+    "operation": "モデルが選んだ事象と照合の条件で、LoggingEvent::from_log_event と LoggingTestKit::matches を呼ぶ",
+    "observation": "変換した文と照合の結果が毎ステップでモデルと同じになる",
+    "pending": {
+      "reach": "Quint と同じトレースを logging-event-message が Rust で再生する。CI の記録待ち",
+      "quint": "logging-event-message-mutants の 4 つの変異で不変条件が破れることを生成器が確かめる。CI の記録待ち",
+      "rust": "logging-event-message-mutants が同じ 4 つの変異で Rust とモデルの差を検出する。CI の記録待ち",
+      "before_fix": "修正前は LoggingEvent::message() が String で、欠けを null の文字列にしていた。手元での再現のため CI の記録はない"
+    }
+  }
+}

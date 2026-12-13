@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/switch_map.qnt",
+  "package": "fraktor-stream-kernel",
+  "target": "switch_map_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "switch_map_runs_replay_on_interpreter",
+  "selection_tracking_issue": 1896
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 1468,
+  "behavior": "同じ相手への2回目の watch_with は、前のメッセージと型と値で比べ、等しければ何もせず、違えば原典の文面（termination message was not overwritten）でアクターを失敗させ、最初のメッセージを残す",
+  "spec": "crates/fraktor-actor/specs/watch_with_registration.qnt",
+  "module": "watch_with_registration",
+  "run": "watchWithAnotherValueFailsTest",
+  "replay": "watch-with-registration",
+  "evidence": {
+    "operation": "アクターの中で、同じ相手を同じ型の別の値（String の first と second）で2回 watch_with し、相手を止める",
+    "observation": "2回目で「termination message was not overwritten」の Error が1件出てアクターが失敗し、相手が止まると first が届く",
+    "pending": {
+      "quint": "変異 compares-by-type-only・never-fails は Rust の再生の側で仕様を書き換えて作り、仕様の run にはしていない。CI の記録はまだない",
+      "rust": "再生 watch-with-registration-mutants が、各変異の run を WatchWithSecond か Watch の段で failures の食い違いとして退ける。手元の cargo test で通したが、CI の記録はまだない",
+      "before_fix": "修正前の型だけで比べる形は同じ PR の中で消える。手元で比べ方を型だけに戻した版で、正の再生の watchWithAnotherValueFailsTest が落ち、ほかの run は通ることを確かめた。CI の記録はない",
+      "reach": "正の再生（watch-with-registration）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
+    }
+  }
+}

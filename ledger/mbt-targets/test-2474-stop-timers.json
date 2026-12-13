@@ -1,0 +1,17 @@
+{
+  "issue": 2474,
+  "behavior": "停止理由が記録されていない停止は、名前付きタイマーと状態タイムアウトを解除する。",
+  "spec": "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt",
+  "module": "fsm_timer_boundaries",
+  "run": "stopBeforeDeadlinesTest",
+  "replay": "fsm-timer-boundaries",
+  "evidence": {
+    "operation": "両方を予約した FSM を停止し、仮想時計を両方の期限に進める。",
+    "observation": "停止後の予約と、期限に起きるタイマー印の死信を照合する。",
+    "pending": {
+      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugStopLeavesNamedDeadlineTest、bugStopLeavesStateDeadlineTest が破る不変条件を検査する。CI ジョブは未公開。",
+      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+    }
+  }
+}

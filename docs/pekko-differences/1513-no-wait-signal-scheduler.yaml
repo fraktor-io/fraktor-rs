@@ -1,0 +1,7 @@
+category: 環境の違い（呼び手を止めて待つ手段を host が渡さない `no_std`。写していないのではない）
+topic: 待機シグナルの無い host での scheduler の駆動（スレッドプール dispatcher の停止予約）
+pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267・373`（scheduler は自分のスレッドで常に回る）、`dispatch/AbstractDispatcher.scala:245-247`（停止予約は `prerequisites.scheduler.scheduleOnce`）'
+current_behavior: '系の scheduler が自分で回る worker を起こすのは、boundary が `thread_factory` を返し、さらに次のどちらかが揃うときだけである（`actor_system_value.rs` の `start_background` の呼び出し）。(1) setup に `DispatcherPrerequisites` がある：その signal で眠る。(2) boundary が時計（`monotonic_time`）を返し、host の `ExecutionHost::new_wait_signal` が signal を返す。boundary が `thread_factory` を返さない系（裸の基板など）は、どちらの経路でも worker を起こさず、外側の tick driver か手での駆動で進む。スレッドを持つ系の scheduler は、`DispatcherPrerequisites` の signal か host の `ExecutionHost::new_wait_signal` で眠る worker を自分で起こし、原典どおり自分で回る（`LightArrayRevolverScheduler::start_background`、`light_array_revolver_scheduler.rs`）。std・tokio の host と kernel の試験の host は signal を渡す。signal も `DispatcherPrerequisites` も無い host（std を外したバンドルの `NoopExecutionHost`）では worker は起きず、scheduler はプラットフォームの tick driver（`SchedulerTick::next_tick`）か手での駆動で進む。それまで遅延タスク（idle になった dispatcher の executor の停止予約など）は走らない。PR #2410 より前の契約と同じで、原典と同じに自走させるには host が `new_wait_signal` を返すか、setup に `DispatcherPrerequisites` を置く。オーナーの承認（オーナー承認、2026-12-11）、前例は #730・#1925、旧実装 j5ik2o/fraktor-rs の INV-SCH-1 と同じ形'
+issue: '#1513'
+resolution_plan: 直さない（環境の違い）
+status: —

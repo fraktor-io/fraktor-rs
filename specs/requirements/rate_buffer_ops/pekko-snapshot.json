@@ -1,0 +1,301 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "pass-through elements unchanged when there is no rate difference"
+        },
+        {
+          "line": 54,
+          "name": "aggregate elements while downstream is silent"
+        },
+        {
+          "line": 74,
+          "name": "work on a variable rate chain"
+        },
+        {
+          "line": 84,
+          "name": "backpressure subscriber when upstream is slower"
+        },
+        {
+          "line": 117,
+          "name": "work with a buffer and fold"
+        },
+        {
+          "line": 125,
+          "name": "fail stream when costFn throws and supervision is Stop"
+        },
+        {
+          "line": 137,
+          "name": "fail stream when costFn throws and supervision defaults to Stop"
+        },
+        {
+          "line": 150,
+          "name": "resume when costFn throws and supervision is Resume"
+        },
+        {
+          "line": 164,
+          "name": "keep the accumulated batch when costFn throws and supervision is Resume"
+        },
+        {
+          "line": 188,
+          "name": "reset the accumulated batch when costFn throws and supervision is Restart"
+        },
+        {
+          "line": 212,
+          "name": "restart and continue when pending element costFn throws during flush"
+        },
+        {
+          "line": 253,
+          "name": "resume and continue when pending element costFn throws during flush"
+        },
+        {
+          "line": 294,
+          "name": "stop with the original exception when pending element costFn throws during flush"
+        },
+        {
+          "line": 328,
+          "name": "complete when pending seed throws at end of stream and supervision is Restart"
+        },
+        {
+          "line": 351,
+          "name": "resume when seed throws in onPush and supervision is Resume"
+        },
+        {
+          "line": 365,
+          "name": "resume when aggregate throws in onPush and supervision is Resume"
+        }
+      ],
+      "lines": 399
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala": {
+      "cases": [
+        {
+          "line": 27,
+          "name": "Not aggregate heavy elements"
+        }
+      ],
+      "lines": 54
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala": {
+      "cases": [
+        {
+          "line": 34,
+          "name": "pass elements through normally in backpressured mode"
+        },
+        {
+          "line": 40,
+          "name": "pass elements through normally in backpressured mode with buffer size one"
+        },
+        {
+          "line": 46,
+          "name": "pass elements through a chain of backpressured buffers of different size"
+        },
+        {
+          "line": 59,
+          "name": "accept elements that fit in the buffer while downstream is silent"
+        },
+        {
+          "line": 81,
+          "name": "drop head elements if buffer is full and configured so"
+        },
+        {
+          "line": 114,
+          "name": "drop tail elements if buffer is full and configured so"
+        },
+        {
+          "line": 150,
+          "name": "drop all elements if buffer is full and configured so"
+        },
+        {
+          "line": 183,
+          "name": "fail upstream if buffer is full and configured so"
+        },
+        {
+          "line": 213,
+          "name": "work with $strategy if buffer size of one"
+        }
+      ],
+      "lines": 241
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala": {
+      "cases": [
+        {
+          "line": 38,
+          "name": "pass-through elements unchanged when there is no rate difference"
+        },
+        {
+          "line": 58,
+          "name": "pass-through elements unchanged when there is no rate difference (simple conflate)"
+        },
+        {
+          "line": 74,
+          "name": "conflate elements while downstream is silent"
+        },
+        {
+          "line": 94,
+          "name": "conflate elements while downstream is silent (simple conflate)"
+        },
+        {
+          "line": 110,
+          "name": "work on a variable rate chain"
+        },
+        {
+          "line": 120,
+          "name": "work on a variable rate chain (simple conflate)"
+        },
+        {
+          "line": 130,
+          "name": "backpressure subscriber when upstream is slower"
+        },
+        {
+          "line": 163,
+          "name": "work with a buffer and fold"
+        },
+        {
+          "line": 171,
+          "name": "restart when `seed` throws and a restartingDecider is used"
+        },
+        {
+          "line": 218,
+          "name": "restart when `aggregate` throws and a restartingDecider is used"
+        },
+        {
+          "line": 252,
+          "name": "resume when `aggregate` throws and a resumingDecider is used"
+        }
+      ],
+      "lines": 299
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala": {
+      "cases": [
+        {
+          "line": 35,
+          "name": "pass-through elements unchanged when there is no rate difference"
+        },
+        {
+          "line": 57,
+          "name": "expand elements while upstream is silent"
+        },
+        {
+          "line": 79,
+          "name": "do not drop last element"
+        },
+        {
+          "line": 99,
+          "name": "work on a variable rate chain"
+        },
+        {
+          "line": 110,
+          "name": "backpressure publisher when subscriber is slower"
+        },
+        {
+          "line": 146,
+          "name": "work properly with finite extrapolations"
+        },
+        {
+          "line": 155,
+          "name": "fail stream when expander throws and supervision is Stop"
+        },
+        {
+          "line": 164,
+          "name": "fail stream when expander throws and supervision defaults to Stop"
+        },
+        {
+          "line": 172,
+          "name": "resume and keep current extrapolation when expander throws"
+        },
+        {
+          "line": 191,
+          "name": "complete immediately on upstream finish if expanded is true"
+        },
+        {
+          "line": 203,
+          "name": "restart and reset current extrapolation when expander throws"
+        },
+        {
+          "line": 225,
+          "name": "resume when iterator produced by expander throws during iteration"
+        },
+        {
+          "line": 241,
+          "name": "restart when iterator produced by expander throws during iteration"
+        },
+        {
+          "line": 257,
+          "name": "fail stream when iterator throws during upstream completion"
+        },
+        {
+          "line": 284,
+          "name": "resume and complete when iterator throws during upstream completion with no pending pull"
+        },
+        {
+          "line": 311,
+          "name": "resume when iterator throws during onPull with expanded = true"
+        }
+      ],
+      "lines": 352
+    },
+    "stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExtrapolateSpec.scala": {
+      "cases": [
+        {
+          "line": 37,
+          "name": "pass-through elements unchanged when there is no rate difference"
+        },
+        {
+          "line": 53,
+          "name": "extrapolate from elements while upstream is silent"
+        },
+        {
+          "line": 80,
+          "name": "always emit the initial element first"
+        },
+        {
+          "line": 100,
+          "name": "do not drop the last element"
+        },
+        {
+          "line": 120,
+          "name": "work on a variable rate chain"
+        },
+        {
+          "line": 131,
+          "name": "backpressure publisher when subscriber is slower"
+        },
+        {
+          "line": 167,
+          "name": "work properly with finite extrapolations"
+        },
+        {
+          "line": 176,
+          "name": "stop when extrapolator throws during iterator evaluation"
+        },
+        {
+          "line": 200,
+          "name": "resume when extrapolator throws during iterator evaluation"
+        },
+        {
+          "line": 227,
+          "name": "restart when extrapolator throws during iterator evaluation"
+        },
+        {
+          "line": 254,
+          "name": "fail stream when extrapolator iterator throws during upstream completion"
+        }
+      ],
+      "lines": 283
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala": {
+      "lines": 164
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala": {
+      "lines": 2625
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala": {
+      "lines": 4574
+    }
+  },
+  "ref": "v2.0.0"
+}

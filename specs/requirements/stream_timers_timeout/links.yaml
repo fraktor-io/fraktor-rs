@@ -1,0 +1,733 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_timers_timeout
+domain_code: STT
+quint:
+  spec: crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWithinSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWithinSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+scenarios:
+  SCN-STT-001:
+    quint_runs:
+    - timerScheduleCancelDeliverTest
+    quint_invariants:
+    - staleOrCancelledGenNeverFires
+    - activeTimerHasValidGen
+    quint_actions:
+    - scheduleTimer
+    - cancelTimer
+    - deliverTimerMsg
+    - keepAliveInject
+    mbt_replays:
+    - mbt-replays/stream-timers-timeout.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1956-1985
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Timers.scala:238-305
+  SCN-STT-002:
+    quint_runs:
+    - groupFlushAndTakeWithinTest
+    quint_invariants:
+    - groupNeverEmitsEmpty
+    - groupStaysBelowThresholdWhenBuffered
+    - takeWithinStopsAfterDeadline
+    quint_actions:
+    - groupPushElem
+    - groupTimerFlush
+    - takeWithinPushElem
+    - takeWithinComplete
+    mbt_replays:
+    - mbt-replays/stream-timers-timeout.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1881-2255
+  SCN-STT-003:
+    quint_runs:
+    - timeoutAndDelayFailTest
+    quint_invariants:
+    - activeTimerHasValidGen
+    - delayFailRespectsCap
+    quint_actions:
+    - scheduleTimer
+    - timeoutExpire
+    - delayPushFailStrategy
+    mbt_replays:
+    - mbt-replays/stream-timers-timeout.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/Timers.scala:54-209
+negative_control_runs:
+  bugAcceptStaleTimerGenTest:
+    ears_ids:
+    - EARS-STT-001
+    breaks:
+    - staleOrCancelledGenNeverFires
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugEmitEmptyGroupOnTimerTest:
+    ears_ids:
+    - EARS-STT-002
+    breaks:
+    - groupNeverEmitsEmpty
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugBufferOverflowWithoutFlushTest:
+    ears_ids:
+    - EARS-STT-003
+    breaks:
+    - groupStaysBelowThresholdWhenBuffered
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugEmitAfterTakeWithinTest:
+    ears_ids:
+    - EARS-STT-004
+    breaks:
+    - takeWithinStopsAfterDeadline
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+  bugDelayExceedsCapWithoutFailTest:
+    ears_ids:
+    - EARS-STT-005
+    breaks:
+    - delayFailRespectsCap
+    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
+      Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: receive single-shot timer
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: resubmit single-shot timer
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: correctly cancel a named timer
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: receive and cancel a repeated timer
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: produce scheduled ticks as expected
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphStageTimersSpec.scala
+  case: propagate error if onTimer throws an exception
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: pass through elements unmodified
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: pass through error unmodified
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: fail if no initial element passes until timeout
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: fail if not completed until timeout
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: fail if time between elements is too large
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not fail before timeout elapses from stream start
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not fail prematurely when materialization is delayed under load
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: succeed if subscriber demand arrives
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not throw if publisher is less frequent than timeout
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not throw if publisher won't perform emission ever
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: throw if subscriber won't generate demand on time
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: throw if subscriber never generate demand
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not throw if publisher completes without fulfilling subscriber's demand
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not signal error in simple loopback case and pass through elements unmodified
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: not signal error if traffic is one-way
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: be able to signal timeout once no traffic on either sides
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: signal error to all outputs
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: be effective for dangling downstream (no fanout)
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: be effective for dangling downstream (with fanout)
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: run twice for timeouts under 800ms
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: run every 8th of the value for timeouts for timeouts under 1s
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/TimeoutsSpec.scala
+  case: run every 1s for timeouts over 1s
+  scenarios:
+  - SCN-STT-003
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: deliver elements with some time shift
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: add delay to initialDelay if exists upstream
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: deliver element after time passed from actual receiving element
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: deliver elements with delay for slow stream
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: deliver delayed elements that arrive within the same timeout as preceding
+    group of elements
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: drop tail for internal buffer if it's full in DropTail mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: drop head for internal buffer if it's full in DropHead mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: clear all for internal buffer if it's full in DropBuffer mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: pass elements with delay through normally in backpressured mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: fail on overflow in Fail mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: emit early when buffer is full and in EmitEarly mode
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: properly delay according to buffer size
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: not overflow buffer when DelayOverflowStrategy.backpressure
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: not drop messages on overflow when EmitEarly
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: not block overdue elements from being pushed to downstream stages
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-004
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: not throw NPE when using EmitEarly and buffer is full
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: work with empty source
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: work with fixed delay
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: work without delay
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: work with linear increasing delay
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: fail with stop supervision when delay strategy throws
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: default to stop supervision when delay strategy throws
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: drop the offending element on resume supervision when delay strategy throws
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: drop the offending element and recreate stateful strategy on restart supervision
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: keep the stateful strategy (no reset) on resume supervision
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
+  case: not crash in onTimer when an overflow handler empties the buffer and the strategy
+    throws
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala
+  case: work with zero delay
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala
+  case: delay elements by the specified time but not more
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowInitialDelaySpec.scala
+  case: properly ignore timer while backpressured
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: not emit additional elements if upstream is fast enough
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: emit elements periodically after silent periods
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: immediately pull upstream
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: immediately pull upstream after busy period
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: work if timer fires before initial request
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: work if timer fires before initial request after busy period
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: prefer upstream element over injected
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: prefer upstream element over injected after busy period
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: reset deadline properly after injected element
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: not inject idle element before timeout elapses from stream start
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowIdleInjectSpec.scala
+  case: not inject prematurely when materialization is delayed under load
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: group elements within the duration
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: deliver buffered elements onComplete before the timeout
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: buffer groups until requested from downstream
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: drop empty groups
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: not emit empty group when finished while not being pushed
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: reset time window when max elements reached
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: reset time window when exact max elements reached
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: group evenly
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: group with rest
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: group with small groups with backpressure
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: handle elements larger than the limit
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: not drop a pending last element on upstream finish
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: append zero weighted elements to a full group before timeout received, if downstream hasn't pulled yet
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: not emit an empty group if first element is heavier than maxWeight
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: handle zero cost function to get only timed based grouping without limit
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: group by max weight and max number of elements reached
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: stop when cost function throws and supervision is Stop
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: stop when cost function throws with default supervision
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: resume when cost function throws and keep current group
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: resume keeps weight accounting when cost function throws
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowGroupedWithinSpec.scala
+  case: restart when cost function throws and drop current group
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWithinSpec.scala
+  case: deliver elements within the duration, but not afterwards
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowTakeWithinSpec.scala
+  case: deliver buffered elements onComplete before the timeout
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWithinSpec.scala
+  case: deliver elements after the duration, but not before
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDropWithinSpec.scala
+  case: deliver completion even before the duration
+  scenarios:
+  - SCN-STT-002
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: produce ticks
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: drop ticks when not requested
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: reject multiple subscribers, but keep the first
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: be usable with zip for a simple form of rate limiting
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: be possible to cancel
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: acknowledge cancellation only once
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: have isCancelled mirror the cancellation state
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TickSourceSpec.scala
+  case: support being cancelled immediately after its materialization
+  scenarios:
+  - SCN-STT-001
+  gaps:
+  - GAP-STT-001
+gaps:
+- id: GAP-STT-001
+  kind: unported-stage6
+  issue: '#1893'
+  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6B/6C で実施
+- id: GAP-STT-003
+  kind: cross-stage-dependency
+  issue: '#1891'
+  note: TimeoutsSpec/TickSourceSpec の GraphDSL 利用ケースは段 5（#1891）依存
+- id: GAP-STT-004
+  kind: cross-stage-dependency
+  issue: '#1895'
+  note: FlowDelaySpec の groupBy 利用ケースは段 7（#1895）依存

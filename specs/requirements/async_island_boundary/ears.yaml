@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: async_island_boundary
+domain_code: SAI
+requirements:
+  - id: EARS-SAI-001
+    parent: SRS-SAI-001
+    pattern: ubiquitous
+    text: IslandTracking は、常に wireIn のローカルスロットを globalOffset と islandOffset と skippedSlots の差で算出し子島退出後に親島の skippedSlots へ子島消費分を加算して連番を保たなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:241-278
+  - id: EARS-SAI-002
+    parent: SRS-SAI-001
+    pattern: event_driven
+    text: wireOut が既訪問または未訪問スロットへ接続するとき、IslandTracking は同一 PhaseIsland なら直接融合接続し異なる PhaseIsland なら非同期境界を生成しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:307-319
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:332-405
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:795-827
+  - id: EARS-SAI-003
+    parent: SRS-SAI-001
+    pattern: event_driven
+    text: GraphStageIsland の onIslandReady が呼ばれたとき、マテリアライザは subflowFuser があれば既存アクターへ shell を登録し無ければ新規 ActorGraphInterpreter アクターを起動しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:829-875
+      - stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala:418-482
+  - id: EARS-SAI-004
+    parent: SRS-SAI-002
+    pattern: state_driven
+    text: ActorGraphInterpreter が SyncProcessingLimit を消費しながら shortCircuitBuffer を処理している状態の間、ActorGraphInterpreter は currentLimit が 0 に達したら自身へ Resume を送信して後続イベントを欠落させずに再開しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:970-978
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1012-1025
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1052-1054
+      - stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala:333-350
+  - id: EARS-SAI-005
+    parent: SRS-SAI-002
+    pattern: event_driven
+    text: 非同期境界の OnNextBatch 配送中に正常完了または失敗が発生するとき、境界は正常完了では要求数を超えずに既存バッチ要素を順序通りドレインし失敗時は receiveError で未配送入力バッファを破棄して後続要素を放出しないようにしなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:125-137
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:251-284
+      - stream-tests/src/test/scala/org/apache/pekko/stream/FusingSpec.scala:55-209
+  - id: EARS-SAI-006
+    parent: SRS-SAI-002
+    pattern: state_driven
+    text: 初期 shell 完了後に subfused interpreter が activeInterpreters または newShells に残存している状態の間、ActorGraphInterpreter はアクターを停止せず稼働を継続しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:980-1010
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1036-1039
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala:439-493
+  - id: EARS-SAI-007
+    parent: SRS-SAI-002
+    pattern: event_driven
+    text: activeInterpreters または newShells が残存した状態で ActorGraphInterpreter の postStop が呼ばれたとき、アクターは AbruptTerminationException で全残存 shell を tryAbort しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1063-1081
+      - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreterSpec.scala:381-415
+  - id: EARS-SAI-008
+    parent: SRS-SAI-003
+    pattern: unwanted
+    text: もし Materializer が shutdown 済みまたは materialize 中に shutdown された場合、PhasedFusingActorMaterializer は IllegalStateException でマテリアライズを拒否しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:491
+      - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:583-595
+      - stream-tests/src/test/scala/org/apache/pekko/stream/ActorMaterializerSpec.scala:114-135
+  - id: EARS-SAI-009
+    parent: SRS-SAI-003
+    pattern: event_driven
+    text: Detacher が要素を保持した状態で下流要求なしに上流完了を受けたとき、Detacher は次の下流 onPull で保持要素を配送してから completeStage しなければならない。
+    status: reverse-draft
+    sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:95-128
+      - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDetacherSpec.scala:40-50

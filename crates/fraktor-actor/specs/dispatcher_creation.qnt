@@ -1,0 +1,388 @@
+// -*- mode: Bluespec; -*-
+// SPDX-License-Identifier: Apache-2.0
+//
+// Making a thread pool dispatcher's executor while other callers ask for it
+// (#1513): the creation that `dispatcher_lifecycle.qnt` takes as one step,
+// opened into the steps of two callers.
+//
+// Written from Pekko v2.0.0 alone (clean room):
+// - `dispatch/Dispatcher.scala:52-53`: `LazyExecutorServiceDelegate` makes
+//   the executor in a `lazy val`, whose monitor blocks every other caller
+//   until it is made; a `lazy val` whose initializer throws is made again by
+//   the next caller.
+// - `dispatch/Dispatcher.scala:146-150`: `shutdown` swaps in a fresh lazy
+//   delegate, so a creation of the old one is not used afterwards.
+//
+// The factory runs outside the dispatcher's lock. One caller reserves the
+// creation and runs the factory (`creating`). On a host that can block a
+// caller (`hostWaits`), another caller registers as its waiter (`waiting`),
+// as the `lazy val`'s monitor makes it. A host with no wait signal or no
+// execution context cannot block it, so it runs the factory too without the
+// reservation (`racing`), and the executor installed second is shut down
+// unused (docs/pekko-differences/1513-no-wait-signal-creation.yaml).
+// The last inhabitant leaving, or termination, ends the creation's
+// generation (`dispatcher_lifecycle.qnt` keeps the shutdown that follows):
+// the factory calls go on (`stale`) and their executors are shut down
+// unused, the waiter is refused, and a new creation may start at once.
+//
+// Rust-specific transitions (docs/guides/testing-and-verification.md 4.1):
+// - in-flight: a caller is in the factory or waiting between any two other
+//   steps, including the end of its generation.
+// - unrun Drop: a factory that panics drops its reservation, which wakes the
+//   waiter; the waiter then makes the executor itself.
+// - re-entry: the factory of `first` calls back into the dispatcher
+//   (`firstReenters`). A host that names the caller's execution context
+//   refuses the call back, which would otherwise wait for itself; the call
+//   gets no executor and the factory goes on (`CreationJoin::of`, proved in
+//   tools/lean/DispatcherLifecycle). The racing host of this spec names no
+//   context either, so the call back cannot be told from another caller: it
+//   makes and installs an executor of its own, and `first`'s is shut down
+//   unused when its factory returns.
+//
+// The callers are alike, so `second` asks only after `first`.
+//
+// Broken modes, each the negative control of one invariant:
+// - `forgetWaiters`: a factory that panics leaves its waiter asleep with no
+//   creation to wake it (`waitersFollowCreation`).
+// - `racingCreate`: on a host that can wait, a caller that finds a creation in
+//   flight reserves and runs the factory too (`oneCreationAtATime`).
+// - `refuseWithoutWaiting`: on a host that cannot wait, a caller that finds a
+//   creation in flight is refused, and its task rejected (`noStranded`).
+// - `reentryWaits`: the factory's call back waits for the creation it is part
+//   of (`reentryNeverWaits`).
+module dispatcher_creation {
+  pure val MAX_INHABITANTS = 2
+
+  // Where a caller that asked for the executor is (`executor_for`).
+  pure val IDLE = "idle"
+  pure val CREATING = "creating"
+  pure val RACING = "racing"
+  pure val STALE = "stale"
+  pure val WAITING = "waiting"
+  pure val GOT = "got"
+  pure val REFUSED = "refused"
+  pure val PANICKED = "panicked"
+
+  var mode: str
+  var hostWaits: bool
+  var inhabitants: int
+  var live: bool
+  var terminated: bool
+  var shutdowns: int
+  var stranded: bool
+  var first: str
+  var second: str
+  // The factory's call back into the dispatcher.
+  var reentry: str
+
+  // A caller that finds a creation in flight waits for it on a host that can
+  // block it, and races it on one that cannot.
+  pure def joinCreation(m: str, waits: bool): str =
+    if (m == "racingCreate") CREATING
+    else if (waits) WAITING
+    else if (m == "refuseWithoutWaiting") REFUSED
+    else RACING
+
+  // The end of a creation's generation: its factory calls go on unheeded,
+  // and its waiter is refused.
+  pure def retire(caller: str): str =
+    if (caller == CREATING or caller == RACING) STALE else if (caller == WAITING) REFUSED else caller
+
+  pure def inFactory(caller: str): bool = caller == CREATING or caller == RACING or caller == STALE
+
+  val creationInFlight: bool = first == CREATING or second == CREATING
+
+  action initWith(m: str, waits: bool): bool = all {
+    mode' = m,
+    hostWaits' = waits,
+    inhabitants' = 0,
+    live' = false,
+    terminated' = false,
+    shutdowns' = 0,
+    stranded' = false,
+    first' = IDLE,
+    second' = IDLE,
+    reentry' = IDLE,
+  }
+
+  // Either kind of host.
+  action init = { nondet waits = Set(true, false).oneOf() initWith("fixed", waits) }
+  action initWaitingHost = initWith("fixed", true)
+  action initRacingHost = initWith("fixed", false)
+  action initForgetWaiters = initWith("forgetWaiters", true)
+  action initRacingCreate = initWith("racingCreate", true)
+  action initRefuseWithoutWaiting = initWith("refuseWithoutWaiting", false)
+  action initReentryWaits = initWith("reentryWaits", true)
+
+  // The callers' steps change only the callers, the executor and its count.
+  action move(f: str, s: str, nowLive: bool, extraShutdowns: int, strand: bool): bool = all {
+    first' = f,
+    second' = s,
+    reentry' = reentry,
+    live' = nowLive,
+    shutdowns' = shutdowns + extraShutdowns,
+    stranded' = (stranded or strand),
+    inhabitants' = inhabitants,
+    terminated' = terminated,
+    hostWaits' = hostWaits,
+    mode' = mode,
+  }
+
+  // An actor attaches.
+  action arrive = all {
+    inhabitants < MAX_INHABITANTS,
+    not(terminated),
+    inhabitants' = inhabitants + 1,
+    first' = first,
+    second' = second,
+    reentry' = reentry,
+    live' = live,
+    shutdowns' = shutdowns,
+    stranded' = stranded,
+    terminated' = terminated,
+    hostWaits' = hostWaits,
+    mode' = mode,
+  }
+
+  // An actor detaches. The last one ends the generation.
+  action leave = all {
+    inhabitants > 0,
+    inhabitants' = inhabitants - 1,
+    val ends = inhabitants == 1
+    all {
+      first' = if (ends) retire(first) else first,
+      second' = if (ends) retire(second) else second,
+      reentry' = reentry,
+      live' = live,
+      shutdowns' = shutdowns,
+      stranded' = stranded,
+      terminated' = terminated,
+      hostWaits' = hostWaits,
+      mode' = mode,
+    },
+  }
+
+  // The system terminates: the executor is shut down, the generation ends,
+  // and no new caller asks.
+  action terminate = all {
+    not(terminated),
+    terminated' = true,
+    first' = retire(first),
+    second' = retire(second),
+    reentry' = reentry,
+    live' = false,
+    shutdowns' = if (live) shutdowns + 1 else shutdowns,
+    inhabitants' = inhabitants,
+    stranded' = stranded,
+    hostWaits' = hostWaits,
+    mode' = mode,
+  }
+
+  // A caller holding an inhabitant finds no executor and no creation, and
+  // reserves the creation: it runs the factory outside the lock.
+  action beginCreate(caller: str, other: str, isFirst: bool): bool = all {
+    caller == IDLE,
+    not(terminated),
+    inhabitants > 0,
+    not(live),
+    other != CREATING,
+    other != RACING,
+    if (isFirst) move(CREATING, second, live, 0, false) else move(first, CREATING, live, 0, false),
+  }
+
+  // A caller holding an inhabitant finds the creation in flight, and waits
+  // for it or races it. An executor already installed, as the factory's call
+  // back installs one on a host that names no context, is taken first.
+  action awaitCreation(caller: str, other: str, isFirst: bool): bool = all {
+    caller == IDLE,
+    not(terminated),
+    inhabitants > 0,
+    other == CREATING,
+    val joined = if (live) GOT else joinCreation(mode, hostWaits)
+    val refused = joined == REFUSED
+    if (isFirst) move(joined, second, live, 0, refused) else move(first, joined, live, 0, refused),
+  }
+
+  // The factory returns. A current call installs the executor and wakes the
+  // waiter, which takes it, or takes the executor a racer installed first and
+  // shuts its own down unused; a stale one shuts its executor down unused.
+  action factoryReturns(caller: str, other: str, isFirst: bool): bool = all {
+    inFactory(caller),
+    if (caller == STALE) {
+      if (isFirst) move(REFUSED, second, live, 1, false) else move(first, REFUSED, live, 1, false)
+    } else if (live) {
+      if (isFirst) move(GOT, second, live, 1, false) else move(first, GOT, live, 1, false)
+    } else {
+      val theirs = if (other == WAITING) GOT else other
+      if (isFirst) move(GOT, theirs, true, 0, false) else move(theirs, GOT, true, 0, false)
+    },
+  }
+
+  // The factory panics. A current creation's reservation is released and its
+  // waiter woken; finding no executor and no creation, the waiter makes it.
+  action factoryPanics(caller: str, other: str, isFirst: bool): bool = all {
+    inFactory(caller),
+    val woken = if (caller == CREATING and other == WAITING and mode != "forgetWaiters") CREATING else other
+    if (isFirst) move(PANICKED, woken, live, 0, false) else move(woken, PANICKED, live, 0, false),
+  }
+
+  // The factory of `first` calls back into the dispatcher while it makes the
+  // executor.
+  action firstReenters = all {
+    first == CREATING,
+    reentry == IDLE,
+    inhabitants > 0,
+    reentry' = if (mode == "reentryWaits") WAITING else if (hostWaits) REFUSED else GOT,
+    live' = if (mode != "reentryWaits" and not(hostWaits)) true else live,
+    first' = first,
+    second' = second,
+    inhabitants' = inhabitants,
+    terminated' = terminated,
+    shutdowns' = shutdowns,
+    stranded' = stranded,
+    hostWaits' = hostWaits,
+    mode' = mode,
+  }
+
+  action firstCreates = beginCreate(first, second, true)
+  action secondCreates = all { first != IDLE, beginCreate(second, first, false) }
+  action secondJoins = all { first != IDLE, awaitCreation(second, first, false) }
+  action firstMakes = factoryReturns(first, second, true)
+  action secondMakes = factoryReturns(second, first, false)
+  action firstPanics = factoryPanics(first, second, true)
+  action secondPanics = factoryPanics(second, first, false)
+
+  action step = any {
+    arrive, leave, terminate,
+    firstCreates, secondCreates, secondJoins, firstMakes, secondMakes, firstPanics, secondPanics, firstReenters,
+  }
+
+  // A waiter sleeps only while a creation is in flight to wake it.
+  val waitersFollowCreation: bool = (first == WAITING or second == WAITING) implies creationInFlight
+
+  // One reservation per generation.
+  val oneCreationAtATime: bool = not(first == CREATING and second == CREATING)
+
+  // Only a host that cannot block a caller races a creation.
+  val racingOnlyWithoutWaiting: bool = hostWaits implies (first != RACING and second != RACING)
+
+  // A caller that holds an inhabitant is never refused in its generation.
+  val noStranded: bool = not(stranded)
+
+  // A caller gets the executor only once one is installed, and it stays
+  // until termination.
+  val gotMeansLive: bool = (first == GOT or second == GOT) implies (live or terminated)
+
+  // The factory's call back never waits for the creation it is part of.
+  val reentryNeverWaits: bool = reentry != WAITING
+
+  val invariant: bool = all {
+    reentryNeverWaits,
+    waitersFollowCreation,
+    oneCreationAtATime,
+    racingOnlyWithoutWaiting,
+    noStranded,
+    gotMeansLive,
+    inhabitants >= 0,
+    inhabitants <= MAX_INHABITANTS,
+  }
+
+  // A caller that asks while the executor is made waits for it and gets the
+  // same executor.
+  run concurrentCallerWaitsForCreationTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(secondJoins).then(firstMakes)
+      .expect(live and first == GOT and second == GOT and shutdowns == 0 and invariant)
+
+  // A factory that panics wakes its waiter, which makes the executor.
+  run waiterCreatesAfterFactoryPanicTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(secondJoins).then(firstPanics)
+      .expect(not(live) and first == PANICKED and second == CREATING and invariant)
+      .then(secondMakes)
+      .expect(live and second == GOT and shutdowns == 0 and invariant)
+
+  // The last inhabitant leaves while the executor is made: the waiter is
+  // refused, and the executor the factory returns is shut down unused.
+  run lastLeaveRetiresCreationTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(secondJoins).then(leave)
+      .expect(not(live) and first == STALE and second == REFUSED and inhabitants == 0 and invariant)
+      .then(firstMakes)
+      .expect(not(live) and first == REFUSED and shutdowns == 1 and invariant)
+
+  // A factory of an ended generation that panics leaves the next creation
+  // free to start.
+  run stalePanicLeavesCreationFreeTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(leave).then(firstPanics).then(arrive).then(secondCreates)
+      .then(secondMakes)
+      .expect(live and first == PANICKED and second == GOT and shutdowns == 0 and invariant)
+
+  // The last inhabitant leaves while the executor is made, and a new one
+  // arrives: a new creation starts while the stale factory call still runs.
+  run newCreationBesideStaleCallTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(leave).then(arrive).then(secondCreates)
+      .expect(first == STALE and second == CREATING and invariant)
+      .then(firstMakes).then(secondMakes)
+      .expect(live and first == REFUSED and second == GOT and shutdowns == 1 and invariant)
+
+  // Termination ends the creation's generation too.
+  run terminateRetiresCreationTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(terminate)
+      .expect(not(live) and first == STALE and inhabitants == 1 and invariant)
+      .then(firstMakes)
+      .expect(not(live) and first == REFUSED and shutdowns == 1 and invariant)
+
+  // On a host that cannot wait, both callers run the factory; the second
+  // executor is shut down unused, and both callers get the first.
+  run racingCallersShareOneExecutorTest =
+    initRacingHost.then(arrive).then(firstCreates).then(secondJoins).then(firstMakes).then(secondMakes)
+      .expect(live and first == GOT and second == GOT and shutdowns == 1 and invariant)
+
+  // The racer may install the executor before the reservation's holder.
+  run racerInstallsFirstTest =
+    initRacingHost.then(arrive).then(firstCreates).then(secondJoins).then(secondMakes).then(firstMakes)
+      .expect(live and first == GOT and second == GOT and shutdowns == 1 and invariant)
+
+  // The reservation's holder panics; the racer still makes the executor.
+  run racerSurvivesReserverPanicTest =
+    initRacingHost.then(arrive).then(firstCreates).then(secondJoins).then(firstPanics).then(secondMakes)
+      .expect(live and first == PANICKED and second == GOT and shutdowns == 0 and invariant)
+
+  // The factory calls back into the dispatcher: the call is refused, and the
+  // factory makes the executor.
+  run reentryIsRefusedTest =
+    initWaitingHost.then(arrive).then(firstCreates).then(firstReenters)
+      .expect(reentry == REFUSED and first == CREATING and not(live) and invariant)
+      .then(firstMakes)
+      .expect(live and first == GOT and shutdowns == 0 and invariant)
+
+  // On a host that names no context, the call back races the factory that
+  // made it: it installs its executor, and the factory's is shut down unused.
+  run reentryRacesWithoutContextTest =
+    initRacingHost.then(arrive).then(firstCreates).then(firstReenters)
+      .expect(reentry == GOT and live and invariant)
+      .then(firstMakes)
+      .expect(first == GOT and shutdowns == 1 and invariant)
+
+  // The call back installed the executor before the second caller asks: the
+  // second caller takes it, and the factory's executor is shut down unused.
+  run reentryInstallsBeforeJoinTest =
+    initRacingHost.then(arrive).then(firstCreates).then(firstReenters).then(secondJoins)
+      .expect(reentry == GOT and second == GOT and first == CREATING and live and shutdowns == 0 and invariant)
+      .then(firstMakes)
+      .expect(first == GOT and second == GOT and shutdowns == 1 and invariant)
+
+  run reentryWaitsTest =
+    initReentryWaits.then(arrive).then(firstCreates).then(firstReenters)
+      .expect(not(invariant))
+
+  run forgetWaitersStrandsWaiterTest =
+    initForgetWaiters.then(arrive).then(firstCreates).then(secondJoins).then(firstPanics)
+      .expect(not(invariant))
+
+  run racingCreateMakesTwoTest =
+    initRacingCreate.then(arrive).then(firstCreates).then(secondJoins)
+      .expect(not(invariant))
+
+  run refuseWithoutWaitingStrandsTest =
+    initRefuseWithoutWaiting.then(arrive).then(firstCreates).then(secondJoins)
+      .expect(not(invariant))
+}

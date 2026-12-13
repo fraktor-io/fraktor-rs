@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Pure judgments for executor permit acquisition, termination settling,
+//! fatal delivery state transitions, and per-actor CallingThread locking.
+
+mod calling_thread_lock_decision;
+mod fatal_delivery_state;
+mod permit_acquire_decision;
+mod pool_drain_decision;
+mod termination_settle_decision;
+mod termination_settle_input;
+
+#[cfg(test)]
+mod calling_thread_lock_decision_test;
+#[cfg(test)]
+mod fatal_delivery_state_test;
+#[cfg(test)]
+mod permit_acquire_decision_test;
+#[cfg(test)]
+mod pool_drain_decision_test;
+#[cfg(test)]
+mod termination_settle_decision_test;
+
+pub use calling_thread_lock_decision::CallingThreadLockDecision;
+pub use fatal_delivery_state::FatalDeliveryState;
+pub use permit_acquire_decision::PermitAcquireDecision;
+pub use pool_drain_decision::PoolDrainDecision;
+pub use termination_settle_decision::TerminationSettleDecision;
+pub use termination_settle_input::TerminationSettleInput;

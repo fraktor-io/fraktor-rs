@@ -1,0 +1,17 @@
+{
+  "issue": 2474,
+  "behavior": "上限を超える名前付きタイマーの予約は失敗する。状態タイムアウトは遷移適用後に上限を検査する。",
+  "spec": "crates/fraktor-actor/specs/fsm_timer_boundaries.qnt",
+  "module": "fsm_timer_boundaries",
+  "run": "stateDelayAfterTransitionTest",
+  "replay": "fsm-timer-boundaries",
+  "evidence": {
+    "operation": "設定した tick の遅延上限ちょうどと 1 tick 超を、名前付きタイマーと状態タイムアウトに指定する。",
+    "observation": "予約、例外、遷移通知、状態を照合する。",
+    "pending": {
+      "reach": "登録済みの Rust 再生が正の run を実行する。CI ジョブは未公開。",
+      "quint": "specs/requirements/fsm/evidence-2474.md の手順で bugLongNamedArmsTest、bugStateDelayCheckedEarlyTest が破る不変条件を検査する。CI ジョブは未公開。",
+      "rust": "対応する mutants の再生が、同じ操作の観測差で変異を退ける。CI ジョブは未公開。"
+    }
+  }
+}

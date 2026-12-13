@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_window.qnt",
+  "main": "restart_window",
+  "invariant": "invariant",
+  "max_steps": 12,
+  "timeout_sec": 60,
+  "full_max_steps": 20,
+  "full_timeout_sec": 90
+}

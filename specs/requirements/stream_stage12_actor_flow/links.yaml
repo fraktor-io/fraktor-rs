@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage12_actor_flow
+domain_code: TAF
+quint:
+  spec: crates/fraktor-stream-kernel/specs/stream_typed_actor_flow.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - initWith
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  - stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
+scenarios:
+  SCN-TAF-001:
+    quint_runs:
+    - askOrderedAndCompleteTest
+    - slot2FirstCallbackExitNoDeadlockTest
+    - askSingleEmissionRecordedTest
+    - partitionedOrderedWaitsForHeadTest
+    - partitionedUnorderedDifferentPartitionTest
+    quint_invariants:
+    - parallelismPositive
+    - inFlightWithinParallelism
+    - partitionInFlightAtMostOne
+    - submissionAndPartitionOrderPreserved
+    - emissionRecordsCompleteAndCtxPaired
+    - noReentrantDoubleComplete
+    quint_actions:
+    - dispatchSlot1
+    - dispatchSlot2
+    - startQueuedSlot1
+    - startQueuedSlot2
+    - enterReplyCallbackSlot1
+    - replySlot2
+    - deferReentrantReplySlot2
+    - exitReplyCallback
+    - emitSlot1
+    - emitSlot2
+    - receiveUpstreamComplete
+    - completeAfterDrain
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:35-213
+    - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-90
+  SCN-TAF-002:
+    quint_runs:
+    - askResumeSupervisionContinuesTest
+    - askStatusErrorAndTimeoutTest
+    - askTimeoutFailsAndDropsInFlightTest
+    - askTargetTerminationAndCancelDropTest
+    - targetTerminationAfterUpstreamCompleteDrainsTest
+    - askDownstreamCancelDropTest
+    quint_invariants:
+    - timeoutMappedToTimeoutException
+    - terminalStateHasNoInFlightOrEmission
+    - terminatedActorStopsRunningStream
+    quint_actions:
+    - ignoreStaleReply
+    - receiveStatusErrorSlot1
+    - receiveStatusErrorSlot2
+    - superviseHeadStatusErrorSlot1
+    - superviseHeadStatusErrorSlot2
+    - slot1TimeoutFailure
+    - slot2TimeoutFailure
+    - drainHeadTimedOutSlot1
+    - drainHeadTimedOutSlot2
+    - targetActorTerminates
+    - downstreamCancel
+    mbt_replays: []
+    mbt_excluded_reason: 段 12A は Quint 仕様と Apalache の負の対照までを入れる。Quint のトレースを再生する Rust の MBT は段 12B（#1903）で *_mbt_test.rs と一緒に登録して接続する
+    rust_tests: []
+    pekko_sources:
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:41-97
+    - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:160-212
+negative_control_runs:
+  bugExceedParallelismTest:
+    ears_ids:
+    - EARS-TAF-001
+    breaks:
+    - inFlightWithinParallelism
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugSwapContextOrPartitionOrderTest:
+    ears_ids:
+    - EARS-TAF-002
+    breaks:
+    - submissionAndPartitionOrderPreserved
+    - emissionRecordsCompleteAndCtxPaired
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugOmitFirstEmittedIdTest:
+    ears_ids:
+    - EARS-TAF-002
+    breaks:
+    - emissionRecordsCompleteAndCtxPaired
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugIgnoreTargetTerminationTest:
+    ears_ids:
+    - EARS-TAF-003
+    breaks:
+    - terminatedActorStopsRunningStream
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugEmitAfterCancelOrStopTest:
+    ears_ids:
+    - EARS-TAF-004
+    breaks:
+    - terminalStateHasNoInFlightOrEmission
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+  bugReentrantDoubleCompleteTest:
+    ears_ids:
+    - EARS-TAF-005
+    breaks:
+    - noReentrantDoubleComplete
+    mbt_excluded_reason: 壊れたモード。段 12A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 12B（#1903）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: produce asked elements
+  scenarios:
+  - SCN-TAF-001
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: 'produce asked elements with context '
+  scenarios:
+  - SCN-TAF-001
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: 'produced status success elements unwrap '
+  scenarios:
+  - SCN-TAF-001
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: 'produced status success elements unwrap with context '
+  scenarios:
+  - SCN-TAF-001
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: 'produce status error elements unwrap '
+  scenarios:
+  - SCN-TAF-002
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: produce status error elements unwrap with context
+  scenarios:
+  - SCN-TAF-002
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: produce asked elements in order
+  scenarios:
+  - SCN-TAF-001
+  gaps:
+  - GAP-TAF-001
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: signal ask timeout failure
+  scenarios:
+  - SCN-TAF-002
+  gaps:
+  - GAP-TAF-002
+- node: stream-typed/src/test/scala/docs/scaladsl/ActorFlowSpec.scala
+  case: signal failure when target actor is terminated
+  scenarios:
+  - SCN-TAF-002
+  gaps:
+  - GAP-TAF-003
+gaps:
+- id: GAP-TAF-001
+  kind: unported-stage12
+  issue: '#1903'
+  note: 段 12A は順方向仕様鎖と Quint のみ。fraktor-stream-typed 実装と Spec 移植は段 12B で実施（MapAsyncPartitionedSpec の AnyFlatSpec 22 ケース数え直しは #1846）
+- id: GAP-TAF-002
+  kind: unported-stage12
+  issue: '#1903'
+  note: ExplicitAsk は #2380 で実装済み。ActorFlow.ask の呼び出しと TimeoutException 変換を段 12B で移植する
+- id: GAP-TAF-003
+  kind: cross-stage-dependency
+  issue: '#1898'
+  note: Flow.watch(classicRef) と WatchedActorTerminatedException の統合は段 9（#1898）および #1882 依存

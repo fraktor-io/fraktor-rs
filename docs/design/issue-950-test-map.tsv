@@ -1,0 +1,18 @@
+# 種別	前の名前	後の名前
+# place は 種別	前の job	前の step	前の名前	後の job	後の step	後の名前
+# #931 S10-3（#950）：kernel のソースを crate fraktor-actor-kernel へ動かした。62db6d662 の scripts/s10_3_split_kernel.py が書いた（スクリプトは消した）
+# kernel の単体試験と MBT は、kernel-source-tests（T1'）だけで流れる。kernel の crate は [lib] test = false
+place	check	cargo test	unittests src/lib.rs [fraktor_actor]::kernel::*	kernel-no-std	kernel unit tests with the blocking waits (#950)	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::*
+place	quint (mbt)	quint-connect MBT	unittests src/lib.rs [fraktor_actor]::kernel::*	quint (mbt)	quint-connect MBT	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::*
+ran	unittests src/lib.rs [kernel_source_tests]::bundle_source::kernel::*	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::*
+ran	doc [fraktor_actor]::crates/fraktor-actor/src/kernel*	doc [fraktor_actor_kernel]::crates/fraktor-actor-kernel/src/kernel*
+source	crates/fraktor-actor/src/kernel*	crates/fraktor-actor-kernel/src/kernel*
+# A2（#931 S10）：ask の一族を kernel の crate の pattern と actor に、ask の時計の試験を adaptor-std の deadline に移した
+place	check	cargo test	unittests src/lib.rs [fraktor_actor]::adaptor::ask_future::tests::*	kernel-no-std	kernel unit tests with the blocking waits (#950)	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::pattern::ask_future::tests::*
+place	check	cargo test	unittests src/lib.rs [fraktor_actor]::adaptor::status_reply::tests::*	kernel-no-std	kernel unit tests with the blocking waits (#950)	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::pattern::status_reply::tests::*
+place	quint (mbt)	quint-connect MBT	unittests src/lib.rs [fraktor_actor]::adaptor::ask_future::tests::ask_reply_mbt_test::*	quint (mbt)	quint-connect MBT	unittests src/lib.rs [kernel_source_tests]::kernel_crate::kernel::pattern::ask_future::tests::ask_reply_mbt_test::*
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::ask_timer::tests::a_cancel_before_the_deadline_stops_the_job	unittests src/lib.rs [fraktor_actor_adaptor_std]::deadline::tests::a_cancel_before_the_deadline_stops_the_job
+ran	unittests src/lib.rs [fraktor_actor]::adaptor::ask_timer::tests::a_job_that_ran_cannot_be_cancelled_afterwards	unittests src/lib.rs [fraktor_actor_adaptor_std]::deadline::tests::a_job_that_ran_cannot_be_cancelled_afterwards
+source	crates/fraktor-actor/src/adaptor/ask_timer_test.rs	crates/fraktor-actor-adaptor-std/src/deadline_test.rs
+source	crates/fraktor-actor/src/adaptor/ask_*	crates/fraktor-actor-kernel/src/kernel/pattern/ask_*
+source	crates/fraktor-actor/src/adaptor/status_reply_test.rs	crates/fraktor-actor-kernel/src/kernel/pattern/status_reply_test.rs

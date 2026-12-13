@@ -1,0 +1,761 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: stream_stage10_tls
+domain_code: STL
+quint:
+  spec: crates/fraktor-stream-kernel/specs/io_tls.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal:
+  - init
+  - step
+  - idle
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportBackpressureSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TlsEngineSelectionSpec.scala
+scenarios:
+  SCN-STL-001:
+    quint_runs:
+    - eagerCloseDrainsAcceptedPlaintextTest
+    - ignoreCancelKeepsSendingTest
+    quint_invariants:
+    - acceptedPlaintextDrainedBeforeClose
+    - ignoreCancelKeepsOutboundOpen
+    - buffersReleasedOnce
+    quint_actions:
+    - selectIgnoreCancel
+    - handshakeFinished
+    - userPush
+    - userOutCancel
+    - wrapAccepted
+    - drainFinished
+    - flushCloseNotify
+    - completeStage
+    mbt_replays:
+    - mbt-replays/stream-io-tls.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
+  SCN-STL-002:
+    quint_runs:
+    - userFinishClosesOutboundTest
+    - ignoreCompleteKeepsOutboundTest
+    - ignoreCancelThenUserFinishClosesOutboundTest
+    - peerCloseBeforeUserFinishCompletesTest
+    - ignoreCompletePeerCloseFirstTest
+    - ignoreCompletePeerCloseAfterUserFinishTest
+    quint_invariants:
+    - ignoreCompleteKeepsOutboundOpen
+    - acceptedPlaintextDrainedBeforeClose
+    quint_actions:
+    - selectIgnoreComplete
+    - selectIgnoreCancel
+    - userOutCancel
+    - handshakeFinished
+    - userPush
+    - wrapAccepted
+    - userInFinish
+    - closeOutboundOnUserFinish
+    - peerCloseNotify
+    - flushCloseNotify
+    - completeStage
+    mbt_replays:
+    - mbt-replays/stream-io-tls.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
+  SCN-STL-003:
+    quint_runs:
+    - transportCancelReportsTruncationTest
+    - transportCancelBeforeHandshakeTest
+    - cancelWhileTruncationPendingTest
+    quint_invariants:
+    - truncationOnlyForEstablishedSession
+    - noCompletionWithPendingTruncation
+    quint_actions:
+    - handshakeFinished
+    - transportOutCancel
+    - runTransportOutputCancelled
+    - deliverTruncation
+    - cancelWhileTruncationPending
+    - completeStage
+    mbt_replays:
+    - mbt-replays/stream-io-tls.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
+  SCN-STL-004:
+    quint_runs:
+    - unwrapReentryBoundTest
+    - unwrapReentryResetTest
+    quint_invariants:
+    - reentriesBounded
+    - buffersReleasedOnce
+    quint_actions:
+    - unwrapNeedsWrap
+    - flushToUser
+    - handshakeFinished
+    - failTls
+    mbt_replays:
+    - mbt-replays/stream-io-tls.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-525
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-680
+  SCN-STL-005:
+    quint_runs:
+    - engineSelectionTest
+    quint_invariants:
+    - buffersReleasedOnce
+    quint_actions:
+    - failTls
+    mbt_replays:
+    - mbt-replays/stream-io-tls.json
+    rust_tests: []
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107
+negative_control_runs:
+  bugCloseOutboundDroppingAcceptedTest:
+    ears_ids:
+    - EARS-STL-001
+    breaks:
+    - acceptedPlaintextDrainedBeforeClose
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugIgnoreCancelClosesOutboundTest:
+    ears_ids:
+    - EARS-STL-001
+    breaks:
+    - ignoreCancelKeepsOutboundOpen
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugIgnoreCompleteClosesOutboundTest:
+    ears_ids:
+    - EARS-STL-002
+    breaks:
+    - ignoreCompleteKeepsOutboundOpen
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugTruncationBeforeHandshakeTest:
+    ears_ids:
+    - EARS-STL-003
+    breaks:
+    - truncationOnlyForEstablishedSession
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugCompleteWithPendingTruncationTest:
+    ears_ids:
+    - EARS-STL-003
+    breaks:
+    - noCompletionWithPendingTruncation
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugReleaseBuffersTwiceTest:
+    ears_ids:
+    - EARS-STL-004
+    breaks:
+    - buffersReleasedOnce
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugUnboundedUnwrapReentryTest:
+    ears_ids:
+    - EARS-STL-005
+    breaks:
+    - reentriesBounded
+    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
+      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+source_cases:
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: work in mode ${commPattern.name} while sending ${scenario.name}
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: emit an error if the TLS handshake fails certificate checks
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: abort the transport when session verification fails
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: reliably cancel subscriptions when TransportIn fails early
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: reliably cancel subscriptions when UserIn fails early
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: complete if TLS connection is truncated
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: verify hostname
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
+  case: pass through data
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala
+  case: encrypt plaintext pushed before cancelling its output with $protocol
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala
+  case: send the accepted response after a TLS 1.3 peer half-closes during the drain with $closing
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala
+  case: stop draining when a TLS 1.2 peer closes during the drain with $closing
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: expose async boundary and input buffer attributes for the production path
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: name ports according to the plaintext and cipher sides
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: be wrapped in its own async island via Attributes.asyncBoundary
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: decode cipher payloads delivered as one-byte fragments (BUFFER_UNDERFLOW recovery)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: batch many small plaintext writes into fewer transport chunks
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: flush batched small plaintext writes without waiting for upstream completion
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: flush large plaintext writes without waiting for upstream completion
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: deliver the benchmark burst without losing bytes
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: deliver the cold-handshake benchmark payload without waiting for stream completion
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: complete repeated cold-handshake benchmark payloads after downstream early cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: complete repeated benchmark bursts after downstream early cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: deliver all bytes when plainOut downstream is slow (backpressure)
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: give each materialization its own SSLEngine (no shared state)
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageEdgeCasesSpec.scala
+  case: complete cleanly when source is empty (CompletedImmediately variant)
+  scenarios:
+  - SCN-STL-002
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: reliably cancel subscriptions when cipherIn (TransportIn) fails early
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: reliably cancel subscriptions when plainIn (UserIn) fails early
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: round-trip alternating empty and non-empty ByteString inputs exactly
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: round-trip a fragmented large payload exactly
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: complete without payload when both sides are EagerClose
+  scenarios:
+  - SCN-STL-002
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: complete when plainIn finishes immediately under EagerClose/IgnoreComplete
+  scenarios:
+  - SCN-STL-002
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: pass data before and after NegotiateNewSession (TLS 1.2 renegotiation)
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: round-trip $protocol records larger than the TCP pool buffers
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: flush accepted plaintext on output cancellation with $closing before the batch timer fires
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: grow the transport buffer while draining accepted plaintext on output cancellation with $closing
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: drain a partially sent large message on output cancellation with $closing
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: close without waiting for peer handshake input while draining cancelled plaintext
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: keep draining accepted plaintext after a TLS 1.3 KeyUpdate received $order output cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: stop draining when a TLS 1.2 engine needs to wrap during output cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: stop draining when the transport output is cancelled
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: complete without truncation when the transport output is cancelled before the initial handshake
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: report transport output cancellation without closing the established engine inbound
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: complete when transport output cancels before a deferred initial close is pushed
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: report transport output cancellation after the engine outbound has closed
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: report cancellation after transport input completes without closing inbound ($engine, buffered=$bufferedInput)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: preserve an unwrap failure during transport output cancellation ($engine)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: drain accepted plaintext when transport input completes during cancellation with $closing
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: terminate when both outputs are cancelled with $closing and silent transport input
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: fail transport when upstream fails during delayed cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: preserve the accepted batch when upstream completes during delayed cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: close promptly on output cancellation during the initial handshake
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: drain only the current session before a queued renegotiation on output cancellation
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: complete when inbound closes before a deferred user batch runs
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: flush deferred cipher bytes before completing after inbound close
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: wrap pending engine output before completing after inbound close
+  scenarios:
+  - SCN-STL-002
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: grow an empty transport buffer and return only unique pooled buffers after termination
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: return to a pooled output buffer after a handshake lowers the capacity requirement
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: flush deferred cipher bytes before retrying an overflow without growing the buffer
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: share one allocation between the three initial transport buffers
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: avoid querying session sizes for an ordinary partial record
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala
+  case: grow inbound buffers after session sizes increase (application size $applicationSize)
+  scenarios:
+  - SCN-STL-004
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportBackpressureSpec.scala
+  case: wait for ciphertext demand when peer data arrives mid-flight with $protocol
+  scenarios:
+  - SCN-STL-001
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: complete without truncation before the initial handshake ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report cancellation with no buffered input and preserve session validity ($engine, $protocol, $closing)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: stop when the plaintext output cancels while the truncation report waits ($engine, $protocol, $closing)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report cancellation during renegotiation of an established session ($engine)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report cancellation after the plaintext input completes ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report a truncated session when buffered inbound records cannot all be delivered ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: still deliver a single buffered record before reporting truncation ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: cancel plaintext input before waiting to deliver buffered input ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: finish an already initiated close handshake after transport output cancellation ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report truncation when transport output is cancelled without demand for close_notify ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: stop waiting for the peer close when both outputs are cancelled ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report cancellation of a partial record without waiting for more ciphertext ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: assemble a partial record while the transport output stays open ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: report a truncated session when the buffered records outnumber the plaintext demand ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: deliver every buffered record while the transport output stays open ($engine, $protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala
+  case: cancel its read side when plaintext arrives after the transport output was cancelled ($protocol)
+  scenarios:
+  - SCN-STL-003
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TlsEngineSelectionSpec.scala
+  case: ignore blank system properties and use the configured value
+  scenarios:
+  - SCN-STL-005
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+  - GAP-STL-003
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/TlsEngineSelectionSpec.scala
+  case: let non-blank system properties override the configured value
+  scenarios:
+  - SCN-STL-005
+  gaps:
+  - GAP-STL-001
+  - GAP-STL-002
+  - GAP-STL-003
+gaps:
+- id: GAP-STL-001
+  kind: unported-stage10
+  issue: '#1900'
+  note: 段 10A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 10B 以降（#1900）で実施
+- id: GAP-STL-002
+  kind: owner-decision-pending
+  issue: '#1900'
+  note: TLS 系 7 Spec の静的 80 件のうち TlsEngineSelectionSpec の 2 件を除く 78 件は除外の対象外（2026-12-09 オーナー承認の引き継ぎ「TLS 残 83 件」。83 件は stream-port-plan
+    の数え方による）。段 10B の前に TLS 実装（rustls など）で原典と同じ観察を得られるかを試し、一次実測を添えて判断へ上げる
+- id: GAP-STL-003
+  kind: conditional-exclusion-pending-record
+  issue: '#1900'
+  ears_ids:
+  - EARS-STL-006
+  note: TlsEngineSelectionSpec の2件は、段 10 の設定優先解決試験を条件とする条件付き除外が 2026-12-09 にオーナー承認された（オーナー承認・案 A）。承認の記録は台帳の行にまだ無いので excluded
+    にせず、判定は configuredEngineSource の pure def と段 10B の Lean 4 証明で受け持つ
+- id: GAP-STL-004
+  kind: lean-pure-decision
+  issue: '#1900'
+  ears_ids:
+  - EARS-STL-007
+  note: 完全な TLS レコードの判定は状態を持たない純粋な判定で、Quint では hasCompleteTlsRecord の値だけを確かめる。負の対照は段 10B の Lean 4 証明と Rust 試験で置く

@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/circuit_breaker_registry.qnt",
+  "source": "crates/fraktor-actor/tests/circuit_breaker_registry_mbt_test.rs",
+  "package": "fraktor-actor",
+  "target": "circuit_breaker_registry_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "fixture",
+  "test": "circuit_breaker_registry_rejects_quint_mutants",
+  "fixtures": [
+    "crates/fraktor-actor/tests/circuit_breaker_registry_recreates_entry_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_counts_allowed_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_retains_clock_failure_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_ties_judgment_to_result_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_counts_deferred_allowed_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_advances_only_selected_id_traces.json",
+    "crates/fraktor-actor/tests/circuit_breaker_registry_raises_duration_limit_traces.json"
+  ],
+  "role": "negative"
+}

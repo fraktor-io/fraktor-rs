@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/dispatcher_tickets.qnt",
+  "main": "dispatcher_tickets",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

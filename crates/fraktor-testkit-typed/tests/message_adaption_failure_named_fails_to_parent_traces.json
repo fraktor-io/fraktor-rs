@@ -1,0 +1,3 @@
+{
+"namedChildStopsWithoutParentTest":[{"action":"init","status":"absent","starts":0,"consulted":false,"handled":[],"signals":[]},{"action":"spawn(Named, Default)","status":"running","starts":1,"consulted":false,"handled":[],"signals":[]},{"action":"tellAdapted","status":"running","starts":1,"consulted":false,"handled":["adapted"],"signals":[]},{"action":"failAdapting(AdapterFails)","status":"stopped","starts":1,"consulted":true,"handled":["adapted"],"signals":["MessageAdaptionFailure(adapter)"]},{"action":"tellAdapted","status":"stopped","starts":1,"consulted":true,"handled":["adapted"],"signals":["MessageAdaptionFailure(adapter)"]}]
+}

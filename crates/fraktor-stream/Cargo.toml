@@ -1,0 +1,26 @@
+[package]
+name = "fraktor-stream"
+version = "0.0.0"
+edition = "2021"
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-stream-adaptor-deflate = { path = "../fraktor-stream-adaptor-deflate" }
+fraktor-stream-adaptor-std = { path = "../fraktor-stream-adaptor-std" }
+fraktor-stream-adaptor-zstd = { path = "../fraktor-stream-adaptor-zstd" }
+fraktor-stream-kernel = { path = "../fraktor-stream-kernel" }
+fraktor-stream-kernel-domain = { path = "../fraktor-stream-kernel-domain" }
+fraktor-stream-port = { path = "../fraktor-stream-port" }
+
+[dev-dependencies]
+fraktor-actor = { path = "../fraktor-actor" }
+fraktor-stream-testkit = { path = "../fraktor-stream-testkit" }
+# Reference codecs of the compression specs (`streamDecode`, zstd-jni's streams and constants).
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
+zstd = { version = "0.13.3", default-features = false, features = ["experimental"] }

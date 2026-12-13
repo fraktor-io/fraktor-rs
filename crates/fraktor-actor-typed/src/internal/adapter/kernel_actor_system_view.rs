@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Kernel-backed [`ActorSystemView`] exposed by
+//! [`ActorContextAdapter`](crate::internal::adapter::ActorContextAdapter).
+
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::{ActorPath, RootActorPath},
+  actor_system::WeakActorSystem,
+};
+use fraktor_actor_kernel_domain::actor::Address;
+
+use crate::{
+  actor_ref::ActorRef,
+  actor_system::ActorSystemView,
+  receptionist::{Receptionist, ReceptionistCommand},
+};
+
+/// Minimal read-only system view derived from the running actor's root path.
+pub(crate) struct KernelActorSystemView {
+  root_path: RootActorPath,
+  path: ActorPath,
+  system: WeakActorSystem,
+}
+
+impl KernelActorSystemView {
+  /// Builds the system view from the kernel actor's `root_path`.
+  pub(crate) fn new(root_path: RootActorPath, system: WeakActorSystem) -> Self {
+    let path = root_path.with_child("user");
+    Self { root_path, path, system }
+  }
+}
+
+impl ActorSystemView for KernelActorSystemView {
+  fn name(&self) -> &str {
+    self.root_path.address().system()
+  }
+
+  fn address(&self) -> &Address {
+    self.root_path.address()
+  }
+
+  fn path(&self) -> &ActorPath {
+    &self.path
+  }
+
+  fn is_terminated(&self) -> bool {
+    false
+  }
+
+  fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
+    Receptionist::for_system(&self.system).actor_ref().clone()
+  }
+}

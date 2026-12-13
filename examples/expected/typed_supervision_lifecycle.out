@@ -1,0 +1,4 @@
+restart-stop-children: PreRestart, new child, count 1 -> 0
+restart-stop-children: PostStop
+restart-keep-children: PreRestart, same child, count 1 -> 1
+restart-keep-children: PostStop

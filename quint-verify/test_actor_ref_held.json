@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/test_actor_ref_held.qnt",
+  "main": "test_actor_ref_held",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 600
+}

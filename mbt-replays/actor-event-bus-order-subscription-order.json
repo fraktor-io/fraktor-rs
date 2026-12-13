@@ -1,0 +1,13 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_event_bus_order.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::event::actor_event_bus::tests::actor_event_bus_order_mbt_test::rust_rejects_traces_that_publish_in_subscription_order"
+}
