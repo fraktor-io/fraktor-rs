@@ -25,8 +25,8 @@ DEFAULT_BASELINE_REL = Path("scripts/lean-omega-baseline.json")
 LEAN_DIR_REL = Path("tools/lean")
 SKIP_DIR_NAMES = frozenset({".lake", ".aeneas"})
 FIX_HINT = (
-    "Replace `omega` with explicit structural or decidable proof tactics "
-    "(`decide`, `simp`, `Nat.lt_of_lt_of_le`, `Int.le_trans`, or explicit lemmas). "
+    "Do not use `omega`; use `scalar_tac` or `agrind` first, or explicit structural/decidable "
+    "tactics (`decide`, `simp`, `Nat.lt_of_lt_of_le`, `Int.le_trans`). "
     "See docs/guides/lean-aeneas.md."
 )
 

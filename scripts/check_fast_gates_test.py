@@ -172,6 +172,20 @@ class FastGatesTest(unittest.TestCase):
                 finally:
                     changed.unlink()
 
+    def test_docs_only_change_runs_public_hygiene_without_hygiene_gate(self) -> None:
+        for path in ("docs/guides/enforcement.md", "README.md"):
+            with self.subTest(path=path):
+                changed = self.write(path)
+                try:
+                    result = self.run_gates()
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+                    self.assertIn("uv run python3 scripts/check_public_hygiene.py", calls)
+                    self.assertNotIn("uv run python3 scripts/check_src_hygiene.py", calls)
+                    self.assertNotIn("uv run python3 scripts/check_test_time_factor.py", calls)
+                finally:
+                    changed.unlink()
+
     def test_registered_mbt_source_selects_the_python_gate(self) -> None:
         source = "crates/a/tests/port_contract/tick_shutdown_replay.rs"
         self.write(source, "fn replay() {}\n")
@@ -398,12 +412,7 @@ class FastGatesTest(unittest.TestCase):
                     self.assertTrue(test.selected_by({module}), f"{test.path} imports {module}, which its inputs miss")
 
     def test_relocate_scope_md_selects_ledger_gate(self) -> None:
-        for path in (
-            "docs/design/example.md",
-            "docs/notes.md",
-            "scripts/notes.md",
-            "ledger/notes.md",
-        ):
+        for path in ("docs/design/example.md", "docs/notes.md", "scripts/notes.md", "ledger/notes.md"):
             with self.subTest(path=path):
                 self.git("reset", "-q", "--hard", "HEAD")
                 self.git("clean", "-qfd", "--exclude=node_modules")

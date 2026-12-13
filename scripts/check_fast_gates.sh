@@ -32,6 +32,11 @@ if ! selected python; then
 fi
 
 if [ -z "$gates" ]; then
+  if command -v uv >/dev/null 2>&1; then
+    uv run python3 scripts/check_public_hygiene.py
+  else
+    python3 scripts/check_public_hygiene.py
+  fi
   echo "fast gates: no affected gates"
   exit 0
 fi
@@ -79,6 +84,12 @@ queue_task() {
 }
 
 needs_yaml=0
+
+if command -v uv >/dev/null 2>&1; then
+  queue_task "public-hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
+else
+  queue_task "public-hygiene" "scripts/check_public_hygiene.py" python3 scripts/check_public_hygiene.py
+fi
 
 if selected public-api; then
   echo "==> Public API verification coverage"
@@ -138,7 +149,6 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
-  queue_task "hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
   queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
 fi
 

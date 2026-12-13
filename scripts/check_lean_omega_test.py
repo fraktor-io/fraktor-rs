@@ -25,6 +25,8 @@ class CheckLeanOmegaTest(unittest.TestCase):
         self.assertEqual(len(violations), 1)
         self.assertEqual(violations[0].line, 2)
         formatted = check_lean_omega.format_violation(violations[0])
+        self.assertIn("scalar_tac", formatted)
+        self.assertIn("agrind", formatted)
         self.assertIn("decide", formatted)
         self.assertIn("docs/guides/lean-aeneas.md", formatted)
 
