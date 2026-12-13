@@ -48,8 +48,5 @@ pub(crate) fn upstream_pulled(cx: &StageContext<'_>, inlet: InletId) -> bool {
 }
 
 pub(crate) fn cancel_stage(cx: &mut StageContext<'_>, cause: Option<StreamError>) {
-  match cause {
-    | Some(error) => cx.fail_stage(error),
-    | None => cx.complete_stage(),
-  }
+  cx.cancel_stage(cause);
 }

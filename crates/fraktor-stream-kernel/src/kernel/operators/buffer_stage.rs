@@ -27,7 +27,8 @@ use crate::kernel::{
   buffer::{BufferFactory, StreamBuffer},
   error::{BufferOverflowError, StreamError},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
@@ -39,6 +40,12 @@ pub struct BufferStage<T> {
   strategy: OverflowStrategyKind,
   attributes: Attributes,
   _element: PhantomData<fn(T) -> T>,
+}
+
+impl<T> Clone for BufferStage<T> {
+  fn clone(&self) -> Self {
+    Self { size: self.size, strategy: self.strategy, attributes: self.attributes.clone(), _element: PhantomData }
+  }
 }
 
 impl<T: Send + 'static> BufferStage<T> {
@@ -150,8 +157,15 @@ impl<T: Send + 'static> OutHandler for BufferOutHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for BufferStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let max_fixed = effective
       .get::<MaxFixedBufferSizeAttribute>()
       .map_or(MaxFixedBufferSizeAttribute::DEFAULT_SIZE, MaxFixedBufferSizeAttribute::size);
@@ -170,6 +184,6 @@ impl<T: Send + 'static> FlowStage for BufferStage<T> {
         Ok(())
       }),
     }
-    logic
+    Ok((logic, NotUsed))
   }
 }

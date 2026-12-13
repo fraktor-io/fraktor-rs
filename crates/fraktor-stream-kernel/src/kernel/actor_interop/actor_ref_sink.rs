@@ -30,22 +30,38 @@ use fraktor_actor_kernel::kernel::{
 
 use super::PlainSinkCore;
 use crate::kernel::{
-  attributes::Attributes,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StageActorReceive,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
 const LABEL: &str = "ActorRefSink";
 
-/// A sink that sends each element to `target` with no sender, then the completion or failure
-/// message; it completes when `target` terminates.
+type FailureMessageFn = Arc<dyn Fn(StreamError) -> Message + Send + Sync>;
+
+/// A reusable sink that sends each element to `target` with no sender, then the completion or
+/// failure message; it completes when `target` terminates.
 pub struct ActorRefSink<T> {
-  core: PlainSinkCore,
+  target: ActorRef,
+  on_complete_message: Message,
+  on_failure_message: FailureMessageFn,
   _element: PhantomData<fn(T)>,
+}
+
+impl<T> Clone for ActorRefSink<T> {
+  fn clone(&self) -> Self {
+    Self {
+      target: self.target.clone(),
+      on_complete_message: self.on_complete_message.clone(),
+      on_failure_message: self.on_failure_message.clone(),
+      _element: PhantomData,
+    }
+  }
 }
 
 struct PlainSinkInHandler<T> {
@@ -90,16 +106,27 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
     on_complete_message: Message,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
-    Self { core: PlainSinkCore::new(target, on_complete_message, Box::new(on_failure_message)), _element: PhantomData }
+    let boxed: Box<dyn Fn(StreamError) -> Message + Send + Sync> = Box::new(on_failure_message);
+    Self { target, on_complete_message, on_failure_message: Arc::from(boxed), _element: PhantomData }
   }
 }
 
 impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
-    let core = SharedCore::new(self.core, LABEL);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let on_failure = self.on_failure_message.clone();
+    let core = SharedCore::new(
+      PlainSinkCore::new(self.target.clone(), self.on_complete_message.clone(), Box::new(move |err| on_failure(err))),
+      LABEL,
+    );
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
-    logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     let start_core = core.clone();
     // ActorRefSinkStage.scala:46-54 — watch the target through the stage actor, then pull.
     logic.set_pre_start(move |cx| {
@@ -128,6 +155,6 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefSink<T> {
       });
     });
     logic.set_in_handler(0, Box::new(PlainSinkInHandler::<T> { core, _element: PhantomData }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

@@ -26,7 +26,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{GraphDsl, GraphStage, Inlet, Outlet, Partition, WireTap},
   interpreter::GraphInterpreter,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const LIMIT: usize = 1_000;
@@ -51,6 +52,7 @@ struct SourceStage;
 
 impl GraphStage for SourceStage {
   type Shape = Outlet<Tracked>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -64,10 +66,15 @@ impl GraphStage for SourceStage {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_out_handler(0, Box::new(IdleSource));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -83,6 +90,7 @@ struct SinkStage;
 
 impl GraphStage for SinkStage {
   type Shape = Inlet<Tracked>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -96,10 +104,15 @@ impl GraphStage for SinkStage {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, _out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, Vec::new());
     logic.set_in_handler(0, Box::new(DroppingSink));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -118,7 +131,9 @@ fn partition_graph(captured: Arc<()>) -> GraphInterpreter {
   b.connect(source, partition.inlet()).unwrap();
   b.connect(partition.out(0), sink0).unwrap();
   b.connect(partition.out(1), sink1).unwrap();
-  let mut interpreter = b.build().unwrap();
+  let closed = b.build_closed().unwrap();
+  let (mut interpreter, _) = closed.materialize(&MaterializationEnv::empty()).unwrap();
+  drop(closed);
   interpreter.init();
   interpreter
 }
@@ -170,7 +185,7 @@ fn wire_tap_releases_overwritten_and_cancelled_elements() {
   b.connect(source, stage.inlet()).unwrap();
   b.connect(stage.out(0), main).unwrap();
   b.connect(stage.out(1), tap).unwrap();
-  let mut graph = b.build().unwrap();
+  let (mut graph, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
 
   let mut push = |element: Arc<()>| {

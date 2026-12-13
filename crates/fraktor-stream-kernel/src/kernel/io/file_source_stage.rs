@@ -28,7 +28,7 @@ use crate::kernel::{
   io::{close_port, port_call, IllegalArgumentError, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
   shape::OutletId,
-  stage::{OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
   sync::Arc,
 };
 
@@ -36,12 +36,12 @@ const DEFAULT_READ_AHEAD: usize = 16;
 
 /// Reads a file in chunks of `chunk_size` bytes, from `start_position`, through a
 /// [`FileChannelOpenerPort`].
+#[derive(Clone)]
 pub struct FileSourceStage {
   opener: Arc<dyn FileChannelOpenerPort>,
   path: String,
   chunk_size: usize,
   start_position: u64,
-  io_result: IoResultFuture,
   attributes: Attributes,
 }
 
@@ -58,14 +58,7 @@ impl FileSourceStage {
     start_position: u64,
   ) -> Self {
     assert!(chunk_size > 0, "chunkSize must be greater than 0");
-    Self {
-      opener,
-      path: path.into(),
-      chunk_size,
-      start_position,
-      io_result: IoResultFuture::new(),
-      attributes: Attributes::name("fileSource"),
-    }
+    Self { opener, path: path.into(), chunk_size, start_position, attributes: Attributes::name("fileSource") }
   }
 
   /// Adds `attributes`, for example an input buffer that bounds the read-ahead.
@@ -73,12 +66,6 @@ impl FileSourceStage {
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
     self.attributes = self.attributes.and(&attributes);
     self
-  }
-
-  /// The materialized value: completed with the bytes read when the stage stops.
-  #[must_use]
-  pub fn io_result(&self) -> IoResultFuture {
-    self.io_result.clone()
   }
 }
 
@@ -203,10 +190,17 @@ impl OutHandler for FileSourceOutHandler {
 }
 
 impl SourceStage for FileSourceStage {
-  fn create_logic(self: Box<Self>, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = IoResultFuture;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let max_read_ahead =
       effective.get::<InputBufferAttribute>().map_or(DEFAULT_READ_AHEAD, |buffer| buffer.max() as usize);
+    let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       FileSourceState {
         chunk_size: self.chunk_size,
@@ -215,15 +209,15 @@ impl SourceStage for FileSourceStage {
         position: self.start_position,
         eof_encountered: false,
         emitting: VecDeque::new(),
-        io_result: self.io_result.clone(),
+        io_result: io_result.clone(),
       },
       "FileSource",
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("fileSource");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    let opener = self.opener;
-    let path = self.path;
+    let opener = self.opener.clone();
+    let path = self.path.clone();
     let start = state.clone();
     logic.set_pre_start(move |_cx| {
       start.run(|state| match port_call(|| opener.open_read(&path)) {
@@ -247,6 +241,6 @@ impl SourceStage for FileSourceStage {
       })
     });
     logic.set_out_handler(0, Box::new(FileSourceOutHandler { state }));
-    logic
+    Ok((logic, io_result))
   }
 }

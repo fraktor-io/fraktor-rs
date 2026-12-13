@@ -107,6 +107,22 @@ impl GraphInterpreterSpecKit {
     Self { interpreter, events }
   }
 
+  /// Wraps an already materialized [`GraphInterpreter`] with `events` and runs `init()`.
+  #[must_use]
+  pub fn from_interpreter(mut interpreter: GraphInterpreter, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self {
+    interpreter.init();
+    Self { interpreter, events }
+  }
+
+  /// Wraps an already materialized [`GraphInterpreter`] without calling `init()` yet.
+  #[must_use]
+  pub fn from_uninitialized_interpreter(
+    interpreter: GraphInterpreter,
+    events: Arc<Mutex<Vec<InterpreterTestEvent>>>,
+  ) -> Self {
+    Self { interpreter, events }
+  }
+
   /// Builds a kit without calling `init()` yet, allowing chase-limit or fuzzing configuration
   /// first.
   #[must_use]

@@ -21,9 +21,11 @@ use core::marker::PhantomData;
 
 use super::{FlowShape, GraphStage, Inlet, Outlet};
 use crate::kernel::{
+  error::StreamError,
   fusing::DetacherLogic,
   shape::{InletId, OutletId},
-  stage::StageLogic,
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 
 /// Stage that pulls its upstream eagerly and holds one element (`GraphStages.detacher`).
@@ -47,6 +49,7 @@ impl<T> Default for Detacher<T> {
 
 impl<T: Send + 'static> GraphStage for Detacher<T> {
   type Shape = FlowShape<T, T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -60,10 +63,16 @@ impl<T: Send + 'static> GraphStage for Detacher<T> {
     FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0))
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let logic = DetacherLogic::<T>::new(InletId::new(0), OutletId::new(0));
     let mut stage = logic.build_stage_logic(in_connections[0], out_connections[0]);
     stage.set_label("Detacher");
-    stage
+    stage.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    Ok((stage, NotUsed))
   }
 }

@@ -39,3 +39,8 @@ import StreamStage5
 #print axioms StreamStage5.Proofs.or_else_open_primary_remains_selected
 #print axioms StreamStage5.Proofs.wire_tap_observer_does_not_control_upstream
 #print axioms StreamStage5.Proofs.wire_tap_main_controls_upstream
+#print axioms StreamStage5.Proofs.port_bounds_accepts_in_range
+#print axioms StreamStage5.Proofs.port_bounds_rejects_out_of_range
+#print axioms StreamStage5.Proofs.mat_owner_check_accepts_same_owner
+#print axioms StreamStage5.Proofs.mat_owner_check_rejects_foreign_owner
+#print axioms StreamStage5.Proofs.mat_owner_reindex_shifts_by_offset

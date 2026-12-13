@@ -14,17 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Retrying flow (`RetryFlow.withBackoff`, `RetryFlow.withBackoffAndContext`, `RetryFlow.scala`).
+//! Reusable retrying flow (`RetryFlow.withBackoff`, `RetryFlow.withBackoffAndContext`,
+//! `RetryFlow.scala`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::time::Duration;
 
 use super::{FlowWithContext, RetryFlowCoordinator, StageTimerRegistry};
-use crate::kernel::{interpreter::Connection, stage::StageLogic};
+use crate::kernel::{interpreter::Connection, stage::StageLogic, sync::Arc};
 
-type InnerBuilder = Box<dyn FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic>;
+type BoxedInnerBuilder = Box<dyn Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic>;
+type InnerBuilder = Arc<dyn Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic>;
 
-/// A retry coordinator joined with the inner flow it retries (`RetryFlow`).
+/// A reusable retry coordinator joined with the inner flow it retries (`RetryFlow`).
 ///
 /// The segment has two stages: the coordinator, then the inner flow, wired by two internal
 /// connections (`internalOut -> inner -> internalIn`). It enters at the coordinator's
@@ -32,6 +34,12 @@ type InnerBuilder = Box<dyn FnOnce(usize, usize, usize, &StageTimerRegistry) -> 
 pub struct RetryFlow<In, Out> {
   coordinator: RetryFlowCoordinator<In, Out>,
   inner: InnerBuilder,
+}
+
+impl<In, Out> Clone for RetryFlow<In, Out> {
+  fn clone(&self) -> Self {
+    Self { coordinator: self.coordinator.clone(), inner: self.inner.clone() }
+  }
 }
 
 impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlow<In, Out> {
@@ -43,12 +51,13 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlow<In, Out> {
     max_backoff: Duration,
     random_factor: f64,
     max_retries: i32,
-    inner: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic + 'static,
-    decide_retry: impl FnMut(&In, &Out) -> Option<In> + Send + 'static,
+    inner: impl Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic + 'static,
+    decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static,
   ) -> Self {
+    let boxed: BoxedInnerBuilder = Box::new(inner);
     Self {
       coordinator: RetryFlowCoordinator::new(min_backoff, max_backoff, random_factor, max_retries, decide_retry),
-      inner: Box::new(inner),
+      inner: Arc::from(boxed),
     }
   }
 
@@ -65,7 +74,7 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlow<In, Out> {
   /// the `(stage_id, outlet)` the next stage reads from.
   #[must_use]
   pub fn build_segment(
-    self,
+    &self,
     first_stage_id: usize,
     in_conn: usize,
     first_free_conn: usize,
@@ -97,7 +106,7 @@ impl<In: Clone + Send + 'static, Ctx: Clone + Send + 'static, Out: Send + 'stati
     random_factor: f64,
     max_retries: i32,
     flow: FlowWithContext<(In, Ctx), Out, Ctx>,
-    decide_retry: impl FnMut(&(In, Ctx), &(Out, Ctx)) -> Option<(In, Ctx)> + Send + 'static,
+    decide_retry: impl Fn(&(In, Ctx), &(Out, Ctx)) -> Option<(In, Ctx)> + Send + Sync + 'static,
   ) -> Self {
     Self::with_backoff(
       min_backoff,

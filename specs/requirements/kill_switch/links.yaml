@@ -96,13 +96,17 @@ scenarios:
   SCN-SKS-004:
     quint_runs:
     - lateMaterializationTerminatesImmediatelyTest
+    - unstartedFlowStartedAfterShutdownTerminatesTest
     quint_invariants:
     - terminationMatchesSignal
     - signaledRunningFlowIsNotified
     quint_actions:
     - triggerAbort
+    - triggerShutdown
     - releaseLock
     - materialize0
+    - createUnstarted0
+    - startUnstarted0
     mbt_replays:
     - mbt-replays/stream-kill-switch.json
     rust_tests:

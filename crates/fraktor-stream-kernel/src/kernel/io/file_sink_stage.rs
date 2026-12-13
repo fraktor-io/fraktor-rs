@@ -27,17 +27,17 @@ use crate::kernel::{
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   sync::Arc,
 };
 
 /// Writes every element to a file opened through a [`FileChannelOpenerPort`].
+#[derive(Clone)]
 pub struct FileSinkStage {
   opener: Arc<dyn FileChannelOpenerPort>,
   path: String,
   options: FileWriteOptions,
   start_position: u64,
-  io_result: IoResultFuture,
   attributes: Attributes,
 }
 
@@ -50,14 +50,7 @@ impl FileSinkStage {
     options: FileWriteOptions,
     start_position: u64,
   ) -> Self {
-    Self {
-      opener,
-      path: path.into(),
-      options,
-      start_position,
-      io_result: IoResultFuture::new(),
-      attributes: Attributes::name("fileSink"),
-    }
+    Self { opener, path: path.into(), options, start_position, attributes: Attributes::name("fileSink") }
   }
 
   /// Adds `attributes`.
@@ -65,13 +58,6 @@ impl FileSinkStage {
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
     self.attributes = self.attributes.and(&attributes);
     self
-  }
-
-  /// The materialized value: the bytes written, or the failure wrapped in
-  /// [`IoOperationIncompleteError`].
-  #[must_use]
-  pub fn io_result(&self) -> IoResultFuture {
-    self.io_result.clone()
   }
 }
 
@@ -151,15 +137,22 @@ impl InHandler for FileSinkInHandler {
 }
 
 impl SinkStage for FileSinkStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = IoResultFuture;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let io_result = IoResultFuture::new();
     let state =
-      SharedCore::new(FileSinkState { channel: None, bytes_written: 0, io_result: self.io_result.clone() }, "FileSink");
+      SharedCore::new(FileSinkState { channel: None, bytes_written: 0, io_result: io_result.clone() }, "FileSink");
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label("fileSink");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    let opener = self.opener;
-    let path = self.path;
+    let opener = self.opener.clone();
+    let path = self.path.clone();
     let options = self.options;
     let start_position = self.start_position;
     let start = state.clone();
@@ -188,6 +181,6 @@ impl SinkStage for FileSinkStage {
       })
     });
     logic.set_in_handler(0, Box::new(FileSinkInHandler { state }));
-    logic
+    Ok((logic, io_result))
   }
 }

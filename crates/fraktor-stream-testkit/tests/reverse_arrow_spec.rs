@@ -18,11 +18,14 @@
 
 extern crate fraktor_actor;
 
-use fraktor_stream_kernel::kernel::graph_ops::{Broadcast, GraphDsl, GraphFlow, Merge};
-use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{Broadcast, GraphDsl, GraphFlow, Mat, Merge},
+  stage::MaterializationEnv,
+};
+use fraktor_stream_testkit::testkit::{GraphSeqResult, GraphSeqSink, GraphVecSource};
 
-fn execute(builder: GraphDsl, observed: &GraphSeqSink<i32>) {
-  let mut graph = builder.build().unwrap();
+fn execute(builder: GraphDsl, observed: Mat<GraphSeqResult<i32>>) {
+  let (mut graph, observed) = builder.build(observed).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(1000);
   assert_eq!(observed.elements(), [1, 2, 3]);
@@ -33,68 +36,66 @@ fn execute(builder: GraphDsl, observed: &GraphSeqSink<i32>) {
 #[test]
 fn work_towards_outlets() {
   let mut b = GraphDsl::new();
-  let observed = GraphSeqSink::new();
-  let target = b.add(observed.clone());
+  let (target, observed) = b.add_mat(GraphSeqSink::new());
   let source = b.add(GraphVecSource::new([1, 2, 3]));
   b.to(target).from(source).unwrap();
-  execute(b, &observed);
+  execute(b, observed);
 }
 
 #[test]
 fn work_towards_flow_shape() {
   let mut b = GraphDsl::new();
-  let observed = GraphSeqSink::new();
-  let sink = b.add(observed.clone());
-  let (flow, ()) = GraphFlow::identity().add_to(&mut b).unwrap();
+  let (sink, observed) = b.add_mat(GraphSeqSink::new());
+  let (flow, flow_mat) = GraphFlow::identity().add_to(&mut b).unwrap();
+  b.discard(flow_mat).unwrap();
   let source = b.add(GraphVecSource::new([1, 2, 3]));
   b.to(sink).from(flow.outlet()).unwrap();
   b.from(source).to(flow.inlet()).unwrap();
-  execute(b, &observed);
+  execute(b, observed);
 }
 
 #[test]
 fn work_across_a_flow_shape() {
   for reverse in [false, true] {
     let mut b = GraphDsl::new();
-    let observed = GraphSeqSink::new();
-    let target = b.add(observed.clone());
-    let (flow, ()) = GraphFlow::from_fn(|element: String| element.parse::<i32>().unwrap()).add_to(&mut b).unwrap();
+    let (target, observed) = b.add_mat(GraphSeqSink::new());
+    let (flow, flow_mat) =
+      GraphFlow::from_fn(|element: String| element.parse::<i32>().unwrap()).add_to(&mut b).unwrap();
+    b.discard(flow_mat).unwrap();
     let source = b.add(GraphVecSource::new(["1".to_string(), "2".to_string(), "3".to_string()]));
     if reverse {
       b.to(target).from_flow(&flow).unwrap().from(source).unwrap();
     } else {
       b.from(source).via(&flow).unwrap().to(target).unwrap();
     }
-    execute(b, &observed);
+    execute(b, observed);
   }
 }
 
 #[test]
 fn work_towards_uniform_fan_in_shape() {
   let mut b = GraphDsl::new();
-  let observed = GraphSeqSink::new();
-  let sink = b.add(observed.clone());
+  let (sink, observed) = b.add_mat(GraphSeqSink::new());
   let stage = b.add(Merge::new(2, false).unwrap());
   let first = b.add(GraphVecSource::new([]));
   let second = b.add(GraphVecSource::new([1, 2, 3]));
   b.to(sink).from(stage.outlet()).unwrap();
   b.from(first).to_fan_in(&stage).unwrap();
   b.from(second).to_fan_in(&stage).unwrap();
-  execute(b, &observed);
+  execute(b, observed);
 }
 
 #[test]
 fn work_towards_uniform_fan_out_shape() {
   let mut b = GraphDsl::new();
-  let observed = GraphSeqSink::new();
-  let sink = b.add(observed.clone());
+  let (sink, observed) = b.add_mat(GraphSeqSink::new());
   let second_sink = b.add(GraphSeqSink::new());
   let stage = b.add(Broadcast::new(2, false).unwrap());
   let source = b.add(GraphVecSource::new([1, 2, 3]));
   assert_eq!(b.to(sink).from_fan_out(&stage).unwrap(), stage.out(0));
   assert_eq!(b.to(second_sink).from_fan_out(&stage).unwrap(), stage.out(1));
   b.from(source).to(stage.inlet()).unwrap();
-  execute(b, &observed);
+  execute(b, observed);
 }
 
 #[test]

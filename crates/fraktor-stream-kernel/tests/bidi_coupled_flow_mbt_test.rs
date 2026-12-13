@@ -32,7 +32,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{BidiFlow, GraphDsl, GraphStage, Inlet, Outlet},
   interpreter::GraphInterpreter,
   shape::{InletId, OutletId},
-  stage::{CancellationStrategy, InHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use serde::Deserialize;
 
@@ -82,6 +83,7 @@ struct State {
 struct ManualSource;
 
 impl GraphStage for ManualSource {
+  type Mat = NotUsed;
   type Shape = Outlet<i32>;
 
   fn inlet_count(&self) -> usize {
@@ -96,8 +98,13 @@ impl GraphStage for ManualSource {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, inputs: Vec<usize>, outputs: Vec<usize>) -> StageLogic {
-    StageLogic::new(inputs, outputs)
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    Ok((StageLogic::new(inputs, outputs), NotUsed))
   }
 }
 
@@ -121,6 +128,7 @@ impl InHandler for ObserveTerminal {
 }
 
 impl GraphStage for ObserveTerminal {
+  type Mat = NotUsed;
   type Shape = Inlet<i32>;
 
   fn inlet_count(&self) -> usize {
@@ -135,10 +143,15 @@ impl GraphStage for ObserveTerminal {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, inputs: Vec<usize>, outputs: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(inputs, outputs);
-    logic.set_in_handler(0, Box::new(self));
-    logic
+    logic.set_in_handler(0, Box::new(ObserveTerminal(self.0.clone())));
+    Ok((logic, NotUsed))
   }
 }
 
@@ -156,9 +169,9 @@ impl Runtime {
     Self::with_bidi(if coupled { BidiFlow::coupled() } else { BidiFlow::identity() }, coupled)
   }
 
-  fn with_bidi(bidi: BidiFlow<i32, i32, i32, i32, ()>, coupled: bool) -> Self {
+  fn with_bidi(bidi: BidiFlow<i32, i32, i32, i32, NotUsed>, coupled: bool) -> Self {
     let mut b = GraphDsl::new();
-    let (shape, ()) = bidi.add_to(&mut b).unwrap();
+    let (shape, mat) = bidi.add_to(&mut b).unwrap();
     let terminals: [Arc<AtomicU8>; 2] = [Arc::default(), Arc::default()];
     let sources = [b.add(ManualSource), b.add(ManualSource)];
     let sinks = terminals.each_ref().map(|terminal| b.add(ObserveTerminal(terminal.clone())));
@@ -166,7 +179,7 @@ impl Runtime {
     b.connect(sources[1], shape.bottom().inlet()).unwrap();
     b.connect(shape.top().outlet(), sinks[0]).unwrap();
     b.connect(shape.bottom().outlet(), sinks[1]).unwrap();
-    let mut graph = b.build().unwrap();
+    let (mut graph, _) = b.build(mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
     graph.init();
     Self {
       graph,

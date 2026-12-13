@@ -26,7 +26,8 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 /// Emits each complete JSON object of a byte stream as one element.
@@ -102,14 +103,21 @@ impl OutHandler for ScannerOutHandler {
 }
 
 impl FlowStage for JsonObjectScannerStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let parser = SharedCore::new(JsonObjectParser::new(self.maximum_object_length), "JsonFraming.objectScanner");
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("JsonFraming.objectScanner");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(ScannerInHandler { parser: parser.clone() }));
     logic.set_out_handler(0, Box::new(ScannerOutHandler { parser }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

@@ -28,8 +28,9 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 const DEFAULT_SEED: u64 = 0x5DEE_CE66_D1CE_4E5B;
@@ -189,6 +190,7 @@ impl<T: Send + 'static> OutHandler for PrioritizedOutHandler<T> {
 
 impl<T: Send + 'static> GraphStage for MergePrioritized<T> {
   type Shape = UniformFanInShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     self.priorities.len()
@@ -205,7 +207,12 @@ impl<T: Send + 'static> GraphStage for MergePrioritized<T> {
     )
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let input_ports = self.priorities.len();
     let ports = JunctionConfigError::port_count(input_ports).unwrap_or(u32::MAX);
     let state = Arc::new(LockCell::new(PrioritizedState {
@@ -214,6 +221,7 @@ impl<T: Send + 'static> GraphStage for MergePrioritized<T> {
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("MergePrioritized");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_pre_start(move |cx| {
       for index in 0..input_ports {
         try_pull_inlet(cx, InletId::new(index))?;
@@ -228,8 +236,8 @@ impl<T: Send + 'static> GraphStage for MergePrioritized<T> {
     }
     logic.set_out_handler(
       0,
-      Box::new(PrioritizedOutHandler::<T> { priorities: self.priorities, state, _marker: PhantomData }),
+      Box::new(PrioritizedOutHandler::<T> { priorities: self.priorities.clone(), state, _marker: PhantomData }),
     );
-    logic
+    Ok((logic, NotUsed))
   }
 }

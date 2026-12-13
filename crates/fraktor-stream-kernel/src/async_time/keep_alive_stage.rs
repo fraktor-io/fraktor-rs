@@ -29,7 +29,7 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
-type InjectFn<T> = Box<dyn FnMut() -> T + Send>;
+type InjectFn<T> = Arc<dyn Fn() -> T + Send + Sync>;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -63,7 +63,7 @@ impl<T: Send + 'static> KeepAlive<T> {
         Ok(())
       },
       | KeepAliveDecision::Inject => {
-        let Some(mut inject) = self.shared.with(|shared| shared.inject.take()) else {
+        let Some(inject) = self.shared.with(|shared| shared.inject.take()) else {
           return Err(StreamError::from_message("keep-alive injection is already running"));
         };
         let element = inject();
@@ -127,18 +127,25 @@ pub struct KeepAliveStage<T> {
   inject: InjectFn<T>,
 }
 
+impl<T> Clone for KeepAliveStage<T> {
+  fn clone(&self) -> Self {
+    Self { timeout: self.timeout, inject: self.inject.clone() }
+  }
+}
+
 impl<T: Send + 'static> KeepAliveStage<T> {
-  /// Creates the operator injecting `inject()` after `timeout` of silence.
+  /// Creates the reusable operator injecting `inject()` after `timeout` of silence.
   #[must_use]
-  pub fn new(timeout: Duration, inject: impl FnMut() -> T + Send + 'static) -> Self {
-    Self { timeout, inject: Box::new(inject) }
+  pub fn new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn() -> T + Send + Sync> = Box::new(inject);
+    Self { timeout, inject: Arc::from(boxed) }
   }
 
   /// Builds the stage at `stage_id`, wired to `in_conn` and `out_conn`, with its timer in
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,
@@ -148,7 +155,7 @@ impl<T: Send + 'static> KeepAliveStage<T> {
     let timers = registry.stage_timers(stage_id);
     let shared = Arc::new(LockCell::new(KeepAliveShared {
       deadline: IdleDeadline::start(timers.now_nanos(), timeout_nanos),
-      inject: Some(self.inject),
+      inject: Some(self.inject.clone()),
     }));
     let handler = || KeepAlive { timeout_nanos, shared: shared.clone(), timers: timers.clone() };
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);

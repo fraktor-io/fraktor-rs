@@ -27,6 +27,7 @@ use crate::kernel::{error::StreamError, sync::Arc};
 /// Pekko logs through the stage's `log` (`StageLogging`), at the `onFailure` level of the
 /// `LogLevels` attribute or `pekko.stream.materializer.stage-errors-default-log-level`
 /// (`error`). Without a logger, the stage logs nothing.
+#[derive(Clone)]
 pub(crate) struct FailureLog {
   log: Option<LogPublisher>,
   level: LogLevel,

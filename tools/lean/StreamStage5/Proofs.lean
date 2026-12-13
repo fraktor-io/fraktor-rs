@@ -44,6 +44,11 @@ stage 5A Quint specifications:
 | `or_else_open_primary_remains_selected` | `crates/fraktor-stream-kernel/specs/concat_interleave_orelse.qnt` | `orElsePrimaryPush` |
 | `wire_tap_observer_does_not_control_upstream` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `wireTapTapCancel`, `wireTapNeverCancelsMainOnTapClose` |
 | `wire_tap_main_controls_upstream` | `crates/fraktor-stream-kernel/specs/fanout_routing.qnt` | `wireTapMainPull` |
+| `port_bounds_accepts_in_range` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `connectEdge00` (in-range stage/port bounds) |
+| `port_bounds_rejects_out_of_range` | `crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt` | `UnknownPort` out-of-range guard |
+| `mat_owner_check_accepts_same_owner` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `createSlot0`, `mapSideBranch`, `discardSideBranch` (same builder owner) |
+| `mat_owner_check_rejects_foreign_owner` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `ForeignMatValue` cross-builder guard |
+| `mat_owner_reindex_shifts_by_offset` | `crates/fraktor-stream-kernel/specs/blueprint_reuse_values.qnt` | `add_partial_with_attributes` slot/node offset preservation |
 -/
 import StreamStage5.Types
 import StreamStage5.Funs
@@ -335,5 +340,52 @@ theorem wire_tap_observer_does_not_control_upstream :
 theorem wire_tap_main_controls_upstream :
     graph_ops.wire_tap_branch.WireTapBranch.controls_upstream .Main = ok true := by
   rfl
+
+-- ============================================================================
+-- 6. Blueprint reuse port bounds & Mat owner checks (#107)
+-- ============================================================================
+
+/- Informal: a port whose stage and port index are in bounds is accepted. -/
+theorem port_bounds_accepts_in_range (stage port stage_count port_count : Usize)
+    (hs : stage < stage_count) (hp : port < port_count) :
+    graph_ops.port_bounds.PortBounds.check stage port stage_count port_count = ok (.Ok ()) := by
+  simp [graph_ops.port_bounds.PortBounds.check, hs, hp]
+
+/- Informal: a port whose stage or port index is out of bounds is rejected with `UnknownPort`. -/
+theorem port_bounds_rejects_out_of_range (stage port stage_count port_count : Usize)
+    (h : ¬(stage < stage_count) ∨ ¬(port < port_count)) :
+    graph_ops.port_bounds.PortBounds.check stage port stage_count port_count =
+      ok (.Err .UnknownPort) := by
+  cases h with
+  | inl hs => simp [graph_ops.port_bounds.PortBounds.check, hs]
+  | inr hp =>
+    by_cases hs : stage < stage_count <;>
+      simp [graph_ops.port_bounds.PortBounds.check, hs, hp]
+
+/- Informal: a `Mat` handle used with its owning builder is accepted. -/
+theorem mat_owner_check_accepts_same_owner (owner : Usize) :
+    graph_ops.mat_owner_check.MatOwnerCheck.check_owner owner owner = ok (.Ok ()) := by
+  simp [graph_ops.mat_owner_check.MatOwnerCheck.check_owner]
+
+/- Informal: a `Mat` handle from another builder is rejected with `ForeignMatValue`. -/
+theorem mat_owner_check_rejects_foreign_owner (expected actual : Usize) (h : expected ≠ actual) :
+    graph_ops.mat_owner_check.MatOwnerCheck.check_owner expected actual =
+      ok (.Err .ForeignMatValue) := by
+  simp [graph_ops.mat_owner_check.MatOwnerCheck.check_owner, h]
+
+/- Informal: reindexing a slot by an offset that does not overflow shifts it by exactly that offset. -/
+theorem mat_owner_reindex_shifts_by_offset (index offset : Usize)
+    (h : index.val + offset.val ≤ Usize.max) :
+    ∃ r, graph_ops.mat_owner_check.MatOwnerCheck.reindex index offset = ok (some r) ∧
+      r.val = index.val + offset.val := by
+  unfold graph_ops.mat_owner_check.MatOwnerCheck.reindex
+  have hspec := Usize.checked_add_bv_spec index offset
+  cases hadd : Usize.checked_add index offset with
+  | none =>
+    simp only [hadd] at hspec
+    scalar_tac
+  | some r =>
+    simp only [hadd] at hspec
+    exact ⟨r, rfl, by scalar_tac⟩
 
 end StreamStage5.Proofs

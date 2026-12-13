@@ -18,21 +18,17 @@
 
 use alloc::string::String;
 
-use super::{KillSwitchFlow, SharedKillSwitch, TerminationSignal, UniqueKillSwitch};
-use crate::kernel::sync::Arc;
+use super::{SharedKillSwitch, UniqueKillSwitchFlow};
 
 /// Creates kill switches.
 pub struct KillSwitches;
 
 impl KillSwitches {
-  /// Creates a flow and the [`UniqueKillSwitch`] that ends it (`KillSwitches.single`).
-  ///
-  /// Pekko creates the switch when the flow is materialized; a flow stage here is materialized
-  /// once, so the switch is created with it.
+  /// Returns a reusable flow blueprint that materializes a fresh [`UniqueKillSwitch`](super::UniqueKillSwitch)
+  /// on every materialization (`KillSwitches.single`).
   #[must_use]
-  pub fn single<T: Send + 'static>() -> (KillSwitchFlow<T>, UniqueKillSwitch) {
-    let signal = Arc::new(TerminationSignal::new());
-    (KillSwitchFlow::new(signal.clone(), String::from("breaker")), UniqueKillSwitch::new(signal))
+  pub const fn single<T: Send + 'static>() -> UniqueKillSwitchFlow<T> {
+    UniqueKillSwitchFlow::new()
   }
 
   /// Creates a [`SharedKillSwitch`] named `name` (`KillSwitches.shared`).

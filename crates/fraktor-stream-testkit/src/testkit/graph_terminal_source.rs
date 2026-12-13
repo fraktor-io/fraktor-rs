@@ -23,7 +23,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphStage, Outlet},
   shape::OutletId,
-  stage::{OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 /// Source stage that terminates at start, or at its first pull when lazy, without any element.
@@ -71,6 +72,7 @@ impl OutHandler for TerminalOut {
 
 impl<T: Send + 'static> GraphStage for GraphTerminalSource<T> {
   type Shape = Outlet<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -84,19 +86,25 @@ impl<T: Send + 'static> GraphStage for GraphTerminalSource<T> {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_label("TerminalSource");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     if self.lazy {
-      logic.set_out_handler(0, Box::new(TerminalOut { failure: Some(self.failure) }));
+      logic.set_out_handler(0, Box::new(TerminalOut { failure: Some(self.failure.clone()) }));
     } else {
-      let failure = self.failure;
+      let failure = self.failure.clone();
       logic.set_pre_start(move |cx| {
         terminate(cx, failure);
         Ok(())
       });
       logic.set_out_handler(0, Box::new(TerminalOut { failure: None }));
     }
-    logic
+    Ok((logic, NotUsed))
   }
 }

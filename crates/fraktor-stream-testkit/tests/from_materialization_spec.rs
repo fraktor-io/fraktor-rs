@@ -40,7 +40,7 @@ fn source_from_materializer_exposes_inherited_attributes_and_handles_factory_fai
 
   // Factory failure propagates as stream error
   let failing = Source::<i32>::from_materializer(|_m, _a| Err(StreamError::from_message("factory-boom")));
-  let err_probe = failing.run_with(TestSink::probe(), &mat);
+  let err_probe = failing.run_with(&TestSink::probe(), &mat);
   err_probe.expect_subscription();
   assert!(matches!(err_probe.expect_event(), SubscriberEvent::OnError(_)));
 }
@@ -65,13 +65,13 @@ fn sink_from_materializer_with_attrs_exposes_attributes_and_handles_failure() {
   let mat = StreamMaterializer::defaults();
   let sink = Sink::<i32, String>::from_materializer_with_attrs(|_m, attrs| {
     let seen = attrs.get::<DispatcherAttribute>().unwrap().dispatcher().to_string();
-    Ok(Sink::from_materializer(move |_up, _m| seen))
+    Ok(Sink::from_materializer(move |_up, _m| seen.clone()))
   });
   let out = Source::single(1).to_mat(sink).add_attributes(Attributes::dispatcher("sink-disp")).run(&mat).unwrap();
   assert_eq!(out, "sink-disp");
 
   let mat2 = StreamMaterializer::defaults();
   let failing = Sink::<i32, ()>::from_materializer_with_attrs(|_m, _a| Err(StreamError::from_message("sink-boom")));
-  assert!(Source::single(1).run_with(failing, &mat2).is_err());
+  assert!(Source::single(1).run_with(&failing, &mat2).is_err());
   assert_eq!(mat2.retained_count(), 0);
 }

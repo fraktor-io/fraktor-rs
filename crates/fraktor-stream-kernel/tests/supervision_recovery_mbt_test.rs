@@ -43,8 +43,9 @@ use fraktor_stream_kernel::kernel::{
     RecoverWithStage, WireTapStage,
   },
   shape::{InletId, OutletId},
-  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::supervision::{RecoverBudgetError, RecoverWithBudget};
 
@@ -108,7 +109,7 @@ struct Pipeline {
 }
 
 impl Pipeline {
-  fn new(operators: Vec<Box<dyn FlowStage>>, collector_strategy: CancellationStrategy) -> Self {
+  fn new(operators: Vec<Box<dyn FlowStage<Mat = NotUsed>>>, collector_strategy: CancellationStrategy) -> Self {
     let signals: Log<Signal> = Arc::new(Mutex::new(Vec::new()));
     let cancels: Log<Option<String>> = Arc::new(Mutex::new(Vec::new()));
     let mut stages = Vec::new();
@@ -116,9 +117,12 @@ impl Pipeline {
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: cancels.clone() }));
     stages.push(upstream);
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
     for (index, operator) in operators.into_iter().enumerate() {
       connections.push(Connection::new(Some((index, 0)), Some((index + 1, 0))));
-      stages.push(operator.create_logic(index, index + 1, &Attributes::none()));
+      stages.push(operator.create_logic_and_materialized_value(index, index + 1, &cx).unwrap().0);
     }
     let collector = stages.len();
     connections.push(Connection::new(Some((collector - 1, 0)), Some((collector, 0))));
@@ -157,12 +161,16 @@ impl Pipeline {
   }
 }
 
-fn supervised_map(decider: SupervisionDecider) -> Box<dyn FlowStage> {
+fn supervised_map(decider: SupervisionDecider) -> Box<dyn FlowStage<Mat = NotUsed>> {
   let map = MapStage::try_new(|x: i32| if x < 0 { Err(StreamError::from_message("boom")) } else { Ok(x) });
   Box::new(map.with_attributes(Attributes::supervision_strategy(decider)))
 }
 
-fn counting_first(decider: SupervisionDecider, calls: &Arc<AtomicUsize>, fail_first: usize) -> Box<dyn FlowStage> {
+fn counting_first(
+  decider: SupervisionDecider,
+  calls: &Arc<AtomicUsize>,
+  fail_first: usize,
+) -> Box<dyn FlowStage<Mat = NotUsed>> {
   let calls = calls.clone();
   let stage = DoOnFirstStage::try_new(move |_: &i32| {
     if calls.fetch_add(1, Ordering::SeqCst) < fail_first {

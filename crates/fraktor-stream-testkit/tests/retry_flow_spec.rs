@@ -28,7 +28,7 @@ use std::{
   collections::VecDeque,
   fmt::Debug,
   marker::PhantomData,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{Arc, LazyLock, Mutex, MutexGuard},
   time::Duration,
 };
 
@@ -99,18 +99,16 @@ fn fail_even(i: i32) -> Try {
   }
 }
 
-fn fail_even_values_flow() -> FlowWithContext<(i32, i32), Try, i32> {
-  FlowWithContext::from_tuple_function(|(i, ctx): (i32, i32)| (fail_even(i), ctx))
-}
+static FAIL_EVEN_VALUES_FLOW: LazyLock<FlowWithContext<(i32, i32), Try, i32>> =
+  LazyLock::new(|| FlowWithContext::from_tuple_function(|(i, ctx): (i32, i32)| (fail_even(i), ctx)));
 
-fn fail_all_values_flow() -> FlowWithContext<(i32, i32), Try, i32> {
-  FlowWithContext::from_tuple_function(|(_, ctx): (i32, i32)| (FAILED_ELEM, ctx))
-}
+static FAIL_ALL_VALUES_FLOW: LazyLock<FlowWithContext<(i32, i32), Try, i32>> =
+  LazyLock::new(|| FlowWithContext::from_tuple_function(|(_, ctx): (i32, i32)| (FAILED_ELEM, ctx)));
 
 type Pair = (i32, i32);
 type Outcome = (Try, i32);
 
-fn increment_failed_values() -> impl FnMut(&Pair, &Outcome) -> Option<Pair> + Send + 'static {
+fn increment_failed_values() -> impl Fn(&Pair, &Outcome) -> Option<Pair> + Send + Sync + 'static {
   |input, output| match output {
     | (Err(_), out_ctx) => Some((input.0 + 1, out_ctx + 1)),
     | _ => None,
@@ -197,7 +195,7 @@ fn retry_flow_with_backoff_and_context_should_send_elements_through() {
     Duration::from_secs(5),
     0.0,
     3,
-    fail_even_values_flow(),
+    FAIL_EVEN_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
   let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements(
@@ -215,7 +213,7 @@ fn retry_flow_with_backoff_and_context_should_send_failures_through_after_retryi
     ms(5),
     0.0,
     max_retries,
-    fail_all_values_flow(),
+    FAIL_ALL_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
   let mut probe =
@@ -226,7 +224,7 @@ fn retry_flow_with_backoff_and_context_should_send_failures_through_after_retryi
 #[test]
 fn retry_flow_with_backoff_and_context_should_send_elements_through_with_retrying() {
   let retry =
-    RetryFlow::with_backoff_and_context(ms(1), ms(5), 0.0, 3, fail_even_values_flow(), increment_failed_values());
+    RetryFlow::with_backoff_and_context(ms(1), ms(5), 0.0, 3, FAIL_EVEN_VALUES_FLOW.clone(), increment_failed_values());
   let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements(
     vec![Ok((12, 0)), Ok((13, 0)), Ok((14, 0))],
     via_retry(retry),
@@ -356,7 +354,7 @@ fn backing_off_should_have_min_backoff() {
     Duration::from_secs(5),
     0.0,
     3,
-    fail_even_values_flow(),
+    FAIL_EVEN_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
   let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
@@ -378,7 +376,7 @@ fn backing_off_should_use_min_backoff_for_every_try() {
     Duration::from_secs(5),
     0.0,
     max_retries,
-    fail_all_values_flow(),
+    FAIL_ALL_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
   let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
@@ -433,7 +431,7 @@ fn aborting_should_propagate_error_from_upstream() {
     Duration::from_secs(5),
     0.0,
     3,
-    fail_even_values_flow(),
+    FAIL_EVEN_VALUES_FLOW.clone(),
     |(input, _): &(i32, i32), output: &(Try, i32)| match output {
       | (Err(_), ctx) => Some((input + 1, *ctx)),
       | _ => None,
@@ -553,7 +551,7 @@ struct Bench<In, Out> {
 }
 
 impl<In: Clone + Debug + PartialEq + Send + 'static, Out: Debug + PartialEq + Send + 'static> Bench<In, Out> {
-  fn new(retry_with: impl FnMut(&In, &Out) -> Option<In> + Send + 'static) -> Self {
+  fn new(retry_with: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Self {
     let clock = Arc::new(ManualClock::new(Duration::from_secs(1)));
     let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
     let external_in = Arc::new(Mutex::new(PublisherState {

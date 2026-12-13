@@ -56,7 +56,7 @@ fn throttle_cost(
   cost: i32,
   per: Duration,
   burst: i32,
-  f: impl FnMut(&i32) -> Result<i32, StreamError> + Send + 'static,
+  f: impl Fn(&i32) -> Result<i32, StreamError> + Send + Sync + 'static,
   mode: ThrottleMode,
 ) -> Build {
   throttle_with(ThrottleStage::new(cost, per, burst, f, mode).expect("valid rate"))
@@ -146,12 +146,17 @@ fn throttle_for_single_cost_elements_must_accept_very_low_rates() {
 
 #[test]
 fn throttle_for_single_cost_elements_must_work_if_there_are_two_throttles_in_different_streams() {
-  let shared_throttle = || throttle(1, Duration::from_secs(24 * 3600), 1, Enforcing);
-  let mut first =
-    AsyncTimeProbe::<i32, i32>::from_elements(vec![Ok(1)], ops(vec![shared_throttle(), shared_throttle()]));
+  let shared_throttle =
+    ThrottleStage::<i32>::per_element(1, Duration::from_secs(24 * 3600), 1, Enforcing).expect("valid rate");
+  let mut first = AsyncTimeProbe::<i32, i32>::from_elements(
+    vec![Ok(1)],
+    ops(vec![throttle_with(shared_throttle.clone()), throttle_with(shared_throttle.clone())]),
+  );
   assert_eq!(run_to_seq(&mut first).expect("first stream"), vec![1]);
-  let mut second =
-    AsyncTimeProbe::<i32, i32>::from_elements(vec![Ok(2)], ops(vec![shared_throttle(), shared_throttle()]));
+  let mut second = AsyncTimeProbe::<i32, i32>::from_elements(
+    vec![Ok(2)],
+    ops(vec![throttle_with(shared_throttle.clone()), throttle_with(shared_throttle)]),
+  );
   assert_eq!(run_to_seq(&mut second).expect("second stream"), vec![2]);
 }
 

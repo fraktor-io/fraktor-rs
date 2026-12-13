@@ -32,8 +32,9 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::SinkStage,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
+  traversal::NotUsed,
 };
 
 use super::TestTime;
@@ -135,12 +136,17 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
   }
 
   /// `TestSource.probe ~> sink`.
-  pub(crate) fn sink(supervisor: &StreamSupervisor, sink: Box<dyn SinkStage>, attributes: &Attributes) -> Self {
+  pub(crate) fn sink(
+    supervisor: &StreamSupervisor,
+    sink: Box<dyn SinkStage<Mat = NotUsed>>,
+    attributes: &Attributes,
+  ) -> Self {
     let upstream = Arc::new(Mutex::new(VecDeque::new()));
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_label("upstream");
     source.set_out_handler(0, Box::new(ProbeUpstream { log: upstream.clone() }));
-    let logic = sink.create_logic(0, attributes);
+    let env = MaterializationEnv::empty().with_supervisor(supervisor.clone());
+    let (logic, _) = sink.create_logic_and_materialized_value(0, &CreateContext::new(attributes, &env)).unwrap();
     Self::run(vec![source, logic], supervisor, upstream, Arc::new(Mutex::new(VecDeque::new())), Arc::new(Mutex::new(0)))
   }
 

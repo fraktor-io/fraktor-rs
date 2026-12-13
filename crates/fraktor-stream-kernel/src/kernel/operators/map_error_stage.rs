@@ -24,10 +24,13 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type MapErrorFn = Box<dyn FnMut(&StreamError) -> Option<StreamError> + Send>;
+type BoxedMapErrorFn = Box<dyn Fn(&StreamError) -> Option<StreamError> + Send + Sync>;
+type MapErrorFn = Arc<dyn Fn(&StreamError) -> Option<StreamError> + Send + Sync>;
 
 /// Replaces a matching upstream failure with another failure; unmatched failures pass through.
 ///
@@ -38,11 +41,18 @@ pub struct MapErrorStage<T> {
   _element: PhantomData<fn() -> T>,
 }
 
+impl<T> Clone for MapErrorStage<T> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone(), _element: PhantomData }
+  }
+}
+
 impl<T: Send + 'static> MapErrorStage<T> {
-  /// Creates a `mapError` operator (`Flow.mapError`).
+  /// Creates a reusable `mapError` operator (`Flow.mapError`).
   #[must_use]
-  pub fn new(f: impl FnMut(&StreamError) -> Option<StreamError> + Send + 'static) -> Self {
-    Self { f: Box::new(f), attributes: Attributes::none(), _element: PhantomData }
+  pub fn new(f: impl Fn(&StreamError) -> Option<StreamError> + Send + Sync + 'static) -> Self {
+    let boxed: BoxedMapErrorFn = Box::new(f);
+    Self { f: Arc::from(boxed), attributes: Attributes::none(), _element: PhantomData }
   }
 
   /// Adds `attributes` to this operator.
@@ -65,7 +75,7 @@ impl<T: Send + 'static> InHandler for MapErrorInHandler<T> {
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let f = &mut self.f;
+    let f = &self.f;
     match StreamError::catching(|| f(&error)) {
       | Ok(Some(mapped)) => cx.fail_stage(mapped),
       | Ok(None) => cx.fail_stage(error),
@@ -76,13 +86,20 @@ impl<T: Send + 'static> InHandler for MapErrorInHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for MapErrorStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("mapError");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic.set_in_handler(0, Box::new(MapErrorInHandler::<T> { f: self.f, _element: PhantomData }));
+    logic.set_in_handler(0, Box::new(MapErrorInHandler::<T> { f: self.f.clone(), _element: PhantomData }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

@@ -27,13 +27,16 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, SharedCore},
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type CompressorFactory = Box<dyn FnOnce() -> Result<Box<dyn Compressor>, StreamError> + Send>;
+type CompressorFactory = Arc<dyn Fn() -> Result<Box<dyn Compressor>, StreamError> + Send + Sync>;
 
 /// Compresses each element with a compressor created per materialization, flushing each element
 /// when `auto_flush` is set, and emits the compressor's final block before it completes.
+#[derive(Clone)]
 pub struct CompressorStage {
   new_compressor: CompressorFactory,
   auto_flush: bool,
@@ -41,13 +44,15 @@ pub struct CompressorStage {
 }
 
 impl CompressorStage {
-  /// A stage that compresses with the compressor `new_compressor` creates.
+  /// A reusable stage that compresses with the compressor `new_compressor` creates on each
+  /// materialization.
   #[must_use]
   pub fn new(
-    new_compressor: impl FnOnce() -> Result<Box<dyn Compressor>, StreamError> + Send + 'static,
+    new_compressor: impl Fn() -> Result<Box<dyn Compressor>, StreamError> + Send + Sync + 'static,
     auto_flush: bool,
   ) -> Self {
-    Self { new_compressor: Box::new(new_compressor), auto_flush, attributes: Attributes::name("compressor") }
+    let boxed: Box<dyn Fn() -> Result<Box<dyn Compressor>, StreamError> + Send + Sync> = Box::new(new_compressor);
+    Self { new_compressor: Arc::from(boxed), auto_flush, attributes: Attributes::name("compressor") }
   }
 }
 
@@ -103,9 +108,16 @@ impl InHandler for CompressorInHandler {
 }
 
 impl FlowStage for CompressorStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
-    let created = StreamError::catching(self.new_compressor).and_then(|created| created);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let created = StreamError::catching(|| (self.new_compressor)()).and_then(|created| created);
     let (compressor, setup_failure) = match created {
       | Ok(compressor) => (Some(compressor), None),
       | Err(error) => (None, Some(error)),
@@ -123,6 +135,6 @@ impl FlowStage for CompressorStage {
     logic.set_in_handler(0, Box::new(CompressorInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
     logic.set_post_stop_fallible(move || state.run(|state| StreamError::catching(|| state.close())));
-    logic
+    Ok((logic, NotUsed))
   }
 }

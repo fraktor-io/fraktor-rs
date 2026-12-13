@@ -18,6 +18,9 @@
 
 extern crate fraktor_actor;
 
+use std::sync::Arc;
+
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::BufferOverflowError,
@@ -25,15 +28,15 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
-fn buffer(size: u32, strategy: OverflowStrategy) -> Box<dyn FlowStage> {
-  Box::new(BufferStage::<i32>::new(size, strategy))
+fn buffer(size: u32, strategy: OverflowStrategy) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(BufferStage::<i32>::new(size, strategy))
 }
 
 fn manual(size: u32, strategy: OverflowStrategy) -> LinearStreamProbe<i32, i32> {
   LinearStreamProbe::manual(vec![buffer(size, strategy)], &Attributes::none())
 }
 
-fn run_seq(operators: Vec<Box<dyn FlowStage>>) -> Vec<i32> {
+fn run_seq(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Vec<i32> {
   LinearStreamProbe::<i32, i32>::from_elements((1..=1000).collect(), operators).run_to_seq().expect("completes")
 }
 

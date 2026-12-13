@@ -18,12 +18,20 @@
 
 use alloc::vec::Vec;
 
-use crate::kernel::stage::StageLogic;
+use crate::kernel::{
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+};
 
-/// A stage with a fixed number of ports whose logic is created once its connections are known.
-pub trait GraphStage: Send + 'static {
+/// A reusable stage blueprint with a fixed number of ports whose logic and materialized value are
+/// created fresh on every materialization (`GraphStageWithMaterializedValue`).
+pub trait GraphStage: Send + Sync + 'static {
   /// Typed port handles returned by [`GraphDsl::add`](super::GraphDsl::add).
   type Shape;
+
+  /// Value materialized alongside each [`StageLogic`]; use
+  /// [`NotUsed`](crate::kernel::traversal::NotUsed) when the stage materializes no value.
+  type Mat: Send + 'static;
 
   /// Number of inlets.
   fn inlet_count(&self) -> usize;
@@ -34,8 +42,15 @@ pub trait GraphStage: Send + 'static {
   /// Builds the shape of this stage added as stage `stage` of the builder.
   fn shape(&self, stage: usize) -> Self::Shape;
 
-  /// Creates the stage logic for the given interpreter connection ids, in port order.
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic
-  where
-    Self: Sized;
+  /// Creates fresh stage logic and materialized value for the given interpreter connection ids.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] if the stage cannot be materialized in `cx`.
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError>;
 }

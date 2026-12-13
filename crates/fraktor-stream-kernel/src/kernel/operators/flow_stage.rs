@@ -17,13 +17,26 @@
 //! Linear operator blueprint creating a one-in/one-out [`StageLogic`]
 //! (`GraphStage[FlowShape]`, `GraphStage.scala`).
 
-use alloc::boxed::Box;
+use crate::kernel::{
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+};
 
-use crate::kernel::{attributes::Attributes, stage::StageLogic};
+/// A reusable one-in/one-out operator blueprint that creates fresh [`StageLogic`] and its
+/// materialized value at materialization (`GraphStageWithMaterializedValue`).
+pub trait FlowStage: Send + Sync + 'static {
+  /// Value materialized alongside each [`StageLogic`].
+  type Mat: Send + 'static;
 
-/// A one-in/one-out operator that creates its [`StageLogic`] at materialization
-/// (`GraphStage.createLogic(inheritedAttributes)`).
-pub trait FlowStage: Send {
-  /// Creates the stage logic wired to `in_conn` and `out_conn` under `inherited` attributes.
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic;
+  /// Creates fresh stage logic and materialized value wired to `in_conn` and `out_conn`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] if the stage cannot be materialized in `cx`.
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError>;
 }

@@ -24,7 +24,7 @@ use fraktor_stream_testkit::testkit::TestSink;
 #[test]
 fn probe_to_strict_collects_all_elements() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(TestSink::probe(), &mat);
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
   assert_eq!(probe.to_strict(), vec![1, 2, 3, 4]);
 }
 
@@ -32,14 +32,14 @@ fn probe_to_strict_collects_all_elements() {
 #[should_panic(expected = "toStrict received OnError")]
 fn probe_to_strict_with_failing_source_panics() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::<i32>::failed(StreamError::from_message("boom")).run_with(TestSink::probe(), &mat);
+  let probe = Source::<i32>::failed(StreamError::from_message("boom")).run_with(&TestSink::probe(), &mat);
   let _ = probe.to_strict();
 }
 
 #[test]
 fn probe_to_strict_when_subscription_was_already_obtained() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::from_vec(vec![1, 2, 3]).run_with(TestSink::probe(), &mat);
+  let probe = Source::from_vec(vec![1, 2, 3]).run_with(&TestSink::probe(), &mat);
   let _sub = probe.expect_subscription();
   assert_eq!(probe.to_strict(), vec![1, 2, 3]);
 }
@@ -48,10 +48,10 @@ fn probe_to_strict_when_subscription_was_already_obtained() {
 fn probe_expect_next_or_error_with_right_element_and_error() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let err = StreamError::from_message("expected-err");
-  let probe_elem = Source::single(1).run_with(TestSink::probe(), &mat);
+  let probe_elem = Source::single(1).run_with(&TestSink::probe(), &mat);
   probe_elem.request(1).expect_next_or_error(1, &err).expect_complete();
 
-  let probe_err = Source::<i32>::failed(err.clone()).run_with(TestSink::probe(), &mat);
+  let probe_err = Source::<i32>::failed(err.clone()).run_with(&TestSink::probe(), &mat);
   probe_err.request(1).expect_next_or_error(1, &err);
 }
 
@@ -59,7 +59,7 @@ fn probe_expect_next_or_error_with_right_element_and_error() {
 fn probe_expect_error_returns_same_error_instance() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let err = StreamError::from_message("boom");
-  let probe = Source::<i32>::failed(err.clone()).run_with(TestSink::probe(), &mat);
+  let probe = Source::<i32>::failed(err.clone()).run_with(&TestSink::probe(), &mat);
   let actual = probe.request(1).expect_error();
   assert!(actual.same_instance(&err));
 }
@@ -67,14 +67,14 @@ fn probe_expect_error_returns_same_error_instance() {
 #[test]
 fn probe_expect_next_or_complete_handles_element_and_completion() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::single(7).run_with(TestSink::probe(), &mat);
+  let probe = Source::single(7).run_with(&TestSink::probe(), &mat);
   probe.request(2).expect_next_or_complete(7).expect_next_or_complete(99);
 }
 
 #[test]
 fn probe_expect_next_pf_and_expect_next_n() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let probe = Source::from_vec(vec![10, 20, 30, 40]).run_with(TestSink::probe(), &mat);
+  let probe = Source::from_vec(vec![10, 20, 30, 40]).run_with(&TestSink::probe(), &mat);
   let first = probe.request(4).expect_next_pf(|&n| (n == 10).then_some(n * 2));
   assert_eq!(first, 20);
   let rest = probe.expect_next_n(3);

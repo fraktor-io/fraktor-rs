@@ -28,13 +28,15 @@ use crate::kernel::{
   io::{ByteReader, IllegalStateError, NextParseStep, ParseError, ParseStep, Truncation},
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const DEFAULT_RECURSION_LIMIT: u32 = 1000;
 const COMPACTION_THRESHOLD: u32 = 16;
 
-type ParseStepFactory<T> = Box<dyn FnOnce() -> Box<dyn ParseStep<T>> + Send>;
+type ParseStepFactory<T> = Arc<dyn Fn() -> Box<dyn ParseStep<T>> + Send + Sync>;
 
 /// Parses a byte stream into elements with a chain of [`ParseStep`]s.
 pub struct ByteStringParserStage<T> {
@@ -44,18 +46,25 @@ pub struct ByteStringParserStage<T> {
   _element: PhantomData<fn() -> T>,
 }
 
-impl<T: Send + 'static> ByteStringParserStage<T> {
-  /// A parser that starts with `initial` (`startWith`).
-  #[must_use]
-  pub fn new(initial: impl ParseStep<T> + 'static) -> Self {
-    Self::from_factory(move || initial)
-  }
-
-  /// Creates the initial parse step when the stream materializes.
-  #[must_use]
-  pub fn from_factory<P: ParseStep<T> + 'static>(initial: impl FnOnce() -> P + Send + 'static) -> Self {
+impl<T> Clone for ByteStringParserStage<T> {
+  fn clone(&self) -> Self {
     Self {
-      initial: Box::new(move || Box::new(initial())),
+      initial: self.initial.clone(),
+      recursion_limit: self.recursion_limit,
+      attributes: self.attributes.clone(),
+      _element: PhantomData,
+    }
+  }
+}
+
+impl<T: Send + 'static> ByteStringParserStage<T> {
+  /// Creates a reusable parser whose initial [`ParseStep`] is built fresh on every materialization
+  /// (`startWith`).
+  #[must_use]
+  pub fn new<P: ParseStep<T> + 'static>(initial: impl Fn() -> P + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn() -> Box<dyn ParseStep<T>> + Send + Sync> = Box::new(move || Box::new(initial()));
+    Self {
+      initial: Arc::from(boxed),
       recursion_limit: DEFAULT_RECURSION_LIMIT,
       attributes: Attributes::name("ByteStringParser"),
       _element: PhantomData,
@@ -207,8 +216,15 @@ impl<T: Send + 'static> OutHandler for ParsingOutHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for ByteStringParserStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let state = SharedCore::new(
       ParsingState {
         buffer: ByteString::empty(),
@@ -225,6 +241,6 @@ impl<T: Send + 'static> FlowStage for ByteStringParserStage<T> {
     logic.set_in_handler(0, Box::new(ParsingInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(ParsingOutHandler { state: state.clone() }));
     logic.set_post_stop_fallible(move || state.run(|state| StreamError::catching(|| state.current.on_stop())));
-    logic
+    Ok((logic, NotUsed))
   }
 }

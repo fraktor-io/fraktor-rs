@@ -30,7 +30,8 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{FlowStage, SinkStage, SourceStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 use super::{ProbeSignal, UpstreamSignal};
@@ -133,89 +134,148 @@ pub struct LinearStreamProbe<S, T> {
 impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStreamProbe<S, T> {
   /// `TestSource.probe ~> operators ~> TestSink.probe`: upstream is driven by `send_*`.
   #[must_use]
-  pub fn manual(operators: Vec<Box<dyn FlowStage>>, attributes: &Attributes) -> Self {
-    Self::build(None, operators, None, attributes)
+  pub fn manual(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, attributes: &Attributes) -> Self {
+    Self::build_parts(None, None, operators, None, attributes)
   }
 
   /// `Source(items) ~> operators ~> TestSink.probe`: `Err` fails the source at that position.
   #[must_use]
   pub fn scripted(
     items: Vec<Result<S, StreamError>>,
-    operators: Vec<Box<dyn FlowStage>>,
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
     attributes: &Attributes,
   ) -> Self {
-    Self::build(Some(items.into_iter().collect()), operators, None, attributes)
+    Self::build_parts(None, Some(items.into_iter().collect()), operators, None, attributes)
   }
 
   /// `Source(elements) ~> operators ~> TestSink.probe`.
   #[must_use]
-  pub fn from_elements(elements: Vec<S>, operators: Vec<Box<dyn FlowStage>>) -> Self {
+  pub fn from_elements(elements: Vec<S>, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Self {
     Self::scripted(elements.into_iter().map(Ok).collect(), operators, &Attributes::none())
   }
 
-  /// `source ~> operators ~> TestSink.probe`: the upstream is a real source stage.
+  /// `TestSource.probe ~> flow ~> TestSink.probe`, returning the flow's materialized value.
   #[must_use]
-  pub fn from_source_stage(
-    source: Box<dyn SourceStage>,
-    operators: Vec<Box<dyn FlowStage>>,
-    attributes: &Attributes,
-  ) -> Self {
-    Self::build_with_source(Some(source), None, operators, None, attributes)
+  pub fn manual_flow<F: FlowStage>(flow: &F, attributes: &Attributes) -> (Self, F::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let (logic, mat) = flow.create_logic_and_materialized_value(0, 1, &cx).expect("flow materialization");
+    let probe = Self::build_with_logics(None, None, vec![logic], None, attributes);
+    (probe, mat)
   }
 
-  /// `source ~> operators ~> sink`: both ends are real stages; the island runs at once.
+  /// `Source(items) ~> flow ~> TestSink.probe`, returning the flow's materialized value.
   #[must_use]
-  pub fn from_source_stage_to_sink(
-    source: Box<dyn SourceStage>,
-    operators: Vec<Box<dyn FlowStage>>,
-    sink: Box<dyn SinkStage>,
-    attributes: &Attributes,
-  ) -> Self {
-    Self::build_with_source(Some(source), None, operators, Some(sink), attributes)
-  }
-
-  /// `TestSource.probe ~> operators ~> sink`: the downstream is a real sink stage.
-  #[must_use]
-  pub fn manual_to_sink(operators: Vec<Box<dyn FlowStage>>, sink: Box<dyn SinkStage>, attributes: &Attributes) -> Self {
-    Self::build(None, operators, Some(sink), attributes)
-  }
-
-  /// `Source(items) ~> operators ~> sink`.
-  #[must_use]
-  pub fn scripted_to_sink(
+  pub fn scripted_flow<F: FlowStage>(
     items: Vec<Result<S, StreamError>>,
-    operators: Vec<Box<dyn FlowStage>>,
-    sink: Box<dyn SinkStage>,
+    flow: &F,
     attributes: &Attributes,
-  ) -> Self {
-    Self::build(Some(items.into_iter().collect()), operators, Some(sink), attributes)
+  ) -> (Self, F::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let (logic, mat) = flow.create_logic_and_materialized_value(0, 1, &cx).expect("flow materialization");
+    let probe = Self::build_with_logics(None, Some(items.into_iter().collect()), vec![logic], None, attributes);
+    (probe, mat)
   }
 
-  fn build(
-    script: Option<VecDeque<Result<S, StreamError>>>,
-    operators: Vec<Box<dyn FlowStage>>,
-    sink: Option<Box<dyn SinkStage>>,
+  /// `source ~> operators ~> TestSink.probe`: the upstream is a real source stage, returning its
+  /// materialized value.
+  #[must_use]
+  pub fn from_source_stage<Src: SourceStage>(
+    source: &Src,
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
     attributes: &Attributes,
-  ) -> Self {
-    Self::build_with_source(None, script, operators, sink, attributes)
+  ) -> (Self, Src::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let (source_logic, mat) = source.create_logic_and_materialized_value(0, &cx).expect("source materialization");
+    let probe = Self::build_parts(Some(source_logic), None, operators, None, attributes);
+    (probe, mat)
   }
 
-  fn build_with_source(
-    source_stage: Option<Box<dyn SourceStage>>,
+  /// `source ~> operators ~> sink`: both ends are real stages; returns both materialized values.
+  #[must_use]
+  pub fn from_source_stage_to_sink<Src: SourceStage, Snk: SinkStage>(
+    source: &Src,
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+    sink: &Snk,
+    attributes: &Attributes,
+  ) -> (Self, Src::Mat, Snk::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let (source_logic, src_mat) = source.create_logic_and_materialized_value(0, &cx).expect("source materialization");
+    let last_conn = operators.len();
+    let (sink_logic, snk_mat) = sink.create_logic_and_materialized_value(last_conn, &cx).expect("sink materialization");
+    let probe = Self::build_parts(Some(source_logic), None, operators, Some(sink_logic), attributes);
+    (probe, src_mat, snk_mat)
+  }
+
+  /// `TestSource.probe ~> operators ~> sink`: returns the sink's materialized value.
+  #[must_use]
+  pub fn manual_to_sink<Snk: SinkStage>(
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+    sink: &Snk,
+    attributes: &Attributes,
+  ) -> (Self, Snk::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let last_conn = operators.len();
+    let (sink_logic, mat) = sink.create_logic_and_materialized_value(last_conn, &cx).expect("sink materialization");
+    let probe = Self::build_parts(None, None, operators, Some(sink_logic), attributes);
+    (probe, mat)
+  }
+
+  /// `Source(items) ~> operators ~> sink`: returns the sink's materialized value.
+  #[must_use]
+  pub fn scripted_to_sink<Snk: SinkStage>(
+    items: Vec<Result<S, StreamError>>,
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+    sink: &Snk,
+    attributes: &Attributes,
+  ) -> (Self, Snk::Mat) {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let last_conn = operators.len();
+    let (sink_logic, mat) = sink.create_logic_and_materialized_value(last_conn, &cx).expect("sink materialization");
+    let probe = Self::build_parts(None, Some(items.into_iter().collect()), operators, Some(sink_logic), attributes);
+    (probe, mat)
+  }
+
+  fn build_parts(
+    source_logic: Option<StageLogic>,
     script: Option<VecDeque<Result<S, StreamError>>>,
-    operators: Vec<Box<dyn FlowStage>>,
-    sink: Option<Box<dyn SinkStage>>,
+    operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+    sink_logic: Option<StageLogic>,
+    attributes: &Attributes,
+  ) -> Self {
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(attributes, &env);
+    let operator_logics = operators
+      .iter()
+      .enumerate()
+      .map(|(index, operator)| {
+        operator.create_logic_and_materialized_value(index, index + 1, &cx).expect("operator materialization").0
+      })
+      .collect();
+    Self::build_with_logics(source_logic, script, operator_logics, sink_logic, attributes)
+  }
+
+  fn build_with_logics(
+    source_logic: Option<StageLogic>,
+    script: Option<VecDeque<Result<S, StreamError>>>,
+    operator_logics: Vec<StageLogic>,
+    sink_logic: Option<StageLogic>,
     attributes: &Attributes,
   ) -> Self {
     let upstream_log = Arc::new(Mutex::new(VecDeque::new()));
     let upstream_cancelled = Arc::new(Mutex::new(false));
     let signals = Arc::new(Mutex::new(VecDeque::new()));
     let demand = Arc::new(Mutex::new(0));
-    let mut stages = Vec::with_capacity(operators.len() + 2);
-    let mut connections = Vec::with_capacity(operators.len() + 1);
+    let mut stages = Vec::with_capacity(operator_logics.len() + 2);
+    let mut connections = Vec::with_capacity(operator_logics.len() + 1);
 
-    match source_stage {
-      | Some(stage) => stages.push(stage.create_logic(0, attributes)),
+    match source_logic {
+      | Some(logic) => stages.push(logic),
       | None => {
         let mut script = script;
         let mut source = StageLogic::new(vec![], vec![0]);
@@ -245,17 +305,17 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
       },
     }
 
-    for (index, operator) in operators.into_iter().enumerate() {
+    for (index, logic) in operator_logics.into_iter().enumerate() {
       let stage_id = index + 1;
       connections.push(Connection::new(Some((stage_id - 1, 0)), Some((stage_id, 0))));
-      stages.push(operator.create_logic(index, index + 1, attributes));
+      stages.push(logic);
     }
     let last_conn = connections.len();
     let last_stage = stages.len();
     connections.push(Connection::new(Some((last_stage - 1, 0)), Some((last_stage, 0))));
-    let downstream_stage = match sink {
-      | Some(sink) => {
-        stages.push(sink.create_logic(last_conn, attributes));
+    let downstream_stage = match sink_logic {
+      | Some(logic) => {
+        stages.push(logic);
         None
       },
       | None => {

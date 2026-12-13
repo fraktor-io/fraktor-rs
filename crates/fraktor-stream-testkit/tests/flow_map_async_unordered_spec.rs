@@ -54,7 +54,7 @@ fn te(message: &str) -> StreamError {
 fn map_async_unordered<In, Out, Fut>(
   parallelism: i32,
   decider: SupervisionDecider,
-  f: impl FnMut(In) -> Result<Fut, StreamError> + Send + 'static,
+  f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static,
 ) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain
 where
   In: Send + 'static,
@@ -63,14 +63,14 @@ where
 {
   move |chain| {
     chain.via(move |_id, i, o, _registry: &StageTimerRegistry| {
-      MapAsyncUnorderedStage::new(parallelism, f).with_supervision_decider(decider).build_stage_logic(i, o)
+      MapAsyncUnorderedStage::new(parallelism, f).with_supervision_decider(decider).build_stage_logic(i, o).0
     })
   }
 }
 
 fn map_async_unordered_optional<In, Out, Fut>(
   parallelism: i32,
-  f: impl FnMut(In) -> Result<Fut, StreamError> + Send + 'static,
+  f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static,
 ) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain
 where
   In: Send + 'static,
@@ -79,7 +79,7 @@ where
 {
   move |chain| {
     chain.via(move |_id, i, o, _registry: &StageTimerRegistry| {
-      MapAsyncUnorderedStage::new_optional(parallelism, f).build_stage_logic(i, o)
+      MapAsyncUnorderedStage::new_optional(parallelism, f).build_stage_logic(i, o).0
     })
   }
 }

@@ -45,7 +45,8 @@ use fraktor_stream_kernel::kernel::{
   io::{ByteReader, ByteStringParserStage, NextParseStep, ParseError, ParseResult, ParseStep},
   operators::FlowStage,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::framing::{FrameLengthLimit, LengthFieldDecision, OuterByteClass};
 use serde::Deserialize;
@@ -116,11 +117,14 @@ struct Pipeline {
 }
 
 impl Pipeline {
-  fn new(stage: Box<dyn FlowStage>, auto_demand: bool) -> Self {
+  fn new(stage: Box<dyn FlowStage<Mat = NotUsed>>, auto_demand: bool) -> Self {
     let observed = Shared::default();
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(ManualUpstream { observed: observed.clone() }));
-    let operator = stage.create_logic(0, 1, &Attributes::none());
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
+    let (operator, _) = stage.create_logic_and_materialized_value(0, 1, &cx).expect("flow stage logic");
     let mut collector = StageLogic::new(vec![1], vec![]);
     collector.set_in_handler(0, Box::new(Collector { observed: observed.clone(), auto_demand }));
     let mut interpreter = GraphInterpreter::new(
@@ -230,13 +234,13 @@ fn has(rows: &[TraceRow], action: &str) -> bool {
 }
 
 // The stage a run exercises: the JSON scanner, the parser, or delimiter framing.
-fn stage_for(rows: &[TraceRow]) -> (Box<dyn FlowStage>, bool) {
+fn stage_for(rows: &[TraceRow]) -> (Box<dyn FlowStage<Mat = NotUsed>>, bool) {
   if has(rows, "jsonOpen") {
     (Box::new(JsonObjectScannerStage::new(64)), false)
   } else if has(rows, "parseNoProgress") {
-    (Box::new(ByteStringParserStage::new(NoProgress).with_recursion_limit(RECURSION_LIMIT)), true)
+    (Box::new(ByteStringParserStage::new(|| NoProgress).with_recursion_limit(RECURSION_LIMIT)), true)
   } else if has(rows, "beginParse") {
-    (Box::new(ByteStringParserStage::new(LineParser)), true)
+    (Box::new(ByteStringParserStage::new(|| LineParser)), true)
   } else {
     let allow = has(rows, "selectAllowTruncation");
     (Box::new(DelimiterFramingStage::new(ByteString::from_string("\n"), MAX_FRAME, allow)), false)
@@ -391,7 +395,8 @@ fn io_framing_stages_release_their_closures() {
   drop(run);
   assert_eq!(Arc::strong_count(&token), 1, "length field after completion");
 
-  let mut run = Pipeline::new(Box::new(ByteStringParserStage::new(Holding(token.clone()))), true);
+  let held = token.clone();
+  let mut run = Pipeline::new(Box::new(ByteStringParserStage::new(move || Holding(held.clone()))), true);
   run.send("ab");
   run.interpreter.finish();
   drop(run);
