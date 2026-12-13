@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Runs one shard of ci.yml's quint (mbt) job and verifies its replay selection.
+
+On ubuntu-latest, running all 171 kernel MBT tests plus testkit and
+ActorSelection replays in one job exceeded the 15-minute (900 s) timeout.
+This runner splits the kernel MBT suite across SHARDS jobs via deterministic
+round-robin sharding in scripts/mbt_test_selection.py and assigns the smaller
+unsharded suites to specific shards:
+  - Shard 1: kernel-source-tests 1/3 + fraktor-testkit
+  - Shard 2: kernel-source-tests 2/3
+  - Shard 3: kernel-source-tests 3/3 + fraktor-actor (actor_selection_ask_mbt)
+
+QUINT_SHARD and QUINT_SHARDS select the shard (matching scripts/ci_quint_parts.py).
+With --check-selection, the script runs scripts/mbt_test_selection.py check for
+the same shard and unit ownership table so every required replay is verified by
+exactly one shard.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SHARDS = 3
+UNIT_OWNERS: dict[str, int] = {"fraktor-testkit": 1, "fraktor-actor": 3}
+
+KERNEL_STEP = "quint-connect MBT"
+KERNEL_CARGO_CMD: tuple[str, ...] = (
+    "cargo",
+    "test",
+    "--locked",
+    "--manifest-path",
+    "tools/kernel-source-tests/Cargo.toml",
+    "--lib",
+    "--no-default-features",
+    "--features",
+    "test-support,blocking-api",
+    "_mbt_test::",
+    "--",
+    "--ignored",
+)
+
+UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
+    (1, "quint-connect MBT", ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored")),
+    (
+        3,
+        "ActorSelection ask and resolve_one MBT",
+        ("cargo", "test", "-p", "fraktor-actor", "--test", "actor_selection_ask_mbt", "--", "--ignored"),
+    ),
+)
+
+
+def shard_from_env(env: dict[str, str]) -> int:
+    shard, shards = env.get("QUINT_SHARD", ""), env.get("QUINT_SHARDS", "")
+    if shards != str(SHARDS) or shard not in {str(n) for n in range(1, SHARDS + 1)}:
+        raise SystemExit(
+            f"QUINT_SHARD and QUINT_SHARDS must name one of the {SHARDS} shards (got '{shard}' and '{shards}')"
+        )
+    return int(shard)
+
+
+def run_commands_of(shard: int) -> list[tuple[str, ...]]:
+    kernel_cmd = [
+        "scripts/mbt_test_selection.py",
+        "--job",
+        "quint",
+        "run",
+        "--step",
+        KERNEL_STEP,
+        "--shard",
+        f"{shard}/{SHARDS}",
+    ]
+    for unit, owner in sorted(UNIT_OWNERS.items()):
+        kernel_cmd.extend(("--unit-owner", f"{unit}={owner}"))
+    kernel_cmd.extend(("--", *KERNEL_CARGO_CMD))
+    commands: list[tuple[str, ...]] = [tuple(kernel_cmd)]
+    for owner, step, cargo_cmd in UNSHARDED_SUITES:
+        if owner == shard:
+            commands.append(
+                ("scripts/mbt_test_selection.py", "--job", "quint", "run", "--step", step, "--", *cargo_cmd)
+            )
+    return commands
+
+
+def check_selection_command(shard: int) -> tuple[str, ...]:
+    command = ["scripts/mbt_test_selection.py", "--job", "quint", "check", "--shard", f"{shard}/{SHARDS}"]
+    for unit, owner in sorted(UNIT_OWNERS.items()):
+        command.extend(("--unit-owner", f"{unit}={owner}"))
+    return tuple(command)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--check-selection",
+        action="store_true",
+        help="verify that every required replay owned by this shard was selected",
+    )
+    args = parser.parse_args(argv)
+    shard = shard_from_env(dict(os.environ))
+    if args.check_selection:
+        command = check_selection_command(shard)
+        return subprocess.run([sys.executable, *command], cwd=ROOT, check=False).returncode
+    for command in run_commands_of(shard):
+        line = " ".join(command)
+        print(f"::group::{line}", flush=True)
+        started = time.monotonic()
+        status = subprocess.run([sys.executable, *command], cwd=ROOT, check=False).returncode
+        print(f"{line} took {time.monotonic() - started:.0f}s", flush=True)
+        print("::endgroup::", flush=True)
+        if status != 0:
+            return status
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

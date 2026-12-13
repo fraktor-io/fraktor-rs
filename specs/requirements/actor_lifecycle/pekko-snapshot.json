@@ -1,0 +1,245 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala": {
+      "cases": [
+        {
+          "line": 49,
+          "name": "invoke preRestart, preStart, postRestart when using OneForOneStrategy"
+        },
+        {
+          "line": 84,
+          "name": "default for preRestart and postRestart is to call postStop and preStart respectively"
+        },
+        {
+          "line": 116,
+          "name": "not invoke preRestart and postRestart when never restarted using OneForOneStrategy"
+        },
+        {
+          "line": 132,
+          "name": "log failures in postStop"
+        },
+        {
+          "line": 142,
+          "name": "clear the behavior stack upon restart"
+        },
+        {
+          "line": 165,
+          "name": "not break supervisor strategy due to unhandled exception in preStart"
+        },
+        {
+          "line": 193,
+          "name": "have a non null context after termination"
+        }
+      ],
+      "lines": 231
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala": {
+      "cases": [
+        {
+          "line": 138,
+          "name": "reject common invalid names"
+        },
+        {
+          "line": 155,
+          "name": "reject all invalid names"
+        },
+        {
+          "line": 163,
+          "name": "allow valid names"
+        },
+        {
+          "line": 167,
+          "name": "log dead letters"
+        },
+        {
+          "line": 191,
+          "name": "log dead letters sent without sender reference"
+        },
+        {
+          "line": 215,
+          "name": "run termination callbacks in order"
+        },
+        {
+          "line": 237,
+          "name": "awaitTermination after termination callbacks"
+        },
+        {
+          "line": 253,
+          "name": "return isTerminated status correctly"
+        },
+        {
+          "line": 266,
+          "name": "throw RejectedExecutionException when shutdown"
+        },
+        {
+          "line": 275,
+          "name": "throw RejectedExecutionException or run termination callback when shutting down"
+        },
+        {
+          "line": 291,
+          "name": "reliably create waves of actors"
+        },
+        {
+          "line": 298,
+          "name": "find actors that just have been created"
+        },
+        {
+          "line": 303,
+          "name": "reliable deny creation of actors while shutting down"
+        },
+        {
+          "line": 331,
+          "name": "shut down when /user fails"
+        },
+        {
+          "line": 339,
+          "name": "close method terminates ActorSystem"
+        },
+        {
+          "line": 345,
+          "name": "Scala's Using automatically terminates ActorSystem"
+        },
+        {
+          "line": 353,
+          "name": "allow configuration of guardian supervisor strategy"
+        },
+        {
+          "line": 376,
+          "name": "shut down when /user escalates"
+        },
+        {
+          "line": 394,
+          "name": "not allow top-level actor creation with custom guardian"
+        },
+        {
+          "line": 412,
+          "name": "not include username in toString"
+        }
+      ],
+      "lines": 431
+    },
+    "actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala": {
+      "cases": [
+        {
+          "line": 72,
+          "name": "sort phases in topological order"
+        },
+        {
+          "line": 104,
+          "name": "detect cycles in phases (non-DAG)"
+        },
+        {
+          "line": 124,
+          "name": "have pre-defined phases from config"
+        },
+        {
+          "line": 142,
+          "name": "run ordered phases"
+        },
+        {
+          "line": 171,
+          "name": "cancel shutdown tasks"
+        },
+        {
+          "line": 206,
+          "name": "re-register the same task if requested"
+        },
+        {
+          "line": 239,
+          "name": "honor registration and cancellation in later phases"
+        },
+        {
+          "line": 309,
+          "name": "cancel tasks across threads"
+        },
+        {
+          "line": 366,
+          "name": "run from a given phase"
+        },
+        {
+          "line": 386,
+          "name": "only run once"
+        },
+        {
+          "line": 403,
+          "name": "continue after timeout or failure"
+        },
+        {
+          "line": 443,
+          "name": "abort if recover=off"
+        },
+        {
+          "line": 465,
+          "name": "skip tasks in disabled phase"
+        },
+        {
+          "line": 486,
+          "name": "be possible to add tasks in later phase from task in earlier phase"
+        },
+        {
+          "line": 502,
+          "name": "parse phases from config"
+        },
+        {
+          "line": 523,
+          "name": "default exit code to 0"
+        },
+        {
+          "line": 529,
+          "name": "default exit code to -1 when the Reason is ClusterDowning"
+        },
+        {
+          "line": 536,
+          "name": "terminate ActorSystem"
+        },
+        {
+          "line": 547,
+          "name": "be run by ActorSystem.terminate"
+        },
+        {
+          "line": 558,
+          "name": "not be run by ActorSystem.terminate when run-by-actor-system-terminate=off"
+        },
+        {
+          "line": 573,
+          "name": "not allow terminate-actor-system=off && run-by-actor-system-terminate=on"
+        },
+        {
+          "line": 696,
+          "name": "support actor termination tasks with a stop message"
+        },
+        {
+          "line": 708,
+          "name": "support actor termination tasks without a stop message"
+        },
+        {
+          "line": 720,
+          "name": "support actor termination tasks for actors that are already shutdown"
+        },
+        {
+          "line": 732,
+          "name": "allow watching the same actor twice in the same phase"
+        },
+        {
+          "line": 744,
+          "name": "allow watching the same actor twice in different phases"
+        }
+      ],
+      "lines": 809
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala": {
+      "lines": 1368
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala": {
+      "lines": 959
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala": {
+      "lines": 354
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    }
+  },
+  "ref": "v2.0.0"
+}
