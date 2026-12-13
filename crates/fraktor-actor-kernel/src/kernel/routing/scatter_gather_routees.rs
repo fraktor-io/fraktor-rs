@@ -57,6 +57,9 @@ impl ScatterGatherRoutees {
       sender.tell(Status::failure(TimeoutException::new("Timeout due to no routees")), dead_letters.clone());
       return;
     }
+    if !self.routees.iter().any(|routee| matches!(routee, Routee::ActorRef(_) | Routee::ActorSelection(_))) {
+      return;
+    }
     let Some(system) = dead_letters.dead_letters_owner().and_then(Weak::upgrade) else {
       let cause = IllegalStateException::new(String::from("Scatter-gather requires the actor system's dead letters"));
       sender.tell(Status::failure(cause), dead_letters.clone());

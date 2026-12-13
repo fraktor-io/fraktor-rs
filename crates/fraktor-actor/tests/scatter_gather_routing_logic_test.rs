@@ -234,3 +234,37 @@ fn unqueryable_non_empty_routees_stay_pending_past_within() {
   assert!(replies.lock().unwrap().is_empty(), "non-empty unqueryable routees must stay pending past within");
   assert!(!worker_hits.load(Ordering::Acquire), "Several must not be expanded by ScatterGather");
 }
+
+#[test]
+fn unqueryable_non_empty_routee_send_with_cellless_sender_stays_pending() {
+  use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext};
+  use std::sync::mpsc;
+
+  struct CaptureSender(mpsc::Sender<ActorRef>);
+  impl Actor for CaptureSender {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      self.0.send(context.sender()).ok();
+      Ok(())
+    }
+  }
+
+  let mut external = system("CelllessSenderUnqueryable");
+  let (tx, rx) = mpsc::channel();
+  let askee = external.actor_of(Props::new(move || CaptureSender(tx.clone())));
+  let worker = external.function_ref("worker", |_, _| {});
+  external.run_until_idle();
+
+  let logic = ScatterGatherFirstCompletedRoutingLogic::new(WITHIN);
+  for routees in [vec![Routee::NoRoutee], vec![Routee::Several(vec![Routee::ActorRef(worker)])]] {
+    let pending_sender = askee.ask("make-sender");
+    external.run_until_idle();
+    let sender_reply_addr = rx.try_recv().expect("sender temporary reply address");
+    let selected = logic.select(&Message::new("question"), &routees);
+    selected.send(Message::new("question"), sender_reply_addr);
+    external.run_until_idle();
+    assert!(
+      !pending_sender.is_completed(),
+      "non-empty unqueryable routee send with a cellless sender must stay pending instead of failing"
+    );
+  }
+}
