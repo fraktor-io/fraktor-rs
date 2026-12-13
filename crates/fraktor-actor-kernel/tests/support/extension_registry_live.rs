@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::{
-  panic,
+  panic::{self, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc::{channel, Receiver, Sender, TryRecvError},
@@ -125,7 +125,6 @@ impl Extension for Instance {}
 
 type Registration = Result<Arc<Instance>, ExtensionError>;
 type Call<T> = Receiver<Result<T, String>>;
-type Owner = (Option<ActorSystem>, Registration);
 
 enum FactoryAction {
   Return(bool),
@@ -192,7 +191,8 @@ pub(crate) struct LiveReplay {
   entered: Receiver<()>,
   actions: Sender<FactoryAction>,
   creator: Creator,
-  owner: Option<Call<Owner>>,
+  owner: Option<Call<Registration>>,
+  lent: Option<Receiver<ActorSystem>>,
   pending: Option<WaitingCaller>,
   first: Option<Arc<Instance>>,
   registry: Registry,
@@ -223,6 +223,7 @@ impl LiveReplay {
       actions,
       creator: Creator::default(),
       owner: None,
+      lent: None,
       pending: None,
       first: None,
       registry: Registry::default(),
@@ -239,21 +240,24 @@ impl LiveReplay {
       | Creator::Typed | Creator::TypedWithReentry => {
         let weak = self.weak.clone();
         spawn(HostMode::NamedCatchable, move || {
-          (None, weak.register_typed_extension_with(&*factory, |system| factory.create(system)))
+          weak.register_typed_extension_with(&*factory, |system| factory.create(system))
         })
       },
       | Creator::Classic => {
         let mut system = self.system.take().expect("actor system");
+        let (lend, lent) = channel();
+        self.lent = Some(lent);
         spawn(HostMode::NamedCatchable, move || {
-          let result = system.register_extension(&*factory);
-          (Some(system), result)
+          let result = panic::catch_unwind(AssertUnwindSafe(|| system.register_extension(&*factory)));
+          lend.send(system).expect("return the actor system");
+          result.unwrap_or_else(|payload| panic::resume_unwind(payload))
         })
       },
       | Creator::Named | Creator::NamedWithReentry | Creator::Anonymous => {
         let weak = self.weak.clone();
         let mode =
           if creator == Creator::Anonymous { HostMode::AnonymousPassThrough } else { HostMode::NamedCatchable };
-        spawn(mode, move || (None, weak.register_extension_with(&*factory, |system| factory.create(system))))
+        spawn(mode, move || weak.register_extension_with(&*factory, |system| factory.create(system)))
       },
     });
     receive(&self.entered, "owner reached the extension factory");
@@ -317,13 +321,12 @@ impl LiveReplay {
   fn finish(&mut self, action: FactoryAction) {
     self.actions.send(action).expect("release the factory");
     let owner = self.owner.take().expect("initializing caller");
-    self.registry.owner = match receive(&owner, "factory exited") {
-      | Ok((system, result)) => {
-        if system.is_some() {
-          self.system = system;
-        }
-        self.reply(result)
-      },
+    let exited = receive(&owner, "factory exited");
+    if let Some(lent) = self.lent.take() {
+      self.system = Some(receive(&lent, "the classic owner returned the actor system"));
+    }
+    self.registry.owner = match exited {
+      | Ok(result) => self.reply(result),
       | Err(payload) => {
         assert_eq!(payload, FACTORY_PANIC);
         Reply::Unwound

@@ -1620,7 +1620,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_sin
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::event_stream(&self) -> EventStream	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::exit_on_fatal_error(&self) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref<H>(&mut self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::function_ref_unwatch(&mut self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -1637,7 +1637,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::name(&sel
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_control_message<T: Any + ControlMessage>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_not_influence_receive_timeout<T: Any + NotInfluenceReceiveTimeout>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
