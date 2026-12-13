@@ -7,7 +7,9 @@
   "mode": "fixture",
   "fixtures": [
     "crates/fraktor-remote-kernel/tests/remote_inbound_connection_disconnect_on_decode_failure_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_disconnect_on_control_decode_failure_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_inbound_connection_stop_reading_after_drop_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_stop_reading_after_control_drop_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_inbound_connection_accept_unsigned_literal_length_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_inbound_connection_reply_on_request_lane_traces.json"
   ],

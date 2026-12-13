@@ -23,7 +23,9 @@ quint:
     - endOfInputTest
     - signedLiteralLengthInConnectionTest
     - bugDisconnectOnDecodeFailureTest
+    - bugDisconnectOnControlDecodeFailureTest
     - bugStopReadingAfterDropTest
+    - bugStopReadingAfterControlDropTest
     - bugAcceptUnsignedLiteralLengthTest
     - decodeFailureKeepsOpen
     - continuesAfterDrop

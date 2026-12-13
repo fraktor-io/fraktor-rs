@@ -15,7 +15,11 @@ FIXTURE = Fixture(
     fields=("conn",),
     mutants=(
         Mutant(name="disconnect_on_decode_failure", edits=(), runs=("bugDisconnectOnDecodeFailureTest",)),
+        Mutant(
+            name="disconnect_on_control_decode_failure", edits=(), runs=("bugDisconnectOnControlDecodeFailureTest",)
+        ),
         Mutant(name="stop_reading_after_drop", edits=(), runs=("bugStopReadingAfterDropTest",)),
+        Mutant(name="stop_reading_after_control_drop", edits=(), runs=("bugStopReadingAfterControlDropTest",)),
         Mutant(name="accept_unsigned_literal_length", edits=(), runs=("bugAcceptUnsignedLiteralLengthTest",)),
         Mutant(name="reply_on_request_lane", edits=(), runs=("bugReplyOnRequestLaneTest",)),
     ),

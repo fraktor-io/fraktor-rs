@@ -27,6 +27,8 @@ module remote_inbound_connection {
   pure val controlStream = 1
   pure val ordinaryStream = 2
   pure val largeStream = 3
+  pure val badHeader = 1
+  pure val badControl = 2
   // EnvelopeBufferPool.scala:528-536 reads a literal length with the signed getShort.
   pure val longestReadableLiteral = 32767
 
@@ -76,8 +78,9 @@ module remote_inbound_connection {
 
   action receiveUser(literalLen: int): bool = receiveUserWith(literalLen, true)
 
-  action receiveBadEnvelopeWith(keepOpen: bool, keepReading: bool): bool = all {
+  action receiveBadEnvelopeWith(kind: int, keepOpen: bool, keepReading: bool): bool = all {
     not(conn.closed),
+    kind == badHeader or kind == badControl,
     conn' = {
       ...conn,
       closed: not(keepOpen),
@@ -86,7 +89,7 @@ module remote_inbound_connection {
     model' = { ...model, haltedAfterDrop: model.haltedAfterDrop or not(keepReading) },
   }
 
-  action receiveBadEnvelope: bool = receiveBadEnvelopeWith(true, true)
+  action receiveBadEnvelope(kind: int): bool = receiveBadEnvelopeWith(kind, true, true)
 
   action receiveBadFraming: bool = all {
     not(conn.closed),
@@ -109,7 +112,10 @@ module remote_inbound_connection {
       nondet literalLen = Set(3, 32767, 32768, 65535).oneOf()
       receiveUser(literalLen)
     },
-    receiveBadEnvelope,
+    {
+      nondet kind = Set(badHeader, badControl).oneOf()
+      receiveBadEnvelope(kind)
+    },
     receiveBadFraming,
     {
       nondet midFrame = Set(false, true).oneOf()
@@ -130,8 +136,16 @@ module remote_inbound_connection {
     repliesOnControlStream,
   }
 
-  action mutantDisconnectOnDropStep = any { step, receiveBadEnvelopeWith(false, true) }
-  action mutantStopAfterDropStep = any { step, receiveBadEnvelopeWith(true, false) }
+  action mutantDisconnectOnDropStep = any {
+    step,
+    receiveBadEnvelopeWith(badHeader, false, true),
+    receiveBadEnvelopeWith(badControl, false, true),
+  }
+  action mutantStopAfterDropStep = any {
+    step,
+    receiveBadEnvelopeWith(badHeader, true, false),
+    receiveBadEnvelopeWith(badControl, true, false),
+  }
   action mutantUnsignedLiteralStep = any { step, receiveUserWith(32768, false) }
   action mutantReplyOnRequestLaneStep = any { step, receiveHandshakeWith(ordinaryStream, false) }
 
@@ -139,9 +153,11 @@ module remote_inbound_connection {
     init.then(receiveHandshake(controlStream))
       .expect(conn.peerKnown and conn.replies == List(1) and not(conn.closed))
       .then(receiveUser(3)).expect(conn.delivered == 1 and conn.dropped == 0)
-      .then(receiveBadEnvelope).expect(conn.delivered == 1 and conn.dropped == 1 and not(conn.closed))
+      .then(receiveBadEnvelope(badHeader)).expect(conn.delivered == 1 and conn.dropped == 1 and not(conn.closed))
       .then(receiveUser(3)).expect(conn.delivered == 2 and conn.dropped == 1 and not(conn.closed))
-      .then(receiveBadFraming).expect(conn.closed and conn.delivered == 2 and conn.dropped == 1)
+      .then(receiveBadEnvelope(badControl)).expect(conn.delivered == 2 and conn.dropped == 2 and not(conn.closed))
+      .then(receiveUser(3)).expect(conn.delivered == 3 and conn.dropped == 2 and not(conn.closed))
+      .then(receiveBadFraming).expect(conn.closed and conn.delivered == 3 and conn.dropped == 2)
 
   run endOfInputTest =
     init.then(receiveHandshake(controlStream))
@@ -167,13 +183,26 @@ module remote_inbound_connection {
   run bugDisconnectOnDecodeFailureTest =
     init.then(receiveHandshake(controlStream))
       .then(receiveUser(3))
-      .then(receiveBadEnvelopeWith(false, true))
+      .then(receiveBadEnvelopeWith(badHeader, false, true))
+      .expect(not(decodeFailureKeepsOpen))
+
+  run bugDisconnectOnControlDecodeFailureTest =
+    init.then(receiveHandshake(controlStream))
+      .then(receiveUser(3))
+      .then(receiveBadEnvelopeWith(badControl, false, true))
       .expect(not(decodeFailureKeepsOpen))
 
   run bugStopReadingAfterDropTest =
     init.then(receiveHandshake(controlStream))
       .then(receiveUser(3))
-      .then(receiveBadEnvelopeWith(true, false))
+      .then(receiveBadEnvelopeWith(badHeader, true, false))
+      .then(receiveUser(3))
+      .expect(not(continuesAfterDrop))
+
+  run bugStopReadingAfterControlDropTest =
+    init.then(receiveHandshake(controlStream))
+      .then(receiveUser(3))
+      .then(receiveBadEnvelopeWith(badControl, true, false))
       .then(receiveUser(3))
       .expect(not(continuesAfterDrop))
 

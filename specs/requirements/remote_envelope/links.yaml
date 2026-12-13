@@ -259,9 +259,18 @@ negative_control_runs:
     - remote_inbound_connection::decodeFailureKeepsOpen
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
-    pekko_sources: &id001
+    pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
+  remote_inbound_connection::bugDisconnectOnControlDecodeFailureTest:
+    ears_ids:
+    - EARS-REN-010
+    breaks:
+    - remote_inbound_connection::decodeFailureKeepsOpen
+    mbt_replays:
+    - mbt-replays/remote-inbound-connection-mutants.json
+    pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
   remote_inbound_connection::bugStopReadingAfterDropTest:
     ears_ids:
@@ -270,7 +279,19 @@ negative_control_runs:
     - remote_inbound_connection::continuesAfterDrop
     mbt_replays:
     - mbt-replays/remote-inbound-connection-mutants.json
-    pekko_sources: *id001
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:560-564
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
+  remote_inbound_connection::bugStopReadingAfterControlDropTest:
+    ears_ids:
+    - EARS-REN-010
+    breaks:
+    - remote_inbound_connection::continuesAfterDrop
+    mbt_replays:
+    - mbt-replays/remote-inbound-connection-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711
   remote_inbound_connection::bugAcceptUnsignedLiteralLengthTest:
     ears_ids:
     - EARS-REN-009

@@ -28,12 +28,12 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   connection::{ControlConnection, InboundConnection, OutboundConnection},
-  control::{ControlCodec, HandshakeReq, UniqueAddress},
-  envelope::EnvelopeHeader,
+  control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
+  envelope::{EnvelopeError, EnvelopeHeader},
   handshake::{ArteryAssociation, AssociationState, HandshakeMessage, HandshakeTransportSettings},
 };
 use fraktor_remote_kernel_domain::{
-  envelope_header::FixedHeader,
+  envelope_header::{EnvelopeHeaderError, FixedHeader},
   framing::{FrameLength, FrameLimits, StreamId, TcpMagic},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
@@ -145,6 +145,21 @@ fn lane_header(stream: StreamId) -> [u8; 5] {
   [b'P', b'E', b'K', b'K', stream.to_byte()]
 }
 
+fn bad_control_frame(peer: &UniqueAddress, local: &UniqueAddress) -> Vec<u8> {
+  let mut address = ProtoWriter::new();
+  address.bytes::<1>(b"pekko");
+  address.bytes::<2>(b"sysA");
+  address.bytes::<3>(b"hostA");
+  address.varint::<4>(65_536);
+  let mut unique = ProtoWriter::new();
+  unique.bytes::<1>(&address.finish());
+  unique.varint::<2>(peer.uid());
+  let mut payload = ProtoWriter::new();
+  payload.bytes::<1>(&unique.finish());
+  payload.bytes::<2>(&UniqueAddress::encode_address(local.address()).expect("complete address"));
+  ControlCodec::frame(17, "d", peer.uid(), &payload.finish()).expect("valid control frame")
+}
+
 struct Harness {
   peer: UniqueAddress,
   local: UniqueAddress,
@@ -156,7 +171,7 @@ struct Harness {
   active_lane: Option<StreamId>,
   closed: bool,
   delivered: usize,
-  dropped: usize,
+  dropped: Vec<EnvelopeError>,
 }
 
 impl Harness {
@@ -195,7 +210,7 @@ impl Harness {
       active_lane: None,
       closed: false,
       delivered: 0,
-      dropped: 0,
+      dropped: Vec::new(),
     }
   }
 
@@ -206,7 +221,7 @@ impl Harness {
       &mut self.association,
       &mut self.control_outbound,
       |_| *delivered += 1,
-      |_| *dropped += 1,
+      |error| dropped.push(error),
     );
     if result.is_err() {
       self.closed = true;
@@ -239,9 +254,18 @@ impl Harness {
         self.feed(&frame);
       },
       | "receiveBadEnvelope" | "receiveBadEnvelopeWith" => {
-        let mut frame = ControlCodec::frame(99, "bad", self.peer.uid(), b"msg").expect("valid frame");
-        frame[4] = FixedHeader::HIGHEST_VERSION + 1;
+        let before = self.dropped.len();
+        let (frame, expected_error) = match args[0] {
+          | "badHeader" | "1" => {
+            let mut frame = ControlCodec::frame(99, "bad", self.peer.uid(), b"msg").expect("valid frame");
+            frame[4] = FixedHeader::HIGHEST_VERSION + 1;
+            (frame, EnvelopeError::Header(EnvelopeHeaderError::UnsupportedVersion))
+          },
+          | "badControl" | "2" => (bad_control_frame(&self.peer, &self.local), EnvelopeError::InvalidControlPayload),
+          | other => panic!("unexpected bad-envelope kind {other}"),
+        };
         self.feed(&frame);
+        assert_eq!(self.dropped.get(before), Some(&expected_error), "unexpected decode error for {}", args[0]);
       },
       | "receiveBadFraming" => {
         let lane = self.active_lane.unwrap_or(StreamId::Control);
@@ -264,7 +288,7 @@ impl Harness {
         closed: self.closed,
         peer_known: self.association.state().peer_uid() == Some(self.peer.uid()),
         delivered: self.delivered,
-        dropped: self.dropped,
+        dropped: self.dropped.len(),
         replies: self.control_wire.reply_lanes(),
       },
     }
@@ -281,19 +305,38 @@ fn inbound_connection_runs_replay() {
 
 #[test]
 fn inbound_connection_rejects_each_mutant() {
-  let traces = load::<State>(include_str!("remote_inbound_connection_disconnect_on_decode_failure_traces.json"));
-  let mut harness = Harness::new();
-  let diff =
-    mismatch(&traces["bugDisconnectOnDecodeFailureTest"], |action| harness.apply(action)).expect("disconnect mutant");
-  assert_eq!((diff.step, diff.action.as_str()), (3, "receiveBadEnvelopeWith(false, true)"));
-  assert_eq!((diff.actual.conn.closed, diff.expected.conn.closed), (false, true));
+  for (fixture, run, broken) in [
+    (
+      include_str!("remote_inbound_connection_disconnect_on_decode_failure_traces.json"),
+      "bugDisconnectOnDecodeFailureTest",
+      "receiveBadEnvelopeWith(badHeader, false, true)",
+    ),
+    (
+      include_str!("remote_inbound_connection_disconnect_on_control_decode_failure_traces.json"),
+      "bugDisconnectOnControlDecodeFailureTest",
+      "receiveBadEnvelopeWith(badControl, false, true)",
+    ),
+  ] {
+    let traces = load::<State>(fixture);
+    let mut harness = Harness::new();
+    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("disconnect mutant");
+    assert_eq!((diff.step, diff.action.as_str()), (3, broken));
+    assert_eq!((diff.actual.conn.closed, diff.expected.conn.closed), (false, true));
+  }
 
-  let traces = load::<State>(include_str!("remote_inbound_connection_stop_reading_after_drop_traces.json"));
-  let mut harness = Harness::new();
-  let diff =
-    mismatch(&traces["bugStopReadingAfterDropTest"], |action| harness.apply(action)).expect("stop reading mutant");
-  assert_eq!((diff.step, diff.action.as_str()), (4, "receiveUser(3)"));
-  assert_eq!((diff.actual.conn.delivered, diff.expected.conn.delivered), (2, 1));
+  for (fixture, run) in [
+    (include_str!("remote_inbound_connection_stop_reading_after_drop_traces.json"), "bugStopReadingAfterDropTest"),
+    (
+      include_str!("remote_inbound_connection_stop_reading_after_control_drop_traces.json"),
+      "bugStopReadingAfterControlDropTest",
+    ),
+  ] {
+    let traces = load::<State>(fixture);
+    let mut harness = Harness::new();
+    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("stop reading mutant");
+    assert_eq!((diff.step, diff.action.as_str()), (4, "receiveUser(3)"));
+    assert_eq!((diff.actual.conn.delivered, diff.expected.conn.delivered), (2, 1));
+  }
 
   let traces = load::<State>(include_str!("remote_inbound_connection_accept_unsigned_literal_length_traces.json"));
   let mut harness = Harness::new();
