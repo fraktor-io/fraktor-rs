@@ -114,6 +114,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 50 | `typed_dispatcher_selection` | Selecting child dispatchers (implicit default, explicit default, same as parent, named config) and comparing worker execution | Beginner | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/DispatchersDocSpec.scala` (`#spawn-dispatcher`) |
 | 51 | `classic_consistent_hashing_router` | Sharding a cache across a consistent-hashing pool using `ConsistentHashable`, hash mapping, and `ConsistentHashableEnvelope` | Intermediate | classic | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala` (`#cache-actor`, `#consistent-hashing-router`) |
 | 52 | `classic_graceful_stop` | Stopping a coordinator with `graceful_stop_with` and a custom `Shutdown` message; coordinator watches the worker, sends `PoisonPill`, switches behavior via `change_behavior` to reject new work, and stops on `Terminated` | Intermediate | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala` (`#gracefulStop-actor`, `#gracefulStop`) |
+| 53 | `classic_backoff_supervisor` | Restarting stopped or failed children with exponential backoff using `BackoffSupervisor` and `BackoffOpts` (`on_stop` / `on_failure`, manual/auto reset, and custom supervision strategy) | Intermediate | classic | `docs/src/test/scala/docs/pattern/BackoffSupervisorDocSpec.scala` (`#backoff-stop`, `#backoff-fail`, `#backoff-custom-stop`, `#backoff-custom-fail`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -125,6 +126,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_dispatcher_selection`: Sends messages to the same parent-child hierarchy and verifies which worker handled each child reply against the default dispatcher task and parent reply (`cargo test -p fraktor-examples --test typed_dispatcher_selection`).
 - `classic_consistent_hashing_router`: Launches the same pool, inserts 40 keys via `ConsistentHashableEnvelope`, reads all 40 with `Get`, evicts half with `Evict`, and verifies only evicted keys return `None` (`cargo test -p fraktor-examples --test classic_consistent_hashing_router`).
 - `classic_graceful_stop`: Launches the same coordinator and verifies that work before `Shutdown` is not rejected, two jobs arriving after `Shutdown` are both rejected, and `graceful_stop_with` returns `true` once worker and coordinator stop (`cargo test -p fraktor-examples --test classic_graceful_stop`).
+- `classic_backoff_supervisor`: Launches the same four `BackoffSupervisor` configurations and verifies forwarding, delayed child recreation (absent before 3s, recreated by 3.6s) for `on_stop` and `on_failure`, manual reset and 10s auto reset, and `Kill` escalation under `#backoff-custom-fail` versus non-escalation under `#backoff-fail` (`cargo test -p fraktor-examples --test classic_backoff_supervisor`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.
