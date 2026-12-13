@@ -29,9 +29,9 @@ use core::iter;
 use core::mem;
 
 use crate::kernel::actor::actor_path::root_actor_path::RootActorPath;
-use crate::kernel::actor::address::{AddressDisplay, UriParts};
+use crate::kernel::actor::address::{ActorPathExtractor, AddressDisplay};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 #[cfg(test)]
 #[path = "actor_path_value_test.rs"]
@@ -53,7 +53,7 @@ pub struct ActorPath {
 
 enum PathNode {
   Root(RootActorPath),
-  Child { parent: ActorPath, name: String, depth: usize },
+  Child { parent: ActorPath, name: String, uid: i32, depth: usize },
 }
 
 impl ActorPath {
@@ -67,8 +67,12 @@ impl ActorPath {
   }
 
   fn child(&self, name: String) -> Self {
+    self.child_with_uid(name, ActorPathUid::UNDEFINED.get())
+  }
+
+  fn child_with_uid(&self, name: String, uid: i32) -> Self {
     let depth = self.depth() + 1;
-    Self { node: Arc::new(PathNode::Child { parent: self.clone(), name, depth }) }
+    Self { node: Arc::new(PathNode::Child { parent: self.clone(), name, uid, depth }) }
   }
 
   fn depth(&self) -> usize {
@@ -129,17 +133,19 @@ impl ActorPath {
 
   /// Parses an actor path, returning `None` when the string is malformed.
   pub fn from_string(s: &str) -> Option<Self> {
-    let parts = UriParts::parse(s)?;
-    let address = parts.address()?;
-    let root = RootActorPath::new(address);
-    let elements = parts
-      .raw_path()
-      .split('/')
-      .skip(1)
-      .filter(|element| !element.is_empty())
-      .map(|element| element.to_string())
-      .collect();
-    Some(Self::new(root, elements))
+    let (address, elements) = ActorPathExtractor::try_apply(s)?;
+    let mut path = Self::from_root(RootActorPath::new(address));
+    for element in elements {
+      if element.is_empty() {
+        continue;
+      }
+      let (name, uid) = match element.split_once('#') {
+        | None => (element.as_str(), ActorPathUid::UNDEFINED),
+        | Some((name, raw_uid)) => (name, ActorPathUid::parse(raw_uid)?),
+      };
+      path = path.child_with_uid(name.to_string(), uid.get());
+    }
+    Some(path)
   }
   /// Returns whether `element` is a legal path element.
   ///
@@ -277,6 +283,28 @@ impl ActorPath {
   /// Returns the path elements joined as `/a/b`, or `/` for the root.
   pub fn to_string_without_address(&self) -> String {
     format!("/{}", self.element_names().join("/"))
+  }
+
+  /// Returns the UID carried by the last element of this path, or `0`
+  /// (`ActorPathUid::UNDEFINED`) for the root path or elements without a UID.
+  pub(crate) fn uid(&self) -> i32 {
+    match &*self.node {
+      | PathNode::Root(_) => ActorPathUid::UNDEFINED.get(),
+      | PathNode::Child { uid, .. } => *uid,
+    }
+  }
+
+  /// Returns the full string representation including `#<uid>` when the UID is
+  /// defined (non-zero).
+  ///
+  /// Mirrors `org.apache.pekko.actor.ActorPath.toSerializationFormat`.
+  pub fn to_serialization_format(&self) -> String {
+    let uid = self.uid();
+    if uid == ActorPathUid::UNDEFINED.get() {
+      self.to_string()
+    } else {
+      format!("{self}#{uid}")
+    }
   }
 
   /// Returns this path, replacing the address with `address` unless the

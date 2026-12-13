@@ -1,0 +1,18 @@
+{
+  "issue": 165,
+  "tracking_issue": 165,
+  "behavior": "ActorPath::from_string validates the # fragment of the last path element as a signed 32-bit integer UID and rejects non-numeric UIDs such as #f.",
+  "spec": "crates/fraktor-actor/specs/actor_address.qnt",
+  "module": "actor_address",
+  "run": "actorPathUidTest",
+  "replay": "actor-address",
+  "evidence": {
+    "operation": "Pass URIs with numeric UIDs, non-numeric UIDs, boundary i32 UIDs, and query-plus-UID combinations to ActorPath::from_string.",
+    "observation": "Verify acceptance or rejection, the parsed UID value, and to_serialization_format output. Reject traces from a buggy implementation that discards the # fragment via the negative control.",
+    "pending": {
+      "reach": "Pre-staged locally; CI job URL will be recorded after PR creation on fraktor-io/fraktor-rs.",
+      "quint": "Pre-staged locally; Quint verification CI job URL will be recorded after PR creation on fraktor-io/fraktor-rs.",
+      "rust": "Pre-staged locally; Rust negative-control replay CI job URL will be recorded after PR creation on fraktor-io/fraktor-rs."
+    }
+  }
+}

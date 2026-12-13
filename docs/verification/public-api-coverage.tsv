@@ -176,6 +176,9 @@ pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::n
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
+pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
+pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
+pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
@@ -973,6 +976,7 @@ pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_B
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_INT: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_LONG: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::PRIMITIVE_STRING: Self	data-value
+pub const fraktor_actor_kernel_domain::actor::ActorPathUid::UNDEFINED: Self	actor-address
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::DEFAULT: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::INFINITE: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::ZERO: Self	push-timeout
@@ -1565,6 +1569,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::is_valid_path
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::name(&self) -> &str	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::parent(&self) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::root(&self) -> &RootActorPath	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_serialization_format(&self) -> String	actor-address
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_string_with_address(&self, address: &Address) -> String	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::to_string_without_address(&self) -> String	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::actor_path::ActorPath::validate_path_element(element: &str) -> Result<(), String>	gap-actor-config
@@ -2724,6 +2729,8 @@ pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::init(&mu
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::nanos_between_tokens(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::new(capacity: i64, nanos_between_tokens: i64, clock: C) -> Result<Self, TokenBucketError>	token-bucket-init
 pub fn fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket::offer(&mut self, cost: i64) -> Result<i64, TokenBucketError>	token-bucket-offer
+pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse(text: &str) -> Option<Self>	actor-address
+pub fn fraktor_actor_kernel_domain::actor::ActorPathUid::parse_bytes(bytes: &[u8]) -> Option<Self>	actor-address
 pub fn fraktor_actor_kernel_domain::actor::Address::check_host_characters(&self)	actor-address
 pub fn fraktor_actor_kernel_domain::actor::Address::from_authority(protocol: &str, host: &str, user_info: Option<&str>, port: Option<u16>) -> Option<Self>	actor-address
 pub fn fraktor_actor_kernel_domain::actor::Address::has_global_scope(&self) -> bool	actor-address
@@ -6397,6 +6404,7 @@ pub struct fraktor_actor_kernel::kernel::text::version::UnsupportedFraktorVersio
 pub struct fraktor_actor_kernel::kernel::text::version::Version	gap-collections
 pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket<C>	gap-actor-time
+pub struct fraktor_actor_kernel_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_kernel_domain::actor::Address	actor-address
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle

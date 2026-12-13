@@ -21,6 +21,12 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel_domain
 
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 28:0-30:1
+    Visibility: public -/
+structure actor.actor_path_uid.ActorPathUid where
+  value : Std.I32
+
 /-- [fraktor_actor_kernel_domain::actor::address::Address]
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/address.rs', lines 31:0-36:1
     Visibility: public -/

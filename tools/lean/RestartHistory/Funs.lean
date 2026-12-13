@@ -154,6 +154,238 @@ def alloc.string.String.Insts.CoreOpsDerefDerefStr : core.ops.deref.Deref
   deref := alloc.string.String.Insts.CoreOpsDerefDerefStr.deref
 }
 
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:9-27:14
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone.clone
+  (self : actor.actor_path_uid.ActorPathUid) :
+  Result actor.actor_path_uid.ActorPathUid
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:9-27:14 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone : core.clone.Clone
+  actor.actor_path_uid.ActorPathUid := {
+  clone := actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:16-27:20 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.actor_path_uid.ActorPathUid := {
+  cloneInst := actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:22-27:27
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug.fmt
+  (self : actor.actor_path_uid.ActorPathUid) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI32) self.value
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "ActorPathUid value")
+    dyn
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:22-27:27 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.actor_path_uid.ActorPathUid := {
+  fmt := actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid> for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:29-27:38
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid.eq
+  (self : actor.actor_path_uid.ActorPathUid)
+  (other : actor.actor_path_uid.ActorPathUid) :
+  Result Bool
+  := do
+  ok (self.value = other.value)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid> for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid :
+  core.cmp.PartialEq actor.actor_path_uid.ActorPathUid
+  actor.actor_path_uid.ActorPathUid := {
+  eq := actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:29-27:38 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq actor.actor_path_uid.ActorPathUid := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:40-27:42
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.actor_path_uid.ActorPathUid) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:40-27:42 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq : core.cmp.Eq
+  actor.actor_path_uid.ActorPathUid := {
+  partialEqInst :=
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid
+  assert_fields_are_eq :=
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::hash]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:44-27:48
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash.hash
+  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
+  (self : actor.actor_path_uid.ActorPathUid) (state : __H) :
+  Result __H
+  := do
+  I32.Insts.CoreHashHash.hash corehashHasherInst self.value state
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:44-27:48 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash : core.hash.Hash
+  actor.actor_path_uid.ActorPathUid := {
+  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
+    actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash.hash
+    corehashHasherInst
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::UNDEFINED]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 34:2-34:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def actor.actor_path_uid.ActorPathUid.UNDEFINED
+  : actor.actor_path_uid.ActorPathUid :=
+  { value := 0#i32 }
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::new]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 37:2-39:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.new
+  (value : Std.I32) : Result actor.actor_path_uid.ActorPathUid := do
+  ok { value }
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::get]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 42:2-44:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.get
+  (self : actor.actor_path_uid.ActorPathUid) : Result Std.I32 := do
+  ok self.value
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::is_defined]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 47:2-49:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.is_defined
+  (self : actor.actor_path_uid.ActorPathUid) : Result Bool := do
+  ok (self.value != 0#i32)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]: loop body 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 73:4-90:5
+    Visibility: public -/
+@[rust_loop_body]
+def actor.actor_path_uid.ActorPathUid.parse_bytes_loop.body
+  (bytes : Slice Std.U8) (limit : Std.I64) (valid : Bool) (acc : Std.I64)
+  (index : Std.Usize) :
+  Result (ControlFlow (Bool × Std.I64 × Std.Usize) (Bool × Std.I64))
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    if valid
+    then
+      let byte ← Slice.index_usize bytes index
+      if 48#u8 <= byte
+      then
+        if byte <= 57#u8
+        then
+          let i1 ← byte - 48#u8
+          let digit ← lift (UScalar.hcast .I64 i1)
+          let i2 ← acc * 10#i64
+          let next_acc ← i2 + digit
+          if next_acc > limit
+          then ok (cont (false, acc, index))
+          else
+            let index1 ← index + 1#usize
+            ok (cont (valid, next_acc, index1))
+        else ok (cont (false, acc, index))
+      else ok (cont (false, acc, index))
+    else ok (done (valid, acc))
+  else ok (done (valid, acc))
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]: loop 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 73:4-90:5
+    Visibility: public -/
+@[rust_loop]
+def actor.actor_path_uid.ActorPathUid.parse_bytes_loop
+  (bytes : Slice Std.U8) (limit : Std.I64) (valid : Bool) (acc : Std.I64)
+  (index : Std.Usize) :
+  Result (Bool × Std.I64)
+  := do
+  loop
+    (fun (valid1, acc1, index1) =>
+      actor.actor_path_uid.ActorPathUid.parse_bytes_loop.body bytes limit
+      valid1 acc1 index1)
+    (valid, acc, index)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 56:2-96:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (Option actor.actor_path_uid.ActorPathUid)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok none
+  else
+    let first ← Slice.index_usize bytes 0#usize
+    let (negative, start) ←
+      match first with
+      | 45#uscalar => ok (true, 1#usize)
+      | 43#uscalar => ok (false, 1#usize)
+      | _ => ok (false, 0#usize)
+    let i := Slice.len bytes
+    if start = i
+    then ok none
+    else
+      let limit ← if negative
+                    then ok 2147483648#i64
+                    else ok 2147483647#i64
+      let (valid, acc) ←
+        actor.actor_path_uid.ActorPathUid.parse_bytes_loop bytes limit true
+          0#i64 start
+      if valid
+      then
+        let signed ← if negative
+                       then -. acc
+                       else ok acc
+        let i1 ← lift (IScalar.cast .I32 signed)
+        let apu ← actor.actor_path_uid.ActorPathUid.new i1
+        ok (some apu)
+      else ok none
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 99:2-101:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.parse
+  (text : Str) : Result (Option actor.actor_path_uid.ActorPathUid) := do
+  let s ← core.str.Str.as_bytes text
+  actor.actor_path_uid.ActorPathUid.parse_bytes s
+
 /-- [fraktor_actor_kernel_domain::actor::address::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::address::Address}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/address.rs', lines 30:9-30:14
     Visibility: public -/

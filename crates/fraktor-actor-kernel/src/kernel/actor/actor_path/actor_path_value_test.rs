@@ -18,7 +18,12 @@
 //! [`ActorPath`](super::ActorPath): it renders, compares and hashes as the
 //! list of its element names does, however the path was built.
 
-use alloc::{format, string::String, vec, vec::Vec};
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
 use core::cmp::Ordering;
 use std::hash::{BuildHasher, RandomState};
 use std::thread;
@@ -145,4 +150,54 @@ fn dropping_a_deep_path_keeps_the_ancestors_another_path_holds() {
     assert_eq!(middle.parent().elements().len(), DEEP - 1);
     drop(middle);
   });
+}
+
+#[test]
+fn from_string_rejects_non_numeric_uid_fragments() {
+  for malformed in [
+    "pekko://system@host:2552/user/a#f",
+    "pekko://system@host:2552/user/a?x#f",
+    "pekko://system@host:2552/user/a#x",
+    "pekko://system@host:2552/user/a#",
+    "pekko://system@host:2552/user/a#-",
+    "pekko://system@host:2552/user/a#+",
+    "pekko://system@host:2552/user/a#1a",
+    "pekko://system@host:2552/user/a#2147483648",
+    "pekko://system@host:2552/user/a#-2147483649",
+    "pekko://system/#f",
+  ] {
+    assert!(ActorPath::from_string(malformed).is_none(), "expected None for {malformed}");
+  }
+}
+
+#[test]
+fn from_string_reads_numeric_uid_and_preserves_equality_and_serialization_format() {
+  let with_uid = ActorPath::from_string("pekko://system@host:2552/user/a#1").expect("numeric uid parses");
+  let without_uid = ActorPath::from_string("pekko://system@host:2552/user/a").expect("plain path parses");
+  assert_eq!(with_uid.uid(), 1);
+  assert_eq!(with_uid.name(), "a");
+  assert_eq!(with_uid.to_string(), "pekko://system@host:2552/user/a");
+  assert_eq!(with_uid.to_serialization_format(), "pekko://system@host:2552/user/a#1");
+  assert_eq!(with_uid, without_uid);
+
+  let negative_uid = ActorPath::from_string("pekko://system@host:2552/user/a#-42").expect("negative uid parses");
+  assert_eq!(negative_uid.uid(), -42);
+  assert_eq!(negative_uid.to_serialization_format(), "pekko://system@host:2552/user/a#-42");
+
+  let zero_uid = ActorPath::from_string("pekko://system@host:2552/user/a#0").expect("zero uid parses");
+  assert_eq!(zero_uid.uid(), 0);
+  assert_eq!(zero_uid.to_serialization_format(), "pekko://system@host:2552/user/a");
+
+  let with_query =
+    ActorPath::from_string("pekko://system@host:2552/user/a?x#1").expect("query with numeric uid parses");
+  assert_eq!(with_query.uid(), 1);
+  assert_eq!(with_query.to_serialization_format(), "pekko://system@host:2552/user/a#1");
+
+  let root_fragment = ActorPath::from_string("pekko://system#f").expect("root without slash drops fragment per Pekko");
+  assert!(root_fragment.is_root());
+  assert_eq!(root_fragment.uid(), 0);
+
+  let slash_numeric = ActorPath::from_string("pekko://system/#1").expect("slash with numeric uid parses");
+  assert_eq!(slash_numeric.name(), "");
+  assert_eq!(slash_numeric.uid(), 1);
 }
