@@ -99,6 +99,8 @@ Measurements (`N=100`, `M=10,000`, 1M messages total, median of 5 runs across 3 
 
 `N=1,000 / M=1,000` showed the same gap (48.98 ms vs. 5.60 ms): **single ownership is ~7–15x (~1 order of magnitude) faster**.
 
+Allocations: Full `Arc` performed `N+1` `Arc` allocations (one per spawned cell). Single ownership performed 3 allocations regardless of `N`, though that included a single ~16 MB `with_capacity(N * M)` mailbox pre-reservation (`O(1)` allocation count vs. large reserved memory—a capacity-policy tradeoff). Per-message allocations were zero in both implementations; the speed gap came from atomic refcounts + locks vs. queue operations.
+
 ### Conclusions and Reservations
 
 - Adopt **single ownership + handle types** as the baseline; confine `Arc` to boundaries and low-frequency control plane.
@@ -124,12 +126,13 @@ Throughput degraded monotonically from 0% to 100% cross-shard traffic (~9–14x 
 
 - **Conclusion 1**: Placement matters more than shard count—co-locate children with parents and chatty actors together.
 - **Conclusion 2**: Supports a custom sharded executor with local queues and boundary channels over spawning one Tokio task per actor.
+- **Caveats**: Measurements ran on a shared ~1.5-core VM (read trends rather than absolute numbers) with separated send and receive phases unlike real runtime interleaving. Boundary batching is expected to reduce the ~40–80 ns/msg cost, but remains unverified.
 
 ### Remaining Reservations
 
-- Whether scheduler semantics fit the send-handle model (validated in the first vertical slice).
-- Default mailbox capacity and overflow semantics (confirmed via Pekko mailbox tests).
-- Batching gains across shard boundaries (measure if needed).
+- Whether scheduler semantics can be reproduced with the send-handle model (to be checked in the first vertical slice).
+- Default mailbox capacity and overflow semantics (to be determined via Pekko mailbox tests).
+- Batching gains across shard boundaries (unverified; measure if needed).
 
 ## Revision (2026-11-26): Cell Actor Mailboxes
 
