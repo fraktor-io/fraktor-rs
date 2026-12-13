@@ -201,13 +201,20 @@ fn router_uses_supplied_dead_letters_for_cellless_routee_and_sender() {
 }
 
 #[test]
-fn nested_custom_scatter_gather_routee_fails_with_no_routees_timeout() {
-  let mut routing = system("NestedCustomScatterGather");
+fn unqueryable_non_empty_routees_stay_pending_past_within() {
+  let mut routing = system("UnqueryableScatterGather");
+  let clock = Arc::new(ManualClock::default());
+  routing.set_clock(clock.clone());
   let dead_letters = routing.dead_letters();
   let replies = Arc::new(Mutex::new(Vec::new()));
   let probe = routing.function_ref("probe", {
     let replies = replies.clone();
     move |_, message| replies.lock().unwrap().push(message)
+  });
+  let worker_hits = Arc::new(AtomicBool::new(false));
+  let worker = routing.function_ref("worker", {
+    let worker_hits = worker_hits.clone();
+    move |_, _| worker_hits.store(true, Ordering::Release)
   });
 
   let inner_logic = ScatterGatherFirstCompletedRoutingLogic::new(WITHIN);
@@ -215,11 +222,15 @@ fn nested_custom_scatter_gather_routee_fails_with_no_routees_timeout() {
   assert!(matches!(nested_custom, Routee::Custom(_)));
 
   let outer_logic = Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(WITHIN));
-  let outer_router = Router::new(outer_logic, vec![nested_custom]);
-  outer_router.route(Message::new("outer"), probe, &dead_letters);
+  for routee in [nested_custom, Routee::NoRoutee, Routee::Several(vec![Routee::ActorRef(worker)])] {
+    let outer_router = Router::new(outer_logic.clone(), vec![routee]);
+    outer_router.route(Message::new("outer"), probe.clone(), &dead_letters);
+  }
+  routing.run_until_idle();
+  assert!(replies.lock().unwrap().is_empty(), "non-empty unqueryable routees must not fail immediately");
 
-  let replies = replies.lock().unwrap();
-  assert_eq!(replies.len(), 1, "sender must receive a failure immediately instead of hanging");
-  let cause = replies[0].downcast_ref::<Status>().and_then(Status::cause).unwrap();
-  assert_eq!(cause.downcast_ref::<TimeoutException>().unwrap().message(), "Timeout due to no routees");
+  *clock.0.lock().unwrap() = WITHIN + Duration::from_secs(1);
+  routing.run_until_idle();
+  assert!(replies.lock().unwrap().is_empty(), "non-empty unqueryable routees must stay pending past within");
+  assert!(!worker_hits.load(Ordering::Acquire), "Several must not be expanded by ScatterGather");
 }
