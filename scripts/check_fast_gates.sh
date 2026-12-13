@@ -139,6 +139,7 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
   queue_task "hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
+  queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
 fi
 
 if [ -s "$task_manifest" ]; then
