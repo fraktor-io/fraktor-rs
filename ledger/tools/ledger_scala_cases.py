@@ -28,64 +28,56 @@ _SCALA_RESIDUAL = re.compile(r"\b(?:in|ignore|must)\s*\{")
 # dot-syntax (`"...".can {`), and single-line concatenations (`"..." + expr in ...`).
 # Any prefix (`s"`, `it should "`) and any body (`in new Setup {`, `in pending`) is a
 # declaration this finds.
-_SCALA_DECLARATION = re.compile(
-    r'"(?:'
-    r"(?:\s*\+\s*[^;{}]*?[^;{}\s+])+(?:\s+|\.\s*(?=taggedAs\b))"
-    r"|(?:\s+|\.\s*)"
-    r")"
-    r"(?:taggedAs\b[^{]*?(?:\s+|\.\s*))?(?:(?:in|ignore)\b|(?:must|should|when|can)\s*\{)"
+_SCALA_DECL_TAIL = re.compile(
+    r"(?:(?:\.\s*)?taggedAs\b[^{;]*?(?:\s+|\.\s*))?(?:(?:in|ignore)\b|(?:must|should|when|can)\s*\{)"
 )
+_SCALA_DOT_DECL_TAIL = re.compile(r"\.\s*(?:(?:in|ignore)\b|(?:must|should|when|can)\s*\{)")
+_SCALA_CONCAT_TERM = re.compile(
+    r"\s*\+\s*(?:[^;{},()+.\s]+|\.(?!\s*taggedAs\b)|\((?:[^;{}()]|\([^;{}()]*\))*\)"
+    r"|\s+(?![+;{},)\]]|(?:taggedAs|in|ignore)\b|(?:must|should|when|can)\s*\{))+"
+)
+_SCALA_DECL_SUBJECT_START = re.compile(r'^(?:(?:it\s+should\s+)?(?:[A-Za-z_][\w$]*)?"|(?:\.\s*)?taggedAs\b)')
 _SCALA_CONTINUATION_DECL = re.compile(
     r"^(?:\.\s*)?(?:taggedAs\b|(?:in|ignore)(?=\s|\{|\(|$)|(?:must|should|when|can)\s*\{)"
 )
 _SCALA_HEADING_KW_END = re.compile(r"\b(?:must|should|when|can)$")
-_SCALA_TAGGED_AS = re.compile(r"\btaggedAs\b")
 
 
 def _strip_scala_line(line, in_block):
-    out = []
-    i = 0
-    in_string = False
-    while i < len(line):
+    out, i, n, in_string = [], 0, len(line), False
+    while i < n:
         if in_block:
             end = line.find("*/", i)
             if end < 0:
                 return "".join(out), True
-            i = end + 2
-            in_block = False
+            i, in_block = end + 2, False
             continue
         ch = line[i]
         if in_string:
-            out.append(ch)
-            if ch == "\\" and i + 1 < len(line):
-                out.append(line[i + 1])
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i : i + 2])
                 i += 2
                 continue
-            if ch == '"':
-                in_string = False
+            in_string = ch != '"'
+            out.append(ch)
             i += 1
-            continue
-        if ch == '"':
+        elif ch == '"':
             in_string = True
             out.append(ch)
             i += 1
-            continue
-        if ch == "/" and i + 1 < len(line) and line[i + 1] == "*":
-            in_block = True
-            i += 2
-            continue
-        if ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+        elif line.startswith("/*", i):
+            in_block, i = True, i + 2
+        elif line.startswith("//", i):
             break
-        out.append(ch)
-        i += 1
+        else:
+            out.append(ch)
+            i += 1
     return "".join(out), in_block
 
 
 def _blank_scala_strings(text):
-    out = []
-    in_string = False
-    i = 0
-    while i < len(text):
+    out, in_string, i, n = [], False, 0, len(text)
+    while i < n:
         ch = text[i]
         if in_string:
             if ch == "\\":
@@ -94,14 +86,11 @@ def _blank_scala_strings(text):
             if ch == '"':
                 in_string = False
                 out.append('"')
-            i += 1
-            continue
-        if ch == '"':
+        elif ch == '"':
             in_string = True
             out.append('"')
-            i += 1
-            continue
-        out.append(ch)
+        else:
+            out.append(ch)
         i += 1
     return "".join(out)
 
@@ -230,35 +219,9 @@ def _unreadable(reason):
     return ScalaCases(None, reason)
 
 
-def _split_plus_terms(expr):
-    """Split a heading expression on `+` outside double-quoted string literals."""
-    terms, current, in_string, i = [], [], False, 0
-    while i < len(expr):
-        ch = expr[i]
-        if in_string:
-            current.append(ch)
-            if ch == "\\" and i + 1 < len(expr):
-                current.append(expr[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-        elif ch == '"':
-            in_string = True
-            current.append(ch)
-        elif ch == "+":
-            terms.append("".join(current))
-            current = []
-        else:
-            current.append(ch)
-        i += 1
-    terms.append("".join(current))
-    return terms
-
-
 def _resolve_heading(expr, bindings):
     """Resolve a ``must`` heading expression using in-scope string literal bindings."""
-    terms = [part.strip() for part in _split_plus_terms(expr)]
+    terms = re.findall(_SCALA_HEADING_TERM, expr)
     resolved = []
     for term in terms:
         if len(term) >= 2 and term[0] == '"' and term[-1] == '"':
@@ -268,6 +231,32 @@ def _resolve_heading(expr, bindings):
         else:
             return f"{' + '.join(terms)} must"
     return f"{''.join(resolved)} must"
+
+
+def _count_scala_declarations(rest):
+    """Count ScalaTest declaration sites in a string-blanked line in O(n) time."""
+    count, i = 0, 0
+    while (q := rest.find('"', i)) >= 0:
+        pos, had_plus = q + 1, False
+        while m := _SCALA_CONCAT_TERM.match(rest, pos):
+            pos, had_plus = m.end(), True
+        tail = rest[pos:]
+        ws = len(tail) - len(tail.lstrip())
+        if had_plus:
+            m = _SCALA_DECL_TAIL.match(rest, pos + ws) if (ws or tail.startswith(".")) else None
+            count += int(m is not None)
+            i = m.end() if m else max(q + 1, pos)
+            continue
+        m = (
+            _SCALA_DECL_TAIL.match(rest, pos + ws)
+            if ws
+            else (_SCALA_DOT_DECL_TAIL.match(rest, pos) or _SCALA_DECL_TAIL.match(rest, pos))
+            if tail.startswith(".")
+            else None
+        )
+        count += int(m is not None)
+        i = m.end() if m else q + 1
+    return count
 
 
 def _extract_binding(work, has_triple):
@@ -333,7 +322,7 @@ def read_scala_cases(path, *, require_heading=False):
         heading_match = _SCALA_HEADING.match(work)
         case_match = _SCALA_CASE.match(work)
         matched = heading_match or case_match
-        declarations = len(_SCALA_DECLARATION.findall(rest))
+        declarations = _count_scala_declarations(rest)
         is_continuation = bool(_SCALA_CONTINUATION_DECL.match(rest))
         if declarations > (1 if matched else 0):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
@@ -365,8 +354,8 @@ def read_scala_cases(path, *, require_heading=False):
         _pop_closed_scopes(depth, stack, bindings)
         if rest:
             was_continuable = prev_can_continue_decl
-            has_subject = '"' in rest or bool(_SCALA_TAGGED_AS.search(rest)) or prev_ended_with_plus
-            prev_ended_with_plus = rest.endswith("+")
+            has_subject = bool(_SCALA_DECL_SUBJECT_START.match(rest)) or prev_ended_with_plus
+            prev_ended_with_plus = has_subject and rest.endswith("+")
             prev_can_continue_decl = not matched and not rest.endswith(("{", "}", ";")) and has_subject
             prev_ended_with_heading_kw = (
                 not matched and (has_subject or was_continuable) and bool(_SCALA_HEADING_KW_END.search(rest))

@@ -11,6 +11,7 @@ parser cannot read in full now returns no case set and the reason.
 import re
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
@@ -299,6 +300,39 @@ def test_probe_in_method_call_after_string_line_is_not_continuation() -> None:
     assert _read(source) == ({("A must", "x")}, None), _read(source)
 
 
+def test_probe_indexed_in_call_after_parenthesized_call_is_not_continuation() -> None:
+    """An ordinary parenthesized call containing a string literal (e.g. ``probe.expectMsg("later")``)
+    followed by ``in(0).sendComplete()`` is not a multiline case declaration."""
+    source = _spec('    "x" in {\n      probe.expectMsg("later")\n      in(0).sendComplete()\n    }\n')
+    assert _read(source) == ({("A must", "x")}, None), _read(source)
+
+
+def test_long_string_concatenation_is_linear_and_rejects_suffix_call_declaration() -> None:
+    """Ordinary 25-term string concatenation scans linearly without ReDoS backtracking,
+    while a concatenated declaration ending in ``suffix() in pending`` is still rejected."""
+    terms = " + ".join(f"term{i}" for i in range(25))
+    benign = _spec(f'    "x" in {{\n      val msg = "prefix" + {terms}\n      assert(msg.nonEmpty)\n    }}\n')
+    t0 = time.perf_counter()
+    read_benign = _read(benign)
+    elapsed_benign = time.perf_counter() - t0
+    assert read_benign == ({("A must", "x")}, None), read_benign
+    assert elapsed_benign < 0.5, f"expected linear scan, took {elapsed_benign:.3f}s"
+
+    decl_line = '"" + ' + terms
+    t1 = time.perf_counter()
+    count = ledger_scala_cases._count_scala_declarations(decl_line)
+    elapsed_scan = time.perf_counter() - t1
+    assert count == 0, count
+    assert elapsed_scan < 0.005, f"expected sub-millisecond scan, took {elapsed_scan * 1000:.3f}ms"
+
+    unreadable = _spec(f'    "kept" in {{}}\n    "prefix" + {terms} + suffix() in pending\n')
+    t2 = time.perf_counter()
+    read_unreadable = _read(unreadable)
+    elapsed_unreadable = time.perf_counter() - t2
+    assert read_unreadable.cases is None and read_unreadable.unreadable.startswith("line 4:"), read_unreadable
+    assert elapsed_unreadable < 0.5, f"expected linear scan, took {elapsed_unreadable:.3f}s"
+
+
 def test_triple_quoted_binding_does_not_register_empty_string() -> None:
     """A triple-quoted string binding blanked during preprocessing stays unresolved instead of
     resolving to an empty string literal."""
@@ -356,8 +390,8 @@ def test_the_test_rejects_the_parser_from_before_153() -> None:
 def test_the_test_rejects_the_parser_from_before_1846() -> None:
     """Negative control: without the declaration scan and the empty-file rule, the ports spec
     passes as read with zero cases, which the first test rejects."""
-    declaration, counted = ledger_scala_cases._SCALA_DECLARATION, ledger_scala_cases._counted
-    ledger_scala_cases._SCALA_DECLARATION = re.compile(r"(?!)")
+    count_declarations, counted = ledger_scala_cases._count_scala_declarations, ledger_scala_cases._counted
+    ledger_scala_cases._count_scala_declarations = lambda _rest: 0
     ledger_scala_cases._counted = lambda found: ledger_scala_cases.ScalaCases(set(found), None)
     try:
         assert _read(PORTS_SPEC) == (set(), None), "the parser before #1846 read the ports spec as zero cases"
@@ -368,7 +402,7 @@ def test_the_test_rejects_the_parser_from_before_1846() -> None:
         else:
             raise AssertionError("the test accepted the parser from before #1846")
     finally:
-        ledger_scala_cases._SCALA_DECLARATION, ledger_scala_cases._counted = declaration, counted
+        ledger_scala_cases._count_scala_declarations, ledger_scala_cases._counted = count_declarations, counted
 
 
 def main() -> int:
@@ -384,6 +418,8 @@ def main() -> int:
         test_real_pekko_actor_model_spec_reads_11_cases_when_present,
         test_dynamic_heading_matches_comment_attribution_and_case_string,
         test_probe_in_method_call_after_string_line_is_not_continuation,
+        test_probe_indexed_in_call_after_parenthesized_call_is_not_continuation,
+        test_long_string_concatenation_is_linear_and_rejects_suffix_call_declaration,
         test_triple_quoted_binding_does_not_register_empty_string,
         test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit,
         test_scan_unreadable_specs_lists_unreadable_and_skips_readable,
