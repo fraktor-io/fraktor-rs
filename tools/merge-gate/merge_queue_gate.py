@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """対象 PR を Merge Queue に入れ、マージと Closes の対象の閉鎖を確かめる関門。
 
-TAKT の merge workflow（.takt/workflows/merge-review-fix-simple-thread-gate.yaml）の
-system step から、固定コマンドで呼ばれる。main は Merge Queue を使うので、PR を直接
+merge workflow の system step から、固定コマンドで呼ばれる。main は Merge Queue を使うので、PR を直接
 マージせず、auto-merge でキューに入れる。完了とみなすのは、PR が MERGED になり、
 PR が閉じる issue（closingIssuesReferences）がすべて CLOSED になったときだけである。
 fraktor-rs の PR は、完了する issue を必ず Closes で閉じる。Closes の対象が無い PR は

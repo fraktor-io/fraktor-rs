@@ -8,7 +8,7 @@
 
 台帳の対象ノードは `testkit/src/test/scala/org/apache/pekko/testkit/TestActorRefSpec.scala`（`testkit:TestActorRefSpec`、`test_cases_approx: 23`、`status: unported`）の1件だけである。第2段の終わりの見込みは **`status: red`、`cases.total: 23`、`ported: 20`、`passing: 20`** である（§7）。段7b（[Issue #259](https://github.com/fraktor-io/fraktor-rs/issues/259)）が前提の3件（ケース3、5、6）は、弱めた版を書かずに unported のまま残す。この3件の扱いと、ノードが green にならないまま #182 を完了とするかどうかは、§8 で伺う。
 
-前提として読み直したものは次のとおりである。移植の規約（`.takt/facets/knowledge/fraktor-porting-rules.md`）、速さより Pekko の意味論を優先する決定（`docs/decisions/pekko-semantics-first.md`）、Scala・Java の書き方と Rust の対応表（`docs/decisions/scala-java-to-rust-correspondence.md`）、[Issue #181](https://github.com/fraktor-io/fraktor-rs/issues/181) の設計と実装（`docs/design/issue-181-testfsmref.md`、`TestFsmRef` と kernel の `test_support`）、[Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200) の設計（`docs/design/issue-200-receive-timeout.md` の §9、§10、§13。台帳を red のまま完了とした前例）、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の設計（`docs/design/issue-234-multithread-executor.md`。CallingThreadDispatcher は段7b、#259）。
+前提として読み直したものは次のとおりである。移植の規約（`docs/guides/porting-rules.md`）、速さより Pekko の意味論を優先する決定（`docs/decisions/pekko-semantics-first.md`）、Scala・Java の書き方と Rust の対応表（`docs/decisions/scala-java-to-rust-correspondence.md`）、[Issue #181](https://github.com/fraktor-io/fraktor-rs/issues/181) の設計と実装（`docs/design/issue-181-testfsmref.md`、`TestFsmRef` と kernel の `test_support`）、[Issue #200](https://github.com/fraktor-io/fraktor-rs/issues/200) の設計（`docs/design/issue-200-receive-timeout.md` の §9、§10、§13。台帳を red のまま完了とした前例）、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の設計（`docs/design/issue-234-multithread-executor.md`。CallingThreadDispatcher は段7b、#259）。
 
 ## 0. 変更の記録
 

@@ -6,7 +6,7 @@
 
 結論を先に書く。**数え直したケースは合計20件であり、issue の目安21件と1件違う。** PropsCreationSpec は目安6件に対して実数5件である。PropsCreationSpec の5件は、本体の新規追加が名前付きの生成の口1つだけで、既存の `Props::new` で移す。ExtensionSpec は、拡張を型で登録する仕組みが fraktor-rs に無いため、本体の新規追加が要る。公開 API の形は §2 に書く。生成と取得は `&mut` の形にし、登録表は `ActorSystem` の通常のフィールドに置く。ActorSystemDispatcherSpec の7件は、この issue では扱わない（§1 の対応表と §8 の判断材料3に、移管の記録と、レビューで直した前提の対応を書く）。
 
-進め方の規約は `.takt/facets/knowledge/fraktor-porting-rules.md`、設計文書の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と、直近の [issue-191-specs.md](issue-191-specs.md) に従う。ノード1件＝テストファイル1件とし、ファイル冒頭に出典（Pekko v2.0.0 のファイルパス）をコメントで残す。設定を写す部分は、HOCON の文字列ではなく型付きの入力にする（#154 の決定 D1 と、G0b の決定 E の前例、および #234 の設計 §1.3 の「dispatcher とメールボックスの設定はコードで組み立てて渡す」）。速さより Pekko の意味論を優先する指針（`docs/decisions/pekko-semantics-first.md`、[PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236) で main に入り済み）に従い、JVM と Scala に固有の振る舞いだけを見るケースは、理由を添えて区分の提案としてだけ書く。
+進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と、直近の [issue-191-specs.md](issue-191-specs.md) に従う。ノード1件＝テストファイル1件とし、ファイル冒頭に出典（Pekko v2.0.0 のファイルパス）をコメントで残す。設定を写す部分は、HOCON の文字列ではなく型付きの入力にする（#154 の決定 D1 と、G0b の決定 E の前例、および #234 の設計 §1.3 の「dispatcher とメールボックスの設定はコードで組み立てて渡す」）。速さより Pekko の意味論を優先する指針（`docs/decisions/pekko-semantics-first.md`、[PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236) で main に入り済み）に従い、JVM と Scala に固有の振る舞いだけを見るケースは、理由を添えて区分の提案としてだけ書く。
 
 ## 1. 何を移植するか
 

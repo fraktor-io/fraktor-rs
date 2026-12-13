@@ -25,7 +25,7 @@ unset CDPATH
 # 解決に委ねて利用者環境と同じ扱いにする。graft は file 単位のため、利用者設定内の相対
 # {file:...} 参照は graft 後はサンドボックス側のディレクトリ基準で解決される（この環境の
 # 利用者設定に {file:...} 参照が無いことは 2026-11-13 に確認済み）。
-oc_sb_dir="${XDG_CONFIG_HOME:-$PWD/.takt/.runtime/config}/opencode"
+oc_sb_dir="${XDG_CONFIG_HOME:-$PWD/.fraktor-state/runtime/config}/opencode"
 for oc_name in opencode.json opencode.jsonc; do
   oc_user_cfg="${HOME:-}/.config/opencode/$oc_name"
   oc_sb_cfg="$oc_sb_dir/$oc_name"

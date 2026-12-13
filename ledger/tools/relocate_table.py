@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # 旧 id の文字列参照を探して置き換える範囲。根拠表そのものと、凍結した過去の基準は履歴なので除く。
-SCOPE = ("ledger", "docs", ".takt", "scripts")
+SCOPE = ("ledger", "docs", "scripts")
 SKIP_DIRS = ("__pycache__", ".git", "node_modules")
 
 
@@ -123,7 +123,7 @@ def read_table(path: str | Path) -> list[Row]:
 def _scope_files(root: Path, table: Path) -> list[Path]:
     """旧 id の文字列参照を探すファイル（根拠表と凍結した過去の基準を除く）。
 
-    git が扱うファイル（追跡済みと、無視されない未追跡）だけを対象にする。`.takt/runs/` の
+    git が扱うファイル（追跡済みと、無視されない未追跡）だけを対象にする。`.fraktor-state/runs/` の
     ような git 管理外の過去の実行記録は、当時の原典のパスを持っているので書き換えない
     （`pekko_baseline._active_files` と同じ扱い）。
     """

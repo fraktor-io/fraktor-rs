@@ -292,7 +292,7 @@ def _green_completion(crate, target, cases, verified, prefix):
 
 def _saved_result_passing(crate, target, verified, prefix):
     """Return (kind, payload) for the saved already-green result, or ("none", None)."""
-    result_path = Path(".takt/already-green-result.json")
+    result_path = Path(".fraktor-state/already-green-result.json")
     if not result_path.is_file():
         return "none", None
     try:

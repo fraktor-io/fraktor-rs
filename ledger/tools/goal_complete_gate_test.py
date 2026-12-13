@@ -65,8 +65,6 @@ from pathlib import Path
 GATE = Path(__file__).resolve().parent / "goal_complete_gate.py"
 ROLLUP = Path(__file__).resolve().parent / "rollup.py"
 APPROVALS = Path(__file__).resolve().parent / "excluded_approvals.py"
-TRIAGE = Path(__file__).resolve().parents[2] / ".takt" / "facets" / "instructions" / "fraktor-triage.md"
-PORT_NODE = Path(__file__).resolve().parents[2] / ".takt" / "workflows" / "fraktor-port-node.yaml"
 REPO = Path(__file__).resolve().parents[2]
 GOALS = REPO / "docs" / "goals"
 REAL_LEDGER = REPO / "ledger" / "nodes.yaml"
@@ -135,12 +133,12 @@ def goal_doc(goal_id: str, ids: list[str], columns: str = "five") -> str:
 def make_run(root: Path, order_text: str, ledger: str, goal_docs: dict[str, str] | None = None) -> Path:
     """run の context と応答ファイルの配置を固定する。
 
-    <root>/.takt/runs/<slug>/context/system-commands/<uuid>/response.txt
-    <root>/.takt/runs/<slug>/context/task/order.md
+    <root>/.fraktor-state/runs/<slug>/context/system-commands/<uuid>/response.txt
+    <root>/.fraktor-state/runs/<slug>/context/task/order.md
     <root>/ledger/nodes.yaml
     <root>/ledger/tools/rollup.py
     """
-    run = root / ".takt" / "runs" / SLUG
+    run = root / ".fraktor-state" / "runs" / SLUG
     response = run / "context" / "system-commands" / UUID / "response.txt"
     write(response, "dummy\n")
     write(run / "context" / "task" / "order.md", order_text)
@@ -154,12 +152,12 @@ def make_run(root: Path, order_text: str, ledger: str, goal_docs: dict[str, str]
 def make_run_without_order(root: Path, task_text: str, ledger: str, goal_docs: dict[str, str] | None = None) -> Path:
     """`-t` 直渡しの発行を模す。order.md を作らず、run 直下に meta.json だけ置く。
 
-    <root>/.takt/runs/<slug>/context/system-commands/<uuid>/response.txt
-    <root>/.takt/runs/<slug>/meta.json （task に発行時タスク文字列）
+    <root>/.fraktor-state/runs/<slug>/context/system-commands/<uuid>/response.txt
+    <root>/.fraktor-state/runs/<slug>/meta.json （task に発行時タスク文字列）
     <root>/ledger/nodes.yaml
     <root>/ledger/tools/rollup.py
     """
-    run = root / ".takt" / "runs" / SLUG
+    run = root / ".fraktor-state" / "runs" / SLUG
     response = run / "context" / "system-commands" / UUID / "response.txt"
     write(response, "dummy\n")
     write(run / "meta.json", json.dumps({"task": task_text}, ensure_ascii=False))
@@ -1166,31 +1164,6 @@ def test_goal_whose_nodes_are_all_retired_is_not_complete():
         print("44. a goal whose nodes are all retired: exit_code =", result["exit_code"])
 
 
-def test_takt_triage_treats_the_same_statuses_as_done():
-    """TAKT の triage が処理済みとする status は、rollup の DONE_STATUSES と同じである。
-
-    rollup が完了に数える status を triage が対象に選ぶと、作らない区分のノードを
-    移植し直す。triage の指示文と、子ワークフローの goal_complete の条件の両方に、
-    DONE_STATUSES の全 status と、記録の不足した not_built を needs_human にする規則がある。
-    """
-    import rollup
-    import yaml
-
-    triage = TRIAGE.read_text(encoding="utf-8")
-    workflow = yaml.safe_load(PORT_NODE.read_text(encoding="utf-8"))
-    step = next(s for s in workflow["steps"] if s["name"] == "triage")
-    complete = [r["condition"] for r in step["rules"] if r.get("return") == "goal_complete"]
-    human = [r["condition"] for r in step["rules"] if r.get("return") == "needs_human"]
-    assert len(complete) == 1, complete
-    for status in rollup.DONE_STATUSES:
-        assert f"`{status}`" in triage, (status, "fraktor-triage.md")
-        assert status in complete[0], (status, complete[0])
-    assert "rollup.py" in triage, "fraktor-triage.md"
-    assert any("not_built" in condition and "対象ゴール" in condition for condition in human), human
-    assert "対象ゴールに属する" in triage, "fraktor-triage.md"
-    print("33. TAKT triage statuses match rollup.DONE_STATUSES:", rollup.DONE_STATUSES)
-
-
 def test_goal_without_members_is_not_complete():
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -1266,7 +1239,7 @@ def test_missing_response_file_fails():
         ids = ["a/A.scala"]
         ledger = ledger_yaml([(ids[0], "green", "G0z")])
         make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, one_goal_doc("G0z", ids))
-        missing = root / ".takt" / "runs" / SLUG / "context" / "system-commands" / UUID / "absent.txt"
+        missing = root / ".fraktor-state" / "runs" / SLUG / "context" / "system-commands" / UUID / "absent.txt"
         result = run_gate(root, missing)
         assert result["exit_code"] != 0, result
         print("10. missing response file: exit_code =", result["exit_code"])
@@ -1279,7 +1252,7 @@ def test_two_levels_up_does_not_reach_order():
         ids = ["a/A.scala"]
         ledger = ledger_yaml([(ids[0], "green", "G0z")])
         response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, one_goal_doc("G0z", ids))
-        run = root / ".takt" / "runs" / SLUG
+        run = root / ".fraktor-state" / "runs" / SLUG
         # 正しい位置の order.md を消し、2階層上（system-commands/task/order.md）だけ置く。
         (run / "context" / "task" / "order.md").unlink()
         write(run / "context" / "system-commands" / "task" / "order.md", order_with(["docs/goals/g0z-stub.md"]))
@@ -1414,7 +1387,7 @@ def test_without_order_md_and_without_meta_fails():
         root = Path(temporary)
         ids = ["a/A.scala"]
         ledger = ledger_yaml([(ids[0], "green", "G0z")])
-        run = root / ".takt" / "runs" / SLUG
+        run = root / ".fraktor-state" / "runs" / SLUG
         response = run / "context" / "system-commands" / UUID / "response.txt"
         write(response, "dummy\n")
         write(root / "ledger" / "nodes.yaml", ledger)
@@ -1596,7 +1569,6 @@ def main() -> int:
         test_a_green_successor_cannot_count_a_carried_case_again_as_an_exclusion,
         test_a_goal_with_active_and_retired_members_is_judged_through_the_gate,
         test_a_do_not_port_successor_with_carried_cases_does_not_complete_its_goal,
-        test_takt_triage_treats_the_same_statuses_as_done,
         test_not_built_with_a_nonzero_or_missing_passing_is_not_complete,
         test_non_list_not_built_record_is_diagnosed_without_crashing,
         test_another_goals_not_built_shortfall_stays_out_of_the_goal_pending_list,

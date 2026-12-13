@@ -10,7 +10,7 @@
 
 調べて分かったことは 3 つある。
 
-1. **「どの検査も読まない md」は、今の木には 1 本も無い。** `license_headers.py --check` は追跡している md を全部読み、SPDX の行があれば落ちる（2 節）。`relocate_nodes.py check` は `docs/`・`.takt/`・`ledger/`・`scripts/` の md を全部読み、移した旧 id の参照があれば落ちる。厳密に「非チェック対象の md だけの PR」を数えると、直近 50 本でも直近 300 本でも 0 本だった。README だけを変えた #2258 も、SPDX の行で落ちうる検査対象の md だけの PR である（2.3 節、4 節）。
+1. **「どの検査も読まない md」は、今の木には 1 本も無い。** `license_headers.py --check` は追跡している md を全部読み、SPDX の行があれば落ちる（2 節）。`relocate_nodes.py check` は `docs/`・`legacy-workflow/`・`ledger/`・`scripts/` の md を全部読み、移した旧 id の参照があれば落ちる。厳密に「非チェック対象の md だけの PR」を数えると、直近 50 本でも直近 300 本でも 0 本だった。README だけを変えた #2258 も、SPDX の行で落ちうる検査対象の md だけの PR である（2.3 節、4 節）。
 2. **md を読む検査は、Rust のビルドを要らない Python の検査がほとんどである。** 例外は syn-check の `tests/ui/legacy/**` の md で、これは `cargo test` が読む。
 3. **`quint-verify.yml` と `lean-verify.yml` は、md だけの PR では既に重いジョブを流していない。** 流れるのは変更の判定と Gate だけで、どちらも GitHub 提供ランナーで 1 分未満である（4 節）。
 
@@ -38,8 +38,8 @@
 | 同上 | `report_ledger_1to1_test.py` | 監査フックの記録 | fast gates の python |
 | `docs/baseline/v2.0.0-spec-port-gaps.md` | `spec_port_gaps_guard.py`（作り直しの PR だけが変えてよい）。`git diff` で見るので監査フックには出ない | `ledger/tools/spec_port_gaps_guard.py:33,92` | fast gates |
 | `docs/goals/*.md`（47 本） | `goal_complete_gate_test.py`（ID と表の整合） | `ledger/tools/goal_complete_gate_test.py:1200` | fast gates の python |
-| `.takt/facets/knowledge/fraktor-porting-rules.md`、`.takt/workflows/**` | `knowledge_budget_test.py`（facet の大きさの上限） | `tools/takt-facets/knowledge_budget_test.py:20,21` | fast gates の python |
-| `.takt/**/*.md`、`ledger/README.md` | `pekko_baseline.py check-refs`（過去の基準タグの残り） | `ledger/tools/pekko_baseline.py:49-57,355` | fast gates |
+| （廃止済み）旧ワークフロー facet の予算検査 | `knowledge_budget_test.py`（コミット `35d4f952acb7` で旧ワークフロー解体に伴い削除済み） | 削除前：`20d5607d3744` | （廃止済み） |
+| `legacy-workflow/**/*.md`、`ledger/README.md` | `pekko_baseline.py check-refs`（過去の基準タグの残り） | `ledger/tools/pekko_baseline.py:49-57,355` | fast gates |
 | `docs/pekko-differences.md`（置いてはいけない）、`docs/pekko-differences/README.md` | `check_pekko_differences.py`（ファイルの有無と名前の規則） | `scripts/check_pekko_differences.py:87,181` | fast gates |
 | `tools/syn-check/tests/ui/legacy/SUMMARY.md`、`tools/syn-check/tests/ui/legacy/*/RESULTS.md` | syn-check の `legacy_ui` 試験（古ければ落ちる） | `tools/syn-check/tests/legacy_ui/main.rs:84,144`、`.github/workflows/ci.yml:287-288` | `check` の `syn-check tests`（cargo） |
 
@@ -47,12 +47,12 @@
 
 | 読まれる md | 読む検査 | 根拠（file:line） | 落ちる条件 |
 |---|---|---|---|
-| 追跡している md のうち `.takt/`・`tools/license-headers/`・自己除外の md 3 本（`classify_file_origin.py:83-95`）を除く全部（307 − 15 − 3 = 289 本。監査フックの記録と一致） | `license_headers.py --check --manifest` | `tools/license-headers/header_check.py:225-233`、`tools/license-headers/classify_file_origin.py:120-146` | `SPDX-License-Identifier:` の行が文法違反か、manifest の決定と違う（2.3 節で確かめた） |
-| `docs/**`・`.takt/**`・`ledger/**`・`scripts/**` の md 全部（監査フックで 263 本） | `relocate_nodes.py check`（移した旧 id 8 件の参照が残っていない） | `ledger/tools/relocate_table.py:15,121,152-164`、`ledger/tools/relocate_nodes.py:264` | 旧 id の文字列がある |
+| 追跡している md のうち `legacy-workflow/`・`tools/license-headers/`・自己除外の md 3 本（`classify_file_origin.py:83-95`）を除く全部（307 − 15 − 3 = 289 本。監査フックの記録と一致） | `license_headers.py --check --manifest` | `tools/license-headers/header_check.py:225-233`、`tools/license-headers/classify_file_origin.py:120-146` | `SPDX-License-Identifier:` の行が文法違反か、manifest の決定と違う（2.3 節で確かめた） |
+| `docs/**`・`legacy-workflow/**`・`ledger/**`・`scripts/**` の md 全部（監査フックで 263 本） | `relocate_nodes.py check`（移した旧 id 8 件の参照が残っていない） | `ledger/tools/relocate_table.py:15,121,152-164`、`ledger/tools/relocate_nodes.py:264` | 旧 id の文字列がある |
 
 **段 3：どの CI の検査も読まない md**
 
-段 1・段 2 の外にある md である。`.takt/` は license の走査から外れるが、段 1 の `pekko_baseline check-refs` と段 2 の relocate が読む。license の自己除外の 3 本（`docs/design/issue-206-license-policy.md`、`issue-206-mit-candidates.md`、`issue-206-known-exceptions.md`）は relocate が読む。`tools/license-headers/*.md` はどの検査も読まないが、今の木には 1 本も無い。したがって、段 3 に当たる追跡中の md は 0 本である。
+段 1・段 2 の外にある md である。`legacy-workflow/` は license の走査から外れるが、段 1 の `pekko_baseline check-refs` と段 2 の relocate が読む。license の自己除外の 3 本（`docs/design/issue-206-license-policy.md`、`issue-206-mit-candidates.md`、`issue-206-known-exceptions.md`）は relocate が読む。`tools/license-headers/*.md` はどの検査も読まないが、今の木には 1 本も無い。したがって、段 3 に当たる追跡中の md は 0 本である。
 
 CI の検査ではないが、`.coderabbit.yaml:125-135` は `AGENTS.md`・`CLAUDE.md`・`docs/guides/*.md` をレビューボットの指針として読む。これは CodeRabbit 側で動くので、CI の設計とは関わらない。
 

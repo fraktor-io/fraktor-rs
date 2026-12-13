@@ -231,6 +231,34 @@ class ShiftLeftTests(unittest.TestCase):
         _, output, _ = self.run_pr(PR_1320, (1282,))
         self.assertIn("最新の run を再実行するか、新しい head を push する", output)
 
+    def test_english_shift_left_section_passes_for_check_and_reason(self):
+        en_check = (
+            "## Why This Was Not Caught Earlier (Shift-Left)\n\n"
+            "- Stage #1282: Static Check\n"
+            f"- Check #1282: `{CHECK}`\n"
+        )
+        [(status, details)] = self.statuses(en_check, (1282,), changes=(CHECK,)).values()
+        self.assertEqual(status, "ok", details)
+
+        en_reason = (
+            "## Why This Was Not Caught Earlier (Shift-Left)\n\n"
+            "- Stage #1282: Review\n"
+            "- No-check reason #1282: One-off wording fix with no state transition.\n"
+        )
+        [(status, details)] = self.statuses(en_reason, (1282,)).values()
+        self.assertEqual(status, "reason", details)
+
+    def test_english_shift_left_section_rejects_unknown_stage_and_empty_check(self):
+        bad_stage = (
+            "## Why This Was Not Caught Earlier (Shift-Left)\n\n"
+            "- Stage #1282: UnknownStage\n"
+            f"- Check #1282: `{CHECK}`\n"
+        )
+        self.assertEqual(self.statuses(bad_stage, (1282,), changes=(CHECK,))[1282][0], "missing")
+
+        empty_check = "## Why This Was Not Caught Earlier (Shift-Left)\n\n- Stage #1282: Design\n- Check #1282: none\n"
+        self.assertEqual(self.statuses(empty_check, (1282,))[1282][0], "missing")
+
 
 if __name__ == "__main__":
     unittest.main()

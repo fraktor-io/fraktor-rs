@@ -77,7 +77,7 @@ TSV_HEADER = [
     "表示のハッシュ",
 ]
 
-SKIP_DIRS = {".git", "target", "node_modules", "pekko", ".takt", ".venv", "__pycache__"}
+SKIP_DIRS = {".git", "target", "node_modules", "pekko", ".fraktor-state", ".venv", "__pycache__"}
 
 # ライセンス作業そのもののファイル。判定の対象ではなく、出力にも入れない
 # （入れると、TSV を書き直すたびに自分自身が「Pekko 言及」として増える）。

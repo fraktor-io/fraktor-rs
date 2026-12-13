@@ -45,7 +45,7 @@ record-already-green が拒否したら、ワークフローは ledger-update �
 
 ## 現役の経路と履歴の区別
 
-現役の経路は、`.takt/`、`.github/workflows/`、`tools/pekko-source/`、`ledger/tools/`、
+現役の経路は、`legacy-workflow/`、`.github/workflows/`、`tools/pekko-source/`、`ledger/tools/`、
 `ledger/README.md`、`ledger/capabilities.yaml`、`.gitignore` である。ここに過去の基準の
 タグと commit が残っていないことを、次のコマンドで確かめる（CI でも実行する）。
 
@@ -57,7 +57,7 @@ python3 ledger/tools/pekko_baseline.py check-refs
 参照なので許す。凍結した v1.7.1 の baseline を読むための道具（`ledger/tools/convert_baseline.py`、
 `ledger/tools/recount_supplement.py`）と基準ファイル自身も対象外である。`docs/goals/`、
 `docs/decisions/`、`crates/` の過去の記録は履歴として扱い、検査しない。走査するのは git が扱う
-ファイル（追跡済みと、無視されない未追跡）だけで、`.takt/runs/` など git が無視する過去の run の
+ファイル（追跡済みと、無視されない未追跡）だけで、`.fraktor-state/runs/` など git が無視する過去の run の
 記録は読まない。
 
 ## 照合の状態を見る
