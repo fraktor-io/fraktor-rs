@@ -37,8 +37,16 @@ LEADING_STRING = re.compile(r'\s*"([^"]+)"\s*,?\s*$')
 PANIC_CHECK = re.compile(r"\b(?:assert\w*!|prop_assert\w*!|panic!|unreachable!)")
 FAILURE_RETURN = re.compile(r"\bbail!|\?\s*;|\breturn\s+Err\s*\(")
 RESULT_USED = re.compile(r"\s*(?:\?|\.\s*(?:unwrap|expect)\s*\()")
-CONNECT_TRACE = re.compile(r"\b(?:run_mbt|replay_mbt|assert_rejects_mutants)\s*\(")
+CONNECT_TRACE = re.compile(
+    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_run_mutants)"
+    r"(?:\s*::\s*<[^<>]*(?:<[^<>]*>[^<>]*)*>)?\s*\("
+)
 QUOTED_PATH = re.compile(r'"([^"\n]+\.qnt)"')
+RUST_CONST_STR = re.compile(
+    r"\bconst\s+(?P<name>[A-Za-z_]\w*)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"
+    r'(?P<value>"[^"\n]*")\s*;'
+)
+ARG_IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)(?!\s*(?::|\())")
 CASE_LOOP = re.compile(r"\b(?:for\s+[^;{}]+\s+in\s+[^{;]*|while\s+[^{;]*|loop\s*)\{")
 CASE_CALL = re.compile(r"\.(?:for_each|try_for_each|all|any)\s*\(")
 OPEN_ASSERTION = re.compile(r"\b(?:prop_)?assert\w*!\s*\([^;]*$")
@@ -129,6 +137,28 @@ def rust_functions(path: Path) -> dict[str, tuple[str, str] | None]:
         end = closing_index(masked, match.end(), "{", "}")
         functions[name] = None if name in functions else (match["attrs"], code[match.end() : end])
     return functions
+
+
+def rust_const_strings(path: Path) -> dict[str, str | None]:
+    """Map each same-file `const NAME: &str = "..."` binding to its string value, or None when defined twice."""
+    code, masked = lex_rust(path.read_text(encoding="utf-8"))
+    consts: dict[str, str | None] = {}
+    for match in RUST_CONST_STR.finditer(masked):
+        name = match["name"]
+        value = code[match.start("value") + 1 : match.end("value") - 1]
+        consts[name] = None if name in consts else value
+    return consts
+
+
+def spec_paths_in_arguments(arguments: str, consts: dict[str, str | None]) -> list[str]:
+    """Quoted `.qnt` paths and same-file `const` `.qnt` paths referenced in a call's arguments."""
+    paths = QUOTED_PATH.findall(arguments)
+    masked_args = lex_rust(arguments)[1]
+    for ident in ARG_IDENT.findall(masked_args):
+        value = consts.get(ident)
+        if value is not None and value.endswith(".qnt"):
+            paths.append(value)
+    return paths
 
 
 def test_body(functions: dict[str, tuple[str, str] | None], name: str, path: str) -> str:
@@ -241,14 +271,16 @@ class Evidence:
                 fixture = self.file(trace, ".json", ("crates/", "tools/")).resolve()
                 if fixture not in loaded:
                     raise EvidenceError(f"{entry.path}: `{name}` does not read fixture `{trace}`")
-        elif not any(
-            (self.runner_dir(data, source) / quoted).resolve() == spec.resolve()
-            for arguments in call_arguments(bodies, CONNECT_TRACE)
-            for quoted in QUOTED_PATH.findall(arguments)
-        ):
-            raise EvidenceError(
-                f"{entry.path}: `{name}` does not read Quint trace from `{spec.relative_to(self.root)}`"
-            )
+        else:
+            consts = rust_const_strings(source)
+            if not any(
+                (self.runner_dir(data, source) / path).resolve() == spec.resolve()
+                for arguments in call_arguments(bodies, CONNECT_TRACE)
+                for path in spec_paths_in_arguments(arguments, consts)
+            ):
+                raise EvidenceError(
+                    f"{entry.path}: `{name}` does not read Quint trace from `{spec.relative_to(self.root)}`"
+                )
 
     def runner_dir(self, data: dict, source: Path) -> Path:
         """The directory a Quint replay resolves a relative spec path from: the package root cargo runs the test in."""

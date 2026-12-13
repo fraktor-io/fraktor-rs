@@ -313,6 +313,88 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
         self.use_quint_connect_replay('"../specs/counter.qnt"')
         self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
 
+    def test_generic_assert_rejects_mutants_with_quoted_spec_reads_the_trace(self):
+        self.use_quint_connect_replay('"specs/counter.qnt"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            "fn run_mbt(spec: &str, other: &str) {\n"
+            "  quint_connect::runner::run_test(spec, other);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            '#[test]\nfn replay_counter() { run_mbt("specs/counter.qnt", ""); }\n'
+            '#[test]\nfn rejects_broken_counter() { assert_rejects_mutants::<CounterDriver>("specs/counter.qnt"); }\n',
+        )
+        result = self.run_gate()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_generic_assert_rejects_mutants_with_const_spec_reads_the_trace(self):
+        self.use_quint_connect_replay('"specs/counter.qnt"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            'const SPEC: &str = "specs/counter.qnt";\n'
+            "fn run_mbt(spec: &str, other: &str) {\n"
+            "  quint_connect::runner::run_test(spec, other);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            '#[test]\nfn replay_counter() { run_mbt(SPEC, ""); }\n'
+            "#[test]\nfn rejects_broken_counter() {\n"
+            '  crate::tests::assert_rejects_mutants::<CounterDriver<u8>>(SPEC, "0x1", 10, 5, &[]);\n'
+            "}\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_const_spec_name_inside_a_string_literal_does_not_count(self):
+        self.use_quint_connect_replay('"specs/counter.qnt"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            'const SPEC: &str = "specs/counter.qnt";\n'
+            "fn run_mbt(spec: &str, other: &str) {\n"
+            "  quint_connect::runner::run_test(spec, other);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            '#[test]\nfn replay_counter() { run_mbt(SPEC, ""); }\n'
+            "#[test]\nfn rejects_broken_counter() {\n"
+            '  assert_rejects_mutants::<CounterDriver>("SPEC", "specs/other.qnt");\n'
+            "}\n",
+        )
+        self.assert_rejected("[BROKEN_EVIDENCE]", "rejects_broken_counter", "does not read Quint trace", SPEC)
+
+    def test_duplicate_const_spec_in_same_file_is_not_resolved(self):
+        self.use_quint_connect_replay('"specs/counter.qnt"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            'mod a { const SPEC: &str = "specs/counter.qnt"; }\n'
+            'mod b { const SPEC: &str = "specs/other.qnt"; }\n'
+            "fn run_mbt(spec: &str, other: &str) {\n"
+            "  quint_connect::runner::run_test(spec, other);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            '#[test]\nfn replay_counter() { run_mbt("specs/counter.qnt", ""); }\n'
+            "#[test]\nfn rejects_broken_counter() { assert_rejects_mutants::<CounterDriver>(SPEC); }\n",
+        )
+        self.assert_rejected("[BROKEN_EVIDENCE]", "rejects_broken_counter", "does not read Quint trace", SPEC)
+
+    def test_generic_assert_rejects_mutants_with_wrong_const_spec_fails(self):
+        self.use_quint_connect_replay('"specs/counter.qnt"')
+        self.write(
+            REPLAY,
+            "use demo::count;\n"
+            'const SPEC: &str = "specs/counter.qnt";\n'
+            'const OTHER: &str = "specs/other.qnt";\n'
+            "fn run_mbt(spec: &str, other: &str) {\n"
+            "  quint_connect::runner::run_test(spec, other);\n"
+            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
+            "}\n"
+            '#[test]\nfn replay_counter() { run_mbt(SPEC, ""); }\n'
+            "#[test]\nfn rejects_broken_counter() { assert_rejects_mutants::<CounterDriver>(OTHER); }\n",
+        )
+        self.assert_rejected("[BROKEN_EVIDENCE]", "rejects_broken_counter", "does not read Quint trace", SPEC)
+
     def test_a_function_inside_a_raw_string_is_not_a_second_definition(self):
         source = self.root / REPLAY
         source.write_text(
