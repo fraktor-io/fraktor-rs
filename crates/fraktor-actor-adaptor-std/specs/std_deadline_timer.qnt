@@ -26,7 +26,9 @@
 //   DecideUnderLock      : (3) `decide` runs with the queue held and its
 //                          re-entrant schedule blocks the timer
 //   SpawnFailStalls      : (1) worker spawn fails with no live worker and the
-//                          queued delivery stalls until a later submit (#163)
+//                          queued delivery stalls until a later submit (#163);
+//                          inline fallback applies strictly when totalWorkers == 0
+//                          and OS thread creation fails
 module std_deadline_timer {
   type Mode =
     | Fixed

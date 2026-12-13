@@ -32,6 +32,7 @@ use super::{lock, schedule_cancellable, DeliveryPool};
 use crate::StdExecutionHost;
 
 use std::env;
+use std::panic;
 use std::process::Command;
 use std::thread;
 use std::time::Instant;
@@ -216,6 +217,14 @@ fn delivery_pool_retires_excess_idle_workers_after_keep_alive() {
 
 const SPAWN_FAILURE_CHILD_ENV: &str = "FRAKTOR_DEADLINE_SPAWN_FAILURE_CHILD";
 
+struct DropPanics;
+
+impl Drop for DropPanics {
+  fn drop(&mut self) {
+    panic!("panic while dropping panic payload");
+  }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct SpawnFailObserved {
   phases: Vec<String>,
@@ -285,6 +294,7 @@ fn assert_spawn_failure_child() {
   {
     let mut state = lock(&pool.state);
     state.queue.push_back(Box::new(|| panic!("panicking delivery during inline fallback")));
+    state.queue.push_back(Box::new(|| panic::panic_any(DropPanics)));
   }
   pool.submit(Box::new(move || {
     let _sent = after_panic_tx.send(());
@@ -349,4 +359,29 @@ fn delivery_pool_decision_matches_scheduling_contract() {
   assert!(!DeliveryPoolDecision::should_retire(0, 3, 2, false));
   assert!(!DeliveryPoolDecision::should_retire(0, 2, 2, true));
   assert!(DeliveryPoolDecision::should_retire(0, 3, 2, true));
+}
+
+#[test]
+fn drop_panicking_payloads_do_not_kill_timer_or_delivery_workers() {
+  let _bad_decision = StdExecutionHost.schedule_after(Duration::ZERO, Box::new(|| panic::panic_any(DropPanics)));
+  let _bad_delivery = StdExecutionHost.schedule_after(
+    Duration::ZERO,
+    Box::new(|| {
+      Some(Box::new(|| -> () {
+        panic::panic_any(DropPanics);
+      }) as DeadlineJob)
+    }),
+  );
+
+  let (tx, rx) = mpsc::channel::<()>();
+  let _next = StdExecutionHost.schedule_after(
+    Duration::from_millis(10),
+    Box::new(move || {
+      Some(Box::new(move || {
+        let _sent = tx.send(());
+      }) as DeadlineJob)
+    }),
+  );
+  rx.recv_timeout(dilated(Duration::from_secs(2)))
+    .expect("timer and delivery workers must keep advancing after drop-panicking payloads");
 }

@@ -35,6 +35,7 @@ use alloc::{
 };
 use core::{
   cmp::{Ordering, Reverse},
+  mem,
   sync::atomic::{AtomicU64, AtomicU8},
   time::Duration,
 };
@@ -88,6 +89,11 @@ fn schedule_cancellable(delay: Duration, decide: DeadlineDecision) -> TimerCance
 }
 
 /// Runs `job` soon on a delivery thread, where it may call user code.
+///
+/// Under degraded OS thread exhaustion where no live delivery worker exists
+/// and spawning a worker fails, `DeliveryPool::submit` falls back to draining
+/// queued jobs inline on the caller thread so deliveries are not permanently
+/// stranded.
 fn deliver(job: DeadlineJob) {
   static DELIVERY: OnceLock<Arc<DeliveryPool>> = OnceLock::new();
   let pool = DELIVERY.get_or_init(|| DeliveryPool::new(MIN_DELIVERY_THREADS, DELIVERY_IDLE_KEEP_ALIVE));
@@ -165,7 +171,7 @@ impl DeliveryPool {
       let Some(job) = inline_job else {
         return;
       };
-      drop(panic::catch_unwind(panic::AssertUnwindSafe(job)));
+      run_isolated(job);
     }
   }
 
@@ -179,7 +185,7 @@ impl DeliveryPool {
       let Some(job) = self.next_job() else {
         break;
       };
-      drop(panic::catch_unwind(panic::AssertUnwindSafe(job)));
+      run_isolated(job);
     }
   }
 
@@ -228,6 +234,23 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Runs `f` inside `catch_unwind` and isolates dropping any panic payload so a
+/// payload whose `Drop` panics cannot unwind out of the timer or worker thread.
+fn run_isolated<T, F: FnOnce() -> T>(f: F) -> Option<T> {
+  match panic::catch_unwind(panic::AssertUnwindSafe(f)) {
+    | Ok(value) => Some(value),
+    | Err(payload) => {
+      let mut payload = Some(payload);
+      if let Err(double_payload) = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        drop(payload.take());
+      })) {
+        mem::forget(double_payload);
+      }
+      None
+    },
+  }
+}
+
 /// The decisions waiting for their time, earliest first.
 struct Timer {
   queue: Mutex<BinaryHeap<Reverse<Entry>>>,
@@ -267,7 +290,7 @@ impl Timer {
       // stops the decision and its delivery, and a decision that runs makes a
       // later cancel return `false`.
       if claim(&due.state, RAN) {
-        if let Ok(Some(delivery)) = panic::catch_unwind(panic::AssertUnwindSafe(due.decide)) {
+        if let Some(delivery) = run_isolated(due.decide).flatten() {
           deliver(delivery);
         }
       }
