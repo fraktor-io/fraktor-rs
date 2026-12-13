@@ -292,15 +292,10 @@ impl AskState {
   /// The failure the pending ask expires with, once its deadline has passed
   /// on the clock of the ask's timer.
   fn due(&self) -> Option<AskTimeoutException> {
-    self.due_at(self.now())
-  }
-
-  /// The failure the pending ask expires with, once its deadline has passed
-  /// at `now`.
-  fn due_at(&self, now: Duration) -> Option<AskTimeoutException> {
     if !self.lifecycle.can_expire() {
       return None;
     }
+    let now = self.now();
     match &self.deadline {
       | AskDeadline::At(deadline, cause) if now >= *deadline => Some(cause.clone()),
       | _ => None,
@@ -427,14 +422,10 @@ struct AskSink {
 impl ReplySink for AskSink {
   fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
     let (timed_out, (pending, forwarded), boundary, temp, deadline_timer, wakers, settle) = self.slot.with(|state| {
-      // The deadline is read with the time the outcome is recorded at, under
-      // the same lock: a reply or a stop that comes after the deadline ends
-      // the ask as timed out, whatever an earlier look saw.
+      // Match Pekko's `PromiseActorRef.!` (`pattern/AskSupport.scala:615-630`):
+      // a reply or stop that wins completion before the timeout timer runs
+      // completes the ask, even if the clock has passed the deadline instant.
       let now = state.now();
-      let outcome = match (outcome, state.due_at(now)) {
-        | (ReplyOutcome::TimedOut(cause), _) | (_, Some(cause)) => ReplyOutcome::TimedOut(cause),
-        | (outcome, None) => outcome,
-      };
       let timed_out = matches!(outcome, ReplyOutcome::TimedOut(_));
       let completed = match outcome {
         | ReplyOutcome::Reply(message) => state.complete(message, now),
@@ -514,8 +505,9 @@ impl ReplySink for AskSink {
   }
 }
 
-/// Ends the ask as timed out once its deadline has passed. Every entry checks
-/// it first, so a reply after the deadline finds the ask timed out.
+/// Ends the ask as timed out once its deadline has passed. Called by the
+/// deadline timer and by callers inspecting or awaiting the ask; replies
+/// themselves do not call it, matching `PromiseActorRef.!`.
 fn expire_if_due(reply: &AskReply) {
   let due = reply.sink().slot.with(|state| state.due());
   if let Some(cause) = due {
@@ -754,7 +746,12 @@ impl AskHandle {
   /// drives that system; another sleeps on the host's signal until the reply
   /// or the limit.
   pub(crate) fn try_await_result(&self, max: Duration) -> Result<Message, AskFailure> {
-    let limit = WaitDeadline::after(max);
+    self.try_await_until(WaitDeadline::after(max))
+  }
+
+  /// Waits for a reply until `limit` on the host's wait clock, preserving the
+  /// original wait deadline even when the caller drove the system first.
+  pub(crate) fn try_await_until(&self, limit: WaitDeadline) -> Result<Message, AskFailure> {
     let outer = limit.reading();
     if let Some(wait_drivers) = &self.wait_drivers {
       wait_drivers.drive_until(limit, || self.is_completed());
@@ -913,11 +910,8 @@ impl ActorRef {
       let reply = reply.clone();
       let dead_letters = dead_letters.clone();
       move |sender: &ActorRef, message: Message| {
-        // `AskSink::deliver` checks the deadline under the reply lock, so a
-        // reply that discovers a passed deadline finishes the ask as timed out
-        // and returns `Ok(())` without publishing a dead letter. Only a message
-        // that finds the ask already ended while the address is still open goes
-        // to dead letters as it is (`alreadyCompleted`, L626-628).
+        // Only a message that finds the ask already ended while the address is
+        // still open goes to dead letters as it is (`alreadyCompleted`, L626-628).
         if let Err(ReplyOutcome::Reply(message)) = reply.try_finish(ReplyOutcome::Reply(message)) {
           if let Some(dead_letters) = &dead_letters {
             dead_letters.send_message(message, sender.clone());
@@ -938,7 +932,6 @@ impl ActorRef {
     let route_reply = reply.clone();
     let system_route: SystemRoute = Arc::new(move |message, recipient| match message {
       | SystemMessage::Terminate => {
-        expire_if_due(&route_reply);
         route_reply.stop();
       },
       | SystemMessage::Watch { .. } => {

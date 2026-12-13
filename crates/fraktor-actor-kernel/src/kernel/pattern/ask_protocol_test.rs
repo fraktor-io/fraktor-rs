@@ -252,19 +252,14 @@ fn a_panicking_piped_recipient_does_not_stop_the_next_expiry_or_the_wait() {
 }
 
 /// Ends the ask held by `future` with `outcome` straight through its reply
-/// address, as a reply or a stop that looked at the deadline before it passed
-/// and records its outcome after.
+/// address, simulating a reply or stop racing with the deadline timer.
 fn end_after_the_deadline(future: &super::AskHandle, outcome: super::ReplyOutcome) {
   let reply = future.reply.clone().expect("the ask has a reply address");
   assert!(reply.finish(outcome), "the ask was pending");
 }
 
-fn timed_out(future: &super::AskHandle) -> bool {
-  future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::TimedOut(_))))
-}
-
 #[test]
-fn a_reply_recorded_after_the_deadline_ends_the_ask_as_timed_out() {
+fn a_reply_recorded_after_the_deadline_before_timer_keeps_the_reply() {
   let mut system = system();
   let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
   let future = ask_held(&responder);
@@ -272,11 +267,14 @@ fn a_reply_recorded_after_the_deadline_ends_the_ask_as_timed_out() {
 
   end_after_the_deadline(&future, super::ReplyOutcome::Reply(Message::new("late")));
 
-  assert!(timed_out(&future), "the reply came after the deadline");
+  assert!(
+    future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::Reply { .. }))),
+    "a reply arriving before the timeout timer runs wins"
+  );
 }
 
 #[test]
-fn a_stop_recorded_after_the_deadline_ends_the_ask_as_timed_out() {
+fn a_stop_recorded_after_the_deadline_before_timer_completes_as_failed() {
   let mut system = system();
   let responder = system.function_ref("responder", |_: Option<&ActorRef>, _: Message| {});
   let future = ask_held(&responder);
@@ -284,7 +282,10 @@ fn a_stop_recorded_after_the_deadline_ends_the_ask_as_timed_out() {
 
   end_after_the_deadline(&future, super::ReplyOutcome::Stopped);
 
-  assert!(timed_out(&future), "the stop came after the deadline");
+  assert!(
+    future.slot.with(|state| matches!(state.outcome, Some(super::AskOutcome::Failed { .. }))),
+    "a stop arriving before the timeout timer runs completes with ActorKilledException"
+  );
 }
 
 #[test]

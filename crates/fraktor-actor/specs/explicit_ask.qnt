@@ -46,11 +46,11 @@
 // The Rust-specific transitions: the factory may reply to the address before
 // the question is sent (re-entry while in flight), and a factory that panics
 // drops the started ask without sending, which must close its address. A
-// reply the factory sends before the deadline completes the ask; one it sends
-// after the deadline passed during the factory ends the ask as timed out, and
-// the failure still names "unknown", since the question's type is set only
-// after the factory returns (PromiseActorRef's timeout fires with the class
-// name unset the same way).
+// reply the factory sends completes the ask even if the deadline clock instant
+// passed before any timer ran, matching Pekko's PromiseActorRef.!
+// (AskSupport.scala L615-630, #140); if the factory does not reply and the
+// deadline passes during the factory, the ask times out naming "unknown",
+// since the question's type is set only after the factory returns.
 module explicit_ask {
   type Asker = NoSender | Named
   type Recipient = Live | Stopped | Unsupported
@@ -135,7 +135,7 @@ module explicit_ask {
     { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }
 
   pure def askReentrantLate(r: AskState): AskState =
-    { ...started(r), outcome: TimedOutUnnamed, tempOpen: false, delivered: r.delivered + 1, expiredInFactory: true }
+    { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }
 
   // The deadline passed while the factory built the question and nothing
   // replied: the question is still sent, its type is not named, and the ask
@@ -256,9 +256,9 @@ module explicit_ask {
     s.outcome == NotAsked,
     transition({ ...askReentrant(s), delivered: s.delivered }, AskReentrant),
   }
-  action askBugLateReplyInFactorySucceeds: bool = all {
+  action askBugLateReplyInFactoryTimesOut: bool = all {
     s.outcome == NotAsked,
-    transition({ ...askReentrantLate(s), outcome: RepliedInFactory }, AskReentrantLate),
+    transition({ ...askReentrantLate(s), outcome: TimedOutUnnamed }, AskReentrantLate),
   }
   action askBugSlowFactoryNamed: bool = all {
     s.outcome == NotAsked,
@@ -330,8 +330,8 @@ module explicit_ask {
     .then(askReentrantAction).expect(s.outcome == RepliedInFactory and s.delivered == 1 and invariant)
     .then(reply).expect(s.deadLetters == 1 and invariant)
 
-  run reentrantReplyAfterTheDeadlineTimesOutTest = initLive
-    .then(askReentrantLateAction).expect(s.outcome == TimedOutUnnamed and s.delivered == 1 and invariant)
+  run reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest = initLive
+    .then(askReentrantLateAction).expect(s.outcome == RepliedInFactory and s.delivered == 1 and invariant)
     .then(reply).expect(s.deadLetters == 1 and invariant)
 
   run slowFactoryTimesOutUnnamedTest = initLive
@@ -422,8 +422,8 @@ module explicit_ask {
   run bugReentrantDropsQuestionTest = initLive
     .then(askBugReentrantDropsQuestion).expect(not(invariant))
 
-  run bugLateReplyInFactorySucceedsTest = initLive
-    .then(askBugLateReplyInFactorySucceeds).expect(not(invariant))
+  run bugLateReplyInFactoryTimesOutTest = initLive
+    .then(askBugLateReplyInFactoryTimesOut).expect(not(invariant))
 
   run bugSlowFactoryNamedTest = initLive
     .then(askBugSlowFactoryNamed).expect(not(invariant))

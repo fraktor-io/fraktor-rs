@@ -29,6 +29,8 @@ use core::task::{Context, Poll};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::WaitDeadline;
 use crate::kernel::actor::ActorSelection;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
@@ -102,6 +104,12 @@ impl AskFuture {
   /// [`AskError::Failed`] when the ask completed with a failure.
   pub fn try_await_result(&self, max: Duration) -> Result<Message, AskError> {
     self.handle.try_await_result(max).map_err(ask_error)
+  }
+
+  /// Waits for a reply until an absolute [`WaitDeadline`] on the host's wait clock.
+  #[cfg(feature = "blocking-api")]
+  pub(crate) fn try_await_until(&self, limit: WaitDeadline) -> Result<Message, AskError> {
+    self.handle.try_await_until(limit).map_err(ask_error)
   }
 
   /// Sends the result to `recipient` once the ask has one.

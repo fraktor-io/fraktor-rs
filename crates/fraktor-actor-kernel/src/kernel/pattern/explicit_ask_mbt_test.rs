@@ -62,7 +62,7 @@ const RUNS: [&str; 22] = [
   "selectionZeroBuildsForDeadLettersTest",
   "expiryNamesTheBuiltQuestionTest",
   "reentrantReplyCompletesBeforeTheQuestionTest",
-  "reentrantReplyAfterTheDeadlineTimesOutTest",
+  "reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest",
   "slowFactoryTimesOutUnnamedTest",
   "panickingFactoryClosesTheAddressTest",
   "selectionAfterTerminationSkipsTheFactoryTest",
@@ -583,18 +583,19 @@ fn an_explicit_ask_rejects_each_mutant_of_its_spec() {
     // A reply sent from inside the factory drops the question.
     RunMutant {
       name: "reentrant-reply-drops-the-question",
-      from: "outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }",
-      to: "outcome: RepliedInFactory, tempOpen: false }",
+      from: "pure def askReentrant(r: AskState): AskState =\n    { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }",
+      to: "pure def askReentrant(r: AskState): AskState =\n    { ...started(r), outcome: RepliedInFactory, tempOpen: false }",
       run: "reentrantReplyCompletesBeforeTheQuestionTest",
       at: "AskReentrant",
       differs: delivered,
     },
-    // A reply the factory sends after the deadline completes the ask.
+    // Pre-#140 behavior: a reply the factory sends after the deadline clock
+    // instant before any timer runs times out instead of completing the ask.
     RunMutant {
-      name: "late-reply-in-the-factory-succeeds",
-      from: "{ ...started(r), outcome: TimedOutUnnamed, tempOpen: false,",
-      to: "{ ...started(r), outcome: RepliedInFactory, tempOpen: false,",
-      run: "reentrantReplyAfterTheDeadlineTimesOutTest",
+      name: "late-reply-in-the-factory-times-out",
+      from: "pure def askReentrantLate(r: AskState): AskState =\n    { ...started(r), outcome: RepliedInFactory, tempOpen: false, delivered: r.delivered + 1 }",
+      to: "pure def askReentrantLate(r: AskState): AskState =\n    { ...started(r), outcome: TimedOutUnnamed, tempOpen: false, delivered: r.delivered + 1, expiredInFactory: true }",
+      run: "reentrantReplyAfterTheDeadlineCompletesBeforeTimerTest",
       at: "AskReentrantLate",
       differs: outcome,
     },
