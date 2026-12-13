@@ -25,6 +25,9 @@ _MAC_HOME = "/" + "Users" + "/[A-Za-z0-9._-]+/"
 _WIN_HOME = r"[A-Za-z]:\\" + "Users" + r"\\[A-Za-z0-9._-]+\\"
 _BOT_HOME = r"\.orca" + r"/bots(?:/|\b)"
 _SCRATCH_REPORT = r"(?<![A-Za-z0-9_-])work" + r"/reports/"
+_JP_ROLES = "\u526f\u5143\u5e25|\u5143\u5e25|\u4e2d\u5c06"
+_EN_ROLES = r"\b(?:" + "sub-" + "marshal|" + "vice-" + "marshal|" + "lieut" + "enant" + r")\b"
+_ORCA_IDS = r"\bdispatch:" + r"ctx_[0-9a-f]+\b|\bitem:" + r"[0-9]{3,}\b|\bmsg_" + r"[0-9a-f]{10,}\b"
 
 RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
@@ -41,6 +44,16 @@ RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "local-scratch-report-path",
         re.compile(_SCRATCH_REPORT),
         "Do not reference local scratch report paths; commit durable design docs under docs/ or omit the link.",
+    ),
+    (
+        "internal-dev-role",
+        re.compile(rf"{_JP_ROLES}|{_EN_ROLES}", re.IGNORECASE),
+        "Remove internal development role titles from public repository docs, code, or comments.",
+    ),
+    (
+        "internal-orca-id",
+        re.compile(_ORCA_IDS),
+        "Remove internal orchestration tracking IDs from public repository docs, code, or comments; cite GitHub issue or PR numbers instead.",
     ),
 )
 

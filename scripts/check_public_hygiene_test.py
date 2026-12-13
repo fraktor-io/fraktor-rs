@@ -36,6 +36,29 @@ class CheckPublicHygieneTest(unittest.TestCase):
         violations = check_public_hygiene.check_text("docs/guide.md", f"Path: {win_home}\n")
         self.assertEqual([v.rule for v in violations], ["local-user-home-path"])
 
+    def test_internal_dev_roles_and_orchestration_ids_fail(self) -> None:
+        jp_roles = ("\u5143\u5e25", "\u526f\u5143\u5e25", "\u4e2d\u5c06")
+        en_roles = ("sub-" + "marshal", "Vice-" + "Marshal", "LIEUT" + "ENANT")
+        for token in (*jp_roles, *en_roles):
+            with self.subTest(role=token):
+                violations = check_public_hygiene.check_text("docs/note.md", f"Approved by {token}\n")
+                self.assertEqual([v.rule for v in violations], ["internal-dev-role"])
+                self.assertIn("internal development role titles", check_public_hygiene.format_violation(violations[0]))
+
+        orca_ids = ("dispatch:" + "ctx_1234abcd", "item:" + "3651", "msg_" + "1234567890ab")
+        for token in orca_ids:
+            with self.subTest(tracking_id=token):
+                violations = check_public_hygiene.check_text("docs/note.md", f"Ref {token}\n")
+                self.assertEqual([v.rule for v in violations], ["internal-orca-id"])
+                self.assertIn(
+                    "internal orchestration tracking IDs", check_public_hygiene.format_violation(violations[0])
+                )
+
+    def test_legitimate_serialization_marshal_terms_pass(self) -> None:
+        sample = "// Custom Marshaller supports marshal() and unmarshal() roundtrips.\n"
+        violations = check_public_hygiene.check_text("crates/demo/src/codec.rs", sample)
+        self.assertEqual(violations, [])
+
     def test_clean_repo_relative_and_placeholder_paths_pass(self) -> None:
         sample = '// See docs/guides/coding-rules.md\nlet p = "/home/alice/data";\nlet q = "/home/<username>/data";\n'
         violations = check_public_hygiene.check_text("crates/demo/src/lib_test.rs", sample)
