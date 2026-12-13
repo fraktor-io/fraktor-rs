@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Scala original case parsing for the ledger checks (issue #225, #1846).
 
-Reads the ``"heading" must { ... }`` and ``"case" in { ... }`` grammar the
+Reads the ``"heading" must|should { ... }`` (including variable and
+concatenated headings) and ``"case" in [within(...)] { ... }`` grammar the
 ledger covers. A file this parser cannot account for in full is unreadable:
 read_scala_cases returns no case set and names the first construct it could
 not read, so the caller reports the file instead of comparing a partial or
@@ -14,15 +15,17 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-_SCALA_CASE = re.compile(r'^\s*(?:it\s+should\s+)?"([^"]*)"(?:\s+taggedAs\b[^{]*?)?\s+in\s*\{')
+_SCALA_CASE = re.compile(
+    r'^\s*(?:it\s+should\s+)?"([^"]*)"(?:\s+taggedAs\b[^{]*?)?\s+in(?:\s+within\((?:[^(){}]|\([^(){}]*\))*\))?\s*\{'
+)
 _SCALA_HEADING_TERM = r'(?:"[^"]*"|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)'
-_SCALA_HEADING = re.compile(rf'^\s*("[^"]*"(?:\s*\+\s*{_SCALA_HEADING_TERM})*)\s+must\s*\{{')
+_SCALA_HEADING = re.compile(rf"^\s*({_SCALA_HEADING_TERM}(?:\s*\+\s*{_SCALA_HEADING_TERM})*)\s+(must|should)\s*\{{")
 _SCALA_BINDING = re.compile(r"^(?:(?:override|protected|private|final|lazy)\s+)*(?:val|var|def)\s+([A-Za-z_]\w*)\b")
 _SCALA_STRING_BINDING = re.compile(
     r"^(?:(?:override|protected|private|final|lazy)\s+)*(?:val|def)\s+"
     r'([A-Za-z_]\w*)(?:\s*:\s*String)?\s*=\s*"([^"]*)"\s*$'
 )
-_SCALA_RESIDUAL = re.compile(r"\b(?:in|ignore|must)\s*\{")
+_SCALA_RESIDUAL = re.compile(r"\b(?:in|ignore|must|should)\s*\{")
 # A string literal followed by a case or heading keyword, after the strings are blanked:
 # `"..." in <anything>`, `"..." ignore <anything>`, `"..." must|should|when|can {`,
 # dot-syntax (`"...".can {`), and single-line concatenations (`"..." + expr in ...`).
@@ -41,6 +44,9 @@ _SCALA_CONTINUATION_DECL = re.compile(
     r"^(?:\.\s*)?(?:taggedAs\b|(?:in|ignore)(?=\s|\{|\(|$)|(?:must|should|when|can)\s*\{)"
 )
 _SCALA_HEADING_KW_END = re.compile(r"\b(?:must|should|when|can)$")
+_SCALA_HEADING_KW_LINE = re.compile(
+    rf"^\s*{_SCALA_HEADING_TERM}(?:\s*\+\s*{_SCALA_HEADING_TERM})*\s+(?:must|should|when|can)$"
+)
 
 
 def _strip_scala_line(line, in_block):
@@ -219,8 +225,8 @@ def _unreadable(reason):
     return ScalaCases(None, reason)
 
 
-def _resolve_heading(expr, bindings):
-    """Resolve a ``must`` heading expression using in-scope string literal bindings."""
+def _resolve_heading(expr, keyword, bindings):
+    """Resolve a ``must`` or ``should`` heading expression using in-scope string literal bindings."""
     terms = re.findall(_SCALA_HEADING_TERM, expr)
     resolved = []
     for term in terms:
@@ -229,8 +235,8 @@ def _resolve_heading(expr, bindings):
         elif bindings.get(term) is not None:
             resolved.append(bindings[term])
         else:
-            return f"{' + '.join(terms)} must"
-    return f"{''.join(resolved)} must"
+            return f"{' + '.join(terms)} {keyword}"
+    return f"{''.join(resolved)} {keyword}"
 
 
 def _count_scala_declarations(rest):
@@ -281,15 +287,17 @@ def _pop_closed_scopes(depth, stack, bindings):
 def read_scala_cases(path, *, require_heading=False):
     """Return the ScalaCases of a Scala original.
 
-    heading is "<text> must" inside a `"text" must {` block (or a concatenated
-    `"prefix" + ident must {` heading, resolved against in-scope string literal
-    bindings when available) and None for heading-less cases. The file is
+    heading is "<text> must" or "<text> should" inside a ``"text" must|should {``
+    block (including variable headings such as ``name should {`` and concatenated
+    ``"prefix" + ident must|should {`` headings, resolved against in-scope string
+    literal bindings when available) and None for heading-less cases. The file is
     unreadable when any declaration uses a grammar this parser does not cover
-    (triple-quoted or interpolated strings, a heading other than ``must``, a
-    case body other than ``in {``, multiline concatenated declarations, several
-    declarations on one line, helpers with ``in {``, duplicate cases, ...),
-    when no case is declared at all (the cases are inherited or generated), and
-    with ``require_heading`` when a case lies outside a heading block.
+    (triple-quoted or interpolated strings, a heading other than ``must`` or
+    ``should``, a case body other than ``in {`` or ``in within(...) {``, multiline
+    concatenated declarations, several declarations on one line, helpers with
+    ``in {`` or ``should {``, duplicate cases, ...), when no case is declared at
+    all (the cases are inherited or generated), and with ``require_heading`` when
+    a case lies outside a heading block.
     """
     if Path(path).suffix != ".scala":
         return _unreadable("not a Scala file")
@@ -335,7 +343,7 @@ def read_scala_cases(path, *, require_heading=False):
         if not matched and re.match(r"it\s+should\s+\"", work):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
         residual = _blank_scala_strings(work[matched.end() :]) if matched else rest
-        if _SCALA_RESIDUAL.search(residual):
+        if _SCALA_RESIDUAL.search(residual) or (matched and _count_scala_declarations(residual) > 0):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
         binding = _extract_binding(work, number in triple_lines)
         if binding is not None:
@@ -344,7 +352,7 @@ def read_scala_cases(path, *, require_heading=False):
             if stack:
                 return _unreadable(f"line {number}: a nested heading")
             active_bindings = {name: value for name, value, _ in bindings}
-            stack.append((_resolve_heading(heading_match.group(1), active_bindings), depth))
+            stack.append((_resolve_heading(heading_match.group(1), heading_match.group(2), active_bindings), depth))
         elif case_match:
             heading = stack[-1][0] if stack else None
             if heading is None and require_heading:
@@ -357,8 +365,9 @@ def read_scala_cases(path, *, require_heading=False):
             has_subject = bool(_SCALA_DECL_SUBJECT_START.match(rest)) or prev_ended_with_plus
             prev_ended_with_plus = has_subject and rest.endswith("+")
             prev_can_continue_decl = not matched and not rest.endswith(("{", "}", ";")) and has_subject
-            prev_ended_with_heading_kw = (
-                not matched and (has_subject or was_continuable) and bool(_SCALA_HEADING_KW_END.search(rest))
+            prev_ended_with_heading_kw = not matched and (
+                ((has_subject or was_continuable) and bool(_SCALA_HEADING_KW_END.search(rest)))
+                or bool(_SCALA_HEADING_KW_LINE.match(rest))
             )
     if len(set(found)) != len(found):
         return _unreadable("a case declared twice")
