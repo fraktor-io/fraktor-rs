@@ -174,16 +174,19 @@ def parse_time(text: str) -> datetime:
 FIRST_SENTENCE_END = re.compile(r"[。\n]|[.!?](?:\s|$)")
 
 
+EXTERNAL_ORIGIN = re.compile(r"(?:\b(?:upstream|pekko|akka|reactive-streams)\b|原典)", re.IGNORECASE)
+
+
 def cited_commits(body: str, exists: Callable[[str], bool], fix_words: str = FIX_WORDS) -> list[str]:
     """The SHAs the body cites as the fix: those in its first sentence, those in any later sentence
-    that explicitly claims a fix, and those elsewhere that name a commit of this repository
-    (see the module docstring). An all-digit one counts only when it names a commit, since run and
-    issue numbers are digits too."""
-    fix_claim = re.compile(rf"(?:{fix_words})", re.IGNORECASE)
+    that starts with an explicit local fix claim (without referencing an upstream/external origin),
+    and those elsewhere that name a commit of this repository (see the module docstring). An
+    all-digit one counts only when it names a commit, since run and issue numbers are digits too."""
+    later_fix_claim = re.compile(rf"^\s*(?:(?:also|and)\s+)?(?:{fix_words})", re.IGNORECASE)
     sentences = FIRST_SENTENCE_END.split(body)
     in_fix_sentences = set(SHA.findall(sentences[0]))
     for sentence in sentences[1:]:
-        if fix_claim.search(sentence):
+        if later_fix_claim.match(sentence) and not EXTERNAL_ORIGIN.search(sentence):
             in_fix_sentences.update(SHA.findall(sentence))
     return [sha for sha in SHA.findall(body) if sha in in_fix_sentences or exists(sha)] + [
         digits for digits in DIGITS.findall(body) if exists(digits)

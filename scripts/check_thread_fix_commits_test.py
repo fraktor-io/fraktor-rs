@@ -248,7 +248,20 @@ class CheckThreadFixCommitsTest(unittest.TestCase):
         )
         self.assertEqual(
             self.run_check(
-                [thread(f"Fixed in {self.fix[:9]}! Unfixed upstream issue 944163a4b2477a2bebaaada86b0ba910b6302f2f.")],
+                [
+                    thread(
+                        f"Fixed in {self.fix[:9]}! Unfixed upstream issue 944163a4b2477a2bebaaada86b0ba910b6302f2f."
+                    ),
+                    thread(
+                        f"Fixed in {self.fix[:9]}. Upstream fixed this in 944163a4b2477a2bebaaada86b0ba910b6302f2f."
+                    ),
+                    thread(
+                        f"Fixed in {self.fix[:9]}. Applied the upstream pattern from 944163a4b2477a2bebaaada86b0ba910b6302f2f."
+                    ),
+                    thread(
+                        f"Fixed in {self.fix[:9]}. The test was updated for 944163a4b2477a2bebaaada86b0ba910b6302f2f."
+                    ),
+                ],
                 self.fix,
             ),
             [],

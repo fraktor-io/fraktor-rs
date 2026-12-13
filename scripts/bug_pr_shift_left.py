@@ -35,10 +35,21 @@ from bug_pr_mbt import body_lines, commit_id, git, group_pull_requests  # noqa: 
 from bug_pr_mbt_github import Indeterminate, fetch_pull_request, fetch_queue_entries, gh_graphql, parse_queue_ref  # noqa: E402
 
 HEADING_TEXT = "未然に防げなかった理由（シフトレフト）"
+HEADING_TEXTS = (HEADING_TEXT, "Why This Was Not Caught Earlier (Shift-Left)")
+HEADING_TEXTS_LOWER = {text.casefold() for text in HEADING_TEXTS}
 STAGES = ("設計", "Spec", "Quint", "静的検査", "試験の強さ", "レビュー", "CI・運用")
+ENGLISH_STAGES = ("Design", "Spec", "Quint", "Static Check", "Test Strength", "Review", "CI & Ops")
+ALL_STAGES_LOWER = {stage.casefold() for stage in (*STAGES, *ENGLISH_STAGES)}
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST_MARKER = r"^ {0,3}(?:[-*+]\s+|\d+\.\s+)?"
-ENTRY = re.compile(LIST_MARKER + r"(段|足す検査|足さない理由)\s*#(\d+)\b\s*[:：]?\s*(.*)$")
+STAGE_LABELS = ("段", "stage")
+CHECK_LABELS = ("足す検査", "check", "added check", "check to add")
+REASON_LABELS = ("足さない理由", "reason", "no-check reason", "reason for no check")
+ENTRY = re.compile(
+    LIST_MARKER
+    + r"(段|足す検査|足さない理由|stage|added\s+check|check\s+to\s+add|check|no-check\s+reason|reason\s+for\s+no\s+check|reason)\s*#(\d+)\b\s*[:：]?\s*(.*)$",
+    re.IGNORECASE,
+)
 NOTHING = re.compile(r"^[\s（(「]*(?:特に)?(?:なし|無し|ない|N/?A|none|-+)[\s）)」。.]*$", re.IGNORECASE)
 ISSUE_REF = re.compile(r"(?<![\w/])#(\d+)\b")
 CODE_SPAN = re.compile(r"`([^`]+)`")
@@ -51,7 +62,7 @@ def section_lines(body):
         if match := HEADING.match(line):
             if level is not None and len(match[1]) <= level:
                 break
-            if level is None and match[2] == HEADING_TEXT:
+            if level is None and match[2].casefold() in HEADING_TEXTS_LOWER:
                 level, lines = len(match[1]), []
                 continue
         if lines is not None:
@@ -66,11 +77,20 @@ class Entries:
     reasons: dict
 
 
+def _canonical_entry_kind(raw_label: str) -> str:
+    normalized = " ".join(raw_label.casefold().split())
+    if normalized in STAGE_LABELS:
+        return "段"
+    if normalized in CHECK_LABELS:
+        return "足す検査"
+    return "足さない理由"
+
+
 def parse_section(lines):
     found = {"段": {}, "足す検査": {}, "足さない理由": {}}
     for line in lines:
         if match := ENTRY.match(line):
-            found[match[1]].setdefault(int(match[2]), []).append(match[3].strip())
+            found[_canonical_entry_kind(match[1])].setdefault(int(match[2]), []).append(match[3].strip())
     return Entries(found["段"], found["足す検査"], found["足さない理由"])
 
 
@@ -94,7 +114,7 @@ def judge_stage(issue, values):
         return f"`段 #{issue}:` がない"
     if len(values) > 1:
         return f"`段 #{issue}:` が {len(values)} 行ある。いちばん早い段を1つだけ書く"
-    unknown = [value for value in values if value not in STAGES]
+    unknown = [value for value in values if value.casefold() not in ALL_STAGES_LOWER]
     if unknown:
         return f"段 `{'・'.join(unknown)}` は {'・'.join(STAGES)} のどれでもない"
     return None
