@@ -36,6 +36,11 @@ quint:
       step_action: step
       # bugRegistrationOrderInOrderIsUnseenTest は壊れた実装でも昇順登録では隠れることを示す対照説明用 run
       model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
+    - spec: crates/fraktor-actor/specs/router_delivery_paths.qnt
+      invariant_root: invariant
+      step_action: step
+      # MaxConnMessages は有限モデルを探索するための上限。
+      model_internal: [init, step, connectionBounded]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -303,6 +308,26 @@ scenarios:
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183
+  SCN-ROU-020:
+    quint_runs: [router_delivery_paths::scatterGatherBroadcastAskSurvivingTest]
+    quint_invariants: [router_delivery_paths::survivingRouteeReplies]
+    quint_actions: [router_delivery_paths::stopRoutee1, router_delivery_paths::stopRoutee14, router_delivery_paths::broadcastAsk]
+    mbt_replays: [mbt-replays/router-delivery-paths.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/scatter_gather_first_completed_spec.rs::group_broadcast_ask_gets_the_surviving_routees_response
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
+  SCN-ROU-021:
+    quint_runs: [router_delivery_paths::noRouterConnectionDeliveryTest]
+    quint_invariants: [router_delivery_paths::connectionPreservesOrder]
+    quint_actions: [router_delivery_paths::sendConnection]
+    mbt_replays: [mbt-replays/router-delivery-paths.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/routing_spec.rs::send_message_to_connection
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94-112
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:222-235
 
 negative_control_runs:
   pool_routee_supervision::suppliedFromConfigSwallowedTest:
@@ -437,6 +462,50 @@ negative_control_runs:
     ears_ids: [EARS-ROU-014]
     breaks: [listeners_order::walkFollowsTheOrder]
     mbt_replays: [mbt-replays/listeners-order-registration-order.json]
+  router_mailbox_selection::bugDropHeadMailboxTest:
+    ears_ids: [EARS-ROU-012]
+    breaks: [router_mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugSkipHeadCheckTest:
+    ears_ids: [EARS-ROU-012]
+    breaks: [router_mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugSkipRouteeDispatcherCheckTest:
+    ears_ids: [EARS-ROU-012]
+    breaks: [router_mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugSkipRouteeActorCheckTest:
+    ears_ids: [EARS-ROU-012]
+    breaks: [router_mailbox_selection::invariant]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugDropRefusedRouteeTest:
+    ears_ids: [EARS-ROU-013]
+    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugIgnoreGrowthRefusalTest:
+    ears_ids: [EARS-ROU-013]
+    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_mailbox_selection::bugUnwindRefusedRouteeQueueTest:
+    ears_ids: [EARS-ROU-013]
+    breaks: [router_mailbox_selection::invariant, router_mailbox_selection::refusedRouteeLeavesNoPool]
+    mbt_replays: [mbt-replays/router-mailbox-selection-mutants.json]
+  router_delivery_paths::bugBroadcastAskStoppedFailsTest:
+    ears_ids: [EARS-ROU-028]
+    breaks: [router_delivery_paths::survivingRouteeReplies]
+    mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
+  router_delivery_paths::bugBroadcastAskDeadRouteeRepliesTest:
+    ears_ids: [EARS-ROU-028]
+    breaks: [router_delivery_paths::survivingRouteeReplies]
+    mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
+  router_delivery_paths::bugNoRouterDropsMessageTest:
+    ears_ids: [EARS-ROU-029]
+    breaks: [router_delivery_paths::connectionPreservesOrder]
+    mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
+  router_delivery_paths::bugNoRouterReordersMessageTest:
+    ears_ids: [EARS-ROU-029]
+    breaks: [router_delivery_paths::connectionPreservesOrder]
+    mbt_replays: [mbt-replays/router-delivery-paths-mutants.json]
 
 source_cases:
   # RoutingSpec.scala (12 cases)
@@ -469,7 +538,7 @@ source_cases:
     scenarios: [SCN-ROU-005]
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
     case: send message to connection
-    gaps: [GAP-ROUTING-005]
+    scenarios: [SCN-ROU-021]
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
     case: throw suitable exception when not configured
     gaps: [GAP-ROUTING-004]
@@ -596,7 +665,7 @@ source_cases:
     scenarios: [SCN-ROU-013]
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
     case: return response, even if one of the actors has stopped
-    gaps: [GAP-ROUTING-010]
+    scenarios: [SCN-ROU-020]
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala
     case: without routees should reply immediately
     other_domain:
@@ -611,11 +680,6 @@ source_cases:
     gaps: [GAP-ROUTING-005]
 
 gaps:
-  - id: GAP-ROUTING-002
-    ears_ids: [EARS-ROU-012, EARS-ROU-013]
-    kind: negative-control-gap
-    issue: "#1541"
-    note: router_mailbox_selection.qnt に not(invariant) を検査する負の対照 run が無く、変異検査は mbt-replays/router-mailbox-selection-mutants.json 側のみ
   - id: GAP-ROUTING-004
     kind: missing-in-quint
     issue: "#1267"
@@ -623,7 +687,7 @@ gaps:
   - id: GAP-ROUTING-005
     kind: missing-in-quint
     issue: "#1541"
-    note: Broadcast・Random・RoundRobin・SmallestMailbox の配信ロジック・管理メッセージ・停止連鎖・Listeners Gossip 配送・NoRouter 接続配送はどの .qnt にも無い
+    note: Broadcast・Random・RoundRobin・SmallestMailbox の配信ロジック・管理メッセージ・停止連鎖・Listeners Gossip 配送はどの .qnt にも無い
   - id: GAP-ROUTING-006
     kind: missing-in-quint
     issue: "#1267"
@@ -636,7 +700,3 @@ gaps:
     kind: missing-in-quint
     issue: "#1267"
     note: DefaultResizer の capacity・rampUp・backoff 評価式および縮小（backoff）遷移は resizable_pool.qnt に無い
-  - id: GAP-ROUTING-010
-    kind: missing-in-quint
-    issue: "#1541"
-    note: 停止済み routee がいる ScatterGather グループに Broadcast を ask し、生存 routee の応答を受ける経路は、Rust の group_broadcast_ask_gets_the_surviving_routees_response が検査する。router_select_reentry.qnt が扱うのは配送まで。

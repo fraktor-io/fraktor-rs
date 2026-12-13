@@ -1,0 +1,17 @@
+{
+  "issue": 148,
+  "behavior": "Negative control runs in router_mailbox_selection.qnt prove that all 7 mailbox-selection and routee-refusal mutants violate invariant (and refusedRouteeLeavesNoPool for routee-refusal mutants), paired with Rust counterexample rejection in router_mailbox_selection_mbt_test.rs",
+  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
+  "module": "router_mailbox_selection",
+  "run": "bugDropHeadMailboxTest",
+  "replay": "router-mailbox-selection-mutants",
+  "evidence": {
+    "operation": "Run quint test on router_mailbox_selection.qnt for all 7 negative runs and replay all 7 counterexamples against ActorSystem in router_mailboxes_reject_the_quint_counterexamples",
+    "observation": "All 7 negative runs pass not(invariant) checks in Quint and all 7 counterexamples are rejected by the real ActorSystem replay",
+    "pending": {
+      "quint": "CI job URL not yet recorded; verified locally via quint test and Apalache verify",
+      "rust": "CI job URL not yet recorded; verified locally via kernel-source-tests",
+      "reach": "CI job URL not yet recorded; verified locally via scripts/check_pr.sh"
+    }
+  }
+}

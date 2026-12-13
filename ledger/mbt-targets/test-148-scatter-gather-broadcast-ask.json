@@ -1,0 +1,17 @@
+{
+  "issue": 148,
+  "behavior": "ScatterGatherFirstCompleted group with a stopped routee receives a Broadcast ask and returns the surviving routee's reply (ScatterGatherFirstCompletedSpec.scala: return response, even if one of the actors has stopped)",
+  "spec": "crates/fraktor-actor/specs/router_delivery_paths.qnt",
+  "module": "router_delivery_paths",
+  "run": "scatterGatherBroadcastAskSurvivingTest",
+  "replay": "router-delivery-paths",
+  "evidence": {
+    "operation": "Spawn numbered routees (1 and 14) under a ScatterGatherFirstCompleted group, broadcast Stop(Some(1)), and ask the group with Broadcast(0)",
+    "observation": "Routee 1 stops, the Broadcast ask completes immediately with routee 14's reply, and Fail-First mutants that drop or misattribute the reply are rejected at broadcastAsk",
+    "pending": {
+      "quint": "CI job URL not yet recorded; verified locally via quint test and Apalache verify",
+      "rust": "CI job URL not yet recorded; verified locally via router_delivery_paths_mbt_rejects_each_mutant",
+      "reach": "CI job URL not yet recorded; verified locally via router_delivery_paths_mbt"
+    }
+  }
+}
