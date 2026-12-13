@@ -567,6 +567,34 @@ class BugPullRequestTests(unittest.TestCase):
         self.assertIn("issue の参照がない", verdict.notes[0])
         self.assert_missing(self.verdict("MBT #1: bug-1\nMBT 対象外 #1: 理由"), "両方がある")
 
+    def test_english_exemption_needs_a_reason_and_its_issue(self):
+        for body in (
+            "MBT Exempt #1: Stateless documentation fix",
+            "- mbt exempt #1: no runtime state transition",
+            "- **MBT Exempt #1**: pure value fix",
+            "- **MBT Exempt #1:** pure value fix",
+        ):
+            with self.subTest(body=body):
+                verdict = self.verdict(body)
+                self.assertEqual(verdict.issues[0].status, "exempt", verdict)
+                self.assertTrue(verdict.passed, verdict)
+        for empty in ("MBT Exempt #1:", "MBT Exempt #1:   ", "- **MBT Exempt #1**:"):
+            with self.subTest(empty=empty):
+                self.assert_missing(self.verdict(empty), "理由がない")
+        for unnumbered in (
+            "MBT Exempt: no state transition",
+            "- mbt exempt: missing number",
+            "- **MBT Exempt**: reason",
+        ):
+            with self.subTest(unnumbered=unnumbered):
+                verdict = self.verdict(unnumbered)
+                self.assertFalse(verdict.passed)
+                self.assertIn("issue の参照がない", verdict.notes[0])
+        self.assert_missing(self.verdict("MBT #1: bug-1\nMBT Exempt #1: reason"), "両方がある")
+        self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
+        fenced = "<!-- MBT Exempt #1: example -->\n```\nMBT Exempt #1: example\n```\nMBT #1: bug-1"
+        self.assertEqual(self.verdict(fenced).issues[0].status, "ok")
+
     def test_examples_in_comments_and_code_blocks_are_ignored(self):
         self.repo.edit(SPEC, "run aTest = init.then(step)", "run aTest = init")
         body = "<!-- MBT 対象外 #1: 例 -->\n```\nMBT 対象外 #1: 例\n```\nMBT #1: bug-1"
@@ -843,7 +871,14 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(self.triage(labels=("bug",))[1], "judge=true\n")
 
     def test_an_mbt_line_for_an_issue_without_the_label_is_judged(self):
-        for body in ("MBT #1: aTest", "MBT 対象外 #1: 文面だけ", "MBT 対象外: 番号なし"):
+        for body in (
+            "MBT #1: aTest",
+            "MBT 対象外 #1: 文面だけ",
+            "MBT 対象外: 番号なし",
+            "MBT Exempt #1: docs only",
+            "- mbt exempt #1: lowercase",
+            "MBT Exempt: unnumbered",
+        ):
             with self.subTest(body=body):
                 self.assertEqual(self.triage(body=body, issues=[issue(1, labels=())])[1], "judge=true\n")
 

@@ -50,9 +50,12 @@ from bug_pr_mbt_routes import (  # noqa: E402
 )
 
 LIST_MARKER = r"^ {0,3}(?:[-*+]\s+|\d+\.\s+)?"
-EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*対象外\s*#(\d+)\b\s*[:：]?\s*(.*)$")
-UNNUMBERED_EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*対象外(?!\s*#\d)")
-CLAIM = re.compile(LIST_MARKER + r"MBT\s*#(\d+)\b\s*[:：]?\s*(.*)$")
+EXEMPTION = re.compile(
+    LIST_MARKER + r"(?:\*\*)?MBT\s*(?:対象外|Exempt\b)(?:\*\*)?\s*#(\d+)\b(?:\*\*)?\s*[:：]?(?:\*\*)?\s*(.*)$",
+    re.IGNORECASE,
+)
+UNNUMBERED_EXEMPTION = re.compile(LIST_MARKER + r"(?:\*\*)?MBT\s*(?:対象外|Exempt\b)(?:\*\*)?(?!\s*#\d)", re.IGNORECASE)
+CLAIM = re.compile(LIST_MARKER + r"(?:\*\*)?MBT(?:\*\*)?\s*#(\d+)\b(?:\*\*)?\s*[:：]?(?:\*\*)?\s*(.*)$", re.IGNORECASE)
 HTML_COMMENT = re.compile(r"<!--[\s\S]*?-->")
 OPENING_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 CLOSING_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*")
@@ -88,7 +91,7 @@ def parse_body(body):
             issue, reason = int(match[1]), match[2].strip()
             exemptions.setdefault(issue, []).append(reason)
         elif UNNUMBERED_EXEMPTION.match(line):
-            problems.append(f"issue の参照がない `MBT 対象外` の行: {line.strip()}")
+            problems.append(f"issue の参照がない `MBT 対象外` / `MBT Exempt` の行: {line.strip()}")
         elif match := CLAIM.match(line):
             names = [name.strip("`'\"。.：:") for name in NAME_SEPARATORS.split(match[2].strip())]
             claims.setdefault(int(match[1]), []).extend(name for name in names if name)
