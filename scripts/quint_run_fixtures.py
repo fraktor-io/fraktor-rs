@@ -3,8 +3,9 @@
 Every fixture step pairs an action from the run's `.then(...)` chain with
 the ITF state it produced. Mutants get their own fixtures and omit the run's
 expectations and any steps they cannot take. A mutant that names the
-invariant term it breaks is also simulated: the spec's `invariant` must fail
-on it right after the named action, and hold on the spec itself.
+invariant term it breaks is also simulated: the spec's `invariant` and that
+term must both fail at the same first state right after the named action, and
+`invariant` must hold on the spec itself.
 
 Run `python3 scripts/quint_run_fixtures.py` to write the fixtures with the
 pinned Quint CLI. Add `--check` to compare them or a fixture name to select one.
@@ -144,9 +145,10 @@ def generate(fixture: Fixture, source: str, runs: tuple[str, ...], mutant: str |
     return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
-def failing_action(fixture: Fixture, spec: Path, invariant: str) -> str | None:
-    """The action after which `invariant` first fails in a seeded simulation of `spec`, or None if it holds."""
+def failing_trace(fixture: Fixture, spec: Path, invariant: str) -> list[dict] | None:
+    """The ITF states up to `invariant`'s first failure in a seeded simulation of `spec`, or None if it holds."""
     itf = spec.parent / "violation.itf.json"
+    itf.unlink(missing_ok=True)
     main_arg = [f"--main={fixture.main}"] if fixture.main else []
     env = {key: value for key, value in os.environ.items() if key != "FORCE_COLOR"}
     env["NO_COLOR"] = "1"
@@ -170,7 +172,7 @@ def failing_action(fixture: Fixture, spec: Path, invariant: str) -> str | None:
     )
     output = result.stdout + result.stderr
     if "[violation]" in output:
-        return json.loads(itf.read_text())["states"][-1]["mbt::actionTaken"]
+        return json.loads(itf.read_text())["states"]
     if result.returncode == 0 and "[ok]" in output:
         return None
     raise SystemExit(f"quint run --invariant={invariant} on {fixture.spec} gave no result:\n{output}")
@@ -184,18 +186,25 @@ def violation_errors(fixture: Fixture) -> list[str]:
     source = (ROOT / fixture.spec).read_text()
     errors = []
     with spec_copy(fixture, source) as spec:
-        if (found := failing_action(fixture, spec, "invariant")) is not None:
-            errors.append(f"{fixture.spec}: invariant must hold, but fails after {found}")
+        if (trace := failing_trace(fixture, spec, "invariant")) is not None:
+            errors.append(f"{fixture.spec}: invariant must hold, but fails after {trace[-1]['mbt::actionTaken']}")
     for mutant in mutants:
         term, action = mutant.violates
         with spec_copy(fixture, mutant.apply(fixture.spec, source)) as spec:
-            for invariant in ("invariant", term):
-                found = failing_action(fixture, spec, invariant)
+            inv_trace = failing_trace(fixture, spec, "invariant")
+            term_trace = failing_trace(fixture, spec, term)
+            for name, trace in (("invariant", inv_trace), (term, term_trace)):
+                found = None if trace is None else trace[-1]["mbt::actionTaken"]
                 if found != action:
                     outcome = "holds" if found is None else f"fails after {found}"
                     errors.append(
-                        f"mutant {mutant.name} of {fixture.spec}: {invariant} must fail after {action}, but {outcome}"
+                        f"mutant {mutant.name} of {fixture.spec}: {name} must fail after {action}, but {outcome}"
                     )
+            if inv_trace is not None and term_trace is not None and inv_trace != term_trace:
+                errors.append(
+                    f"mutant {mutant.name} of {fixture.spec}: {term} fails at step {len(term_trace) - 1} "
+                    f"on a different state than invariant (step {len(inv_trace) - 1})"
+                )
     return errors
 
 

@@ -113,5 +113,90 @@ class GenerateTest(unittest.TestCase):
         )
 
 
+class ViolationErrorsTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for module in (runner, quint_fixtures):
+            self.enterContext(patch.object(module, "ROOT", self.root))
+        self.fixture = quint_fixtures.Fixture(
+            spec="example.qnt",
+            out="example_traces.json",
+            runs=("initTest",),
+            fields=("value",),
+            mutants=(
+                quint_fixtures.Mutant(
+                    name="bad_step", edits=(("initTest = init", "initTest = bad"),), violates=("termA", "readFrame")
+                ),
+            ),
+        )
+        (self.root / self.fixture.spec).write_text(SOURCE)
+        self.quint = self.root / "node_modules/.bin/quint"
+        self.quint.parent.mkdir(parents=True)
+
+    def install_quint_run(self, responses: dict[tuple[bool, str], tuple[int, str, str | None]]):
+        """Fake `quint run` keyed by (is_mutated, invariant_name) -> (rc, stdout, itf_json)."""
+        self.quint.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            f"RESPONSES = {responses!r}\n"
+            "inv = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--invariant='))\n"
+            "itf = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--out-itf='))\n"
+            "spec = Path(sys.argv[-1]).read_text()\n"
+            "is_mutated = 'initTest = bad' in spec\n"
+            "rc, out, payload = RESPONSES[(is_mutated, inv)]\n"
+            "if payload is not None:\n"
+            "    Path(itf).write_text(payload)\n"
+            "print(out)\n"
+            "sys.exit(rc)\n"
+        )
+        self.quint.chmod(0o755)
+
+    def test_accepts_when_term_fails_at_same_first_state_as_invariant(self):
+        trace = '{"states":[{"value":0,"mbt::actionTaken":"init"},{"value":1,"mbt::actionTaken":"readFrame"}]}'
+        self.install_quint_run(
+            {
+                (False, "invariant"): (0, "[ok] No violation found", None),
+                (True, "invariant"): (1, "[violation] Found an issue", trace),
+                (True, "termA"): (1, "[violation] Found an issue", trace),
+            }
+        )
+        self.assertEqual(runner.violation_errors(self.fixture), [])
+
+    def test_rejects_when_term_fails_at_later_step_with_same_action(self):
+        inv_trace = '{"states":[{"value":0,"mbt::actionTaken":"init"},{"value":1,"mbt::actionTaken":"readFrame"}]}'
+        term_trace = (
+            '{"states":[{"value":0,"mbt::actionTaken":"init"},'
+            '{"value":1,"mbt::actionTaken":"readFrame"},'
+            '{"value":2,"mbt::actionTaken":"readFrame"}]}'
+        )
+        self.install_quint_run(
+            {
+                (False, "invariant"): (0, "[ok] No violation found", None),
+                (True, "invariant"): (1, "[violation] Found an issue", inv_trace),
+                (True, "termA"): (1, "[violation] Found an issue", term_trace),
+            }
+        )
+        errors = runner.violation_errors(self.fixture)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("termA", errors[0])
+        self.assertIn("different state", errors[0])
+
+    def test_rejects_when_term_fails_at_same_step_count_but_different_state(self):
+        inv_trace = '{"states":[{"value":0,"mbt::actionTaken":"init"},{"value":1,"mbt::actionTaken":"readFrame"}]}'
+        term_trace = '{"states":[{"value":0,"mbt::actionTaken":"init"},{"value":99,"mbt::actionTaken":"readFrame"}]}'
+        self.install_quint_run(
+            {
+                (False, "invariant"): (0, "[ok] No violation found", None),
+                (True, "invariant"): (1, "[violation] Found an issue", inv_trace),
+                (True, "termA"): (1, "[violation] Found an issue", term_trace),
+            }
+        )
+        errors = runner.violation_errors(self.fixture)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("termA", errors[0])
+        self.assertIn("different state", errors[0])
+
+
 if __name__ == "__main__":
     unittest.main()
