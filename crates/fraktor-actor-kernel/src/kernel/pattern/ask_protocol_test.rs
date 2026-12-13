@@ -623,6 +623,9 @@ fn timeout_watcher_receives_terminated_after_replier_is_dropped_before_dispatch(
   );
   assert!(watched.lock().unwrap().is_empty(), "watcher notice must be queued asynchronously on timeout");
 
+  // Drop the AskHandle as well so no external handle retains future.address
+  // before the queued watcher notification runs.
+  drop(future);
   dispatcher.drain();
   assert_eq!(
     watched.lock().unwrap().len(),

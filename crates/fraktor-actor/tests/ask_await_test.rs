@@ -188,6 +188,37 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
       "{name}: the piped recipient must receive Status::failure(AskTimeoutException) on the dispatcher"
     );
   }
+
+  // Also verify post-timeout pipe_to directly: no deadline timer is armed for
+  // an already-expired ask, so synchronous delivery would block this thread.
+  let (release_tx, release_rx) = mpsc::channel::<()>();
+  let (done_tx, done_rx) = mpsc::channel::<bool>();
+  let release_rx = Mutex::new(release_rx);
+  let late_recipient = system.function_ref("late_pipe_to", move |_: Option<&ActorRef>, message: Message| {
+    let _released = release_rx.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(dilated(WAIT));
+    let is_timeout = message
+      .downcast_ref::<Status>()
+      .and_then(Status::cause)
+      .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some());
+    let _sent = done_tx.send(is_timeout);
+  });
+  let late_future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(20))));
+  assert!(
+    matches!(late_future.try_await_result(dilated(WAIT)), Err(AskError::AskTimedOut(_))),
+    "late_future must expire before pipe_to"
+  );
+  let before_pipe = Instant::now();
+  late_future.pipe_to(late_recipient);
+  assert!(
+    before_pipe.elapsed() < dilated(Duration::from_secs(1)),
+    "post-timeout pipe_to must dispatch asynchronously without waiting for the blocked handler"
+  );
+  let _sent = release_tx.send(());
+  assert_eq!(
+    done_rx.recv_timeout(dilated(WAIT)),
+    Ok(true),
+    "late_pipe_to must receive Status::failure(AskTimeoutException) on the dispatcher"
+  );
   drop(system.terminate_and_run());
 }
 

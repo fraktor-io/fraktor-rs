@@ -173,8 +173,7 @@ private theorem pipe_preserves_received (p : Spec.Piped) (outcome : Spec.Outcome
     Spec.received (Spec.pipe p outcome) outcome := by
   rcases hrec with ⟨htot, hfail, hq, hrep⟩
   simp [hunpiped] at htot hfail hrep
-  have hf : p.failures = 0 := by omega
-  have hqz : p.queued = 0 := by omega
+  rcases hfail with ⟨hf, hqz⟩
   cases outcome <;>
     simp [Spec.received, Spec.pipe, Spec.deliver, Spec.isFailureOutcome, hunpiped, hrep, hf, hqz]
 
@@ -193,8 +192,7 @@ private theorem deliver_from_pending_preserves_received (p : Spec.Piped) (target
     Spec.received (if p.piped then Spec.deliver p target else p) target := by
   rcases hrec with ⟨htot, hfail, hq, hrep⟩
   simp [Spec.isFailureOutcome] at htot hfail hrep
-  have hf : p.failures = 0 := by omega
-  have hqz : p.queued = 0 := by omega
+  rcases hfail with ⟨hf, hqz⟩
   cases target <;> try exact absurd rfl htarget
   all_goals
     cases hp : p.piped <;>
