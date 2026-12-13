@@ -20,6 +20,7 @@ FIXTURE = stream_fixture(
             name="keep_left_selects_right",
             edits=(("    values' = [values[0]],", "    values' = [values[1]],"),),
             runs=("keepLeftTraversalReplayTest",),
+            violates=("keepSelectionMatchesPekko", "keepLeft"),
         ),
     ),
 )
