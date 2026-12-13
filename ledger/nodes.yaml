@@ -9837,10 +9837,10 @@ nodes:
     module: actor-typed-tests
     class: RoutersSpec
     test_cases_approx: 9
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典9件のうち pool の4件（L50, L86, L114, L128）を routers_spec.rs に移して通る（#2626）。残る group の5件（L163, L188, L202, L248, L263）は receptionist と ServiceKey（#1338）を待ち、#2626 の2段目で移す。'
+    reason: 'All 9 cases (4 pool cases L50/L86/L114/L128 and 5 group cases L163/L188/L202/L248/L263) ported to routers_spec.rs and passing (#134).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['thread-sleep']
@@ -9849,13 +9849,14 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 4
-    passing: 4
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/routers_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/RoutersTest.java
   name: actor-typed-tests:RoutersTest
   kind: test

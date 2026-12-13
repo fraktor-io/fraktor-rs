@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! 1:1 real-path MBT replay of `crates/fraktor-actor-typed/specs/typed_group_router.qnt`
+//! (#134) against `Routers::group` on `ActorTestKit`, plus negative controls.
+
+use std::{
+  collections::BTreeMap,
+  panic::{self, AssertUnwindSafe},
+  sync::Arc,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::ActorRef as ClassicActorRef,
+    supervision::ActorError,
+    Actor as ClassicActor, ActorContext as ClassicActorContext, Dropped as ClassicDropped, Props as ClassicProps,
+  },
+  event::EventClass,
+  message::Message,
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::Behaviors,
+  eventstream::Dropped,
+  internal::actor_ref::ActorRefImpl,
+  receptionist::{Listing, Receptionist, Registered, ServiceKey},
+  routing::Routers,
+};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use serde::Deserialize;
+
+const WARMUP_MSG: &str = "__warmup__";
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Frame {
+  action: String,
+  phase: String,
+  last_delivered: i64,
+  delivered_count: usize,
+  dropped_no_routees: usize,
+  dropped_stash_full: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ObservedEvent {
+  Delivered(i64),
+  DroppedNoRoutees,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Observed {
+  phase: String,
+  last_delivered: i64,
+  delivered_count: usize,
+  dropped_no_routees: usize,
+  dropped_stash_full: usize,
+}
+
+impl Observed {
+  fn of(frame: &Frame) -> Self {
+    Self {
+      phase: frame.phase.clone(),
+      last_delivered: frame.last_delivered,
+      delivered_count: frame.delivered_count,
+      dropped_no_routees: frame.dropped_no_routees,
+      dropped_stash_full: frame.dropped_stash_full,
+    }
+  }
+}
+
+/// Wraps a local routee reference with a synthetic remote address so
+/// `prefer_local_routees` can be exercised on a single-node `ActorTestKit`.
+struct RemoteAddressRef {
+  delegate: ActorRef<String>,
+  path: ActorPath,
+}
+
+impl RemoteAddressRef {
+  fn wrap(delegate: ActorRef<String>, name: &str) -> ActorRef<String> {
+    let address = Address::with_host_port("pekko", "Remote", "10.0.0.2", 25520);
+    let path = RootActorPath::new(address).with_child("user").with_child(name);
+    ActorRef::new(Arc::new(Self { delegate, path }))
+  }
+}
+
+impl ActorRefImpl<String> for RemoteAddressRef {
+  fn tell(&self, message: String) {
+    self.delegate.tell(message);
+  }
+
+  fn path(&self) -> &ActorPath {
+    &self.path
+  }
+
+  fn uid(&self) -> i32 {
+    self.delegate.uid()
+  }
+
+  fn classic_ref(&self) -> Option<ClassicActorRef> {
+    self.delegate.classic_ref()
+  }
+}
+
+fn parse_bool_arg(action: &str) -> bool {
+  let inner = action
+    .strip_prefix("initWith(")
+    .and_then(|rest| rest.strip_suffix(')'))
+    .unwrap_or_else(|| panic!("expected initWith(<bool>), got {action}"));
+  match inner {
+    | "true" => true,
+    | "false" => false,
+    | other => panic!("unexpected bool argument: {other}"),
+  }
+}
+
+fn parse_id_set(set_expr: &str) -> Vec<usize> {
+  let inner = set_expr
+    .trim()
+    .strip_prefix("Set(")
+    .and_then(|rest| rest.strip_suffix(')'))
+    .unwrap_or_else(|| panic!("expected Set(...), got {set_expr}"));
+  if inner.trim().is_empty() {
+    return Vec::new();
+  }
+  inner
+    .split(',')
+    .map(|item| item.trim().parse::<usize>().unwrap_or_else(|err| panic!("bad routee id {item}: {err}")))
+    .collect()
+}
+
+fn parse_listing_args(action: &str) -> (Vec<usize>, Vec<usize>) {
+  let inner = action
+    .strip_prefix("receiveListing(")
+    .and_then(|rest| rest.strip_suffix(')'))
+    .unwrap_or_else(|| panic!("expected receiveListing(...), got {action}"));
+  let split_at = inner.find("),").unwrap_or_else(|| panic!("expected two Set args in {action}"));
+  let reachable = parse_id_set(&inner[..=split_at]);
+  let all = parse_id_set(&inner[split_at + 2..]);
+  (reachable, all)
+}
+
+struct DroppedForwarder {
+  events: ActorRef<ObservedEvent>,
+  warmup_ref: ActorRef<()>,
+}
+
+impl ClassicActor for DroppedForwarder {
+  fn receive(&mut self, _ctx: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(classic) = message.downcast_ref::<ClassicDropped>() {
+      let dropped = Dropped::from_classic(classic.clone());
+      let is_warmup = dropped.with_message::<String, bool>(|text| text == WARMUP_MSG).unwrap_or(false);
+      if is_warmup {
+        self.warmup_ref.tell(());
+      } else {
+        self.events.tell(ObservedEvent::DroppedNoRoutees);
+      }
+    }
+    Ok(())
+  }
+}
+
+fn attach_dropped_forwarder(kit: &ActorTestKit, events: ActorRef<ObservedEvent>) -> TestProbe<()> {
+  let warmup_probe = kit.create_test_probe::<()>();
+  let warmup_ref = warmup_probe.actor_ref().clone();
+  let props = ClassicProps::new(move || DroppedForwarder { events: events.clone(), warmup_ref: warmup_ref.clone() });
+  let classic_forwarder = kit
+    .system()
+    .classic()
+    .downgrade()
+    .system_actor_of(props, "typedGroupRouterMbtDroppedForwarder")
+    .expect("dropped forwarder actor starts");
+  assert!(kit.system().classic().event_stream().subscribe(Some(classic_forwarder), EventClass::of::<ClassicDropped>()));
+  warmup_probe
+}
+
+fn spawn_routees(kit: &ActorTestKit, events: &ActorRef<ObservedEvent>) -> [ActorRef<String>; 3] {
+  let r0 = spawn_routee(kit, "routee-0", 0, events.clone());
+  let r1 = spawn_routee(kit, "routee-1", 1, events.clone());
+  let r2_local = spawn_routee(kit, "routee-2", 2, events.clone());
+  let r2 = RemoteAddressRef::wrap(r2_local, "routee-2");
+  [r0, r1, r2]
+}
+
+fn spawn_routee(kit: &ActorTestKit, name: &str, id: i64, events: ActorRef<ObservedEvent>) -> ActorRef<String> {
+  kit.spawn_named(
+    Behaviors::receive_message(move |_msg: String| {
+      events.tell(ObservedEvent::Delivered(id));
+      Behaviors::same()
+    }),
+    name,
+  )
+}
+
+fn replay_run(run_name: &str, frames: &[Frame]) {
+  let kit = ActorTestKit::new(&format!("TypedGroupRouterMbt-{run_name}"));
+  let events_probe = kit.create_test_probe::<ObservedEvent>();
+  let warmup_probe = attach_dropped_forwarder(&kit, events_probe.actor_ref().clone());
+  let routees = spawn_routees(&kit, events_probe.actor_ref());
+
+  let prefer_local = parse_bool_arg(&frames[0].action);
+  let key = ServiceKey::<String>::new(format!("mbt-{run_name}"));
+  let has_initial_sends =
+    frames.iter().skip(1).take_while(|f| !f.action.starts_with("receiveListing(")).any(|f| f.action == "send");
+
+  let router = if has_initial_sends {
+    let first_listing =
+      frames.iter().find(|f| f.action.starts_with("receiveListing(")).expect("initial-send run must have a listing");
+    let (reachable, _) = parse_listing_args(&first_listing.action);
+    let reg_probe = kit.create_test_probe::<Registered>();
+    for id in reachable {
+      kit.system().receptionist().tell(Receptionist::register_with_reply(
+        &key,
+        routees[id].clone(),
+        reg_probe.actor_ref().clone(),
+      ));
+      let _ack = reg_probe.receive_message();
+    }
+    kit.spawn(Routers::group(key.clone()).with_round_robin_routing_prefer_local(prefer_local).into())
+  } else {
+    let router = kit.spawn(Routers::group(key.clone()).with_round_robin_routing_prefer_local(prefer_local).into());
+    // Wait until LocalReceptionist has delivered its initial empty listing so
+    // subsequent synthetic listings drive the active GroupRouterImpl directly.
+    router.tell(WARMUP_MSG.to_owned());
+    warmup_probe.expect_message(());
+    router
+  };
+
+  let mut state = Observed {
+    phase: "initial".to_owned(),
+    last_delivered: -1,
+    delivered_count: 0,
+    dropped_no_routees: 0,
+    dropped_stash_full: 0,
+  };
+  assert_eq!(state, Observed::of(&frames[0]), "{run_name} step 0");
+
+  let mut pending_initial_sends: usize = 0;
+
+  for (step, frame) in frames.iter().enumerate().skip(1) {
+    if frame.action == "send" {
+      router.tell(format!("msg-{step}"));
+      if state.phase == "initial" {
+        pending_initial_sends += 1;
+        state.last_delivered = -1;
+      } else {
+        match events_probe.receive_message() {
+          | ObservedEvent::Delivered(id) => {
+            state.last_delivered = id;
+            state.delivered_count += 1;
+          },
+          | ObservedEvent::DroppedNoRoutees => {
+            state.last_delivered = -1;
+            state.dropped_no_routees += 1;
+          },
+        }
+      }
+    } else if frame.action.starts_with("receiveListing(") {
+      let (reachable_ids, all_ids) = parse_listing_args(&frame.action);
+      if state.phase == "initial" && has_initial_sends {
+        state.phase = "active".to_owned();
+        state.last_delivered = -1;
+        for _ in 0..pending_initial_sends {
+          match events_probe.receive_message() {
+            | ObservedEvent::Delivered(id) => {
+              state.last_delivered = id;
+              state.delivered_count += 1;
+            },
+            | ObservedEvent::DroppedNoRoutees => {
+              state.last_delivered = -1;
+              state.dropped_no_routees += 1;
+            },
+          }
+        }
+        pending_initial_sends = 0;
+      } else {
+        let reachable: Vec<ActorRef<String>> = reachable_ids.into_iter().map(|id| routees[id].clone()).collect();
+        let all: Vec<ActorRef<String>> = all_ids.into_iter().map(|id| routees[id].clone()).collect();
+        router.unsafe_upcast::<Listing>().tell(Listing::with_reachability(&key, reachable, all, true));
+        state.phase = "active".to_owned();
+        state.last_delivered = -1;
+      }
+    } else {
+      panic!("unexpected action in {run_name} step {step}: {}", frame.action);
+    }
+
+    assert_eq!(state, Observed::of(frame), "{run_name} step {step} ({})", frame.action);
+  }
+}
+
+fn replay_fixture(json: &str) {
+  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(json).expect("valid fixture json");
+  for (name, frames) in &runs {
+    replay_run(name, frames);
+  }
+}
+
+#[test]
+fn typed_group_router_replays_the_runs() {
+  replay_fixture(include_str!("typed_group_router_traces.json"));
+}
+
+#[test]
+fn typed_group_router_rejects_ignoring_prefer_local() {
+  let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    replay_fixture(include_str!("typed_group_router_ignores_prefer_local_traces.json"));
+  }));
+  assert!(result.is_err(), "mutant ignoring prefer_local_routees must fail replay");
+}
+
+#[test]
+fn typed_group_router_rejects_skipping_unreachable_fallback() {
+  let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    replay_fixture(include_str!("typed_group_router_skips_unreachable_fallback_traces.json"));
+  }));
+  assert!(result.is_err(), "mutant skipping unreachable fallback must fail replay");
+}
+
+#[test]
+fn typed_group_router_rejects_routing_unreachable_over_reachable() {
+  let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    replay_fixture(include_str!("typed_group_router_routes_unreachable_over_reachable_traces.json"));
+  }));
+  assert!(result.is_err(), "mutant routing unreachable over reachable must fail replay");
+}
+
+#[test]
+fn typed_group_router_rejects_dropping_initial_messages() {
+  let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    replay_fixture(include_str!("typed_group_router_drops_initial_messages_traces.json"));
+  }));
+  assert!(result.is_err(), "mutant dropping initial messages must fail replay");
+}

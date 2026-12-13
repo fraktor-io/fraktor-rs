@@ -16,10 +16,10 @@
 
 //! Ported from Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/RoutersSpec.scala`
-//! (#2626): the pool cases. The group cases wait for the receptionist (#1338).
+//! (#134): all 4 pool cases and 5 group cases.
 //!
 //! Pekko runs the spec with `pekko.loglevel=debug`; the port sets the event
-//! stream of the test kit's system to `Debug`. A pool router is a behavior in
+//! stream of the test kit's system to `Debug`. A router is a behavior in
 //! Pekko; here it converts into one with `Behavior::from`.
 
 use std::{
@@ -28,6 +28,8 @@ use std::{
     atomic::{AtomicI32, Ordering},
     Arc,
   },
+  thread,
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, logging::LogLevel as KernelLogLevel};
@@ -35,9 +37,11 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
+  internal::routing::{GroupRouterImpl, RoundRobinLogic},
+  receptionist::{Listing, Receptionist, ServiceKey},
   routing::Routers,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestKitSettings};
 
 fn debug_kit(name: &str) -> ActorTestKit {
   let kit = ActorTestKit::new(name);
@@ -199,4 +203,140 @@ fn the_router_pool_must_support_broadcast() {
   pool.tell(Cmd::ReplyWithAck);
   let _path = probe.receive_message();
   probe.expect_no_message();
+}
+
+const RECEPTIONIST_DELAY_MS: u64 = 250;
+
+// "The router group" must "route messages across routees registered to the
+// receptionist" (RoutersSpec.scala:163-186).
+#[test]
+fn the_router_group_must_route_messages_across_routees_registered_to_the_receptionist() {
+  let kit = debug_kit("RoutersSpecGroupRoute");
+  let service_key = ServiceKey::<String>::new("group-routing-1");
+  let probe = kit.create_test_probe::<String>();
+  let reply = probe.actor_ref().clone();
+  let routee_behavior: Behavior<String> = Behaviors::receive_message(move |message: String| {
+    reply.tell(message);
+    Behaviors::same()
+  });
+
+  for n in 0..4 {
+    let routee = kit.spawn_named(routee_behavior.clone(), &format!("group-1-routee-{n}"));
+    kit.system().receptionist().tell(Receptionist::register(&service_key, routee));
+  }
+
+  let group = kit.spawn_named(Routers::group(service_key).into(), "group-router-1");
+
+  // ok to do right away
+  for n in 0..4 {
+    let message = format!("message-{n}");
+    group.tell(message.clone());
+    probe.expect_message(message);
+  }
+
+  kit.stop(&group);
+}
+
+// "The router group" must "publish Dropped messages when there are no routees
+// available" (RoutersSpec.scala:188-200).
+#[test]
+fn the_router_group_must_publish_dropped_messages_when_there_are_no_routees_available() {
+  let kit = debug_kit("RoutersSpecGroupDropped");
+  let service_key = ServiceKey::<String>::new("group-routing-2");
+  let group = kit.spawn_named(Routers::group(service_key).into(), "group-router-2");
+  let probe = kit.create_dropped_message_probe();
+
+  for n in 0..4 {
+    group.tell(format!("message-{n}"));
+    let _dropped = probe.receive_message();
+  }
+
+  kit.stop(&group);
+}
+
+// "The router group" must "handle a changing set of routees"
+// (RoutersSpec.scala:202-246).
+#[test]
+fn the_router_group_must_handle_a_changing_set_of_routees() {
+  let kit = debug_kit("RoutersSpecGroupChanging");
+  let service_key = ServiceKey::<String>::new("group-routing-3");
+  let probe = kit.create_test_probe::<String>();
+  let routee_behavior = stops_on_stop(probe.actor_ref().clone());
+
+  let ref1 = kit.spawn_named(routee_behavior.clone(), "group-3-routee-1");
+  kit.system().receptionist().tell(Receptionist::register(&service_key, ref1));
+
+  let ref2 = kit.spawn_named(routee_behavior.clone(), "group-3-routee-2");
+  kit.system().receptionist().tell(Receptionist::register(&service_key, ref2.clone()));
+
+  let ref3 = kit.spawn_named(routee_behavior, "group-3-routee-3");
+  kit.system().receptionist().tell(Receptionist::register(&service_key, ref3));
+
+  let group = kit.spawn_named(Routers::group(service_key).into(), "group-router-3");
+
+  // give the group a little time to get a listing from the receptionist
+  let delay = TestKitSettings::new().dilated(Duration::from_millis(RECEPTIONIST_DELAY_MS));
+  thread::sleep(delay);
+
+  for n in 0..4 {
+    let message = format!("message-{n}");
+    group.tell(message.clone());
+    probe.expect_message(message);
+  }
+
+  ref2.tell("stop".to_owned());
+
+  // give the group a little time to get an updated listing from the receptionist
+  thread::sleep(delay);
+
+  for n in 0..4 {
+    let message = format!("message-{n}");
+    group.tell(message.clone());
+    probe.expect_message(message);
+  }
+
+  kit.stop(&group);
+}
+
+// "The router group" must "not route to unreachable when there are reachable"
+// (RoutersSpec.scala:248-261).
+#[test]
+fn the_router_group_must_not_route_to_unreachable_when_there_are_reachable() {
+  let kit = debug_kit("RoutersSpecGroupReachable");
+  let service_key = ServiceKey::<String>::new("group-routing-4");
+  let router = kit.spawn(GroupRouterImpl::behavior(service_key.clone(), false, Box::new(RoundRobinLogic::new()), true));
+
+  let reachable_probe = kit.create_test_probe::<String>();
+  let unreachable_probe = kit.create_test_probe::<String>();
+  router.unsafe_upcast::<Listing>().tell(Listing::with_reachability(
+    &service_key,
+    [reachable_probe.actor_ref().clone()],
+    [unreachable_probe.actor_ref().clone()],
+    false,
+  ));
+  router.tell("one".to_owned());
+  router.tell("two".to_owned());
+  reachable_probe.expect_message("one".to_owned());
+  reachable_probe.expect_message("two".to_owned());
+}
+
+// "The router group" must "route to unreachable when there are no reachable"
+// (RoutersSpec.scala:263-277).
+#[test]
+fn the_router_group_must_route_to_unreachable_when_there_are_no_reachable() {
+  let kit = debug_kit("RoutersSpecGroupUnreachable");
+  let service_key = ServiceKey::<String>::new("group-routing-4");
+  let router = kit.spawn(GroupRouterImpl::behavior(service_key.clone(), false, Box::new(RoundRobinLogic::new()), true));
+
+  let unreachable_probe = kit.create_test_probe::<String>();
+  router.unsafe_upcast::<Listing>().tell(Listing::with_reachability(
+    &service_key,
+    Vec::<ActorRef<String>>::new(),
+    [unreachable_probe.actor_ref().clone()],
+    true,
+  ));
+  router.tell("one".to_owned());
+  router.tell("two".to_owned());
+  unreachable_probe.expect_message("one".to_owned());
+  unreachable_probe.expect_message("two".to_owned());
 }
