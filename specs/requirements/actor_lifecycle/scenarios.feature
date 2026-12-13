@@ -12,7 +12,7 @@
   シナリオ: isTerminated と whenTerminated がルートガーディアンの終了と同期して遷移する
     前提 稼働中の ActorSystem がある
     もし terminate を呼び終了が完了する
-    ならば 要求前は未終了であり完了後に isTerminated と whenTerminated が同期してルートガーディアンの Terminated を返す
+    ならば 要求前は未終了であり、完了後に isTerminated が true を返し whenTerminated が同期してルートガーディアンの Terminated ペイロードで完了する
 
   @SCN-LC-003 @EARS-LC-003 @status:reverse-draft
   シナリオ: Settings.toString が username と user home を秘匿する
@@ -21,10 +21,10 @@
     ならば 出力文字列に username と user home が含まれない
 
   @SCN-LC-004 @EARS-LC-004 @status:reverse-draft
-  シナリオ: 終了コールバックが登録の逆順で実行され終了後の登録は拒否される
+  シナリオ: 終了コールバックが登録の逆順で実行され封鎖後および終了後の登録は拒否される
     前提 ActorSystem に複数の終了コールバックが登録されている
-    もし システムが終了し終了中および終了後に追加登録を試みる
-    ならば 受理済みコールバックは登録の逆順で一度だけ実行され、終了後の登録は拒否されてロック外で破棄される
+    もし システムが終了し、コールバック連鎖の封鎖前後および終了後に追加登録を試みる
+    ならば 封鎖前に受理されたコールバックは登録の逆順で一度だけ実行され、封鎖後および終了後の登録は拒否されてロック外で破棄される
 
   @SCN-LC-005 @EARS-LC-005 @status:reverse-draft
   シナリオ: whenTerminated はすべての終了コールバックが戻ったあとに完了する
@@ -72,7 +72,7 @@
   シナリオ: カスタムユーザーガーディアンが外部生成を拒否し停止・失敗時にシステムを順序終了する
     前提 カスタムユーザーガーディアンを持つ ActorSystem が稼働している
     もし 外部からトップレベル生成を試みるか、ガーディアンが自発停止・PoisonPill・失敗・terminate で終了する
-    ならば 外部生成は常に拒否され、ルートガーディアンを失敗させずに順序どおりシステムが終了する
+    ならば 外部生成はシステムを終了せず常に拒否（UnsupportedOperationException）され、ガーディアンの終了に対してはルートガーディアンを失敗させずに順序どおりシステムが終了する
 
   @SCN-LC-013 @EARS-LC-011 @status:reverse-draft
   シナリオ: CoordinatedShutdown がフェーズの DAG をトポロジカル整列し循環を拒否する
@@ -117,10 +117,10 @@
     ならば 成功時は preStart 前に子を参照でき、失敗時はフックを呼ばず孤児を回収してから名前を再利用できる
 
   @SCN-LC-020 @EARS-LC-016 @status:reverse-draft
-  シナリオ: 子アクター終了時の handleChildTerminated が実行中および待機中の兄弟をすべて見せる
-    前提 親アクターに複数の子があり一部が receive 実行中またはキュー待機中である
-    もし 1 体の子が終了し親が handleChildTerminated を処理する
-    ならば 終了済みの子は除かれ、実行中およびキュー待機中の兄弟アクターがすべて参照できる
+  シナリオ: 子アクター終了時の handleChildTerminated が実行中および終了通知待機中の兄弟をすべて見せる
+    前提 親アクターに複数の子があり、他方の兄弟が receive 実行中または終了通知のキュー待機中である
+    もし 1 体の子の終了通知に対して親が handleChildTerminated を処理する
+    ならば 現在処理中の終了した子のみが除かれ、receive 実行中または終了通知がキュー待機中の兄弟アクターは children に残り参照できる
 
   @SCN-LC-021 @EARS-LC-017 @status:reverse-draft
   シナリオ: CoordinatedShutdown の OS および JVM 終了フック登録と解除

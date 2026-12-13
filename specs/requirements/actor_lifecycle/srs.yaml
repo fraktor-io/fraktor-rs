@@ -35,11 +35,12 @@ requirements:
 - id: SRS-LC-003
   parent: SRS-LC-000
   title: System termination ordering, callbacks, hooks, and receive reentry
-  description: Run registered termination callbacks in reverse order before completing whenTerminated, reject callback registration once termination begins or finishes, stop user, system, and root guardians in order, defer termination requested from receive until return, and preserve the stopped actor as sender for deferred replies.
+  description: Run registered termination callbacks in reverse order before completing whenTerminated, allow callback registration during shutdown until the callback chain is sealed and reject registrations thereafter, stop user, system, and root guardians in order, defer termination requested from receive until return, and preserve the stopped actor as sender for deferred replies.
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-685
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1135
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-289
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
 - id: SRS-LC-004
@@ -74,7 +75,7 @@ requirements:
 - id: SRS-LC-007
   parent: SRS-LC-000
   title: Constructor child registration and child termination sibling visibility
-  description: Make constructor-created children available before preStart, skip lifecycle hooks and clean up orphans on constructor failure before name reuse, and expose all remaining running and queued siblings to handleChildTerminated without the terminated child.
+  description: Make constructor-created children available before preStart, skip lifecycle hooks and clean up orphans on constructor failure before name reuse, and expose all remaining siblings (both those executing receive and stopped siblings whose termination notifications are still queued) to handleChildTerminated while excluding only the child currently being processed.
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:132-295

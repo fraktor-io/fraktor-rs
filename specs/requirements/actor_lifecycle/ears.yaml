@@ -12,7 +12,7 @@ requirements:
 - id: EARS-LC-002
   parent: SRS-LC-001
   pattern: event_driven
-  text: ActorSystemの終了が完了したとき、ActorSystemはisTerminatedとwhenTerminatedを同期して完了させルートガーディアンのTerminatedペイロードを返さなければならない。
+  text: ActorSystemの終了が完了したとき、ActorSystemはisTerminatedをtrueに遷移させ同期してwhenTerminatedをルートガーディアンのTerminatedペイロードで完了させなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
@@ -28,11 +28,12 @@ requirements:
 - id: EARS-LC-004
   parent: SRS-LC-003
   pattern: event_driven
-  text: 終了コールバックを実行または終了後に登録しようとしたとき、ActorSystemは登録の逆順でコールバックを実行し終了開始後や完了後の登録を拒否してロック外で破棄しなければならない。
+  text: 終了コールバックを実行または登録しようとしたとき、ActorSystemはコールバック連鎖が封じられる前の終了処理中の登録を受理して登録の逆順で実行し、封じられた後および完了後の登録を拒否してロック外で破棄しなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:650-665
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1115-1119
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:215-235
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
 - id: EARS-LC-005
@@ -80,10 +81,10 @@ requirements:
 - id: EARS-LC-010
   parent: SRS-LC-004
   pattern: unwanted
-  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたかガーディアンが停止・失敗した場合、ActorSystemは外部生成を拒否しルートガーディアンを失敗させずに順序どおりシステムを終了しなければならない。
+  text: もしカスタムユーザーガーディアン構成で外部からトップレベルアクターを生成しようとしたか、またはカスタムユーザーガーディアンが停止・失敗した場合、ActorSystemは外部生成に対してシステムを終了せず拒否（UnsupportedOperationException）する一方、ガーディアンの停止・失敗に対してはルートガーディアンを失敗させずに順序どおりシステムを終了しなければならない。
   status: reverse-draft
   sources:
-  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-967
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:331-337
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:394-411
 - id: EARS-LC-011
@@ -131,7 +132,7 @@ requirements:
 - id: EARS-LC-016
   parent: SRS-LC-007
   pattern: event_driven
-  text: 子アクターが終了してhandleChildTerminatedが呼ばれたとき、親アクターは終了済みの子を除外し実行中およびキュー待機中の兄弟アクターをすべて参照できなければならない。
+  text: 子アクターの終了通知でhandleChildTerminatedが呼ばれたとき、親アクターは現在処理中の終了した子のみを除外しreceive実行中および終了通知がキュー待機中の兄弟アクターをすべてchildrenとして参照できなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
