@@ -33,9 +33,12 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::PoolKind;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::RouterConfig;
+use crate::kernel::actor::SuppressedDeadLetter;
+use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -687,6 +690,47 @@ fn a_selection_from_a_path_that_resolved_to_no_actor_reaches_dead_letters_instea
 
   assert!(seen.lock().is_empty(), "an actor got a message through a missing anchor: {:?}", seen.lock());
   assert_eq!(*generations.dead.lock(), ["/user/p/missing", "/user/p/missing"]);
+}
+
+#[test]
+fn empty_local_anchor_with_elements_preserves_dead_letter_and_suppressed_recipient() {
+  struct SuppressedRecorder {
+    recipients: Arc<spin::Mutex<Vec<String>>>,
+  }
+  impl Actor for SuppressedRecorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
+        self.recipients.lock().push(suppressed.recipient().path().to_string_without_address());
+      }
+      Ok(())
+    }
+  }
+
+  let mut generations = Generations::new();
+  let suppressed_recipients = Arc::new(spin::Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&suppressed_recipients);
+  let suppressed_recorder =
+    generations.system.actor_of(Props::new(move || SuppressedRecorder { recipients: Arc::clone(&recorded) }));
+  assert!(
+    generations.system.event_stream().subscribe(Some(suppressed_recorder), EventClass::of::<SuppressedDeadLetter>()),
+    "the suppressed dead letter recorder subscribes"
+  );
+  generations.system.run_until_idle();
+
+  let seen = Arc::new(spin::Mutex::new(Vec::new()));
+  let (parent, _child) = spawn_family(&mut generations, &seen);
+  let missing = generations.system.resolve_actor_ref(&parent.path().with_child("missing"));
+
+  let selection = ActorSelection::from_path(missing.clone(), "child");
+  selection.tell(PoisonPill, parent.clone());
+  let inner_dead = DeadLetter::new("nested", parent.clone(), missing);
+  selection.tell(inner_dead, parent.clone());
+  selection.tell("ping", parent);
+  generations.system.run_until_idle();
+
+  assert!(seen.lock().is_empty(), "no actor should receive messages through a missing anchor");
+  assert_eq!(*suppressed_recipients.lock(), ["/user/p/missing", "/user/p/missing"]);
+  assert_eq!(*generations.dead.lock(), ["/user/p/missing"]);
 }
 #[cfg(feature = "blocking-api")]
 #[test]

@@ -288,8 +288,12 @@ impl ActorSelection {
   /// Sends an already-boxed `message` to the actor(s) this selection resolves
   /// to, naming `sender` as the sender.
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
-    if self.inner.elements.is_empty() || self.anchor().is_empty_local() {
+    if self.inner.elements.is_empty() || self.anchor().is_dead_letters() {
       self.anchor().send_message(message, sender);
+      return;
+    }
+    if self.anchor().is_empty_local() {
+      self.post_unresolved(self.anchor().path(), Vec::new(), message, sender, false);
       return;
     }
     if !self.anchor().has_cell() {
