@@ -1,0 +1,18 @@
+{
+  "issue": 145,
+  "behavior": "When AdjustPoolSize(change) with change <= 0 is sent to a non-resizable pool router with 0 routees, effectiveChange = max(1, currentSize + change) - currentSize yields +1 and spawns one routee (Pekko v2.0.0 RoutedActorCell.scala:203-216)",
+  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "module": "router_management",
+  "run": "emptyPoolNegativeChangeTest",
+  "replay": "router-management",
+  "evidence": {
+    "operation": "Create a RoundRobin pool with 0 initial routees and send AdjustPoolSize(0) or AdjustPoolSize(-1)",
+    "observation": "GetRoutees returns 1 active child routee ([A]) while the router head stays alive",
+    "pending": {
+      "quint": "skipEmptyPoolGrowthTest verifies expect(not(invariant)) in local quint test and Apalache verify passes; CI run URL pending after PR opens",
+      "rust": "router-management-skip-empty-pool-growth rejects the pre-fix no-op mutant at action shrinkOne in local cargo test; CI run URL pending after PR opens",
+      "before_fix": "Reproduced RED locally before fixing routing.rs: AdjustPoolSize(0) and AdjustPoolSize(-1) on a 0-routee pool left 0 routees; CI run URL pending",
+      "reach": "Positive replay router-management passes locally via cargo test -p fraktor-actor --test router_management_mbt_test; CI run URL pending after merge"
+    }
+  }
+}

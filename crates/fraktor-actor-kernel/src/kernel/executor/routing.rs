@@ -23,11 +23,15 @@
 //! Router head actor, pool/group router spawning, initial resize, and router
 //! configuration verification for [`SharedTables`].
 
+use core::time::Duration;
+
 use alloc::{
   boxed::Box,
   string::{String, ToString},
   vec::Vec,
 };
+
+use fraktor_actor_kernel_domain::routing::effective_pool_size_change;
 
 use super::{
   child_names::ChildNames,
@@ -39,6 +43,7 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::{ActorRef, ActorRefKind},
     deploy::GroupKind,
+    scheduler::ScheduleError,
     supervision::{ErrorCause, SupervisorStrategy},
     ActorContext, ActorCreationError, ConfigurationException, PoisonPill, PoolKind, Props, Terminated,
   },
@@ -127,16 +132,29 @@ pub(super) struct PreparedRoutee {
   pub(super) mailbox: BuiltMailbox,
 }
 
-/// Sends [`PoisonPill`] to `routee` only when it is a direct child of the
-/// router head actor.
+/// How long a removed child routee keeps receiving before its [`PoisonPill`].
 ///
-/// Mirrors `RoutedActorCell.stopIfChild`.
-fn stop_if_child(context: &mut ActorContext<'_>, routee: &Routee) {
+/// Mirrors the `100.milliseconds` of `RoutedActorCell.stopIfChild`.
+const ROUTEE_STOP_DELAY: Duration = Duration::from_millis(100);
+
+/// Schedules [`PoisonPill`] for `routee` after [`ROUTEE_STOP_DELAY`], only
+/// when it is a direct child of the router head actor.
+///
+/// Mirrors `RoutedActorCell.stopIfChild` (`routing/RoutedActorCell.scala:101-112`):
+/// the delay gives messages already on their way a chance to reach the
+/// routee's mailbox before the `PoisonPill`, best effort.
+fn stop_if_child(context: &ActorContext<'_>, routee: &Routee) -> Result<(), ScheduleError> {
   if let Routee::ActorRef(actor_ref) = routee {
     if context.child(actor_ref.path().name()).as_ref() == Some(actor_ref) {
-      context.tell(actor_ref, PoisonPill);
+      let scheduler = context.scheduler();
+      let executor = context.default_task_executor();
+      let no_sender = actor_ref.no_sender();
+      scheduler
+        .schedule_once_message(ROUTEE_STOP_DELAY, actor_ref.clone(), Message::new(PoisonPill), no_sender, executor)
+        .map(drop)?;
     }
   }
+  Ok(())
 }
 
 /// Stops the head once its routees are gone, unless the pool has a resizer.
@@ -150,13 +168,19 @@ fn stop_if_all_routees_removed(context: &mut ActorContext<'_>, routed: &RoutedEn
   }
 }
 
-/// Adds `change` new routees to a resizable pool, or removes the last
-/// `-change` of them and stops those that are its children.
+/// Adds `change` new routees to a pool, or removes the last `-change` of them
+/// and stops those that are its children.
 ///
-/// Mirrors the body of `ResizablePoolCell.resize` and of
-/// `ResizablePoolActor`'s `AdjustPoolSize`: `addRoutees` with new routees,
-/// or `removeRoutees(abandon, stopChild = true)`.
-fn change_pool_size(context: &mut ActorContext<'_>, routed: &RoutedEndpoint, routee_props: &Props, change: i32) {
+/// Mirrors the body of `ResizablePoolCell.resize` and of `AdjustPoolSize` in
+/// `RouterPoolActor` and `ResizablePoolActor`: `addRoutees` with new routees,
+/// or `removeRoutees(abandon, stopChild = true)`, which drops every routee
+/// equal to an abandoned one.
+fn change_pool_size(
+  context: &mut ActorContext<'_>,
+  routed: &RoutedEndpoint,
+  routee_props: &Props,
+  change: i32,
+) -> Result<(), ScheduleError> {
   if change > 0 {
     let added = (0..change)
       .map(|_| {
@@ -176,9 +200,10 @@ fn change_pool_size(context: &mut ActorContext<'_>, routed: &RoutedEndpoint, rou
       }
     }
     for routee in abandon {
-      stop_if_child(context, routee);
+      stop_if_child(context, routee)?;
     }
   }
+  Ok(())
 }
 
 /// The head actor of a pool or group router.
@@ -215,7 +240,7 @@ impl Actor for RouterHeadActor {
           context.unwatch(actor_ref);
         }
         let empty = routed.remove_routee(&routee);
-        stop_if_child(context, &routee);
+        stop_if_child(context, &routee)?;
         stop_if_all_routees_removed(context, routed, empty);
         return Ok(());
       }
@@ -227,52 +252,30 @@ impl Actor for RouterHeadActor {
       }
       if let (Some(pool), RouterHeadMode::Pool { routee_props, .. }) = (routed.resizable(), &self.mode) {
         if message.is::<Resize>() {
-          pool.resize_in_progress(|resizer| {
-            let current = routed.routees();
-            pool.try_report_message_count(&current);
-            let requested = resizer.resize(&current);
-            change_pool_size(context, routed, routee_props, requested);
-          });
+          pool
+            .resize_in_progress(|resizer| {
+              let current = routed.routees();
+              pool.try_report_message_count(&current);
+              let requested = resizer.resize(&current);
+              change_pool_size(context, routed, routee_props, requested)
+            })
+            .transpose()?;
           return Ok(());
         }
         if let Some(adjust) = message.downcast_ref::<AdjustPoolSize>() {
           let current_size = i32::try_from(routed.routees().len()).unwrap_or(i32::MAX);
           let clamped = pool.resizer().clamp(current_size.wrapping_add(adjust.change()));
-          change_pool_size(context, routed, routee_props, clamped.wrapping_sub(current_size));
+          change_pool_size(context, routed, routee_props, clamped.wrapping_sub(current_size))?;
           return Ok(());
         }
       }
-      if let Some(adjust) = message.downcast_ref::<AdjustPoolSize>() {
-        if let RouterHeadMode::Pool { routee_props, .. } = &self.mode {
-          let change = adjust.change();
-          if change > 0 {
-            let add_count = change as usize;
-            let mut added = Vec::with_capacity(add_count);
-            for _ in 0..add_count {
-              let child = context.spawn_pool_routee(Props::clone(routee_props));
-              context.watch(&child);
-              added.push(Routee::ActorRef(child));
-            }
-            routed.add_routees(added);
-          } else if change < 0 {
-            let current = routed.routees();
-            let current_size = current.len();
-            if current_size > 1 {
-              let keep_len = current_size.saturating_sub(change.unsigned_abs() as usize).max(1);
-              let abandon = &current[keep_len..];
-              routed.remove_routees(abandon);
-              for routee in abandon {
-                if let Routee::ActorRef(actor_ref) = routee {
-                  context.unwatch(actor_ref);
-                }
-              }
-              for routee in abandon {
-                stop_if_child(context, routee);
-              }
-            }
-          }
-          return Ok(());
-        }
+      if let (Some(adjust), RouterHeadMode::Pool { routee_props, .. }) =
+        (message.downcast_ref::<AdjustPoolSize>(), &self.mode)
+      {
+        let current_size = i32::try_from(routed.routees().len()).unwrap_or(i32::MAX);
+        let change = effective_pool_size_change(current_size, adjust.change());
+        change_pool_size(context, routed, routee_props, change)?;
+        return Ok(());
       }
       if !RoutedEndpoint::is_management_message(&message) {
         routed.route_buffered_message(&context.self_ref(), message, context.sender());

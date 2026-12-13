@@ -1,0 +1,3 @@
+{
+"immediateStopTest":[{"action":"initImmediateStop","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"lastEffectiveChange":{"#bigint":"0"},"mode":{"tag":"ImmediateStop","value":{"#tup":[]}},"pendingStop":{"#set":[]},"routees":["A","B"],"stopped":{"#set":[]},"stoppedBeforeAdjust":{"#set":[]}}},{"action":"shrinkOne","pool":{"headAlive":true,"lastAbandoned":{"#set":["B"]},"lastEffectiveChange":{"#bigint":"-1"},"mode":{"tag":"ImmediateStop","value":{"#tup":[]}},"pendingStop":{"#set":[]},"routees":["A"],"stopped":{"#set":["B"]},"stoppedBeforeAdjust":{"#set":[]}}}]
+}

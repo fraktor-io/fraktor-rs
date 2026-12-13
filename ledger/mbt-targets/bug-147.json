@@ -1,0 +1,18 @@
+{
+  "issue": 147,
+  "behavior": "When RoutedActorCell.stopIfChild stops a removed direct child routee, it schedules PoisonPill after a 100 ms grace period so in-flight messages reach the routee first instead of stopping it synchronously (Pekko v2.0.0 RoutedActorCell.scala:101-112)",
+  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "module": "router_management",
+  "run": "duplicateChildShrinkTest",
+  "replay": "router-management",
+  "evidence": {
+    "operation": "Create a RoundRobin pool with routees [A, B], send AddRoutee(A) and AdjustPoolSize(-1) under ManualClock, observe stopped set before 100 ms, then advance the clock past 100 ms",
+    "observation": "Immediately after AdjustPoolSize(-1), GetRoutees returns [B] while child A remains alive (stopped is empty); after advancing past 100 ms, PoisonPill fires and child A stops",
+    "pending": {
+      "quint": "immediateStopTest verifies expect(not(invariant)) in local quint test and Apalache verify passes; CI run URL pending after PR opens",
+      "rust": "router-management-immediate-stop rejects the pre-fix synchronous stop mutant at action shrinkOne in local cargo test; CI run URL pending after PR opens",
+      "before_fix": "Reproduced RED locally before fixing routing.rs: stop_if_child stopped removed children synchronously, rejecting in-flight messages sent during the 100 ms grace window; CI run URL pending",
+      "reach": "Positive replay router-management passes locally via cargo test -p fraktor-actor --test router_management_mbt_test; CI run URL pending after merge"
+    }
+  }
+}

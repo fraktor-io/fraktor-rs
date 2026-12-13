@@ -17,6 +17,7 @@
 //! Pure judgments of router pools and routing logic.
 
 mod consistent_hash_ring;
+mod effective_pool_size_change;
 mod mailbox_depth;
 mod mailbox_reading;
 mod optimal_resizer_action;
@@ -32,6 +33,7 @@ mod tail_chopping_step;
 mod underutilization_snapshot;
 
 pub use consistent_hash_ring::ConsistentHashRing;
+pub use effective_pool_size_change::effective_pool_size_change;
 pub use mailbox_depth::MailboxDepth;
 pub use mailbox_reading::MailboxReading;
 pub use optimal_resizer_action::OptimalResizerAction;

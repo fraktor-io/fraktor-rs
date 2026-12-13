@@ -1,0 +1,3 @@
+{
+"skipEmptyPoolGrowthTest":[{"action":"initSkipEmptyGrowth","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"lastEffectiveChange":{"#bigint":"0"},"mode":{"tag":"SkipEmptyPoolGrowth","value":{"#tup":[]}},"pendingStop":{"#set":[]},"routees":[],"stopped":{"#set":[]},"stoppedBeforeAdjust":{"#set":[]}}},{"action":"shrinkOne","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"lastEffectiveChange":{"#bigint":"1"},"mode":{"tag":"SkipEmptyPoolGrowth","value":{"#tup":[]}},"pendingStop":{"#set":[]},"routees":[],"stopped":{"#set":[]},"stoppedBeforeAdjust":{"#set":[]}}}]
+}

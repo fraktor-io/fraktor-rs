@@ -15,27 +15,44 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of `specs/router_management.qnt` on real round-robin
-//! pool routers, covering duplicate routees during `AdjustPoolSize` shrink
-//! (Pekko v2.0.0 `RoutedActorCell.scala:82-89, 101-112, 206-214`, #146).
+//! pool routers, covering empty-pool `AdjustPoolSize(<=0)` growth (#145),
+//! duplicate routees during `AdjustPoolSize` shrink (#146), and the 100 ms
+//! `PoisonPill` grace period for removed direct children (#147)
+//! (Pekko v2.0.0 `RoutedActorCell.scala:82-89, 101-112, 203-216`).
 
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
-  atomic::{AtomicBool, Ordering},
+  atomic::{AtomicBool, AtomicU64, Ordering},
   Arc, Mutex,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, PoolKind, Props,
-    RouterConfig, Terminated,
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, PoolKind, Props, RouterConfig, SchedulerSettings, Terminated,
   },
   message::Message,
   routing::{AddRoutee, AdjustPoolSize, GetRoutees, Routee, Routees},
 };
+use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
+
+const TICK: Duration = Duration::from_millis(10);
+const ROUTEE_STOP_DELAY: Duration = Duration::from_millis(100);
+const CHILD_LABELS: [&str; 3] = ["A", "B", "C"];
+
+struct ManualClock {
+  nanos: AtomicU64,
+}
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.nanos.load(Ordering::Acquire))
+  }
+}
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -58,8 +75,12 @@ struct Traces {
   single_duplicated_child_shrink_test: Vec<Step>,
   duplicate_external_shrink_test: Vec<Step>,
   shrink_clamp_to_one_test: Vec<Step>,
+  empty_pool_zero_change_test: Vec<Step>,
+  empty_pool_negative_change_test: Vec<Step>,
   positional_keep_prefix_test: Vec<Step>,
   stop_external_routee_test: Vec<Step>,
+  skip_empty_pool_growth_test: Vec<Step>,
+  immediate_stop_test: Vec<Step>,
 }
 
 #[derive(Debug)]
@@ -107,17 +128,23 @@ impl Actor for HeadWatcher {
 
 struct Harness {
   system: ActorSystem,
+  clock: Arc<ManualClock>,
   router: ActorRef,
   dead_letters: ActorRef,
   stopped_paths: Arc<Mutex<BTreeSet<String>>>,
   head_alive: Arc<AtomicBool>,
   by_label: BTreeMap<String, Routee>,
   label_by_path: BTreeMap<String, String>,
+  next_child_label: usize,
 }
 
 impl Harness {
   fn start(name: &str, initial_count: usize) -> Self {
-    let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
+    let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
+    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+    let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
+    system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+
     let stopped_paths = Arc::new(Mutex::new(BTreeSet::new()));
     let head_alive = Arc::new(AtomicBool::new(true));
 
@@ -146,8 +173,10 @@ impl Harness {
 
     let mut by_label = BTreeMap::new();
     let mut label_by_path = BTreeMap::new();
-    let child_labels = ["A", "B"];
-    for (routee, label) in initial.into_iter().zip(child_labels) {
+    let mut next_child_label = 0;
+    for routee in initial {
+      let label = CHILD_LABELS[next_child_label];
+      next_child_label += 1;
       let path = routee_path(&routee);
       label_by_path.insert(path, label.to_string());
       by_label.insert(label.to_string(), routee);
@@ -155,20 +184,43 @@ impl Harness {
     label_by_path.insert(external.path().to_string(), "E".to_string());
     by_label.insert("E".to_string(), Routee::ActorRef(external));
 
-    Self { system, router, dead_letters, stopped_paths, head_alive, by_label, label_by_path }
+    Self { system, clock, router, dead_letters, stopped_paths, head_alive, by_label, label_by_path, next_child_label }
   }
 
   fn apply(&mut self, action: &str) {
     match action {
-      | "initPair" | "initSingle" | "initPositional" | "initStopExternal" => {},
+      | "initPair"
+      | "initSingle"
+      | "initEmpty"
+      | "initPositional"
+      | "initStopExternal"
+      | "initSkipEmptyGrowth"
+      | "initImmediateStop" => {},
       | "addA" => self.add_routee("A"),
       | "addB" => self.add_routee("B"),
       | "addExternal" => self.add_routee("E"),
+      | "adjustZero" => self.router.tell(AdjustPoolSize::new(0), self.dead_letters.clone()),
       | "shrinkOne" => self.router.tell(AdjustPoolSize::new(-1), self.dead_letters.clone()),
       | "shrinkTen" => self.router.tell(AdjustPoolSize::new(-10), self.dead_letters.clone()),
+      | "advanceGracePeriod" => {
+        self.advance(ROUTEE_STOP_DELAY + TICK);
+        return;
+      },
       | other => panic!("unexpected Quint action: {other}"),
     }
     self.system.run_until_idle();
+  }
+
+  fn advance(&mut self, total: Duration) {
+    let mut remaining = total;
+    self.system.run_until_idle();
+    while !remaining.is_zero() {
+      let delta = remaining.min(TICK);
+      self.clock.nanos.fetch_add(delta.as_nanos() as u64, Ordering::AcqRel);
+      remaining -= delta;
+      while matches!(self.system.advance_scheduler_tick(), TickOutcome::Advanced) {}
+      self.system.run_until_idle();
+    }
   }
 
   fn add_routee(&self, label: &str) {
@@ -176,16 +228,23 @@ impl Harness {
     self.router.tell(AddRoutee::new(routee), self.dead_letters.clone());
   }
 
+  fn label_for_routee(&mut self, routee: &Routee) -> String {
+    let path = routee_path(routee);
+    if let Some(existing) = self.label_by_path.get(&path) {
+      return existing.clone();
+    }
+    let label = CHILD_LABELS[self.next_child_label].to_string();
+    self.next_child_label += 1;
+    self.label_by_path.insert(path, label.clone());
+    self.by_label.insert(label.clone(), routee.clone());
+    label
+  }
+
   fn observe(&mut self) -> ObservedPool {
     let head_alive = self.head_alive.load(Ordering::SeqCst);
     let routees = if head_alive {
-      query_routees(&mut self.system, &self.router)
-        .into_iter()
-        .map(|routee| {
-          let path = routee_path(&routee);
-          self.label_by_path.get(&path).cloned().unwrap_or_else(|| panic!("untracked routee path: {path}"))
-        })
-        .collect()
+      let current = query_routees(&mut self.system, &self.router);
+      current.iter().map(|routee| self.label_for_routee(routee)).collect()
     } else {
       Vec::new()
     };
@@ -241,6 +300,9 @@ fn router_management_replays_positive_duplicate_shrink_traces() {
   replay("DuplicateExternalShrinkMbt", traces.duplicate_external_shrink_test)
     .expect("duplicateExternalShrinkTest must match");
   replay("ShrinkClampToOneMbt", traces.shrink_clamp_to_one_test).expect("shrinkClampToOneTest must match");
+  replay("EmptyPoolZeroChangeMbt", traces.empty_pool_zero_change_test).expect("emptyPoolZeroChangeTest must match");
+  replay("EmptyPoolNegativeChangeMbt", traces.empty_pool_negative_change_test)
+    .expect("emptyPoolNegativeChangeTest must match");
 }
 
 #[test]
@@ -252,7 +314,7 @@ fn router_management_rejects_positional_keep_prefix_shrink() {
   assert_eq!(diff.model.routees, vec!["A".to_string(), "B".to_string()]);
   assert_eq!(diff.actual.routees, vec!["B".to_string()]);
   assert!(diff.model.stopped.is_empty());
-  assert_eq!(diff.actual.stopped, BTreeSet::from(["A".to_string()]));
+  assert!(diff.actual.stopped.is_empty());
 }
 
 #[test]
@@ -260,7 +322,27 @@ fn router_management_rejects_stopping_external_routee() {
   let traces = parse_traces(include_str!("router_management_stop_external_routee_traces.json"));
   let diff = replay("StopExternalRouteeMutant", traces.stop_external_routee_test)
     .expect_err("fixed runtime must reject stopping an abandoned external routee");
-  assert_eq!(diff.action, "shrinkOne");
+  assert_eq!(diff.action, "advanceGracePeriod");
   assert_eq!(diff.model.stopped, BTreeSet::from(["E".to_string()]));
+  assert!(diff.actual.stopped.is_empty());
+}
+
+#[test]
+fn router_management_rejects_skip_empty_pool_growth() {
+  let traces = parse_traces(include_str!("router_management_skip_empty_pool_growth_traces.json"));
+  let diff = replay("SkipEmptyPoolGrowthMutant", traces.skip_empty_pool_growth_test)
+    .expect_err("fixed runtime must reject the pre-#145 empty-pool no-op mutant");
+  assert_eq!(diff.action, "shrinkOne");
+  assert!(diff.model.routees.is_empty());
+  assert_eq!(diff.actual.routees, vec!["A".to_string()]);
+}
+
+#[test]
+fn router_management_rejects_immediate_stop() {
+  let traces = parse_traces(include_str!("router_management_immediate_stop_traces.json"));
+  let diff = replay("ImmediateStopMutant", traces.immediate_stop_test)
+    .expect_err("fixed runtime must reject the pre-#147 synchronous child stop mutant");
+  assert_eq!(diff.action, "shrinkOne");
+  assert_eq!(diff.model.stopped, BTreeSet::from(["B".to_string()]));
   assert!(diff.actual.stopped.is_empty());
 }
