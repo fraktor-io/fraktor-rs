@@ -633,3 +633,190 @@ fn recover_source_is_lazy_pulls_one_element_per_demand_and_honors_supervision() 
   interp2.execute(LIMIT);
   assert_eq!(*collected.lock().unwrap(), vec![2, 3]);
 }
+
+#[test]
+fn recover_source_factory_panic_honors_stop_resume_and_restart_supervision() {
+  #[derive(Default)]
+  struct Observed {
+    items: Vec<i32>,
+    completed: bool,
+    failed: Option<String>,
+  }
+
+  struct ObservingIn(Arc<Mutex<Observed>>);
+  impl InHandler for ObservingIn {
+    fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      let elem = cx.grab::<i32>(InletId::new(0))?;
+      self.0.lock().unwrap().items.push(elem);
+      cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+    }
+
+    fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      self.0.lock().unwrap().completed = true;
+      cx.complete_stage();
+      Ok(())
+    }
+
+    fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+      self.0.lock().unwrap().failed = Some(error.to_string());
+      cx.fail_stage(error);
+      Ok(())
+    }
+  }
+
+  let run_src = |src: &RecoverSource<i32>, decider: SupervisionDecider| -> Observed {
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::supervision_strategy(decider);
+    let (src_logic, _) = src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+    let obs = Arc::new(Mutex::new(Observed::default()));
+    let mut sink = StageLogic::new(vec![0], vec![]);
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    sink.set_in_handler(0, Box::new(ObservingIn(obs.clone())));
+    let mut interp = GraphInterpreter::new(vec![src_logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+    interp.init();
+    interp.execute(LIMIT);
+    let guard = obs.lock().unwrap();
+    Observed { items: guard.items.clone(), completed: guard.completed, failed: guard.failed.clone() }
+  };
+
+  // Stop: factory panic fails stage
+  let always_fail_factory = RecoverSource::<i32>::from_iterator(|| -> std::iter::Empty<i32> {
+    panic!("factory-fail");
+  });
+  let obs_stop = run_src(&always_fail_factory, SupervisionDecider::stopping());
+  assert!(obs_stop.failed.is_some());
+  assert!(!obs_stop.completed);
+
+  // Resume: factory panic completes stage immediately (Pekko IteratorSource.scala:58-60)
+  let obs_resume = run_src(&always_fail_factory, SupervisionDecider::resuming());
+  assert!(obs_resume.completed);
+  assert!(obs_resume.failed.is_none());
+  assert!(obs_resume.items.is_empty());
+
+  // Restart (recover on retry): first factory call panics, second succeeds
+  let attempt = Arc::new(AtomicUsize::new(0));
+  let a = attempt.clone();
+  let flaky_factory = RecoverSource::<i32>::from_iterator(move || {
+    let n = a.fetch_add(1, Ordering::SeqCst);
+    assert!(n != 0, "first-factory-boom");
+    vec![10, 20].into_iter()
+  });
+  let obs_restart_ok = run_src(&flaky_factory, SupervisionDecider::restarting());
+  assert_eq!(attempt.load(Ordering::SeqCst), 2);
+  assert!(obs_restart_ok.completed);
+  assert!(obs_restart_ok.failed.is_none());
+  assert_eq!(obs_restart_ok.items, vec![10, 20]);
+
+  // Restart (fail on second panic): fails after one retry without looping
+  let fail_calls = Arc::new(AtomicUsize::new(0));
+  let fc = fail_calls.clone();
+  let double_fail_factory = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+    fc.fetch_add(1, Ordering::SeqCst);
+    panic!("always-factory-boom");
+  });
+  let obs_restart_fail = run_src(&double_fail_factory, SupervisionDecider::restarting());
+  assert_eq!(fail_calls.load(Ordering::SeqCst), 2);
+  assert!(obs_restart_fail.failed.is_some());
+  assert!(!obs_restart_fail.completed);
+}
+
+#[test]
+fn recover_source_single_and_from_vec_complete_immediately_on_last_element() {
+  #[derive(Default)]
+  struct DemandState {
+    items: Vec<i32>,
+    completed: bool,
+  }
+
+  struct ExactDemandIn {
+    remaining_pulls: usize,
+    state: Arc<Mutex<DemandState>>,
+  }
+
+  impl InHandler for ExactDemandIn {
+    fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      let elem = cx.grab::<i32>(InletId::new(0))?;
+      self.state.lock().unwrap().items.push(elem);
+      if self.remaining_pulls > 0 {
+        self.remaining_pulls -= 1;
+        cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)?;
+      }
+      Ok(())
+    }
+
+    fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      self.state.lock().unwrap().completed = true;
+      cx.complete_stage();
+      Ok(())
+    }
+  }
+
+  let run_exact_pulls = |src: &RecoverSource<i32>, pulls: usize| -> (Vec<i32>, bool) {
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let (src_logic, _) = src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+    let state = Arc::new(Mutex::new(DemandState::default()));
+    let mut sink = StageLogic::new(vec![0], vec![]);
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    sink.set_in_handler(0, Box::new(ExactDemandIn { remaining_pulls: pulls.saturating_sub(1), state: state.clone() }));
+    let mut interp = GraphInterpreter::new(vec![src_logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+    interp.init();
+    interp.execute(LIMIT);
+    let guard = state.lock().unwrap();
+    (guard.items.clone(), guard.completed)
+  };
+
+  // single(1): 1 pull delivers 1 AND completes immediately
+  let single_src = RecoverSource::single(1_i32);
+  assert_eq!(run_exact_pulls(&single_src, 1), (vec![1], true));
+
+  // from_vec([1, 2]): 1 pull delivers 1 (still open); 2 pulls deliver [1, 2] AND complete immediately
+  let vec_src = RecoverSource::from_vec(vec![1_i32, 2]);
+  assert_eq!(run_exact_pulls(&vec_src, 1), (vec![1], false));
+  assert_eq!(run_exact_pulls(&vec_src, 2), (vec![1, 2], true));
+}
+
+#[test]
+fn recover_source_repeated_next_panics_fail_without_infinite_loop() {
+  struct AlwaysPanicNextIter(Arc<AtomicUsize>);
+  impl Iterator for AlwaysPanicNextIter {
+    type Item = i32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+      self.0.fetch_add(1, Ordering::SeqCst);
+      panic!("repeat-next-boom");
+    }
+  }
+
+  struct FailCaptureIn(Arc<Mutex<Option<String>>>);
+  impl InHandler for FailCaptureIn {
+    fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+      let _ = cx.grab::<i32>(InletId::new(0))?;
+      Ok(())
+    }
+
+    fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+      *self.0.lock().unwrap() = Some(error.to_string());
+      cx.fail_stage(error);
+      Ok(())
+    }
+  }
+
+  for decider in [SupervisionDecider::resuming(), SupervisionDecider::restarting()] {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    let src = RecoverSource::<i32>::from_iterator(move || AlwaysPanicNextIter(c.clone()));
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::supervision_strategy(decider);
+    let (src_logic, _) = src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+    let failed = Arc::new(Mutex::new(None));
+    let mut sink = StageLogic::new(vec![0], vec![]);
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    sink.set_in_handler(0, Box::new(FailCaptureIn(failed.clone())));
+    let mut interp = GraphInterpreter::new(vec![src_logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+    interp.init();
+    interp.execute(LIMIT);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "must bound retries to 1 attempt without looping");
+    assert!(failed.lock().unwrap().is_some(), "repeated next() panics must fail stage cleanly");
+  }
+}

@@ -17,8 +17,7 @@
 //! Reusable source blueprint usable both as a primary [`SourceStage`] and as an alternative source
 //! returned by a `recoverWith` handler (`Ops.scala:2375-2435`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
-use core::iter;
+use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 
@@ -34,6 +33,8 @@ use crate::kernel::{
 
 type ElementIter<T> = Box<dyn Iterator<Item = T> + Send>;
 type ResultIter<T> = Box<dyn Iterator<Item = Result<T, StreamError>> + Send>;
+type BoxedVecFactory<T> = Box<dyn Fn() -> Vec<T> + Send + Sync>;
+type VecFactory<T> = Arc<dyn Fn() -> Vec<T> + Send + Sync>;
 type BoxedResultIterFactory<T> = Box<dyn Fn() -> ResultIter<T> + Send + Sync>;
 type ElementIterFactory<T> = Arc<dyn Fn() -> ElementIter<T> + Send + Sync>;
 type ResultIterFactory<T> = Arc<dyn Fn() -> ResultIter<T> + Send + Sync>;
@@ -55,6 +56,7 @@ pub(crate) enum RecoverSourceKind<T> {
 
 enum BlueprintKind<T> {
   Empty,
+  Finite(VecFactory<T>),
   Presented(ElementIterFactory<T>),
   Failed(StreamError),
   Switched(ResultIterFactory<T>),
@@ -65,6 +67,7 @@ impl<T> Clone for BlueprintKind<T> {
   fn clone(&self) -> Self {
     match self {
       | Self::Empty => Self::Empty,
+      | Self::Finite(factory) => Self::Finite(factory.clone()),
       | Self::Presented(factory) => Self::Presented(factory.clone()),
       | Self::Failed(err) => Self::Failed(err.clone()),
       | Self::Switched(factory) => Self::Switched(factory.clone()),
@@ -97,7 +100,8 @@ impl<T: Send + 'static> RecoverSource<T> {
   where
     T: Clone + Sync,
   {
-    Self::from_iterator(move || iter::once(element.clone()))
+    let boxed: BoxedVecFactory<T> = Box::new(move || vec![element.clone()]);
+    Self { kind: BlueprintKind::Finite(Arc::from(boxed)) }
   }
 
   /// `Source(elements)`: an iterable source emitted in order.
@@ -107,10 +111,8 @@ impl<T: Send + 'static> RecoverSource<T> {
     T: Clone + Sync,
   {
     let elements = Arc::new(elements);
-    Self::from_iterator(move || {
-      let cloned: Vec<T> = elements.iter().cloned().collect();
-      cloned.into_iter()
-    })
+    let boxed: BoxedVecFactory<T> = Box::new(move || elements.iter().cloned().collect());
+    Self { kind: BlueprintKind::Finite(Arc::from(boxed)) }
   }
 
   /// `Source.fromIterator(() => Iterator)`: creates a fresh iterator on every materialization or
@@ -150,11 +152,32 @@ impl<T: Send + 'static> RecoverSource<T> {
   pub(crate) fn materialize_kind(&self) -> Result<RecoverSourceKind<T>, StreamError> {
     match &self.kind {
       | BlueprintKind::Empty => Ok(RecoverSourceKind::Empty),
+      | BlueprintKind::Finite(factory) => {
+        StreamError::catching(|| Box::new(factory().into_iter()) as ElementIter<T>).map(RecoverSourceKind::Presented)
+      },
       | BlueprintKind::Presented(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Presented),
       | BlueprintKind::Failed(err) => Ok(RecoverSourceKind::Failed(err.clone())),
       | BlueprintKind::Switched(factory) => StreamError::catching(|| factory()).map(RecoverSourceKind::Switched),
       | BlueprintKind::MaterializationFailure(err) => Ok(RecoverSourceKind::MaterializationFailure(err.clone())),
     }
+  }
+}
+
+struct FiniteOutHandler<T> {
+  items: VecDeque<T>,
+}
+
+impl<T: Send + 'static> OutHandler for FiniteOutHandler<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let Some(element) = self.items.pop_front() else {
+      cx.complete_stage();
+      return Ok(());
+    };
+    cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
+    if self.items.is_empty() {
+      cx.complete_stage();
+    }
+    Ok(())
   }
 }
 
@@ -166,13 +189,30 @@ struct IterOutHandler<T> {
 
 impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let mut retried = false;
     loop {
       if self.iter.is_none() {
         match StreamError::catching(|| (self.factory)()) {
           | Ok(iter) => self.iter = Some(iter),
           | Err(err) => {
-            cx.fail_stage(err);
-            return Ok(());
+            if retried {
+              cx.fail_stage(err);
+              return Ok(());
+            }
+            match self.decider.decide(&err) {
+              | SupervisionDirective::Stop => {
+                cx.fail_stage(err);
+                return Ok(());
+              },
+              | SupervisionDirective::Resume => {
+                cx.complete_stage();
+                return Ok(());
+              },
+              | SupervisionDirective::Restart => {
+                retried = true;
+                continue;
+              },
+            }
           },
         }
       }
@@ -192,16 +232,26 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
           cx.complete_stage();
           return Ok(());
         },
-        | Err(panic_err) => match self.decider.decide(&panic_err) {
-          | SupervisionDirective::Stop => {
+        | Err(panic_err) => {
+          if retried {
             cx.fail_stage(panic_err);
             return Ok(());
-          },
-          | SupervisionDirective::Resume => continue,
-          | SupervisionDirective::Restart => {
-            self.iter = None;
-            continue;
-          },
+          }
+          match self.decider.decide(&panic_err) {
+            | SupervisionDirective::Stop => {
+              cx.fail_stage(panic_err);
+              return Ok(());
+            },
+            | SupervisionDirective::Resume => {
+              retried = true;
+              continue;
+            },
+            | SupervisionDirective::Restart => {
+              self.iter = None;
+              retried = true;
+              continue;
+            },
+          }
         },
       }
     }
@@ -226,6 +276,17 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
           cx.complete_stage();
           Ok(())
         });
+      },
+      | BlueprintKind::Finite(factory) => {
+        let items = VecDeque::from(factory());
+        if items.is_empty() {
+          logic.set_pre_start(|cx| {
+            cx.complete_stage();
+            Ok(())
+          });
+        } else {
+          logic.set_out_handler(0, Box::new(FiniteOutHandler { items }));
+        }
       },
       | BlueprintKind::Failed(err) => {
         let err = err.clone();

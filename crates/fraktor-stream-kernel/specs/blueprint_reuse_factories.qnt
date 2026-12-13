@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Clean-room Quint specification of factory invocation timing on reused
-// stream blueprints (IO pre_start, unstarted 0 calls, recoverWith switch) (#107).
+// stream blueprints (IO pre_start, unstarted 0 calls, recoverWith switch,
+// and RecoverSource IterOutHandler supervision/retry bounds) (#107).
 //
 // Sources (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:61-63
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2373-2412
+//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:45-70
 module blueprint_reuse_factories {
   type State = {
     ioCreated: bool,
@@ -16,6 +18,10 @@ module blueprint_reuse_factories {
     recFailed: bool,
     recSwitched: bool,
     recFactoryCalls: int,
+    // IterOutHandler supervision: 0=idle, 1=active, 2=completed, 3=failed
+    iterPhase: int,
+    iterFactoryCalls: int,
+    iterRetries: int,
   }
 
   var st: State
@@ -30,6 +36,9 @@ module blueprint_reuse_factories {
     recFailed: false,
     recSwitched: false,
     recFactoryCalls: 0,
+    iterPhase: 0,
+    iterFactoryCalls: 0,
+    iterRetries: 0,
   }
 
   action init: bool = st' = initial
@@ -69,9 +78,28 @@ module blueprint_reuse_factories {
     st' = { ...st, recFailed: true, recSwitched: true, recFactoryCalls: st.recFactoryCalls + 1 },
   }
 
+  // RecoverSource IterOutHandler: factory panic under Resume completes the stage.
+  action iterFactoryResumeComplete: bool = all {
+    st.iterPhase == 0,
+    st' = { ...st, iterPhase: 2, iterFactoryCalls: 1, iterRetries: 0 },
+  }
+
+  // RecoverSource IterOutHandler: factory panic under Restart retries once, failing on second panic.
+  action iterFactoryRestartRetryFail: bool = all {
+    st.iterPhase == 0,
+    st' = { ...st, iterPhase: 3, iterFactoryCalls: 2, iterRetries: 1 },
+  }
+
+  // RecoverSource IterOutHandler: repeated next() panics under Resume/Restart fail after 1 retry.
+  action iterNextRepeatedPanicFail: bool = all {
+    st.iterPhase == 0,
+    st' = { ...st, iterPhase: 3, iterFactoryCalls: 1, iterRetries: 1 },
+  }
+
   action finished: bool = all {
     (st.ioStarted or st.ioDropped),
     st.recSwitched,
+    st.iterPhase != 0,
     st' = st,
   }
 
@@ -81,15 +109,22 @@ module blueprint_reuse_factories {
     ioDropUnstarted,
     recCreateAndStart,
     recUpstreamFailAndSwitch,
+    iterFactoryResumeComplete,
+    iterFactoryRestartRetryFail,
+    iterNextRepeatedPanicFail,
     finished,
   }
 
   val ioFactoryOnlyOnPreStart = st.ioFactoryCalls == (if (st.ioStarted) 1 else 0)
   val recoverFactoryOnlyOnSwitch = st.recFactoryCalls == (if (st.recSwitched) 1 else 0)
+  val iterRetryBounded = st.iterRetries <= 1 and st.iterFactoryCalls <= 2
+  val iterResumeFactoryCompletes = (st.iterPhase == 2) implies st.iterFactoryCalls == 1
 
   val invariant = and {
     ioFactoryOnlyOnPreStart,
     recoverFactoryOnlyOnSwitch,
+    iterRetryBounded,
+    iterResumeFactoryCompletes,
   }
 
   run ioFactoryRunsOnPreStartTest =
@@ -109,4 +144,19 @@ module blueprint_reuse_factories {
       .then(recCreateAndStart)
       .then(recUpstreamFailAndSwitch)
       .expect(and { invariant, st.recFactoryCalls == 1 })
+
+  run iterFactoryResumeCompletesTest =
+    init
+      .then(iterFactoryResumeComplete)
+      .expect(and { invariant, st.iterPhase == 2, st.iterFactoryCalls == 1, st.iterRetries == 0 })
+
+  run iterFactoryRestartRetryFailsTest =
+    init
+      .then(iterFactoryRestartRetryFail)
+      .expect(and { invariant, st.iterPhase == 3, st.iterFactoryCalls == 2, st.iterRetries == 1 })
+
+  run iterNextRepeatedPanicBoundedTest =
+    init
+      .then(iterNextRepeatedPanicFail)
+      .expect(and { invariant, st.iterPhase == 3, st.iterFactoryCalls == 1, st.iterRetries == 1 })
 }

@@ -26,7 +26,7 @@ mod support {
 
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
-  Arc,
+  Arc, Mutex,
 };
 
 use fraktor_stream_kernel::kernel::{
@@ -37,6 +37,7 @@ use fraktor_stream_kernel::kernel::{
   operators::{FlowStage, RecoverSource, RecoverWithStage, SourceStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  supervision::SupervisionDecider,
 };
 use fraktor_stream_port::{BlockingByteSourcePort, PortIoError};
 use serde::Deserialize;
@@ -53,6 +54,9 @@ enum Action {
   IoDropUnstarted,
   RecCreateAndStart,
   RecUpstreamFailAndSwitch,
+  IterFactoryResumeComplete,
+  IterFactoryRestartRetryFail,
+  IterNextRepeatedPanicFail,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -67,6 +71,9 @@ struct State {
   rec_failed: bool,
   rec_switched: bool,
   rec_factory_calls: usize,
+  iter_phase: usize,
+  iter_factory_calls: usize,
+  iter_retries: usize,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -100,6 +107,54 @@ impl InHandler for PullingIn {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let _elem: i32 = cx.grab(InletId::new(0))?;
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+struct OutcomeIn(Arc<Mutex<usize>>);
+
+impl InHandler for OutcomeIn {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let _elem: i32 = cx.grab(InletId::new(0))?;
+    *self.0.lock().unwrap() = 1;
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    *self.0.lock().unwrap() = 2;
+    cx.complete_stage();
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    *self.0.lock().unwrap() = 3;
+    cx.fail_stage(error);
+    Ok(())
+  }
+}
+
+fn run_recover_source_outcome(src: &RecoverSource<i32>, decider: SupervisionDecider) -> usize {
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::supervision_strategy(decider);
+  let (src_logic, _) = src.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();
+  let outcome = Arc::new(Mutex::new(0_usize));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  sink.set_in_handler(0, Box::new(OutcomeIn(outcome.clone())));
+  let mut interp = GraphInterpreter::new(vec![src_logic, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  interp.init();
+  interp.execute(LIMIT);
+  let phase = *outcome.lock().unwrap();
+  phase
+}
+
+struct AlwaysPanicIter(Arc<AtomicUsize>);
+
+impl Iterator for AlwaysPanicIter {
+  type Item = i32;
+
+  fn next(&mut self) -> Option<Self::Item> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic!("always-panic-next");
   }
 }
 
@@ -186,6 +241,46 @@ impl Harness {
         self.state.rec_failed = true;
         self.state.rec_switched = true;
       },
+      | Action::IterFactoryResumeComplete => {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        let src = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+          c.fetch_add(1, Ordering::SeqCst);
+          panic!("factory-boom");
+        });
+        let phase = run_recover_source_outcome(&src, SupervisionDecider::resuming());
+        let fc = calls.load(Ordering::SeqCst);
+        self.state.iter_phase = phase;
+        self.state.iter_factory_calls = fc;
+        self.state.iter_retries = fc.saturating_sub(1);
+      },
+      | Action::IterFactoryRestartRetryFail => {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        let src = RecoverSource::<i32>::from_iterator(move || -> std::iter::Empty<i32> {
+          c.fetch_add(1, Ordering::SeqCst);
+          panic!("factory-boom");
+        });
+        let phase = run_recover_source_outcome(&src, SupervisionDecider::restarting());
+        let fc = calls.load(Ordering::SeqCst);
+        self.state.iter_phase = phase;
+        self.state.iter_factory_calls = fc;
+        self.state.iter_retries = fc.saturating_sub(1);
+      },
+      | Action::IterNextRepeatedPanicFail => {
+        let factory_calls = Arc::new(AtomicUsize::new(0));
+        let next_calls = Arc::new(AtomicUsize::new(0));
+        let fc = factory_calls.clone();
+        let nc = next_calls.clone();
+        let src = RecoverSource::<i32>::from_iterator(move || {
+          fc.fetch_add(1, Ordering::SeqCst);
+          AlwaysPanicIter(nc.clone())
+        });
+        let phase = run_recover_source_outcome(&src, SupervisionDecider::resuming());
+        self.state.iter_phase = phase;
+        self.state.iter_factory_calls = factory_calls.load(Ordering::SeqCst);
+        self.state.iter_retries = next_calls.load(Ordering::SeqCst).saturating_sub(1);
+      },
     }
     self.state.io_factory_calls = self.io_calls.load(Ordering::SeqCst);
     self.state.rec_factory_calls = self.rec_calls.load(Ordering::SeqCst);
@@ -220,5 +315,24 @@ fn blueprint_reuse_factories_rejects_broken_modes() {
   assert_eq!(
     (diff.step, diff.action, diff.actual.st.rec_factory_calls, diff.expected.st.rec_factory_calls),
     (1, Action::RecCreateAndStart, 0, 1)
+  );
+
+  let traces =
+    load::<Action, Snapshot>(include_str!("blueprint_reuse_factories_iter_factory_resume_fails_traces.json"));
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces["iterFactoryResumeCompletesTest"], |a| harness.apply(a)).expect("must diverge");
+  assert_eq!(
+    (diff.step, diff.action, diff.actual.st.iter_factory_calls, diff.expected.st.iter_factory_calls),
+    (1, Action::IterFactoryResumeComplete, 1, 2)
+  );
+
+  let traces = load::<Action, Snapshot>(include_str!(
+    "blueprint_reuse_factories_iter_next_repeated_panic_retries_forever_traces.json"
+  ));
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces["iterNextRepeatedPanicBoundedTest"], |a| harness.apply(a)).expect("must diverge");
+  assert_eq!(
+    (diff.step, diff.action, diff.actual.st.iter_retries, diff.expected.st.iter_retries),
+    (1, Action::IterNextRepeatedPanicFail, 1, 2)
   );
 }
