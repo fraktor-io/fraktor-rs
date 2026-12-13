@@ -17,20 +17,29 @@ from typing import NamedTuple
 _SCALA_CASE = re.compile(r'^\s*(?:it\s+should\s+)?"([^"]*)"(?:\s+taggedAs\b[^{]*?)?\s+in\s*\{')
 _SCALA_HEADING_TERM = r'(?:"[^"]*"|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)'
 _SCALA_HEADING = re.compile(rf'^\s*("[^"]*"(?:\s*\+\s*{_SCALA_HEADING_TERM})*)\s+must\s*\{{')
+_SCALA_BINDING = re.compile(r"^(?:(?:override|protected|private|final|lazy)\s+)*(?:val|var|def)\s+([A-Za-z_]\w*)\b")
 _SCALA_STRING_BINDING = re.compile(
     r"^(?:(?:override|protected|private|final|lazy)\s+)*(?:val|def)\s+"
     r'([A-Za-z_]\w*)(?:\s*:\s*String)?\s*=\s*"([^"]*)"\s*$'
 )
-_SCALA_RESIDUAL = re.compile(r"\b(?:in|must)\s*\{")
+_SCALA_RESIDUAL = re.compile(r"\b(?:in|ignore|must)\s*\{")
 # A string literal followed by a case or heading keyword, after the strings are blanked:
-# `"..." in <anything>`, `"..." must|should|when|can {`, dot-syntax (`"...".can {`), and
-# single-line concatenations (`"..." + x in ...`). Any prefix (`s"`, `it should "`) and any
-# body (`in new Setup {`, `in pending`) is a declaration this finds.
+# `"..." in <anything>`, `"..." ignore <anything>`, `"..." must|should|when|can {`,
+# dot-syntax (`"...".can {`), and single-line concatenations (`"..." + expr in ...`).
+# Any prefix (`s"`, `it should "`) and any body (`in new Setup {`, `in pending`) is a
+# declaration this finds.
 _SCALA_DECLARATION = re.compile(
-    r'"(?:\s+|\.\s*)(?:(?:\+\s*(?:""|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*)*)'
-    r"(?:taggedAs\b[^{]*?(?:\s+|\.\s*))?(?:in\b|(?:must|should|when|can)\s*\{)"
+    r'"(?:'
+    r"(?:\s*\+\s*[^;{}]*?[^;{}\s+])+(?:\s+|\.\s*(?=taggedAs\b))"
+    r"|(?:\s+|\.\s*)"
+    r")"
+    r"(?:taggedAs\b[^{]*?(?:\s+|\.\s*))?(?:(?:in|ignore)\b|(?:must|should|when|can)\s*\{)"
 )
-_SCALA_CONTINUATION_DECL = re.compile(r"^(?:\.\s*)?(?:taggedAs\b|in\b|(?:must|should|when|can)\s*\{)")
+_SCALA_CONTINUATION_DECL = re.compile(
+    r"^(?:\.\s*)?(?:taggedAs\b|(?:in|ignore)(?=\s|\{|\(|$)|(?:must|should|when|can)\s*\{)"
+)
+_SCALA_HEADING_KW_END = re.compile(r"\b(?:must|should|when|can)$")
+_SCALA_TAGGED_AS = re.compile(r"\btaggedAs\b")
 
 
 def _strip_scala_line(line, in_block):
@@ -98,7 +107,7 @@ def _blank_scala_strings(text):
 
 
 _CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])'")
-_AFTER_TRIPLE = re.compile(r"(?:taggedAs\b|in\b|(?:must|should|when|can)\s*\{)")
+_AFTER_TRIPLE = re.compile(r"(?:taggedAs\b|(?:in|ignore)\b|(?:must|should|when|can)\s*\{)")
 
 
 def _skip_blank_and_comments(text, i):
@@ -166,11 +175,12 @@ def _blank_triple_quoted(text):
 
     One pass tells comments, character literals, plain strings and triple-quoted
     strings apart, so a triple quote inside a comment or a plain string is not a
-    delimiter. Returns (text, None), or (text, reason) when a triple-quoted string is
-    not closed or a case or heading keyword follows it, comments between them
-    included (the parser does not read such a name).
+    delimiter. Returns (text, triple_lines, None), or (text, set(), reason) when
+    a triple-quoted string is not closed or a case or heading keyword follows it,
+    comments between them included (the parser does not read such a name).
     """
     out = []
+    triple_lines = set()
     i = 0
     while i < len(text):
         if text.startswith("//", i):
@@ -180,20 +190,18 @@ def _blank_triple_quoted(text):
             end = text.find("*/", i + 2)
             end = len(text) if end < 0 else end + 2
         elif text.startswith('"""', i):
+            line_no = text.count(chr(10), 0, i) + 1
             close = text.find('"""', i + 3)
             if close < 0:
-                return text, f"line {text.count(chr(10), 0, i) + 1}: a triple-quoted string that is not closed"
+                return text, set(), f"line {line_no}: a triple-quoted string that is not closed"
             while text.startswith('"', close + 3):
                 close += 1
             interpolated = i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_$")
             if interpolated and _open_interpolation(text, i + 3, close):
-                return text, (
-                    f"line {text.count(chr(10), 0, i) + 1}: a triple-quoted string inside an interpolated expression"
-                )
+                return text, set(), f"line {line_no}: a triple-quoted string inside an interpolated expression"
             if _AFTER_TRIPLE.match(text, _skip_blank_and_comments(text, close + 3)):
-                return text, (
-                    f"line {text.count(chr(10), 0, i) + 1}: a case or heading named by a triple-quoted string"
-                )
+                return text, set(), f"line {line_no}: a case or heading named by a triple-quoted string"
+            triple_lines.add(line_no)
             out.append('""' + "\n" * text.count("\n", i, close))
             i = close + 3
             continue
@@ -205,7 +213,7 @@ def _blank_triple_quoted(text):
             end = i + 1
         out.append(text[i:end])
         i = end
-    return "".join(out), None
+    return "".join(out), triple_lines, None
 
 
 class ScalaCases(NamedTuple):
@@ -255,11 +263,23 @@ def _resolve_heading(expr, bindings):
     for term in terms:
         if len(term) >= 2 and term[0] == '"' and term[-1] == '"':
             resolved.append(term[1:-1])
-        elif term in bindings:
+        elif bindings.get(term) is not None:
             resolved.append(bindings[term])
         else:
             return f"{' + '.join(terms)} must"
     return f"{''.join(resolved)} must"
+
+
+def _extract_binding(work, has_triple):
+    """Return ``(name, literal_value_or_none)`` for a Scala binding declaration, else ``None``."""
+    if not has_triple:
+        string_match = _SCALA_STRING_BINDING.match(work)
+        if string_match:
+            return string_match.group(1), string_match.group(2)
+    binding_match = _SCALA_BINDING.match(work)
+    if binding_match:
+        return binding_match.group(1), None
+    return None
 
 
 def _pop_closed_scopes(depth, stack, bindings):
@@ -288,16 +308,17 @@ def read_scala_cases(path, *, require_heading=False):
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return _unreadable(f"the file cannot be read: {error}")
-    text, triple_unreadable = _blank_triple_quoted(text)
+    text, triple_lines, triple_unreadable = _blank_triple_quoted(text)
     if triple_unreadable is not None:
         return _unreadable(triple_unreadable)
     found = []
     depth = 0
     stack = []  # (heading, parent_depth)
-    bindings = []  # (name, value, binding_depth)
+    bindings = []  # (name, value_or_none, binding_depth)
     in_block = False
     prev_ended_with_plus = False
-    prev_ended_with_quote = False
+    prev_can_continue_decl = False
+    prev_ended_with_heading_kw = False
     for number, raw in enumerate(text.splitlines(), start=1):
         line, in_block = _strip_scala_line(raw, in_block)
         stripped = line.strip()
@@ -316,8 +337,10 @@ def read_scala_cases(path, *, require_heading=False):
         is_continuation = bool(_SCALA_CONTINUATION_DECL.match(rest))
         if declarations > (1 if matched else 0):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
-        if (prev_ended_with_plus and (matched or declarations > 0 or is_continuation)) or (
-            prev_ended_with_quote and is_continuation
+        if (
+            (prev_ended_with_plus and (matched or declarations > 0 or is_continuation))
+            or (prev_can_continue_decl and is_continuation)
+            or (prev_ended_with_heading_kw and rest.startswith("{"))
         ):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
         if not matched and re.match(r"it\s+should\s+\"", work):
@@ -325,9 +348,9 @@ def read_scala_cases(path, *, require_heading=False):
         residual = _blank_scala_strings(work[matched.end() :]) if matched else rest
         if _SCALA_RESIDUAL.search(residual):
             return _unreadable(f"line {number}: a declaration this parser does not read: {raw.strip()}")
-        binding_match = _SCALA_STRING_BINDING.match(work)
-        if binding_match:
-            bindings.append((binding_match.group(1), binding_match.group(2), depth))
+        binding = _extract_binding(work, number in triple_lines)
+        if binding is not None:
+            bindings.append((binding[0], binding[1], depth))
         if heading_match:
             if stack:
                 return _unreadable(f"line {number}: a nested heading")
@@ -341,8 +364,13 @@ def read_scala_cases(path, *, require_heading=False):
         depth += rest.count("{") - rest.count("}")
         _pop_closed_scopes(depth, stack, bindings)
         if rest:
+            was_continuable = prev_can_continue_decl
+            has_subject = '"' in rest or bool(_SCALA_TAGGED_AS.search(rest)) or prev_ended_with_plus
             prev_ended_with_plus = rest.endswith("+")
-            prev_ended_with_quote = rest.endswith('"')
+            prev_can_continue_decl = not matched and not rest.endswith(("{", "}", ";")) and has_subject
+            prev_ended_with_heading_kw = (
+                not matched and (has_subject or was_continuable) and bool(_SCALA_HEADING_KW_END.search(rest))
+            )
     if len(set(found)) != len(found):
         return _unreadable("a case declared twice")
     return _counted(found)

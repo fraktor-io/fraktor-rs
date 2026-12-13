@@ -86,6 +86,19 @@ UNREADABLE = [
     ("a case declared twice", _spec('    "x" in {}\n    "x" in {}\n'), "a case declared twice"),
     ("a dot-syntax heading", 'class S {\n  "A".can {\n    "x" in {}\n  }\n}\n', "line 2:"),
     ("a concatenated case name", _spec('    "x " + name in {}\n'), "line 3:"),
+    ("an ignored case", _spec('    "x" ignore {}\n'), "line 3:"),
+    ("a tagged ignored case", _spec('    "x" taggedAs LongRunningTest ignore {}\n'), "line 3:"),
+    (
+        "a concatenated call with in pending alongside a valid case",
+        _spec('    "kept" in {}\n    "prefix " + suffix() in pending\n'),
+        "line 4:",
+    ),
+    ("a concatenated call with in new Setup", _spec('    "prefix " + suffix() in new Setup {\n    }\n'), "line 3:"),
+    (
+        "a concatenated call with should heading",
+        'class S {\n  "A " + suffix() should {\n    "x" in {}\n  }\n}\n',
+        "line 2:",
+    ),
     ("a concatenated should heading", 'class S {\n  "A " + kind should {\n    "x" in {}\n  }\n}\n', "line 2:"),
     ("a multiline concatenated case name", _spec('    "prefix " +\n      "suffix" in {}\n'), "line 4:"),
     (
@@ -94,6 +107,36 @@ UNREADABLE = [
         "line 4:",
     ),
     ("a multiline bare string followed by in pending", _spec('    "multiline pending"\n      in pending\n'), "line 4:"),
+    (
+        "a multiline taggedAs followed by in pending",
+        _spec('    "multiline tagged" taggedAs LongRunningTest\n      in pending\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline taggedAs followed by in new Setup",
+        _spec('    "multiline tagged" taggedAs LongRunningTest\n      in new Setup {\n      }\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline concatenated identifier followed by in pending",
+        _spec('    "prefix " + name\n      in pending\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline concatenated identifier followed by in new Setup",
+        _spec('    "prefix " + name\n      in new Setup {\n      }\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline must heading with brace on next line",
+        'class S {\n  "A" must\n  {\n    "x" in {}\n  }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline concatenated must heading with brace on next line",
+        'class S {\n  "A " + kind must\n  {\n    "x" in {}\n  }\n}\n',
+        "line 3:",
+    ),
     (
         "a TCK verification that inherits its cases",
         "class IterablePublisherTest extends PekkoPublisherVerification[Int] {\n"
@@ -249,6 +292,42 @@ def test_dynamic_heading_matches_comment_attribution_and_case_string() -> None:
     assert parallel_comment in read.cases, (parallel_comment, read.cases)
 
 
+def test_probe_in_method_call_after_string_line_is_not_continuation() -> None:
+    """A member call on an identifier named ``in`` (e.g. TestPublisher.Probe ``in.sendComplete()``)
+    after a line with a string literal is not a multiline case declaration."""
+    source = _spec('    "x" in {\n      probe.expectMsg("later")\n\n      in.sendComplete()\n    }\n')
+    assert _read(source) == ({("A must", "x")}, None), _read(source)
+
+
+def test_triple_quoted_binding_does_not_register_empty_string() -> None:
+    """A triple-quoted string binding blanked during preprocessing stays unresolved instead of
+    resolving to an empty string literal."""
+    source = 'class S {\n  val kind = """Dispatcher"""\n  "A " + kind must {\n    "x" in {}\n  }\n}\n'
+    assert _read(source, require_heading=True) == ({('"A " + kind must', "x")}, None), _read(
+        source, require_heading=True
+    )
+
+
+def test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit() -> None:
+    """An inner non-literal declaration shadows an outer literal binding until its scope closes."""
+    source = (
+        "class Outer {\n"
+        '  val kind = "Outer"\n'
+        "  class Inner {\n"
+        "    val kind = computeKind()\n"
+        '    "A " + kind must {\n'
+        '      "x" in {}\n'
+        "    }\n"
+        "  }\n"
+        '  "A " + kind must {\n'
+        '    "y" in {}\n'
+        "  }\n"
+        "}\n"
+    )
+    read = _read(source, require_heading=True)
+    assert read == ({('"A " + kind must', "x"), ("A Outer must", "y")}, None), read
+
+
 def test_scan_unreadable_specs_lists_unreadable_and_skips_readable() -> None:
     """Shift-left scan reports unreadable specs with reasons and omits readable ones."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -304,6 +383,9 @@ def main() -> int:
         test_string_concat_and_dynamic_headings_in_actor_model_spec_shape,
         test_real_pekko_actor_model_spec_reads_11_cases_when_present,
         test_dynamic_heading_matches_comment_attribution_and_case_string,
+        test_probe_in_method_call_after_string_line_is_not_continuation,
+        test_triple_quoted_binding_does_not_register_empty_string,
+        test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit,
         test_scan_unreadable_specs_lists_unreadable_and_skips_readable,
         test_the_test_rejects_the_parser_from_before_153,
         test_the_test_rejects_the_parser_from_before_1846,
