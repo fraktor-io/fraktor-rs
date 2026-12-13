@@ -8901,10 +8901,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsSpec
     test_cases_approx: 10
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 10 cases ("contain a sample for pipeToSelf") using pipe_to_self (#138); 9 remaining cases are unported.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8912,13 +8912,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsTest.java
   name: actor-typed-tests:InteractionPatternsTest
@@ -8927,10 +8927,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsTest
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 5 cases ("testPipeToSelf") using pipe_to_self (#138); 4 remaining cases are unported.'
   needs:
     testkit: ['expect-no-message', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8939,13 +8939,13 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_test.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
   name: actor-typed-tests:InterceptSpec
@@ -10164,10 +10164,10 @@ nodes:
     module: actor-typed-tests
     class: StashDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 1 case ("illustrate stash and unstashAll") using pipe_to_self and StashBuffer (#138).'
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -10175,14 +10175,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/stash_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/StashDocTest.java
   name: actor-typed-tests:StashDocTest
   kind: test
