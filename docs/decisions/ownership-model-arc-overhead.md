@@ -1,270 +1,166 @@
-# 設計課題：所有権モデル（Arc / Shared の過多をどうするか）
+# Design Decision: Ownership Model (Eliminating Excessive `Arc` / `Shared` Overhead)
 
-状態: **accepted（2026-11-11、ユーザーが方向を承認）**。
-**改訂（2026-11-26、オーナーが承認、オーナー承認）**：セルのアクターすべてのメールボックス（手で回す dispatcher を含む。複数スレッドで動かすために要る形）を、
-ホットパスに置く Arc の例外として認めた。範囲と条件は末尾の「改訂（2026-11-26）」の節にある。
-根拠：スパイク実測（単独所有＋ハンドル型が約1桁速い）と比較対象の計量、
-および循環参照の辺ごとの解法の検討（いずれも本書内に記録）。
-未検証の留保（シャーディング境界コスト、mailbox 容量政策、scheduler の
-意味論再現）は残論点として本書末尾に残す。これらが覆る結果を出した場合のみ
-本決定を見直す。
+English | [日本語](ownership-model-arc-overhead.ja.md)
 
-## 問題提起（ユーザー）
+Status: **accepted (2026-11-11, direction approved by user)**.
+**Revision (2026-11-26, owner approved)**: Permitted per-actor mailbox containers (including manually driven dispatchers, required for multi-threaded execution) as an explicit hot-path `Arc` exception. Scope and conditions are documented in the [Revision (2026-11-26)](#revision-2026-11-26-cell-actor-mailboxes) section below.
+Basis: spike benchmarks (single ownership + handle types are roughly an order of magnitude faster), baseline measurements of legacy code, and edge-by-edge cycle resolution analysis. Remaining reservations (shard-boundary cost, mailbox capacity policy, scheduler semantics) are listed at the end; revisit this decision only if those disprove the premises.
 
-旧 fraktor-rs は Arc / Rc のオーバーヘッドが大きい設計になっている。
-なんとかしたい。
+## Problem Statement (User)
 
-## 実態の計量（旧 fraktor-rs `fea328f`、`modules/` 配下、grep ベース）
+Legacy `fraktor-rs` has heavy `Arc` / `Rc` overhead and needs a cleaner ownership design.
 
-| パターン | ファイル数 | 出現回数 |
+## Legacy Measurements (`fea328f`, under `modules/`, grep-based)
+
+| Pattern | Files | Occurrences |
 |---|---|---|
 | `ArcShared` | 454 | 3,301 |
 | `Shared<...>` | 411 | 1,528 |
 | `SpinSyncMutex` | 202 | 1,685 |
 | `SpinSyncRwLock` | 14 | 74 |
-| `Arc<...>`（直接） | 41 | 133 |
-| `Rc<...>`（直接） | 1 | 1 |
+| `Arc<...>` (direct) | 41 | 133 |
+| `Rc<...>` (direct) | 1 | 1 |
 
-読み解き：共有所有＋内部可変性は例外ではなく**既定の構造**になっている。
-clippy の disallowed-types で `Arc` / `Rc` / `std::sync::Mutex` の直接使用を禁止し
-`ArcShared` / `SpinSyncMutex` 等のラッパーへ寄せるルールが、この構造を全面に広げた。
-個別の clone は小さくても、アクター実行のホットパス（生成・tell・supervision・
-DeathWatch）で参照カウントの原子操作とロック取得が常時走る形になっている。
+Interpretation: shared ownership + interior mutability became the **default structure** rather than an exception. Clippy's `disallowed-types` rule forbidding direct `Arc` / `Rc` / `std::sync::Mutex` pushed everything into `ArcShared` / `SpinSyncMutex` wrappers, putting atomic reference counting and lock acquisition on every hot path (spawn, `tell`, supervision, DeathWatch).
 
-## なぜこうなったか（構造的な理由）
+## Root Causes
 
-- Pekko（JVM）は参照の共有が GC 前提でほぼ無料。そのオブジェクトグラフ
-  （System ↔ Cell ↔ Mailbox ↔ Ref が互いを指す）を Rust へ素直に写すと、
-  所有権が循環・多重になる箇所すべてが Arc + Mutex に落ちる
-- 旧側のルール（内部可変性は Shared ラッパー経由、CQS、TOCTOU 回避のための
-  `with_write` 原子化）が、ロック前提の共有をさらに後押しした
-- つまり「JVM のグラフをそのまま写す」という移植方針そのものが Arc 過多の原因で、
-  個別最適化（clone を減らす等）では解けない
+- On the JVM, Pekko shares references cheaply via GC. Translating its cyclic object graph (`System <-> Cell <-> Mailbox <-> Ref`) directly into Rust turns every cycle and shared edge into `Arc + Mutex`.
+- Legacy conventions (`Shared` wrappers for interior mutability, CQS, `with_write` atomicity for TOCTOU) reinforced lock-based sharing.
+- Therefore, translating the JVM object graph verbatim is the root cause; micro-optimizing individual clones cannot solve it.
 
-## 対策の方向（候補、未決定）
+## Candidate Directions
 
-### A. 所有権を実行境界で切る（本命候補）
+### A. Cut Ownership at Execution Boundaries (Primary Candidate)
 
-- ActorCell と actor 本体は dispatcher / executor 側が**単独所有**する。
-  mailbox がメッセージを所有し、実行ループが `&mut` で回す。ロックも参照カウントも要らない
-- ActorRef は実体へのポインタではなく軽いハンドルにする
-  （例：宛先チャネルへの sender clone、あるいは (system, actor id) の Copy な識別子＋
-  レジストリ解決）。Ref の clone が原子操作にならない形を選ぶ
-- 親子・supervision の所有はツリー側（親またはレジストリ）が持ち、子は親を
-  Arc で指さない（必要なら id / 弱い参照相当に留める）
-- DeathWatch や EventStream の購読関係は「参照の保持」ではなくレジストリへの
-  登録として表す
+- The dispatcher/executor **exclusively owns** `ActorCell` and actor instances; mailboxes own messages, and the execution loop drives them via `&mut` without locks or refcounts.
+- Make `ActorRef` a lightweight handle (sender clone or `Copy` `(system, actor_id)` resolved via a registry) so cloning a ref performs no atomic ops.
+- Store parent-child and supervision ownership in the tree/registry; children hold only parent IDs/handles, not `Arc`s.
+- Represent DeathWatch and EventStream subscriptions as registry tables rather than retained references.
 
-### B. Arc を境界だけに閉じ込める
+### B. Confine `Arc` to Boundaries
 
-- Arc を使ってよい場所を、システム境界・拡張登録・設定など低頻度の共有に限定し、
-  ホットパス（cell、mailbox、ref、メッセージ配送）では使わない、という予算を
-  ルール化する。旧側の「ラッパー経由なら全面可」とは逆の発想
-- 計量可能な形にする：ホットパス対象モジュールでの ArcShared 出現数を
-  syn checker のルール（§切り分け文書 3節）で数え、上限を置く
+- Budget `Arc` strictly to low-frequency control-plane sharing (system boundaries, extension registry, config) and forbid it on hot paths (`cell`, `mailbox`, `ref`, message delivery), enforceable by `syn-check`.
 
-### C. シングルスレッド実行の活用
+### C. Leverage Single-Threaded Execution
 
-- dispatcher がスレッドを固定する設計なら、セル内は `Rc` / 素の所有で足り、
-  `Send` が必要な境界だけを Arc にする。ただし旧側は Rc がほぼ皆無（1件）で、
-  最初からマルチスレッド前提に寄っていた。ng で前提をどう置くかは
-  実行基盤の決定（3.4）と一体
+- When a dispatcher pins actors to a thread, intra-shard structures need only `Rc` or plain ownership, reserving `Arc` for `Send` boundaries.
 
-## 循環参照は解決できるか（2026-11-11 検討）
+## Resolving Reference Cycles (2026-11-11 Analysis)
 
-結論：大半は解決できる。鍵は「循環しているのは参照グラフであって、所有である
-必要はない」という切り分け。JVM では GC が両者を同一視するので循環が自然に
-見えるが、Rust では辺ごとに 所有／ハンドル／弱参照／チャネル へ分類し直せる。
+Conclusion: most cycles are resolvable because **references** form cycles, not **ownership**. Reclassify every cyclic edge into ownership, handle, weak reference, or channel.
 
-方針の確認（ユーザー）：極力、単独所有＋ハンドル型にする。どうしても共有せざるを
-得ないところだけ Arc / Rc を想定する。
+Confirmed direction: prefer single ownership + handle types wherever possible, reserving `Arc`/`Rc` for truly unavoidable sharing.
 
-### 辺ごとの解法
+### Edge-by-Edge Resolution
 
-| Pekko/Akka の循環構造 | 辺の分類替え |
+| Pekko / Akka Cycle | Reclassified Edge |
 |---|---|
-| ActorRef → Cell、Cell が自分の Ref を作る | Ref は実体へのポインタではなくハンドル（id＋世代）。Cell 側は自分の id を値として持つだけ。循環は「論理的な同一性」であって所有ではない |
-| 親 Cell → 子 Cell 群、子 → 親（context.parent） | 所有は executor の所有テーブル（ツリー）が持つ。子が持つ親情報は親ハンドル（Copy な値）。必要時に executor 経由で解決する |
-| Actor ↔ ActorContext（actor が context を保持し、context が self / system を指す） | Context を actor に保持させない。executor が処理時に `&mut Context` を**貸し出す**。self はハンドル値、system は処理系への参照をその場で渡す。保持による循環が消える |
-| ActorSystem ↔ Guardian / Scheduler / 拡張機能 | ここは制御プレーンで低頻度・長寿命。共有が本当に要る辺は Arc を許容する（予算内）。ただし Scheduler 等が System を掴むのではなく、executor への送信ハンドルを持つ形にすると辺自体を消せる場合が多い |
-| DeathWatch（watch する側 ↔ される側） | どちらも相手を保持しない。所有テーブル側の登録表（watched id → watcher id 群）として表す。終了時に表を引いて通知する |
-| EventStream / EventBus の購読関係 | 同上。購読表は所有側が持ち、購読者はハンドルで表す |
-| Dispatcher ↔ Cell（dispatcher がセルを実行し、セルが dispatcher を知る） | セルは dispatcher の id / ハンドルを持つだけにし、実スケジューリングは executor 側が所有テーブル越しに行う |
+| `ActorRef -> Cell`, `Cell` constructs its own `Ref` | `Ref` is a handle (`id` + generation); `Cell` stores only its own `id` by value. |
+| Parent `Cell ->` child `Cell`s, child `->` parent (`context.parent`) | Executor ownership table owns all cells; children hold a `Copy` parent handle resolved via the executor. |
+| `Actor <-> ActorContext` | Actors do not store `Context`; the executor lends `&mut Context` during invocation. |
+| `ActorSystem <-> Guardian / Scheduler / Extensions` | Low-frequency control plane (`Arc` within budget), or eliminate back-edges by giving Scheduler a send handle to the executor. |
+| DeathWatch (watcher `<->` watched) | Stored in the ownership table (`watched id -> watcher ids`); notified on termination. |
+| EventStream / EventBus subscriptions | Subscription table held by the owner; subscribers stored as handles. |
+| `Dispatcher <-> Cell` | Cell holds only a dispatcher ID/handle; executor schedules through its ownership table. |
 
-### それでも Arc / Rc が残る場所（想定として明記）
+### Where `Arc` / `Rc` Still Belongs
 
-- 制御プレーンの共有：設定、拡張レジストリ、接続プール（remote / persistence の
-  ジャーナル接続等）。低頻度なので原子操作のコストが問題にならない
-- スレッド境界を越える送信端：シャード間チャネルの Sender 等。ただしこれは
-  「境界」に閉じ込められ、シャード内のホットパスには入らない
-- 戻り辺どうしても実体参照が要る場合の `Weak`（Arc/Rc の弱参照）。
-  強い循環を作らず、生存確認つきで辿れる
-- Rc の出番はシャード内（単一スレッド）に限る。シャードを越えるものは Arc
-- セルのアクターすべてのメールボックス（手で回す dispatcher を含む。複数スレッドで動かすために要る形）の入れ物（2026-11-26 の改訂で足した例外。末尾の「改訂（2026-11-26）」）
+- Control-plane sharing: config, extension registry, connection pools (remote / persistence journals).
+- Cross-thread senders: inter-shard channel `Sender`s confined to boundaries.
+- Back-edges requiring live checks: `Weak` references without strong cycles.
+- `Rc` strictly within single-threaded shards; `Arc` across shards.
+- Per-actor mailbox containers for cell actors (including manually driven dispatchers, required for multi-threaded execution), added in the 2026-11-26 revision below.
 
-### 原則として言語化
+### Principles
 
-- 所有は木（または所有テーブル）にする。循環させるのは所有ではなく参照だけ
-- 参照は原則ハンドル（値）で表す。実体ポインタで戻る辺は Weak かチャネルに置き換える
-- Arc / Rc は「置いてよい場所のリスト」で管理し、ホットパス（cell / mailbox /
-  ref / 配送）には置かない。例外は、2026-11-26 の改訂で足したメールボックスの入れ物だけである
-  （末尾の「改訂（2026-11-26）」）
+- Ownership forms a tree or ownership table; only references may form cycles.
+- Represent references as value handles by default; replace pointer back-edges with `Weak` or channels.
+- Govern `Arc`/`Rc` by an explicit allowlist and keep them off hot paths (`cell`, `mailbox`, `ref`, delivery), with the sole hot-path exception of mailbox containers added in the 2026-11-26 revision.
 
-## Pekko テストとの関係
+## Relationship to Pekko Tests
 
-- 所有権モデルは内部設計であり、Pekko テストが規定するのは振る舞い（意味論）だけ。
-  テストを正に保ったまま所有権モデルは自由に変えられる。ここは「写す」対象ではなく
-  Rust 側の設計判断として最初に固定すべき領域
+Ownership is an internal design choice; Pekko tests specify observable semantics only. Keeping tests as the oracle lets Rust choose its own ownership model freely.
 
-## 決め方（案）
+## Spike 1 Results (2026-11-11)
 
-- スパイク向き：同一の小さなシナリオ（アクター生成→tell→応答→停止）を
-  (1) ArcShared 全面型 と (2) executor 単独所有＋ハンドル型 で実装し、
-  スループットと割当回数を比べる。判断メモだけ残してコードは捨てる
-- 決める際の論点：dispatcher のスレッドモデル、ActorRef の表現、
-  子・DeathWatch の所有の置き場所、Arc の使用予算を置くかどうか
+Executed outside the repository (disposable spike code on a shared-CPU VM, `rustc` stable 1.99.1, `std` only, single-threaded). Scenario: spawn `N` counter actors, send `+1` `M` times each, assert sum equals `N * M`.
 
-## スパイク結果（2026-11-11 実施）
+- **Impl 1 (Full `Arc`)**: `Arc<Mutex<Cell>>`, `ActorRef` clones `Arc`, atomic refcount + lock per `tell`.
+- **Impl 2 (Single Ownership + Handle)**: executor owns `Vec<Cell>`, `ActorRef` is a `Copy` `usize` index, `tell` enqueues and the loop drains via `&mut`.
 
-実施場所はリポジトリ外（Muse ワークスペース `~/workspace/spikes/ownership/`）。
-コードは使い捨てで、ここに残すのは判断メモのみ。計測環境は共有 CPU の VM、
-rustc stable 1.99.1、依存は std のみ、両実装とも単一スレッド。
+Measurements (`N=100`, `M=10,000`, 1M messages total, median of 5 runs across 3 process launches):
 
-シナリオ：カウンタアクター N 個を生成し、各々に M 回 +1 を送り、合計が N×M に
-なることを全 run でアサート検証（両実装とも通過）。
-
-- 実装1「Arc全面型」：セルは `Arc<Mutex<Cell>>`、ActorRef は Arc clone を保持、
-  tell ごとに clone（参照カウント原子操作）＋ロック＋同期処理
-- 実装2「単独所有＋ハンドル型」：executor が `Vec<Cell>` を単独所有、ActorRef は
-  `usize` index の Copy ハンドル、tell は mailbox に積み実行ループが `&mut` で処理
-
-実測（N=100、M=10,000、総 1M メッセージ、5 run 中央値、プロセス起動3回）：
-
-| 起動 | Arc全面型 | 単独所有＋ハンドル型 |
+| Launch | Full `Arc` | Single Ownership + Handle |
 |---|---|---|
-| 1回目 | 80.58 ms（12.4M msg/s） | 5.48 ms（182.5M msg/s） |
-| 2回目 | 44.50 ms（22.5M msg/s） | 5.68 ms（176.2M msg/s） |
-| 3回目 | 50.30 ms（19.9M msg/s） | 7.26 ms（137.7M msg/s） |
+| Run 1 | 80.58 ms (12.4M msg/s) | 5.48 ms (182.5M msg/s) |
+| Run 2 | 44.50 ms (22.5M msg/s) | 5.68 ms (176.2M msg/s) |
+| Run 3 | 50.30 ms (19.9M msg/s) | 7.26 ms (137.7M msg/s) |
 
-N=1,000 / M=1,000（総 1M）でも Arc 48.98 ms 対 単独所有 5.60 ms で傾向不変。
-**単独所有型が中央値で約7〜15倍（保守的に約1桁）速い**ことが3回すべてで再現した。
+`N=1,000 / M=1,000` showed the same gap (48.98 ms vs. 5.60 ms): **single ownership is ~7–15x (~1 order of magnitude) faster**.
 
-割当：Arc全面型はセル生成ごとに Arc 割当（N+1 回）。単独所有型は回数が N に
-よらず3回（ただし mailbox を `with_capacity(N×M)` で一括予約した約16MB を含む。
-回数は O(1) だが予約メモリは大きい、という容量政策側のトレードオフ）。
-メッセージごとの割当は両実装ともゼロで、差は原子操作＋ロック vs キュー操作に出た。
+### Conclusions and Reservations
 
-### 結論
+- Adopt **single ownership + handle types** as the baseline; confine `Arc` to boundaries and low-frequency control plane.
+- Reservations: (1) single-threaded only (multi-threaded contention and shard-boundary cost unmeasured); (2) trivial increment workload exaggerates ratio; (3) pre-reserved mailbox capacity favored Impl 2; (4) sync `tell` vs. queued drain differ in latency profile.
 
-- **単独所有＋ハンドル型を本命にしてよい**。Arc は全面禁止ではなく、executor／
-  スレッド境界や拡張登録など低頻度の共有に閉じ込める（方向 B と整合）
-- 留保：(1) 単一スレッド計測のみ。マルチスレッド時の競合コストと、単独所有型の
-  並列化に要る executor シャーディングの境界コストは未計測
-  (2) 処理が加算のみのため比率は上限寄り（絶対差は残る）
-  (3) mailbox の一括予約は実装2に有利な条件で、容量政策を変えた再測は未実施
-  (4) tell 同期処理とキュー遅延処理ではレイテンシの形が別物（比較は総時間同士）
-- 次に検証すべきは並列化モデル（シャーディング境界コスト）と mailbox 容量政策。
-  この2つが決まれば所有権モデルは設計として固定できる
+## Spike 2 Results (2026-11-11, Testing Reservations 1 & 3)
 
-## スパイク第2弾の結果（2026-11-11、上の留保 (1)(3) の検証）
+### Experiment A: Mailbox Capacity Policy (`N=100`, `M=10,000`, 1M total)
 
-スパイクはリポジトリ外（`~/workspace/spikes/sharding/`、RESULT.md とコード）。
-正しさは全構成で合計＝1M をアサート。
-
-### 実験A：mailbox 容量政策（N=100、M=10,000、総1M）
-
-| 方式 | 時間 | ピーク保持メモリ（概算） |
+| Strategy | Time | Peak Retained Memory (approx.) |
 |---|---|---|
-| A1 全体キュー＋一括予約（第1弾の再現） | 4.9〜10.2 ms | 約16.0 MB |
-| A2 全体キュー＋予約なし | 約4.8 ms | 約16.8 MB |
-| A3 セルごと＋予約なし | 約4.4 ms | 約13.1 MB |
-| A4 セルごと＋上限1024（送信側に残して順次流す） | 約4.1 ms | 約0.82 MB（滞留量に依らず固定） |
+| A1 Global queue + pre-reserve | 4.9–10.2 ms | ~16.0 MB |
+| A2 Global queue + no pre-reserve | ~4.8 ms | ~16.8 MB |
+| A3 Per-cell + no pre-reserve | ~4.4 ms | ~13.1 MB |
+| A4 Per-cell + cap 1024 (sender backpressure) | ~4.1 ms | ~0.82 MB (bounded) |
 
-- 留保 (3)「一括予約が単独所有型に有利だったのでは」は、速度については否定できた。
-  全方式 4〜5 ms 台で、一括予約に速度の利得はない
-- 差が出るのは保持メモリ。全体キュー型は滞留量に比例し、上限付きは上限で決まる
-- **結論（既定の方向）**：セルごと mailbox ＋上限（設定可能）＋バックプレッシャを
-  既定とする。理由は速度ではなく、意味論が Pekko と一致し、保持メモリが滞留量では
-  なく上限で決まること。一括予約は既定にしない。上限の既定値（1024 は任意）と
-  あふれ時の意味論（dead letter／ブロック等）は、Pekko の mailbox テストに当てる
-  事項として残す
-- A4 が最速なのは上限の効果ではなくバッチ drain の局所性等の効果とみる。
-  「上限付きが速い」とは結論しない
+- Pre-reservation gave no speed advantage (all strategies ran in 4–5 ms); the difference is bounded memory.
+- **Default direction**: per-cell bounded mailbox (configurable cap) with backpressure, matching Pekko semantics and bounding retained memory. Exact defaults and overflow semantics follow Pekko mailbox tests.
 
-### 実験B：シャーディング境界コスト（総1M、シャード間は std mpsc）
+### Experiment B: Shard-Boundary Cost (1M total, `std::sync::mpsc` across shards)
 
-cross 0%→100% で単調に劣化（S=2 で約9〜14倍、S=4 で約28〜30倍）。
-差分からの境界コスト概算はシャード間1件あたり約40〜80 ns で、Arc＋Mutex の
-メッセージあたり追加コストと同じオーダー、つまり跨ぎ tell はその分だけ
-Arc 型のコストに戻る。ただし cross 50% でも 37〜52M msg/s と Arc 全面型
-（12〜22M msg/s）を上回り、境界は設計の障害にはならない。
+Throughput degraded monotonically from 0% to 100% cross-shard traffic (~9–14x at `S=2`, ~28–30x at `S=4`), yielding ~40–80 ns per cross-shard send (same order as `Arc + Mutex`). Even at 50% cross-shard traffic, throughput (37–52M msg/s) stayed above full `Arc` (12–22M msg/s).
 
-- **結論1：効くのはシャード数より配置**。子は原則として親と同一シャード、
-  会話の多い同士を寄せる。配置は Pekko の意味論が規定しないので Rust 側の
-  自由な判断として置ける
-- **結論2：実行基盤への含意**。この結果は「アクターごとに tokio task を割り当て
-  全 tell を境界化する」型より、「シャード内はローカルキュー、境界だけチャネル
-  （executor コアは自前、境界実装は差し替え可能）」を支持する。
-  実行基盤の決定そのものはまだ行わない
-- 留保：VM が共有1.5コア相当のため絶対値ではなく傾向を読む前提。
-  送受信分離フェーズでの計測であり実ランタイムのインターリーブとは異なる。
-  境界のバッチ化で 40〜80 ns/件は下がる見込みだが未検証
+- **Conclusion 1**: Placement matters more than shard count—co-locate children with parents and chatty actors together.
+- **Conclusion 2**: Supports a custom sharded executor with local queues and boundary channels over spawning one Tokio task per actor.
 
-### 残る留保（更新後）
+### Remaining Reservations
 
-- scheduler の意味論が送信ハンドル方式で再現できるか（最初の縦切りで当たる）
-- mailbox の上限既定値とあふれ時の意味論（Pekko の mailbox テストで確定）
-- 境界のバッチ化による改善幅（未検証、必要になったら測る）
+- Whether scheduler semantics fit the send-handle model (validated in the first vertical slice).
+- Default mailbox capacity and overflow semantics (confirmed via Pekko mailbox tests).
+- Batching gains across shard boundaries (measure if needed).
 
-## 改訂（2026-11-26）：セルのアクターのメールボックス
+## Revision (2026-11-26): Cell Actor Mailboxes
 
-決めた人：オーナー（2026-11-26、オーナー承認）。オーナーの言葉は「つまり Pekko と似たようなスレッドモデルになる
-ってことね。承認」。問いと経緯は、設計の `docs/design/issue-234-multithread-executor.md`（[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)、
-[PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236)）の §3.4 と §9.2（D2）にある。
+Decided by: Owner (2026-11-26, approved). Background in `docs/design/issue-234-multithread-executor.md` ([Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234), [PR #236](https://github.com/fraktor-io/fraktor-rs/pull/236)) §3.4 and §9.2 (D2).
 
-### なぜ改めたか
+### Rationale
 
-1 つの `ActorSystem` を複数のスレッドで回すには、どのスレッドからでも、あるアクターのメールボックスに積めて、
-どのスレッドでもそのアクターを動かせる必要がある（Pekko と同じスレッドモデル）。上の「既定は executor の単独所有＋
-ハンドル型」のままでは、`tell` のたびに並行の表（id → メールボックス）を引くことになり、表のロックと検索と、止まった
-アクターを見分ける世代の検査が、配送ごとに要る。そこで、メールボックスだけを Arc の例外にする。
+Running one `ActorSystem` across multiple threads requires any thread to enqueue into any actor's mailbox and any thread to run that actor (matching Pekko's thread model). Pure handle lookup would require locking and querying a concurrent `id -> mailbox` table plus generation checks on every `tell`. Granting an `Arc` exception solely for mailbox containers avoids per-delivery table lookups.
 
-### 例外の範囲
+### Scope of Exception
 
-- Arc を置いてよいのは、**アクターごとのメールボックスの入れ物**（`Arc<Mailbox>`）だけである。予算は、アクター 1 つに
-  Arc 1 つ。ここでの Arc は、kernel の中の別名 `kernel::sync::Arc` を含む。CAS の無い target（thumbv6m、RP2040）では
-  `portable_atomic_util::Arc` になる（設計の §3.2 の C3、オーナー、2026-11-26）。その target で build できるようにするのは、
-  設計の段 0b（[Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)）である
-- `ActorRef` は、セルのアクターについて、この `Arc<Mailbox>` を送り先として持ってよい。等しさとハッシュは今までどおり
-  id と世代だけで決める
-- アクターの中身（`ActorCell`：振る舞い、状態、子の名前の表など）は、メールボックスの中の 1 か所だけが持つ（単独所有）。
-  共有しない。止まったら捨てる
-- 対象は、セルのアクターすべてのメールボックス（手で回す dispatcher を含む。複数スレッドで動かすために要る形）である。単一スレッドで手で回す dispatcher（`ActorSystem::new` の既定）でも、
-  メールボックスの形は同じにする。条件 5 は、この形で単一スレッドの速さを測って報告するためのものである
-- cell、ref、配送の経路に、ほかの Arc を足すことは、この例外に含まない
-- 親子、DeathWatch、購読は、今までどおり所有テーブル／登録表で表す（上の「辺ごとの解法」）。メールボックスを指す Arc で
-  代えない
+- Permitted solely for **per-actor mailbox containers** (`Arc<Mailbox>`, budget: 1 `Arc` per actor, including `kernel::sync::Arc` and `portable_atomic_util::Arc` on no-CAS targets such as `thumbv6m` / RP2040; build support tracked in [Issue #243](https://github.com/fraktor-io/fraktor-rs/issues/243)).
+- `ActorRef` for cell actors may hold `Arc<Mailbox>` as its delivery target while preserving equality/hashing by `id` and generation only.
+- `ActorCell` internals (behavior, state, child table) remain exclusively owned inside one slot of the mailbox and are dropped on stop.
+- Applies uniformly to all cell actor mailboxes, including single-threaded manually driven dispatchers (`ActorSystem::new`).
+- Does not authorize additional `Arc`s in `cell`, `ref`, or delivery paths; parent-child, DeathWatch, and subscriptions remain in ownership/registry tables.
 
-### 条件
+### Conditions
 
-| 条件 | 中身 | 確かめる時点 |
+| # | Condition | Verification Point |
 |:---|:---|:---|
-| 1 | 1. メールボックスの Arc は、1件さばくごとには複製しない。複製するのは、予約（idle から scheduled）のたびに1つだけ。送り手のハンドルを Envelope に入れるときの複製は、今の ActorRef の複製と同じ数にとどめる。 2. 1件あたりの原子操作の数は、今（宛先と送り手のハンドルで Arc を4つ複製）を超えない。段3 の複製の回数を数えるテストで、この数を確かめる。 | 段 3（複製の回数を数えるテスト） |
-| 2 | メールボックスから dispatcher、システム、dead letters へ戻る辺は、`Weak` か id にする。強い循環を作らない | 段 3 の設計の型 |
-| 3 | 閉じるときに、自分専用のキューを必ず dead letters へ流す。Envelope の送り手（`ActorRef` → `Arc<Mailbox>`）による循環を断つためである | 段 3 |
-| 4 | 終了したあとにメールボックスが解放されることを、テストで確かめる（`Arc::strong_count` か、`Weak::upgrade` の失敗） | 段 3 の完了条件 |
-| 5 | 単一スレッドの速さを計り、報告する。速さでは作業を止めない（`docs/decisions/pekko-semantics-first.md`。オーナー、2026-11-26）。測り方と報告の仕方は、設計の §7.5 で、実装の前に決めた（今の 1 メッセージあたり約 80〜100 ns と比べる。アクターが多い場合も測る） | 段 1、3、4、5 で報告する |
+| 1 | 1. Never clone mailbox `Arc` per processed message; clone once per scheduling reservation (`idle -> scheduled`), keeping sender-handle clones in `Envelope` at current `ActorRef` clone counts. 2. Per-message atomic ops must not exceed the baseline (4 `Arc` clones across target and sender handles), verified by a Stage 3 clone-counting test. | Stage 3 (clone-counting test) |
+| 2 | Back-edges from mailbox to dispatcher, system, and dead letters must use `Weak` or IDs (no strong cycles). | Stage 3 type design |
+| 3 | Closing a mailbox must drain its private queue to dead letters to break `Envelope` sender (`ActorRef -> Arc<Mailbox>`) cycles. | Stage 3 |
+| 4 | Tests must verify mailbox deallocation after termination (`Arc::strong_count` or `Weak::upgrade().is_none()`). | Stage 3 exit criterion |
+| 5 | Measure and report single-threaded throughput (never blocking progress on speed per `docs/decisions/pekko-semantics-first.md`), comparing against the ~80–100 ns/msg baseline including high actor counts per §7.5. | Stages 1, 3, 4, 5 |
 
-条件 2〜4 は正しさの条件である。どれかを満たせないときは、その段を止めて、オーナーに上げる。条件 1 は、段 3 のテストで
-数を確かめ、満たさないときは、数と理由をレビュー担当経由でオーナーへ報告する。条件 5 は、測って報告するだけで、作業は止めない。
+Conditions 2–4 are correctness gates (halt and escalate to the owner if violated). Condition 1 is verified in Stage 3 tests and escalated with numbers if exceeded. Condition 5 is measurement and reporting only.
 
-### 範囲の外（この改訂で変えないこと）
+### Out of Scope (Unchanged by This Revision)
 
-- 段 1（`ActorSystem`、`WeakActorSystem`、`EventStream` の設定、`ActorEventBus` の購読表の `Rc` を `Arc` にする）は、
-  上の「それでも Arc / Rc が残る場所」の「制御プレーンの共有」に当たる。メッセージごとの経路には入らない。例外は次の 2 つで、
-  どちらもこの範囲の外のままでよい
-  - `WeakActorSystem` の `upgrade` は、testkit がシステムを回すときと、`attach_wait_driver` で登録した ask の待ち（adaptor の
-    公開 API。今の呼び出し元は testkit だけ）で、メッセージごとに走る。本番の実行の繰り返し（`run_until_idle`／`run_one`、
-    段 3 からは `ManualExecutor` とスレッドプール）は強い参照を持つので、走らない。設計の §2.4 と §7.2。速さは §7.5 の S3 で測る
-  - `ActorEventBus` は、段 1 で作りを替え、`publish` の経路からロックを外す。publish が読む購読の表（分類と購読者の組）は、ロックなしでバスが直に持つ（`publish` は `&mut self` で、バスは 1 か所だけが持つ）。終了の通知と共有するのは、watch している購読者の集合と「外す予定の一覧」と `AtomicBool` の印だけで、`Arc<spin::Mutex<…>>` に入れる。終了の通知は、集合から外し、外したときは debug のイベントを今と同じ時点で出し、外す予定の一覧に積んで印を立てる。`publish`、`subscribe`、`unsubscribe` は、まず印を Acquire で読み、立っているときだけロックを取って一覧を片づける。ふだんの `publish` はロードが 1 回だけで、ロックを取らない。そのため、イベントの配送の経路にはロックも Arc の操作も入らない。設計の §2.4
-  一覧は設計の §2.4 にある
+- Stage 1 control-plane `Rc -> Arc` conversions (`ActorSystem`, `WeakActorSystem`, `EventStream` config, `ActorEventBus` subscription table) stay outside the per-message hot path, with two noted points:
+  - `WeakActorSystem::upgrade` runs per message only in testkit driving and `attach_wait_driver` ask waits (currently testkit-only); production loops (`run_until_idle`, `run_one`, `ManualExecutor`, thread pool) hold strong references (§2.4, §7.2, measured in §7.5 S3).
+  - `ActorEventBus` removes locks from `publish` in Stage 1: the bus owns the subscription table directly (`&mut self`), sharing only the watched-subscriber set, pending-removal list, and an `AtomicBool` flag via `Arc<spin::Mutex<...>>`. Normal `publish` performs a single `Acquire` load with zero locks and zero `Arc` ops (§2.4).
