@@ -21,42 +21,141 @@ TARGETS = mbt_registry.TARGETS_FILE
 RECEIVE_SPEC = "crates/fraktor-actor/specs/terminate_from_receive.qnt"
 SYSTEM_SPEC = "crates/fraktor-actor/specs/system_termination.qnt"
 FATAL_SPEC = "crates/fraktor-actor/specs/fatal_stop_unwind.qnt"
-REPORT_INTRO = "ff5bda26374dea67b5d92ba730678180b1776daf"
-PR_820 = "bcf05a41edf04de4d6a4d07e76f105f3029a6b24"
+
+SYNTHETIC_REPLAYS = {
+    SYSTEM_SPEC: {
+        "system-termination": {
+            "source": "crates/fraktor-actor/tests/system_termination_mbt_test.rs",
+            "package": "fraktor-actor",
+            "target": "system_termination_mbt_test",
+            "test": "system_termination_runs_replay_on_the_system",
+            "job": "check",
+            "step": "cargo test",
+            "fixture": "crates/fraktor-actor/tests/system_termination_traces.json",
+            "generator": "scripts/quint_run_fixtures.py",
+        }
+    },
+    RECEIVE_SPEC: {
+        "terminate-from-receive": {
+            "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+            "package": "fraktor-actor",
+            "target": "terminate_from_receive_replay_test",
+            "test": "terminate_from_receive_replay",
+            "job": "check",
+            "step": "cargo test",
+            "fixture": "crates/fraktor-actor/tests/terminate_from_receive_traces.json",
+            "generator": "scripts/terminate_from_receive_traces.py",
+        }
+    },
+}
+
+SYNTHETIC_TARGETS = {
+    "targets": {
+        "bug-634": {
+            "issue": 634,
+            "tracking_issue": 882,
+            "behavior": "/system が終了フックを待つ間も StopChild を処理する",
+            "spec": SYSTEM_SPEC,
+            "module": "system_termination",
+            "run": "stopChildWhileWaitingForHooksTest",
+            "replay": "system-termination",
+        },
+        "bug-708": {
+            "issue": 708,
+            "behavior": "受信中に terminate を呼ぶと、受信が戻ってから post_stop が実行される",
+            "spec": RECEIVE_SPEC,
+            "module": "terminate_from_receive",
+            "run": "terminateFromReceiveTest",
+            "replay": "terminate-from-receive",
+        },
+    },
+    "retired": {},
+}
 
 
 def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True)
 
 
+def write_text(root, rel_path, content):
+    destination = root / rel_path
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(content, encoding="utf-8")
+
+
+def commit_all(root, message):
+    git(root, "add", "-A")
+    git(
+        root,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        message,
+    )
+    return git(root, "rev-parse", "HEAD").strip()
+
+
+def build_history_fixture(root):
+    git(root, "init", "-q", "-b", "main")
+    sys_row = SYNTHETIC_REPLAYS[SYSTEM_SPEC]["system-termination"]
+    write_text(root, SYSTEM_SPEC, "module system_termination {\n  run otherTest = true\n}\n")
+    write_text(root, sys_row["source"], "#[test]\nfn system_termination_runs_replay_on_the_system() {}\n")
+    write_text(root, sys_row["fixture"], "{}\n")
+    commit_all(root, "before pr 820")
+
+    rcv_row = SYNTHETIC_REPLAYS[RECEIVE_SPEC]["terminate-from-receive"]
+    write_text(root, RECEIVE_SPEC, "module terminate_from_receive {\n  run terminateFromReceiveTest = true\n}\n")
+    write_text(root, rcv_row["source"], "#[test]\nfn terminate_from_receive_replay() {}\n")
+    write_text(root, rcv_row["fixture"], '{"terminateFromReceiveTest": []}\n')
+    pr_820 = commit_all(root, "pr 820 adds terminate_from_receive")
+
+    write_registry(root, REPLAYS, SYNTHETIC_REPLAYS)
+    write_registry(root, TARGETS, SYNTHETIC_TARGETS)
+    report_intro = commit_all(root, "report intro adds registries")
+    return pr_820, report_intro
+
+
 class ReportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.history_root = Path(directory.name)
+        cls.pr_820, cls.report_intro = build_history_fixture(cls.history_root)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         (self.root / "ledger").mkdir()
         for path in (REPLAYS, TARGETS):
-            self.copy_input(path, REPORT_INTRO)
+            self.copy_input(path, self.report_intro)
 
     def report(self, *args):
         command = [sys.executable, str(ROOT / "scripts/report_qnt_gaps.py"), "--root", str(self.root), *args]
         return subprocess.check_output(command, text=True)
 
-    def copy_input(self, path, ref):
+    def copy_input(self, path, ref, source_root=None):
+        repo = source_root or self.history_root
         if path in READERS:
-            write_registry(self.root, path, READERS[path](mbt_registry.GitTree(ROOT, ref)))
+            write_registry(self.root, path, READERS[path](mbt_registry.GitTree(repo, ref)))
             return
         destination = self.root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(git(ROOT, "show", f"{ref}:{path}"), encoding="utf-8")
+        destination.write_text(git(repo, "show", f"{ref}:{path}"), encoding="utf-8")
 
-    def copy_replay(self, spec, ref):
+    def copy_replay(self, spec, ref, source_root=None):
         replays = read_registry(self.root, REPLAYS)[spec]
-        self.copy_input(spec, ref)
+        self.copy_input(spec, ref, source_root=source_root)
         for row in replays.values():
-            self.copy_input(row["source"], ref)
+            self.copy_input(row["source"], ref, source_root=source_root)
             if "fixture" in row:
-                self.copy_input(row["fixture"], ref)
+                self.copy_input(row["fixture"], ref, source_root=source_root)
 
     def edit_json(self, path, edit):
         value = read_registry(self.root, path)
@@ -64,32 +163,32 @@ class ReportTests(unittest.TestCase):
         write_registry(self.root, path, value)
 
     def test_before_and_after_pr_820(self):
-        before = git(ROOT, "ls-tree", "--name-only", "-r", f"{PR_820}^", "--", RECEIVE_SPEC)
+        before = git(self.history_root, "ls-tree", "--name-only", "-r", f"{self.pr_820}^", "--", RECEIVE_SPEC)
         self.assertEqual(before, "")
-        self.copy_replay(SYSTEM_SPEC, f"{PR_820}^")
+        self.copy_replay(SYSTEM_SPEC, f"{self.pr_820}^")
         self.edit_json(REPLAYS, lambda replays: replays.pop(RECEIVE_SPEC))
         report = self.report()
         self.assertIn(f"## 期待する .qnt の欠落 (1)\n\n- `bug-708` (#708) `{RECEIVE_SPEC}`", report)
 
-        self.copy_input(REPLAYS, REPORT_INTRO)
-        self.copy_replay(RECEIVE_SPEC, PR_820)
+        self.copy_input(REPLAYS, self.report_intro)
+        self.copy_replay(RECEIVE_SPEC, self.pr_820)
         self.edit_json(REPLAYS, lambda replays: replays.pop(RECEIVE_SPEC))
         report = self.report()
         self.assertIn(f"## 未登録の .qnt (1)\n\n- `{RECEIVE_SPEC}`", report)
         self.assertIn("対応表に仕様の登録がない", report)
-        self.copy_input(REPLAYS, REPORT_INTRO)
+        self.copy_input(REPLAYS, self.report_intro)
         self.edit_json(
             REPLAYS,
             lambda replays: replays.update({RECEIVE_SPEC: {"renamed": next(iter(replays[RECEIVE_SPEC].values()))}}),
         )
         self.assertIn("対応表に再生 ID `terminate-from-receive` がない", self.report())
-        self.copy_input(REPLAYS, REPORT_INTRO)
+        self.copy_input(REPLAYS, self.report_intro)
         report = self.report()
         self.assertIn("## 期待する .qnt の欠落 (0)", report)
         self.assertIn("## 照合済みの対象 (1)\n\n- `bug-708`", report)
 
     def test_removing_spec_and_its_replay_row_leaves_target_gap(self):
-        self.copy_replay(SYSTEM_SPEC, "HEAD")
+        self.copy_replay(SYSTEM_SPEC, self.report_intro)
         report = self.report()
         self.assertIn("## 期待する run の欠落 (1)\n\n- `bug-634` (#634)", report)
         self.assertIn("追跡 [#882]", report)
@@ -125,7 +224,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("#708 の対象を別の run へ移管", report)
 
     def test_comment_and_other_module_do_not_supply_a_run(self):
-        self.copy_replay(SYSTEM_SPEC, "HEAD")
+        self.copy_replay(SYSTEM_SPEC, self.report_intro)
         source = self.root / SYSTEM_SPEC
         source.write_text(
             "module system_termination {\n"
@@ -160,7 +259,7 @@ class ReportTests(unittest.TestCase):
             },
         }
         self.edit_json(TARGETS, lambda doc: doc.update(targets={"bug-983-seeded": target}))
-        self.copy_replay(FATAL_SPEC, "HEAD")
+        self.copy_replay(FATAL_SPEC, "HEAD", source_root=ROOT)
         self.assertIn("到達（記録あり）", self.report())
 
         self.edit_json(TARGETS, lambda doc: doc["targets"]["bug-983-seeded"]["evidence"]["reach"].pop("steps"))

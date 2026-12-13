@@ -185,7 +185,6 @@ jobs:
             merge_parent=(--prefer-merge-parent)
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          git fetch --no-tags --depth=2 origin $(cd scripts && python3 -c 'import report_qnt_gaps_test as t; print(t.REPORT_INTRO, t.PR_820)')
           python3 scripts/report_qnt_gaps_test.py
       - uses: astral-sh/setup-uv@v6
       - uses: Swatinem/rust-cache@v2

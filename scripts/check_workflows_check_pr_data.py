@@ -51,7 +51,7 @@ STEPS = {
     ),
     "Report Quint and MBT gaps": (
         CI_ONLY,
-        "the report fails nothing; its test report_qnt_gaps_test.py fetches commits of main's history and runs here in the PR's run too",
+        "the report fails nothing; its test report_qnt_gaps_test.py runs here in the PR's run too",
     ),
     "Fetch the commits the gates compare with": (
         CI_ONLY,

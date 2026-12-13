@@ -116,7 +116,7 @@ jobs:
             if git diff --cached --quiet; then
               echo "render の後に main が同じ一覧になった。push しない。" >> "$GITHUB_STEP_SUMMARY"
             else
-              git commit -q -m "$title" -m "定時の作り直し（.github/workflows/spec-port-gaps.yml、run ${GITHUB_RUN_ID}、main $(git rev-parse --short HEAD~1)）。"
+              git commit -q -m "$title" -m "定時の作り直し（.github/workflows/spec-port-gaps.yml、run ${GITHUB_RUN_ID}、main $(git rev-parse --short HEAD)）。"
               git push "$remote" "HEAD:refs/heads/${branch}"
               echo "差を ${branch} に push した。PR の題は「${title}」で始める。" >> "$GITHUB_STEP_SUMMARY"
             fi

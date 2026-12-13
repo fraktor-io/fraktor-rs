@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Controls for quint_full_frame.py.
 
-The negative control is #1275 (42e5be802): it changed
-test_actor_auto_receive.qnt, the PR Quint Verify checked it with 5 steps only,
-and the weekly full run found the deadlock at 8 steps after the merge (#1462).
-The selection must pick that spec for that commit.
+The negative control is #1275: it changed test_actor_auto_receive.qnt,
+the PR Quint Verify checked it with 5 steps only, and the weekly full run
+found the deadlock at 8 steps after the merge (#1462). The selection must
+pick that spec for that change.
 
 The second is #1592 (#1603): main changed listeners_order.qnt after the
 event's base.sha, the diff against that base counted it as the PR's, and the
@@ -28,7 +28,6 @@ import quint_full_frame  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PR_1275 = "42e5be802dd2178f4c1f00919064719d19a23c00"
 AUTO_RECEIVE = "crates/fraktor-testkit/specs/test_actor_auto_receive.qnt"
 
 
@@ -130,16 +129,42 @@ class SelectTests(unittest.TestCase):
 
 class PastBugTests(unittest.TestCase):
     def test_pr_1275_picks_the_spec_that_deadlocks_at_full_depth(self):
-        base, head = f"{PR_1275}^", PR_1275
-        changed = set(git(ROOT, "diff", "--no-renames", "--name-only", base, head).split())
-        tree = mbt_registry.GitTree(ROOT, head)
-        chosen = quint_full_frame.select(
-            mbt_registry.load_quint(mbt_registry.GitTree(ROOT, base))["specs"],
-            mbt_registry.load_quint(tree)["specs"],
-            changed,
-            tree.read,
-        )
-        self.assertEqual([(item["spec"], item["full_max_steps"]) for item in chosen], [(AUTO_RECEIVE, 8)])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, "init", "-q", "-b", "main")
+            git(root, "config", "user.email", "test@example.invalid")
+            git(root, "config", "user.name", "test")
+            git(root, "config", "commit.gpgsign", "false")
+            other = "crates/fraktor-actor/specs/other.qnt"
+            for path, body in (
+                (AUTO_RECEIVE, "module test_actor_auto_receive {\n  val step = 1\n}\n"),
+                (other, "module other {\n  val step = 1\n}\n"),
+            ):
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(body, encoding="utf-8")
+            write_registry(
+                root,
+                mbt_registry.QUINT_FILE,
+                {"specs": [entry(AUTO_RECEIVE, max_steps=5, full_max_steps=8), entry(other)]},
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-qm", "base before #1275")
+            base = git(root, "rev-parse", "HEAD").strip()
+
+            (root / AUTO_RECEIVE).write_text("module test_actor_auto_receive {\n  val step = 2\n}\n", encoding="utf-8")
+            git(root, "commit", "-qam", "PR #1275 modifies test_actor_auto_receive.qnt")
+            head = git(root, "rev-parse", "HEAD").strip()
+
+            changed = set(git(root, "diff", "--no-renames", "--name-only", base, head).split())
+            tree = mbt_registry.GitTree(root, head)
+            chosen = quint_full_frame.select(
+                mbt_registry.load_quint(mbt_registry.GitTree(root, base))["specs"],
+                mbt_registry.load_quint(tree)["specs"],
+                changed,
+                tree.read,
+            )
+            self.assertEqual([(item["spec"], item["full_max_steps"]) for item in chosen], [(AUTO_RECEIVE, 8)])
 
 
 class WorkflowTests(unittest.TestCase):

@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # quint_full_frame_test.py replays #1275 from the history.
+          # Keep full history so merge_group diffs can reach MERGE_GROUP_BASE.
           fetch-depth: 0
       # Decide omissions before running any code from the proposed tree.
       # Changes to the planner, workflow or registry use all seven actions.

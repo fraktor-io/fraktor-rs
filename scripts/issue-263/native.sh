@@ -4,7 +4,7 @@ set -euo pipefail
 
 fixture_dir=$(cd "$(dirname "$0")" && pwd)
 repo_dir=$(git -C "$fixture_dir" rev-parse --show-toplevel)
-revision=${1:-303c0902c66a3861f1b63b63c92958686a6af4bc}
+revision=${1:-HEAD}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
