@@ -1,5 +1,8 @@
 {
   "files": {
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/settings_test.rs": {
+      "local-user-home-path": 2
+    },
     "docs/design/issue-192-specs.md": {
       "internal-bot-path": 1
     },
@@ -8,6 +11,9 @@
     },
     "docs/design/issue-206-license-policy.md": {
       "internal-bot-path": 3
+    },
+    "docs/design/issue-735-settings-to-string.md": {
+      "local-user-home-path": 1
     },
     "scripts/check_pr.sh": {
       "internal-bot-path": 1

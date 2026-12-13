@@ -41,6 +41,11 @@ class CheckLeanOmegaTest(unittest.TestCase):
         violations = check_lean_omega.check_file("tools/lean/AskPipeTimeout/Proofs.lean", proof)
         self.assertEqual(violations, [])
 
+    def test_ascii_tactic_bullet_omega_fails_while_qualified_name_passes(self) -> None:
+        proof = "theorem t (n : Nat) : n <= n := by\n  .omega\n  . omega\n  exact Foo.omega\n"
+        violations = check_lean_omega.check_file("tools/lean/Demo/Proofs.lean", proof)
+        self.assertEqual([v.line for v in violations], [2, 3])
+
     def test_baseline_caps_existing_file_and_fails_on_growth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

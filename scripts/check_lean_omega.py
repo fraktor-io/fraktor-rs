@@ -54,8 +54,6 @@ def find_omega_lines(text: str) -> list[int]:
     for match in lean_proof_source.NAME_RE.finditer(code):
         if match[0] != "omega":
             continue
-        if match.start() > 0 and code[match.start() - 1] == ".":
-            continue
         lines.append(code.count("\n", 0, match.start()) + 1)
     return lines
 

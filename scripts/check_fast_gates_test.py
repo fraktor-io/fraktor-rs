@@ -186,6 +186,39 @@ class FastGatesTest(unittest.TestCase):
                 finally:
                     changed.unlink()
 
+    def test_aislop_only_change_without_uv_succeeds_with_python3_public_hygiene(self) -> None:
+        self.write(
+            "scripts/check_public_hygiene.py",
+            'import os\nwith open(os.environ["GATE_LOG"], "a", encoding="utf-8") as f:\n    f.write("python3 scripts/check_public_hygiene.py\\n")\n',
+        )
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        changed = self.write(".aislop/config.json", "{}\n")
+        uv_stub = Path(self.env["PATH"].split(os.pathsep)[0]) / "uv"
+        uv_backup = uv_stub.read_text(encoding="utf-8")
+        try:
+            uv_stub.unlink()
+            clean_path = os.pathsep.join(
+                entry for entry in self.env["PATH"].split(os.pathsep) if not (Path(entry) / "uv").exists()
+            )
+            result = subprocess.run(
+                ["bash", "scripts/check_fast_gates.sh"],
+                cwd=self.repo,
+                env={**self.env, "PATH": clean_path, "GITHUB_ACTIONS": ""},
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+            self.assertIn("python3 scripts/check_public_hygiene.py", calls)
+            self.assertIn("npm run check:aislop", calls)
+            self.assertFalse(any(call.startswith("uv ") for call in calls), calls)
+        finally:
+            uv_stub.write_text(uv_backup, encoding="utf-8")
+            uv_stub.chmod(0o755)
+            changed.unlink()
+
     def test_registered_mbt_source_selects_the_python_gate(self) -> None:
         source = "crates/a/tests/port_contract/tick_shutdown_replay.rs"
         self.write(source, "fn replay() {}\n")

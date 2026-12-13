@@ -104,9 +104,9 @@ def _is_hot_file(rel_path: str) -> bool:
 
 
 def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> ScopeReport:
-    diff_args = ["diff", "--numstat", "--no-renames", base, "--"]
+    diff_args = ["diff", "--numstat", "-z", "--no-renames", base, "--"]
     if not include_working_tree:
-        diff_args = ["diff", "--numstat", "--no-renames", f"{base}..HEAD", "--"]
+        diff_args = ["diff", "--numstat", "-z", "--no-renames", f"{base}..HEAD", "--"]
     res = _git(root, *diff_args)
     if res.returncode != 0:
         raise ValueError(f"git diff failed: {res.stderr.strip()}")
@@ -114,8 +114,10 @@ def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> S
     files: set[str] = set()
     added = 0
     deleted = 0
-    for line in res.stdout.splitlines():
-        parts = line.split("\t", 2)
+    for record in res.stdout.split("\0"):
+        if not record:
+            continue
+        parts = record.split("\t", 2)
         if len(parts) != 3:
             continue
         add_s, del_s, rel_path = parts
@@ -182,6 +184,12 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"error: {exc}\n")
         return 2
     if base is None:
+        if args.require_review_ack:
+            sys.stderr.write(
+                "error: cannot resolve base ref for --require-review-ack; "
+                "fetch origin/main or pass --base <ref> before running.\n"
+            )
+            return 1
         sys.stdout.write("pr scope summary: skipped (no base ref found)\n")
         return 0
 

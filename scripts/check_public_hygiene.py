@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BASELINE_REL = Path("scripts/public-hygiene-baseline.json")
 
-_MAC_HOME = "/" + "Users" + "/[A-Za-z0-9._-]+/"
-_WIN_HOME = r"[A-Za-z]:\\" + "Users" + r"\\[A-Za-z0-9._-]+\\"
+_UNIX_HOME = r"(?<![A-Za-z0-9_])/(?:" + "Users" + r"|home)/[A-Za-z0-9._-]+(?:/|(?![A-Za-z0-9._-]))"
+_WIN_HOME = r"[A-Za-z]:\\{1,2}" + "Users" + r"\\{1,2}[A-Za-z0-9._-]+(?:\\{1,2}|(?![A-Za-z0-9._-]))"
 _BOT_HOME = r"\.orca" + r"/bots(?:/|\b)"
 _SCRATCH_REPORT = r"(?<![A-Za-z0-9_-])work" + r"/reports/"
 _JP_ROLES = "\u526f\u5143\u5e25|\u5143\u5e25|\u4e2d\u5c06"
@@ -32,7 +32,7 @@ _ORCA_IDS = r"\bdispatch:" + r"ctx_[0-9a-f]+\b|\bitem:" + r"[0-9]{3,}\b|\bmsg_" 
 RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "local-user-home-path",
-        re.compile(rf"(?<![A-Za-z0-9_]){_MAC_HOME}|{_WIN_HOME}"),
+        re.compile(rf"{_UNIX_HOME}|{_WIN_HOME}"),
         "Remove workstation home directory paths; use repository-relative paths or placeholders.",
     ),
     (
@@ -85,7 +85,7 @@ def check_text(display_path: str, text: str, baseline: dict[str, dict[str, int]]
     hits_by_rule: dict[str, list[tuple[int, str]]] = {name: [] for name, _, _ in RULES}
     for line_no, line in enumerate(text.splitlines(), start=1):
         for name, pattern, _ in RULES:
-            if pattern.search(line):
+            for _ in pattern.finditer(line):
                 hits_by_rule[name].append((line_no, line.strip()))
 
     file_caps = (baseline or {}).get(display_path, {})

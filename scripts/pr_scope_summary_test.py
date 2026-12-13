@@ -69,6 +69,32 @@ class PrScopeSummaryTest(unittest.TestCase):
             rc = pr_scope_summary.main(["--root", str(repo), "--base", "origin/main", "--require-review-ack"])
             self.assertEqual(rc, 0)
 
+    def test_non_ascii_tracked_path_preserves_crate_and_layer_classification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo)
+            p = repo / "crates/fraktor-actor-kernel/src/caf\u00e9.rs"
+            p.parent.mkdir(parents=True)
+            p.write_text("pub fn ok() {}\n", encoding="utf-8")
+            _commit(repo, "non-ascii path")
+
+            base = pr_scope_summary.detect_base_ref(repo, "origin/main")
+            assert base is not None
+            report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
+            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel",))
+            self.assertEqual(report.layers, ("runtime",))
+
+    def test_missing_base_ref_skips_in_visibility_mode_and_fails_in_strict_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+            subprocess.run([*git, "init", "-q", "-b", "topic"], check=True)
+            (repo / "README.md").write_text("hello\n", encoding="utf-8")
+            _commit(repo, "only topic")
+
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo)]), 0)
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo), "--require-review-ack"]), 1)
+
     def test_scope_creep_backstop_fails_without_ack_and_passes_with_ack(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

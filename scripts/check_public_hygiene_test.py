@@ -59,8 +59,21 @@ class CheckPublicHygieneTest(unittest.TestCase):
         violations = check_public_hygiene.check_text("crates/demo/src/codec.rs", sample)
         self.assertEqual(violations, [])
 
+    def test_bare_linux_and_escaped_windows_home_paths_fail(self) -> None:
+        samples = (
+            "/" + "Users" + "/alice",
+            "/" + "home" + "/alice/project/file.rs",
+            "/" + "home" + "/alice",
+            "C:\\" + "Users" + "\\bob",
+            "C:\\\\" + "Users" + "\\\\bob\\\\repo",
+        )
+        for path in samples:
+            with self.subTest(path=path):
+                violations = check_public_hygiene.check_text("docs/guide.md", f"Path: {path}\n")
+                self.assertEqual([v.rule for v in violations], ["local-user-home-path"])
+
     def test_clean_repo_relative_and_placeholder_paths_pass(self) -> None:
-        sample = '// See docs/guides/coding-rules.md\nlet p = "/home/alice/data";\nlet q = "/home/<username>/data";\n'
+        sample = '// See docs/guides/coding-rules.md\nlet q = "/home/<username>/data";\n'
         violations = check_public_hygiene.check_text("crates/demo/src/lib_test.rs", sample)
         self.assertEqual(violations, [])
 
@@ -79,6 +92,11 @@ class CheckPublicHygieneTest(unittest.TestCase):
             )
 
             target.write_text(f"legacy ref: {bot_ref}\nsecond ref: {bot_ref}\n", encoding="utf-8")
+            self.assertEqual(
+                check_public_hygiene.main(["--root", str(root), "--baseline", str(baseline), "docs/legacy.md"]), 1
+            )
+
+            target.write_text(f"same-line refs: {bot_ref} and {bot_ref}\n", encoding="utf-8")
             self.assertEqual(
                 check_public_hygiene.main(["--root", str(root), "--baseline", str(baseline), "docs/legacy.md"]), 1
             )

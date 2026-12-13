@@ -71,10 +71,16 @@ cleanup_manifest() {
 }
 trap cleanup_manifest EXIT
 
+needs_uv=0
+needs_yaml=0
+
 queue_task() {
   local gate="$1"
   local label="$2"
   shift 2
+  if [ "${1:-}" = "uv" ]; then
+    needs_uv=1
+  fi
   printf '%s\t%s' "$gate" "$label" >> "$task_manifest"
   local arg
   for arg in "$@"; do
@@ -82,8 +88,6 @@ queue_task() {
   done
   printf '\n' >> "$task_manifest"
 }
-
-needs_yaml=0
 
 if command -v uv >/dev/null 2>&1; then
   queue_task "public-hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
@@ -153,7 +157,9 @@ if selected hygiene; then
 fi
 
 if [ -s "$task_manifest" ]; then
-  uv run python3 -c "pass"
+  if [ "$needs_uv" -eq 1 ]; then
+    uv run python3 -c "pass"
+  fi
   if [ "$needs_yaml" -eq 1 ]; then
     if ! uv run --with pyyaml python3 -c "import yaml" 2>/dev/null; then
       UV_OFFLINE=1 uv run --with pyyaml python3 -c "import yaml"
