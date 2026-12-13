@@ -1,4 +1,6 @@
-# #1009 legacy-workflow/ を takt 0.77.0 で再び使えるようにする
+# #1009 旧 TAKT ワークフロー資産の再有効化（履歴）
+
+> **[履歴 / 廃止済み]**: 本書が扱う旧 TAKT ワークフロー資産はコミット `35d4f952acb7` で削除済みであり、再利用可能な規約は [docs/guides/coding-rules.md](../guides/coding-rules.md) と [docs/guides/porting-rules.md](../guides/porting-rules.md) へ統合した。本文中の `legacy-workflow/` は解体前の旧資産を指す履歴表記であり、削除前の配置はコミット `20d5607d3744` で確認できる。
 
 2026-11-25 から、移植と修正を TAKT を使わずに進めてきた。そのあいだ `legacy-workflow/` は手入れされていない。この文書では、`legacy-workflow/` を takt 0.77.0 で読み込める状態に戻した中身と、その間に決まった運用の学びのうち反映したもの、反映しなかったものをまとめる。TAKT の運用を再開するかどうかは、この文書の範囲に入らない。
 

@@ -89,7 +89,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 原典のこのノードは、単一の名前付きブロックの下にケース 1 件を持つ。`ledger/tools/verify_red.py:94` と `:98` の `count_original_cases` は、Scala のケース書式と名前付きブロックの数え方を突き合わせ、**全件を説明できないと `None` を返す**。対象原典は `"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }` という外側の名前付きブロックがあり、ケース書式の一致は 1 件、名前付きブロックの一致は 2 件になる（2026-11-22 に、`verify_red.py` の `SCALA_CASE` と `SCALA_NAMED_PREFIX` と同じ正規表現を原典へ当てて確認した）。よって `count_original_cases` は `None` を返し、初回から成功した場合は `already_green` ではなく `unexpected_pass` に分類される（`verify_red.py` の docstring のとおり。unexpected_pass は `port-test` へ差し戻す）。
 
-このため、このゴールの文書は、committed origin/main の `fraktor-port-node` の経路を基準にする。`git show HEAD:legacy-workflow/workflows/fraktor-port-node.yaml` で確認した内容は次のとおりである。
+このため、このゴールの文書は、当時の `fraktor-port-node` ワークフロー（解体前コミット `20d5607d3744` に保存、コミット `35d4f952acb7` で解体済み）の経路を基準にしていた。当時の確認内容は次のとおりである。
 
 - `verify_red` の分類遷移に `already_green → verify_green` がある（`:186–187`）。`already_green` のときは `verify_green` と `equivalence-review` を通過した後にだけ `record-already-green` が台帳へ green を永続化する（`:252–305`。`record_already_green.py` は `classification == already_green` のときだけ `status`/`cases`/`triage.reason` を書く）。
 - 最初から通ってしまい、`unexpected_pass` に分類された場合は、`port-test` へ戻る。真の `already_green` と判定できないので、green を台帳へ書かない。

@@ -1,6 +1,7 @@
 # Pekko baseline source (tag defined in tools/pekko-source/pekko-baseline.env).
 /pekko/
 /.fraktor-state/
+/[.]takt/runs/
 /target
 /node_modules/
 __pycache__/

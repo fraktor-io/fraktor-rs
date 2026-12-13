@@ -21,7 +21,7 @@
 
 step_start の provider / model の実測は、plan・review・review-adjudication・fix-plan・fix・fix-verifier・follow-up-review・supervise が claude-sdk / claude-opus-5-5、write_tests・implement が opencode / dgx/deepseek-v4.1-flash。codex や Spark への切替は起きていない。
 
-- 第1工程の成果は、台帳の対象ノードで status・cases・rust を書いていた。cases の total・ported・passing は green の時点で書く欄（`legacy-workflow/facets/instructions/fraktor-ledger-update.md` L9）、red への遷移は status 行だけ（`ledger/tools/verify_red.py` の `mark_red`）、rust は port-test が記録する欄（`legacy-workflow/facets/instructions/fraktor-port-test.md` L32–34）である。TAKT が統合を自動で済ませたため、統合後のゴールブランチで cases を null に戻した（`7e68734`）。第1工程で台帳に残る差分は status `red` と rust の2欄で、製品差分は0。
+- 第1工程の成果は、台帳の対象ノードで status・cases・rust を書いていた。cases の total・ported・passing は green の時点で書く欄（当時の旧指示書 `fraktor-ledger-update.md` L9、解体前コミット `20d5607d3744` で参照可）、red への遷移は status 行だけ（`ledger/tools/verify_red.py` の `mark_red`）、rust は port-test が記録する欄（当時の旧指示書 `fraktor-port-test.md` L32–34、解体前コミット `20d5607d3744`、現行の移植規約は `docs/guides/porting-rules.md`）である。TAKT が統合を自動で済ませたため、統合後のゴールブランチで cases を null に戻した（`7e68734`）。第1工程で台帳に残る差分は status `red` と rust の2欄で、製品差分は0。
 - 第2工程の review は、計算量の記述と原典の行番号の誤りで REJECT した。担当が run に追加指示を送り、記述ではなく実装を直した（各値がバケット内の配置番号を持ち、削除を対数時間にした）。あわせて、同じキーの別の値で更新したときに保持している値を残すこと、時計なしの全体順の削除が panic することを単体テストで確かめた。
 
 ## 原典との照合

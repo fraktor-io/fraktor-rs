@@ -12,7 +12,7 @@
 
 ## 実行経路
 
-正規 TAKT の2工程で進める予定だったが、第1工程のタスク `issue-124-1-recencylistspec-no` は開始前に失敗した。エラーは `Workflow bundle could not resolve call "simple/remediation"` で、run ディレクトリもステップログも作られていない。daemon が読む `~/.config/legacy-workflow/config.yaml` が `enable_builtin_workflows: false` のため、builtin の `review-remediation` を解決できなかった。共有設定は変更していない。担当の許可に従い、同じ担当が直接実装に切り替えた。そのあとも、テストを先に置いて製品編集前の結果を採るという工程の順序は守った。失敗したタスクは保全し、再投入していない。
+正規 TAKT の2工程で進める予定だったが、第1工程のタスク `issue-124-1-recencylistspec-no` は開始前に失敗した。エラーは `Workflow bundle could not resolve call "simple/remediation"` で、run ディレクトリもステップログも作られていない。daemon が読む当時のホーム配下 TAKT ユーザー設定ファイル（`config.yaml`、履歴記録；解体前コミット `20d5607d3744`）が `enable_builtin_workflows: false` のため、builtin の `review-remediation` を解決できなかった。共有設定は変更していない。担当の許可に従い、同じ担当が直接実装に切り替えた。そのあとも、テストを先に置いて製品編集前の結果を採るという工程の順序は守った。失敗したタスクは保全し、再投入していない。
 
 ## 原典との照合
 

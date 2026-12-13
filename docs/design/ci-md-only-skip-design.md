@@ -38,7 +38,7 @@
 | 同上 | `report_ledger_1to1_test.py` | 監査フックの記録 | fast gates の python |
 | `docs/baseline/v2.0.0-spec-port-gaps.md` | `spec_port_gaps_guard.py`（作り直しの PR だけが変えてよい）。`git diff` で見るので監査フックには出ない | `ledger/tools/spec_port_gaps_guard.py:33,92` | fast gates |
 | `docs/goals/*.md`（47 本） | `goal_complete_gate_test.py`（ID と表の整合） | `ledger/tools/goal_complete_gate_test.py:1200` | fast gates の python |
-| `docs/guides/porting-rules.md`、`legacy-workflow/workflows/**` | `knowledge_budget_test.py`（facet の大きさの上限） | `tools/takt-facets/knowledge_budget_test.py:20,21` | fast gates の python |
+| （廃止済み）旧ワークフロー facet の予算検査 | `knowledge_budget_test.py`（コミット `35d4f952acb7` で旧ワークフロー解体に伴い削除済み） | 削除前：`20d5607d3744` | （廃止済み） |
 | `legacy-workflow/**/*.md`、`ledger/README.md` | `pekko_baseline.py check-refs`（過去の基準タグの残り） | `ledger/tools/pekko_baseline.py:49-57,355` | fast gates |
 | `docs/pekko-differences.md`（置いてはいけない）、`docs/pekko-differences/README.md` | `check_pekko_differences.py`（ファイルの有無と名前の規則） | `scripts/check_pekko_differences.py:87,181` | fast gates |
 | `tools/syn-check/tests/ui/legacy/SUMMARY.md`、`tools/syn-check/tests/ui/legacy/*/RESULTS.md` | syn-check の `legacy_ui` 試験（古ければ落ちる） | `tools/syn-check/tests/legacy_ui/main.rs:84,144`、`.github/workflows/ci.yml:287-288` | `check` の `syn-check tests`（cargo） |

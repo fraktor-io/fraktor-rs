@@ -171,7 +171,7 @@ def parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-FIRST_SENTENCE_END = re.compile(r"[。\n]|\.(?:\s|$)")
+FIRST_SENTENCE_END = re.compile(r"[。\n]|[.!?](?:\s|$)")
 
 
 def cited_commits(body: str, exists: Callable[[str], bool]) -> list[str]:

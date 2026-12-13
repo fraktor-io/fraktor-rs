@@ -212,6 +212,8 @@ class CheckThreadFixCommitsTest(unittest.TestCase):
         passing = [
             thread(f"Fixed in {self.fix[:9]}. Upstream Pekko is at 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
             thread(f"Fixed foo.rs in {self.fix[:9]}. Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
+            thread(f"Fixed in {self.fix[:9]}! Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
+            thread(f"Fixed in {self.fix[:9]}? Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f."),
         ]
         self.assertEqual(self.run_check(passing, self.fix), [])
         failing = [thread("Fixed foo.rs in abcdef123. Upstream is 944163a4b2477a2bebaaada86b0ba910b6302f2f.")]

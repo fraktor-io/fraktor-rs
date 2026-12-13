@@ -8,7 +8,7 @@ English | [日本語](CHANGELOG.ja.md)
 
 - Split the actor kernel into the `fraktor-actor-kernel` crate (#931 S10-3, #950). Public paths under `fraktor_actor::kernel::...` and `fraktor_actor::adaptor::...` remain unchanged. The 9 ask-family types and their inherent methods moved to `fraktor-actor-kernel`, with legacy paths under `fraktor_actor::adaptor::...` referring to the same types.
 - Changed formatted type names: kernel types and ask-family types now start with `fraktor_actor_kernel::kernel::...` (`type_name`, `payload_type_name`, dead-letter log lines, `pekkoMessageClass`). Callers matching type names as strings must update to the new prefix.
-- Bumped `fraktor-actor-port` to `0.1.0` and versioned the execution host link symbol (`__fraktor_actor_port_execution_host_v0_1_0`).
+- Bumped `fraktor-actor-port` to `0.2.0` and versioned the execution host link symbol (`__fraktor_actor_port_execution_host_v0_2_0`).
 
 ### Added
 

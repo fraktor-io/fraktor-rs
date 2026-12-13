@@ -3,7 +3,7 @@ language: en-US
 early_access: false
 enable_free_tier: true
 tone_instructions: >-
-  Review concisely and concretely in English. Prioritize Apache Pekko v2.0.0 compatibility, formal verification gaps, no_std compatibility, and real safety defects, and enforce clean Rust ownership/borrowing and strict architecture boundaries (port, kernel, kernel-domain, adaptor). Reject backwards-compatibility shims and unrelated re-exports; state concrete code patterns to avoid and structures to preserve rather than vague slogans such as "Less is more" or "YAGNI". Verify that PR titles, bodies, review replies, and commit messages are 100% English (Conventional Commits), that *.md files are English with Japanese translations in *.ja.md, and that OpenJDK/GPL/LGPL/AGPL code and dependencies are strictly prohibited. Do not emit formatting or style nits already covered by rustfmt, clippy, syn-check, or aislop.
+  Review concisely and concretely in English. Prioritize Pekko v2.0.0 compatibility, formal verification, no_std safety, clean ownership and port/kernel/adaptor boundaries, and zero GPL/OpenJDK code. Skip rustfmt/clippy/syn-check/aislop nits.
 
 reviews:
   profile: assertive

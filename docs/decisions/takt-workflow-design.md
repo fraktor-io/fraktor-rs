@@ -1,8 +1,8 @@
 # TAKT ワークフロー設計（移植パイプライン）
 
-状態: **設計決定済み（2026-11-11、判断ポイント a〜d はすべて決定、ファセットは
-標準継承の方針）**。YAML 実装済みで、takt 0.77.0 で再確認した
-（下記「takt 0.77.0 への追従」参照）。
+> **[履歴 / 廃止済み]**: 旧 TAKT ワークフロー定義と設定はコミット `35d4f952acb7` で解体し、再利用可能な規約は [docs/guides/coding-rules.md](../guides/coding-rules.md) と [docs/guides/porting-rules.md](../guides/porting-rules.md) に統合した。以下の `legacy-workflow/` 記述は解体前の設計履歴であり、解体前の実ファイルはコミット `20d5607d3744` で参照できる。
+
+状態: **履歴（解体済み）**。当初は 2026-11-11 に設計決定し takt 0.77.0 で確認した。
 persona と policy は標準ファセットをそのまま使う。
 なお差し戻し上限（決定 c）は、TAKT の loop_monitors（cycle＋threshold＋judge）で
 表現した。judge が非生産的と判定したら ABORT し、人間に上がる。
