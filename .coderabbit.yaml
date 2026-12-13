@@ -58,7 +58,7 @@ reviews:
     - path: "**/*.md"
       instructions: |-
         - Enforce the Markdown language convention: `*.md` files must be written in English by default, and Japanese translations must live in `*.ja.md` counterparts.
-        - Verify that PR titles, PR bodies, comments, review thread replies, and commit messages are 100% English and follow Conventional Commits (`type(scope): subject`).
+        - Verify that PR titles, PR bodies, comments, review thread replies, and commit messages are 100% English, and that commit messages follow Conventional Commits (`type(scope): subject`). Review thread replies must follow the fix/explanation keyword format in `AGENTS.md`.
     - path: "crates/**/src/**/*.rs"
       instructions: |-
         - Verify Apache Pekko v2.0.0 semantic and boundary-condition compatibility as the highest priority.

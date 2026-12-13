@@ -237,6 +237,23 @@ class CheckThreadFixCommitsTest(unittest.TestCase):
         ]
         self.assertEqual(self.run_check(threads, self.old), [])
 
+    def test_english_later_sentence_explicit_fix_claim_is_still_checked(self) -> None:
+        self.assertEqual(
+            self.run_check([thread(f"Fixed in {self.fix[:9]}! Also fixed in abcdef123.")], self.fix),
+            [check.Violation("u1", "abcdef123")],
+        )
+        self.assertEqual(
+            self.run_check([thread(f"Fixed in {self.fix[:9]}. Also resolved in abcdef123.")], self.fix),
+            [check.Violation("u1", "abcdef123")],
+        )
+        self.assertEqual(
+            self.run_check(
+                [thread(f"Fixed in {self.fix[:9]}! Unfixed upstream issue 944163a4b2477a2bebaaada86b0ba910b6302f2f.")],
+                self.fix,
+            ),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

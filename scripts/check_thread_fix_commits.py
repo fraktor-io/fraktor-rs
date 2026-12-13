@@ -56,7 +56,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-ENGLISH_FIX_WORDS = r"(?:fixed|resolved|addressed|updated|implemented|applied)(?![0-9A-Za-z_-])"
+ENGLISH_FIX_WORDS = r"(?<![0-9A-Za-z_-])(?:fixed|resolved|addressed|updated|implemented|applied)(?![0-9A-Za-z_-])"
 JAPANESE_FIX_WORDS = "対応済み|対応しました|対処しました|修正済み|修正しました|直しました"
 FIX_WORDS = f"{ENGLISH_FIX_WORDS}|{JAPANESE_FIX_WORDS}"
 EXPLAIN_WORDS = (
@@ -174,14 +174,18 @@ def parse_time(text: str) -> datetime:
 FIRST_SENTENCE_END = re.compile(r"[。\n]|[.!?](?:\s|$)")
 
 
-def cited_commits(body: str, exists: Callable[[str], bool]) -> list[str]:
-    """The SHAs the body cites as the fix: those in its first sentence, and those after it that name a commit
-    (see the module docstring). An all-digit one counts only when it names a commit, since run and issue numbers
-    are digits too."""
-    end = FIRST_SENTENCE_END.search(body)
-    first = body[: end.start()] if end else body
-    in_first = set(SHA.findall(first))
-    return [sha for sha in SHA.findall(body) if sha in in_first or exists(sha)] + [
+def cited_commits(body: str, exists: Callable[[str], bool], fix_words: str = FIX_WORDS) -> list[str]:
+    """The SHAs the body cites as the fix: those in its first sentence, those in any later sentence
+    that explicitly claims a fix, and those elsewhere that name a commit of this repository
+    (see the module docstring). An all-digit one counts only when it names a commit, since run and
+    issue numbers are digits too."""
+    fix_claim = re.compile(rf"(?:{fix_words})", re.IGNORECASE)
+    sentences = FIRST_SENTENCE_END.split(body)
+    in_fix_sentences = set(SHA.findall(sentences[0]))
+    for sentence in sentences[1:]:
+        if fix_claim.search(sentence):
+            in_fix_sentences.update(SHA.findall(sentence))
+    return [sha for sha in SHA.findall(body) if sha in in_fix_sentences or exists(sha)] + [
         digits for digits in DIGITS.findall(body) if exists(digits)
     ]
 
@@ -202,7 +206,7 @@ def violations(
             if (comment.get("author") or {}).get("__typename") == "Bot" or not fix_reply.match(body):
                 continue
             url = comment.get("url", "")
-            shas = cited_commits(body, history.exists)
+            shas = cited_commits(body, history.exists, fix_words)
             found.extend(Violation(url, sha) for sha in shas if not history.pushed(sha))
             if not shas and require_sha_since is not None and parse_time(comment["createdAt"]) >= require_sha_since:
                 found.append(Violation(url, None))
