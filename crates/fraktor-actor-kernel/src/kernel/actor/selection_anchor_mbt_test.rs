@@ -41,7 +41,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::assert_rejects_mutants;
+use crate::kernel::tests::assert_rejects_mutants_at;
 use crate::kernel::tests::run_mbt;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::TraceMutant;
@@ -278,19 +278,25 @@ fn selection_anchor_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_foreign_address_anchored_at_root() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_at(
     "selection_anchor_matches_quint_spec",
     "../../crates/fraktor-actor/specs/selection_anchor.qnt",
     None,
     (SEED, SAMPLES, STEPS),
-    &[TraceMutant {
-      name: "foreign_address_anchored_at_root",
-      from: "selectAbsoluteForeignEmpty,",
-      to: "bugSelectForeignAtRoot,",
-      differs: |model: &SelectionAnchorState, rust: &SelectionAnchorState| {
-        model.anchor != rust.anchor || model.delivered != rust.delivered
+    &[(
+      TraceMutant {
+        name: "foreign_address_anchored_at_root",
+        from: "selectAbsoluteForeignEmpty,",
+        to: "bugSelectForeignAtRoot,",
+        differs: |model: &SelectionAnchorState, rust: &SelectionAnchorState| {
+          model.anchor == "rootGuardian"
+            && model.delivered == "wrongRoot"
+            && rust.anchor == "deadLetters"
+            && rust.delivered == "deadLetters"
+        },
       },
-    }],
+      "bugSelectForeignAtRoot",
+    )],
     SelectionAnchorDriver::default,
   );
 }

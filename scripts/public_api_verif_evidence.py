@@ -37,7 +37,9 @@ LEADING_STRING = re.compile(r'\s*"([^"]+)"\s*,?\s*$')
 PANIC_CHECK = re.compile(r"\b(?:assert\w*!|prop_assert\w*!|panic!|unreachable!)")
 FAILURE_RETURN = re.compile(r"\bbail!|\?\s*;|\breturn\s+Err\s*\(")
 RESULT_USED = re.compile(r"\s*(?:\?|\.\s*(?:unwrap|expect)\s*\()")
-CONNECT_TRACE = re.compile(r"\b(?:run_mbt|replay_mbt|assert_rejects_mutants)\s*\(")
+CONNECT_TRACE = re.compile(
+    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_run_mutants)\s*\("
+)
 QUOTED_PATH = re.compile(r'"([^"\n]+\.qnt)"')
 CASE_LOOP = re.compile(r"\b(?:for\s+[^;{}]+\s+in\s+[^{;]*|while\s+[^{;]*|loop\s*)\{")
 CASE_CALL = re.compile(r"\.(?:for_each|try_for_each|all|any)\s*\(")

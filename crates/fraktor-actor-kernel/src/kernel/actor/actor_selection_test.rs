@@ -729,8 +729,8 @@ fn empty_local_anchor_with_elements_preserves_dead_letter_and_suppressed_recipie
   generations.system.run_until_idle();
 
   assert!(seen.lock().is_empty(), "no actor should receive messages through a missing anchor");
-  assert_eq!(*suppressed_recipients.lock(), ["/user/p/missing", "/user/p/missing"]);
-  assert_eq!(*generations.dead.lock(), ["/user/p/missing"]);
+  assert_eq!(*suppressed_recipients.lock(), ["/user/p/missing"]);
+  assert_eq!(*generations.dead.lock(), ["/user/p/missing", "/user/p/missing"]);
 }
 #[cfg(feature = "blocking-api")]
 #[test]
@@ -786,6 +786,53 @@ fn a_selection_from_dead_letters_with_a_non_empty_path_is_one_dead_letter_to_dea
   generations.send(&ActorSelection::from_path(dead_letters.clone(), "x"), &dead_letters);
 
   assert_eq!(*generations.dead.lock(), ["/deadLetters"]);
+}
+
+#[test]
+fn a_non_empty_dead_letter_selection_wraps_a_dead_letter_payload_in_an_outer_dead_letter() {
+  let mut generations = Generations::new();
+  let dead_letters = generations.system.dead_letters();
+  let actor_a = generations.system.actor_of_named(Props::new(|| NoOp), "actor-a").expect("actor-a starts");
+  let actor_b = generations.system.actor_of_named(Props::new(|| NoOp), "actor-b").expect("actor-b starts");
+  let actor_c = generations.system.actor_of_named(Props::new(|| NoOp), "actor-c").expect("actor-c starts");
+  generations.system.run_until_idle();
+
+  let letters: Arc<spin::Mutex<Vec<DeadLetter>>> = Arc::new(spin::Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&letters);
+  let observer = generations.system.function_ref("deadLetterCapture", move |_, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      recorded.lock().push(letter.clone());
+    }
+  });
+  assert!(generations.system.event_stream().subscribe(Some(observer), EventClass::of::<DeadLetter>()));
+
+  let nested = DeadLetter::new("nested", actor_a.clone(), actor_b.clone());
+  ActorSelection::from_path(dead_letters.clone(), "child").tell(nested.clone(), actor_c.clone());
+  ActorSelection::from_path(dead_letters.clone(), "").tell(nested, actor_c.clone());
+  generations.system.run_until_idle();
+
+  let captured = letters.lock();
+  assert_eq!(captured.len(), 2, "expected outer DeadLetter for nonempty path and direct DeadLetter for empty path");
+
+  let nonempty = &captured[0];
+  assert_eq!(nonempty.sender(), &actor_c, "nonempty dead-letter selection must preserve the selection sender");
+  assert_eq!(nonempty.recipient(), &dead_letters, "nonempty dead-letter selection must target deadLetters");
+  let inner = nonempty
+    .message()
+    .downcast_ref::<DeadLetter>()
+    .expect("nonempty dead-letter selection must wrap the DeadLetter payload in an outer DeadLetter");
+  assert_eq!(inner.message().downcast_ref::<&str>(), Some(&"nested"));
+  assert_eq!(inner.sender(), &actor_a);
+  assert_eq!(inner.recipient(), &actor_b);
+
+  let empty = &captured[1];
+  assert_eq!(empty.sender(), &actor_a, "empty dead-letter selection must republish the original DeadLetter sender");
+  assert_eq!(
+    empty.recipient(),
+    &actor_b,
+    "empty dead-letter selection must republish the original DeadLetter recipient"
+  );
+  assert_eq!(empty.message().downcast_ref::<&str>(), Some(&"nested"));
 }
 
 #[test]
