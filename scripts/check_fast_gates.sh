@@ -13,6 +13,7 @@
 #   bash scripts/check_fast_gates.sh
 #   bash scripts/check_fast_gates.sh --all
 #   bash scripts/check_fast_gates.sh [--all] --skip-aislop
+#   FAST_GATES_JOBS=1 bash scripts/check_fast_gates.sh --all --skip-aislop
 set -euo pipefail
 unset CDPATH
 
@@ -40,11 +41,6 @@ if [ "$gates" != aislop ] && ! command -v uv >/dev/null 2>&1; then
   exit 2
 fi
 
-if selected public-api; then
-  echo "==> Public API verification coverage"
-  uv run python3 scripts/check_public_api_verif_coverage.py
-fi
-
 if selected aislop; then
   if ! command -v npm >/dev/null 2>&1; then
     echo "error: 'npm' (Node 22+) is required to run check:aislop. Install Node.js and run 'npm ci'." >&2
@@ -57,10 +53,37 @@ if selected aislop; then
   fi
 fi
 
+# Serial warm-up phase: prepare pekko/ and uv environments before spawning parallel workers.
 # The license gate reads PEKKO_REPO when it is set; the ledger gate always reads pekko/.
 if { selected ledger || { selected license && [ -z "${PEKKO_REPO:-}" ]; }; } && [ ! -d "$repo_root/pekko/.git" ] && [ ! -f "$repo_root/pekko/.git" ]; then
   echo "info: pekko/ baseline source not found; preparing via tools/pekko-source/prepare_pekko_source.sh" >&2
   bash tools/pekko-source/prepare_pekko_source.sh
+fi
+
+task_manifest="$(mktemp)"
+cleanup_manifest() {
+  rm -f "$task_manifest"
+}
+trap cleanup_manifest EXIT
+
+queue_task() {
+  local gate="$1"
+  local label="$2"
+  shift 2
+  printf '%s\t%s' "$gate" "$label" >> "$task_manifest"
+  local arg
+  for arg in "$@"; do
+    printf '\t%s' "$arg" >> "$task_manifest"
+  done
+  printf '\n' >> "$task_manifest"
+}
+
+needs_yaml=0
+
+if selected public-api; then
+  echo "==> Public API verification coverage"
+  queue_task "public-api" "scripts/check_public_api_verif_coverage.py" \
+    uv run python3 scripts/check_public_api_verif_coverage.py
 fi
 
 if selected python; then
@@ -69,40 +92,70 @@ if selected python; then
   while read -r kind test; do
     [ -n "$test" ] || continue
     if [ "$kind" = yaml ]; then
-      uv run --with pyyaml python3 "$test"
+      needs_yaml=1
+      queue_task "python" "$test" uv run --with pyyaml python3 "$test"
     else
-      uv run python3 "$test"
+      queue_task "python" "$test" uv run python3 "$test"
     fi
   done <<< "$python_tests"
-  uv run python3 scripts/mbt_registry.py check
-  uv run python3 scripts/check_mbt_gate.py --io-adaptor
-  uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+  queue_task "python" "scripts/mbt_registry.py" uv run python3 scripts/mbt_registry.py check
+  queue_task "python" "scripts/check_mbt_gate.py" uv run python3 scripts/check_mbt_gate.py --io-adaptor
+  queue_task "python" "scripts/quint_lean_inventory.py" \
+    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
 fi
 
 if selected ledger; then
   echo "==> [2/5] Pekko baseline & differences"
-  uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml
-  uv run python3 ledger/tools/pekko_baseline.py check-refs
-  uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
-  uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
-  uv run python3 ledger/tools/spec_port_gaps_guard.py
-  uv run --with pyyaml python3 scripts/check_pekko_differences.py
+  needs_yaml=1
+  queue_task "ledger" "ledger/tools/pekko_baseline.py check-ledger" \
+    uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml
+  queue_task "ledger" "ledger/tools/pekko_baseline.py check-refs" \
+    uv run python3 ledger/tools/pekko_baseline.py check-refs
+  queue_task "ledger" "ledger/tools/relocate_nodes.py" \
+    uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
+  queue_task "ledger" "ledger/tools/report_ledger_1to1.py" \
+    uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
+  queue_task "ledger" "ledger/tools/spec_port_gaps_guard.py" \
+    uv run python3 ledger/tools/spec_port_gaps_guard.py
+  queue_task "ledger" "scripts/check_pekko_differences.py" \
+    uv run --with pyyaml python3 scripts/check_pekko_differences.py
 fi
 
 if selected license; then
   echo "==> [3/5] License headers"
-  uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
-  uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py
+  needs_yaml=1
+  queue_task "license" "tools/license-headers/license_headers.py" \
+    uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
+  queue_task "license" "tools/license-headers/check_changed_origins.py" \
+    uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py
 fi
 
 if selected hygiene; then
   echo "==> [4/5] src hygiene"
-  uv run python3 scripts/check_src_hygiene.py
-  uv run python3 scripts/check_ignored_tests.py
-  uv run python3 scripts/check_test_time_factor.py
-  uv run python3 scripts/check_typed_actor_context_tests.py
-  uv run python3 scripts/check_direct_spin_mutex.py
-  uv run python3 scripts/check_domain_lean_coverage.py
+  queue_task "hygiene" "scripts/check_src_hygiene.py" uv run python3 scripts/check_src_hygiene.py
+  queue_task "hygiene" "scripts/check_ignored_tests.py" uv run python3 scripts/check_ignored_tests.py
+  queue_task "hygiene" "scripts/check_test_time_factor.py" uv run python3 scripts/check_test_time_factor.py
+  queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py
+  queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
+  queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
+fi
+
+if [ -s "$task_manifest" ]; then
+  uv run python3 -c "pass"
+  if [ "$needs_yaml" -eq 1 ]; then
+    if ! uv run --with pyyaml python3 -c "import yaml" 2>/dev/null; then
+      UV_OFFLINE=1 uv run --with pyyaml python3 -c "import yaml"
+    fi
+    export UV_OFFLINE=1
+  fi
+  if [ -f "$repo_root/scripts/run_fast_gates_parallel.py" ]; then
+    python3 "$repo_root/scripts/run_fast_gates_parallel.py" < "$task_manifest"
+  else
+    while IFS=$'\t' read -r -a task_fields; do
+      [ "${#task_fields[@]}" -ge 3 ] || continue
+      "${task_fields[@]:2}"
+    done < "$task_manifest"
+  fi
 fi
 
 if selected aislop; then
