@@ -573,14 +573,23 @@ class BugPullRequestTests(unittest.TestCase):
             "- mbt exempt #1: no runtime state transition",
             "- **MBT Exempt #1**: pure value fix",
             "- **MBT Exempt #1:** pure value fix",
+            "- **MBT Exempt #1: pure value fix**",
         ):
             with self.subTest(body=body):
                 verdict = self.verdict(body)
                 self.assertEqual(verdict.issues[0].status, "exempt", verdict)
                 self.assertTrue(verdict.passed, verdict)
-        for empty in ("MBT Exempt #1:", "MBT Exempt #1:   ", "- **MBT Exempt #1**:"):
+                self.assertNotIn("**", verdict.issues[0].details[0])
+        for empty in (
+            "MBT Exempt #1:",
+            "MBT Exempt #1:   ",
+            "- **MBT Exempt #1**:",
+            "- **MBT Exempt #1: **",
+            "- **MBT Exempt #1**: **",
+        ):
             with self.subTest(empty=empty):
                 self.assert_missing(self.verdict(empty), "理由がない")
+        self.assert_missing(self.verdict("- **MBT Exempt #1: unclosed"), "もない")
         for unnumbered in (
             "MBT Exempt: no state transition",
             "- mbt exempt: missing number",

@@ -362,5 +362,26 @@ class ShiftLeftTests(unittest.TestCase):
         in_fence = "## Shift-Left Analysis\n\n```\n- Stage #1282: Design\n- Added Check #1282: #1287\n```\n"
         self.assertEqual(self.statuses(in_fence, (1282,))[1282][0], "missing")
 
+    def test_bold_closing_markers_do_not_bypass_reason_validation(self):
+        for body in (
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: N/A**\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: **\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282**: **N/A**\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282**: **\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: unclosed\n",
+        ):
+            with self.subTest(body=body):
+                status, _ = self.statuses(body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+
+        valid = (
+            "## Shift-Left Analysis\n\n- **Stage #1282: Design**\n- **Reason Not Added #1282: External invariant**\n"
+        )
+        status, details = self.statuses(valid, (1282,))[1282]
+        self.assertEqual(status, "reason")
+        self.assertIn("External invariant", details[1])
+        self.assertNotIn("**", details[1])
+
+
 if __name__ == "__main__":
     unittest.main()
