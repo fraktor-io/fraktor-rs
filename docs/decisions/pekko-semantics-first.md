@@ -39,4 +39,4 @@
   - 最初に当てはめた例：#234 の設計 `docs/design/issue-234-multithread-executor.md` の §7.5 と、所有権モデルの決定文書
     `docs/decisions/ownership-model-arc-overhead.md` の改訂の条件 5
 - 速くするための工夫は、意味論を変えない範囲で入れる。判断の例は、#234 の設計の §3.8 にある
-- 移植の規約の要約（`.takt/facets/knowledge/fraktor-porting-rules.md`）への 1 行は、別の PR で入れる
+- 移植の規約の要約（`docs/guides/porting-rules.md`）への 1 行は、別の PR で入れる

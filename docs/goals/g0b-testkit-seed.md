@@ -91,7 +91,7 @@ requires: [G0a]（完了済み。PR #10、3d6ae5b。`rollup.py --goal G0a` は e
 - AC7: 4 ノードの `cases.total` が実数で記録されている（原典の見立ては 1 / 1 / 2 / 0）。
   `rust.crate` と `rust.test_file` も記録されている（PekkoSpec の test_file は fixture の src のパス）
 - AC8: executor が暫定方針の形になっている。根拠は、境界の差し替え用 trait と実装 1 つがコードにあることと、run の報告
-- AC9: ワークフロー内の機械検証と、等価性レビュー、`.takt/workflows/rules/pekko-coding-rules.md`
+- AC9: ワークフロー内の機械検証と、等価性レビュー、`legacy-workflow/workflows/rules/pekko-coding-rules.md`
   （貧血モデル禁止を含む）の検査を通っている
 - AC10: 成果はドラフト PR と 6 項目の完了報告で提出し、そこで止まる。G0c には着手しない
 
@@ -99,7 +99,7 @@ requires: [G0a]（完了済み。PR #10、3d6ae5b。`rollup.py --goal G0a` は e
 
 - TestProbe、expectNoMessage、ask、watch、子アクターの再起動、AutoPilot（G0c の仕事）
 - EventFilter、Coroner、ログ、HOCON の設定体系、typed
-- `fraktor-testkit` 以外のクレートの新設、台帳スキーマの変更、`.takt/` と `ledger/tools/` の変更
+- `fraktor-testkit` 以外のクレートの新設、台帳スキーマの変更、`legacy-workflow/` と `ledger/tools/` の変更
 - ノードを do_not_port にすること、ケースの除外、ゴール外ノードの状態変更
 - 旧 fraktor-rs からのコードの持ち込み
 - write_scope の外の変更が必要になったら、止めて報告する
@@ -107,7 +107,7 @@ requires: [G0a]（完了済み。PR #10、3d6ae5b。`rollup.py --goal G0a` は e
 ## provider
 
 基盤ゴールなのでクラウド（論点19）。実効並行は 1 本。codex の使用量上限（2026-11-17 回復見込み）中は
-`.takt/runtime.yaml` の assignment `interim-claude` を使う。
+`legacy-workflow/runtime.yaml` の assignment `interim-claude` を使う。
 
 ## 発行時の台帳前処理（人間が行う）
 

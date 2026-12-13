@@ -58,7 +58,7 @@
   3. 穴が残る場合の代替試験（`compile_fail` 試験など）
 - (3) が必要であるにもかかわらず代替案が無い場合は、除外にしない。
   - 出どころ：オーナー（2026-12-06「目的が達成できるなら、Java/Scala固有は外してもよい。達成できない穴ができるなら、代替案が必要」）
-- 除外を台帳に反映する前に、ケースごとにオーナーの承認を得る。[台帳の除外規則](../../.takt/facets/knowledge/fraktor-porting-rules.md#台帳とゴール)
+- 除外を台帳に反映する前に、ケースごとにオーナーの承認を得る。[台帳の除外規則](porting-rules.ja.md#台帳とゴール)
 
 ## 5. 状態遷移のレシーバの形
 
@@ -73,7 +73,7 @@
 - **ファイル・ディレクトリ名**：Pekko の名前を写す場合でも、Rust のモジュールファイル名・ディレクトリ名は `snake_case` の小文字にする（例：`Logging/` ではなく `logging/`）。
   - 出どころ：オーナー（2026-12-05、`kernel/actor/Logging/` に関する指摘）
 - **1 型 1 ファイル・再エクスポート・`syn-check`**：
-  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.md#ルールと強制手段の対応表)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
+  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
   - 再エクスポートは利用者向けの公開面であり、crate 内部のコード・試験・`tools` は定義元の crate のパスから直接参照する。許可されるのは末端モジュールの直属の親による `mod x; pub use x::X;` のみ（#1045）。
   - `syn-check` に抑制コメントの仕組みは無い（#1044）。`// syn-check: allow(...)` 等の抑制コメントはルール違反となるため、構造を直して対応する。
   - モジュールを再配置する PR では、呼び出し元を新しい定義元へ移す。旧パスだけを残す `pub use` や委譲用の互換シムは置かない。
@@ -89,7 +89,7 @@
 - **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
 - **試験専用の処理・迂回コードの禁止**：
   - `kernel`・`port`・`adaptor`・`testkit` を含む製品コードに、試験専用の実行処理や迂回コードを置かない。試験だけが読む公開 API、試験専用の Cargo feature、実行の途中で止めるためだけの型引数も追加しない。
-  - 試験の実装は独立した試験ファイルに置く。本体ファイルの `#[cfg(test)]` は、その試験ファイルを参照するモジュール宣言に使う。差し替えや観測は試験ファイル内か、本番の port を通じて行う。[Rust 構造規約](../../.takt/workflows/rules/fraktor-coding-rules.md)・[PR #1022](https://github.com/fraktor-io/fraktor-rs/pull/1022)
+  - 試験の実装は独立した試験ファイルに置く。本体ファイルの `#[cfg(test)]` は、その試験ファイルを参照するモジュール宣言に使う。差し替えや観測は試験ファイル内か、本番の port を通じて行う。[Rust 構造規約](coding-rules.ja.md)・[PR #1022](https://github.com/fraktor-io/fraktor-rs/pull/1022)
   - 並行処理の途中に試験用の停止処理を置けない場合の MBT は、[観測可能な境界での照合](testing-and-verification.md#観測可能な境界で並行処理を照合する)に従う。
 - **`lib` 内試験の同期プリミティブ**：
   - `fraktor-actor` 等の `lib` 内の単体試験（`*_mbt_test.rs` 等）で Mutex が必要な場合、`std::sync::Mutex` を使うと `syn-check` の `cfg-std-forbid` に抵触するため `spin::Mutex` を使う。

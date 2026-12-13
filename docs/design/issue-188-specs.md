@@ -9,7 +9,7 @@
 - [ImmutableIntMapSpec.scala](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/util/ImmutableIntMapSpec.scala)／[ImmutableIntMap.scala](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/util/ImmutableIntMap.scala)
 - [TokenBucketSpec.scala](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/util/TokenBucketSpec.scala)／[TokenBucket.scala](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/util/TokenBucket.scala)
 
-移植の規約は `.takt/facets/knowledge/fraktor-porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/design/issue-177-frequency-sketch.md) と [issue-176-double-linked-list.md](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/design/issue-176-double-linked-list.md) である。
+移植の規約は `docs/guides/porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/design/issue-177-frequency-sketch.md) と [issue-176-double-linked-list.md](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/design/issue-176-double-linked-list.md) である。
 
 ## 1. 何を移植するか
 

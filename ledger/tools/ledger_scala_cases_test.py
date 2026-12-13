@@ -11,13 +11,15 @@ parser cannot read in full now returns no case set and the reason.
 import re
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ledger_case_names  # noqa: E402
 import ledger_scala_cases  # noqa: E402
-from ledger_scala_cases import read_scala_cases  # noqa: E402
+from ledger_scala_cases import read_scala_cases, scan_unreadable_specs  # noqa: E402
 
 # Lines 23-30 of Pekko v2.0.0 stream-tests/.../impl/fusing/GraphInterpreterPortsSpec.scala, cut short.
 PORTS_SPEC = """class GraphInterpreterPortsSpec extends StreamSpec with GraphInterpreterSpecKit {
@@ -83,6 +85,59 @@ UNREADABLE = [
     ),
     ("two cases on one line", _spec('    "x" in {}; "y" in {}\n'), "line 3:"),
     ("a case declared twice", _spec('    "x" in {}\n    "x" in {}\n'), "a case declared twice"),
+    ("a dot-syntax heading", 'class S {\n  "A".can {\n    "x" in {}\n  }\n}\n', "line 2:"),
+    ("a concatenated case name", _spec('    "x " + name in {}\n'), "line 3:"),
+    ("an ignored case", _spec('    "x" ignore {}\n'), "line 3:"),
+    ("a tagged ignored case", _spec('    "x" taggedAs LongRunningTest ignore {}\n'), "line 3:"),
+    (
+        "a concatenated call with in pending alongside a valid case",
+        _spec('    "kept" in {}\n    "prefix " + suffix() in pending\n'),
+        "line 4:",
+    ),
+    ("a concatenated call with in new Setup", _spec('    "prefix " + suffix() in new Setup {\n    }\n'), "line 3:"),
+    (
+        "a concatenated call with should heading",
+        'class S {\n  "A " + suffix() should {\n    "x" in {}\n  }\n}\n',
+        "line 2:",
+    ),
+    ("a concatenated should heading", 'class S {\n  "A " + kind should {\n    "x" in {}\n  }\n}\n', "line 2:"),
+    ("a multiline concatenated case name", _spec('    "prefix " +\n      "suffix" in {}\n'), "line 4:"),
+    (
+        "a multiline bare string followed by taggedAs in",
+        _spec('    "multiline case"\n      .taggedAs(LongRunningTest) in {}\n'),
+        "line 4:",
+    ),
+    ("a multiline bare string followed by in pending", _spec('    "multiline pending"\n      in pending\n'), "line 4:"),
+    (
+        "a multiline taggedAs followed by in pending",
+        _spec('    "multiline tagged" taggedAs LongRunningTest\n      in pending\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline taggedAs followed by in new Setup",
+        _spec('    "multiline tagged" taggedAs LongRunningTest\n      in new Setup {\n      }\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline concatenated identifier followed by in pending",
+        _spec('    "prefix " + name\n      in pending\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline concatenated identifier followed by in new Setup",
+        _spec('    "prefix " + name\n      in new Setup {\n      }\n'),
+        "line 4:",
+    ),
+    (
+        "a multiline must heading with brace on next line",
+        'class S {\n  "A" must\n  {\n    "x" in {}\n  }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline concatenated must heading with brace on next line",
+        'class S {\n  "A " + kind must\n  {\n    "x" in {}\n  }\n}\n',
+        "line 3:",
+    ),
     (
         "a TCK verification that inherits its cases",
         "class IterablePublisherTest extends PekkoPublisherVerification[Int] {\n"
@@ -150,11 +205,193 @@ def test_require_heading_rejects_a_case_outside_a_heading() -> None:
     assert read.cases is None and "outside a heading" in read.unreadable, read
 
 
+ACTOR_MODEL_SPEC_SHAPE = '''object ActorModelSpec {
+  class InterceptorStats {
+    override def toString =
+      "InterceptorStats(susp=" + suspensions +
+      ",res=" + resumes + ",reg=" + registers +
+      ",recv=" + msgsReceived
+  }
+}
+
+abstract class ActorModelSpec {
+  protected def dispatcherType: String
+
+  "A " + dispatcherType must {
+    "dynamically handle its own life cycle" in {}
+    "not process messages for a suspended actor" in {}
+  }
+}
+
+object DispatcherModelSpec {
+  val config = {
+    """
+      boss { type = PinnedDispatcher }
+    """ +
+    "extra"
+  }
+}
+
+class DispatcherModelSpec extends ActorModelSpec {
+  override def dispatcherType = "Dispatcher"
+
+  "A " + dispatcherType must {
+    "process messages in parallel" in {}
+  }
+}
+
+class BalancingDispatcherModelSpec extends ActorModelSpec {
+  override def dispatcherType = "Balancing Dispatcher"
+
+  "A " + dispatcherType must {
+    "process messages in parallel" in {}
+  }
+}
+'''
+
+
+def test_string_concat_and_dynamic_headings_in_actor_model_spec_shape() -> None:
+    """Issue #153: non-declaration string concatenation (e.g. ActorModelSpec.scala:122)
+    is ignored, and ``"A " + dispatcherType must {`` headings resolve in-scope string
+    literal bindings when available and keep the expression when abstract."""
+    read = _read(ACTOR_MODEL_SPEC_SHAPE, require_heading=True)
+    assert read.unreadable is None, read
+    expected = {
+        ('"A " + dispatcherType must', "dynamically handle its own life cycle"),
+        ('"A " + dispatcherType must', "not process messages for a suspended actor"),
+        ("A Dispatcher must", "process messages in parallel"),
+        ("A Balancing Dispatcher must", "process messages in parallel"),
+    }
+    assert read.cases == expected, read
+
+
+def test_real_pekko_actor_model_spec_reads_11_cases_when_present() -> None:
+    """When the v2.0.0 Pekko checkout is present, ActorModelSpec.scala reads all 11 cases."""
+    repo_root = Path(__file__).resolve().parents[2]
+    actor_model = repo_root / "pekko/actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala"
+    if not actor_model.is_file():
+        return
+    read = read_scala_cases(actor_model, require_heading=True)
+    assert read.unreadable is None, read
+    assert len(read.cases) == 11, (len(read.cases), read.cases)
+    assert ('"A " + dispatcherType must', "not process messages for a suspended actor") in read.cases
+    assert ("A Dispatcher must", "process messages in parallel") in read.cases
+    assert ("A Balancing Dispatcher must", "process messages in parallel") in read.cases
+
+
+def test_dynamic_heading_matches_comment_attribution_and_case_string() -> None:
+    """Acceptance criterion 3: headings from ActorModelSpec match ledger_case_names comments."""
+    read = _read(ACTOR_MODEL_SPEC_SHAPE, require_heading=True)
+    assert read.unreadable is None, read
+    outside_case = '"A " + dispatcherType must: not process messages for a suspended actor'
+    outside_comment = ledger_case_names.case_from_comments([outside_case])
+    assert outside_comment == ledger_case_names.parse_case_string(outside_case)
+    assert outside_comment in read.cases, (outside_comment, read.cases)
+    parallel_case = "A Dispatcher must: process messages in parallel"
+    parallel_comment = ledger_case_names.case_from_comments([parallel_case])
+    assert parallel_comment == ledger_case_names.parse_case_string(parallel_case)
+    assert parallel_comment in read.cases, (parallel_comment, read.cases)
+
+
+def test_probe_in_method_call_after_string_line_is_not_continuation() -> None:
+    """A member call on an identifier named ``in`` (e.g. TestPublisher.Probe ``in.sendComplete()``)
+    after a line with a string literal is not a multiline case declaration."""
+    source = _spec('    "x" in {\n      probe.expectMsg("later")\n\n      in.sendComplete()\n    }\n')
+    assert _read(source) == ({("A must", "x")}, None), _read(source)
+
+
+def test_probe_indexed_in_call_after_parenthesized_call_is_not_continuation() -> None:
+    """An ordinary parenthesized call containing a string literal (e.g. ``probe.expectMsg("later")``)
+    followed by ``in(0).sendComplete()`` is not a multiline case declaration."""
+    source = _spec('    "x" in {\n      probe.expectMsg("later")\n      in(0).sendComplete()\n    }\n')
+    assert _read(source) == ({("A must", "x")}, None), _read(source)
+
+
+def test_long_string_concatenation_is_linear_and_rejects_suffix_call_declaration() -> None:
+    """Ordinary 25-term string concatenation scans linearly without ReDoS backtracking,
+    while a concatenated declaration ending in ``suffix() in pending`` is still rejected."""
+    terms = " + ".join(f"term{i}" for i in range(25))
+    benign = _spec(f'    "x" in {{\n      val msg = "prefix" + {terms}\n      assert(msg.nonEmpty)\n    }}\n')
+    t0 = time.perf_counter()
+    read_benign = _read(benign)
+    elapsed_benign = time.perf_counter() - t0
+    assert read_benign == ({("A must", "x")}, None), read_benign
+    assert elapsed_benign < 0.5, f"expected linear scan, took {elapsed_benign:.3f}s"
+
+    decl_line = '"" + ' + terms
+    t1 = time.perf_counter()
+    count = ledger_scala_cases._count_scala_declarations(decl_line)
+    elapsed_scan = time.perf_counter() - t1
+    assert count == 0, count
+    assert elapsed_scan < 0.005, f"expected sub-millisecond scan, took {elapsed_scan * 1000:.3f}ms"
+
+    unreadable = _spec(f'    "kept" in {{}}\n    "prefix" + {terms} + suffix() in pending\n')
+    t2 = time.perf_counter()
+    read_unreadable = _read(unreadable)
+    elapsed_unreadable = time.perf_counter() - t2
+    assert read_unreadable.cases is None and read_unreadable.unreadable.startswith("line 4:"), read_unreadable
+    assert elapsed_unreadable < 0.5, f"expected linear scan, took {elapsed_unreadable:.3f}s"
+
+
+def test_triple_quoted_binding_does_not_register_empty_string() -> None:
+    """A triple-quoted string binding blanked during preprocessing stays unresolved instead of
+    resolving to an empty string literal."""
+    source = 'class S {\n  val kind = """Dispatcher"""\n  "A " + kind must {\n    "x" in {}\n  }\n}\n'
+    assert _read(source, require_heading=True) == ({('"A " + kind must', "x")}, None), _read(
+        source, require_heading=True
+    )
+
+
+def test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit() -> None:
+    """An inner non-literal declaration shadows an outer literal binding until its scope closes."""
+    source = (
+        "class Outer {\n"
+        '  val kind = "Outer"\n'
+        "  class Inner {\n"
+        "    val kind = computeKind()\n"
+        '    "A " + kind must {\n'
+        '      "x" in {}\n'
+        "    }\n"
+        "  }\n"
+        '  "A " + kind must {\n'
+        '    "y" in {}\n'
+        "  }\n"
+        "}\n"
+    )
+    read = _read(source, require_heading=True)
+    assert read == ({('"A " + kind must', "x"), ("A Outer must", "y")}, None), read
+
+
+def test_scan_unreadable_specs_lists_unreadable_and_skips_readable() -> None:
+    """Shift-left scan reports unreadable specs with reasons and omits readable ones."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "GoodSpec.scala").write_text(ACTOR_MODEL_SPEC_SHAPE, encoding="utf-8")
+        (root / "BadSpec.scala").write_text(PORTS_SPEC, encoding="utf-8")
+        report = scan_unreadable_specs(
+            root, ["GoodSpec.scala", "BadSpec.scala", "MissingSpec.scala", "IgnoredTest.java"], require_heading=True
+        )
+    assert len(report) == 2, report
+    assert report[0][0] == "BadSpec.scala" and report[0][1].startswith("line 4:"), report
+    assert report[1] == ("MissingSpec.scala", "missing original source"), report
+
+
+def test_the_test_rejects_the_parser_from_before_153() -> None:
+    """Negative control: without concatenated-heading support, ActorModelSpec shape is unreadable."""
+    orig_heading = ledger_scala_cases._SCALA_HEADING
+    ledger_scala_cases._SCALA_HEADING = re.compile(r'^\s*"([^"]*)"\s+must\s*\{')
+    try:
+        read = _read(ACTOR_MODEL_SPEC_SHAPE, require_heading=True)
+        assert read.cases is None and read.unreadable.startswith("line 13:"), read
+    finally:
+        ledger_scala_cases._SCALA_HEADING = orig_heading
+
+
 def test_the_test_rejects_the_parser_from_before_1846() -> None:
     """Negative control: without the declaration scan and the empty-file rule, the ports spec
     passes as read with zero cases, which the first test rejects."""
-    declaration, counted = ledger_scala_cases._SCALA_DECLARATION, ledger_scala_cases._counted
-    ledger_scala_cases._SCALA_DECLARATION = re.compile(r"(?!)")
+    count_declarations, counted = ledger_scala_cases._count_scala_declarations, ledger_scala_cases._counted
+    ledger_scala_cases._count_scala_declarations = lambda _rest: 0
     ledger_scala_cases._counted = lambda found: ledger_scala_cases.ScalaCases(set(found), None)
     try:
         assert _read(PORTS_SPEC) == (set(), None), "the parser before #1846 read the ports spec as zero cases"
@@ -165,7 +402,7 @@ def test_the_test_rejects_the_parser_from_before_1846() -> None:
         else:
             raise AssertionError("the test accepted the parser from before #1846")
     finally:
-        ledger_scala_cases._SCALA_DECLARATION, ledger_scala_cases._counted = declaration, counted
+        ledger_scala_cases._count_scala_declarations, ledger_scala_cases._counted = count_declarations, counted
 
 
 def main() -> int:
@@ -177,6 +414,16 @@ def main() -> int:
         test_a_triple_quote_in_a_comment_or_a_plain_string_is_not_a_delimiter,
         test_the_counted_constructs_match_the_original_count,
         test_require_heading_rejects_a_case_outside_a_heading,
+        test_string_concat_and_dynamic_headings_in_actor_model_spec_shape,
+        test_real_pekko_actor_model_spec_reads_11_cases_when_present,
+        test_dynamic_heading_matches_comment_attribution_and_case_string,
+        test_probe_in_method_call_after_string_line_is_not_continuation,
+        test_probe_indexed_in_call_after_parenthesized_call_is_not_continuation,
+        test_long_string_concatenation_is_linear_and_rejects_suffix_call_declaration,
+        test_triple_quoted_binding_does_not_register_empty_string,
+        test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit,
+        test_scan_unreadable_specs_lists_unreadable_and_skips_readable,
+        test_the_test_rejects_the_parser_from_before_153,
         test_the_test_rejects_the_parser_from_before_1846,
     ]
     failures = 0

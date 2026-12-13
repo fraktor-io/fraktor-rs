@@ -68,7 +68,7 @@ Pekko commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `LoggingAdapterTest.
 
 - `git status --short` でこの作業ツリーの未追跡・変更は `crates/fraktor-actor/tests/logging_adapter_test.rs` と本ゴール文書のみ。製品クレート、依存定義、既存テストは未変更。
 - 診断コード `E0432`・`E0599` は「製品に入口が存在しない」ことを示し、テスト側の型・パス誤りではない。テスト本体の構文・型エラーは上記 2 件以外にない。
-- 第1工程の統合 SHA `50859f1c4d0817858f46a4f355ce1dfc79038f38` を Orca 子ワークスペースで再実行し、同じ2診断と終了値101を確認した。対象テスト以外の製品差分がないことを Git で照合した。生出力は正規チェックアウトの `.takt/issue-110-evidence/stage1-orca-red.log` に保存した。
+- 第1工程の統合 SHA `50859f1c4d0817858f46a4f355ce1dfc79038f38` を Orca 子ワークスペースで再実行し、同じ2診断と終了値101を確認した。対象テスト以外の製品差分がないことを Git で照合した。生出力は正規チェックアウトの `.fraktor-state/issue-110-evidence/stage1-orca-red.log` に保存した。
 - 作業 SHA: `fac859141be2fa970cbc0beaf3fdf649c4db0e98`。
 
 ## 第 2 工程で実装した最小契約
@@ -151,7 +151,7 @@ uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml -
 
 追加した補助ケース `independent_stream_without_unsubscriber_stops_delivering_after_drop` は、システム既定ストリームとは独立した `EventStream::new(spec.system().downgrade(), false)` を唯一の所有者として保持する。DebugとErrorを購読し、同じ発行型から `owned {}` に `[7_i32]` を渡す。受信したDebug/Errorの本文 `owned 7`・レベル・空MDC、Errorの共有原因 `Arc<String>` の同一性を確認する。キューを読み切ってから `drop(stream)` だけを行い、同じ発行型・入力・原因・probeで再発行し、`run_until_idle` 後の `expect_no_message(Duration::ZERO)` で無配送を確認した。追加clone・固定sleep・モックは使っていない。原典4ケースと台帳の4/4/4には加算しない。
 
-以下は借用化と全利用側移行後に新規実行した結果であり、上記の修正前の成功記録とは別の証拠である。生出力の保存先はリポジトリ内の `.takt/issue-110-evidence/fix-borrow/`。表のログ名はこのディレクトリからの相対パスで、対応する `.exit` に終了コード、`rust-results.json` / `ledger-results.json` に引数列を保存した。台帳コマンドには作業ツリー内の `UV_CACHE_DIR=target/issue-110-uv-cache` を設定した。
+以下は借用化と全利用側移行後に新規実行した結果であり、上記の修正前の成功記録とは別の証拠である。生出力の保存先はリポジトリ内の `.fraktor-state/issue-110-evidence/fix-borrow/`。表のログ名はこのディレクトリからの相対パスで、対応する `.exit` に終了コード、`rust-results.json` / `ledger-results.json` に引数列を保存した。台帳コマンドには作業ツリー内の `UV_CACHE_DIR=target/issue-110-uv-cache` を設定した。
 
 | 再現コマンド | 終了コード | 結果 | 生出力 |
 |:---|---:|:---|:---|

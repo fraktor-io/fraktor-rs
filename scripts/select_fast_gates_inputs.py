@@ -54,14 +54,13 @@ GATE_INPUTS = {
         "ledger/tools/*",
         "tools/license-headers/*",
         "tools/pekko-source/*",
-        "tools/takt-facets/*",
         "tools/syn-check/*",
         "tools/merge-gate/*",
         "tools/lean/*",
-        ".takt/*",
         ".github/workflows/*",
         ".github/actions/*",
         "scripts/check_fast_gates_test.py",
+        "scripts/run_fast_gates_parallel.py",
         "scripts/select_fast_gates*.py",
         "scripts/select_fast_gates_parity_cases.json",
         "scripts/check_pr.sh",
@@ -139,15 +138,7 @@ GATE_INPUTS = {
         "package.json",
         "rust-toolchain.toml",
     ),
-    "ledger": (
-        "ledger/*",
-        "docs/*",
-        "scripts/*",
-        "tools/pekko-source/*",
-        ".takt/*",
-        ".github/workflows/*",
-        ".gitignore",
-    ),
+    "ledger": ("ledger/*", "docs/*", "scripts/*", "tools/pekko-source/*", ".github/workflows/*", ".gitignore"),
     "license": ("crates/*.rs", "tools/license-headers/*", "docs/design/issue-206-*"),
     "hygiene": (
         "crates/*",
@@ -238,7 +229,6 @@ PYTHON_TESTS = (
         yaml=True,
         inputs=(
             "ledger/tools/*",
-            ".takt/*",
             "docs/goals/*",
             "ledger/nodes.yaml",
             "tools/pekko-source/*",
@@ -249,20 +239,13 @@ PYTHON_TESTS = (
     PythonTest(
         "ledger/tools/verify_red_test.py",
         yaml=True,
-        inputs=(
-            "ledger/tools/*",
-            ".takt/*",
-            "scripts/local_rust_pause_guard.py",
-            "tools/pekko-source/*",
-            "tools/syn-check/*",
-        ),
+        inputs=("ledger/tools/*", "scripts/local_rust_pause_guard.py", "tools/pekko-source/*", "tools/syn-check/*"),
     ),
     PythonTest(
         "ledger/tools/verify_green_test.py",
         yaml=True,
         inputs=(
             "ledger/tools/*",
-            ".takt/*",
             "scripts/local_rust_pause_guard.py",
             "tools/pekko-source/*",
             "tools/syn-check/*",
@@ -277,7 +260,6 @@ PYTHON_TESTS = (
         yaml=True,
         inputs=(
             "ledger/*",
-            ".takt/*",
             ".github/workflows/*",
             ".gitignore",
             "crates/*",
@@ -304,7 +286,6 @@ PYTHON_TESTS = (
     PythonTest("tools/license-headers/check_changed_origins_test.py", yaml=True),
     PythonTest("tools/license-headers/license_headers_test.py", yaml=True),
     PythonTest("tools/pekko-source/prepare_pekko_source_test.py", yaml=True),
-    PythonTest("tools/takt-facets/knowledge_budget_test.py", yaml=True),
     PythonTest("tools/merge-gate/review_threads_gate_test.py", yaml=False),
     PythonTest("tools/merge-gate/merge_queue_gate_test.py", yaml=False),
     PythonTest("scripts/check_src_hygiene_test.py", yaml=False),
@@ -336,7 +317,12 @@ PYTHON_TESTS = (
     PythonTest(
         "scripts/check_fast_gates_test.py",
         yaml=True,
-        inputs=("scripts/check_fast_gates*", *SELECTOR_MODULES, "scripts/local_rust_pause_guard.py"),
+        inputs=(
+            "scripts/check_fast_gates*",
+            "scripts/run_fast_gates_parallel.py",
+            *SELECTOR_MODULES,
+            "scripts/local_rust_pause_guard.py",
+        ),
     ),
     PythonTest(
         "scripts/select_fast_gates_audit_test.py",

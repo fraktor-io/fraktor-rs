@@ -57,7 +57,7 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 
 | 入口 | 候補を作る証拠と合格の扱い |
 | --- | --- |
-| verify_red が already_green と分類した行 | verify_green は同じ実行の `.takt/already-green-result.json` の classification、node、source_tag、source_commit を読む。response の対象 id、現行の基準タグ・コミット、変更のない原典 checkout と照合する。original_cases は再計数した原典 total、passed は今回の対象テストの passing と照合し、ported は #225 の算出値を使う。承認二枠も対象行で再検査する。#225 の例外欄付き行を生の cargo 件数だけで already_green として自動記録する制限は維持する。 |
+| verify_red が already_green と分類した行 | verify_green は同じ実行の `.fraktor-state/already-green-result.json` の classification、node、source_tag、source_commit を読む。response の対象 id、現行の基準タグ・コミット、変更のない原典 checkout と照合する。original_cases は再計数した原典 total、passed は今回の対象テストの passing と照合し、ported は #225 の算出値を使う。承認二枠も対象行で再検査する。#225 の例外欄付き行を生の cargo 件数だけで already_green として自動記録する制限は維持する。 |
 | expected_assertion または expected_compile_error の判定から develop を経た完了候補 | verify_green が選んだ対象 id・crate・test_file について、同じ基準の原典を数えて total を、現在のファイルから #225 の式で ported を得る。passing は対象の主ファイルで今回成功した計上対象のテストと、外部・別ファイルの引き継ぎで対応するテストの成功を足す。対象の完全名で照合し、一つを一度数え、tests_not_counted は計上対象から外す。計上対象が ignored なら通過証拠は欠ける。外部は #225 の --exact を使う。crate 全体の合格本数や develop 前の passed は使わない。verify_red の結果を引く場合は同じ id・基準タグ・コミットを要求する。 |
 
 どちらも完了式と gate が揃えば all_pass=true, ledger_rejected=false を返し、対象 id、基準タグ・コミット、検証済みの三件数を結果に添える。対象や基準の取り違え、静的な件数・登録の矛盾は ledger_rejected、実際の対象テストの失敗は all_pass=false, ledger_rejected=false とする。verify_green では保存しない。等価性レビュー後、already_green は record-already-green が原典と対象行を再確認して記録し、通常の red は ledger-update が検証済みの値を記録する。

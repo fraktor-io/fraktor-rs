@@ -80,8 +80,8 @@ uv run python3 ledger/tools/reverify_against.py apply \
 削除コミット・確認日。`# tag:` は delete 行の `verified_against`）を読む
 `ledger/tools/relocate_nodes.py` で行う。台帳の行の書き換えは `ledger_lines.py` を通る。`apply` は
 PyYAML なしで動き、冪等である。`check` は根拠表と台帳の整合と、旧 id の文字列参照 0 件を見る
-（`ledger`・`docs`・`.takt`・`scripts` のうち git が扱うファイルだけを探す。根拠表と凍結した
-過去の基準は履歴として除き、`.takt/runs/` のような git 管理外の過去の実行記録は書き換えない）。
+（`ledger`・`docs`・`scripts` のうち git が扱うファイルだけを探す。根拠表と凍結した
+過去の基準は履歴として除き、git 管理外の過去の実行記録は書き換えない）。
 CI でも `check` を実行する。
 
 ```sh
