@@ -51,8 +51,8 @@
     ならば 呼び出し元へハンドルが返ったうえで初期化失敗またはガーディアン失敗として処理される
 
   @SCN-LC-009 @EARS-LC-008 @status:reverse-draft
-  シナリオ: 不正名・重複名・終了中および終了後の actorOf が拒否される
-    前提 ActorSystem が不正名、重複名、または終了開始後・終了完了後に actorOf を受ける
+  シナリオ: 不正名・重複名およびガーディアン終了中・終了後の actorOf が拒否される
+    前提 ActorSystem が不正名、重複名、またはガーディアンが終了中・終了済みの子管理状態に入った後に actorOf を受ける
     もし actorOf を試行しシステム終了を完了させる
     ならば 対象生成は拒否され、終了完了時に保留中の接続は dead letters へ排出される
 
@@ -99,10 +99,10 @@
     ならば 無効フェーズはスキップされ、recover=on なら継続、recover=off なら失敗または期限切れで中断する
 
   @SCN-LC-017 @EARS-LC-013 @status:reverse-draft
-  シナリオ: CoordinatedShutdown と ActorSystem.terminate の連動および矛盾設定の拒否
-    前提 terminate-actor-system と run-by-actor-system-terminate の各組み合わせが設定されている
-    もし CoordinatedShutdown.run または ActorSystem.terminate を実行する
-    ならば 設定どおりに連動または非連動となり、terminate-actor-system=off かつ run-by-actor-system-terminate=on は拒否される
+  シナリオ: CoordinatedShutdown と ActorSystem.terminate の連動および生成時の矛盾設定拒否
+    前提 terminate-actor-system と run-by-actor-system-terminate の有効または矛盾する組み合わせが設定されている
+    もし 矛盾設定で ActorSystem を生成するか、有効設定のシステムで CoordinatedShutdown.run または ActorSystem.terminate を実行する
+    ならば terminate-actor-system=off かつ run-by-actor-system-terminate=on はシステム生成時に ConfigurationException で拒否され、有効設定では設定どおりに連動または非連動となる
 
   @SCN-LC-018 @EARS-LC-014 @status:reverse-draft
   シナリオ: 同名タスク再登録・終了後拡張参照・アクター終了監視タスクが正しく動く

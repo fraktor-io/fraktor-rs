@@ -64,10 +64,11 @@ requirements:
 - id: EARS-LC-008
   parent: SRS-LC-002
   pattern: unwanted
-  text: もし不正な名前、重複した名前、またはシステム終了処理中や終了後にactorOfが呼ばれた場合、ActorSystemはその生成を拒否し終了完了時に保留中の接続をdead lettersへ排出しなければならない。
+  text: もし不正な名前、重複した名前、またはガーディアンが終了中・終了済みの子管理状態に入った後にactorOfが呼ばれた場合、ActorSystemはその生成を拒否し終了完了時に保留中の接続をdead lettersへ排出しなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-350
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:303-329
 - id: EARS-LC-009
   parent: SRS-LC-004
@@ -108,7 +109,7 @@ requirements:
 - id: EARS-LC-013
   parent: SRS-LC-006
   pattern: event_driven
-  text: CoordinatedShutdownとActorSystem.terminateを連携させるとき、ActorSystemはterminate-actor-systemとrun-by-actor-system-terminateの設定に従って終了を連動させ矛盾する設定を拒否しなければならない。
+  text: CoordinatedShutdownとActorSystem.terminateを設定および連携させるとき、ActorSystemはterminate-actor-system=offかつrun-by-actor-system-terminate=onの矛盾設定をシステム生成時にConfigurationExceptionで拒否し、有効設定では両設定に従って終了を連動または非連動としなければならない。
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:697-785

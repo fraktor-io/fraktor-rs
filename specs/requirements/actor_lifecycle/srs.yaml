@@ -27,10 +27,11 @@ requirements:
 - id: SRS-LC-002
   parent: SRS-LC-000
   title: Top-level actor attachment, naming, and shutdown refusal
-  description: Attach top-level and system actors in the guardian turn, build their mailboxes in the guardian turn, reject invalid or duplicate names and actorOf during or after shutdown, and drain pending attachments to dead letters when shutdown completes.
+  description: Attach top-level and system actors in the guardian turn, build their mailboxes in the guardian turn, reject invalid or duplicate names and actorOf once the guardian enters terminating or terminated children state, and drain pending attachments to dead letters when shutdown completes.
   status: reverse-draft
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:313-350
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-329
 - id: SRS-LC-003
   parent: SRS-LC-000
