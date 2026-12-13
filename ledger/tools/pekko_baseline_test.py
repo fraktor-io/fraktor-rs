@@ -234,15 +234,14 @@ def test_find_stale_refs_allows_only_history_directory_paths() -> None:
     with tempfile.TemporaryDirectory() as root:
         root = Path(root)
         git("init", "-q", cwd=root)
-        # TAKT の run の記録は git が無視する。旧タグが残っていても現役の参照ではない
-        (root / ".takt").mkdir()
-        (root / ".takt" / ".gitignore").write_text("runs/\n", encoding="utf-8")
-        report = root / ".takt" / "runs" / "20261120-000000" / "reports" / "triage.md"
+        # git が無視する生成物は現役の参照ではない
+        (root / "tools" / "pekko-source").mkdir(parents=True)
+        (root / ".gitignore").write_text("tools/pekko-source/ignored/\n", encoding="utf-8")
+        report = root / "tools" / "pekko-source" / "ignored" / "triage.md"
         report.parent.mkdir(parents=True)
         report.write_text(f"原典: Pekko {OLD}\n", encoding="utf-8")
-        facet = root / ".takt" / "facets" / "x.md"
-        facet.parent.mkdir(parents=True)
-        facet.write_text(
+        active = root / "tools" / "pekko-source" / "x.md"
+        active.write_text(
             f"原典は Pekko {CURRENT}\n"
             f"語彙の正は docs/baseline/pekko-{OLD}/supplement-recount.md\n"
             f"原典は Pekko {OLD}\n"
@@ -255,14 +254,17 @@ def test_find_stale_refs_allows_only_history_directory_paths() -> None:
         (root / "docs").mkdir()
         (root / "docs" / "old-goal.md").write_text(f"{OLD}\n", encoding="utf-8")
         hits = pekko_baseline.find_stale_refs(root, baseline())
-        assert [h.split(": ", 1)[0] for h in hits] == [".takt/facets/x.md:3", ".takt/facets/x.md:4"], hits
-        # 同じ行を現役の facet に追跡ファイルとして置けば検出する
-        git("add", ".takt/facets/x.md", cwd=root)
-        tracked = root / ".takt" / "facets" / "y.md"
+        assert [h.split(": ", 1)[0] for h in hits] == [
+            "tools/pekko-source/x.md:3",
+            "tools/pekko-source/x.md:4",
+        ], hits
+        # 同じ行を現役の経路に追跡ファイルとして置けば検出する
+        git("add", "tools/pekko-source/x.md", cwd=root)
+        tracked = root / "tools" / "pekko-source" / "y.md"
         tracked.write_text(f"原典: Pekko {OLD}\n", encoding="utf-8")
-        git("add", ".takt/facets/y.md", cwd=root)
+        git("add", "tools/pekko-source/y.md", cwd=root)
         hits = pekko_baseline.find_stale_refs(root, baseline())
-        assert ".takt/facets/y.md:1" in [h.split(": ", 1)[0] for h in hits], hits
+        assert "tools/pekko-source/y.md:1" in [h.split(": ", 1)[0] for h in hits], hits
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess:

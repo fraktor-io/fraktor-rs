@@ -19,7 +19,7 @@
 
 ## 配置と公開契約
 
-依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/fraktor-actor-kernel/Cargo.toml:28–30`、`crates/fraktor-actor-kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../../.takt/workflows/rules/fraktor-coding-rules.md)。
+依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/fraktor-actor-kernel/Cargo.toml:28–30`、`crates/fraktor-actor-kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.md)。
 
 | クレート | 予定する配置 | 原典と責務 |
 |---|---|---|

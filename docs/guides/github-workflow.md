@@ -47,7 +47,7 @@
 - **コミットメッセージとコードコメント**：
   - コミットメッセージでは issue 番号を `(#N)` の形にし、`Closes` 等の閉じる語を付けない（閉じる指定は PR 本文の `Closes #<N>` に書く）。
   - レビューの経過はコードのコメントに書かず、設計文書または PR に書く。
-  - 出どころ：開発規約（`AGENTS.md`・`.takt/workflows/rules/fraktor-coding-rules.md`）
+  - 出どころ：開発規約（`AGENTS.md`・`docs/guides/coding-rules.md`）
 - **push はまとめて 1 回**：
   - 細切れに push せず、修正をまとめて 1 回で push する。起票前・push 前に最新 `origin/main` との競合を `git merge-tree` で確認する。
   - 出どころ：設計レビュー（2026-11-27）、開発規約（2026-12-05）
@@ -122,7 +122,7 @@
   - 出どころ：オーナー（2026-12-05「終わったら消せばいいのでは」）、オーナー（2026-12-06）
 - **削除コマンドの安全策**：
   - 試し・再現・計測で一時ファイルを削除するスクリプトは、`set -euo pipefail` の下で `T=$(mktemp -d) || exit 1` を作り、`rm -rf "${T:?}/..."` のように一時ディレクトリ配下の絶対パスのみを対象にする。
-  - 出どころ：設計レビュー（2026-11-29、`.takt/workflows/rules/fraktor-coding-rules.md`）
+  - 出どころ：設計レビュー（2026-11-29、`docs/guides/coding-rules.md`）
 
 ## 7. 性能改善の検証
 

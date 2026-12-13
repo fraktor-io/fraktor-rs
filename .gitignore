@@ -1,6 +1,6 @@
-# Pekko 原典（基準タグは tools/pekko-source/pekko-baseline.env。作業ツリー内に置く。takt が opencode の sandbox に
-# external_directory: deny を固定し、../ の読み取りを拒むため）
+# Pekko baseline source (tag defined in tools/pekko-source/pekko-baseline.env).
 /pekko/
+/.fraktor-state/
 /target
 /node_modules/
 __pycache__/

@@ -4,7 +4,7 @@
 
 ## PR #223 が定めた契約と現在の動作
 
-内部 API を呼ぶ移植テストは、クレート内の `src/**/*_test.rs` に置ける。各要素は原典の「見出し: ケース名」と移植先パスの組で、欄の省略は空配列と同じ。原典のケース名はテストの直前にコメントする。ported と passing は主ファイルと別ファイルの合計である。現行仕様はこの例外を含むノードの already_green による自動記録を禁じている。[PR #223](https://github.com/fraktor-io/fraktor-rs/pull/223)・[台帳仕様47、242–249行](../decisions/ledger-schema-draft.md)・[移植規約](../../.takt/facets/knowledge/fraktor-porting-rules.md)
+内部 API を呼ぶ移植テストは、クレート内の `src/**/*_test.rs` に置ける。各要素は原典の「見出し: ケース名」と移植先パスの組で、欄の省略は空配列と同じ。原典のケース名はテストの直前にコメントする。ported と passing は主ファイルと別ファイルの合計である。現行仕様はこの例外を含むノードの already_green による自動記録を禁じている。[PR #223](https://github.com/fraktor-io/fraktor-rs/pull/223)・[台帳仕様47、242–249行](../decisions/ledger-schema-draft.md)・[移植規約](../guides/porting-rules.md)
 
 - `ledger/tools/pekko_baseline.py:248–251` の cmd_check_ledger は check_nodes（186行、基準タグ）と check_lineage（216行、退役と引き継ぎ）を呼ぶ。YAML に欄が残ってもどちらも参照しない。issue で6例とも終了値0だったのはこの入口と relocate_nodes、report_ledger_1to1 の計3本である。[issue #225](https://github.com/fraktor-io/fraktor-rs/issues/225)
 - `verify_red.py:349–352,385–407` は前の応答から対象を決めて結合テストを1本実行し、_classify（328行）へ渡す。別ファイルの成功数は得られない。FrequencySketch の原典の見出しは count_original_cases（243行）の対応外でもあり、件数の偶然の不一致を自動記録の禁止に使えない。

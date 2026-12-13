@@ -47,7 +47,7 @@ Scala の null は Rust の `Option<&StatusReply>` の `None` に対応する。
 
 ### 生出力（stdout/stderr）
 
-整形後の新ログは `.takt/runs/20261122-173751-github-105-orca-73-1-no-ha-rus-rdr2n3/reports/.takt-report-internal/status_reply_spec.formatted.out`。stdout/stderr を同じファイルへ保存し、その全文を以下へ無加工で挿入した。7418 bytes・144行、SHA-256 は `cfcc30fe162e11bef457fc8993dd8d2750df05c2c57824dca2cf2e9c9001ccb8`。コードフェンス内を抽出して保存ログとのバイト一致を確認した。終了コード101は同ディレクトリの `status_reply_spec.formatted.exit-code` に別途記録した。
+整形後の新ログは `.fraktor-state/runs/20261122-173751-github-105-orca-73-1-no-ha-rus-rdr2n3/reports/report-internal/status_reply_spec.formatted.out`。stdout/stderr を同じファイルへ保存し、その全文を以下へ無加工で挿入した。7418 bytes・144行、SHA-256 は `cfcc30fe162e11bef457fc8993dd8d2750df05c2c57824dca2cf2e9c9001ccb8`。コードフェンス内を抽出して保存ログとのバイト一致を確認した。終了コード101は同ディレクトリの `status_reply_spec.formatted.exit-code` に別途記録した。
 
 ```text
    Compiling fraktor-actor v0.0.0 (<worktree>/crates/fraktor-actor)

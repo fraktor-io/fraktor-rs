@@ -96,7 +96,6 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
             "ledger/*",
             "quint-verify/*",
             "quint-verify.json",
-            ".takt/*",
             "README.md",
             "README.ja.md",
             "AGENTS.md",

@@ -30,7 +30,7 @@ verify_green と equivalence-review を通過した後の record-already-green�
 中断したときに未承認の green が残ってしまう。workflow は already_green を verify_green へ進める。
 
 already_green の判定結果（node / original_cases / passed / excluded / reason）は
-`.takt/already-green-result.json` へ書く。system step の次段へは台帳へ書く前に件数を渡せず、
+`.fraktor-state/already-green-result.json` へ書く。system step の次段へは台帳へ書く前に件数を渡せず、
 TAKT の system step 間の応答も JSON ではないため、record-already-green がこの固定パスを読む。
 already_green でないときは classification だけを持つ JSON を書く（record は何もしない）。
 同じパスには前回の実行の結果が残りうるため、判定結果は常にこの実行の内容で上書きし、
@@ -52,7 +52,7 @@ from rust_build_pause import pause_reason
 LEDGER = "ledger/nodes.yaml"
 
 # already_green の判定結果を record-already-green へ渡す固定パス（cwd 相対）。
-ALREADY_GREEN_RESULT = os.path.join(".takt", "already-green-result.json")
+ALREADY_GREEN_RESULT = os.path.join(".fraktor-state", "already-green-result.json")
 
 # 原典 Pekko の場所は pekko_baseline.source_root()（PEKKO_ORIGINAL_ROOT、無ければ cwd の pekko/。
 # tools/pekko-source/prepare_pekko_source.sh が用意する）。record-already-green と ledger-update も

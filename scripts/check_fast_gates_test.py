@@ -399,7 +399,6 @@ class FastGatesTest(unittest.TestCase):
             "docs/design/example.md",
             "docs/notes.md",
             "scripts/notes.md",
-            ".takt/notes.md",
             "ledger/notes.md",
         ):
             with self.subTest(path=path):

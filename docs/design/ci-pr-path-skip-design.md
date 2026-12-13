@@ -40,7 +40,7 @@
    `Cargo.toml`, `Cargo.lock`, `rust-toolchain`, `rust-toolchain.toml`, `.cargo/*`, `.github/*`, `scripts/*`
 4. 依存表（`PATH_RULES`）に明示されていない未知のパス（未知のトップレベルファイル、未知の `crates/*`、未知の `tools/*`、絶対パス、`..` を含むパス）。
 
-明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `.takt/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/fraktor-testkit/*`, `crates/fraktor-testkit-typed/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
+明確に非影響と証明できる変更（`docs/*`, `examples/*`, `specs/requirements/*`, `ledger/*`, `quint-verify/*`, `quint-verify.json`, `tools/lean/*`, `legacy-workflow/*`, `README*.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `SECURITY.md`, `NOTICE`, `LICENSE-APACHE`, `crates/fraktor-stream-*/*`, `crates/fraktor-testkit/*`, `crates/fraktor-testkit-typed/*`, および `job` が 6 ジョブ外の `mbt-replays/*.json`）のみで構成される場合、非影響ジョブを `false` とする。
 
 出力形式:
 - 標準出力: 6 ジョブの `true`/`false` を含む JSON オブジェクト（1 行）。

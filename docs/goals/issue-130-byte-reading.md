@@ -25,7 +25,7 @@
 
 当初は正規 TAKT の2工程で進める予定だった。ゴールを発行する前に、開始点のブランチ `j5ik2o/issue-130-131-byte-reading` で、台帳の両ノードの `goal:` 行だけを `G0issue130` にした（`3678593`、`ledger/README.md` のゴール発行手順）。そのうえで、担当の端末で takt-mcp（`~/local/takt-custom/bin/takt-mcp`、f6c0d505、serverInfo takt 0.76.1）を stdio で起動し、ゴール `662cbac2-3bc3-4157-9a44-a823aca1f921`（ブランチ `takt/20261124T1032-goal-662cbac2`、統合先 main）を作った。ワークフローは `simple`（親 simple、修正は子 review-remediation）。第1工程はテスト移植と red の実測で、公開 API 名を投入文で固定した手順固定の作業として、runtimeAssignment に `spark-low` を指定した。
 
-2026-11-24T10:33:04Z、第1工程（workKey `issue-130-131/01-source-red`）の `takt_enqueue_goal_task` が「Managed provider opencode is not installed or failed an integrity check」で拒否された。共有の `~/.takt` に opencode の管理ランタイムがなかった。タスクは1件も積まれておらず、実行も0件である（`takt_list_tasks` の全127件に該当なし）。調整担当の指示に従い、共有の `~/.takt` と daemon は変更せず、このゴールにも再投入しなかった。その旨をゴールの作業記録（`ea0a18d8-61b2-42ff-997f-c2ec48eb8168`）に残した。そのあとは同じ担当（Claude Opus 5.5）が直接実装した。手順は TAKT の2工程と同じで、テストの先行、red の実測、実装、等価性レビュー、台帳 green、回帰の順に進めた。
+2026-11-24T10:33:04Z、第1工程（workKey `issue-130-131/01-source-red`）の `takt_enqueue_goal_task` が「Managed provider opencode is not installed or failed an integrity check」で拒否された。共有の `~/.config/legacy-workflow` に opencode の管理ランタイムがなかった。タスクは1件も積まれておらず、実行も0件である（`takt_list_tasks` の全127件に該当なし）。調整担当の指示に従い、共有の `~/.config/legacy-workflow` と daemon は変更せず、このゴールにも再投入しなかった。その旨をゴールの作業記録（`ea0a18d8-61b2-42ff-997f-c2ec48eb8168`）に残した。そのあとは同じ担当（Claude Opus 5.5）が直接実装した。手順は TAKT の2工程と同じで、テストの先行、red の実測、実装、等価性レビュー、台帳 green、回帰の順に進めた。
 
 | 段階 | コミット | 内容 |
 |:---|:---|:---|

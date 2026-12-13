@@ -23,7 +23,7 @@ issue #65 の回帰を固定する。crate の指定が無いとき、台帳の�
      （`crate_source` が `ledger`）
   9. `--response` のパスが存在しても読み取りで例外になる場合は、`all_pass=false`
      で失敗し、`detail` にパスと例外種別が入る
-  10. 前のノードの応答が `.takt/port-test-response.txt` に残っていても、今回の
+  10. 前のノードの応答が `.fraktor-state/port-test-response.txt` に残っていても、今回の
       port-test の転記（`save_port_test_response.py`）が上書きし、verify_green は
       今回のノードの crate を検証する
   11. 今回の port-test の応答が欠けて転記に失敗したときは、古い応答も消え、
@@ -45,7 +45,7 @@ from pathlib import Path
 
 VERIFY_GREEN = Path(__file__).resolve().parent / "verify_green.py"
 SAVE_RESPONSE = Path(__file__).resolve().parent / "save_port_test_response.py"
-SAVED_RESPONSE = Path(".takt") / "port-test-response.txt"
+SAVED_RESPONSE = Path(".fraktor-state") / "port-test-response.txt"
 
 
 def load_module():

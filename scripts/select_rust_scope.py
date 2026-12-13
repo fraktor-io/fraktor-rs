@@ -39,7 +39,6 @@ SYN_CHECK_INPUTS = ("tools/syn-check/*", "scripts/syn_check_at_base.sh")
 # The other tools/ projects are built only by the PR's CI.
 NON_RUST_INPUTS = (
     "*.md",
-    ".takt/*",
     ".github/*",
     ".claude/*",
     ".agents/*",

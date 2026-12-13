@@ -16,7 +16,7 @@
 `--crate` と `--response` のどちらも指定されていない場合だけである。
 `--crate` の値欠落も 2 以降へ進まずに失敗する。
 
-workflow が渡す `.takt/port-test-response.txt` が今回のノードの応答であることは、
+workflow が渡す `.fraktor-state/port-test-response.txt` が今回のノードの応答であることは、
 `save_port_test_response.py` が保証する。port-test のたびに古い内容を消してから
 書き直し、転記に失敗したときは消したままにする。
 

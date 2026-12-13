@@ -37,7 +37,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `ListenerSpec
 
 ## 初回 red の採証
 
-第 1 工程（issue-113/01-source-red）で、製品未変更のまま `cargo test -p fraktor-actor --test listener_spec` が E0432（`kernel::routing` 不在）、exit 101、実行 0 となることを確認済み。証拠は第 1 工程の run 報告 `.takt/issue-113-evidence/source-red/listener_spec.cargo.log`（相対の証拠名）。これはコンパイル失敗であり、実行 1 件の失敗ではない。入力テスト SHA は `715652d1466e54f197ebd709326c048446b3c184`、統合後ベースは `51a020f1db9711dfbf903005b3c9ab810eab2eef`。
+第 1 工程（issue-113/01-source-red）で、製品未変更のまま `cargo test -p fraktor-actor --test listener_spec` が E0432（`kernel::routing` 不在）、exit 101、実行 0 となることを確認済み。証拠は第 1 工程の run 報告 `.fraktor-state/issue-113-evidence/source-red/listener_spec.cargo.log`（相対の証拠名）。これはコンパイル失敗であり、実行 1 件の失敗ではない。入力テスト SHA は `715652d1466e54f197ebd709326c048446b3c184`、統合後ベースは `51a020f1db9711dfbf903005b3c9ab810eab2eef`。
 
 ## 負の対照
 

@@ -52,7 +52,6 @@ reviews:
     - "!.gemini/**"
     - "!.cursor/**"
     - "!.opencode/**"
-    - "!.takt/**"
     - "!.kiro/**"
     - "!openspec/**"
   path_instructions:

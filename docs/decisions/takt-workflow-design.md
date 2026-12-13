@@ -11,7 +11,7 @@ persona と policy は標準ファセットをそのまま使う。
 
 2026-11-25 から TAKT を使っていなかった間の変化に合わせた。棚卸しと、反映した学び、反映しなかったものは `docs/design/issue-1009-takt-reuse.md` にある。
 
-- 読み込みの確かめは、全体の設定を隔離して行う。`T=$(mktemp -d)` に `language: ja` だけの `config.yaml` を置き、`TAKT_CONFIG_DIR="$T" takt --no-update-notifier workflow doctor <workflow>` を流す。全体の設定（`~/.takt/config.yaml`）に `provider:` があると、project の `runtime.yaml` の provider と混ざり、doctor が `Mixed provider configuration` で落ちる。`workflow doctor` と `workflow inspect` は、daemon もタスクも起動しない。書き込むのは、全体の設定の場所に `runtime.yaml` が無いときに `version: 1` だけのものを作ることだけである（`src/infra/config/runtime-provider/initialization.ts`）。隔離した場所で流すのはそのためでもある。
+- 読み込みの確かめは、全体の設定を隔離して行う。`T=$(mktemp -d)` に `language: ja` だけの `config.yaml` を置き、`TAKT_CONFIG_DIR="$T" takt --no-update-notifier workflow doctor <workflow>` を流す。全体の設定（`~/.config/legacy-workflow/config.yaml`）に `provider:` があると、project の `runtime.yaml` の provider と混ざり、doctor が `Mixed provider configuration` で落ちる。`workflow doctor` と `workflow inspect` は、daemon もタスクも起動しない。書き込むのは、全体の設定の場所に `runtime.yaml` が無いときに `version: 1` だけのものを作ることだけである（`src/infra/config/runtime-provider/initialization.ts`）。隔離した場所で流すのはそのためでもある。
 - マージの段は、`takt_merge_goal_pr` の until で分ける。マージが承認済みのゴールと、自動マージを選んだゴールは `until: merge`（`merge.workflow`）、承認待ちのゴールは `until: prepare`（builtin の merge-prepare。マージしない）を使う。
 - `merge-review-fix-simple-thread-gate` は、0.77.0 の builtin を写し直したものである。main は Merge Queue を使うので、未解決スレッドの関門の後、PR を直接マージせず、auto-merge（`gh pr merge --auto --squash --match-head-commit <HEAD>`）でキューに入れる。PR が MERGED になり、閉じる issue（1つ以上）がすべて CLOSED になったときだけ COMPLETE にする。Closes の対象が無い PR はキューに入れない。キューから外れた、閉じた、待ちの上限に達したときは ABORT にする（`tools/merge-gate/merge_queue_gate.py`）。takt はワークフローの後で PR を引き直し、MERGED でなければ結果を prepared にするので、待ちはワークフローの中に置いた。マージの後のゴールの完了は、`takt_check_goal_completion` で確かめる。
 - ゴールの PR の本文は、完成申請（`takt_complete_goal`）の summary から takt が作る。summary には、ゴールが閉じる issue を `Closes #<issue>` で書く。issue を指定した pipeline（`takt -i <N> --pipeline --auto-pr`）は、既定の本文に `Closes #<N>` を自分で入れるので、`pipeline.pr_body_template` で本文を置き換えない。
@@ -46,7 +46,7 @@ persona と policy は標準ファセットをそのまま使う。
   子が needs_human を返して run が終わる。承認は人間が台帳の
   `cases.excluded` に記録し、再 run がそれを見て進む（第3節）。台帳が正である
 - **設定の置き場所**：system step のコマンド実行許可
-  （`workflow_system_commands.custom_scripts: true`）を `.takt/config.yaml` に
+  （`workflow_system_commands.custom_scripts: true`）を `legacy-workflow/config.yaml` に
   置く。provider やモデルの割り当ては workflow YAML には書かず、
   runtime.yaml／config 側で持つ
 - 標準 persona の改名に追随：等価性レビューの persona は `qa-reviewer`
@@ -91,7 +91,7 @@ instruction、output-contract（`test-report`、`testing-review`）、workflow r
 **manager 経由でゴールを発行する場合に要るもの（発行経路は未決定）**
 
 - manager が新しい開発タスクに選べるワークフローは、既定では `default` と `simple`
-  だけである。`fraktor-porting-ng` を使わせるには、`.takt/config.yaml` の
+  だけである。`fraktor-porting-ng` を使わせるには、`legacy-workflow/config.yaml` の
   `manager.workflows` に登録する。一覧を書くと、既定の候補は置き換わる。
   手動の CLI、既存タスクの再開、子ワークフローの呼び出しは制限されない
 
@@ -141,7 +141,7 @@ instruction、output-contract（`test-report`、`testing-review`）、workflow r
 4. verify_red から再開したとき、`TAKT_PREVIOUS_RESPONSE_FILE` に port-test の応答
    （node、crate、test_file の 3 行）が渡るか。渡らないと verify_red は
    unclassifiable を返す。verify_green は `port-test` 直後の system step
-   `save-port-test-response` が `.takt/port-test-response.txt` へ転記した応答を
+   `save-port-test-response` が `.fraktor-state/port-test-response.txt` へ転記した応答を
    `--response` で読み、応答が無い・読めない場合は台帳へ落ちずに all_pass=false を
    返す。転記の工程は書き出す前に古いファイルを消し、転記に失敗したら消したまま
    ABORT する。verify_green へは必ずこの工程を通って入るので、前のノードの応答が
@@ -164,7 +164,7 @@ instruction、output-contract（`test-report`、`testing-review`）、workflow r
 |---|---|---|
 | 作業の場所 | 発行したリポジトリの作業ツリーそのもの。作業用のコピーを作らない | ゴールブランチを基点にした、タスクごとの作業コピー |
 | 止まったときのテストと実装 | コミットされない変更として作業ツリーに残る | タスクの作業コピーに残る。ゴールブランチには取り込まれない |
-| レポート | `.takt/runs/<run>/` に残る。git の管理外である | run の記録として残る |
+| レポート | `.fraktor-state/runs/<run>/` に残る。git の管理外である | run の記録として残る |
 | 再開 | `takt resume`。直近の失敗または中断した run を、保存位置から続ける | requeue は保存位置から続ける。retry は指示を更新して同じタスクを戻す |
 | 成果が消える操作 | 作業ツリーを reset や clean で戻す | タスクを片付ける操作（`takt_remove_goal_task`）。未取り込みの完了成果は、`discardUnmerged` を付けたときだけ破棄される |
 
@@ -254,11 +254,11 @@ bootstrap の条件は「未承認の除外提案がない」ことを含み、�
 問題の正確な記述は「fallback の設計が無い」ではなく「takt 0.75.0 に
 ビルトインの rate_limit_fallback があるのに未使用」である
 （P5 のオーナー指摘）。
-`.takt/config.yaml` に rate_limit_fallback.switch_chain を設定した
+`legacy-workflow/config.yaml` に rate_limit_fallback.switch_chain を設定した
 （takt 0.75.0 の機能。rate limit 時に chain を順に試す）。chain は同格
 クラウドの claude 1 段のみとする。DGX への切替は fallback に入れない。
 triage・equivalence-review の判断系が無断降格するためで、承認済み論点 19 の
-配分を守る。chain が尽きた run は失敗で止まり、成果は `.takt/runs/` と
+配分を守る。chain が尽きた run は失敗で止まり、成果は `.fraktor-state/runs/` と
 作業ツリーに残り、直接実行の run は takt resume で保存位置から再開できる
 （manager タスクは requeue）。provider の変更
 （今回の G0a 再発行での worktree 限定 opencode/dgx 切替のような）は人間が
@@ -292,7 +292,7 @@ provider に依存せず成立する。`../pekko` は後方互換として triag
   用意後に HEAD を照合し、違えば 0 以外で終わる。途中まで作られて壊れた `pekko/` は
   作り直す。何度実行しても同じ結果になる（冪等）。
 - 置き場所: `tools/` の下は merge-gate など「作業を助ける道具とテスト」の場所で、
-  manager が手で実行することもあるため `tools/pekko-source/` に置く。`.takt/` は
+  manager が手で実行することもあるため `tools/pekko-source/` に置く。`legacy-workflow/` は
   TAKT の設定と、TAKT が作るもの（`runs/`、`.runtime/`）の場所である。
 - 登録先: 原典が要るのは移植の系統（`fraktor-porting-ng` とその呼び先）だけなので、
   ワークフロー側に置く。プロジェクト全体の `runtime.prepare` に置くと、default や
@@ -306,7 +306,7 @@ provider に依存せず成立する。`../pekko` は後方互換として triag
   始まる時点で `pekko/` は揃っている。`fraktor-port-node` を親なしで直接実行したときは
   prepare が走らない。
 - custom_scripts: スクリプトは preset（`gradle`、`node`）ではないため、プロジェクト
-  設定の `workflow_runtime_prepare.custom_scripts: true` が要る（`.takt/config.yaml`）。
+  設定の `workflow_runtime_prepare.custom_scripts: true` が要る（`legacy-workflow/config.yaml`）。
 
 **P4: needs の形の決定（抽出の実作業は別タスク）**
 
@@ -333,7 +333,7 @@ provider 障害・再開）に関わる機構に限る。
 | 機構 | 今回の範囲との関係 | 現状 | 判断 |
 |---|---|---|---|
 | `rate_limit_fallback.switch_chain` | provider の上限到達時の切替（P2） | 未使用だった。本 PR で使用 | 使用 |
-| `provider_routing`（personas、tags、steps）と runtime.yaml の `provider.targets`（personas、tags、steps、internal_agents） | 判断系はクラウド上位、量産系は DGX という承認済み配分（論点 19、設計文書 §4）をステップ・ペルソナ単位で表現するビルトイン | 本 PR で前倒し採用（.takt/runtime.yaml、2026-11-12 オーナー指示） | 採用済み。割り当ての正は runtime.yaml に一本化。`persona_providers` は deprecated なので使わない |
+| `provider_routing`（personas、tags、steps）と runtime.yaml の `provider.targets`（personas、tags、steps、internal_agents） | 判断系はクラウド上位、量産系は DGX という承認済み配分（論点 19、設計文書 §4）をステップ・ペルソナ単位で表現するビルトイン | 本 PR で前倒し採用（legacy-workflow/runtime.yaml、2026-11-12 オーナー指示） | 採用済み。割り当ての正は runtime.yaml に一本化。`persona_providers` は deprecated なので使わない |
 | `auto_routing`（router モデルによる候補プールからの自動選択） | provider 選択 | 未使用 | 使わない。承認済み論点 19 の固定配分（工程ごとに provider を固定する）と矛盾するため |
 | `workflow_config.runtime.prepare`（run 前に走る準備スクリプト。カスタムスクリプトは `workflow_runtime_prepare.custom_scripts: true` が必要） | 前提整備の機械化。原典 `pekko/` の存在確認を run 開始前に fail-fast できる候補（P1・P3 の前提） | 未使用 | 検討（別タスク）。準備スクリプトが失敗したときの run の挙動が文書化されておらず、実走で確かめてから入れる。当面は triage の「原典を参照できない → ABORT」と発行手順が前提を守る |
 | step 単位の `quality_gates`（`type: command` の機械ゲート。失敗すると同じステップに詳細を戻して再実行させる） | 機械検証 | 未使用（verify_red と verify_green は独自の system step） | system step を維持する。verify は分類結果（expected_compile_error 等）で遷移先を分ける必要があり、quality_gates は遷移を持たず同一ステップへの差し戻しだけである。また system step と workflow_call ステップには quality_gates を付けられない（公式ドキュメントの記載） |
@@ -403,7 +403,7 @@ runtime モードでも効く（execution-preparation.js で確認）ため残�
    読める形になっている（実走で確認）。P1 の修正はこの前提に依存するため、
    発行手順の要件として明記する
 3. ABORT／needs_human の成果保全は実物で確認した。run 20261112-050935 と
-   20261112-052011 の両方で、`.takt/runs/<run>/` に trace.md・reports
+   20261112-052011 の両方で、`.fraktor-state/runs/<run>/` に trace.md・reports
    （triage-report.md は完全な内容）・logs が残り、作業ツリーの差分も
    保持された。「run を捨てない」方針と整合する
 
@@ -465,7 +465,7 @@ instruction に、作成・変更したテストファイルへ rustfmt を適�
 設計原則は「builtin の facet、step fragment、workflow をできるだけ再利用する。
 独自 facet はプロジェクト固有の意味論が必要な所だけに置き、新規作成ではなく
 `{extends:...}` で差分だけを書く」である（2026-11-11、ユーザー指摘）。
-この原則で `.takt/` の全要素を棚卸しし、次の 3 つに仕分けた。
+この原則で `legacy-workflow/` の全要素を棚卸しし、次の 3 つに仕分けた。
 ステップの順序、遷移条件、return、system step のコマンド、差し戻し上限は
 変えていない（`takt workflow inspect` の出力で前後を比較して確認した）。
 
@@ -526,7 +526,7 @@ takt 0.74.0 は、1 ステップの knowledge を連結した文字列の先頭 
   引数の並びでは変えられず、2,617 字の要約は 1 行も本文に載らなかった
   （2026-11-11 に別件として切り出し、2026-11-12 のオーナー判断で対応した）
 - 対応として、要約を policy から workflow-wide rule に移した。実体は
-  `.takt/workflows/rules/fraktor-coding-rules.md` で、`fraktor-port-node` の
+  `docs/guides/coding-rules.md` で、`fraktor-port-node` の
   `all_steps.rules` が参照する。workflow-wide rule は字数で切られず、全文が
   本文に載る。`workflow_call` で呼ぶ mini-core の各ステップ（plan、implement、
   レビュー、修正）にも引き継がれる。plan、implement、port-test の本文に載る
@@ -629,7 +629,7 @@ G0a の発行コマンドで参照した旧 fraktor-rs の
 旧移植ワークフローをそのまま使う前提は置き直す。ng の決定済み設計から
 ワークフローを設計し直すための叩き台であり、決定ではない。
 なお旧ワークフローのステップ定義自体は旧リポジトリには無く（persona の割り当てが
-`.takt/config-claude.yaml` に残るのみ）、本書は ng の要件からの新規設計である。
+`legacy-workflow/config-claude.yaml` に残るのみ）、本書は ng の要件からの新規設計である。
 
 ## 1. ワークフローが守る不変条件（決定済み設計から）
 

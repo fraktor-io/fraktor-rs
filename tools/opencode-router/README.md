@@ -22,8 +22,8 @@ takt ...
 
 - `TAKT_OPENCODE_VERSION=v2` は、本物の opencode が 2.x（手元は 2.2.5）であるためです。
   TAKT は `--version` の出力の major とこの値が一致することを求めます。
-- `.takt/runtime.yaml` と `.takt/config.yaml` は変更しません。この 2 つの環境変数を
-  takt の起動時に設定して指定します。
+- ワークフロー側のランタイム設定ファイルは変更しません。この 2 つの環境変数を
+  起動時に設定して指定します。
 - ラッパーは本物を `$HOME/.nix-profile/bin/opencode` から探します。別の場所にある場合は
   `OPENCODE_ROUTER_REAL_OPENCODE` で指定してください。
 

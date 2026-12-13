@@ -145,7 +145,7 @@
 - `rollup.py` のケースの勘定は、除外と作らないについて、承認記録の有効な件数と台帳に書かれた件数を
   分けて出す。作らないの有効な件数は、記録の揃ったノードの要素だけを数える。status が not_built のノードの除外は、有効な件数に数えない。
   マッピングでない記録は数えず、止まらずに診断へ回す（ほかのゴールの判定を続ける）
-- TAKT の triage（`.takt/facets/instructions/fraktor-triage.md`、`.takt/workflows/fraktor-port-node.yaml`）は、
+- TAKT の triage（`legacy-workflow/facets/instructions/fraktor-triage.md`、`legacy-workflow/workflows/fraktor-port-node.yaml`）は、
   記録の揃った not_built を処理済みとして移植し直さない。対象ゴールに属する、記録の不足した not_built は
   needs_human にする。判定には `rollup.py --goal` のそのゴールの未完了一覧を使い、ほかのゴールのノードの
   記録不足では止まらない

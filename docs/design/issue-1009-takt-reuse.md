@@ -1,6 +1,6 @@
-# #1009 .takt/ を takt 0.77.0 で再び使えるようにする
+# #1009 legacy-workflow/ を takt 0.77.0 で再び使えるようにする
 
-2026-11-25 から、移植と修正を TAKT を使わずに進めてきた。そのあいだ `.takt/` は手入れされていない。この文書では、`.takt/` を takt 0.77.0 で読み込める状態に戻した中身と、その間に決まった運用の学びのうち反映したもの、反映しなかったものをまとめる。TAKT の運用を再開するかどうかは、この文書の範囲に入らない。
+2026-11-25 から、移植と修正を TAKT を使わずに進めてきた。そのあいだ `legacy-workflow/` は手入れされていない。この文書では、`legacy-workflow/` を takt 0.77.0 で読み込める状態に戻した中身と、その間に決まった運用の学びのうち反映したもの、反映しなかったものをまとめる。TAKT の運用を再開するかどうかは、この文書の範囲に入らない。
 
 照合した takt は、インストール済みの 0.77.0（タグ v0.77.0 = `ea758d8c7`）。読み込みの確かめ方は、`docs/decisions/takt-workflow-design.md` の「takt 0.77.0 への追従」にある。
 
@@ -8,21 +8,21 @@
 
 | ファイル | 役割 | 食い違い | 対応 |
 |---|---|---|---|
-| `.takt/.gitignore` | 版管理する範囲を許可リストで決める | 無し | そのまま |
-| `.takt/config.yaml` | project 設定（言語、同時数、system コマンドの許可、rate limit の切替先、merge、manager） | 同時数のコメントが 2026-11-13 の事情（#34）のまま。merge の説明が、Merge Queue と until の使い分けを書いていない | コメントを直した。値は変えていない |
-| `.takt/runtime.yaml` | provider の profile と assignment | 暫定の assignment のコメントが、codex の上限（2026-11-17 に回復の見込み）のまま | コメントを直した。opencode のモデル名が今も使えるかは確かめていない |
-| `.takt/workflows/fraktor-porting-ng.yaml` | ゴール単位の親。fraktor-port-node をゴールの完了まで繰り返す | 無し。参照先のスクリプトはある | そのまま |
-| `.takt/workflows/fraktor-port-node.yaml` | ノード1件の移植（triage から台帳の更新まで） | 無し。参照先の ledger/tools はあり、Rust のビルドの停止中の分岐（#817）も入っている | そのまま |
-| `.takt/workflows/merge-review-fix-simple-thread-gate.yaml` | takt_merge_goal_pr の until: merge で走る、マージ用の写し | 元が 0.75.0 の builtin で、0.77.0 の builtin と流れが違う（review は AI が競合を解いたときだけ）。予算の式が変わり、max_steps の根拠が古い。merge_pr は直接マージを試み、Merge Queue のある main ではキューに入れるだけで戻る。そのため「TAKT merged this PR」とコメントしたうえで、結果は prepared になっていた | 0.77.0 の builtin から写し直した。キューへの投入と、MERGED と閉じる issue の CLOSED の確認を足した（下の「マージの段」） |
-| `.takt/workflows/rules/fraktor-coding-rules.md` | コードの決まりの要約。workflow 全体の rule として全文がプロンプトに載る | #931 の crate の分割、試験専用の処理の禁止（オーナーの裁定）、`check_src_hygiene.py`、MBT の決まりが無い。cfg-std-forbid が「no_std は未決定」のまま | 書き足した（下の「反映した学び」） |
-| `.takt/facets/knowledge/fraktor-porting-rules.md` | 移植の規約の要約。本文に載るのは先頭 2,000 字まで | 「各クレートは kernel と adaptor に分ける」が #931 の目標と食い違う。一時的なずれの扱いが無い | crate の行を rule への参照に替え、一時的なずれの行を足した。1,963 字 |
-| `.takt/facets/instructions/fraktor-triage.md` | triage の手順 | 無し。`pekko_baseline.py source-root`、`rollup.py --goal` はある | そのまま |
-| `.takt/facets/instructions/fraktor-port-test.md` | port-test の差分（write-tests-first を継承） | 「検証対象クレートの `tests/`」が、crate の分割（#931）の後にどこを指すかが書かれていない | actor のテストはバンドルの `crates/fraktor-actor/tests/` に置く、と書き足した（issue-931 §9.1） |
-| `.takt/facets/instructions/fraktor-classify-red.md` | verify_red が分類できないときの判断 | 無し | そのまま |
-| `.takt/facets/instructions/fraktor-review-equivalence.md` | 等価性レビューの差分（testing-review を継承） | 無し | そのまま |
-| `.takt/facets/instructions/fraktor-ledger-update.md` | 台帳の更新と完了の判定 | 無し。`pekko_baseline.py source-tag`、`check-ledger` はある | そのまま |
-| `.takt/facets/instructions/fraktor-loop-judge.md` ほか loop judge 3件 | 差し戻しの loop judge | 無し | そのまま |
-| `.takt/facets/output-contracts/*.md`（4件） | 報告の形 | 無し | そのまま |
+| `legacy-workflow/.gitignore` | 版管理する範囲を許可リストで決める | 無し | そのまま |
+| `legacy-workflow/config.yaml` | project 設定（言語、同時数、system コマンドの許可、rate limit の切替先、merge、manager） | 同時数のコメントが 2026-11-13 の事情（#34）のまま。merge の説明が、Merge Queue と until の使い分けを書いていない | コメントを直した。値は変えていない |
+| `legacy-workflow/runtime.yaml` | provider の profile と assignment | 暫定の assignment のコメントが、codex の上限（2026-11-17 に回復の見込み）のまま | コメントを直した。opencode のモデル名が今も使えるかは確かめていない |
+| `legacy-workflow/workflows/fraktor-porting-ng.yaml` | ゴール単位の親。fraktor-port-node をゴールの完了まで繰り返す | 無し。参照先のスクリプトはある | そのまま |
+| `legacy-workflow/workflows/fraktor-port-node.yaml` | ノード1件の移植（triage から台帳の更新まで） | 無し。参照先の ledger/tools はあり、Rust のビルドの停止中の分岐（#817）も入っている | そのまま |
+| `legacy-workflow/workflows/merge-review-fix-simple-thread-gate.yaml` | takt_merge_goal_pr の until: merge で走る、マージ用の写し | 元が 0.75.0 の builtin で、0.77.0 の builtin と流れが違う（review は AI が競合を解いたときだけ）。予算の式が変わり、max_steps の根拠が古い。merge_pr は直接マージを試み、Merge Queue のある main ではキューに入れるだけで戻る。そのため「TAKT merged this PR」とコメントしたうえで、結果は prepared になっていた | 0.77.0 の builtin から写し直した。キューへの投入と、MERGED と閉じる issue の CLOSED の確認を足した（下の「マージの段」） |
+| `docs/guides/coding-rules.md` | コードの決まりの要約。workflow 全体の rule として全文がプロンプトに載る | #931 の crate の分割、試験専用の処理の禁止（オーナーの裁定）、`check_src_hygiene.py`、MBT の決まりが無い。cfg-std-forbid が「no_std は未決定」のまま | 書き足した（下の「反映した学び」） |
+| `docs/guides/porting-rules.md` | 移植の規約の要約。本文に載るのは先頭 2,000 字まで | 「各クレートは kernel と adaptor に分ける」が #931 の目標と食い違う。一時的なずれの扱いが無い | crate の行を rule への参照に替え、一時的なずれの行を足した。1,963 字 |
+| `legacy-workflow/facets/instructions/fraktor-triage.md` | triage の手順 | 無し。`pekko_baseline.py source-root`、`rollup.py --goal` はある | そのまま |
+| `legacy-workflow/facets/instructions/fraktor-port-test.md` | port-test の差分（write-tests-first を継承） | 「検証対象クレートの `tests/`」が、crate の分割（#931）の後にどこを指すかが書かれていない | actor のテストはバンドルの `crates/fraktor-actor/tests/` に置く、と書き足した（issue-931 §9.1） |
+| `legacy-workflow/facets/instructions/fraktor-classify-red.md` | verify_red が分類できないときの判断 | 無し | そのまま |
+| `legacy-workflow/facets/instructions/fraktor-review-equivalence.md` | 等価性レビューの差分（testing-review を継承） | 無し | そのまま |
+| `legacy-workflow/facets/instructions/fraktor-ledger-update.md` | 台帳の更新と完了の判定 | 無し。`pekko_baseline.py source-tag`、`check-ledger` はある | そのまま |
+| `legacy-workflow/facets/instructions/fraktor-loop-judge.md` ほか loop judge 3件 | 差し戻しの loop judge | 無し | そのまま |
+| `legacy-workflow/facets/output-contracts/*.md`（4件） | 報告の形 | 無し | そのまま |
 | `tools/merge-gate/review_threads_gate.py` | 未解決レビュースレッドの関門 | 無し | PR を探す状態を引数にした（既定は今までどおり open） |
 | `tools/merge-gate/merge_queue_gate.py`（新規） | キューへの投入と、MERGED と閉じる issue の CLOSED の確認 | － | 新しく置いた |
 
@@ -51,7 +51,7 @@ takt 0.77.0 のソースで、次のことを確かめた。
 
 PR は、完了する issue を必ず Closes で閉じる。`enqueue` は、Closes の対象が無い PR をキューに入れず、理由をコメントして ABORT にする（項目の担当の裁定。黙って完了にすると、閉じ忘れた issue が残るため）。ゴールの PR の本文は、完成申請（`takt_complete_goal`）の summary から takt が作る（`src/infra/goals/pull-request.ts`）。manager に届く takt の instruction や policy は無いので、summary に `Closes #<issue>` を書くことは、`config.yaml` の merge の節と設計文書に書いた。issue を指定した pipeline の既定の本文は、`Closes #<N>` を自分で入れる（`src/infra/git/format.ts` の `buildPrBody`）。
 
-`merge_queue_gate.py` は `.takt/` の外の `tools/merge-gate/` に置いた。`.takt/` から呼ぶ関門の置き場で、既に `review_threads_gate.py` がある。置き場所は、項目の担当の承認を得ている。
+`merge_queue_gate.py` は `legacy-workflow/` の外の `tools/merge-gate/` に置いた。`legacy-workflow/` から呼ぶ関門の置き場で、既に `review_threads_gate.py` がある。置き場所は、項目の担当の承認を得ている。
 
 ## 反映した学び
 
@@ -94,5 +94,5 @@ PR は、完了する issue を必ず Closes で閉じる。`enqueue` は、Clos
 - `merge-review-fix-simple-thread-gate.yaml` と 0.77.0 の builtin の差は、冒頭で宣言した (a)〜(h) だけである。写しは、builtin の本文に置き換えを当てる手順で作った。
 - `python3 tools/merge-gate/merge_queue_gate_test.py`（22件）と `python3 tools/merge-gate/review_threads_gate_test.py`（6件）が通る。gh と git はすべて差し替え、本物の PR をキューに入れない。応答は #1003、#1005、#995 を読み取りだけで記録したものを元にした。分類、投入、HEAD の照合、Closes の対象の確認、再開したときの投入に、変異を合わせて12通り入れ、どれも試験が落ちることを確かめた。この2つの試験は、今は CI の fast gates に入っていない（#1023）。
 - `merge_queue_gate.py status --repo fraktor-io/fraktor-rs --pr <N>` を読み取りだけで流し、#1003 と #1012 が `done`、#995 が `stopped` になった。
-- `uv run --with pyyaml python3 tools/takt-facets/knowledge_budget_test.py` が通る。`.takt/` を読む台帳の試験のうち cargo を使わないもの（`goal_complete_gate_test.py`、`relocate_nodes_test.py`）と、`pekko_baseline.py check-refs` も通る。
+- `uv run --with pyyaml python3 tools/takt-facets/knowledge_budget_test.py` が通る。`legacy-workflow/` を読む台帳の試験のうち cargo を使わないもの（`goal_complete_gate_test.py`、`relocate_nodes_test.py`）と、`pekko_baseline.py check-refs` も通る。
 - 実際のゴールを走らせての確かめ（キューへの投入から MERGED まで）は、していない。Rust のビルドを伴うワークフローも走らせていない。
