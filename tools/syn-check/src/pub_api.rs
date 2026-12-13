@@ -9,6 +9,8 @@
 mod format;
 mod resolve;
 
+pub(crate) use format::impl_target_ident;
+
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,

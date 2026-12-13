@@ -1,12 +1,23 @@
 use std::{
   cell::RefCell,
-  collections::HashMap,
+  collections::{HashMap, HashSet},
   fs, io,
   path::{Path, PathBuf},
   rc::Rc,
 };
 
-use crate::{cargo_targets::CargoTargets, run_error::RunError, source_file::SourceFile};
+use crate::{
+  cargo_targets::CargoTargets,
+  paths, pub_api,
+  rules::internal_pub_fn::{
+    caller_index::{CallerIndex, canonical_path},
+    is_testkit_crate_dir,
+  },
+  run_error::RunError,
+  source_file::SourceFile,
+};
+
+type ExportedLocationSet = HashSet<(PathBuf, usize)>;
 
 /// Loads and caches source files, so that a rule can look at a file other
 /// than the one being checked (for example a child module).
@@ -15,6 +26,12 @@ pub struct Workspace {
   cache: RefCell<HashMap<PathBuf, Option<Rc<SourceFile>>>>,
   /// The target lists read so far, with the package directories each covers.
   targets: RefCell<Vec<(Vec<PathBuf>, Rc<Result<CargoTargets, String>>)>>,
+  /// Cached canonical `(file, ident_line)` locations exported by a crate's `src/lib.rs`.
+  exported_locations: RefCell<HashMap<PathBuf, Option<Rc<ExportedLocationSet>>>>,
+  /// Cached production caller index per crate root.
+  crate_callers: RefCell<HashMap<PathBuf, Rc<CallerIndex>>>,
+  /// Cached production caller index across all non-testkit crates in a workspace.
+  workspace_callers: RefCell<HashMap<PathBuf, Rc<CallerIndex>>>,
 }
 
 impl Workspace {
@@ -50,6 +67,61 @@ impl Workspace {
     targets
   }
 
+  /// Canonical `(file, ident_line)` locations publicly exported by `crate_dir/src/lib.rs`.
+  pub(crate) fn exported_locations(&self, crate_dir: &Path) -> Option<Rc<ExportedLocationSet>> {
+    let key = canonical_path(crate_dir);
+    if let Some(cached) = self.exported_locations.borrow().get(&key) {
+      return cached.clone();
+    }
+    let computed = pub_api::collect_crate_locations(crate_dir).ok().map(|locations| {
+      let mut set = HashSet::new();
+      for locs in locations.values() {
+        for (file, line) in locs {
+          set.insert((canonical_path(file), *line));
+        }
+      }
+      Rc::new(set)
+    });
+    self.exported_locations.borrow_mut().insert(key, computed.clone());
+    computed
+  }
+
+  /// Production caller index for all non-test `.rs` files under `crate_dir/src`.
+  pub(crate) fn crate_caller_index(&self, crate_dir: &Path) -> Rc<CallerIndex> {
+    let key = canonical_path(crate_dir);
+    if let Some(cached) = self.crate_callers.borrow().get(&key) {
+      return Rc::clone(cached);
+    }
+    let src_dir = crate_dir.join("src");
+    let files = collect_prod_rust_files(&src_dir);
+    let index = Rc::new(CallerIndex::from_files(&files, self));
+    self.crate_callers.borrow_mut().insert(key, Rc::clone(&index));
+    index
+  }
+
+  /// Production caller index for all non-testkit crates under `workspace_root/crates/*/src`.
+  pub(crate) fn workspace_caller_index(&self, workspace_root: &Path) -> Rc<CallerIndex> {
+    let key = canonical_path(workspace_root);
+    if let Some(cached) = self.workspace_callers.borrow().get(&key) {
+      return Rc::clone(cached);
+    }
+    let mut files = Vec::new();
+    let crates_dir = workspace_root.join("crates");
+    if let Ok(entries) = fs::read_dir(&crates_dir) {
+      let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+      dirs.sort();
+      for dir in dirs {
+        if is_testkit_crate_dir(&dir) {
+          continue;
+        }
+        files.extend(collect_prod_rust_files(&dir.join("src")));
+      }
+    }
+    let index = Rc::new(CallerIndex::from_files(&files, self));
+    self.workspace_callers.borrow_mut().insert(key, Rc::clone(&index));
+    index
+  }
+
   /// Every `.rs` file under the roots, sorted. A root may be a file.
   ///
   /// `target`, and directories whose name starts with a dot, are skipped.
@@ -83,4 +155,18 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     }
   }
   Ok(())
+}
+
+fn collect_prod_rust_files(src_dir: &Path) -> Vec<PathBuf> {
+  if !src_dir.is_dir() {
+    return Vec::new();
+  }
+  let mut raw = Vec::new();
+  if collect(src_dir, &mut raw).is_err() {
+    return Vec::new();
+  }
+  raw
+    .into_iter()
+    .filter(|path| !paths::is_test_or_build_output(path) && !paths::is_bench_or_example(path))
+    .collect()
 }
