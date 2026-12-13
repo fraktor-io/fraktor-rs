@@ -26,6 +26,7 @@ TASK_WEIGHTS: dict[str, int] = {
     "scripts/actor_internal_hook_test.py": 20,
     "scripts/select_fast_gates_audit_test.py": 20,
     "scripts/check_public_api_verif_coverage.py": 15,
+    "scripts/check_public_api_verif_coverage_test.py": 15,
     "scripts/check_test_time_factor.py": 15,
     "scripts/check_test_time_factor_test.py": 15,
 }
@@ -34,6 +35,7 @@ TASK_WEIGHTS: dict[str, int] = {
 CARGO_TASKS: frozenset[str] = frozenset(
     {
         "scripts/check_public_api_verif_coverage.py",
+        "scripts/check_public_api_verif_coverage_test.py",
         "scripts/check_test_time_factor.py",
         "scripts/check_test_time_factor_test.py",
         "ledger/tools/verify_green_test.py",
@@ -105,10 +107,15 @@ def execute_task(task: GateTask) -> TaskResult:
     """Run one GateTask subprocess with buffered output."""
     started = time.monotonic()
     try:
-        completed = subprocess.run(task.command, capture_output=True, text=True, check=False)
+        completed = subprocess.run(task.command, capture_output=True, text=True, errors="replace", check=False)
     except OSError as exc:
         elapsed = time.monotonic() - started
         return TaskResult(task=task, returncode=127, stdout="", stderr=f"{exc}\n", elapsed=elapsed)
+    except Exception as exc:
+        elapsed = time.monotonic() - started
+        return TaskResult(
+            task=task, returncode=1, stdout="", stderr=f"worker error ({type(exc).__name__}): {exc}\n", elapsed=elapsed
+        )
     elapsed = time.monotonic() - started
     return TaskResult(
         task=task, returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr, elapsed=elapsed
@@ -161,7 +168,18 @@ def run_parallel(tasks: list[GateTask], jobs: int) -> list[TaskResult]:
     in_flight = 0
 
     def _run_and_enqueue(task: GateTask) -> None:
-        done.put(execute_task(task))
+        started = time.monotonic()
+        try:
+            result = execute_task(task)
+        except Exception as exc:
+            result = TaskResult(
+                task=task,
+                returncode=1,
+                stdout="",
+                stderr=f"worker error ({type(exc).__name__}): {exc}\n",
+                elapsed=time.monotonic() - started,
+            )
+        done.put(result)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         while pending or in_flight > 0:

@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from fnmatch import fnmatchcase
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -611,6 +612,50 @@ class ParallelRunnerTest(unittest.TestCase):
             ),
         ]
         self.assertEqual(parallel_runner.run_tasks(tasks, jobs=2), 1)
+
+    def test_parse_tasks_assigns_cargo_resource_to_public_api_verif_coverage_test(self) -> None:
+        manifest = "\n".join(
+            [
+                "python\tscripts/check_public_api_verif_coverage_test.py\tuv\trun\tpython3\tscripts/check_public_api_verif_coverage_test.py",
+                "public-api\tscripts/check_public_api_verif_coverage.py\tuv\trun\tpython3\tscripts/check_public_api_verif_coverage.py",
+                "python\tscripts/mbt_registry_test.py\tuv\trun\tpython3\tscripts/mbt_registry_test.py",
+            ]
+        )
+        by_label = {task.label: task for task in parallel_runner.parse_tasks(manifest)}
+        self.assertEqual(by_label["scripts/check_public_api_verif_coverage_test.py"].resource, "cargo")
+        self.assertEqual(by_label["scripts/check_public_api_verif_coverage.py"].resource, "cargo")
+        self.assertIsNone(by_label["scripts/mbt_registry_test.py"].resource)
+
+    def test_execute_task_handles_non_utf8_subprocess_output(self) -> None:
+        task = parallel_runner.GateTask(
+            gate="python",
+            label="binary-output",
+            command=(
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.buffer.write(b'ok\\xff\\xfe\\n'); sys.stderr.buffer.write(b'err\\x80\\n')",
+            ),
+        )
+        result = parallel_runner.execute_task(task)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("\ufffd", result.stdout)
+        self.assertIn("\ufffd", result.stderr)
+
+    def test_negative_control_worker_exception_fails_closed_without_hanging(self) -> None:
+        tasks = [
+            parallel_runner.GateTask(gate="python", label="ok-task", command=(sys.executable, "-c", "pass")),
+            parallel_runner.GateTask(gate="python", label="crash-task", command=(sys.executable, "-c", "pass")),
+        ]
+        real_execute = parallel_runner.execute_task
+
+        def crash_on_second(task: parallel_runner.GateTask) -> parallel_runner.TaskResult:
+            if task.label == "crash-task":
+                raise RuntimeError("simulated worker crash")
+            return real_execute(task)
+
+        with mock.patch.object(parallel_runner, "execute_task", side_effect=crash_on_second):
+            exit_code = parallel_runner.run_tasks(tasks, jobs=2)
+        self.assertEqual(exit_code, 1)
 
 
 def local_import_closure(start: Path) -> set[str]:
