@@ -18,6 +18,7 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
+import run_fast_gates_parallel as parallel_runner  # noqa: E402
 from select_fast_gates import GATE_INPUTS, PYTHON_TESTS  # noqa: E402
 
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
@@ -59,6 +60,7 @@ class FastGatesTest(unittest.TestCase):
         self.write("tools/pekko-source/prepare_pekko_source.sh", RECORDER)
         for name in (
             "check_fast_gates.sh",
+            "run_fast_gates_parallel.py",
             "local_rust_pause_guard.py",
             "select_fast_gates.py",
             "select_fast_gates_inputs.py",
@@ -469,6 +471,146 @@ class FastGatesTest(unittest.TestCase):
                 self.assert_gates("public-api", "python", "license", "hygiene", "aislop")
                 calls = self.log.read_text(encoding="utf-8").splitlines()
                 self.assertIn("uv run python3 scripts/check_mbt_gate.py --io-adaptor", calls)
+
+    def test_parallel_warmup_runs_before_gate_tasks_and_supports_serial_rollback(self) -> None:
+        self.env["FAST_GATES_JOBS"] = "1"
+        try:
+            result = self.run_gates("--all", "--skip-aislop")
+        finally:
+            del self.env["FAST_GATES_JOBS"]
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("FAST_GATES_JOBS=1", result.stdout)
+        calls = self.log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls[0], "prepare_pekko_source.sh ")
+        self.assertEqual(calls[1], "uv run python3 -c pass")
+        self.assertEqual(calls[2], "uv run --with pyyaml python3 -c import yaml")
+        for gate in ("public-api", "python", "ledger", "license", "hygiene"):
+            self.assertIn(GATE_COMMANDS[gate], calls)
+
+    def test_negative_control_failing_parallel_step_fails_gate_and_prints_output(self) -> None:
+        failing_uv = (
+            "#!/bin/sh\n"
+            'printf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
+            'case "$*" in\n'
+            "  *scripts/check_src_hygiene.py*)\n"
+            '    echo "hygiene-stdout-marker"\n'
+            '    echo "hygiene-stderr-marker" >&2\n'
+            "    exit 7\n"
+            "    ;;\n"
+            "esac\n"
+        )
+        uv_stub = Path(self.env["PATH"].split(os.pathsep)[0]) / "uv"
+        uv_stub.write_text(failing_uv, encoding="utf-8")
+        uv_stub.chmod(0o755)
+        self.env["FAST_GATES_JOBS"] = "4"
+        try:
+            result = self.run_gates("--all", "--skip-aislop")
+        finally:
+            del self.env["FAST_GATES_JOBS"]
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[FAIL] (hygiene) scripts/check_src_hygiene.py (exit=7", result.stderr)
+        self.assertIn("hygiene-stdout-marker", result.stderr)
+        self.assertIn("hygiene-stderr-marker", result.stderr)
+        calls = self.log.read_text(encoding="utf-8").splitlines()
+        for gate in ("public-api", "python", "ledger", "license", "hygiene"):
+            self.assertIn(GATE_COMMANDS[gate], calls)
+
+
+class ParallelRunnerTest(unittest.TestCase):
+    """Unit tests and negative controls for scripts/run_fast_gates_parallel.py."""
+
+    def test_resolve_jobs_caps_default_at_four_and_allows_override(self) -> None:
+        self.assertEqual(parallel_runner.resolve_jobs(None, cpu_count=1), 1)
+        self.assertEqual(parallel_runner.resolve_jobs(None, cpu_count=2), 2)
+        self.assertEqual(parallel_runner.resolve_jobs(None, cpu_count=4), 4)
+        self.assertEqual(parallel_runner.resolve_jobs(None, cpu_count=16), 4)
+        self.assertEqual(parallel_runner.resolve_jobs("1", cpu_count=16), 1)
+        self.assertEqual(parallel_runner.resolve_jobs("6", cpu_count=16), 6)
+        for bad in ("0", "-2", "abc"):
+            with self.subTest(raw=bad):
+                with self.assertRaises(ValueError):
+                    parallel_runner.resolve_jobs(bad, cpu_count=8)
+
+    def test_order_lpt_schedules_heaviest_tests_first(self) -> None:
+        manifest = "\n".join(
+            [
+                "python\tscripts/fast_a_test.py\techo\ta",
+                "python\tscripts/check_workflows_test.py\techo\twf",
+                "python\tledger/tools/goal_complete_gate_test.py\techo\tgoal",
+                "python\tscripts/bug_pr_mbt_test.py\techo\tmbt",
+                "python\tledger/tools/verify_green_test.py\techo\tgreen",
+                "python\tscripts/fast_b_test.py\techo\tb",
+            ]
+        )
+        ordered = [task.label for task in parallel_runner.order_lpt(parallel_runner.parse_tasks(manifest))]
+        self.assertEqual(
+            ordered,
+            [
+                "ledger/tools/goal_complete_gate_test.py",
+                "ledger/tools/verify_green_test.py",
+                "scripts/bug_pr_mbt_test.py",
+                "scripts/check_workflows_test.py",
+                "scripts/fast_a_test.py",
+                "scripts/fast_b_test.py",
+            ],
+        )
+
+    def test_cargo_resource_tasks_never_overlap_in_parallel_pool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            active_file = Path(tmp) / "active"
+            overlap_file = Path(tmp) / "overlap"
+            probe = (
+                "import pathlib, sys, time\n"
+                "active = pathlib.Path(sys.argv[1])\n"
+                "overlap = pathlib.Path(sys.argv[2])\n"
+                "if active.exists():\n"
+                "    overlap.write_text('overlap', encoding='utf-8')\n"
+                "active.write_text('1', encoding='utf-8')\n"
+                "time.sleep(0.05)\n"
+                "active.unlink()\n"
+            )
+            cargo_labels = (
+                "scripts/check_public_api_verif_coverage.py",
+                "scripts/check_test_time_factor.py",
+                "ledger/tools/verify_green_test.py",
+            )
+            tasks = [
+                parallel_runner.GateTask(
+                    gate="cargo-test",
+                    label=label,
+                    command=(sys.executable, "-c", probe, str(active_file), str(overlap_file)),
+                    weight=10,
+                    resource="cargo",
+                )
+                for label in cargo_labels
+            ]
+            exit_code = parallel_runner.run_tasks(tasks, jobs=4)
+            self.assertEqual(exit_code, 0)
+            self.assertFalse(overlap_file.exists(), "cargo-tagged tasks ran concurrently")
+
+    def test_serial_mode_runs_all_tasks_without_dropping_any(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "order.log"
+            writer = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.open('a').write(sys.argv[2] + '\\n')"
+            tasks = [
+                parallel_runner.GateTask(
+                    gate="python", label=f"task-{i}", command=(sys.executable, "-c", writer, str(log), f"task-{i}")
+                )
+                for i in range(5)
+            ]
+            self.assertEqual(parallel_runner.run_tasks(tasks, jobs=1), 0)
+            self.assertEqual(log.read_text(encoding="utf-8").splitlines(), [f"task-{i}" for i in range(5)])
+
+    def test_negative_control_failing_task_returns_nonzero(self) -> None:
+        tasks = [
+            parallel_runner.GateTask(gate="python", label="ok-task", command=(sys.executable, "-c", "print('ok')")),
+            parallel_runner.GateTask(
+                gate="python",
+                label="fail-task",
+                command=(sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"),
+            ),
+        ]
+        self.assertEqual(parallel_runner.run_tasks(tasks, jobs=2), 1)
 
 
 def local_import_closure(start: Path) -> set[str]:
