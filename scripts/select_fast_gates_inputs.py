@@ -89,6 +89,7 @@ GATE_INPUTS = {
         "scripts/check_lean_omega*.py",
         "scripts/local_rust_pause_guard*.py",
         "scripts/pub_api_diff*.py",
+        "scripts/pr_scope_summary*.py",
         "scripts/compare_test_runs*.py",
         "scripts/check_public_api_verif_coverage*.py",
         "scripts/public_api_verif_evidence.py",
@@ -306,6 +307,7 @@ PYTHON_TESTS = (
     PythonTest("scripts/check_lean_omega_test.py", yaml=False),
     PythonTest("scripts/local_rust_pause_guard_test.py", yaml=False),
     PythonTest("scripts/pub_api_diff_test.py", yaml=False),
+    PythonTest("scripts/pr_scope_summary_test.py", yaml=False),
     PythonTest(
         "scripts/check_public_api_verif_coverage_test.py",
         yaml=False,

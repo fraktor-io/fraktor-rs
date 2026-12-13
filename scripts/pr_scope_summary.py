@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Report PR diff scope and check Sub-issue plan-review triggers (#199).
+
+Measures changed files, changed lines (additions + deletions), touched workspace
+crates, hot files, and mixed architectural layers against the base branch.
+By default this tool is non-blocking (exit 0) so it provides scope visibility
+without imposing blind mechanical line slicing. Pass `--require-review-ack` (with
+optional `--review-ref <id>`) in a pre-PR intake backstop to require a reviewed
+Sub-issue split plan or explicit exception approval when triggers fire.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+TRIGGER_FILES = 30
+TRIGGER_LINES = 1500
+TRIGGER_CRATES = 1
+
+HOT_FILE_PATTERNS = (
+    "ledger/nodes.yaml",
+    "docs/verification/public-api-*.tsv",
+    "docs/verification/public-api-*.json",
+    "tools/lean/RestartHistory/*",
+)
+
+FIX_HINT = (
+    "Re-estimate against the 1..21 story-point anchor table: if > 8 pt (or scope "
+    "swelled beyond ~30 files / ~1,500 lines / multiple crates or layers), decompose "
+    "separable precursors into a reviewed Sub-issue split plan (each sub-issue <= 8 pt, "
+    "standalone green, zero throwaway compat shims) or obtain explicit exception approval "
+    "for an indivisible remainder."
+)
+
+
+@dataclass(frozen=True)
+class ScopeReport:
+    changed_files: int
+    added_lines: int
+    deleted_lines: int
+    touched_crates: tuple[str, ...]
+    hot_files: tuple[str, ...]
+    layers: tuple[str, ...]
+
+    @property
+    def total_lines(self) -> int:
+        return self.added_lines + self.deleted_lines
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+
+
+def detect_base_ref(root: Path, explicit_base: str | None = None) -> str | None:
+    if explicit_base:
+        res = _git(root, "merge-base", "HEAD", explicit_base)
+        if res.returncode != 0:
+            raise ValueError(f"cannot resolve merge-base for {explicit_base!r}: {res.stderr.strip()}")
+        return res.stdout.strip()
+    candidates: list[str] = []
+    gh_base = os.environ.get("GITHUB_BASE_REF", "").strip()
+    if gh_base:
+        candidates.extend([f"refs/remotes/origin/{gh_base}", f"refs/heads/{gh_base}", gh_base])
+    candidates.extend(["refs/remotes/origin/main", "refs/heads/main"])
+    for ref in candidates:
+        res = _git(root, "merge-base", "HEAD", ref)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    return None
+
+
+def classify_layer(rel_path: str) -> str | None:
+    path = rel_path.replace("\\", "/")
+    if path.startswith("tools/lean/") or (path.startswith("crates/") and "-domain/" in path):
+        return "domain-lean"
+    if path.endswith(".qnt") or path.startswith(("mbt-replays/", "quint-verify/")) or "_mbt_test.rs" in path:
+        return "quint-mbt"
+    if path.startswith(".github/workflows/"):
+        return "ci-workflow"
+    if path.startswith("crates/") and "/src/" in path:
+        return "runtime"
+    return None
+
+
+def _crate_name(rel_path: str) -> str | None:
+    parts = rel_path.replace("\\", "/").split("/")
+    if len(parts) >= 2 and parts[0] == "crates" and parts[1]:
+        return parts[1]
+    return None
+
+
+def _is_hot_file(rel_path: str) -> bool:
+    norm = rel_path.replace("\\", "/")
+    return any(fnmatchcase(norm, pattern) for pattern in HOT_FILE_PATTERNS)
+
+
+def collect_scope(root: Path, base: str, include_working_tree: bool = True) -> ScopeReport:
+    diff_args = ["diff", "--numstat", "--no-renames", base, "--"]
+    if not include_working_tree:
+        diff_args = ["diff", "--numstat", "--no-renames", f"{base}..HEAD", "--"]
+    res = _git(root, *diff_args)
+    if res.returncode != 0:
+        raise ValueError(f"git diff failed: {res.stderr.strip()}")
+
+    files: set[str] = set()
+    added = 0
+    deleted = 0
+    for line in res.stdout.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        add_s, del_s, rel_path = parts
+        files.add(rel_path)
+        if add_s.isdigit():
+            added += int(add_s)
+        if del_s.isdigit():
+            deleted += int(del_s)
+
+    if include_working_tree:
+        untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard")
+        if untracked.returncode == 0:
+            for rel_path in untracked.stdout.split("\0"):
+                if not rel_path or rel_path in files:
+                    continue
+                files.add(rel_path)
+                file_path = root / rel_path
+                if file_path.is_file():
+                    try:
+                        added += len(file_path.read_text(encoding="utf-8").splitlines())
+                    except (OSError, UnicodeDecodeError):
+                        pass
+
+    crates = tuple(sorted({c for path in files if (c := _crate_name(path)) is not None}))
+    hot = tuple(sorted(path for path in files if _is_hot_file(path)))
+    layers = tuple(sorted({layer for path in files if (layer := classify_layer(path)) is not None}))
+    return ScopeReport(len(files), added, deleted, crates, hot, layers)
+
+
+def plan_review_triggers(report: ScopeReport) -> list[str]:
+    """Return human-readable plan-review triggers fired by `report`."""
+    triggers: list[str] = []
+    if report.changed_files > TRIGGER_FILES:
+        triggers.append(f"file-scale ({report.changed_files} changed files > {TRIGGER_FILES})")
+    if report.total_lines > TRIGGER_LINES:
+        triggers.append(
+            f"line-scale ({report.total_lines} changed lines "
+            f"+{report.added_lines}/-{report.deleted_lines} > {TRIGGER_LINES})"
+        )
+    if len(report.touched_crates) > TRIGGER_CRATES:
+        triggers.append(f"cross-crate ({len(report.touched_crates)} crates: {', '.join(report.touched_crates)})")
+    if report.hot_files:
+        triggers.append(f"hot-files ({', '.join(report.hot_files)})")
+    if len(report.layers) >= 3:
+        triggers.append(f"mixed-layers ({', '.join(report.layers)})")
+    return triggers
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Report PR scope and evaluate Sub-issue plan-review triggers.")
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--base", default=None, help="base git ref (defaults to GITHUB_BASE_REF or origin/main)")
+    parser.add_argument("--committed-only", action="store_true", help="compare base..HEAD only")
+    parser.add_argument(
+        "--require-review-ack", action="store_true", help="fail if any plan-review trigger fires without --review-ref"
+    )
+    parser.add_argument("--review-ref", default="", help="reviewed split-plan or exception approval reference")
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    try:
+        base = detect_base_ref(root, args.base)
+    except ValueError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
+    if base is None:
+        sys.stdout.write("pr scope summary: skipped (no base ref found)\n")
+        return 0
+
+    try:
+        report = collect_scope(root, base, include_working_tree=not args.committed_only)
+    except ValueError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
+
+    triggers = plan_review_triggers(report)
+    sys.stdout.write(
+        f"pr scope summary: {report.changed_files} file(s), {report.total_lines} line(s) "
+        f"(+{report.added_lines}/-{report.deleted_lines}), {len(report.touched_crates)} crate(s), "
+        f"{len(triggers)} plan-review trigger(s)\n"
+    )
+    if triggers:
+        for trigger in triggers:
+            sys.stdout.write(f"  trigger: {trigger}\n")
+        if args.require_review_ack and not args.review_ref.strip():
+            sys.stderr.write(f"error: Sub-issue plan-review required before opening PR.\n  fix: {FIX_HINT}\n")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
