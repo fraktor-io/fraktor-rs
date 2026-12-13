@@ -27,16 +27,17 @@ use crate::kernel::{
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  sync::Arc,
 };
 
-type SinkFactory = Box<dyn FnOnce() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send>;
+type SinkFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + Sync>;
 
 /// Writes every element to a blocking byte sink, flushing after each when `auto_flush` is set.
+#[derive(Clone)]
 pub struct OutputStreamSinkStage {
   factory: SinkFactory,
   auto_flush: bool,
-  io_result: IoResultFuture,
   attributes: Attributes,
 }
 
@@ -44,21 +45,11 @@ impl OutputStreamSinkStage {
   /// The sink of the stream that `factory` opens when the stage starts.
   #[must_use]
   pub fn new(
-    factory: impl FnOnce() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + 'static,
+    factory: impl Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + Sync + 'static,
     auto_flush: bool,
   ) -> Self {
-    Self {
-      factory: Box::new(factory),
-      auto_flush,
-      io_result: IoResultFuture::new(),
-      attributes: Attributes::name("outputStreamSink"),
-    }
-  }
-
-  /// The materialized value: the bytes written.
-  #[must_use]
-  pub fn io_result(&self) -> IoResultFuture {
-    self.io_result.clone()
+    let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + Sync> = Box::new(factory);
+    Self { factory: Arc::from(boxed), auto_flush, attributes: Attributes::name("outputStreamSink") }
   }
 }
 
@@ -125,24 +116,31 @@ impl InHandler for OutputStreamSinkInHandler {
 }
 
 impl SinkStage for OutputStreamSinkStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = IoResultFuture;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       OutputStreamSinkState {
         stream: None,
         auto_flush: self.auto_flush,
         bytes_written: 0,
-        io_result: self.io_result.clone(),
+        io_result: io_result.clone(),
       },
       "OutputStreamSink",
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label("outputStreamSink");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    let factory = self.factory;
+    let factory = self.factory.clone();
     let start = state.clone();
     logic.set_pre_start(move |cx| {
-      start.run(|state| match StreamError::catching(factory).and_then(|opened| opened) {
+      start.run(|state| match StreamError::catching(|| factory()).and_then(|opened| opened) {
         | Ok(stream) => {
           state.stream = Some(stream);
           cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
@@ -182,6 +180,6 @@ impl SinkStage for OutputStreamSinkStage {
       })
     });
     logic.set_in_handler(0, Box::new(OutputStreamSinkInHandler { state }));
-    logic
+    Ok((logic, io_result))
   }
 }

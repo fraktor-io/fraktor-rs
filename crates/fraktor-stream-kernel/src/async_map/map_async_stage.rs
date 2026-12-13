@@ -34,14 +34,16 @@ use crate::{
   async_time::protocol_failure,
   kernel::{
     error::StreamError,
+    operators::{FlowStage, TypedFlowStage},
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
     sync::{Arc, LockCell},
   },
 };
 
-type MapAsyncFn<In, Out> = Box<dyn FnMut(In) -> Result<StageFuture<Option<Out>>, StreamError> + Send>;
+type BoxedMapAsyncFn<In, Out> = Box<dyn Fn(In) -> Result<StageFuture<Option<Out>>, StreamError> + Send + Sync>;
+type MapAsyncFn<In, Out> = Arc<dyn Fn(In) -> Result<StageFuture<Option<Out>>, StreamError> + Send + Sync>;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -292,24 +294,34 @@ pub struct MapAsyncStage<In, Out> {
   f: MapAsyncFn<In, Out>,
   decider: SupervisionDecider,
   failure_log: FailureLog,
-  status: MapAsyncStatus,
+}
+
+impl<In, Out> Clone for MapAsyncStage<In, Out> {
+  fn clone(&self) -> Self {
+    Self {
+      parallelism: self.parallelism,
+      f: self.f.clone(),
+      decider: self.decider.clone(),
+      failure_log: self.failure_log.clone(),
+    }
+  }
 }
 
 impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
-  /// Creates the stage of `f` with `parallelism`.
+  /// Creates the reusable stage of `f` with `parallelism`.
   ///
   /// # Panics
   ///
   /// Panics when `parallelism < 1` (`require(parallelism >= 1, "parallelism must be at least 1")`).
   #[must_use]
-  pub fn new<Fut>(parallelism: i32, mut f: impl FnMut(In) -> Result<Fut, StreamError> + Send + 'static) -> Self
+  pub fn new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self
   where
     Fut: Future<Output = Result<Out, StreamError>> + Send + 'static,
   {
     Self::new_optional(parallelism, move |element| f(element).map(|future| async move { future.await.map(Some) }))
   }
 
-  /// Creates the stage of `f`, whose future may complete with `None`, with `parallelism`.
+  /// Creates the reusable stage of `f`, whose future may complete with `None`, with `parallelism`.
   ///
   /// `None` stands for Pekko's `null` element: the stage drops it and goes on, as the original
   /// does for a future completed with `null`.
@@ -318,21 +330,20 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
   ///
   /// Panics when `parallelism < 1` (`require(parallelism >= 1, "parallelism must be at least 1")`).
   #[must_use]
-  pub fn new_optional<Fut>(parallelism: i32, mut f: impl FnMut(In) -> Result<Fut, StreamError> + Send + 'static) -> Self
+  pub fn new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self
   where
     Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static,
   {
     let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else {
       panic!("parallelism must be at least 1");
     };
-    let f: MapAsyncFn<In, Out> =
+    let boxed: BoxedMapAsyncFn<In, Out> =
       Box::new(move |element| f(element).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
     Self {
       parallelism,
-      f,
+      f: Arc::from(boxed),
       decider: SupervisionDecider::stopping(),
       failure_log: FailureLog::new("MapAsync"),
-      status: MapAsyncStatus::new(),
     }
   }
 
@@ -359,34 +370,50 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
     self
   }
 
-  /// Returns a view of the elements the stage holds.
+  /// Builds fresh stage logic wired to `in_conn` and `out_conn` together with a per-run
+  /// [`MapAsyncStatus`] observer (`createLogic`); the futures complete through the stage's async
+  /// callback.
   #[must_use]
-  pub fn status(&self) -> MapAsyncStatus {
-    self.status.clone()
-  }
-
-  /// Builds the stage wired to `in_conn` and `out_conn` (`createLogic`); the futures complete
-  /// through the stage's async callback.
-  #[must_use]
-  pub fn build_stage_logic(self, in_conn: usize, out_conn: usize) -> StageLogic {
+  pub fn build_stage_logic(&self, in_conn: usize, out_conn: usize) -> (StageLogic, MapAsyncStatus) {
     let buffer = Arc::new(LockCell::new(OrderedBuffer {
       holders: VecDeque::new(),
       budget: InFlightBudget::new(self.parallelism),
       next_id: 0,
     }));
+    let status = MapAsyncStatus::new();
     let view = Arc::downgrade(&buffer);
-    self.status.attach(move || {
+    status.attach(move || {
       view
         .upgrade()
         .map_or_else(Vec::new, |buffer| buffer.with(|buffer| buffer.holders.iter().map(MapAsyncHolder::slot).collect()))
     });
-    let core = Arc::new(OrderedCore { buffer, decider: self.decider, failure_log: self.failure_log });
+    let core = Arc::new(OrderedCore { buffer, decider: self.decider.clone(), failure_log: self.failure_log.clone() });
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsync");
     let callback_core = core.clone();
     let callback = logic.async_callback(move |cx, id: u64| callback_core.on_future_wake(cx, id));
-    logic.set_in_handler(IN.index(), Box::new(MapAsyncIn { f: self.f, core: core.clone(), callback }));
+    logic.set_in_handler(IN.index(), Box::new(MapAsyncIn { f: self.f.clone(), core: core.clone(), callback }));
     logic.set_out_handler(OUT.index(), Box::new(MapAsyncOut { core }));
-    logic
+    (logic, status)
+  }
+}
+
+impl<In: Send + 'static, Out: Send + 'static> TypedFlowStage for MapAsyncStage<In, Out> {
+  type In = In;
+  type Out = Out;
+}
+
+impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapAsyncStage<In, Out> {
+  type Mat = MapAsyncStatus;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (mut logic, status) = self.build_stage_logic(in_conn, out_conn);
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
+    Ok((logic, status))
   }
 }

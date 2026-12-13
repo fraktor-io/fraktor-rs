@@ -27,7 +27,8 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{FlowStage, ForeachSink, MapStage, OnCompleteSink, SinkStage},
+  operators::{FlowStage, ForeachSink, MapStage, OnCompleteSink},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -48,11 +49,11 @@ macro_rules! test_error {
 
 type Messages = Arc<Mutex<Vec<String>>>;
 
-fn on_complete_sink(messages: &Messages) -> Box<dyn SinkStage> {
+fn on_complete_sink(messages: &Messages) -> OnCompleteSink<i32> {
   let messages = messages.clone();
-  Box::new(OnCompleteSink::<i32>::new(move |result| {
+  OnCompleteSink::<i32>::new(move |result| {
     messages.lock().unwrap().push(format!("{:?}", result.map_err(|e| e.to_string())));
-  }))
+  })
 }
 
 fn taken(messages: &Messages) -> Vec<String> {
@@ -62,8 +63,8 @@ fn taken(messages: &Messages) -> Vec<String> {
 #[test]
 fn invoke_callback_on_normal_completion() {
   let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let mut probe =
-    LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), on_complete_sink(&messages), &Attributes::none());
+  let sink = on_complete_sink(&messages);
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
   probe.expect_request();
   probe.send_next(42);
   assert!(taken(&messages).is_empty());
@@ -74,8 +75,8 @@ fn invoke_callback_on_normal_completion() {
 #[test]
 fn yield_the_first_error() {
   let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let mut probe =
-    LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), on_complete_sink(&messages), &Attributes::none());
+  let sink = on_complete_sink(&messages);
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
   probe.expect_request();
   probe.send_error(StreamError::from_error(TestException("ex")));
   assert_eq!(taken(&messages), vec![String::from("Err(\"ex\")")]);
@@ -86,8 +87,8 @@ fn yield_the_first_error() {
 #[test]
 fn invoke_callback_for_an_empty_stream() {
   let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let mut probe =
-    LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), on_complete_sink(&messages), &Attributes::none());
+  let sink = on_complete_sink(&messages);
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
   probe.expect_request();
   probe.send_complete();
   assert_eq!(taken(&messages), vec![String::from("Ok(())")]);
@@ -98,31 +99,29 @@ fn invoke_callback_for_an_empty_stream() {
 #[test]
 fn invoke_callback_after_transform_and_foreach_steps() {
   let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let (map_log, foreach_log, done_log) = (messages.clone(), messages.clone(), messages.clone());
+  let (map_log, foreach_log) = (messages.clone(), messages.clone());
   let map = MapStage::new(move |x: i32| {
     map_log.lock().unwrap().push(format!("map-{x}"));
     x
   });
-  let foreach = ForeachSink::new(
-    move |x: i32| foreach_log.lock().unwrap().push(format!("foreach-{x}")),
-    move |result| done_log.lock().unwrap().push(format!("{:?}", result.map_err(|e| e.to_string()))),
-  );
-  let mut probe = LinearStreamProbe::<i32, i32>::manual_to_sink(
-    vec![Box::new(map) as Box<dyn FlowStage>],
-    Box::new(foreach),
+  let foreach = ForeachSink::new(move |x: i32| foreach_log.lock().unwrap().push(format!("foreach-{x}")));
+  let (mut probe, completion) = LinearStreamProbe::<i32, i32>::manual_to_sink(
+    vec![Arc::new(map) as Arc<dyn FlowStage<Mat = NotUsed>>],
+    &foreach,
     &Attributes::none(),
   );
   probe.expect_request();
   probe.send_next(42);
   probe.send_complete();
-  assert_eq!(taken(&messages), vec![String::from("map-42"), String::from("foreach-42"), String::from("Ok(())")]);
+  assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Ok(())));
+  assert_eq!(taken(&messages), vec![String::from("map-42"), String::from("foreach-42")]);
 }
 
 #[test]
 fn yield_error_on_abrupt_termination() {
   let messages: Messages = Arc::new(Mutex::new(Vec::new()));
-  let mut probe =
-    LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), on_complete_sink(&messages), &Attributes::none());
+  let sink = on_complete_sink(&messages);
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
   probe.expect_request();
   probe.shutdown();
   let reported = taken(&messages);

@@ -26,11 +26,14 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type FirstFn<T> = Box<dyn FnMut(&T) -> Result<(), StreamError> + Send>;
+type BoxedFirstFn<T> = Box<dyn Fn(&T) -> Result<(), StreamError> + Send + Sync>;
+type FirstFn<T> = Arc<dyn Fn(&T) -> Result<(), StreamError> + Send + Sync>;
 
 /// Runs a procedure for the first element only; its failure goes through the decider.
 ///
@@ -40,25 +43,32 @@ pub struct DoOnFirstStage<T> {
   attributes: Attributes,
 }
 
+impl<T> Clone for DoOnFirstStage<T> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<T: Send + 'static> DoOnFirstStage<T> {
-  /// Creates a `doOnFirst(f)` operator; a panic in `f` is supervised.
+  /// Creates a reusable `doOnFirst(f)` operator; a panic in `f` is supervised.
   #[must_use]
-  pub fn new(mut f: impl FnMut(&T) + Send + 'static) -> Self {
-    Self { f: Box::new(move |elem| StreamError::catching(|| f(elem))), attributes: Attributes::none() }
+  pub fn new(f: impl Fn(&T) + Send + Sync + 'static) -> Self {
+    let boxed: BoxedFirstFn<T> = Box::new(move |elem| StreamError::catching(|| f(elem)));
+    Self { f: Arc::from(boxed), attributes: Attributes::none() }
   }
 
-  /// Creates a `doOnFirst` operator whose `Err` is supervised like a thrown exception.
+  /// Creates a reusable `doOnFirst` operator whose `Err` is supervised like a thrown exception.
   #[must_use]
-  pub fn try_new<E>(mut f: impl FnMut(&T) -> Result<(), E> + Send + 'static) -> Self
+  pub fn try_new<E>(f: impl Fn(&T) -> Result<(), E> + Send + Sync + 'static) -> Self
   where
     E: Error + Send + Sync + 'static,
   {
-    let f = move |elem: &T| match StreamError::catching(|| f(elem)) {
+    let boxed: BoxedFirstFn<T> = Box::new(move |elem: &T| match StreamError::catching(|| f(elem)) {
       | Ok(Ok(())) => Ok(()),
       | Ok(Err(error)) => Err(StreamError::from_error(error)),
       | Err(panic) => Err(panic),
-    };
-    Self { f: Box::new(f), attributes: Attributes::none() }
+    });
+    Self { f: Arc::from(boxed), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this operator.
@@ -100,15 +110,22 @@ impl<T: Send + 'static> InHandler for DoOnFirstInHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for DoOnFirstStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("doOnFirst");
     logic.set_supervision_decider(decider.clone());
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic.set_in_handler(0, Box::new(DoOnFirstInHandler { f: self.f, gate: FirstElementGate::new(), decider }));
+    logic.set_in_handler(0, Box::new(DoOnFirstInHandler { f: self.f.clone(), gate: FirstElementGate::new(), decider }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

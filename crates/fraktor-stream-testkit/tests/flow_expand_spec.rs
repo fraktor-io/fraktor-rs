@@ -23,8 +23,9 @@
 
 extern crate fraktor_actor;
 
-use std::{collections::BTreeSet, error::Error, fmt, iter};
+use std::{collections::BTreeSet, error::Error, fmt, iter, sync::Arc};
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -44,8 +45,10 @@ impl fmt::Display for Boom {
 
 impl Error for Boom {}
 
-fn manual<Out: fmt::Debug + PartialEq + Send + 'static>(stage: ExpandStage<i32, Out>) -> LinearStreamProbe<i32, Out> {
-  LinearStreamProbe::manual(vec![Box::new(stage)], &Attributes::none())
+fn manual<Out: fmt::Debug + PartialEq + Send + Sync + 'static>(
+  stage: ExpandStage<i32, Out>,
+) -> LinearStreamProbe<i32, Out> {
+  LinearStreamProbe::manual(vec![Arc::new(stage)], &Attributes::none())
 }
 
 fn supervised<Out: Send + 'static>(stage: ExpandStage<i32, Out>, decider: SupervisionDecider) -> ExpandStage<i32, Out> {
@@ -53,7 +56,7 @@ fn supervised<Out: Send + 'static>(stage: ExpandStage<i32, Out>, decider: Superv
 }
 
 fn run_seq(stage: ExpandStage<i32, i32>, elements: Vec<i32>) -> Result<Vec<i32>, StreamError> {
-  LinearStreamProbe::<i32, i32>::from_elements(elements, vec![Box::new(stage)]).run_to_seq()
+  LinearStreamProbe::<i32, i32>::from_elements(elements, vec![Arc::new(stage)]).run_to_seq()
 }
 
 fn repeat_last(i: i32) -> impl Iterator<Item = i32> {
@@ -120,8 +123,8 @@ fn do_not_drop_last_element() {
 
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators: Vec<Box<dyn FlowStage>> =
-    vec![Box::new(MapStage::new(|i: i32| i)), Box::new(ExpandStage::new(repeat_last))];
+  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
+    vec![Arc::new(MapStage::new(|i: i32| i)), Arc::new(ExpandStage::new(repeat_last))];
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements((1..=100).collect(), operators);
   let seen: BTreeSet<i32> = probe.run_to_seq().expect("completes").into_iter().collect();
   assert_eq!(seen, (1..=100).collect());
@@ -184,7 +187,7 @@ fn resume_and_keep_current_extrapolation_when_expander_throws() {
 #[test]
 fn complete_immediately_on_upstream_finish_if_expanded_is_true() {
   let mut probe =
-    LinearStreamProbe::<i32, i32>::from_elements(vec![1], vec![Box::new(ExpandStage::new(|_: i32| [1, 2, 3]))]);
+    LinearStreamProbe::<i32, i32>::from_elements(vec![1], vec![Arc::new(ExpandStage::new(|_: i32| [1, 2, 3]))]);
   probe.request_next(1);
   probe.expect_complete();
 }

@@ -41,7 +41,7 @@ use std::time::Duration;
 #[test]
 fn single_source_must_produce_element() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let p = Source::single(1).run_with(Sink::as_publisher(false), &mat);
+  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat);
   let c = TestSubscriber::manual_probe();
   p.subscribe(c.clone());
   let sub = c.expect_subscription();
@@ -54,7 +54,7 @@ fn single_source_must_produce_element() {
 #[test]
 fn single_source_must_reject_later_subscriber() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
-  let p = Source::single(1).run_with(Sink::as_publisher(false), &mat);
+  let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat);
   let c1 = TestSubscriber::manual_probe();
   let c2 = TestSubscriber::manual_probe();
   p.subscribe(c1.clone());
@@ -150,7 +150,7 @@ fn test_subscriber_awaits_async_publisher_from_other_thread() {
 
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
 
   let producer = thread::spawn(move || {
     thread::sleep(dilated(Duration::from_millis(20)));
@@ -203,7 +203,7 @@ fn sink_from_subscriber_delivers_after_caller_drops_subscriber_arc() {
   let done = Arc::new(AtomicBool::new(false));
   let ephemeral: Arc<dyn Subscriber<i32>> =
     Arc::new(ForwardingSub { sub_tx: Mutex::new(Some(sub_tx)), elem_tx, done: done.clone() });
-  let () = Source::single(99).run_with(Sink::from_subscriber(ephemeral), &mat);
+  let () = Source::single(99).run_with(&Sink::from_subscriber(ephemeral), &mat);
 
   let subscription = sub_rx.recv().expect("subscription received");
   subscription.request(1);
@@ -225,7 +225,7 @@ fn source_from_publisher_retains_and_releases_ephemeral_boundary() {
   let weak_boundary = Arc::downgrade(&boundary);
 
   let probe = TestSubscriber::manual_probe();
-  let () = Source::from_publisher(boundary).run_with(Sink::from_subscriber(probe.clone()), &mat);
+  let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(probe.clone()), &mat);
   assert_eq!(mat.retained_count(), 1);
 
   let sub = probe.expect_subscription();
@@ -255,11 +255,11 @@ fn rejected_second_subscriber_on_from_publisher_keeps_first_alive() {
     let c1 = c1.clone();
     let c2 = c2.clone();
     move |publisher, _mat| {
-      publisher.subscribe(c1);
-      publisher.subscribe(c2);
+      publisher.subscribe(c1.clone());
+      publisher.subscribe(c2.clone());
     }
   });
-  let () = Source::from_publisher(boundary).run_with(sink, &mat);
+  let () = Source::from_publisher(boundary).run_with(&sink, &mat);
 
   let sub1 = c1.expect_subscription();
   let sub2 = c2.expect_subscription();

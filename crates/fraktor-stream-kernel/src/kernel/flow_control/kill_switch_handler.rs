@@ -16,13 +16,59 @@
 
 //! The pass-through handlers of a kill switch stage (`KillSwitch.scala:94-95,307-308`).
 
+use alloc::{boxed::Box, string::String, vec};
 use core::marker::PhantomData;
 
+use super::{termination_listener::TerminationListener, KillSwitchOutcome, TerminationSignal};
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext},
+  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  sync::{Arc, LockCell},
 };
+
+fn on_switch(cx: &mut StageContext<'_>, outcome: KillSwitchOutcome) {
+  match outcome {
+    | Ok(()) => cx.complete_stage(),
+    | Err(error) => cx.fail_stage(error),
+  }
+}
+
+pub(crate) fn build_kill_switch_logic<T: Send + 'static>(
+  signal: Arc<TerminationSignal>,
+  label: String,
+  in_conn: usize,
+  out_conn: usize,
+  inherited: &Attributes,
+) -> StageLogic {
+  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+  logic.set_label(label);
+  logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
+  logic.set_in_handler(0, Box::new(KillSwitchHandler::<T>::new()));
+  logic.set_out_handler(0, Box::new(KillSwitchHandler::<T>::new()));
+  let callback = logic.async_callback(|cx, outcome: KillSwitchOutcome| {
+    on_switch(cx, outcome);
+    Ok(())
+  });
+  let listener_slot: Arc<LockCell<Option<TerminationListener>>> = Arc::new(LockCell::new(None));
+  let start_slot = listener_slot.clone();
+  let stop_slot = listener_slot;
+  logic.set_pre_start(move |cx| {
+    if let Some(listener) = signal.create_listener(callback) {
+      let previous = start_slot.with(|slot| slot.replace(listener));
+      drop(previous);
+    } else if let Some(outcome) = signal.outcome() {
+      on_switch(cx, outcome);
+    }
+    Ok(())
+  });
+  logic.set_post_stop(move || {
+    let listener = stop_slot.with(Option::take);
+    drop(listener);
+  });
+  logic
+}
 
 /// Passes every element through unmodified.
 pub(crate) struct KillSwitchHandler<T> {

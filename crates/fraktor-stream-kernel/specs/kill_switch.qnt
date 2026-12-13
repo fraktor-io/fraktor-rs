@@ -66,7 +66,7 @@ module kill_switch {
 
   action createUnstarted0: bool = all {
     st.f0 == 0, st.signal == 0, not(st.lockHeld),
-    st' = { ...st, f0: 5, reg0: true },
+    st' = { ...st, f0: 5, reg0: false },
   }
 
   action dropUnstarted0: bool = all {
@@ -173,7 +173,7 @@ module kill_switch {
   val terminalTransitionAtMostOnce = st.term0 <= 1 and st.term1 <= 1
   val noCallbackUnderLock = not(st.lockHeld and st.inCallback)
   val registeredListenerHasStage = and {
-    st.reg0 implies (st.f0 == 1 or st.f0 == 5),
+    st.reg0 implies st.f0 == 1,
     st.reg1 implies st.f1 == 1,
   }
 
@@ -232,7 +232,7 @@ module kill_switch {
 
   action bugDropUnstartedKeepsListener: bool = all {
     st.f0 == 5, not(st.lockHeld),
-    st' = { ...st, f0: 0 },
+    st' = { ...st, f0: 0, reg0: true },
   }
 
   action mutantStep: bool = any { step, bugLateMaterializeRuns, bugDropUnstartedKeepsListener }

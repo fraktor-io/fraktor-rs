@@ -46,7 +46,8 @@ use fraktor_stream_kernel::kernel::{
   io::ByteStringParserStage,
   operators::FlowStage,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::compression::{
   CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
@@ -341,8 +342,11 @@ fn compressor_closes_exactly_once_when_a_codec_callback_panics() {
   for panic_on_push in [true, false] {
     let log = Arc::new(Mutex::new(PortLog { panic_on_push, panic_on_finish: !panic_on_push, ..PortLog::default() }));
     let compressor_log = log.clone();
-    let stage = CompressorStage::new(move || Ok(Box::new(ScriptedCompressor(compressor_log))), false);
-    let operator = Box::new(stage).create_logic(0, 1, &Attributes::none());
+    let stage = CompressorStage::new(move || Ok(Box::new(ScriptedCompressor(compressor_log.clone()))), false);
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
+    let (operator, _) = stage.create_logic_and_materialized_value(0, 1, &cx).expect("compressor logic");
     let mut pipeline = Pipeline::new(operator, false);
     if panic_on_push {
       pipeline.send(b"data");
@@ -535,27 +539,42 @@ fn replay(run: &str, rows: &[TraceRow]) -> Result<(), ReplayMismatch> {
     replay_compressor_setup(run, rows, &log);
     return Ok(());
   }
-  let (stage, auto_demand): (Box<dyn FlowStage>, bool) = if has(rows, "enc") {
-    let compressor = ScriptedCompressor(log.clone());
-    (Box::new(CompressorStage::new(move || Ok(Box::new(compressor) as Box<dyn Compressor>), true)), false)
+  let (stage, auto_demand): (Box<dyn FlowStage<Mat = NotUsed>>, bool) = if has(rows, "enc") {
+    let compressor_log = log.clone();
+    (
+      Box::new(CompressorStage::new(
+        move || Ok(Box::new(ScriptedCompressor(compressor_log.clone())) as Box<dyn Compressor>),
+        true,
+      )),
+      false,
+    )
   } else if has(rows, "zSetupFails") {
     log.lock().unwrap().fail_dict_load = true;
     let settings = ZstdDecompressionSettings::new().with_window_log_max(20);
-    (Box::new(ZstdDecompressorStage::new(&ScriptedFactory(log.clone()), &settings).unwrap()), false)
+    (Box::new(ZstdDecompressorStage::new(Arc::new(ScriptedFactory(log.clone())), &settings).unwrap()), false)
   } else if has(rows, "z") {
     let settings = ZstdDecompressionSettings::new().with_max_bytes_per_chunk(CHUNK as i32);
-    (Box::new(ZstdDecompressorStage::new(&ScriptedFactory(log.clone()), &settings).unwrap()), false)
+    (Box::new(ZstdDecompressorStage::new(Arc::new(ScriptedFactory(log.clone())), &settings).unwrap()), false)
   } else {
     let buffered = has(rows, "decInflateBuffered");
-    let inflater = Box::new(ScriptedInflater { log: log.clone(), pending: false });
-    let step = if has(rows, "selectDeflate") {
-      InflateDecoderStep::deflate(inflater, if buffered { 1 } else { CHUNK })
-    } else {
-      InflateDecoderStep::gzip(inflater, CHUNK)
-    };
-    (Box::new(ByteStringParserStage::new(step)), !buffered)
+    let is_deflate = has(rows, "selectDeflate");
+    let inflater_log = log.clone();
+    (
+      Box::new(ByteStringParserStage::new(move || {
+        let inflater = Box::new(ScriptedInflater { log: inflater_log.clone(), pending: false });
+        if is_deflate {
+          InflateDecoderStep::deflate(inflater, if buffered { 1 } else { CHUNK })
+        } else {
+          InflateDecoderStep::gzip(inflater, CHUNK)
+        }
+      })),
+      !buffered,
+    )
   };
-  let mut operator = stage.create_logic(0, 1, &Attributes::none());
+  let env = MaterializationEnv::empty();
+  let attrs = Attributes::none();
+  let cx = CreateContext::new(&attrs, &env);
+  let (mut operator, _) = stage.create_logic_and_materialized_value(0, 1, &cx).expect("compression logic");
   let hold_pull = has(rows, "zUpstreamFinishWithDemand(");
   if hold_pull {
     // deliver_pull sets OutReady and calls on_pull in one event. Hold the callback in this
@@ -649,7 +668,7 @@ fn configure(action: &str) {
     .with_max_bytes_per_chunk(number(2))
     .with_window_log_max(number(3))
     .with_dictionary(dictionary);
-  let stage = ZstdDecompressorStage::new(&ScriptedFactory(Log::default()), &decompression);
+  let stage = ZstdDecompressorStage::new(Arc::new(ScriptedFactory(Log::default())), &decompression);
   assert!(stage.is_ok(), "{action}: decompression settings and dictionary");
 }
 

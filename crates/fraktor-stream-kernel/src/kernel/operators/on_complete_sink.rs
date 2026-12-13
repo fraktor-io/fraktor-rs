@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `Sink.onComplete` (`Sink.scala`, `FlowOnCompleteSpec`).
+//! Reusable `Sink.onComplete` (`Sink.scala:560-592`, `FlowOnCompleteSpec`).
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::marker::PhantomData;
@@ -26,36 +26,48 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-/// Consumes every element and calls a callback once with the stream's terminal signal.
+type OnCompleteFn = Arc<dyn Fn(Result<(), StreamError>) + Send + Sync>;
+
+/// Consumes every element and calls a shared callback once per materialization with the stream's
+/// terminal signal.
 ///
 /// An abrupt stop (for example materializer shutdown) reports an `AbruptTerminationError`.
 pub struct OnCompleteSink<T> {
-  callback: CompletionCallback,
+  callback: OnCompleteFn,
   _element: PhantomData<fn(T)>,
 }
 
+impl<T> Clone for OnCompleteSink<T> {
+  fn clone(&self) -> Self {
+    Self { callback: self.callback.clone(), _element: PhantomData }
+  }
+}
+
 impl<T: Send + 'static> OnCompleteSink<T> {
-  /// Creates a `Sink.onComplete(callback)`.
+  /// Creates a reusable `Sink.onComplete(callback)`.
   #[must_use]
-  pub fn new(callback: impl FnOnce(Result<(), StreamError>) + Send + 'static) -> Self {
-    Self { callback: CompletionCallback::new(callback), _element: PhantomData }
+  pub fn new(callback: impl Fn(Result<(), StreamError>) + Send + Sync + 'static) -> Self {
+    let callback: OnCompleteFn = Arc::from(Box::new(callback) as Box<dyn Fn(Result<(), StreamError>) + Send + Sync>);
+    Self { callback, _element: PhantomData }
   }
 }
 
 struct DrainingInHandler<T> {
   callback: CompletionCallback,
-  on_element: Option<Box<dyn FnMut(T) + Send>>,
+  on_element: Option<Arc<dyn Fn(T) + Send + Sync>>,
   decider: SupervisionDecider,
 }
 
 impl<T: Send + 'static> InHandler for DrainingInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
-    if let Some(f) = self.on_element.as_mut() {
+    if let Some(f) = self.on_element.as_ref() {
       // `Sink.foreach` runs `f` through a supervised `map` (`Sink.scala`): `Resume`/`Restart`
       // drop the element and keep consuming, `Stop` fails the sink. A panicking decider fails the
       // sink with its own panic, reported to the callback as the cause.
@@ -96,7 +108,7 @@ pub(crate) fn draining_logic<T: Send + 'static>(
   label: &str,
   inherited: &Attributes,
   callback: CompletionCallback,
-  on_element: Option<Box<dyn FnMut(T) + Send>>,
+  on_element: Option<Arc<dyn Fn(T) + Send + Sync>>,
 ) -> StageLogic {
   let decider = inherited.supervision_decider();
   let mut logic = StageLogic::new(vec![in_conn], Vec::new());
@@ -111,7 +123,15 @@ pub(crate) fn draining_logic<T: Send + 'static>(
 }
 
 impl<T: Send + 'static> SinkStage for OnCompleteSink<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
-    draining_logic::<T>(in_conn, "onCompleteSink", inherited, self.callback, None)
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let cb = self.callback.clone();
+    let per_run = CompletionCallback::new(move |outcome| cb(outcome));
+    Ok((draining_logic::<T>(in_conn, "onCompleteSink", cx.inherited(), per_run, None), NotUsed))
   }
 }

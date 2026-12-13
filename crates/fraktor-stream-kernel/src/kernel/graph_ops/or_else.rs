@@ -28,7 +28,8 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const PRIMARY: InletId = InletId::new(0);
@@ -104,6 +105,7 @@ impl OutHandler for OrElseOut {
 
 impl<T: Send + 'static> GraphStage for OrElse<T> {
   type Shape = UniformFanInShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     2
@@ -117,12 +119,18 @@ impl<T: Send + 'static> GraphStage for OrElse<T> {
     UniformFanInShape::new(vec![Inlet::new(stage, 0), Inlet::new(stage, 1)], Outlet::new(stage, 0))
   }
 
-  fn create_logic(self, inputs: Vec<usize>, outputs: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(inputs, outputs);
     logic.set_label("OrElse");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(OrElseIn::<T> { input: OrElseInput::Primary, element: PhantomData }));
     logic.set_in_handler(1, Box::new(OrElseIn::<T> { input: OrElseInput::Fallback, element: PhantomData }));
     logic.set_out_handler(0, Box::new(OrElseOut));
-    logic
+    Ok((logic, NotUsed))
   }
 }

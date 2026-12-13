@@ -23,9 +23,13 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{Balance, GraphDsl, UniformFanOutShape};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{Balance, GraphDsl, StageRef, UniformFanOutShape},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource, InterpreterTestEvent,
+  GraphInterpreterSpecKit, GraphSeqResult, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource,
+  InterpreterTestEvent,
 };
 
 type Log = Arc<Mutex<Vec<InterpreterTestEvent>>>;
@@ -37,8 +41,9 @@ fn log() -> Log {
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
-  let (stages, connections) = b.build_parts().expect("closed graph");
-  GraphInterpreterSpecKit::new(stages, connections, log)
+  let (interpreter, _) =
+    b.build_closed().expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log)
 }
 
 fn next(label: &str, value: i32) -> InterpreterTestEvent {
@@ -124,26 +129,36 @@ fn work_with_one_way_merge() {
   let mut b = GraphDsl::new();
   let source = b.add(GraphVecSource::new(1..=3));
   let balance = b.add(Balance::<i32>::new(1, false).unwrap());
-  let sink = GraphSeqSink::<i32>::new();
-  let probe = sink.clone();
-  let sink = b.add(sink);
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(source, balance.inlet()).unwrap();
   b.connect(balance.out(0), sink).unwrap();
-  run(b, log()).step_all();
+  let (interpreter, probe) =
+    b.build(probe_mat).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log()).step_all();
   assert_eq!(probe.elements(), vec![1, 2, 3]);
 }
 
-fn fan_out_to_seq_sinks(elements: Vec<i32>, balance: Balance<i32>) -> Vec<GraphSeqSink<i32>> {
+fn fan_out_to_seq_sinks(elements: Vec<i32>, balance: Balance<i32>) -> Vec<GraphSeqResult<i32>> {
   let mut b = GraphDsl::new();
   let source = b.add(GraphVecSource::new(elements));
   let balance = b.add(balance);
   b.connect(source, balance.inlet()).unwrap();
-  let sinks: Vec<GraphSeqSink<i32>> = (0..balance.outlets().len()).map(|_| GraphSeqSink::new()).collect();
-  for (index, sink) in sinks.iter().enumerate() {
-    let inlet = b.add(sink.clone());
+  let shared_sink = StageRef::from(GraphSeqSink::<i32>::new());
+  let empty = b.not_used();
+  let mut mats = b.map(empty, |_| Vec::new()).unwrap();
+  for index in 0..balance.outlets().len() {
+    let (inlet, mat) = b.add_mat::<GraphSeqSink<i32>>(shared_sink.clone());
     b.connect(balance.out(index), inlet).unwrap();
+    mats = b
+      .combine(mats, mat, |mut acc, item| {
+        acc.push(item);
+        acc
+      })
+      .unwrap();
   }
-  let mut kit = run(b, log());
+  let (interpreter, sinks) =
+    b.build(mats).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log());
   kit.interpreter_mut().execute(10_000_000);
   sinks
 }
@@ -151,7 +166,7 @@ fn fan_out_to_seq_sinks(elements: Vec<i32>, balance: Balance<i32>) -> Vec<GraphS
 #[test]
 fn work_with_5_way_balance() {
   let sinks = fan_out_to_seq_sinks((0..=14).collect(), Balance::new(5, true).unwrap());
-  let mut all: Vec<i32> = sinks.iter().flat_map(GraphSeqSink::elements).collect();
+  let mut all: Vec<i32> = sinks.iter().flat_map(GraphSeqResult::elements).collect();
   all.sort_unstable();
   assert_eq!(all, (0..=14).collect::<Vec<_>>());
 }

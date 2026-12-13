@@ -32,7 +32,7 @@ use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Behavior {
   log_flush: bool,
   write_fails: bool,
@@ -72,15 +72,15 @@ impl BlockingByteSinkPort for RecordingStream {
 fn sink(log: &Log, behavior: Behavior, auto_flush: bool) -> OutputStreamSinkStage {
   let log = log.clone();
   OutputStreamSinkStage::new(
-    move || Ok(Box::new(RecordingStream { log, behavior }) as Box<dyn BlockingByteSinkPort>),
+    move || Ok(Box::new(RecordingStream { log: log.clone(), behavior }) as Box<dyn BlockingByteSinkPort>),
     auto_flush,
   )
 }
 
 fn run(items: Vec<Result<ByteString, StreamError>>, sink: OutputStreamSinkStage) -> IoResultFuture {
-  let future = sink.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(items, Vec::new(), Box::new(sink), &Attributes::none())
-    .run_until_idle();
+  let (mut probe, future) =
+    LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(items, Vec::new(), &sink, &Attributes::none());
+  probe.run_until_idle();
   future
 }
 

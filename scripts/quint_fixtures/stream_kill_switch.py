@@ -83,9 +83,12 @@ FIXTURE = Fixture(
         ),
         Mutant(
             name="keep_unstarted_listener",
-            edits=(("    st' = { ...st, f0: 0, reg0: false },", "    st' = { ...st, f0: 0 },"),),
+            edits=(
+                ("    st' = { ...st, f0: 5, reg0: false },", "    st' = { ...st, f0: 5, reg0: true },"),
+                ("    st' = { ...st, f0: 0, reg0: false },", "    st' = { ...st, f0: 0 },"),
+            ),
             runs=("unstartedFlowUnregistersOnDropTest",),
-            violates=("registeredListenerHasStage", "dropUnstarted0"),
+            violates=("registeredListenerHasStage", "createUnstarted0"),
         ),
     ),
 )

@@ -25,7 +25,7 @@ use fraktor_stream_testkit::testkit::TestSink;
 fn default_system_materializer_runs_streams_and_derives_additional_instances() {
   let sys_mat = StreamMaterializer::defaults();
   assert!(!sys_mat.is_shutdown());
-  let probe = Source::single(42).run_with(TestSink::probe(), &sys_mat);
+  let probe = Source::single(42).run_with(&TestSink::probe(), &sys_mat);
   probe.request(1);
   probe.expect_next(42);
   probe.expect_complete();

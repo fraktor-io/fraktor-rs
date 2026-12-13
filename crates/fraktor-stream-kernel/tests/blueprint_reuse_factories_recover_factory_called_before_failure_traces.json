@@ -1,0 +1,3 @@
+{
+"recoverFactoryRunsOnSwitchTest":[{"action":"init","st":{"ioCreated":false,"ioDropped":false,"ioFactoryCalls":0,"ioStarted":false,"recCreated":false,"recFactoryCalls":0,"recFailed":false,"recStarted":false,"recSwitched":false}},{"action":"recCreateAndStart","st":{"ioCreated":false,"ioDropped":false,"ioFactoryCalls":0,"ioStarted":false,"recCreated":true,"recFactoryCalls":1,"recFailed":false,"recStarted":true,"recSwitched":false}},{"action":"recUpstreamFailAndSwitch","st":{"ioCreated":false,"ioDropped":false,"ioFactoryCalls":0,"ioStarted":false,"recCreated":true,"recFactoryCalls":2,"recFailed":true,"recStarted":true,"recSwitched":true}}]
+}

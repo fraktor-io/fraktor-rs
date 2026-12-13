@@ -24,10 +24,13 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type CancelFn = Box<dyn FnMut(Option<&StreamError>, bool) + Send>;
+type BoxedCancelFn = Box<dyn Fn(Option<&StreamError>, bool) + Send + Sync>;
+type CancelFn = Arc<dyn Fn(Option<&StreamError>, bool) + Send + Sync>;
 
 /// Calls a procedure once when downstream cancels, telling whether the cancellation was normal.
 ///
@@ -39,11 +42,18 @@ pub struct DoOnCancelStage<T> {
   _element: PhantomData<fn() -> T>,
 }
 
+impl<T> Clone for DoOnCancelStage<T> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone(), _element: PhantomData }
+  }
+}
+
 impl<T: Send + 'static> DoOnCancelStage<T> {
-  /// Creates a `doOnCancel(f)` operator.
+  /// Creates a reusable `doOnCancel(f)` operator.
   #[must_use]
-  pub fn new(f: impl FnMut(Option<&StreamError>, bool) + Send + 'static) -> Self {
-    Self { f: Box::new(f), attributes: Attributes::none(), _element: PhantomData }
+  pub fn new(f: impl Fn(Option<&StreamError>, bool) + Send + Sync + 'static) -> Self {
+    let boxed: BoxedCancelFn = Box::new(f);
+    Self { f: Arc::from(boxed), attributes: Attributes::none(), _element: PhantomData }
   }
 
   /// Adds `attributes` to this operator.
@@ -76,7 +86,7 @@ impl OutHandler for DoOnCancelOutHandler {
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     let normal = StageContext::cancel_cause_kind(cause.as_ref()).is_normal_cancellation();
-    let f = &mut self.f;
+    let f = &self.f;
     let outcome = StreamError::catching(|| f(cause.as_ref(), normal));
     cx.cancel_stage(cause);
     outcome
@@ -84,13 +94,20 @@ impl OutHandler for DoOnCancelOutHandler {
 }
 
 impl<T: Send + 'static> FlowStage for DoOnCancelStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("doOnCancel");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(PassThroughInHandler::<T> { _element: PhantomData }));
-    logic.set_out_handler(0, Box::new(DoOnCancelOutHandler { f: self.f }));
-    logic
+    logic.set_out_handler(0, Box::new(DoOnCancelOutHandler { f: self.f.clone() }));
+    Ok((logic, NotUsed))
   }
 }

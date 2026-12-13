@@ -22,7 +22,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphStage, Outlet},
   shape::OutletId,
-  stage::{OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 /// Source stage that pushes the next element on each pull and completes after the last one.
@@ -55,8 +56,9 @@ impl<T: Send + 'static> OutHandler for VecSourceOut<T> {
   }
 }
 
-impl<T: Send + 'static> GraphStage for GraphVecSource<T> {
+impl<T: Clone + Send + Sync + 'static> GraphStage for GraphVecSource<T> {
   type Shape = Outlet<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -70,17 +72,23 @@ impl<T: Send + 'static> GraphStage for GraphVecSource<T> {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let empty = self.elements.is_empty();
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_label("VecSource");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     if empty {
       logic.set_pre_start(|cx| {
         cx.complete(OutletId::new(0));
         Ok(())
       });
     }
-    logic.set_out_handler(0, Box::new(VecSourceOut { elements: self.elements }));
-    logic
+    logic.set_out_handler(0, Box::new(VecSourceOut { elements: self.elements.clone() }));
+    Ok((logic, NotUsed))
   }
 }

@@ -27,7 +27,8 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const INDEX_CAPACITY: usize = 256;
@@ -223,12 +224,19 @@ impl OutHandler for DelimiterOutHandler {
 }
 
 impl FlowStage for DelimiterFramingStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let first_delimiter_byte = self.delimiter.head().unwrap_or_default();
     let state = SharedCore::new(
       DelimiterFramingState {
-        delimiter: self.delimiter,
+        delimiter: self.delimiter.clone(),
         first_delimiter_byte,
         limit: self.limit,
         allow_truncation: self.allow_truncation,
@@ -244,6 +252,6 @@ impl FlowStage for DelimiterFramingStage {
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(DelimiterInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(DelimiterOutHandler { state }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

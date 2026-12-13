@@ -41,7 +41,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::FlowStage,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::termination_signal::{SignalKind, TerminationState};
 use serde::Deserialize;
@@ -147,12 +147,16 @@ impl Materialized {
     let seen = Shared::default();
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_out_handler(0, Box::new(Source(seen.clone())));
-    let flow: Box<dyn FlowStage> = Box::new(switch.flow::<i32>());
+    let flow: Box<dyn FlowStage<Mat = SharedKillSwitch>> = Box::new(switch.flow::<i32>());
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
+    let (logic, _) = flow.create_logic_and_materialized_value(0, 1, &cx).expect("kill switch logic");
     let mut sink = StageLogic::new(vec![1], vec![]);
     sink.set_in_handler(0, Box::new(Sink(seen.clone())));
     sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
     let mut interpreter = GraphInterpreter::new(
-      vec![source, flow.create_logic(0, 1, &Attributes::none()), sink],
+      vec![source, logic, sink],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
     interpreter.init();
@@ -206,8 +210,12 @@ impl Harness {
       | Action::Materialize0 => self.flows[0] = Some(Materialized::new(&self.switch)),
       | Action::Materialize1 => self.flows[1] = Some(Materialized::new(&self.switch)),
       | Action::CreateUnstarted0 => {
-        let flow = Box::new(self.switch.flow::<i32>());
-        self.unstarted0 = Some(flow.create_logic(0, 1, &Attributes::none()));
+        let flow = self.switch.flow::<i32>();
+        let env = MaterializationEnv::empty();
+        let attrs = Attributes::none();
+        let cx = CreateContext::new(&attrs, &env);
+        let (logic, _) = flow.create_logic_and_materialized_value(0, 1, &cx).expect("kill switch logic");
+        self.unstarted0 = Some(logic);
       },
       | Action::DropUnstarted0 => drop(self.unstarted0.take().expect("stage logic has been created")),
       | Action::PassElement => {
@@ -316,6 +324,6 @@ fn kill_switch_rejects_broken_modes() {
     include_str!("kill_switch_keep_unstarted_listener_traces.json"),
     "unstartedFlowUnregistersOnDropTest",
   );
-  assert_eq!((step, action, actual.signal, actual.registered), (2, Action::DropUnstarted0, 0, 0));
+  assert_eq!((step, action, actual.signal, actual.registered), (1, Action::CreateUnstarted0, 0, 0));
   assert_eq!(expected, State { registered: 1, ..actual });
 }
