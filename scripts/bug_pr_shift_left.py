@@ -31,26 +31,39 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bug_pr_mbt import body_lines, commit_id, git, group_pull_requests  # noqa: E402
+from bug_pr_mbt import BOLD_PREFIX, body_lines, commit_id, git, group_pull_requests  # noqa: E402
 from bug_pr_mbt_github import Indeterminate, fetch_pull_request, fetch_queue_entries, gh_graphql, parse_queue_ref  # noqa: E402
 
 HEADING_TEXT = "未然に防げなかった理由（シフトレフト）"
-HEADING_TEXTS = (HEADING_TEXT, "Why This Was Not Caught Earlier (Shift-Left)")
-HEADING_TEXTS_LOWER = {text.casefold() for text in HEADING_TEXTS}
+ENGLISH_HEADING_TEXTS = (
+    "Shift-Left Analysis",
+    "Why This Was Not Prevented Earlier",
+    "Why This Was Not Caught Earlier (Shift-Left)",
+)
+HEADING_TEXTS_FOLDED = frozenset(text.casefold() for text in (HEADING_TEXT, *ENGLISH_HEADING_TEXTS))
 STAGES = ("設計", "Spec", "Quint", "静的検査", "試験の強さ", "レビュー", "CI・運用")
-ENGLISH_STAGES = ("Design", "Spec", "Quint", "Static Check", "Test Strength", "Review", "CI & Ops")
-ALL_STAGES_LOWER = {stage.casefold() for stage in (*STAGES, *ENGLISH_STAGES)}
-HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-LIST_MARKER = r"^ {0,3}(?:[-*+]\s+|\d+\.\s+)?"
+ENGLISH_STAGES = ("Design", "Spec", "Quint", "Static Analysis", "Test Strength", "Review", "CI/Ops")
+STAGE_ALIASES = {
+    **{stage.casefold(): stage for stage in STAGES},
+    "design": "設計",
+    "static analysis": "静的検査",
+    "static check": "静的検査",
+    "test strength": "試験の強さ",
+    "review": "レビュー",
+    "ci/ops": "CI・運用",
+    "ci & ops": "CI・運用",
+}
 STAGE_LABELS = ("段", "stage")
 CHECK_LABELS = ("足す検査", "check", "added check", "check to add")
-REASON_LABELS = ("足さない理由", "reason", "no-check reason", "reason for no check")
+REASON_LABELS = ("足さない理由", "reason", "reason not added", "no-check reason", "reason for no check")
+HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+LIST_MARKER = r"^ {0,3}(?:[-*+]\s+|\d+\.\s+)?"
 ENTRY = re.compile(
     LIST_MARKER
-    + r"(段|足す検査|足さない理由|stage|added\s+check|check\s+to\s+add|check|no-check\s+reason|reason\s+for\s+no\s+check|reason)\s*#(\d+)\b\s*[:：]?\s*(.*)$",
+    + r"(段|足す検査|足さない理由|stage|added\s+check|check\s+to\s+add|check|reason\s+not\s+added|no-check\s+reason|reason\s+for\s+no\s+check|reason)\s*#(\d+)\b\s*[:：]?\s*(.*)$",
     re.IGNORECASE,
 )
-NOTHING = re.compile(r"^[\s（(「]*(?:特に)?(?:なし|無し|ない|N/?A|none|-+)[\s）)」。.]*$", re.IGNORECASE)
+NOTHING = re.compile(r"^[\s（(「]*(?:特に)?(?:なし|無し|ない|N/?A|none|nothing|-+)[\s）)」。.]*$", re.IGNORECASE)
 ISSUE_REF = re.compile(r"(?<![\w/])#(\d+)\b")
 CODE_SPAN = re.compile(r"`([^`]+)`")
 
@@ -62,7 +75,7 @@ def section_lines(body):
         if match := HEADING.match(line):
             if level is not None and len(match[1]) <= level:
                 break
-            if level is None and match[2].casefold() in HEADING_TEXTS_LOWER:
+            if level is None and match[2].casefold() in HEADING_TEXTS_FOLDED:
                 level, lines = len(match[1]), []
                 continue
         if lines is not None:
@@ -89,13 +102,20 @@ def _canonical_entry_kind(raw_label: str) -> str:
 def parse_section(lines):
     found = {"段": {}, "足す検査": {}, "足さない理由": {}}
     for line in lines:
-        if match := ENTRY.match(line):
+        if match := ENTRY.match(BOLD_PREFIX.sub(r"\1\2\3", line)):
             found[_canonical_entry_kind(match[1])].setdefault(int(match[2]), []).append(match[3].strip())
     return Entries(found["段"], found["足す検査"], found["足さない理由"])
 
 
+def strip_outer_bold(text):
+    while len(text) >= 4 and text.startswith("**") and text.endswith("**"):
+        text = text[2:-2].strip()
+    return text
+
+
 def is_nothing(text):
-    return not text or NOTHING.match(text) is not None
+    cleaned = strip_outer_bold(text.strip())
+    return not cleaned or not cleaned.strip("*") or NOTHING.match(cleaned) is not None
 
 
 @dataclass(frozen=True)
@@ -114,7 +134,7 @@ def judge_stage(issue, values):
         return f"`段 #{issue}:` がない"
     if len(values) > 1:
         return f"`段 #{issue}:` が {len(values)} 行ある。いちばん早い段を1つだけ書く"
-    unknown = [value for value in values if value.casefold() not in ALL_STAGES_LOWER]
+    unknown = [value for value in values if value.casefold() not in STAGE_ALIASES]
     if unknown:
         return f"段 `{'・'.join(unknown)}` は {'・'.join(STAGES)} のどれでもない"
     return None

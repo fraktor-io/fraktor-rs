@@ -259,6 +259,129 @@ class ShiftLeftTests(unittest.TestCase):
         empty_check = "## Why This Was Not Caught Earlier (Shift-Left)\n\n- Stage #1282: Design\n- Check #1282: none\n"
         self.assertEqual(self.statuses(empty_check, (1282,))[1282][0], "missing")
 
+    def test_english_headings_stages_and_formatting_pass(self):
+        self.repo.write(CHECK, "changed\n")
+        head = self.repo.commit("pr")
+        changed = bug_pr_shift_left.changed_paths(self.repo.root, self.base, head)
+
+        for heading in (
+            "## Shift-Left Analysis",
+            "## Why This Was Not Prevented Earlier",
+            "## shift-left analysis",
+            "## WHY THIS WAS NOT PREVENTED EARLIER",
+        ):
+            with self.subTest(heading=heading):
+                body = f"{heading}\n\n- Stage #1282: Static Analysis\n- Added Check #1282: `{CHECK}`\n"
+                verdict = bug_pr_shift_left.judge(10, (1282,), body, changed)
+                self.assertTrue(verdict.passed, verdict)
+                self.assertEqual(verdict.issues[0].status, "ok")
+
+        for stage in (
+            "Design",
+            "Spec",
+            "Quint",
+            "Static Analysis",
+            "Test Strength",
+            "Review",
+            "CI/Ops",
+            "static analysis",
+            "ci/ops",
+        ):
+            with self.subTest(stage=stage):
+                body = f"## Shift-Left Analysis\n\n- Stage #1282: {stage}\n- Added Check #1282: #1287\n"
+                verdict = bug_pr_shift_left.judge(10, (1282,), body, changed)
+                self.assertTrue(verdict.passed, verdict)
+                self.assertEqual(verdict.issues[0].status, "ok")
+
+        for lines in (
+            ("- **Stage #1282**: Static Analysis", f"- **Added Check #1282**: `{CHECK}`"),
+            ("- **Stage #1282:** Design", "- **Added Check #1282:** #1287"),
+            ("- **Stage** #1282: Test Strength", "- **Added Check** #1282: #1287"),
+            ("- stage #1282: review", "- added check #1282: #1287"),
+        ):
+            with self.subTest(lines=lines):
+                body = "## Shift-Left Analysis\n\n" + "\n".join(lines) + "\n"
+                verdict = bug_pr_shift_left.judge(10, (1282,), body, changed)
+                self.assertTrue(verdict.passed, verdict)
+                self.assertEqual(verdict.issues[0].status, "ok")
+
+    def test_english_reason_not_added_passes_for_human_confirmation(self):
+        body = (
+            "## Why This Was Not Prevented Earlier\n\n"
+            "- **Stage #1282**: Review\n"
+            "- **Reason Not Added #1282**: Edge case is external to static rules\n"
+        )
+        status, _ = self.statuses(body, (1282,))[1282]
+        self.assertEqual(status, "reason")
+        code, _, errors = self.run_pr(body, (1282,))
+        self.assertEqual(code, 0)
+        self.assertIn("::notice", errors)
+
+    def test_english_strict_validation_rejects_invalid_inputs(self):
+        for value in ("", "N/A", "n/a", "none", "None", "-"):
+            with self.subTest(kind="added_check", value=value):
+                body = f"## Shift-Left Analysis\n\n- Stage #1282: Design\n- Added Check #1282: {value}\n"
+                status, details = self.statuses(body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+                self.assertIn("空か「なし」だけ", details[0])
+            with self.subTest(kind="reason_not_added", value=value):
+                body = f"## Shift-Left Analysis\n\n- Stage #1282: Design\n- Reason Not Added #1282: {value}\n"
+                status, details = self.statuses(body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+                self.assertIn("空か「なし」だけ", details[0])
+
+        for bad_stage in ("Testing", "Ops", "Lint", "Unknown"):
+            with self.subTest(bad_stage=bad_stage):
+                body = f"## Shift-Left Analysis\n\n- Stage #1282: {bad_stage}\n- Added Check #1282: #1287\n"
+                status, details = self.statuses(body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+                self.assertIn("どれでもない", details[0])
+
+        for dup_body in (
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- Stage #1282: CI/Ops\n- Added Check #1282: #1287\n",
+            "## Shift-Left Analysis\n\n- 段 #1282: 設計\n- Stage #1282: Design\n- Added Check #1282: #1287\n",
+        ):
+            with self.subTest(dup_body=dup_body):
+                status, details = self.statuses(dup_body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+                self.assertIn("2 行ある", details[0])
+
+        for both_body in (
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- Added Check #1282: #1287\n- Reason Not Added #1282: Not representable\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- Added Check #1282: #1287\n- 足さない理由 #1282: 型で表せない\n",
+        ):
+            with self.subTest(both_body=both_body):
+                status, details = self.statuses(both_body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+                self.assertIn("両方", details[0])
+
+        outside_diff = f"## Shift-Left Analysis\n\n- Stage #1282: Static Analysis\n- Added Check #1282: `{CHECK}`\n"
+        self.assertEqual(self.statuses(outside_diff, (1282,))[1282][0], "missing")
+        self_ref = "## Shift-Left Analysis\n\n- Stage #1282: Static Analysis\n- Added Check #1282: #1282\n"
+        self.assertEqual(self.statuses(self_ref, (1282,))[1282][0], "missing")
+        in_fence = "## Shift-Left Analysis\n\n```\n- Stage #1282: Design\n- Added Check #1282: #1287\n```\n"
+        self.assertEqual(self.statuses(in_fence, (1282,))[1282][0], "missing")
+
+    def test_bold_closing_markers_do_not_bypass_reason_validation(self):
+        for body in (
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: N/A**\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: **\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282**: **N/A**\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282**: **\n",
+            "## Shift-Left Analysis\n\n- Stage #1282: Design\n- **Reason Not Added #1282: unclosed\n",
+        ):
+            with self.subTest(body=body):
+                status, _ = self.statuses(body, (1282,))[1282]
+                self.assertEqual(status, "missing")
+
+        valid = (
+            "## Shift-Left Analysis\n\n- **Stage #1282: Design**\n- **Reason Not Added #1282: External invariant**\n"
+        )
+        status, details = self.statuses(valid, (1282,))[1282]
+        self.assertEqual(status, "reason")
+        self.assertIn("External invariant", details[1])
+        self.assertNotIn("**", details[1])
+
 
 if __name__ == "__main__":
     unittest.main()

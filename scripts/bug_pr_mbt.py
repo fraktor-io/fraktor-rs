@@ -50,9 +50,10 @@ from bug_pr_mbt_routes import (  # noqa: E402
 )
 
 LIST_MARKER = r"^ {0,3}(?:[-*+]\s+|\d+\.\s+)?"
-EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*対象外\s*#(\d+)\b\s*[:：]?\s*(.*)$")
-UNNUMBERED_EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*対象外(?!\s*#\d)")
-CLAIM = re.compile(LIST_MARKER + r"MBT\s*#(\d+)\b\s*[:：]?\s*(.*)$")
+BOLD_PREFIX = re.compile(r"^( {0,3}(?:[-*+]\s+|\d+\.\s+)?)\*\*((?:(?!\*\*).)+)\*\*(.*)$")
+EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*(?:対象外|Exempt\b)\s*#(\d+)\b\s*[:：]?\s*(.*)$", re.IGNORECASE)
+UNNUMBERED_EXEMPTION = re.compile(LIST_MARKER + r"MBT\s*(?:対象外|Exempt\b)(?!\s*#\d)", re.IGNORECASE)
+CLAIM = re.compile(LIST_MARKER + r"MBT\s*#(\d+)\b\s*[:：]?\s*(.*)$", re.IGNORECASE)
 HTML_COMMENT = re.compile(r"<!--[\s\S]*?-->")
 OPENING_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 CLOSING_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*")
@@ -84,12 +85,12 @@ def parse_body(body):
     """Collect `MBT #N: names` and `MBT 対象外 #N: reason` lines per issue."""
     claims, exemptions, problems = {}, {}, []
     for line in body_lines(body):
-        if match := EXEMPTION.match(line):
-            issue, reason = int(match[1]), match[2].strip()
-            exemptions.setdefault(issue, []).append(reason)
-        elif UNNUMBERED_EXEMPTION.match(line):
-            problems.append(f"issue の参照がない `MBT 対象外` の行: {line.strip()}")
-        elif match := CLAIM.match(line):
+        normalized = BOLD_PREFIX.sub(r"\1\2\3", line)
+        if match := EXEMPTION.match(normalized):
+            exemptions.setdefault(int(match[1]), []).append(match[2].strip())
+        elif UNNUMBERED_EXEMPTION.match(normalized):
+            problems.append(f"issue の参照がない `MBT 対象外` / `MBT Exempt` の行: {line.strip()}")
+        elif match := CLAIM.match(normalized):
             names = [name.strip("`'\"。.：:") for name in NAME_SEPARATORS.split(match[2].strip())]
             claims.setdefault(int(match[1]), []).extend(name for name in names if name)
     return Declarations(claims, exemptions, tuple(problems))
@@ -207,7 +208,7 @@ def judge(number, bug_issues, body, base, head):
         if names and reasons:
             verdicts.append(IssueVerdict(issue, "missing", ("`MBT #` と `MBT 対象外 #` の両方がある",)))
         elif reasons:
-            if all(reasons):
+            if all(reason.strip("* ") for reason in reasons):
                 verdicts.append(IssueVerdict(issue, "exempt", tuple(f"理由: {reason}" for reason in reasons)))
             else:
                 verdicts.append(IssueVerdict(issue, "missing", ("`MBT 対象外` に理由がない",)))
