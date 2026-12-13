@@ -132,6 +132,8 @@ Authority split:
 | Per-case exclusions, changing `kind` to `fixture` | Human only (run proposes) |
 | Modifying goal `nodes`, `requires`, `write_scope` | Human only |
 
+Manager instructions include three prohibitions: never mark a node `do_not_port`, never write outside `write_scope`, and never change the status of nodes outside the goal. If a `port` goal requires changes to test infrastructure, stop and report so a human can issue a `foundation` goal.
+
 *Addendum (2026-11-12)*: The original "~2 effective DGX concurrency" assumption was superseded by the measured fleet-wide budget of 16 (`docs/decisions/spark-operation-rules.md` §3). The 2-goal concurrency limit (Item 10) remains in place for write-conflict control on `actor`.
 
 ## 4. First Vertical Slice
@@ -212,4 +214,4 @@ On 2026-11-11, Items 1–19 were approved (Item 20 decided Yes on 2026-11-13: al
 ### Additional Decisions
 
 - **Classic before typed (2026-11-11)**: Build classic (`untyped`) first and `typed` on top, fixing the first vertical slice to `G0a`, `G0b`, `G0c`.
-- **`not_built` classification (2026-11-25)**: Added node status `not_built` and per-case `cases.not_built` (human-approved with `reason` and Rust `alternative`), updating Items 9 and 16. First applied to `PFBuilderTest` and `MatchBuilderTest` (`docs/goals/issue-145-partial-function-builders.md`).
+- **`not_built` classification (2026-11-25)**: Added node status `not_built` and per-case `cases.not_built` for cases where upstream tests verify a source-language helper itself and Rust language features, the standard library, or existing public APIs preserve the observable behavior—recorded case by case with `reason`, Rust `alternative`, and human approval (full definition and eligibility criteria in `ledger-schema-draft.md`), updating Items 9 and 16. First applied to `PFBuilderTest` and `MatchBuilderTest` (`docs/goals/issue-145-partial-function-builders.md`).

@@ -43,7 +43,7 @@ Benefits:
 
 Remaining weaknesses (shared with Plan A):
 
-- Cross-crate internal helpers become public APIs; mitigate with deliberate public surfaces and `#[doc(hidden)] pub` conventions checked by `syn-check`.
+- Cross-crate internal helpers become public APIs; mitigate with deliberate public surfaces and `#[doc(hidden)] pub` conventions (a candidate rule for `syn-check`).
 - Coarse Pekko modules (e.g., `distributed-data`: 53,210 lines in 27 files) are organized via internal module structure first and split later if needed.
 
 ## Relationship to Other Decisions
