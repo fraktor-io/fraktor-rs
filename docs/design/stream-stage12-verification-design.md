@@ -1,82 +1,84 @@
-# stream 段 12 検証設計書：stream-typed 順方向仕様鎖・クリーンルーム Quint・MBT・Lean 4 引き継ぎ契約（#1903）
+# Stream stage 12 verification design: stream-typed forward spec chain, clean-room Quint, MBT, and Lean 4 handoff contract (#1903)
 
-- **対象 Issue**: `#1903`（親: `#1842`、`docs/design/stream-port-plan.md` 段 12）
-- **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- **対象範囲**: 段 12A（順方向仕様鎖 3 ドメイン・クリーンルーム Quint 3 仕様・`quint-verify/*.json`・`fraktor-stream-typed` クレート構成および Lean 4 検証設計）から段 12B（実装＋Lean 4＋MBT＋Pekko Spec 移植）への引き継ぎ契約。
-- **段 12A の Lean 扱い**: `Lean 対象外`（厳格 4 類 ③：仕様・設計文書および登録 JSON のみ。製品 Rust コードを追加する段 12B 実装時に純粋ドメイン判定の Lean 4 証明を追加する）。
+English | [日本語](stream-stage12-verification-design.ja.md)
+
+- **Target issue**: `#1903` (parent: `#1842`, `docs/design/stream-port-plan.md` stage 12)
+- **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- **Scope**: Handoff contract from stage 12A (3-domain forward spec chain, 3 clean-room Quint specs, `quint-verify/*.json`, `fraktor-stream-typed` crate layout, and Lean 4 verification design) to stage 12B (implementation, Lean 4 proofs, MBT, and Pekko spec ports).
+- **Lean status for stage 12A**: Out of Lean scope (strict Category 3: specs, design docs, and registration JSON only; Lean 4 proofs for pure domain decisions are added in stage 12B alongside production Rust code).
 
 ---
 
-## 1. 3 ドメイン分割と 5 Spec（100% 割当）
+## 1. 3-domain split and 5 specs (100% assigned)
 
-| # | ドメイン名（`specs/requirements/`） | `domain_code` | `.qnt`（`crates/fraktor-stream-kernel/specs/`） | `mbt-replays/` | 主担当 Spec | 静的ケース数 |
+| # | Domain (`specs/requirements/`) | `domain_code` | `.qnt` (`crates/fraktor-stream-kernel/specs/`) | `mbt-replays/` | Primary specs | Static cases |
 |---:|---|---|---|---|---|---:|
-| 1 | `stream_stage12_actor_flow` | `TAF` | `stream_typed_actor_flow.qnt` | 段 12B で MBT の試験と一緒に登録 | `ActorFlowSpec`（9）、`MapAsyncPartitionedSpec`（22） | 31 |
-| 2 | `stream_stage12_actor_source_sink` | `TAS` | `stream_typed_actor_source_sink.qnt` | 段 12B で MBT の試験と一緒に登録 | `ActorSourceSinkSpec`（6） | 6 |
-| 3 | `stream_stage12_typed_materializer_pubsub` | `TMP` | `stream_typed_materializer_pubsub.qnt` | 段 12B で MBT の試験と一緒に登録 | `MaterializerForTypedSpec`（4）、`PubSubSpec`（2） | 6 |
-| — | **合計** | — | **3 `.qnt` ファイル** | **6 件（正 3・負 3、`selection_tracking_issue: 1903`）** | **5 Spec** | **43** |
+| 1 | `stream_stage12_actor_flow` | `TAF` | `stream_typed_actor_flow.qnt` | Registered with MBT tests in stage 12B | `ActorFlowSpec` (9), `MapAsyncPartitionedSpec` (22) | 31 |
+| 2 | `stream_stage12_actor_source_sink` | `TAS` | `stream_typed_actor_source_sink.qnt` | Registered with MBT tests in stage 12B | `ActorSourceSinkSpec` (6) | 6 |
+| 3 | `stream_stage12_typed_materializer_pubsub` | `TMP` | `stream_typed_materializer_pubsub.qnt` | Registered with MBT tests in stage 12B | `MaterializerForTypedSpec` (4), `PubSubSpec` (2) | 6 |
+| - | **Total** | - | **3 `.qnt` files** | **6 entries (3 positive, 3 negative, `selection_tracking_issue: 1903`)** | **5 specs** | **43** |
 
-- 全 5 Spec の `ledger/nodes.yaml` 状態は `unported`。`MapAsyncPartitionedSpec.scala`（`stream-typed-tests`）は ScalaTest `AnyFlatSpec`（`it should "..." in {`）形式のため `trace_snapshot.spec_cases` および現行 `ledger/nodes.yaml` では 0 件計上（`#1846` の数え直し対象、`GAP-TAF-001` に記載）。
-- `stream-typed` 配下の Java DSL 3 ファイル（`ActorFlowCompileTest.java`・`ActorSourceSinkCompileTest.java`・`CustomGuardianAndMaterializerTest.java`）は 2026-12-09 オーナー承認（`bundle-1-javadsl`）の条件付き除外対象であり、段 12B で Rust 単一 DSL のコンパイル結合試験と独自 2 ケース代替試験を実装して閉じる。
-- 先行依存 GAP:
-  - 段 9 `#1898`: `Flow.watch`・`Source.actorRef`/`actorRefWithAck`・`Sink.actorRef`/`actorRefWithAck`
-  - actor 側 `#1881`（`ClassicActorSystemProvider`）・`#1882`（typed/classic 公開 adapter `to_classic`/`to_typed`）・`#1776`（`pattern.extended.ask` に当たる `ExplicitAsk`）
+- All 5 specs have status `unported` in `ledger/nodes.yaml`. Because `MapAsyncPartitionedSpec.scala` (`stream-typed-tests`) uses ScalaTest `AnyFlatSpec` (`it should "..." in {`), `trace_snapshot.spec_cases` and the current `ledger/nodes.yaml` count it as 0 (scheduled for recount under `#1846`, recorded in `GAP-TAF-001`).
+- The 3 Java DSL files under `stream-typed` (`ActorFlowCompileTest.java`, `ActorSourceSinkCompileTest.java`, `CustomGuardianAndMaterializerTest.java`) are conditionally excluded under the 2026-12-09 owner approval (`bundle-1-javadsl`) and are closed in stage 12B with Rust single-DSL compile integration tests and 2 substitute cases.
+- Prerequisite GAPs:
+  - Stage 9 `#1898`: `Flow.watch`, `Source.actorRef`/`actorRefWithAck`, `Sink.actorRef`/`actorRefWithAck`
+  - Actor-side `#1881` (`ClassicActorSystemProvider`), `#1882` (typed/classic public adaptors `to_classic`/`to_typed`), `#1776` (`ExplicitAsk` matching `pattern.extended.ask`)
 
 ---
 
-## 2. `fraktor-stream-typed` クレート構成とモジュール設計（段 12B 実装契約）
+## 2. `fraktor-stream-typed` crate layout and module design (stage 12B implementation contract)
 
-`docs/design/stream-port-plan.md` §1.1・§1.5 に従い、段 12B で `crates/fraktor-stream-typed` を新規作成する（`no_std + alloc`、依存は `fraktor-stream-kernel` と `fraktor-actor-typed` のみ。`parking_lot`・再エクスポート・`syn-check: allow` は禁止）。
+Following `docs/design/stream-port-plan.md` §1.1 and §1.5, stage 12B creates `crates/fraktor-stream-typed` (`no_std + alloc`, depending only on `fraktor-stream-kernel` and `fraktor-actor-typed`; zero `parking_lot`, zero re-exports, zero `syn-check: allow`).
 
-| モジュール（`crates/fraktor-stream-typed/src/`） | 主な公開型・API（1 型 1 ファイル） | 原典 Pekko v2.0.0 |
+| Module (`crates/fraktor-stream-typed/src/`) | Primary public types and APIs (one type per file) | Upstream Pekko v2.0.0 |
 |---|---|---|
-| `actor_flow` | `ActorFlow`（`ask`・`ask_with_context`・`ask_with_status`・`ask_with_status_and_context`、既定 `parallelism = 2`） | `stream-typed/.../scaladsl/ActorFlow.scala:31-214` |
-| `actor_source` | `ActorSource`（`actor_ref`・`actor_ref_with_backpressure`） | `stream-typed/.../scaladsl/ActorSource.scala:24-108` |
-| `actor_sink` | `ActorSink`（`actor_ref`・`actor_ref_with_backpressure`［固定 ack / 任意 ack］） | `stream-typed/.../scaladsl/ActorSink.scala:24-114` |
-| `pub_sub` | `PubSub`（`source`・`sink`、`Topic::Subscribe` / `Topic::Publish` 橋渡し） | `stream-typed/.../scaladsl/PubSub.scala:29-74` |
-| `materializer` | `TypedMaterializer`（`ClassicActorSystemProvider`・`ClassicActorContextProvider` 経由の既定/カスタム/アクター束縛生成） | `stream/.../Materializer.scala:204-290` |
+| `actor_flow` | `ActorFlow` (`ask`, `ask_with_context`, `ask_with_status`, `ask_with_status_and_context`, default `parallelism = 2`) | `stream-typed/.../scaladsl/ActorFlow.scala:31-214` |
+| `actor_source` | `ActorSource` (`actor_ref`, `actor_ref_with_backpressure`) | `stream-typed/.../scaladsl/ActorSource.scala:24-108` |
+| `actor_sink` | `ActorSink` (`actor_ref`, `actor_ref_with_backpressure` [fixed ack / custom ack]) | `stream-typed/.../scaladsl/ActorSink.scala:24-114` |
+| `pub_sub` | `PubSub` (`source`, `sink`, bridging `Topic::Subscribe` / `Topic::Publish`) | `stream-typed/.../scaladsl/PubSub.scala:29-74` |
+| `materializer` | `TypedMaterializer` (default, custom, and actor-bound creation via `ClassicActorSystemProvider` and `ClassicActorContextProvider`) | `stream/.../Materializer.scala:204-290` |
 
-- `Arc` はスレッド境界のみに限定し、ロック保持中のコールバック呼び出し・外部値 `drop` を禁止する（`syn-check` `lock-callback` 準拠）。
-- `mbt-replays/stream-typed-*.json` は段 12A では登録しない。MBT のトレースのゲート（`scripts/check_mbt_gate_traces.py`、#2421）は、Quint のトレースを読む MBT の試験が無い登録を落とすため、3 仕様の正の再生と負の対照（計 6 件）は段 12B で `*_mbt_test.rs` と一緒に登録し、`specs/requirements/stream_stage12_*/links.yaml` の `mbt_replays` もそのときに埋める。
-- `MapAsyncPartitioned` 本体ステージは `fraktor-stream-kernel` 側（段 6 基盤）に置き、`stream-typed-tests/MapAsyncPartitionedSpec` の 22 ケースを `fraktor-stream-typed/tests/` で typed `ActorSystem` 上の結合試験として移植する。
+- Restrict `Arc` to thread boundaries only, and prohibit callback invocation or dropping external values while holding a lock (`syn-check` `lock-callback` compliance).
+- `mbt-replays/stream-typed-*.json` are not registered in stage 12A. Because the MBT trace gate (`scripts/check_mbt_gate_traces.py`, `#2421`) rejects registrations lacking MBT tests that read Quint traces, the 3 positive and 3 negative registrations (6 total) are added alongside `*_mbt_test.rs` in stage 12B, and `mbt_replays` in `specs/requirements/stream_stage12_*/links.yaml` is populated then.
+- The core `MapAsyncPartitioned` stage lives in `fraktor-stream-kernel` (stage 6 foundation), while the 22 cases of `stream-typed-tests/MapAsyncPartitionedSpec` are ported as integration tests on typed `ActorSystem` in `fraktor-stream-typed/tests/`.
 
 ---
 
-## 3. Rust 固有異常遷移 3 観点の反映（2026-12-10 オーナー承認）
+## 3. Incorporating the 3 Rust-specific abnormal transition aspects (owner-approved 2026-12-10)
 
-| `.qnt` 仕様 | ① `pop` 後〜完了前の `in-flight`/`deferred` | ② キュー投入後の未実行 `Drop` | ③ コールバック内の再入 |
+| `.qnt` spec | (1) `in-flight` / `deferred` between `pop` and completion | (2) Unexecuted `Drop` after enqueue | (3) Callback reentrancy |
 |---|---|---|---|
-| `stream_typed_actor_flow.qnt` | 2 スロット（`slot1State`/`slot2State`）で逆順応答（`replyAsk2BeforeAsk1`）と投入順放出・文脈対応を直接追跡、`upstreamComplete` は全スロット完了まで待機、終了後遅延応答 `lateReplyIgnoredAfterTerminal` 無視 | `downstreamCancel` / `targetActorTerminates` / `ask1TimeoutFailure`（Stop 時）で未完了スロットを全件破棄し終了後放出を禁止 | `enterReplyCallbackAsk1`（`callbackDepth: 0 -> 1`）→ `deferReentrantReplyAsk2` → `exitReplyCallbackEmitAsk1` で到達可能な再入直列化とスロット別完了回数 `<= 1` を検証 |
-| `stream_typed_actor_source_sink.qnt` | `sourceEnqueueBuffered`（上限 2 到達）・`sourceEnqueueBackpressure`・`sourceSendBeforeAckFails`（ack 前送信失敗）・`sinkState == "awaiting_init_ack" \| "awaiting_elem_ack"` で背圧プロトコルを検証 | `sourceCancelDrop` / `sourceMatchFailure` / `sourceMatchCompleteImmediately` で未配送バッファ破棄＋実体化アクター停止、`sinkTargetTerminates` でストリームキャンセル | `sinkReentrantAckSerialized` で同期再入 ack を直列化し `reentrantDoubleSend` を防止 |
-| `stream_typed_materializer_pubsub.qnt` | `pubSubSourceState == "subscribing"` 中の発行は **この source 自身の購読状態にのみ適用する単一 source モデル（同じ Topic に他の購読者がいない前提）** として `deadLetters` 扱いとする（他購読者への配送規則は本モデル対象外・段 12B で別途定義） | `boundActorStops` で束縛ストリーム強制終了、`pubSubSourceCancel` で未配送バッファ破棄＋購読解除、満杯時発行は `pubSubDroppedOnOverflow` へ計上、`topicActorStops` 後はバッファ状態に関わらず `deadLetters` へ計上 | `reentrantStopIdempotent` で再入停止通知を冪等にし `reentrantDoubleAbrupt` を防止 |
+| `stream_typed_actor_flow.qnt` | Tracks out-of-order replies (`replyAsk2BeforeAsk1`), insertion-order emission, and context pairing directly across 2 slots (`slot1State`/`slot2State`); `upstreamComplete` waits until all slots finish; ignores late replies after termination (`lateReplyIgnoredAfterTerminal`) | `downstreamCancel`, `targetActorTerminates`, and `ask1TimeoutFailure` (under `Stop`) discard all incomplete slots and prohibit emission after termination | Verifies reachable reentrancy serialization (`enterReplyCallbackAsk1` with `callbackDepth: 0 -> 1` -> `deferReentrantReplyAsk2` -> `exitReplyCallbackEmitAsk1`) and per-slot completion count `<= 1` |
+| `stream_typed_actor_source_sink.qnt` | Verifies backpressure protocol via `sourceEnqueueBuffered` (reaching cap 2), `sourceEnqueueBackpressure`, `sourceSendBeforeAckFails` (failure on send before ack), and `sinkState == "awaiting_init_ack" \| "awaiting_elem_ack"` | `sourceCancelDrop`, `sourceMatchFailure`, and `sourceMatchCompleteImmediately` discard undelivered buffers and stop the materialized actor; `sinkTargetTerminates` cancels the stream | `sinkReentrantAckSerialized` serializes synchronous reentrant acks and prevents `reentrantDoubleSend` |
+| `stream_typed_materializer_pubsub.qnt` | Publications while `pubSubSourceState == "subscribing"` go to `deadLetters` under **a single-source model applying only to this source's own subscription state (assuming no other subscribers on the same `Topic`)** (multi-subscriber delivery rules are outside this model and defined separately in stage 12B) | `boundActorStops` abruptly terminates bound streams; `pubSubSourceCancel` discards undelivered buffers and unsubscribes; publications when full increment `pubSubDroppedOnOverflow`; after `topicActorStops`, publications go to `deadLetters` regardless of buffer state | `reentrantStopIdempotent` makes reentrant stop notifications idempotent and prevents `reentrantDoubleAbrupt` |
 
 ---
 
-## 4. Lean 4 ドメイン検証設計（段 12B 引き継ぎ対象）
+## 4. Lean 4 domain verification design (stage 12B handoff targets)
 
-`stream-typed` の大部分は classic stream ステージと typed `ActorRef` / `ActorSystem` / `Topic` の薄い型アダプタ層だが、状態遷移・境界判定は `fraktor-stream-kernel-domain`（または段 12B で pure 判定モジュール切り出し）として Lean 4 で証明する（`sorry 0`）。
+Although most of `stream-typed` is a thin typed adapter layer over classic stream stages and typed `ActorRef` / `ActorSystem` / `Topic`, state transitions and boundary decisions are extracted into `fraktor-stream-kernel-domain` (or pure decision modules in stage 12B) and proved in Lean 4 (`sorry 0`).
 
-| 対象モジュール（段 12B） | 翻訳元 `.qnt` | 定理数 | 主な定理対象 |
+| Target module (stage 12B) | Source `.qnt` | Theorems | Main theorem targets |
 |---|---|---:|---|
-| `typed_ask_policy` | `stream_typed_actor_flow.qnt`（`timeoutMappedToTimeoutException`・`ask1TimeoutFailure`・`completeAsk1StatusError`・`enableResumeSupervision` 反映済み） | 3 | `parallelism >= 1` 検証、`AskTimeoutException -> TimeoutException` / `StatusReply` 写像および Stop/Resume 監督決定性、終了状態での遅延応答破棄 |
-| `typed_ack_protocol` | `stream_typed_actor_source_sink.qnt`（`sourceRejectBackpressureOverflow`・`sourceBackpressureOverflowRejected`・`sourceSendBeforeAckFails`・`sourceMatchCompleteImmediately` 反映済み） | 3 | `OverflowStrategy::Backpressure` 拒否、`ActorSink` の `Init -> Ack -> Elem` と `ActorSource` 背圧 ack 前受信失敗の遷移合法性、終了通知高々 1 回性 |
-| `typed_pubsub_accounting` | `stream_typed_materializer_pubsub.qnt`（`pubSubConservation`［overflow 破棄含む］反映済み） | 2 | `PubSub` の `delivered + buffered + dropped_cancel + dropped_overflow + dead_letters == published` 保存則、束縛 Materializer 停止の冪等性 |
+| `typed_ask_policy` | `stream_typed_actor_flow.qnt` (reflects `timeoutMappedToTimeoutException`, `ask1TimeoutFailure`, `completeAsk1StatusError`, `enableResumeSupervision`) | 3 | `parallelism >= 1` validation; `AskTimeoutException -> TimeoutException` / `StatusReply` mapping and `Stop`/`Resume` supervision determinism; discarding late replies in terminal state |
+| `typed_ack_protocol` | `stream_typed_actor_source_sink.qnt` (reflects `sourceRejectBackpressureOverflow`, `sourceBackpressureOverflowRejected`, `sourceSendBeforeAckFails`, `sourceMatchCompleteImmediately`) | 3 | `OverflowStrategy::Backpressure` rejection; transition legality for `ActorSink` `Init -> Ack -> Elem` and `ActorSource` failure on pre-ack backpressure receive; at-most-once terminal notification |
+| `typed_pubsub_accounting` | `stream_typed_materializer_pubsub.qnt` (reflects `pubSubConservation`, including overflow drops) | 2 | `PubSub` conservation law `delivered + buffered + dropped_cancel + dropped_overflow + dead_letters == published`; idempotence of bound `Materializer` stop |
 
-- **厳格 4 類による `Lean 対象外`（段 12B 実装時）**:
-  - ① 並行・非同期配送：`ActorRef.tell`・`ExplicitAsk` の実アクター間配送・`Watch` 監視・`Topic` への並行発行。
-  - ④ 薄い型委譲：`ActorFlow.ask`→`Flow.watch.mapAsync.mapError`、`ActorSource`/`ActorSink`→classic `Source.actorRef`/`Sink.actorRefWithAck` への型変換クロージャ、`PubSub.source`/`sink` の `Topic.Subscribe`/`Topic.Publish` 委譲。
+- **Out of Lean scope (strict 4-category policy, stage 12B implementation)**:
+  - Category 1 (concurrency and async delivery): `ActorRef.tell`, `ExplicitAsk` cross-actor delivery, `Watch` monitoring, and concurrent publishing to `Topic`.
+  - Category 4 (thin type delegation): `ActorFlow.ask` -> `Flow.watch.mapAsync.mapError`, type-conversion closures from `ActorSource`/`ActorSink` to classic `Source.actorRef`/`Sink.actorRefWithAck`, and `PubSub.source`/`sink` delegation to `Topic.Subscribe`/`Topic.Publish`.
 
 ---
 
-## 5. 段 12A 検証実測記録（Apalache 48s 上限・負の対照ミュータント）
+## 5. Stage 12A verification measurements (Apalache 48s budget and negative-control mutants)
 
-全 3 仕様について `heavy-queue run --kind apalache -- timeout 300 quint verify --max-steps=6 --invariant=invariant` および `--step=mutantStep` を実測した。
+All 3 specs were measured with `heavy-queue run --kind apalache -- timeout 300 quint verify --max-steps=6 --invariant=invariant` and `--step=mutantStep`.
 
-`stream_typed_actor_flow.qnt` は失敗遷移を含む全遷移で深さ 10 を探索すると Quint Verify の打ち切り（90 秒）を超える（Spark で 94 秒）。そこで本体は `full_max_steps=8` で全遷移を検査する。3 件目の放出には最低 9 遷移が要るため、失敗遷移を除いた遷移（投入・パーティション待ち・再入つき応答・遅延応答・放出・上流完了・ドレイン完了）を同じ `invariant` で深さ 10 まで探索する `stream_typed_actor_flow_ordering.qnt` を別に登録した。ordering 側で `--invariant="flow::emittedCount < 3"` を検査すると State 9 で反例が出るので、3 件目の放出に到達していることを確かめた。ordering 側が本体の `run` を取り込まないよう、本体の状態・遷移・不変条件は `stream_typed_actor_flow_model` モジュールに置き、`run` はそれを取り込む `stream_typed_actor_flow` モジュールに置いた。
+Exploring `stream_typed_actor_flow.qnt` to depth 10 with all transitions (including failure transitions) exceeds the 90s Quint Verify cutoff (94s on Spark). The main spec therefore runs with `full_max_steps=8` over all transitions. Because emitting a third element requires at least 9 transitions, `stream_typed_actor_flow_ordering.qnt` is registered separately to check the same `invariant` to depth 10 across non-failure transitions (enqueue, partition wait, reentrant reply, delayed reply, emit, upstream complete, drain complete). Checking `--invariant="flow::emittedCount < 3"` on the ordering spec produces a counterexample at State 9, confirming that the third emission is reached. To prevent the ordering spec from importing the main `run`s, shared state, transitions, and invariants live in `stream_typed_actor_flow_model`, while `run`s live in `stream_typed_actor_flow`.
 
-| `.qnt` 仕様 | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache ミュータント (`--step=mutantStep`) | 破綻不変条件・反例ステップ |
+| `.qnt` spec | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache mutant (`--step=mutantStep`) | Violated invariant and counterexample step |
 |---|---:|---:|---:|---|
-| `stream_typed_actor_flow.qnt` | 17 passing | `[ok]` 10.57s（`full_max_steps=8`: Spark で 32.04s） | `[violation]` 5.91s (5912ms) | `bugExceedParallelism` → State 2 で `inFlightWithinParallelism` 破綻 |
-| `stream_typed_actor_flow_ordering.qnt` | 1 passing | `full_max_steps=10`: Spark で `[ok]` 25.13s | `[violation]` 6.12s（Spark、`max_steps=10`） | `bugExceedParallelism` → State 2 で `inFlightWithinParallelism` 破綻 |
-| `stream_typed_actor_source_sink.qnt` | 14 passing | `[ok]` 4.19s (4187ms) | `[violation]` 3.87s (3867ms) | `bugSinkSendBeforeInitOrAck` → State 1 で `sinkInitPrecedesElements` / `sinkBackpressureAckObeyed` 破綻 |
-| `stream_typed_materializer_pubsub.qnt` | 10 passing | `[ok]` 3.89s (3887ms) | `[violation]` 3.61s (3614ms) | `bugKeepBoundStreamsAliveAfterActorStop` → State 2 で `deadBoundActorStopsMaterializerAndStreams` 破綻 |
+| `stream_typed_actor_flow.qnt` | 17 passing | `[ok]` 10.57s (`full_max_steps=8`: 32.04s on Spark) | `[violation]` 5.91s (5912ms) | `bugExceedParallelism` -> `inFlightWithinParallelism` violated at State 2 |
+| `stream_typed_actor_flow_ordering.qnt` | 1 passing | `full_max_steps=10`: `[ok]` 25.13s on Spark | `[violation]` 6.12s (Spark, `max_steps=10`) | `bugExceedParallelism` -> `inFlightWithinParallelism` violated at State 2 |
+| `stream_typed_actor_source_sink.qnt` | 14 passing | `[ok]` 4.19s (4187ms) | `[violation]` 3.87s (3867ms) | `bugSinkSendBeforeInitOrAck` -> `sinkInitPrecedesElements` / `sinkBackpressureAckObeyed` violated at State 1 |
+| `stream_typed_materializer_pubsub.qnt` | 10 passing | `[ok]` 3.89s (3887ms) | `[violation]` 3.61s (3614ms) | `bugKeepBoundStreamsAliveAfterActorStop` -> `deadBoundActorStopsMaterializerAndStreams` violated at State 2 |
