@@ -25,7 +25,7 @@ use std::{
     mpsc, Arc, Condvar, Mutex,
   },
   task::{Context, Poll, Waker},
-  thread,
+  thread::{self, ThreadId},
   time::{Duration, Instant},
 };
 
@@ -40,7 +40,8 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::DispatcherPrerequisites,
   event::EventClass,
-  message::Message,
+  executor::ShardBoundary,
+  message::{Envelope, Message},
 };
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use fraktor_actor_typed::{
@@ -49,7 +50,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   props::Props as TypedProps,
 };
-use no_std_reentry_verify::LocalBoundary;
+use no_std_reentry_verify as _;
 use serde::Deserialize;
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -100,17 +101,19 @@ impl WakeSignalFactory for CondvarSignalFactory {
 
 type PoolTask = Box<dyn FnOnce() + Send>;
 type GatePair = (mpsc::Sender<()>, mpsc::Receiver<()>);
+/// The thread that armed the gate: only its own dispatch is held there.
+type GateOwner = Arc<Mutex<Option<ThreadId>>>;
 
 struct GatedPoolExecutor {
   tx: Mutex<Option<mpsc::Sender<PoolTask>>>,
   async_mode: AtomicBool,
   stopping: AtomicBool,
-  gate_armed: Arc<AtomicBool>,
+  gate_armed: GateOwner,
   gate: Mutex<Option<GatePair>>,
 }
 
 impl GatedPoolExecutor {
-  fn new(workers: usize, gate_armed: Arc<AtomicBool>, gate: GatePair) -> Arc<Self> {
+  fn new(workers: usize, gate_armed: GateOwner, gate: GatePair) -> Arc<Self> {
     let (tx, rx) = mpsc::channel::<PoolTask>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..workers {
@@ -141,7 +144,8 @@ impl TaskExecutor for GatedPoolExecutor {
       task();
       return;
     }
-    if self.gate_armed.swap(false, Ordering::SeqCst) {
+    let current = thread::current().id();
+    if self.gate_armed.lock().unwrap().take_if(|owner| *owner == current).is_some() {
       if let Some((entered, release)) = self.gate.lock().unwrap().take() {
         let _sent = entered.send(());
         release.recv_timeout(dilated(LIMIT)).expect("poller creation gate was not released");
@@ -173,8 +177,10 @@ impl TrackedFuture {
 impl Future for TrackedFuture {
   type Output = Result<&'static str, &'static str>;
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    self.shared.polls.fetch_add(1, Ordering::SeqCst);
+    // Counted under the lock, so a test thread that sees the poll also sees
+    // the waker it left.
     let mut guard = self.state.lock().unwrap();
+    self.shared.polls.fetch_add(1, Ordering::SeqCst);
     if let Some(value) = guard.0.take() {
       Poll::Ready(Ok(value))
     } else {
@@ -203,6 +209,32 @@ struct Shared {
   actor_b_path: Mutex<Option<ActorPath>>,
 }
 
+/// A boundary that reports the platform's monotonic clock, so that the
+/// system's scheduler advances when the host drives it.
+struct ClockBoundary(Instant);
+
+impl ShardBoundary for ClockBoundary {
+  fn post(&self, _envelope: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(self.0.elapsed())
+  }
+}
+
 struct DeadLetterCounter(Arc<Shared>);
 
 impl Actor for DeadLetterCounter {
@@ -217,10 +249,17 @@ impl Actor for DeadLetterCounter {
   }
 }
 
-fn creator_behavior(gate_armed: Arc<AtomicBool>, done_tx: mpsc::Sender<()>) -> Behavior<bool> {
+/// Actor A arms the gate and creates the poller only once the test thread
+/// signals it, after its `tell` has returned: a dispatcher's executor hands
+/// a queued task over on whichever thread is already handing tasks over, so
+/// A's own dispatch of the poller actor reaches the gate on A's thread only
+/// while no other thread is inside the dispatcher.
+fn creator_behavior(gate_armed: GateOwner, go_rx: mpsc::Receiver<()>, done_tx: mpsc::Sender<()>) -> Behavior<bool> {
+  let go_rx = Mutex::new(go_rx);
   Behaviors::receive(move |ctx, create| {
     if create {
-      gate_armed.store(true, Ordering::SeqCst);
+      go_rx.lock().unwrap().recv_timeout(dilated(LIMIT)).expect("actor A was not signalled to create");
+      *gate_armed.lock().unwrap() = Some(thread::current().id());
       ctx.pipe_to_self(async { Ok::<(), ()>(()) }, |_| false);
       let _sent = done_tx.send(());
     }
@@ -289,6 +328,7 @@ struct DeferredHarness {
   actor_a: ActorRef<bool>,
   actor_b: ActorRef<ActorBCmd>,
   entered_rx: mpsc::Receiver<()>,
+  a_go_tx: Option<mpsc::Sender<()>>,
   release_tx: Option<mpsc::Sender<()>>,
   a_done_rx: mpsc::Receiver<()>,
   b_go_tx: Option<mpsc::Sender<()>>,
@@ -299,13 +339,13 @@ struct DeferredHarness {
 
 impl DeferredHarness {
   fn new() -> Self {
-    let gate_armed = Arc::new(AtomicBool::new(false));
+    let gate_armed = GateOwner::default();
     let ((entered_tx, entered_rx), (release_tx, release_rx)) = (mpsc::channel(), mpsc::channel());
     let pool = GatedPoolExecutor::new(3, Arc::clone(&gate_armed), (entered_tx, release_rx));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
-    let mut system = ActorSystem::with_setup("PipePollerMbt", Arc::new(LocalBoundary), setup);
+    let mut system = ActorSystem::with_setup("PipePollerMbt", Arc::new(ClockBoundary(Instant::now())), setup);
     let shared = Arc::new(Shared::default());
     let counted = Arc::clone(&shared);
     let counter = system.actor_of(ClassicProps::new(move || DeadLetterCounter(Arc::clone(&counted))));
@@ -313,12 +353,14 @@ impl DeferredHarness {
     pool.async_mode.store(true, Ordering::SeqCst);
 
     let ((a_done_tx, a_done_rx), (b_go_tx, b_go_rx)) = (mpsc::channel(), mpsc::channel());
+    let (a_go_tx, a_go_rx) = mpsc::channel();
     let ((b_after_pipe_tx, b_after_pipe_rx), (b_piped_tx, b_piped_rx)) = (mpsc::channel(), mpsc::channel());
-    let actor_a = system.spawn(creator_behavior(gate_armed, a_done_tx), "actor-a", &TypedProps::empty()).unwrap();
+    let actor_a =
+      system.spawn(creator_behavior(gate_armed, a_go_rx, a_done_tx), "actor-a", &TypedProps::empty()).unwrap();
     let behavior_b = actor_b_behavior(Arc::clone(&shared), b_go_rx, b_after_pipe_rx, b_piped_tx);
     let actor_b = system.spawn(behavior_b, "actor-b", &TypedProps::empty()).unwrap();
     *shared.actor_b_path.lock().unwrap() = Some(actor_b.path().clone());
-    Self::wait_until(|| shared.starts.load(Ordering::SeqCst) == 1, "actor B did not start");
+    Self::wait_until(Some(&mut system), || shared.starts.load(Ordering::SeqCst) == 1, "actor B did not start");
 
     Self {
       system: Some(system),
@@ -327,6 +369,7 @@ impl DeferredHarness {
       actor_a,
       actor_b,
       entered_rx,
+      a_go_tx: Some(a_go_tx),
       release_tx: Some(release_tx),
       a_done_rx,
       b_go_tx: Some(b_go_tx),
@@ -356,9 +399,14 @@ impl DeferredHarness {
     self.pool.shutdown();
   }
 
-  fn wait_until(mut cond: impl FnMut() -> bool, msg: &str) {
+  /// Waits until `cond` holds, running the scheduler work whose time has
+  /// come meanwhile, as a host without a scheduler thread drives it.
+  fn wait_until(mut system: Option<&mut ActorSystem>, mut cond: impl FnMut() -> bool, msg: &str) {
     let (start, limit) = (Instant::now(), dilated(LIMIT));
     while !cond() {
+      if let Some(system) = system.as_deref_mut() {
+        system.run_until_idle();
+      }
       assert!(start.elapsed() < limit, "{msg}");
       thread::sleep(Duration::from_millis(1));
     }
@@ -387,6 +435,7 @@ impl DeferredHarness {
         self.future_b = Some(Arc::clone(&state_b));
         self.actor_b.tell(ActorBCmd::PipeDeferred(state_b));
         self.actor_a.tell(true);
+        Self::signal_once(&mut self.a_go_tx);
         self.entered_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not enter poller creation");
         self.b_go_tx.take().unwrap().send(()).unwrap();
         self.b_piped_rx.recv_timeout(dilated(LIMIT)).expect("actor B blocked while poller was creating");
@@ -395,18 +444,23 @@ impl DeferredHarness {
         let prev = self.shared.starts.load(Ordering::SeqCst);
         self.actor_b.tell(ActorBCmd::Fail);
         Self::signal_once(&mut self.b_after_pipe_tx);
-        Self::wait_until(|| self.shared.starts.load(Ordering::SeqCst) == prev + 1, "actor B did not restart");
+        Self::wait_until(
+          self.system.as_mut(),
+          || self.shared.starts.load(Ordering::SeqCst) == prev + 1,
+          "actor B did not restart",
+        );
       },
       | "stopActor" => {
         self.actor_b.tell(ActorBCmd::Stop);
         Self::signal_once(&mut self.b_after_pipe_tx);
-        Self::wait_until(|| self.shared.stopped.load(Ordering::SeqCst), "actor B did not stop");
+        Self::wait_until(self.system.as_mut(), || self.shared.stopped.load(Ordering::SeqCst), "actor B did not stop");
       },
       | "pollerCreationCompletes" => {
         Self::signal_once(&mut self.b_after_pipe_tx);
         Self::signal_once(&mut self.release_tx);
         self.a_done_rx.recv_timeout(dilated(LIMIT)).expect("actor A did not finish poller creation");
         Self::wait_until(
+          self.system.as_mut(),
           || self.shared.polls.load(Ordering::SeqCst) >= 1,
           "deferred pipe was not polled on completion",
         );
@@ -422,6 +476,7 @@ impl DeferredHarness {
           waker.wake();
         }
         Self::wait_until(
+          self.system.as_mut(),
           || {
             self.shared.live.load(Ordering::SeqCst) == 0
               && (self.shared.handled.lock().unwrap().len() == 1
@@ -433,7 +488,11 @@ impl DeferredHarness {
       | "stopSystem" => {
         self.pool.stopping.store(true, Ordering::SeqCst);
         self.stop();
-        Self::wait_until(|| self.shared.live.load(Ordering::SeqCst) == 0, "deferred future leaked on system stop");
+        Self::wait_until(
+          None,
+          || self.shared.live.load(Ordering::SeqCst) == 0,
+          "deferred future leaked on system stop",
+        );
       },
       | other => panic!("unexpected action: {other}"),
     }
