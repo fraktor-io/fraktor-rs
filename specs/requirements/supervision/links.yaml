@@ -392,11 +392,11 @@ source_cases:
 gaps:
   - id: GAP-SUP-005
     kind: missing-in-quint
-    issue: "#724"
+    issue: "#28"
     note: システムメッセージ処理中の NonFatal 例外（decider 送出）で後続システムメッセージを失わない振る舞いがどの .qnt にも無い
   - id: GAP-SUP-008
     kind: partial-in-quint
-    issue: "#2509"
+    issue: "#111"
     note: >-
       death_watch.qnt の restartSilentUntilRetryLimitTest は上限超過で外部監視者への通知を再生する。
       SupervisorHierarchySpec.scala:792-815 のように監督自身が監視する経路を Quint と MBT に追加する。

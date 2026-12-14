@@ -721,13 +721,13 @@ source_cases:
 gaps:
 - id: GAP-STT-001
   kind: unported-stage6
-  issue: '#1893'
+  issue: '#75'
   note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6B/6C で実施
 - id: GAP-STT-003
   kind: cross-stage-dependency
-  issue: '#1891'
+  issue: '#74'
   note: TimeoutsSpec/TickSourceSpec の GraphDSL 利用ケースは段 5（#1891）依存
 - id: GAP-STT-004
   kind: cross-stage-dependency
-  issue: '#1895'
+  issue: '#76'
   note: FlowDelaySpec の groupBy 利用ケースは段 7（#1895）依存

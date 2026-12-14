@@ -428,8 +428,8 @@ source_cases:
   - SCN-SSR-002
 gaps:
 - id: GAP-SSR-001
-  issue: '#1893'
+  issue: '#75'
   reason: Source.future を用いる recoverWith ケースは段 6（#1893）で解決する
 - id: GAP-SSR-002
-  issue: '#1889'
+  issue: '#73'
   reason: Source.fromJavaStream を用いる JVM 固有ケース（FlowRecoverWithSpec:120）はオーナー除外伺い連動

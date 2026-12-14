@@ -403,6 +403,6 @@ source_cases:
   - SCN-SWL-003
 gaps:
 - id: GAP-SWL-001
-  issue: '#1889'
+  issue: '#73'
   reason: TakeWhile(predicate/inclusive)・DropWhile・DropRepeated の述語/等価判定は段 4D 実装時に詳細モデル・MBT
     へ接続する

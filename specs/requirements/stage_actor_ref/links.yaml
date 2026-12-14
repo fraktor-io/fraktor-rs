@@ -235,7 +235,7 @@ source_cases:
 gaps:
 - id: GAP-SSA-002
   kind: runtime-wiring
-  issue: '#1898'
+  issue: '#78'
   ears_ids:
   - EARS-SSA-009
   note: StageActor の親（ストリーム監督者）は段 9B の Rust 試験（stage_actor_ref_spec.rs）で stageActorParent == supervisor を確かめた。fraktor のインタプリタはアクターではなくホストが駆動する（6B-1 のタイマーと同じ制約）ので、interpreter != supervisor の照合はインタプリタをアクターに載せる段まで残す

@@ -424,5 +424,5 @@ source_cases:
 gaps:
 - id: GAP-SFR-003
   kind: cross-issue-dependency
-  issue: '#1893'
+  issue: '#75'
   note: respect backpressure は Source.repeat と throttle（ThrottleMode.Enforcing・Shaping）を使う。段 6（#1893）の後で移植する

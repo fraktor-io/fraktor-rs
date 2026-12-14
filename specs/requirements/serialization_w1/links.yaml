@@ -196,18 +196,18 @@ negative_control_runs:
     mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
 gaps:
   - id: GAP-SER-LATER-WAVES
-    issue: '#1759'
+    issue: '#65'
     reason: 段の表で W2・W5 または承認済みの JVM 固有差の記録に割り当てられたケース。
   - id: GAP-SER-PRIMITIVE-FORMATS
-    issue: '#1759'
+    issue: '#65'
     ears_ids: [EARS-SER-010, EARS-SER-011, EARS-SER-014, EARS-SER-015, EARS-SER-016, EARS-SER-017, EARS-SER-018, EARS-SER-019, EARS-SER-020, EARS-SER-021, EARS-SER-022]
     reason: ArrayUnderflow・Boolean フラグ・欠損値の純粋判定は primitive_serializer_bounds_and_null.qnt で検証する。残る段 W3 の状態を持たない値の往復・割り当て表照合は primitive_serializers_public_contract_test.rs の公開契約試験で検証する。
   - id: GAP-SER-STATELESS
-    issue: '#1759'
+    issue: '#65'
     ears_ids: [EARS-SER-004, EARS-SER-005, EARS-SER-006, EARS-SER-008, EARS-SER-009]
     reason: 型の割り当て、名前と型の照合、ペイロードとバッファの値は、原典由来の試験と Rust の性質の試験で確かめる。
   - id: GAP-SER-FACTORY-FAILURES
-    issue: '#1759'
+    issue: '#65'
     ears_ids: [EARS-SER-003, EARS-SER-007]
     reason: 未登録のファクトリ名とパニックは正のトレースで公開経路を照合する。変異は識別子の上書きと再入時の公開を検査する。
 source_cases:
