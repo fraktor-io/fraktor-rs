@@ -38,7 +38,7 @@ use serde::Deserialize;
 
 use crate::kernel::executor::{settle_attention::SettleAttention, system_lifecycle::SystemLifecycle};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{assert_rejects_mutants, pick_i64, run_mbt, TraceMutant};
+use crate::kernel::tests::{assert_rejects_mutants_with_start, pick_i64, run_mbt, TraceMutant};
 
 use std::io;
 const SPEC: &str = "../../crates/fraktor-actor/specs/termination_drive_handoff.qnt";
@@ -367,10 +367,22 @@ fn callbacks_owed_filtered_differs(model: &TerminationDriveHandoffState, rust: &
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn termination_drive_handoff_rejects_each_mutant() {
-  assert_rejects_mutants(
+  let is_trace_start = |step: &Step| {
+    matches!(
+      step.action_taken.as_str(),
+      "init"
+        | "initWith"
+        | "initDropWake"
+        | "initDropDrainSettle"
+        | "initDropOwed"
+        | "initDropBoundaryDrain"
+        | "initDropCallbacksOwed"
+        | "initCallbacksOwedFiltered"
+    )
+  };
+  assert_rejects_mutants_with_start(
     stringify!(termination_drive_handoff_matches_quint_spec),
     SPEC,
-    None,
     (SEED, SAMPLES, STEPS),
     &[
       Mutant {
@@ -386,15 +398,15 @@ fn termination_drive_handoff_rejects_each_mutant() {
         differs: drop_callbacks_owed_differs,
       },
     ],
+    is_trace_start,
     TerminationDriveHandoffDriver::default,
   );
   // Only a drive that starts callbacks after it found its stage incomplete,
   // while a pool thread completes it, tells this mutant apart: it takes more
   // traces to reach.
-  assert_rejects_mutants(
+  assert_rejects_mutants_with_start(
     stringify!(termination_drive_handoff_matches_quint_spec),
     SPEC,
-    None,
     (SEED, NESTED_SAMPLES, STEPS),
     &[Mutant {
       name: "callbacks-owed-filtered",
@@ -402,6 +414,7 @@ fn termination_drive_handoff_rejects_each_mutant() {
       to: "action init = initWith(\"callbacksOwedFiltered\")",
       differs: callbacks_owed_filtered_differs,
     }],
+    is_trace_start,
     TerminationDriveHandoffDriver::default,
   );
 }

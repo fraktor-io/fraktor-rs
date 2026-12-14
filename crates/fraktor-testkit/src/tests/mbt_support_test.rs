@@ -25,7 +25,7 @@ use std::{
   env,
   fmt::{self, Debug, Formatter},
   fs,
-  io::ErrorKind,
+  io::{self, ErrorKind},
   path::{Path, PathBuf},
   process,
   rc::Rc,
@@ -125,7 +125,13 @@ impl Mutant {
   }
 }
 
-/// The first state at which a replay differs from its model.
+/// Default trace-start predicate for specs whose initial action is `"init"` or
+/// `"Init"`.
+pub(super) fn default_trace_start(step: &Step) -> bool {
+  matches!(step.action_taken.as_str(), "init" | "Init")
+}
+
+/// The first state at which a trace differs from its model.
 struct Divergence {
   action: String,
   model: String,
@@ -133,15 +139,115 @@ struct Divergence {
   expected: bool,
 }
 
+pub(super) struct RejectionExpectation<'a, S> {
+  pub(super) at: Option<&'a str>,
+  pub(super) differs: fn(&S, &S) -> bool,
+  pub(super) is_trace_start: fn(&Step) -> bool,
+  pub(super) expected_traces: Option<usize>,
+}
+
 struct Observation<S> {
   action: String,
   differs: fn(&S, &S) -> bool,
-  divergence: Option<Divergence>,
+  is_trace_start: fn(&Step) -> bool,
+  traces_started: usize,
+  trace_diverged: bool,
+  divergences: Vec<Divergence>,
+}
+
+impl<S> Observation<S> {
+  fn new(differs: fn(&S, &S) -> bool, is_trace_start: fn(&Step) -> bool) -> Self {
+    Self {
+      action: String::new(),
+      differs,
+      is_trace_start,
+      traces_started: 0,
+      trace_diverged: false,
+      divergences: Vec::new(),
+    }
+  }
+
+  fn begin_step(&mut self, action: &str, starts_trace: bool) -> bool {
+    if self.traces_started == 0 || starts_trace {
+      self.traces_started += 1;
+      self.trace_diverged = false;
+    }
+    if self.trace_diverged {
+      return false;
+    }
+    self.action.clear();
+    self.action.push_str(action);
+    true
+  }
+
+  fn observe_state(&mut self, model: &S, implementation: &S)
+  where
+    S: Debug + PartialEq,
+  {
+    if !self.trace_diverged && model != implementation {
+      let divergence = Divergence {
+        action: self.action.clone(),
+        model: format!("{model:#?}"),
+        implementation: format!("{implementation:#?}"),
+        expected: (self.differs)(model, implementation),
+      };
+      self.divergences.push(divergence);
+      self.trace_diverged = true;
+    }
+  }
+
+  fn verdict(
+    &self,
+    name: &str,
+    at: Option<&str>,
+    expected_traces: Option<usize>,
+    replay_result: Result,
+  ) -> result::Result<(), String> {
+    let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
+    if let Err(error) = replay_result {
+      return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error}`"));
+    }
+    if let Some(expected) = expected_traces {
+      if self.traces_started < expected {
+        return Err(format!(
+          "{name}: expected at least {expected} traces, observed {} trace starts; pass an explicit trace-start predicate",
+          self.traces_started
+        ));
+      }
+    }
+    if self.divergences.is_empty() {
+      return Err(format!(
+        "{name}: expected a rejection{expected_at}, but all {} trace(s) matched the model",
+        self.traces_started
+      ));
+    }
+    let mut unexpected: Vec<String> = self
+      .divergences
+      .iter()
+      .filter(|divergence| !(at.is_none_or(|action| divergence.action == action) && divergence.expected))
+      .map(|divergence| {
+        format!(
+          "after {}\nmodel: {}\nimplementation: {}",
+          divergence.action, divergence.model, divergence.implementation
+        )
+      })
+      .collect();
+    if unexpected.is_empty() {
+      return Ok(());
+    }
+    unexpected.sort();
+    Err(format!(
+      "{name}: expected every failing trace to diverge{expected_at} on the named difference, but {}/{} failing trace(s) did not (first sorted mismatch {})",
+      unexpected.len(),
+      self.divergences.len(),
+      unexpected[0]
+    ))
+  }
 }
 
 /// `D` with each state compared through [`ObservedState`], which keeps the
-/// first divergence in the shared observation. This copies the one in the
-/// tests of `fraktor-actor`, which this crate cannot reach.
+/// first divergence of every failing trace so the verdict is independent of
+/// trace replay order.
 pub(crate) struct ObservedDriver<D: Driver> {
   driver: D,
   observation: Rc<RefCell<Observation<D::State>>>,
@@ -151,8 +257,15 @@ impl<D: Driver> Driver for ObservedDriver<D> {
   type State = ObservedState<D>;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.observation.borrow_mut().action.clone_from(&step.action_taken);
-    self.driver.step(step)
+    let should_run = {
+      let mut observation = self.observation.borrow_mut();
+      let starts_trace = (observation.is_trace_start)(step);
+      observation.begin_step(&step.action_taken, starts_trace)
+    };
+    if should_run {
+      self.driver.step(step)?;
+    }
+    Ok(())
   }
 
   fn config() -> quint_connect::Config {
@@ -163,7 +276,7 @@ impl<D: Driver> Driver for ObservedDriver<D> {
 /// A state of `D`. The runner compares the model's state, which has no
 /// observation, with the implementation's.
 pub(crate) struct ObservedState<D: Driver> {
-  state: D::State,
+  state: Option<D::State>,
   observation: Option<Rc<RefCell<Observation<D::State>>>>,
 }
 
@@ -175,74 +288,79 @@ impl<D: Driver> Debug for ObservedState<D> {
 
 impl<'de, D: Driver> Deserialize<'de> for ObservedState<D> {
   fn deserialize<De: Deserializer<'de>>(deserializer: De) -> result::Result<Self, De::Error> {
-    D::State::deserialize(deserializer).map(|state| Self { state, observation: None })
+    D::State::deserialize(deserializer).map(|state| Self { state: Some(state), observation: None })
   }
 }
 
 impl<D: Driver> PartialEq for ObservedState<D> {
   fn eq(&self, other: &Self) -> bool {
-    let same = self.state == other.state;
     let (model, implementation) = if self.observation.is_some() { (other, self) } else { (self, other) };
-    if let (false, Some(observation)) = (same, implementation.observation.as_ref()) {
-      let mut observation = observation.borrow_mut();
-      if observation.divergence.is_none() {
-        let divergence = Divergence {
-          action: observation.action.clone(),
-          model: format!("{:#?}", model.state),
-          implementation: format!("{:#?}", implementation.state),
-          expected: (observation.differs)(&model.state, &implementation.state),
-        };
-        observation.divergence = Some(divergence);
-      }
+    if let (Some(model_state), Some(impl_state), Some(observation)) =
+      (&model.state, &implementation.state, implementation.observation.as_ref())
+    {
+      observation.borrow_mut().observe_state(model_state, impl_state);
     }
-    same
+    true
   }
 }
 
 impl<D: Driver> State<ObservedDriver<D>> for ObservedState<D> {
   fn from_driver(driver: &ObservedDriver<D>) -> Result<Self> {
-    Ok(Self { state: D::State::from_driver(&driver.driver)?, observation: Some(driver.observation.clone()) })
+    if driver.observation.borrow().trace_diverged {
+      return Ok(Self { state: None, observation: Some(Rc::clone(&driver.observation)) });
+    }
+    Ok(Self { state: Some(D::State::from_driver(&driver.driver)?), observation: Some(Rc::clone(&driver.observation)) })
   }
 }
 
 /// Asserts that `replay`, which runs `driver` against the traces of a
-/// negative control, is rejected at the first state that differs from the
-/// model, where `differs(model, implementation)` holds. A rejection on any
-/// other difference does not show that the implementation keeps the rule the
-/// control breaks (#979).
+/// negative control, rejects every failing trace (with at least one failing
+/// trace) at its first state that differs from the model, where
+/// `differs(model, implementation)` holds (#979).
 pub(crate) fn assert_rejected_as_named<D: Driver>(
   name: &str,
   driver: D,
   differs: fn(&D::State, &D::State) -> bool,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  assert_rejected(name, None, driver, differs, replay);
+  let expectation =
+    RejectionExpectation { at: None, differs, is_trace_start: default_trace_start, expected_traces: None };
+  assert_rejected_with_expectation(name, driver, expectation, replay);
 }
 
-/// Requires the first mismatch to follow `at` when it is specified.
-pub(super) fn assert_rejected<D: Driver>(
+/// [`assert_rejected_as_named`] with an explicit trace-start predicate.
+pub(crate) fn assert_rejected_as_named_with_start<D: Driver>(
   name: &str,
-  at: Option<&str>,
   driver: D,
   differs: fn(&D::State, &D::State) -> bool,
+  is_trace_start: fn(&Step) -> bool,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  let observation = Rc::new(RefCell::new(Observation { action: String::new(), differs, divergence: None }));
-  let result = replay(ObservedDriver { driver, observation: observation.clone() });
-  let divergence = observation.borrow_mut().divergence.take();
-  let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
-  match (result, divergence) {
-    | (Err(error), Some(divergence))
-      if error.to_string() == "State invariant failed"
-        && at.is_none_or(|action| divergence.action == action)
-        && divergence.expected =>
-    {},
-    | (Err(error), Some(divergence)) => panic!(
-      "{name}: expected a rejection{expected_at} on the named difference, got `{error}` after {}\nmodel: {}\nimplementation: {}",
-      divergence.action, divergence.model, divergence.implementation,
-    ),
-    | (result, _) => panic!("{name}: expected a rejection{expected_at}, got {result:?}"),
+  let expectation = RejectionExpectation { at: None, differs, is_trace_start, expected_traces: None };
+  assert_rejected_with_expectation(name, driver, expectation, replay);
+}
+
+pub(super) fn assert_rejected_with_expectation<D: Driver>(
+  name: &str,
+  driver: D,
+  expectation: RejectionExpectation<'_, D::State>,
+  replay: impl FnOnce(ObservedDriver<D>) -> Result,
+) {
+  if let Err(message) = rejected_with_expectation(name, driver, expectation, replay) {
+    panic!("{message}");
   }
+}
+
+fn rejected_with_expectation<D: Driver>(
+  name: &str,
+  driver: D,
+  expectation: RejectionExpectation<'_, D::State>,
+  replay: impl FnOnce(ObservedDriver<D>) -> Result,
+) -> result::Result<(), String> {
+  let observation = Rc::new(RefCell::new(Observation::new(expectation.differs, expectation.is_trace_start)));
+  let result = replay(ObservedDriver { driver, observation: Rc::clone(&observation) });
+  let verdict = observation.borrow().verdict(name, expectation.at, expectation.expected_traces, result);
+  verdict
 }
 
 #[test]
@@ -265,4 +383,112 @@ fn temp_dir_allocates_fresh_name_without_touching_existing_dir() {
   assert!(!allocated_path.exists());
   assert!(existing.is_dir());
   assert_eq!(fs::read_to_string(&sentinel).expect("sentinel survives drop"), "keep");
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+struct SyntheticState {
+  a: i32,
+  b: i32,
+}
+
+#[derive(Default)]
+struct SyntheticDriver {
+  state: SyntheticState,
+}
+
+impl Driver for SyntheticDriver {
+  type State = SyntheticState;
+
+  fn step(&mut self, _step: &Step) -> Result {
+    Ok(())
+  }
+}
+
+impl State<SyntheticDriver> for SyntheticState {
+  fn from_driver(driver: &SyntheticDriver) -> Result<Self> {
+    Ok(driver.state.clone())
+  }
+}
+
+fn replay_synthetic_traces(
+  mut observed: ObservedDriver<SyntheticDriver>,
+  traces: &[&[(&str, SyntheticState, SyntheticState)]],
+) -> Result {
+  for trace in traces {
+    for (action, model_state, impl_state) in *trace {
+      let starts_trace = matches!(*action, "init" | "Init");
+      let should_run = observed.observation.borrow_mut().begin_step(action, starts_trace);
+      if should_run {
+        observed.driver.state = impl_state.clone();
+      }
+      let model = ObservedState { state: Some(model_state.clone()), observation: None };
+      let actual = ObservedState::from_driver(&observed)?;
+      if model != actual {
+        return Err(io::Error::other("State invariant failed").into());
+      }
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn rejected_verdict_rejects_partial_trace_match_regardless_of_order() {
+  let matching_trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 1, b: 0 }, SyntheticState { a: 0, b: 0 }),
+  ];
+  let wrong_diff_trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 0, b: 1 }, SyntheticState { a: 0, b: 0 }),
+  ];
+  let make_expectation = || RejectionExpectation {
+    at: Some("act"),
+    differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
+    is_trace_start: default_trace_start,
+    expected_traces: Some(2),
+  };
+
+  let matching_first =
+    rejected_with_expectation("partial", SyntheticDriver::default(), make_expectation(), |observed| {
+      replay_synthetic_traces(observed, &[matching_trace, wrong_diff_trace])
+    });
+  let wrong_first = rejected_with_expectation("partial", SyntheticDriver::default(), make_expectation(), |observed| {
+    replay_synthetic_traces(observed, &[wrong_diff_trace, matching_trace])
+  });
+
+  assert!(matching_first.is_err(), "matching trace first must still reject partial mutant: {matching_first:?}");
+  assert!(wrong_first.is_err(), "wrong-diff trace first must reject partial mutant: {wrong_first:?}");
+  assert_eq!(matching_first, wrong_first, "verdict must be independent of trace order");
+}
+
+#[test]
+fn rejected_verdict_accepts_when_every_failing_trace_matches_in_any_order() {
+  let matching_trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 1, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("other", SyntheticState { a: 0, b: 9 }, SyntheticState { a: 0, b: 0 }),
+  ];
+  let clean_trace: &[(&str, SyntheticState, SyntheticState)] = &[
+    ("init", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+    ("act", SyntheticState { a: 0, b: 0 }, SyntheticState { a: 0, b: 0 }),
+  ];
+  let make_expectation = || RejectionExpectation {
+    at: Some("act"),
+    differs: |model: &SyntheticState, rust: &SyntheticState| model.a != rust.a,
+    is_trace_start: default_trace_start,
+    expected_traces: Some(2),
+  };
+
+  assert_eq!(
+    rejected_with_expectation("subset-clean", SyntheticDriver::default(), make_expectation(), |observed| {
+      replay_synthetic_traces(observed, &[matching_trace, clean_trace])
+    }),
+    Ok(())
+  );
+  assert_eq!(
+    rejected_with_expectation("subset-clean", SyntheticDriver::default(), make_expectation(), |observed| {
+      replay_synthetic_traces(observed, &[clean_trace, matching_trace])
+    }),
+    Ok(())
+  );
 }

@@ -15,21 +15,15 @@
 // This file has been modified from the Apache Pekko original.
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-mod support {
-  mod split_mix64;
-
-  pub(super) use split_mix64::SplitMix64;
-}
-
 use std::sync::{Arc, Mutex};
 
+use crate::support::SplitMix64;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
-use support::SplitMix64;
 
 const NAMES: [&str; 4] = ["alpha", "beta", "gamma", "delta"];
 

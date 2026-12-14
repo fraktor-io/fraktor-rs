@@ -19,12 +19,6 @@
 //! `shutdown-timeout` and starts new ones for the next actor
 //! (`AbstractDispatcher.scala:196-305`, `Dispatcher.scala:52-56`).
 
-mod support {
-  mod joined_threads_factory;
-
-  pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
-}
-
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -32,6 +26,7 @@ use std::thread;
 use std::thread_local;
 use std::time::{Duration, Instant};
 
+use crate::support::{JoinedThreadsFactory, THREADS};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -44,7 +39,6 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 use std::any::Any;
-use support::{JoinedThreadsFactory, THREADS};
 
 /// Keeps the message of every Error the system logs.
 #[derive(Default)]

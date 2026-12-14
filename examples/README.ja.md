@@ -115,6 +115,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 51 | `classic_consistent_hashing_router` | 鍵の consistent hash で routee を選ぶ pool に cache を分け、`ConsistentHashable`・hash mapping・`ConsistentHashableEnvelope` の 3 通りで鍵を渡す | 中級 | classic | `docs/src/test/scala/docs/routing/ConsistentHashingRouterDocSpec.scala`（`#cache-actor`, `#consistent-hashing-router`） |
 | 52 | `classic_graceful_stop` | `graceful_stop_with` と独自の停止メッセージ（`Shutdown`）でコーディネーターを止める。コーディネーターはワーカーを `watch` して `PoisonPill` で止め、`change_behavior` で停止中の振る舞いに切り替えて新しい仕事を断り、ワーカーの `Terminated` で自分を止める | 中級 | classic | `docs/src/test/scala/docs/actor/ActorDocSpec.scala`（`#gracefulStop-actor`, `#gracefulStop`） |
 | 53 | `classic_backoff_supervisor` | `BackoffSupervisor` と `BackoffOpts`（`on_stop` / `on_failure`・手動/自動リセット・カスタム監督戦略）で止まった子・失敗した子を指数バックオフで作り直す | 中級 | classic | `docs/src/test/scala/docs/pattern/BackoffSupervisorDocSpec.scala`（`#backoff-stop`, `#backoff-fail`, `#backoff-custom-stop`, `#backoff-custom-fail`） |
+| 54 | `typed_per_session_child` | リクエストごとに匿名のセッション子アクターを `spawn_anonymous` で起動し、`Keys` と `Wallet` の応答が揃ったら返信して自身を停止する | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#per-session-child`） |
+| 55 | `typed_pipe_to_self` | `ActorContext::pipe_to_self` で非同期 `Future` の結果をアクターのメッセージループへ安全に戻し、同時実行数を上限で制御する | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#pipeToSelf`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -127,6 +129,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `classic_consistent_hashing_router` は実行例と同じ pool を起動し、40 個の鍵を `ConsistentHashableEnvelope` で入れてから `Get` で全部読め、半分を `Evict` したあとに消した鍵だけが `None` になることを確かめる（`cargo test -p fraktor-examples --test classic_consistent_hashing_router`）。
 - `classic_graceful_stop` は実行例と同じコーディネーターを起動し、停止前の仕事には断りが返らないこと、`Shutdown` の後に届いた仕事が 2 件とも断られること、ワーカーと自分が止まって `graceful_stop_with` の結果が `true` になることを確かめる（`cargo test -p fraktor-examples --test classic_graceful_stop`）。
 - `classic_backoff_supervisor` は実行例と同じ 4 つの `BackoffSupervisor` 設定を起動し、`on_stop`・`on_failure` での子への転送と 3 秒未満の待機・3.6 秒までの再生成、手動リセットと 10 秒自動リセット、`#backoff-custom-fail` で `Kill` が親へエスカレートし既定の `#backoff-fail` ではしないことを確かめる（`cargo test -p fraktor-examples --test classic_backoff_supervisor`）。
+- `typed_per_session_child_test` は `ActorTestKit` 上で `home` と `prepare_to_leave_home` を起動し、`Keys` 先着・`Wallet` 先着の両順序での応答組み立て、複数セッションの匿名起動、および完了後の子アクター停止を確かめる（`cargo test -p fraktor-examples --test typed_per_session_child_test`）。
+- `typed_pipe_to_self_test` は `ActorTestKit` 上で `customer_repository` を起動し、`UpdateSuccess`・`UpdateFailure`、`MAX_OPERATIONS_IN_PROGRESS`（10 件）到達時の拒否、および進行中 Future 完了後の回復を確かめる（`cargo test -p fraktor-examples --test typed_pipe_to_self_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

@@ -14,12 +14,6 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-mod support {
-  mod split_mix64;
-
-  pub(super) use split_mix64::SplitMix64;
-}
-
 use std::{
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -28,6 +22,7 @@ use std::{
   time::Duration,
 };
 
+use crate::support::SplitMix64;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -39,7 +34,6 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
-use support::SplitMix64;
 
 #[derive(Clone, Default)]
 struct ManualClock(Arc<AtomicU64>);

@@ -153,7 +153,7 @@ macro_rules! coder_spec_cases {
     }
 
     #[test]
-    #[ignore = "https://github.com/fraktor-io/fraktor-rs/issues/1900"]
+    #[ignore = "https://github.com/fraktor-io/fraktor-rs/issues/79"]
     fn not_throw_an_error_if_a_subsequent_block_is_corrupt() {
       let input = coder_join(&[encode("Hello,"), encode(" dear "), corrupt_content()]);
       assert_eq!(our_decode(&input).unwrap().decode_string(), "Hello, dear ");

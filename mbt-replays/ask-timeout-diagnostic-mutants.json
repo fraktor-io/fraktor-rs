@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor/specs/ask_timeout_diagnostic.qnt",
+  "source": "crates/fraktor-actor/tests/ask_timeout_diagnostic_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_drop_target_traces.json",
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_wrong_target_traces.json",
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_drop_timeout_traces.json",
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_wrong_timeout_traces.json",
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_drop_message_type_traces.json",
+    "crates/fraktor-actor/tests/ask_timeout_diagnostic_wrong_message_type_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-actor",
+  "target": "ask_timeout_diagnostic_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "ask_timeout_diagnostic_rejects_each_mutant"
+}

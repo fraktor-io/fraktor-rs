@@ -14,14 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-mod serialization_support {
-  mod fixture;
-
-  pub(super) use fixture::{serializer, start, startup_failure};
-}
-
 use std::{any::TypeId, convert::Infallible, sync::Arc};
 
+use crate::serialization_support::{serializer, start as new_system, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   bytes::ByteBuffer,
@@ -32,7 +27,6 @@ use fraktor_actor_kernel::kernel::{
     SerializerDetails, SerializerId, SerializerWithStringManifest, Serializers,
   },
 };
-use serialization_support::{serializer, start as new_system, startup_failure};
 
 const PRIMARY: &str = "example.Tagged";
 const TAGGED: SerializerId = SerializerId::new(-2);

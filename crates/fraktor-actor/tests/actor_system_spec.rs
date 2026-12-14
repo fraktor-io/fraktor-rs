@@ -126,18 +126,13 @@ use fraktor_actor::adaptor;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use std::thread;
-mod support {
-  mod split_mix64;
-
-  pub(super) use split_mix64::SplitMix64;
-}
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::support::SplitMix64;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -157,7 +152,6 @@ use fraktor_actor_port::WakeSignal;
 use fraktor_testkit::event_filter::{EventFilter, EventSinkRegistry};
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::{TestKit, TestProbe};
-use support::SplitMix64;
 
 const SYSTEM_NAME: &str = "Stop";
 

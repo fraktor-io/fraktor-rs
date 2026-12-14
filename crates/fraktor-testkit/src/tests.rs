@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 
 mod mbt_support_test;
 
-pub(crate) use mbt_support_test::{assert_rejected_as_named, run_mbt, Mutant};
+pub(crate) use mbt_support_test::{assert_rejected_as_named, assert_rejected_as_named_with_start, run_mbt, Mutant};
 
 /// Reads the nondeterministic pick `name` of `step`.
 use std::path::Path;
@@ -50,9 +50,21 @@ pub(crate) fn assert_rejects_mutants<D: Driver + Default>(
   steps: usize,
   mutants: &[MbtMutant<D::State>],
 ) {
+  assert_rejects_mutants_with_start::<D>(spec, (seed, samples, steps), mutants, mbt_support_test::default_trace_start);
+}
+
+/// [`assert_rejects_mutants`] with an explicit trace-start predicate.
+pub(crate) fn assert_rejects_mutants_with_start<D: Driver + Default>(
+  spec: &str,
+  (seed, samples, steps): (&str, usize, usize),
+  mutants: &[MbtMutant<D::State>],
+  is_trace_start: fn(&Step) -> bool,
+) {
   for &MbtMutant { name, from, to, at, differs } in mutants {
     let mutant = mbt_support_test::Mutant::new(name, spec, from, to);
-    mbt_support_test::assert_rejected(name, Some(at), D::default(), differs, |driver| {
+    let expectation =
+      mbt_support_test::RejectionExpectation { at: Some(at), differs, is_trace_start, expected_traces: Some(samples) };
+    mbt_support_test::assert_rejected_with_expectation(name, D::default(), expectation, |driver| {
       mbt_support_test::run_mbt(name, mutant.spec(), seed, samples, steps, driver)
     });
   }

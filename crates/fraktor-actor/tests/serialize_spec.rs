@@ -17,14 +17,9 @@
 // Ported from Pekko v2.0.0:
 //   actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
 
-mod serialization_support {
-  mod fixture;
-
-  pub(super) use fixture::{serializer, start, startup_failure};
-}
-
 use std::sync::Arc;
 
+use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext},
   bytes::{byte_iterator::ByteOrder, ByteBuffer},
@@ -35,7 +30,6 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec};
-use serialization_support::{serializer, start, startup_failure};
 
 const BYTE_ARRAY: &str = "org.apache.pekko.serialization.ByteArraySerializer";
 const NOOP: &str = "org.apache.pekko.serialization.NoopSerializer";

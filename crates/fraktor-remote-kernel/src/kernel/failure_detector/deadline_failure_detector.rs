@@ -25,8 +25,8 @@ use super::{FailureDetector, FailureDetectorError};
 /// Failure detector that triggers unavailability when no heartbeat arrives within
 /// `heartbeat_interval + acceptable_heartbeat_pause` (`DeadlineFailureDetector.scala:41-75`).
 pub struct DeadlineFailureDetector<C: RemoteClockPort> {
-  deadline_ms: u64,
-  heartbeat_timestamp_ms: u64,
+  deadline_nanos: u128,
+  heartbeat_timestamp_nanos: u64,
   active: bool,
   clock: C,
 }
@@ -37,19 +37,15 @@ impl<C: RemoteClockPort> DeadlineFailureDetector<C> {
     if interval.is_zero() {
       return Err(FailureDetectorError::NonPositiveHeartbeatInterval);
     }
-    let pause_ms = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX);
-    let interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
-    Ok(Self { deadline_ms: pause_ms.saturating_add(interval_ms), heartbeat_timestamp_ms: 0, active: false, clock })
-  }
-
-  fn now_ms(&self) -> u64 {
-    self.clock.now_nanos() / 1_000_000
+    let deadline_nanos = pause.as_nanos().saturating_add(interval.as_nanos());
+    Ok(Self { deadline_nanos, heartbeat_timestamp_nanos: 0, active: false, clock })
   }
 }
 
 impl<C: RemoteClockPort> FailureDetector for DeadlineFailureDetector<C> {
   fn is_available(&self) -> bool {
-    !self.active || self.now_ms().saturating_sub(self.heartbeat_timestamp_ms) < self.deadline_ms
+    !self.active
+      || u128::from(self.clock.now_nanos().saturating_sub(self.heartbeat_timestamp_nanos)) < self.deadline_nanos
   }
 
   fn is_monitoring(&self) -> bool {
@@ -57,7 +53,7 @@ impl<C: RemoteClockPort> FailureDetector for DeadlineFailureDetector<C> {
   }
 
   fn heartbeat(&mut self) {
-    self.heartbeat_timestamp_ms = self.now_ms();
+    self.heartbeat_timestamp_nanos = self.clock.now_nanos();
     self.active = true;
   }
 }

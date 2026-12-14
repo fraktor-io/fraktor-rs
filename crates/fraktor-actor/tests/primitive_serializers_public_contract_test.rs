@@ -14,15 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-mod serialization_support {
-  #[allow(dead_code, reason = "this test uses only start from the shared fixture")]
-  mod fixture;
-
-  pub(super) use fixture::start;
-}
-
 use std::{fmt::Write as _, sync::Arc};
 
+use crate::serialization_support::start;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   bytes::{byte_iterator::ByteOrder, byte_string::ByteString, ByteBuffer},
@@ -32,7 +26,6 @@ use fraktor_actor_kernel::kernel::{
     SerializationSettings, Serializer, SerializerId,
   },
 };
-use serialization_support::start;
 
 const CASES: &str = include_str!("serialization_tables/cases.tsv");
 const BOUNDS: &str = include_str!("serialization_tables/serialization-bounds.tsv");

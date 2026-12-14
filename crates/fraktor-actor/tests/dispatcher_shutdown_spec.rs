@@ -21,17 +21,12 @@
 //! on executors whose threads the test made and can join, so a thread
 //! counts as long as it has not finished (design doc §4.3 T8).
 
-mod support {
-  mod joined_threads_factory;
-
-  pub(super) use joined_threads_factory::JoinedThreadsFactory;
-}
-
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::support::JoinedThreadsFactory;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
@@ -41,7 +36,6 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
-use support::JoinedThreadsFactory;
 
 fn pooled_system(name: &str, dispatchers: Dispatchers) -> ActorSystem {
   let setup = ActorSystemSetup::empty()
