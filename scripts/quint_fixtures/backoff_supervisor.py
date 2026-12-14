@@ -27,6 +27,11 @@ FIXTURE = actor_fixture(
         "onFailureAutoResetTest",
         "onFailureRetryLimitTest",
         "onFailureChildStopsTest",
+        "onStopHandlerWhileStoppedAndParentTest",
+        "onStopCustomResumeStrategyTest",
+        "onFailureHandlerWhileStoppedAndParentTest",
+        "onFailureCustomStoppingStrategyTest",
+        "onFailureCustomResumeStrategyTest",
     ),
     fields=("supervisorAlive", "childAlive", "childGen", "restartCount", "lastReply"),
     project=project,
@@ -34,7 +39,12 @@ FIXTURE = actor_fixture(
         # On stop, the limit lets one more restart through.
         Mutant(
             "stop_limit_off_by_one",
-            (("maxRetries == -1 or restartCount + 1 <= maxRetries", "maxRetries == -1 or restartCount <= maxRetries"),),
+            (
+                (
+                    "\n      } else if (maxRetries == -1 or restartCount + 1 <= maxRetries) all {",
+                    "\n      } else if (maxRetries == -1 or restartCount <= maxRetries) all {",
+                ),
+            ),
             ("onStopRetryLimitTest",),
             violates=("invRestartCountBounded", "childStops"),
         ),
@@ -52,7 +62,12 @@ FIXTURE = actor_fixture(
         # A message sent while the child is stopped is answered as if it ran.
         Mutant(
             "stopped_answers_as_child",
-            (('lastReply\' = if (childAlive) "child" else "stopped_reply"', 'lastReply\' = "child"'),),
+            (
+                (
+                    'lastReply\' = if (childAlive) "child" else if (stoppedHandling == "handler") "handler_reply" else "stopped_reply"',
+                    'lastReply\' = "child"',
+                ),
+            ),
             ("onStopAutoResetTest",),
         ),
         # On failure, the limit lets one more restart through.
@@ -61,6 +76,82 @@ FIXTURE = actor_fixture(
             (("maxRetries >= 0 and restartCount + 1 > maxRetries", "maxRetries >= 0 and restartCount > maxRetries"),),
             ("onFailureRetryLimitTest",),
             violates=("invRestartCountBounded", "childFailsRestart"),
+        ),
+        # Handler-while-stopped forwarding is ignored and falls back to static reply.
+        Mutant(
+            "handler_while_stopped_ignored",
+            (('else if (stoppedHandling == "handler") "handler_reply" else "stopped_reply"', 'else "stopped_reply"'),),
+            ("onStopHandlerWhileStoppedAndParentTest", "onFailureHandlerWhileStoppedAndParentTest"),
+            violates=("invStoppedHandlingReplyConsistent", "sendUserMessage"),
+        ),
+        # On failure with custom stopping strategy wrongly schedules a backoff restart.
+        Mutant(
+            "on_failure_stopping_restarts",
+            (
+                (
+                    '      if (strategy == "stopping") all {\n'
+                    "        supervisorAlive' = false,\n"
+                    "        childAlive' = false,\n"
+                    "        childGen' = childGen,\n"
+                    "        restartCount' = restartCount,\n"
+                    "        pendingStartChild' = false,\n"
+                    "      }",
+                    '      if (strategy == "stopping") all {\n'
+                    "        supervisorAlive' = true,\n"
+                    "        childAlive' = false,\n"
+                    "        childGen' = childGen,\n"
+                    "        restartCount' = restartCount + 1,\n"
+                    "        pendingStartChild' = true,\n"
+                    "      }",
+                ),
+            ),
+            ("onFailureCustomStoppingStrategyTest",),
+        ),
+        # Custom resume strategy wrongly stops the child instead of resuming in place.
+        Mutant(
+            "resume_strategy_stops_child",
+            (
+                (
+                    '    if (strategy == "resume") all {\n'
+                    "      supervisorAlive' = true,\n"
+                    "      childAlive' = true,\n"
+                    "      childGen' = childGen,\n"
+                    "      restartCount' = restartCount,\n"
+                    "      pendingStartChild' = false,\n"
+                    "    }",
+                    '    if (strategy == "resume") all {\n'
+                    "      supervisorAlive' = true,\n"
+                    "      childAlive' = false,\n"
+                    "      childGen' = childGen,\n"
+                    "      restartCount' = restartCount,\n"
+                    "      pendingStartChild' = true,\n"
+                    "    }",
+                ),
+            ),
+            ("onStopCustomResumeStrategyTest", "onFailureCustomResumeStrategyTest"),
+        ),
+        # Child-to-parent forwarding reports wrong sender/target.
+        Mutant(
+            "child_parent_forward_wrong",
+            (
+                (
+                    '    lastReply\' = "parent_from_supervisor",\n    lastAction\' = "childSendsToParent",',
+                    '    lastReply\' = "child",\n    lastAction\' = "childSendsToParent",',
+                ),
+            ),
+            ("onStopHandlerWhileStoppedAndParentTest", "onFailureHandlerWhileStoppedAndParentTest"),
+            violates=("invChildToParentRequiresAlive", "childSendsToParent"),
+        ),
+        # Auto-reset leaves the restart count unchanged.
+        Mutant(
+            "auto_reset_keeps_count",
+            (
+                (
+                    "restartCount' = if (pendingResetCount == restartCount and restartCount > 0) 0 else restartCount,",
+                    "restartCount' = restartCount,",
+                ),
+            ),
+            ("onStopAutoResetTest",),
         ),
     ),
 )

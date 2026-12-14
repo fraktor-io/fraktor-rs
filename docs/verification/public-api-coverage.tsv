@@ -1394,7 +1394,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::function_ref_watch(&mu
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::is_terminated(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::is_watching(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::monotonic_time(&self) -> Option<Duration>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::parent(&self) -> ActorRef	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::parent(&self) -> ActorRef	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::pop_behavior(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::publish_event<E: Any + Send + Sync>(&mut self, event: E)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::push_behavior<F>(&mut self, behavior: F) where F: FnMut(&mut ActorContext<'_>, Message) -> Result<(), ActorError> + Send + 'static	gap-actor-executor
@@ -2544,26 +2544,26 @@ pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::try_await_result(&self, max: Duration) -> Result<Message, AskError>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor-unreplayed
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor-unreplayed
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor-unreplayed
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_default_stopping_strategy(mut self) -> Self	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnFailureOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_default_stopping_strategy(mut self) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_final_stop_message<F>(mut self, is_final_stop_message: F) -> Self where F: Fn(&Message) -> bool + Send + Sync + 'static	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_max_nr_of_retries(mut self, max_nr_of_retries: i32) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_reply_while_stopped<M: Any + Send + Sync>(mut self, reply_while_stopped: M) -> Self	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffOnStopOptions::with_supervisor_strategy(mut self, supervisor_strategy: SupervisorStrategy) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOpts::on_failure(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnFailureOptions	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffOpts::on_stop(child_props: Props, child_name: impl Into<String>, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> BackoffOnStopOptions	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::get_current_child() -> GetCurrentChild	backoff-supervisor-unreplayed
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::get_restart_count() -> GetRestartCount	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::get_current_child() -> GetCurrentChild	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::get_restart_count() -> GetRestartCount	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::props(options: impl Into<BackoffOptions>) -> Props	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::reset() -> Reset	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::BackoffSupervisor::reset() -> Reset	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::CurrentChild::actor_ref(&self) -> Option<&ActorRef>	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::CurrentChild::new(actor_ref: Option<ActorRef>) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::message(&self) -> &str	gap-actor-time
@@ -2622,7 +2622,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersCo
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker::upgrade(&self) -> Option<CircuitBreaker>	circuit-breaker-weak-handle
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop(target: &ActorRef, timeout: Duration) -> GracefulStopFuture	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorRef, timeout: Duration, stop_message: Message) -> GracefulStopFuture	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor-unreplayed
+pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::into_routee(self) -> Routee	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::new(routee: Routee) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AddRoutee::routee(&self) -> &Routee	gap-actor-routing

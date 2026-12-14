@@ -6,12 +6,16 @@
 // transitions replayed against the real kernel implementation:
 // - child lifecycle (start, stop, failure-induced stop and delayed restart)
 // - restartCount updates, maxNrOfRetries enforcement, and AutoReset / ManualReset
+// - custom supervisor strategies (default, stopping, resume) in on_stop and on_failure
 // - finalStopMessage handling while child is running vs stopped
-// - message routing while child is alive vs stopped
+// - message routing while child is alive vs stopped (reply vs handler forwarding)
+// - child-to-parent message forwarding via ActorContext::parent
 module backoff_supervisor {
   var mode: str
   var resetMode: str
   var maxRetries: int
+  var stoppedHandling: str
+  var strategy: str
   var supervisorAlive: bool
   var childAlive: bool
   var childGen: int
@@ -22,10 +26,12 @@ module backoff_supervisor {
   var lastReply: str
   var lastAction: str
 
-  action initConfig(m: str, rm: str, maxR: int): bool = all {
+  action initConfig(m: str, rm: str, maxR: int, sh: str, strat: str): bool = all {
     mode' = m,
     resetMode' = rm,
     maxRetries' = maxR,
+    stoppedHandling' = sh,
+    strategy' = strat,
     supervisorAlive' = true,
     childAlive' = true,
     childGen' = 1,
@@ -41,7 +47,9 @@ module backoff_supervisor {
     nondet m = Set("on_stop", "on_failure").oneOf()
     nondet rm = Set("auto", "manual").oneOf()
     nondet maxR = Set(-1, 2).oneOf()
-    initConfig(m, rm, maxR)
+    nondet sh = Set("reply", "handler").oneOf()
+    nondet strat = Set("default", "stopping", "resume").oneOf()
+    initConfig(m, rm, maxR, sh, strat)
   }
 
   action childStops: bool = all {
@@ -50,6 +58,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     childGen' = childGen,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
@@ -83,25 +93,69 @@ module backoff_supervisor {
   action childFailsRestart: bool = all {
     supervisorAlive,
     childAlive,
-    mode == "on_failure",
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
-    childGen' = childGen,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
     lastReply' = lastReply,
     lastAction' = "childFailsRestart",
-    if (maxRetries >= 0 and restartCount + 1 > maxRetries) all {
-      supervisorAlive' = false,
-      childAlive' = false,
+    if (strategy == "resume") all {
+      supervisorAlive' = true,
+      childAlive' = true,
+      childGen' = childGen,
       restartCount' = restartCount,
       pendingStartChild' = false,
-    } else all {
-      supervisorAlive' = true,
-      childAlive' = false,
-      restartCount' = restartCount + 1,
-      pendingStartChild' = true,
+    } else if (mode == "on_failure") {
+      if (strategy == "stopping") all {
+        supervisorAlive' = false,
+        childAlive' = false,
+        childGen' = childGen,
+        restartCount' = restartCount,
+        pendingStartChild' = false,
+      } else if (maxRetries >= 0 and restartCount + 1 > maxRetries) all {
+        supervisorAlive' = false,
+        childAlive' = false,
+        childGen' = childGen,
+        restartCount' = restartCount,
+        pendingStartChild' = false,
+      } else all {
+        supervisorAlive' = true,
+        childAlive' = false,
+        childGen' = childGen,
+        restartCount' = restartCount + 1,
+        pendingStartChild' = true,
+      }
+    } else {
+      if (strategy == "stopping") {
+        if (finalStopReceived) all {
+          supervisorAlive' = false,
+          childAlive' = false,
+          childGen' = childGen,
+          restartCount' = restartCount,
+          pendingStartChild' = false,
+        } else if (maxRetries == -1 or restartCount + 1 <= maxRetries) all {
+          supervisorAlive' = true,
+          childAlive' = false,
+          childGen' = childGen,
+          restartCount' = restartCount + 1,
+          pendingStartChild' = true,
+        } else all {
+          supervisorAlive' = false,
+          childAlive' = false,
+          childGen' = childGen,
+          restartCount' = restartCount,
+          pendingStartChild' = false,
+        }
+      } else all {
+        supervisorAlive' = true,
+        childAlive' = true,
+        childGen' = childGen + 1,
+        restartCount' = restartCount,
+        pendingStartChild' = false,
+      }
     }
   }
 
@@ -112,6 +166,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     supervisorAlive' = supervisorAlive,
     childAlive' = true,
     childGen' = childGen + 1,
@@ -130,6 +186,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     supervisorAlive' = supervisorAlive,
     childAlive' = childAlive,
     childGen' = childGen,
@@ -147,6 +205,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     supervisorAlive' = supervisorAlive,
     childAlive' = childAlive,
     childGen' = childGen,
@@ -164,6 +224,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     childAlive' = childAlive,
     childGen' = childGen,
     restartCount' = restartCount,
@@ -185,6 +247,8 @@ module backoff_supervisor {
     mode' = mode,
     resetMode' = resetMode,
     maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
     supervisorAlive' = supervisorAlive,
     childAlive' = childAlive,
     childGen' = childGen,
@@ -192,8 +256,27 @@ module backoff_supervisor {
     pendingStartChild' = pendingStartChild,
     pendingResetCount' = pendingResetCount,
     finalStopReceived' = finalStopReceived,
-    lastReply' = if (childAlive) "child" else "stopped_reply",
+    lastReply' = if (childAlive) "child" else if (stoppedHandling == "handler") "handler_reply" else "stopped_reply",
     lastAction' = "sendUserMessage",
+  }
+
+  action childSendsToParent: bool = all {
+    supervisorAlive,
+    childAlive,
+    mode' = mode,
+    resetMode' = resetMode,
+    maxRetries' = maxRetries,
+    stoppedHandling' = stoppedHandling,
+    strategy' = strategy,
+    supervisorAlive' = supervisorAlive,
+    childAlive' = childAlive,
+    childGen' = childGen,
+    restartCount' = restartCount,
+    pendingStartChild' = pendingStartChild,
+    pendingResetCount' = pendingResetCount,
+    finalStopReceived' = finalStopReceived,
+    lastReply' = "parent_from_supervisor",
+    lastAction' = "childSendsToParent",
   }
 
   action step = any {
@@ -204,6 +287,7 @@ module backoff_supervisor {
     manualReset,
     sendFinalStop,
     sendUserMessage,
+    childSendsToParent,
   }
 
   val invNoChildWhenSupervisorDead: bool =
@@ -221,12 +305,21 @@ module backoff_supervisor {
   val invManualResetNeverSchedulesAuto: bool =
     (resetMode == "manual") implies (pendingResetCount == -1)
 
+  val invStoppedHandlingReplyConsistent: bool =
+    (lastAction == "sendUserMessage" and not(childAlive)) implies
+      (lastReply == (if (stoppedHandling == "handler") "handler_reply" else "stopped_reply"))
+
+  val invChildToParentRequiresAlive: bool =
+    (lastAction == "childSendsToParent") implies (lastReply == "parent_from_supervisor")
+
   val invariant: bool = all {
     invNoChildWhenSupervisorDead,
     invRestartCountBounded,
     invFinalStopWhenStoppedTerminates,
     invChildGenMonotonic,
     invManualResetNeverSchedulesAuto,
+    invStoppedHandlingReplyConsistent,
+    invChildToParentRequiresAlive,
   }
 
   // The runs that the replay drives against the real supervisor
@@ -237,7 +330,7 @@ module backoff_supervisor {
   // the back-off, the count goes back to zero after the reset window, and the
   // final stop message ends the supervisor with its child.
   run onStopAutoResetTest =
-    initConfig("on_stop", "auto", -1)
+    initConfig("on_stop", "auto", -1, "reply", "default")
       .then(childStops)
       .then(sendUserMessage)
       .then(fireStartChild)
@@ -249,7 +342,7 @@ module backoff_supervisor {
   // On stop with a manual reset and two retries: a third stop in a row ends the
   // supervisor.
   run onStopRetryLimitTest =
-    initConfig("on_stop", "manual", 2)
+    initConfig("on_stop", "manual", 2, "reply", "default")
       .then(childStops)
       .then(fireStartChild)
       .then(childStops)
@@ -259,7 +352,7 @@ module backoff_supervisor {
   // On stop with a manual reset: Reset sets the count back to zero, so the
   // limit counts from there.
   run onStopManualResetTest =
-    initConfig("on_stop", "manual", 2)
+    initConfig("on_stop", "manual", 2, "reply", "default")
       .then(childStops)
       .then(fireStartChild)
       .then(manualReset)
@@ -269,14 +362,14 @@ module backoff_supervisor {
 
   // The final stop message while the child is stopped ends the supervisor.
   run onStopFinalStopWhileStoppedTest =
-    initConfig("on_stop", "auto", -1)
+    initConfig("on_stop", "auto", -1, "reply", "default")
       .then(childStops)
       .then(sendFinalStop)
 
   // On failure with an automatic reset: a failed child is stopped and started
   // again after the back-off, and the count goes back to zero.
   run onFailureAutoResetTest =
-    initConfig("on_failure", "auto", 2)
+    initConfig("on_failure", "auto", 2, "reply", "default")
       .then(childFailsRestart)
       .then(sendUserMessage)
       .then(fireStartChild)
@@ -290,7 +383,7 @@ module backoff_supervisor {
   // On failure with a manual reset and two retries: a third failure in a row
   // ends the supervisor.
   run onFailureRetryLimitTest =
-    initConfig("on_failure", "manual", 2)
+    initConfig("on_failure", "manual", 2, "reply", "default")
       .then(childFailsRestart)
       .then(fireStartChild)
       .then(childFailsRestart)
@@ -299,6 +392,48 @@ module backoff_supervisor {
 
   // On failure, a child that stops on its own ends the supervisor.
   run onFailureChildStopsTest =
-    initConfig("on_failure", "auto", -1)
+    initConfig("on_failure", "auto", -1, "reply", "default")
       .then(childStops)
+
+  // On stop with default stopping strategy, handler while stopped, and parent
+  // forwarding: a child failure stops the child and schedules backoff, messages
+  // while stopped forward to the handler, and child messages reach the parent.
+  run onStopHandlerWhileStoppedAndParentTest =
+    initConfig("on_stop", "auto", -1, "handler", "stopping")
+      .then(childSendsToParent)
+      .then(childFailsRestart)
+      .then(sendUserMessage)
+      .then(fireStartChild)
+      .then(sendUserMessage)
+      .then(fireResetRestartCount)
+
+  // On stop with a custom resume supervisor strategy: child failure resumes
+  // in place without incrementing childGen or restartCount.
+  run onStopCustomResumeStrategyTest =
+    initConfig("on_stop", "auto", -1, "reply", "resume")
+      .then(childFailsRestart)
+      .then(sendUserMessage)
+
+  // On failure with handler while stopped and parent forwarding: child messages
+  // reach the parent and messages while stopped forward to the handler.
+  run onFailureHandlerWhileStoppedAndParentTest =
+    initConfig("on_failure", "auto", 2, "handler", "default")
+      .then(childSendsToParent)
+      .then(childFailsRestart)
+      .then(sendUserMessage)
+      .then(fireStartChild)
+      .then(sendUserMessage)
+
+  // On failure with a custom stopping supervisor strategy: Stop directive is
+  // not translated to backoff restart, so the supervisor terminates.
+  run onFailureCustomStoppingStrategyTest =
+    initConfig("on_failure", "manual", 2, "reply", "stopping")
+      .then(childFailsRestart)
+
+  // On failure with a custom resume supervisor strategy: child failure resumes
+  // in place without stopping or restarting.
+  run onFailureCustomResumeStrategyTest =
+    initConfig("on_failure", "manual", 2, "reply", "resume")
+      .then(childFailsRestart)
+      .then(sendUserMessage)
 }

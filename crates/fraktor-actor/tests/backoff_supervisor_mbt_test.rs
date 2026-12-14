@@ -19,29 +19,39 @@
 //! `on_failure`). The fixtures are written by
 //! `scripts/quint_run_fixtures.py backoff_supervisor`.
 
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{
+  sync::{
+    atomic::{AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
+  time::Duration,
+};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoisonPill, Props, SchedulerSettings};
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::pattern::{
-  calculate_delay, BackoffOpts, BackoffSupervisor, CurrentChild, GetCurrentChild, GetRestartCount, Reset, RestartCount,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    setup::ActorSystemSetup,
+    supervision::{ActorError, Directive, RestartLimit, RestartWindow, SupervisorStrategy},
+    Actor, ActorContext, PoisonPill, Props, SchedulerSettings,
+  },
+  message::Message,
+  pattern::{calculate_delay, seed_calculate_delay, BackoffOpts, BackoffSupervisor, CurrentChild, RestartCount},
 };
-use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{scheduler::TickOutcome, Clock};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
 const TICK: Duration = Duration::from_millis(10);
 const MIN_BACKOFF: Duration = Duration::from_millis(100);
+const AUTO_RESET_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_BACKOFF: Duration = Duration::from_secs(3);
+const JITTER_RANDOM_FACTOR: f64 = 0.25;
+const JITTER_SEED: u64 = 0x5EED_CAFE_1234_5678;
+
+static SEED_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +75,11 @@ struct Runs {
   on_failure_auto_reset_test: Option<Vec<Row>>,
   on_failure_retry_limit_test: Option<Vec<Row>>,
   on_failure_child_stops_test: Option<Vec<Row>>,
+  on_stop_handler_while_stopped_and_parent_test: Option<Vec<Row>>,
+  on_stop_custom_resume_strategy_test: Option<Vec<Row>>,
+  on_failure_handler_while_stopped_and_parent_test: Option<Vec<Row>>,
+  on_failure_custom_stopping_strategy_test: Option<Vec<Row>>,
+  on_failure_custom_resume_strategy_test: Option<Vec<Row>>,
 }
 
 fn runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
@@ -77,17 +92,25 @@ fn runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
     ("onFailureAutoResetTest", runs.on_failure_auto_reset_test),
     ("onFailureRetryLimitTest", runs.on_failure_retry_limit_test),
     ("onFailureChildStopsTest", runs.on_failure_child_stops_test),
+    ("onStopHandlerWhileStoppedAndParentTest", runs.on_stop_handler_while_stopped_and_parent_test),
+    ("onStopCustomResumeStrategyTest", runs.on_stop_custom_resume_strategy_test),
+    ("onFailureHandlerWhileStoppedAndParentTest", runs.on_failure_handler_while_stopped_and_parent_test),
+    ("onFailureCustomStoppingStrategyTest", runs.on_failure_custom_stopping_strategy_test),
+    ("onFailureCustomResumeStrategyTest", runs.on_failure_custom_resume_strategy_test),
   ]
   .into_iter()
   .filter_map(|(name, rows)| rows.map(|rows| (name, rows)))
   .collect()
 }
 
-/// The supervisor's settings, read from the run's `initConfig(mode, resetMode, maxRetries)`.
+/// The supervisor's settings, read from the run's
+/// `initConfig(mode, resetMode, maxRetries, stoppedHandling, strategy)`.
 struct Config {
   mode: String,
   reset_mode: String,
   max_retries: i32,
+  stopped_handling: String,
+  strategy: String,
 }
 
 impl Config {
@@ -97,13 +120,15 @@ impl Config {
       .and_then(|rest| rest.strip_suffix(')'))
       .unwrap_or_else(|| panic!("`{action}` is not initConfig(...)"));
     let arguments: Vec<&str> = inner.split(", ").map(|argument| argument.trim_matches('"')).collect();
-    let [mode, reset_mode, max_retries] = arguments.as_slice() else {
-      panic!("`{action}` does not take three arguments");
+    let [mode, reset_mode, max_retries, stopped_handling, strategy] = arguments.as_slice() else {
+      panic!("`{action}` does not take five arguments");
     };
     Self {
       mode: (*mode).to_string(),
       reset_mode: (*reset_mode).to_string(),
       max_retries: max_retries.parse().unwrap_or_else(|_| panic!("`{action}`: maxRetries is not a number")),
+      stopped_handling: (*stopped_handling).to_string(),
+      strategy: (*strategy).to_string(),
     }
   }
 }
@@ -171,7 +196,49 @@ impl Actor for MbtChild {
       assert!(text != "boom", "mbt failure");
       if text == "ping" {
         context.sender().tell("child", context.self_ref());
+      } else if text == "notify_parent" {
+        context.parent().tell("from_child", context.self_ref());
       }
+    }
+    Ok(())
+  }
+}
+
+struct StoppedHandler;
+
+impl Actor for StoppedHandler {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<&'static str>() == Some(&"ping") {
+      context.sender().tell("handler_reply", context.self_ref());
+    }
+    Ok(())
+  }
+}
+
+struct ParentRecorder {
+  supervisor_props: Option<Props>,
+  supervisor_slot: Arc<Mutex<Option<ActorRef>>>,
+  recorded_parent_msg: Arc<Mutex<Option<&'static str>>>,
+  supervisor: Option<ActorRef>,
+}
+
+impl Actor for ParentRecorder {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let props = self.supervisor_props.take().expect("supervisor props present");
+    let supervisor = context.actor_of(props, "backoff-supervisor").expect("spawn backoff supervisor under parent");
+    self.supervisor = Some(supervisor.clone());
+    *self.supervisor_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(supervisor);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<&'static str>() == Some(&"from_child") {
+      let label = if self.supervisor.as_ref() == Some(&context.sender()) {
+        "parent_from_supervisor"
+      } else {
+        "unexpected_sender"
+      };
+      *self.recorded_parent_msg.lock().unwrap_or_else(|e| e.into_inner()) = Some(label);
     }
     Ok(())
   }
@@ -194,7 +261,7 @@ fn advance(system: &mut ActorSystem, clock: &ManualClock, total: Duration) {
 }
 
 fn current_child(system: &mut ActorSystem, supervisor: &ActorRef) -> Option<ActorRef> {
-  let fut = supervisor.ask(GetCurrentChild);
+  let fut = supervisor.ask(BackoffSupervisor::get_current_child());
   system.run_until_idle();
   fut
     .await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
@@ -205,7 +272,7 @@ fn current_child(system: &mut ActorSystem, supervisor: &ActorRef) -> Option<Acto
 }
 
 fn restart_count(system: &mut ActorSystem, supervisor: &ActorRef) -> u32 {
-  let fut = supervisor.ask(GetRestartCount);
+  let fut = supervisor.ask(BackoffSupervisor::get_restart_count());
   system.run_until_idle();
   fut
     .await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
@@ -214,28 +281,72 @@ fn restart_count(system: &mut ActorSystem, supervisor: &ActorRef) -> u32 {
     .count()
 }
 
-fn build_supervisor(system: &mut ActorSystem, config: &Config, starts: Arc<AtomicUsize>) -> ActorRef {
+fn resume_strategy() -> SupervisorStrategy {
+  SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
+    .with_decider(|_, _| Directive::Resume)
+}
+
+fn build_supervisor_props(
+  config: &Config,
+  starts: Arc<AtomicUsize>,
+  handler: Option<ActorRef>,
+  random_factor: f64,
+) -> Props {
   let child_props = Props::new(move || MbtChild { starts: Arc::clone(&starts) });
-  let props = if config.mode == "on_stop" {
-    let mut opts = BackoffOpts::on_stop(child_props, "c1", MIN_BACKOFF, MAX_BACKOFF, 0.0)
-      .with_max_nr_of_retries(config.max_retries)
-      .with_reply_while_stopped("stopped_reply")
+  if config.mode == "on_stop" {
+    let mut opts = BackoffOpts::on_stop(child_props, "c1", MIN_BACKOFF, MAX_BACKOFF, random_factor)
       .with_final_stop_message(|msg| msg.downcast_ref::<&'static str>() == Some(&"stop"));
-    if config.reset_mode == "manual" {
-      opts = opts.with_manual_reset();
+    if config.strategy == "resume" {
+      opts = opts.with_supervisor_strategy(resume_strategy());
     }
+    opts = opts.with_max_nr_of_retries(config.max_retries);
+    if config.strategy == "stopping" {
+      opts = opts.with_default_stopping_strategy();
+    }
+    opts =
+      if config.reset_mode == "manual" { opts.with_manual_reset() } else { opts.with_auto_reset(AUTO_RESET_BACKOFF) };
+    opts = match handler {
+      | Some(handler_ref) => opts.with_handler_while_stopped(handler_ref),
+      | None => opts.with_reply_while_stopped("stopped_reply"),
+    };
     BackoffSupervisor::props(opts)
   } else {
-    let mut opts = BackoffOpts::on_failure(child_props, "c1", MIN_BACKOFF, MAX_BACKOFF, 0.0)
-      .with_max_nr_of_retries(config.max_retries)
-      .with_reply_while_stopped("stopped_reply");
-    if config.reset_mode == "manual" {
-      opts = opts.with_manual_reset();
+    let mut opts = BackoffOpts::on_failure(child_props, "c1", MIN_BACKOFF, MAX_BACKOFF, random_factor);
+    if config.strategy == "stopping" {
+      opts = opts.with_supervisor_strategy(SupervisorStrategy::stopping_strategy());
+    } else if config.strategy == "resume" {
+      opts = opts.with_supervisor_strategy(resume_strategy());
     }
+    opts = opts.with_max_nr_of_retries(config.max_retries);
+    opts =
+      if config.reset_mode == "manual" { opts.with_manual_reset() } else { opts.with_auto_reset(AUTO_RESET_BACKOFF) };
+    opts = match handler {
+      | Some(handler_ref) => opts.with_handler_while_stopped(handler_ref),
+      | None => opts.with_reply_while_stopped("stopped_reply"),
+    };
     BackoffSupervisor::props(opts)
-  };
-  let supervisor = system.actor_of(props);
+  }
+}
+
+fn spawn_supervised_under_parent(
+  system: &mut ActorSystem,
+  config: &Config,
+  starts: Arc<AtomicUsize>,
+  recorded_parent_msg: Arc<Mutex<Option<&'static str>>>,
+  random_factor: f64,
+) -> ActorRef {
+  let handler = (config.stopped_handling == "handler").then(|| system.actor_of(Props::new(|| StoppedHandler)));
+  let supervisor_props = build_supervisor_props(config, starts, handler, random_factor);
+  let supervisor_slot = Arc::new(Mutex::new(None));
+  let slot_for_parent = Arc::clone(&supervisor_slot);
+  let _parent = system.actor_of(Props::new(move || ParentRecorder {
+    supervisor_props: Some(supervisor_props.clone()),
+    supervisor_slot: Arc::clone(&slot_for_parent),
+    recorded_parent_msg: Arc::clone(&recorded_parent_msg),
+    supervisor: None,
+  }));
   system.run_until_idle();
+  let supervisor = supervisor_slot.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("supervisor spawned");
   supervisor
 }
 
@@ -245,8 +356,11 @@ struct World {
   clock: Arc<ManualClock>,
   supervisor: ActorRef,
   starts: Arc<AtomicUsize>,
+  recorded_parent_msg: Arc<Mutex<Option<&'static str>>>,
   last_reply: String,
+  last_base_delay: Duration,
   last_scheduled_delay: Duration,
+  random_factor: f64,
 }
 
 impl World {
@@ -261,26 +375,78 @@ impl World {
     let clock = Arc::new(ManualClock::new());
     system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let starts = Arc::new(AtomicUsize::new(0));
-    let supervisor = build_supervisor(&mut system, config, Arc::clone(&starts));
-    Self { system, clock, supervisor, starts, last_reply: String::from("none"), last_scheduled_delay: MIN_BACKOFF }
+    let recorded_parent_msg = Arc::new(Mutex::new(None));
+    let random_factor = if config.stopped_handling == "handler" { JITTER_RANDOM_FACTOR } else { 0.0 };
+    let supervisor = spawn_supervised_under_parent(
+      &mut system,
+      config,
+      Arc::clone(&starts),
+      Arc::clone(&recorded_parent_msg),
+      random_factor,
+    );
+    Self {
+      system,
+      clock,
+      supervisor,
+      starts,
+      recorded_parent_msg,
+      last_reply: String::from("none"),
+      last_base_delay: MIN_BACKOFF,
+      last_scheduled_delay: MIN_BACKOFF,
+      random_factor,
+    }
   }
 
   fn stop_child(&mut self, message: Message) {
     let child = current_child(&mut self.system, &self.supervisor).expect("child must be alive");
     let prev_count = restart_count(&mut self.system, &self.supervisor);
-    self.last_scheduled_delay = calculate_delay(prev_count, MIN_BACKOFF, MAX_BACKOFF, 0.0);
-    child.tell(message, self.system.dead_letters());
-    self.system.run_until_idle();
+    if self.random_factor > 0.0 {
+      let _guard = SEED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+      seed_calculate_delay(JITTER_SEED);
+      let expected = calculate_delay(prev_count, MIN_BACKOFF, MAX_BACKOFF, self.random_factor);
+      let base = calculate_delay(prev_count, MIN_BACKOFF, MAX_BACKOFF, 0.0);
+      assert!(expected > base, "seeded jitter must add a positive delay");
+      seed_calculate_delay(JITTER_SEED);
+      self.last_base_delay = base;
+      self.last_scheduled_delay = expected;
+      child.tell(message, self.system.dead_letters());
+      self.system.run_until_idle();
+    } else {
+      let base = calculate_delay(prev_count, MIN_BACKOFF, MAX_BACKOFF, 0.0);
+      self.last_base_delay = base;
+      self.last_scheduled_delay = base;
+      child.tell(message, self.system.dead_letters());
+      self.system.run_until_idle();
+    }
   }
 
   fn apply(&mut self, action: &str) {
     match action {
       | "childStops" => self.stop_child(Message::new(PoisonPill)),
       | "childFailsRestart" => self.stop_child(Message::new("boom")),
-      | "fireStartChild" => advance(&mut self.system, &self.clock, self.last_scheduled_delay + TICK),
-      | "fireResetRestartCount" => advance(&mut self.system, &self.clock, MIN_BACKOFF + TICK),
+      | "fireStartChild" => {
+        if self.random_factor > 0.0 {
+          advance(&mut self.system, &self.clock, self.last_base_delay);
+          assert!(
+            current_child(&mut self.system, &self.supervisor).is_none(),
+            "seeded jitter must keep child stopped at base delay"
+          );
+          let jitter_remainder = self.last_scheduled_delay.saturating_sub(self.last_base_delay);
+          advance(&mut self.system, &self.clock, jitter_remainder + TICK);
+        } else {
+          advance(&mut self.system, &self.clock, self.last_scheduled_delay + TICK);
+        }
+      },
+      | "fireResetRestartCount" => {
+        advance(&mut self.system, &self.clock, MIN_BACKOFF + TICK);
+        assert!(
+          restart_count(&mut self.system, &self.supervisor) > 0,
+          "with_auto_reset must not reset before configured reset_backoff"
+        );
+        advance(&mut self.system, &self.clock, (AUTO_RESET_BACKOFF - MIN_BACKOFF) + TICK);
+      },
       | "manualReset" => {
-        self.supervisor.tell(Reset, self.system.dead_letters());
+        self.supervisor.tell(BackoffSupervisor::reset(), self.system.dead_letters());
         self.system.run_until_idle();
       },
       | "sendFinalStop" => {
@@ -295,6 +461,13 @@ impl World {
           .downcast_ref::<&'static str>()
           .unwrap();
         self.last_reply = reply.to_string();
+      },
+      | "childSendsToParent" => {
+        *self.recorded_parent_msg.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.supervisor.tell("notify_parent", self.system.dead_letters());
+        self.system.run_until_idle();
+        let recorded = self.recorded_parent_msg.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or("none");
+        self.last_reply = recorded.to_string();
       },
       | other => panic!("unknown action {other}"),
     }
@@ -338,7 +511,7 @@ fn replay(rows: Vec<Row>) -> Result<(), Departure> {
 #[test]
 fn backoff_supervisor_replays_the_runs() {
   let runs = runs(include_str!("backoff_supervisor_traces.json"));
-  assert_eq!(runs.len(), 7, "the fixture holds every positive run");
+  assert_eq!(runs.len(), 12, "the fixture holds every positive run");
   for (run, rows) in runs {
     if let Err(departure) = replay(rows) {
       panic!("{run}: {departure:?}");
@@ -363,6 +536,36 @@ fn backoff_supervisor_rejects_each_mutant() {
       include_str!("backoff_supervisor_failure_limit_off_by_one_traces.json"),
       5,
       "childFailsRestart",
+    ),
+    (
+      "handler_while_stopped_ignored",
+      include_str!("backoff_supervisor_handler_while_stopped_ignored_traces.json"),
+      3,
+      "sendUserMessage",
+    ),
+    (
+      "on_failure_stopping_restarts",
+      include_str!("backoff_supervisor_on_failure_stopping_restarts_traces.json"),
+      1,
+      "childFailsRestart",
+    ),
+    (
+      "resume_strategy_stops_child",
+      include_str!("backoff_supervisor_resume_strategy_stops_child_traces.json"),
+      1,
+      "childFailsRestart",
+    ),
+    (
+      "child_parent_forward_wrong",
+      include_str!("backoff_supervisor_child_parent_forward_wrong_traces.json"),
+      1,
+      "childSendsToParent",
+    ),
+    (
+      "auto_reset_keeps_count",
+      include_str!("backoff_supervisor_auto_reset_keeps_count_traces.json"),
+      5,
+      "fireResetRestartCount",
     ),
   ] {
     let runs = runs(json);

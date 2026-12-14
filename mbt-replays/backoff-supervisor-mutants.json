@@ -14,7 +14,12 @@
     "crates/fraktor-actor/tests/backoff_supervisor_stop_limit_off_by_one_traces.json",
     "crates/fraktor-actor/tests/backoff_supervisor_reset_keeps_count_traces.json",
     "crates/fraktor-actor/tests/backoff_supervisor_stopped_answers_as_child_traces.json",
-    "crates/fraktor-actor/tests/backoff_supervisor_failure_limit_off_by_one_traces.json"
+    "crates/fraktor-actor/tests/backoff_supervisor_failure_limit_off_by_one_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_handler_while_stopped_ignored_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_on_failure_stopping_restarts_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_resume_strategy_stops_child_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_child_parent_forward_wrong_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_auto_reset_keeps_count_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }
