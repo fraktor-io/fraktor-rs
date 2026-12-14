@@ -531,6 +531,31 @@ class Regeneration(unittest.TestCase):
         self.assertEqual(crates, ["crates/a/src/lib.rs"])
         self.assertEqual(others, [])
 
+    def test_issue_206_ja_md_docs_are_self_excluded_while_unrelated_ja_md_stay_in_others(self):
+        import subprocess
+        import tempfile
+
+        excluded = (
+            "docs/design/issue-206-license-policy.md",
+            "docs/design/issue-206-license-policy.ja.md",
+            "docs/design/issue-206-mit-candidates.md",
+            "docs/design/issue-206-mit-candidates.ja.md",
+            "docs/design/issue-206-known-exceptions.md",
+            "docs/design/issue-206-known-exceptions.ja.md",
+        )
+        unrelated = "docs/design/other-feature.ja.md"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self.git_repo(tmp)
+            design = repo / "docs/design"
+            design.mkdir(parents=True)
+            for rel in (*excluded, unrelated):
+                (repo / rel).write_text("# doc\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            _, others = c.target_files(repo)
+        for rel in excluded:
+            self.assertNotIn(rel, others)
+        self.assertIn(unrelated, others)
+
     def test_a_row_with_missing_columns_names_its_line(self):
         import tempfile
 

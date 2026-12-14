@@ -1,14 +1,16 @@
-# stream 段 6 検証設計書：順方向仕様鎖・クリーンルーム Quint・MBT・Lean 4 引き継ぎ契約（#1893）
+# Stream stage 6 verification design: forward spec chain, clean-room Quint, MBT, and Lean 4 handoff contract (#1893)
 
-- **対象 Issue**: `#1893`（親: `#1842`、`docs/design/stream-port-plan.md` 段 6）
-- **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- **対象範囲**: 段 6A（順方向仕様鎖 6 ドメイン・クリーンルーム Quint 6 仕様・`quint-verify/*.json`・`mbt-replays/stream-*.json`）から段 6B〜6G（実装＋Lean 4＋MBT＋Pekko Spec 移植）への引き継ぎ契約。
+English | [日本語](stream-stage6-verification-design.ja.md)
+
+- **Target issue**: `#1893` (parent: `#1842`, `docs/design/stream-port-plan.md` stage 6)
+- **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- **Scope**: Handoff contract from stage 6A (6-domain forward spec chain, 6 clean-room Quint specs, `quint-verify/*.json`, `mbt-replays/stream-*.json`) to stages 6B to 6G (implementation, Lean 4 proofs, MBT, and Pekko spec ports).
 
 ---
 
-## 1. 6 ドメイン分割と 34 Spec（100% 割当）
+## 1. 6-domain split and 34 specs (100% assigned)
 
-| # | ドメイン名 | `domain_code` | `.qnt`（`crates/fraktor-stream-kernel/specs/`） | `mbt-replays/` | 主担当 Spec 数 | 静的ケース数 |
+| # | Domain | `domain_code` | `.qnt` (`crates/fraktor-stream-kernel/specs/`) | `mbt-replays/` | Primary specs | Static cases |
 |---:|---|---|---|---:|---:|---|
 | 1 | `async_callback_map` | `SAM` | `async_callback_map.qnt` | `stream-async-callback-map.json` | 7 | 132 |
 | 2 | `lazy_future_unfold` | `SLF` | `lazy_future_unfold.qnt` | `stream-lazy-future-unfold.json` | 10 | 162 |
@@ -16,59 +18,59 @@
 | 4 | `throttle_token_bucket` | `STH` | `throttle_token_bucket.qnt` | `stream-throttle-token-bucket.json` | 2 | 38 |
 | 5 | `restart_retry_backoff` | `SRR` | `restart_retry_backoff.qnt` | `stream-restart-retry-backoff.json` | 2 | 63 |
 | 6 | `with_context_propagation` | `SWC` | `with_context_propagation.qnt` | `stream-with-context-propagation.json` | 4 | 40 |
-| — | **合計** | — | **6 `.qnt` ファイル** | **6 件（`selection_tracking_issue: 1893`）** | **34** | **543** |
+| - | **Total** | - | **6 `.qnt` files** | **6 entries (`selection_tracking_issue: 1893`)** | **34** | **543** |
 
-- 全 34 Spec の `ledger/nodes.yaml` 状態は `unported`（`test_cases_approx` 合計 477、`#1846` で 4 ファイルの数え直し対象）。
-- 原典側 `pending`/`ignore` は `TimeoutsSpec.scala:476`（`pendingUntilFixed`、`GAP-STT-002`）の 1 件のみ。
-- 他段・他 issue 依存 GAP: 段 5 `#1891`（`GraphDSL`/`Broadcast`/`Unzip`/`Zip`）、段 7 `#1895`（`groupBy`）、段 8 `#1896`（`KillSwitch`）、段 9 `#1898`（`log`/`EventFilter`）、actor 側 `#1748`（`RetrySupport::calculate_delay`）・`#1226`（`Scheduler` port 統一）。
-
----
-
-## 2. 既存 `fraktor-actor-kernel` 資産の再利用と重複排除
-
-1. **`TokenBucket<C: Clock>` の直接再利用**: `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs` に実装・MBT・Lean 証明済みの `TokenBucket` が存在する。`fraktor-stream-kernel` の `Throttle` はこれを直接再利用し、stream 側へ二重実装しない。`fraktor-stream-kernel-domain::throttle` はストリーム固有の `ThrottleConfig` 検証（`cost > 0`, `per > 0`, `per >= cost`, `AutomaticMaximumBurst`, `Enforcing` 制約）と `Shaping`/`Enforcing` 判定に特化する。
-2. **`Clock`・`Scheduler` の統一**: `fraktor_actor_port::Clock` と `fraktor_actor_kernel::Scheduler` を `Materializer` 経由で注入し、`no_std + alloc` と決定論的 `ManualScheduler` テストを両立する（`fraktor-stream-kernel` 内に `#[cfg(feature = "std")]`・`parking_lot`・`syn-check: allow` を一切置かない）。
-3. **`RestartWindow` vs `RestartHistory`**: `RestartWithBackoffLogic.maxRestartsReached()`（`RestartFlow.scala:305-328`）は `onTimer` 時に `resetDeadline = maxRestartsWithin.fromNow` を更新して超過時にリセットするアルゴリズムであり、`fraktor-actor-kernel-domain::supervision::RestartHistory`（`ChildRestartStats`）と意味論が異なるため、独立型 `RestartWindow` として実装・証明する。
+- All 34 specs have status `unported` in `ledger/nodes.yaml` (`test_cases_approx` total 477; 4 files are scheduled for recount under `#1846`).
+- Upstream `pending`/`ignore` has only 1 entry: `TimeoutsSpec.scala:476` (`pendingUntilFixed`, `GAP-STT-002`).
+- Cross-stage and external issue GAP dependencies: stage 5 `#1891` (`GraphDSL`, `Broadcast`, `Unzip`, `Zip`), stage 7 `#1895` (`groupBy`), stage 8 `#1896` (`KillSwitch`), stage 9 `#1898` (`log`, `EventFilter`), and actor issues `#1748` (`RetrySupport::calculate_delay`) and `#1226` (`Scheduler` port unification).
 
 ---
 
-## 3. `fraktor-stream-kernel-domain` + Lean 4（`sorry 0`）引き継ぎ対象（5 モジュール・20 定理）
+## 2. Reusing existing `fraktor-actor-kernel` assets without duplication
 
-| モジュール | 翻訳元 `.qnt` | 実装段 | 定理数 | 主な定理対象 |
+1. **Direct reuse of `TokenBucket<C: Clock>`**: `crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs` already provides an implemented, MBT-verified, Lean-proved `TokenBucket`. `Throttle` in `fraktor-stream-kernel` reuses it directly without duplicating the algorithm. `fraktor-stream-kernel-domain::throttle` focuses on stream-specific `ThrottleConfig` validation (`cost > 0`, `per > 0`, `per >= cost`, `AutomaticMaximumBurst`, `Enforcing` constraints) and `Shaping`/`Enforcing` decisions.
+2. **Unified `Clock` and `Scheduler`**: inject `fraktor_actor_port::Clock` and `fraktor_actor_kernel::Scheduler` through `Materializer` to support both `no_std + alloc` and deterministic `ManualScheduler` tests (zero `#[cfg(feature = "std")]`, zero `parking_lot`, and zero `syn-check: allow` in `fraktor-stream-kernel`).
+3. **`RestartWindow` vs. `RestartHistory`**: `RestartWithBackoffLogic.maxRestartsReached()` (`RestartFlow.scala:305-328`) updates `resetDeadline = maxRestartsWithin.fromNow` in `onTimer` and resets when the deadline expires. Because its semantics differ from `fraktor-actor-kernel-domain::supervision::RestartHistory` (`ChildRestartStats`), it is implemented and proved as a distinct `RestartWindow` type.
+
+---
+
+## 3. Handoff targets for `fraktor-stream-kernel-domain` + Lean 4 (`sorry 0`, 5 modules, 20 theorems)
+
+| Module | Source `.qnt` | Stage | Theorems | Main theorem targets |
 |---|---|---|---:|---|
-| `async_slots` | `async_callback_map.qnt` | 段 6B | 4 | `parallelism >= 1`・`in_flight <= capacity`・順序先頭未完了不放出・decider 1 回キャッシュ |
-| `timer_gen` | `stream_timers_timeout.qnt` | 段 6B/6C | 5 | キャンセル/旧世代不発火・空グループ不放出・閾値フラッシュ・`DelayOverflowStrategy::Fail` 境界 |
-| `throttle` | `throttle_token_bucket.qnt` | 段 6D | 4 | レート検証・`AutomaticMaximumBurst >= 1`・`Enforcing` 超過失敗・タイマー稼働中の上流完了保持 |
-| `restart_backoff` | `restart_retry_backoff.qnt` | 段 6F | 4 | 期限超過リセット・無制限上限・終了中/上限到達時非再起動・`retry_no <= max_retries` |
-| `lazy_resource` | `lazy_future_unfold.qnt` | 段 6E | 3 | 未トリガキャンセル→`NeverMaterialized`・非同期読取中の `close` 抑止・`close` 冪等性 |
+| `async_slots` | `async_callback_map.qnt` | Stage 6B | 4 | `parallelism >= 1`, `in_flight <= capacity`, no emission while head is incomplete, single-call decider caching |
+| `timer_gen` | `stream_timers_timeout.qnt` | Stage 6B/6C | 5 | Cancelled/stale generation never fires, empty group never emits, threshold flush, `DelayOverflowStrategy::Fail` boundary |
+| `throttle` | `throttle_token_bucket.qnt` | Stage 6D | 4 | Rate validation, `AutomaticMaximumBurst >= 1`, `Enforcing` deficit failure, deferring upstream completion while timer is active |
+| `restart_backoff` | `restart_retry_backoff.qnt` | Stage 6F | 4 | Deadline expiry reset, unlimited bound, no restart when stopping or at max restarts, `retry_no <= max_retries` |
+| `lazy_resource` | `lazy_future_unfold.qnt` | Stage 6E | 3 | Cancel before trigger -> `NeverMaterialized`, suppressing `close` during async read, `close` idempotence |
 
-- **厳格 4 類による `Lean 対象外`**: `ConcurrentAsyncCallback` ロック/並行配送（①④）、`Future` ポーリング・`TaskSpawner`（③④）、`Scheduler` 実時間発火（④）、`RetrySupport::calculate_delay` 乱数ジッタ（④）、`SubSinkInlet`/`SubSourceOutlet` 動的生成（④）、ジェネリック要素格納とユーザー閉包（③）。
-
----
-
-## 4. 段階 PR 引き継ぎ順（段 6A → 段 6B〜6G）
-
-各実装 PR（段 6B〜6G）では、`docs/design/stream-port-plan.md` §4.6 の規約に従い、**その PR で追加した MBT 再生が CI に選ばれるようになった同じ PR 内で対応する `mbt-replays/stream-*.json` の `selection_tracking_issue` を外す**。
-
-1. **段 6A（本設計の対象）**: 6 ドメイン仕様鎖（`specs/requirements/<domain>/` × 5）・6 `.qnt`・6 `quint-verify/*.json`・6 `mbt-replays/stream-*.json`（`selection_tracking_issue: 1893`）。製品コードなし。
-2. **段 6B**: `AsyncCallback` + `Future` 橋渡し + `TimerGraphStageLogic` 基盤 + `SAM`（7 Spec）+ `GraphStageTimersSpec`（1 Spec）、`domain::async_slots` + `domain::timer_gen`（6 定理）、`SAM` MBT 再生＋負の対照、および `mbt-replays/stream-async-callback-map.json` の `selection_tracking_issue` 解除。
-3. **段 6C（並列可）**: `STT` 残 8 Spec、`domain::timer_gen` 拡張（3 定理）、`STT` MBT 再生＋負の対照、および `mbt-replays/stream-timers-timeout.json` の `selection_tracking_issue` 解除。
-4. **段 6D（並列可）**: `STH`（`FlowThrottleSpec`）、`domain::throttle`（4 定理）、既存 `TokenBucket` 再利用、`STH` MBT 再生＋負の対照、および `mbt-replays/stream-throttle-token-bucket.json` の `selection_tracking_issue` 解除。
-5. **段 6E（並列可）**: `SLF`（10 Spec）、`domain::lazy_resource`（3 定理）、`SLF` MBT 再生＋負の対照、および `mbt-replays/stream-lazy-future-unfold.json` の `selection_tracking_issue` 解除。
-6. **段 6F（並列可、`#1748` 依存）**: `SRR`（2 Spec）、`domain::restart_backoff`（4 定理）、`SRR` MBT 再生＋負の対照、および `mbt-replays/stream-restart-retry-backoff.json` の `selection_tracking_issue` 解除。
-7. **段 6G**: `SWC`（4 Spec）+ `FlowWithContextThrottleSpec`、`SWC` MBT 再生＋負の対照、`mbt-replays/stream-with-context-propagation.json` の `selection_tracking_issue` 解除、および残存 `selection_tracking_issue` ゼロと `#1893` 完了の最終確認。
+- **Out of Lean scope (strict 4-category policy)**: `ConcurrentAsyncCallback` locking and concurrent delivery (Categories 1, 4), `Future` polling and `TaskSpawner` (Categories 3, 4), real-time `Scheduler` firing (Category 4), random jitter in `RetrySupport::calculate_delay` (Category 4), dynamic `SubSinkInlet`/`SubSourceOutlet` creation (Category 4), and generic element storage with user closures (Category 3).
 
 ---
 
-## 5. 段 6A 検証実測記録（Apalache 48s 上限・負の対照ミュータント）
+## 4. Phased PR handoff order (stage 6A -> stages 6B to 6G)
 
-全 6 仕様について `heavy-queue run --kind apalache` で `quint verify --max-steps=6 --invariant=invariant` および `--step=mutantStep` を実測した（Apalache 0.56.1）。
+Per `docs/design/stream-port-plan.md` §4.6, **each implementation PR (stages 6B to 6G) removes `selection_tracking_issue` from its corresponding `mbt-replays/stream-*.json` in the same PR where the new MBT replay becomes selected by CI**.
 
-| `.qnt` 仕様 | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache ミュータント (`--step=mutantStep`) | 破綻不変条件・反例ステップ |
+1. **Stage 6A (covered by this design)**: 6-domain spec chain (`specs/requirements/<domain>/` x 5), 6 `.qnt` specs, 6 `quint-verify/*.json`, and 6 `mbt-replays/stream-*.json` (`selection_tracking_issue: 1893`). No production code.
+2. **Stage 6B**: `AsyncCallback` + `Future` bridge + `TimerGraphStageLogic` foundation + `SAM` (7 specs) + `GraphStageTimersSpec` (1 spec), `domain::async_slots` + `domain::timer_gen` (6 theorems), `SAM` MBT replay and negative controls, and removing `selection_tracking_issue` from `mbt-replays/stream-async-callback-map.json`.
+3. **Stage 6C (parallelizable)**: remaining 8 `STT` specs, `domain::timer_gen` extensions (3 theorems), `STT` MBT replay and negative controls, and removing `selection_tracking_issue` from `mbt-replays/stream-timers-timeout.json`.
+4. **Stage 6D (parallelizable)**: `STH` (`FlowThrottleSpec`), `domain::throttle` (4 theorems), reuse of existing `TokenBucket`, `STH` MBT replay and negative controls, and removing `selection_tracking_issue` from `mbt-replays/stream-throttle-token-bucket.json`.
+5. **Stage 6E (parallelizable)**: `SLF` (10 specs), `domain::lazy_resource` (3 theorems), `SLF` MBT replay and negative controls, and removing `selection_tracking_issue` from `mbt-replays/stream-lazy-future-unfold.json`.
+6. **Stage 6F (parallelizable, depends on `#1748`)**: `SRR` (2 specs), `domain::restart_backoff` (4 theorems), `SRR` MBT replay and negative controls, and removing `selection_tracking_issue` from `mbt-replays/stream-restart-retry-backoff.json`.
+7. **Stage 6G**: `SWC` (4 specs) + `FlowWithContextThrottleSpec`, `SWC` MBT replay and negative controls, removing `selection_tracking_issue` from `mbt-replays/stream-with-context-propagation.json`, and final verification of zero remaining `selection_tracking_issue` entries and `#1893` completion.
+
+---
+
+## 5. Stage 6A verification measurements (Apalache 48s budget and negative-control mutants)
+
+All 6 specs were measured with `heavy-queue run --kind apalache` running `quint verify --max-steps=6 --invariant=invariant` and `--step=mutantStep` (Apalache 0.56.1).
+
+| `.qnt` spec | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache mutant (`--step=mutantStep`) | Violated invariant and counterexample step |
 |---|---:|---:|---:|---|
-| `async_callback_map.qnt` | 10 passing | `[ok]` 3.89s（壁時計 4.35s） | `[violation]` 3.82s（壁時計 4.32s） | `bugExceedParallelism` → State 3 で `inFlightLeqParallelism` 破綻 |
-| `lazy_future_unfold.qnt` | 7 passing | `[ok]` 3.21s（壁時計 3.55s） | `[violation]` 3.15s（壁時計 3.47s） | `bugEagerCreateInLazySource` → State 1 で `factoryNeverCalledBeforeTrigger` 破綻 |
-| `stream_timers_timeout.qnt` | 7 passing | `[ok]` 3.31s（壁時計 3.65s） | `[violation]` 3.34s（壁時計 3.68s） | `bugAcceptStaleTimerGen` → State 3 で `staleOrCancelledGenNeverFires` 破綻 |
-| `throttle_token_bucket.qnt` | 6 passing | `[ok]` 3.23s（壁時計 3.56s） | `[violation]` 3.25s（壁時計 3.59s） | `bugEnforcingDelaysInsteadOfFail` → State 4 で `enforcingFailsOnDeficit` 破綻 |
-| `restart_retry_backoff.qnt` | 6 passing | `[ok]` 3.35s（壁時計 3.72s） | `[violation]` 3.33s（壁時計 3.68s） | `bugRestartAfterMaxReached` → State 4 で `restartCountNeverExceedsMax` 破綻 |
-| `with_context_propagation.qnt` | 6 passing | `[ok]` 3.10s（壁時計 3.45s） | `[violation]` 3.07s（壁時計 3.37s） | `bugSwapCtxBetweenElements` → State 1 で `ctxPreservedAcrossMapAndFilter` 破綻 |
+| `async_callback_map.qnt` | 10 passing | `[ok]` 3.89s (wall 4.35s) | `[violation]` 3.82s (wall 4.32s) | `bugExceedParallelism` -> `inFlightLeqParallelism` violated at State 3 |
+| `lazy_future_unfold.qnt` | 7 passing | `[ok]` 3.21s (wall 3.55s) | `[violation]` 3.15s (wall 3.47s) | `bugEagerCreateInLazySource` -> `factoryNeverCalledBeforeTrigger` violated at State 1 |
+| `stream_timers_timeout.qnt` | 7 passing | `[ok]` 3.31s (wall 3.65s) | `[violation]` 3.34s (wall 3.68s) | `bugAcceptStaleTimerGen` -> `staleOrCancelledGenNeverFires` violated at State 3 |
+| `throttle_token_bucket.qnt` | 6 passing | `[ok]` 3.23s (wall 3.56s) | `[violation]` 3.25s (wall 3.59s) | `bugEnforcingDelaysInsteadOfFail` -> `enforcingFailsOnDeficit` violated at State 4 |
+| `restart_retry_backoff.qnt` | 6 passing | `[ok]` 3.35s (wall 3.72s) | `[violation]` 3.33s (wall 3.68s) | `bugRestartAfterMaxReached` -> `restartCountNeverExceedsMax` violated at State 4 |
+| `with_context_propagation.qnt` | 6 passing | `[ok]` 3.10s (wall 3.45s) | `[violation]` 3.07s (wall 3.37s) | `bugSwapCtxBetweenElements` -> `ctxPreservedAcrossMapAndFilter` violated at State 1 |

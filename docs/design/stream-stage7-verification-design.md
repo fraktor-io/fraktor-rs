@@ -1,78 +1,80 @@
-# stream 段 7 検証設計書：順方向仕様鎖・クリーンルーム Quint・MBT・Lean 4 引き継ぎ契約（#1895）
+# Stream stage 7 verification design: forward spec chain, clean-room Quint, MBT, and Lean 4 handoff contract (#1895)
 
-- **対象 Issue**: `#1895`（親: `#1842`、`docs/design/stream-port-plan.md` 段 7）
-- **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- **対象範囲**: 段 7A（順方向仕様鎖 4 ドメイン・クリーンルーム Quint 4 仕様・`quint-verify/*.json`・`mbt-replays/stream-*.json`）から段 7B〜7E（実装＋Lean 4＋MBT＋Pekko Spec 移植）への引き継ぎ契約。
+English | [日本語](stream-stage7-verification-design.ja.md)
+
+- **Target issue**: `#1895` (parent: `#1842`, `docs/design/stream-port-plan.md` stage 7)
+- **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- **Scope**: Handoff contract from stage 7A (4-domain forward spec chain, 4 clean-room Quint specs, `quint-verify/*.json`, `mbt-replays/stream-*.json`) to stages 7B to 7E (implementation, Lean 4 proofs, MBT, and Pekko spec ports).
 
 ---
 
-## 1. 4 ドメイン分割と 12 Spec（100% 割当）
+## 1. 4-domain split and 12 specs (100% assigned)
 
-| # | ドメイン名 | `domain_code` | `.qnt`（`crates/fraktor-stream-kernel/specs/`） | `mbt-replays/` | 主担当 Spec 数 | 抽出ケース数 |
+| # | Domain | `domain_code` | `.qnt` (`crates/fraktor-stream-kernel/specs/`) | `mbt-replays/` | Primary specs | Extracted cases |
 |---:|---|---|---|---:|---:|---|
 | 1 | `substream_lifecycle` | `SSU` | `substream_lifecycle.qnt` | `stream-substream-lifecycle.json` | 2 | 7 |
 | 2 | `substream_groupby_split` | `SGS` | `substream_groupby_split.qnt` | `stream-substream-groupby-split.json` | 3 | 47 |
 | 3 | `substream_flatten_concat` | `SFC` | `substream_flatten_concat.qnt` | `stream-substream-flatten-concat.json` | 5 | 54 |
 | 4 | `substream_prefix_tail` | `SPT` | `substream_prefix_tail.qnt` | `stream-substream-prefix-tail.json` | 2 | 51 |
-| — | **合計** | — | **4 `.qnt` ファイル** | **4 件（`selection_tracking_issue: 1895`）** | **12** | **159** |
+| - | **Total** | - | **4 `.qnt` files** | **4 entries (`selection_tracking_issue: 1895`)** | **12** | **159** |
 
-- 担当 Spec 内訳（Pekko v2.0.0 一次確認済み）:
-  - `SSU`: `SubInletOutletSpec.scala`（4、注：`in new TestSetup {` 形式の `SubSinkInlet` 側 4 ケース L112/122/132/142 は共有ツール `trace_snapshot.py` 側で別追跡）、`SubstreamSubscriptionTimeoutSpec.scala`（3）
-  - `SGS`: `FlowGroupBySpec.scala`（23）、`FlowSplitWhenSpec.scala`（13、うち二重 materialize ケース 1 件は `SSU` の責務とし `GAP-SGS-001` のみで追跡）、`FlowSplitAfterSpec.scala`（11）
-  - `SFC`: `FlowConcatAllSpec.scala`（9）、`FlowConcatAllLazySpec.scala`（6）、`FlowFlatMapConcatParallelismSpec.scala`（9）、`FlowFlattenMergeSpec.scala`（26）、`FlowMergeAllSpec.scala`（4）
-  - `SPT`: `FlowPrefixAndTailSpec.scala`（16）、`FlowFlatMapPrefixSpec.scala`（35）
-- 全 12 Spec・抽出 159 ケースを 4 ドメインへ 100% 割当済み（`requirements_trace.py check --all` で指摘 0）。
+- Assigned spec breakdown (primary-verified against Pekko v2.0.0):
+  - `SSU`: `SubInletOutletSpec.scala` (4; note: 4 `SubSinkInlet` cases using `in new TestSetup {` at L112/122/132/142 are tracked separately in the shared `trace_snapshot.py` tool), `SubstreamSubscriptionTimeoutSpec.scala` (3)
+  - `SGS`: `FlowGroupBySpec.scala` (23), `FlowSplitWhenSpec.scala` (13; 1 double-materialize case is owned by `SSU` and tracked only under `GAP-SGS-001`), `FlowSplitAfterSpec.scala` (11)
+  - `SFC`: `FlowConcatAllSpec.scala` (9), `FlowConcatAllLazySpec.scala` (6), `FlowFlatMapConcatParallelismSpec.scala` (9), `FlowFlattenMergeSpec.scala` (26), `FlowMergeAllSpec.scala` (4)
+  - `SPT`: `FlowPrefixAndTailSpec.scala` (16), `FlowFlatMapPrefixSpec.scala` (35)
+- All 12 specs and 159 extracted cases are 100% assigned across the 4 domains (zero findings from `requirements_trace.py check --all`).
 
 ---
 
-## 2. Rust 固有異常遷移 3 観点（2026-12-10 オーナー承認）の組み込み
+## 2. Incorporating the 3 Rust-specific abnormal transition aspects (owner-approved 2026-12-10)
 
-全 4 `.qnt` に、正常系に加えて以下 3 観点の状態遷移・不変条件・負の対照を組み込んだ。
+All 4 `.qnt` specs include state transitions, invariants, and negative controls for the 3 abnormal transition aspects below alongside the normal paths.
 
-| 仕様 | ① `pop` 後〜完了前の `in-flight`/`deferred` | ② キュー投入後の未実行 `Drop`（shutdown/cancel/abort） | ③ コールバック内の再入（re-entry） |
+| Spec | (1) `in-flight` / `deferred` between `pop` and completion | (2) Unexecuted `Drop` after enqueue (shutdown / cancel / abort) | (3) Callback reentrancy |
 |---|---|---|---|
-| `substream_lifecycle.qnt` | `SubSink` の materialize 前 `RequestOne`/`Cancel` 保留と滞留 `inFlightCallbacks`、およびタイムアウト後遅延購読 `subSourceMaterializeAfterTimeout` | `parentStageTerminateClosesChildren` による全子ポート閉鎖・滞留解放（負の対照: `bugParentStopLeaksChild`） | `reentrantCallbackCloseOutlet` によるハンドラ内閉鎖と実配送カウンタ `deliveredWhileClosedCount == 0` 検証（負の対照: `bugDeliverCallbackAfterClose`） |
-| `substream_groupby_split.qnt` | 2 スロット所有権（`sub0`/`sub1`・`nextElemOwner`）で別サブストリームキャンセル時も保持要素と未配送初回要素を維持（負の対照: `bugCompleteDroppingFirstPush`） | `onUpstreamFailureAbort`・`substreamCancelOrTimeout` での全稼働サブストリーム解放（負の対照: `bugAbortLeaksActiveSubstream`） | 実要求状態 `parentInPulled` と重複カウンタ `parentPullOverlapCount == 0` で再入重複 pull を検証（負の対照: `bugReentrantDoublePull`） |
-| `substream_flatten_concat.qnt` | 明示 2 スロット FIFO（`slot0`/`slot1`）で `F1→F2→S3` の先頭順序と `outOfOrderEmitCount == 0` を実状態で検証（負の対照: `bugConcatEmitsOutOfOrder`） | 通常失敗 `stopOrFailCancelsAllInflight` と未実行 Drop `dropQueuedInflightOnCancel` を区別して全スロット解放を検証（負の対照: `bugStopLeaksInflight`） | 実需要状態 `downstreamAvailable` と未要求送出カウンタ `pushWithoutDemandCount == 0` で再入二重 push を検証（負の対照: `bugReentrantDoublePush`） |
-| `substream_prefix_tail.qnt` | `deferredDownstreamCancel` を出力側のみへ適用し入力側稼働を分離、空入力時も入れ子出力を保持（負の対照: `bugDropDeferredCancelOnMaterialize`） | `onUpstreamFailure`（`NeverMaterialized`）と `abruptTerminatePostStop`（`AbruptStageTermination`）を分離し `matPromise` 解決を検証（負の対照: `bugStopLeavesMatPromisePending`） | `reentrantCallbackAfterMaterialize` と実回数 `matCount <= 1` で二重 materialize 防止を検証（負の対照: `bugReentrantDoubleMaterialize`） |
+| `substream_lifecycle.qnt` | Pending `RequestOne`/`Cancel` before `SubSink` materialization, retained `inFlightCallbacks`, and late subscription `subSourceMaterializeAfterTimeout` after timeout | `parentStageTerminateClosesChildren` closes all child ports and drains pending work (negative control: `bugParentStopLeaksChild`) | `reentrantCallbackCloseOutlet` closes inside a handler and checks actual delivery counter `deliveredWhileClosedCount == 0` (negative control: `bugDeliverCallbackAfterClose`) |
+| `substream_groupby_split.qnt` | Two-slot ownership (`sub0`/`sub1`, `nextElemOwner`) retains held elements and undelivered first elements even when another substream cancels (negative control: `bugCompleteDroppingFirstPush`) | `onUpstreamFailureAbort` and `substreamCancelOrTimeout` release all active substreams (negative control: `bugAbortLeaksActiveSubstream`) | Checks reentrant duplicate pull via actual demand flag `parentInPulled` and overlap counter `parentPullOverlapCount == 0` (negative control: `bugReentrantDoublePull`) |
+| `substream_flatten_concat.qnt` | Explicit 2-slot FIFO (`slot0`/`slot1`) checks `F1 -> F2 -> S3` head order and `outOfOrderEmitCount == 0` on actual state (negative control: `bugConcatEmitsOutOfOrder`) | Distinguishes normal failure `stopOrFailCancelsAllInflight` from unexecuted Drop `dropQueuedInflightOnCancel` and checks full slot release (negative control: `bugStopLeaksInflight`) | Checks reentrant double push via actual demand state `downstreamAvailable` and `pushWithoutDemandCount == 0` (negative control: `bugReentrantDoublePush`) |
+| `substream_prefix_tail.qnt` | Applies `deferredDownstreamCancel` to the output side only, keeping input execution isolated and preserving nested output on empty input (negative control: `bugDropDeferredCancelOnMaterialize`) | Separates `onUpstreamFailure` (`NeverMaterialized`) from `abruptTerminatePostStop` (`AbruptStageTermination`) and checks `matPromise` resolution (negative control: `bugStopLeavesMatPromisePending`) | Checks double materialization prevention via `reentrantCallbackAfterMaterialize` and actual count `matCount <= 1` (negative control: `bugReentrantDoubleMaterialize`) |
 
 ---
 
-## 3. `fraktor-stream-kernel-domain` + Lean 4（`sorry 0`）引き継ぎ対象（4 モジュール・16 定理）
+## 3. Handoff targets for `fraktor-stream-kernel-domain` + Lean 4 (`sorry 0`, 4 modules, 16 theorems)
 
-`docs/design/stream-port-plan.md` 初稿では段 7 の Lean 対象を「なし」としていたが、2026-12-08・2026-12-10 オーナー方針（純粋な状態遷移・上限判定・境界条件は `*-domain` へ切り出して Lean 4 証明する）に従い、段 7B〜7E で以下の 4 モジュール・16 定理を実装・証明する。
+Although the initial draft of `docs/design/stream-port-plan.md` listed no Lean targets for stage 7, under the 2026-12-08 and 2026-12-10 owner policy (extract pure state transitions, bound checks, and boundary conditions into `*-domain` and prove them in Lean 4), stages 7B to 7E implement and prove the following 4 modules and 16 theorems.
 
-| モジュール | 翻訳元 `.qnt` | 実装段 | 定理数 | 主な定理対象 |
+| Module | Source `.qnt` | Stage | Theorems | Main theorem targets |
 |---|---|---|---:|---|
-| `substream_state` | `substream_lifecycle.qnt` | 段 7B | 4 | `Cancel` による保留 `RequestOne` 上書き・`Cancel` 冪等性・重複 `RequestOne` 拒否・`SubSource` 終端先勝ち |
-| `groupby_budget` | `substream_groupby_split.qnt` | 段 7C | 4 | `maxSubstreams >= 1`・`active + closed <= maxSubstreams` 保存・非再生成時の閉鎖キー消費抑止・再生成時の `closed` 非増加 |
-| `flatten_budget` | `substream_flatten_concat.qnt` | 段 7D | 4 | `breadth/parallelism >= 1`・稼働ソース総数上限・`active == cap` 除去時の pull 再開・`upstreamClosed && active == 0` 完了同値 |
-| `prefix_counter` | `substream_prefix_tail.qnt` | 段 7E | 4 | `PrefixAndTail` 負値クランプ・`FlatMapPrefix` 負値拒否・先頭残数非負単調減少・早期キャンセル伝播方針分岐 |
+| `substream_state` | `substream_lifecycle.qnt` | Stage 7B | 4 | `Cancel` overrides pending `RequestOne`, `Cancel` idempotence, duplicate `RequestOne` rejection, first-terminal-wins on `SubSource` |
+| `groupby_budget` | `substream_groupby_split.qnt` | Stage 7C | 4 | `maxSubstreams >= 1`, `active + closed <= maxSubstreams` preservation, suppressing closed-key consumption when non-recreatable, `closed` non-increasing on recreation |
+| `flatten_budget` | `substream_flatten_concat.qnt` | Stage 7D | 4 | `breadth/parallelism >= 1`, active source count bound, resuming pull when removing at `active == cap`, completion equivalence `upstreamClosed && active == 0` |
+| `prefix_counter` | `substream_prefix_tail.qnt` | Stage 7E | 4 | Negative clamping in `PrefixAndTail`, negative rejection in `FlatMapPrefix`, non-negative monotonic decrease of remaining prefix count, early-cancel propagation policy branch |
 
-- **本段 7A の `Lean 対象外` 区分**: 厳格 4 類 ③（仕様・ドキュメント・Quint 定義のみ。製品 Rust コード変更なし）。
-- **段 7B〜7E での厳格 4 類 `Lean 対象外` 境界**: `subFusingMaterializer` の島内シェル登録・`AsyncCallback` 並行配送（①④）、`TimerGraphStageLogic` の実タイマー発火（④）、`SubFlow` のジェネリック型配線・ユーザー閉包（③④）。
-
----
-
-## 4. 段階 PR 引き継ぎ順（段 7A → 段 7B〜7E）
-
-各実装 PR（段 7B〜7E）では、追加した MBT 再生が CI に選ばれるようになった同一 PR 内で対応する `mbt-replays/stream-*.json` の `selection_tracking_issue: 1895` を解除し、Lean 4 定理（`sorry 0`）と Pekko Spec 移植を揃える。
-
-1. **段 7A（本設計の対象）**: 4 ドメイン仕様鎖（`specs/requirements/<domain>/` × 5）・4 `.qnt`・4 `quint-verify/*.json`・4 `mbt-replays/stream-*.json`（`selection_tracking_issue: 1895`）。製品コードなし。
-2. **段 7B**: `SubSink` / `SubSource` / `SubSinkInlet` / `SubSourceOutlet` + `subFusingMaterializer` 島内子シェル登録 + `SSU`（2 Spec）、`domain::substream_state`（4 定理）、`SSU` MBT 再生＋負の対照、`stream-substream-lifecycle.json` の `selection_tracking_issue` 解除。
-3. **段 7C（段 7B 後並列可）**: `SubFlow` + `GroupBy` + `SplitWhen` / `SplitAfter` + `SGS`（3 Spec）、`domain::groupby_budget`（4 定理）、`SGS` MBT 再生＋負の対照、`stream-substream-groupby-split.json` の `selection_tracking_issue` 解除。
-4. **段 7D（段 7B 後並列可）**: `FlattenMerge` + `FlattenConcat` + `concatAllLazy` + `mergeAll` + `SFC`（5 Spec）、`domain::flatten_budget`（4 定理）、`SFC` MBT 再生＋負の対照、`stream-substream-flatten-concat.json` の `selection_tracking_issue` 解除。
-5. **段 7E（段 7B 後並列可）**: `PrefixAndTail` + `FlatMapPrefix` + `SPT`（2 Spec）、`domain::prefix_counter`（4 定理）、`SPT` MBT 再生＋負の対照、`stream-substream-prefix-tail.json` の `selection_tracking_issue` 解除、および `#1895` 完了確認。
+- **Out-of-Lean classification for stage 7A**: strict Category 3 (specs, documentation, and Quint definitions only; no production Rust code changes).
+- **Out-of-Lean boundaries for stages 7B to 7E (strict 4-category policy)**: in-island child shell registration in `subFusingMaterializer` and concurrent `AsyncCallback` delivery (Categories 1, 4), real timer firing in `TimerGraphStageLogic` (Category 4), and generic type wiring and user closures in `SubFlow` (Categories 3, 4).
 
 ---
 
-## 5. 段 7A 検証実測記録（Apalache 48s 上限・負の対照ミュータント）
+## 4. Phased PR handoff order (stage 7A -> stages 7B to 7E)
 
-全 4 仕様について `heavy-queue run --kind apalache` で `quint verify --max-steps=6 --invariant=invariant` および `--step=mutantStep` を実測した（Apalache 0.56.1）。全仕様とも 48 秒上限を大きく下回る 1〜5 秒台で完了し、全ミュータントで `[violation]` を実証した。
+Each implementation PR (stages 7B to 7E) removes `selection_tracking_issue: 1895` from its corresponding `mbt-replays/stream-*.json` in the same PR where its MBT replay becomes selected by CI, landing Lean 4 theorems (`sorry 0`) and ported Pekko specs together.
 
-| `.qnt` 仕様 | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache ミュータント (`--step=mutantStep`) | 破綻不変条件・反例ステップ |
+1. **Stage 7A (covered by this design)**: 4-domain spec chain (`specs/requirements/<domain>/` x 5), 4 `.qnt` specs, 4 `quint-verify/*.json`, and 4 `mbt-replays/stream-*.json` (`selection_tracking_issue: 1895`). No production code.
+2. **Stage 7B**: `SubSink`, `SubSource`, `SubSinkInlet`, `SubSourceOutlet`, in-island child shell registration in `subFusingMaterializer`, `SSU` (2 specs), `domain::substream_state` (4 theorems), `SSU` MBT replay and negative controls, and removing `selection_tracking_issue` from `stream-substream-lifecycle.json`.
+3. **Stage 7C (parallelizable after 7B)**: `SubFlow`, `GroupBy`, `SplitWhen`, `SplitAfter`, `SGS` (3 specs), `domain::groupby_budget` (4 theorems), `SGS` MBT replay and negative controls, and removing `selection_tracking_issue` from `stream-substream-groupby-split.json`.
+4. **Stage 7D (parallelizable after 7B)**: `FlattenMerge`, `FlattenConcat`, `concatAllLazy`, `mergeAll`, `SFC` (5 specs), `domain::flatten_budget` (4 theorems), `SFC` MBT replay and negative controls, and removing `selection_tracking_issue` from `stream-substream-flatten-concat.json`.
+5. **Stage 7E (parallelizable after 7B)**: `PrefixAndTail`, `FlatMapPrefix`, `SPT` (2 specs), `domain::prefix_counter` (4 theorems), `SPT` MBT replay and negative controls, removing `selection_tracking_issue` from `stream-substream-prefix-tail.json`, and verifying `#1895` completion.
+
+---
+
+## 5. Stage 7A verification measurements (Apalache 48s budget and negative-control mutants)
+
+All 4 specs were measured with `heavy-queue run --kind apalache` running `quint verify --max-steps=6 --invariant=invariant` and `--step=mutantStep` (Apalache 0.56.1). Every spec completed in 1 to 5 seconds, well under the 48s limit, and every mutant produced `[violation]`.
+
+| `.qnt` spec | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache mutant (`--step=mutantStep`) | Violated invariant and counterexample step |
 |---|---:|---:|---:|---|
-| `substream_lifecycle.qnt` | 8 passing | `[ok]` 1.01s（壁時計 1.70s） | `[violation]` 0.53s（壁時計 1.06s） | `bugParentStopLeaksChild` → State 1 で `parentTerminationClosesAllChildren` 破綻 |
-| `substream_groupby_split.qnt` | 10 passing | `[ok]` 4.99s（壁時計 5.59s） | `[violation]` 5.55s（壁時計 6.31s） | `bugExceedMaxSubstreams` → State 3 で `budgetNeverExceeded` 破綻 |
-| `substream_flatten_concat.qnt` | 9 passing | `[ok]` 4.12s（壁時計 4.69s） | `[violation]` 3.96s（壁時計 4.52s） | `bugStopLeaksInflight` → State 2 で `stopDrainsAllInflightSources` 破綻 |
-| `substream_prefix_tail.qnt` | 12 passing | `[ok]` 5.14s（壁時計 5.70s） | `[violation]` 3.91s（壁時計 4.44s） | `bugStopLeavesMatPromisePending` → State 2 で `matPromiseResolvedOnFlatMapStop` 破綻 |
+| `substream_lifecycle.qnt` | 8 passing | `[ok]` 1.01s (wall 1.70s) | `[violation]` 0.53s (wall 1.06s) | `bugParentStopLeaksChild` -> `parentTerminationClosesAllChildren` violated at State 1 |
+| `substream_groupby_split.qnt` | 10 passing | `[ok]` 4.99s (wall 5.59s) | `[violation]` 5.55s (wall 6.31s) | `bugExceedMaxSubstreams` -> `budgetNeverExceeded` violated at State 3 |
+| `substream_flatten_concat.qnt` | 9 passing | `[ok]` 4.12s (wall 4.69s) | `[violation]` 3.96s (wall 4.52s) | `bugStopLeaksInflight` -> `stopDrainsAllInflightSources` violated at State 2 |
+| `substream_prefix_tail.qnt` | 12 passing | `[ok]` 5.14s (wall 5.70s) | `[violation]` 3.91s (wall 4.44s) | `bugStopLeavesMatPromisePending` -> `matPromiseResolvedOnFlatMapStop` violated at State 2 |

@@ -94,6 +94,11 @@ impl<T: Send + 'static> TestPublisher<T> {
   }
 
   /// Expects a `Subscribe` event.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or the next event is not
+  /// `PublisherEvent::Subscribe`.
   pub fn expect_subscription(&self) {
     match self.expect_event() {
       | PublisherEvent::Subscribe => {},
@@ -102,6 +107,10 @@ impl<T: Send + 'static> TestPublisher<T> {
   }
 
   /// Pops the next [`PublisherEvent`], waiting up to `DEFAULT_TIMEOUT` for asynchronous signals.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no [`PublisherEvent`] arrives before the default timeout.
   pub fn expect_event(&self) -> PublisherEvent {
     let deadline = Instant::now() + DEFAULT_TIMEOUT;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -117,12 +126,22 @@ impl<T: Send + 'static> TestPublisher<T> {
   }
 
   /// Expects a [`PublisherEvent`] matching `pf`, panicking if `pf` returns `None`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or `pf` returns `None` for the next
+  /// event.
   pub fn expect_event_pf<R>(&self, pf: impl FnOnce(&PublisherEvent) -> Option<R>) -> R {
     let event = self.expect_event();
     pf(&event).unwrap_or_else(|| panic!("expected PublisherEvent matching partial function, got {event:?}"))
   }
 
   /// Expects `RequestMore(n)` and adds `n` to `pending_request` (`TestPublisherSubscriberSpec.scala:72-82`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or the next non-subscribe event is not
+  /// `PublisherEvent::RequestMore`.
   pub fn expect_request(&self) -> i64 {
     let deadline = Instant::now() + DEFAULT_TIMEOUT;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -156,6 +175,11 @@ impl<T: Send + 'static> TestPublisher<T> {
   ///
   /// For convenience probes (`probe()`), if `pending_request == 0`, waits for `RequestMore` first
   /// (matching Pekko `TestPublisher.Probe.sendNext`). Manual probes (`manual_probe()`) send directly.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no subscriber is attached to this probe, or (for convenience probes with zero
+  /// pending demand) if waiting for `PublisherEvent::RequestMore` fails.
   pub fn send_next(&self, element: T) {
     if self.auto_request && self.pending_request() == 0 {
       self.expect_request();
@@ -171,6 +195,10 @@ impl<T: Send + 'static> TestPublisher<T> {
   }
 
   /// Sends `on_complete` to the attached subscriber.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no subscriber is attached to this probe.
   pub fn send_complete(&self) {
     let sub = {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -180,6 +208,10 @@ impl<T: Send + 'static> TestPublisher<T> {
   }
 
   /// Sends `on_error` to the attached subscriber.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no subscriber is attached to this probe.
   pub fn send_error(&self, error: StreamError) {
     let sub = {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());

@@ -1,80 +1,82 @@
-# Lean 4 / Aeneas による形式検証ガイド
+# Formal Verification Guide with Lean 4 and Aeneas
 
-`fraktor-rs` で Lean 4 と Charon / Aeneas を用いて証明を書くときの対象範囲、定理の作法、証明の書き方、計算時間の上限、実行手順をまとめる。
-道具の版構成・試行結果・CI の置き方は [docs/design/lean-pilot.md](../design/lean-pilot.md) を参照する。
+English | [日本語](lean-aeneas.ja.md)
 
-## 1. 位置づけと対象範囲
+This guide defines the scope, theorem conventions, proof style, time budgets, and execution procedures for writing Lean 4 proofs with Charon and Aeneas in `fraktor-rs`.
+For toolchain versions, pilot results, and CI setup, see [docs/design/lean-pilot.md](../design/lean-pilot.md).
 
-- Lean 4 の証明は `tools/lean/` に置く。対象の Rust ファイルや証明を変更する PR は `Lean Verify Gate` で検証する。新しい対象は `tools/lean/targets/<Name>.json` を 1 つ足して登録する。登録ファイルの名前がターゲットと `lean_lib` の名前になる。[Lean Verify のワークフロー](../../.github/workflows/lean-verify.yml)
-  - 書く欄：`rust_paths`（変わったら再抽出と証明を流す Rust のパス）、`lean_paths`（証明のパス）、`axioms_file`（`tools/lean` からのパス、無ければ `null`）、`extract`（Charon・Aeneas の引数と生成物、手書きだけなら `null`）、`depends_on`（import するほかのターゲット）。`src_dir`（`lean_lib` の `srcDir`）と `"default_target": false`（引数なしの `lake build` から外す）は要るときだけ書く。
-  - Lake は `lakefile.lean` が変わるまで設定を使い回すので、`tools/lean/scripts/build.sh` はターゲットのファイルが変わったときだけ `lake -R` で流して設定を作り直す。`scripts/check_lean_targets.py` は、`lakefile.lean` にターゲットの `lean_lib` を書くことと、廃止した `tools/lean/targets.json` を置くことを落とす。
-  - 出どころ：オーナー決定（2026-12-07）、#2426、`scripts/lean_verify_ci.py`、`tools/lean/lakefile.lean`
-- バグ修正・機能追加・改善では、Quint と該当する MBT・負の対照に加え、純粋な判定・値オブジェクト・状態遷移規則の Lean 4 証明を同じ PR に入れる。対象となる証明を後続 issue に回す場合は実装完了としない。`sorry` や `admit` を残さない。
-- ロックや手続きコードに埋まった判定は `fraktor-actor-kernel-domain` や `fraktor-actor-typed-domain` などのドメイン層へ切り出す。actor kernel のドメインオブジェクトを追加・移設するときは、実装ファイルのパスを `rust_paths` に明記し、同じ PR に対応する定理を添える。[ドメイン実装と証明の照合](../../scripts/check_domain_lean_coverage.py)
-- Aeneas は `&mut` を後ろ向きの関数（backward function）に翻訳する。可変状態（`&mut self`）や入れ子でないループを持つ safe Rust も証明の対象にできる。
+## 1. Role and Scope
 
-### Lean 対象外にできる変更
+- Place Lean 4 proofs under `tools/lean/`. PRs modifying target Rust files or proofs are verified by `Lean Verify Gate`. Register each new target by adding a single file `tools/lean/targets/<Name>.json`; the filename becomes both the target name and the `lean_lib` name. See the [Lean Verify Workflow](../../.github/workflows/lean-verify.yml).
+  - Required fields: `rust_paths` (Rust paths whose changes trigger re-extraction and proof checking), `lean_paths` (proof paths), `axioms_file` (path relative to `tools/lean`, or `null` if none), `extract` (Charon/Aeneas arguments and generated outputs, or `null` for hand-written targets), and `depends_on` (other imported targets). Specify `src_dir` (`lean_lib` `srcDir`) and `"default_target": false` (exclude from bare `lake build`) only when needed.
+  - Because Lake reuses its cached configuration until `lakefile.lean` changes, `tools/lean/scripts/build.sh` invokes `lake -R` to rebuild configuration only when target files change. `scripts/check_lean_targets.py` rejects inline `lean_lib` declarations in `lakefile.lean` and the deprecated `tools/lean/targets.json`.
+  - Source: Owner decision (2026-12-07), #2426, `scripts/lean_verify_ci.py`, `tools/lean/lakefile.lean`.
+- For bug fixes, new features, and improvements, include Lean 4 proofs for pure decision logic, value objects, and state-transition rules in the same PR alongside Quint and the corresponding MBT and negative controls. Deferring an in-scope proof to a follow-up issue does not count as complete. Never leave `sorry` or `admit`.
+- Extract decision logic embedded in locks or procedural code into domain crates such as `fraktor-actor-kernel-domain` or `fraktor-actor-typed-domain`. When adding or moving an actor-kernel domain object, list its implementation path in `rust_paths` and include the corresponding theorems in the same PR. See [Domain Implementation and Proof Coverage Check](../../scripts/check_domain_lean_coverage.py).
+- Aeneas translates `&mut` into backward functions. Safe Rust with mutable state (`&mut self`) and non-nested loops is also in scope for proofs.
 
-対象外にできるのは次の 4 類に限る。PR 本文には `Lean 対象外：<理由>` とともに、該当箇所の `file:line` と、代わりに検証する Quint・MBT・試験を書く。
+### Changes Exempt from Lean Verification
 
-1. 内部可変性・ロック・スレッド・並行処理・スケジューラ駆動。ロックの外で計算できる選択規則や状態遷移の判定は切り出して証明する。
-2. I/O・FFI・外部環境の adaptor。ソケット、標準入出力、`no_std` の実行環境の違いが当たる。
-3. CI ワークフロー、Python や Shell のスクリプト、文書、試験ハーネスだけの変更。判定器のロジックは、`tools/syn-check/judge` や `tools/ledger-domain` のように純粋な判定として切り出して証明する。
-4. 新しい判定を含まない委譲と型の配線。
+Only the following four categories are exempt. State `Lean exempt: <reason>` (or the legacy marker) in the PR body together with the `file:line` location and the Quint, MBT, or tests verifying it instead:
 
-条件分岐、優先順位、照合規則、数値の境界、値オブジェクトの不変条件は証明の対象にする。Aeneas が扱えない借用が判定に混じっている場合は、借用を扱う処理と判定を分ける。
+1. Interior mutability, locks, threads, concurrency, and scheduler driving. Selection rules and state-transition decisions computable outside locks must still be extracted and proved.
+2. I/O, FFI, and external-environment adaptors (sockets, stdio, and `no_std` runtime environment differences).
+3. Changes limited to CI workflows, Python or shell scripts, documentation, or test harnesses. Pure decision logic in checkers (such as `tools/syn-check/judge` and `tools/ledger-domain`) must still be extracted and proved.
+4. Pure delegation and type wiring that introduce no new decision logic.
 
-## 2. 定理の文の出どころ（マスターは Quint）
+Branching conditions, precedence, matching rules, numeric boundaries, and value-object invariants are in scope. If borrows that Aeneas cannot handle are mixed with decision logic, separate the borrowing code from the pure decision logic.
 
-- **振る舞いのマスターは Quint である**。新規・今後の Lean の定理の文（`Spec.lean`）は、Quint Verify が通った `.qnt` の不変条件と action（事前・事後条件）を翻訳して作る。Pekko 原典から直接書かない（なお、本規約より前に作成された既存の `Bits`・`RoundUp` の定理は Quint ではなく Rust 関数の性質から書かれている。[docs/design/verification-chain.md](../design/verification-chain.md) を参照）。
-- 対応する `.qnt` が無い場合は、先に `.qnt` に足して Quint Verify を通す。原典の `file:line` は `.qnt` 側に書く。
-- `Proofs.lean` の冒頭に、翻訳元の `.qnt` のファイルパスと不変条件・action の名前を書く。
-  - 出どころ：オーナー（2026-12-07「振る舞いのマスターはQuintになりますね。Quint Verify済みのqntファイルから命題を翻訳するイメージ」）
-- 値オブジェクトの状態遷移は `&mut self` が目標だが、原典から写した結果が `&self` で新しい値を返す不変スタイルであってもよい。証明や切り出しのために形を変えようとして振る舞いを変えない。
-  - 出どころ：オーナー（2026-12-07「これは仕方ないです。着地してから、随時Rustらしく最適化すればいい」）
-- Quint Verify に登録した仕様の不変条件・action や Lean の定理・補題を追加したときは、コミットメッセージに項目名と Lean との対応を記録する。対応を追う issue がある場合は `Lean #<issue>：<項目名>`、対象外の場合は `Lean 対象外：<項目名>（理由）` と書く。`.qnt` や `.lean` の名前をそのまま使う。[Quint と Lean の対応表](../design/quint-lean-coverage.md)
+## 2. Source of Theorem Statements (Quint Is the Master)
 
-## 3. 抽出
+- **Quint is the behavioral master**. Author new Lean theorem statements (`Spec.lean`) by translating invariants and actions (preconditions and postconditions) from a `.qnt` specification that has passed Quint Verify. Do not write theorem statements directly from upstream Pekko sources. (Pre-existing `Bits` and `RoundUp` theorems created before this rule were written from Rust function properties rather than Quint; see [docs/design/verification-chain.md](../design/verification-chain.md).)
+- If no corresponding `.qnt` exists yet, add it first and pass Quint Verify. Record upstream `file:line` citations on the `.qnt` side.
+- At the top of `Proofs.lean`, cite the source `.qnt` file path and the invariant and action names it translates.
+  - Source: Owner (2026-12-07).
+- While `&mut self` is the target style for value-object state transitions, an immutable `&self` style returning a new value (resulting from porting Scala directly) is acceptable. Never alter behavior just to change receiver shape for extraction or proof; optimize toward idiomatic Rust in a follow-up task after landing.
+  - Source: Owner (2026-12-07).
+- When adding invariants or actions to a spec registered in Quint Verify, or adding Lean theorems or lemmas, record the item names and their Lean correspondence in the commit message (`Lean #<issue>: <item>` when tracked by an issue, or `Lean exempt: <item> (<reason>)` when exempt), using the exact `.qnt` and `.lean` identifiers. See [Quint-to-Lean Coverage Table](../design/quint-lean-coverage.md).
 
-- ループは `-loops-to-rec` で抽出する（既定の不動点表現は証明支援が未熟なため）。証明は `unfold` と `step` を基本とする。
-  - 出どころ：オーナー（2026-12-07、原典 [Aeneas tips-and-tricks.md](https://github.com/AeneasVerif/aeneas/blob/main/documentation/tips-and-tricks.md)）
+## 3. Extraction
 
-## 4. 証明の書き方
+- Extract loops with `-loops-to-rec` (proof automation for the default fixpoint encoding is immature). Base proofs on `unfold` and `step`.
+  - Source: Owner (2026-12-07), upstream [Aeneas tips-and-tricks.md](https://github.com/AeneasVerif/aeneas/blob/main/documentation/tips-and-tricks.md).
 
-原典：[AeneasVerif/aeneas `documentation/tips-and-tricks.md`](https://github.com/AeneasVerif/aeneas/blob/main/documentation/tips-and-tricks.md)（着手前に全文を読むこと）。以下は要点である。
+## 4. Proof Authoring Guidelines
 
-1. 書く前に、非形式の証明の筋をコメントに書く。
-2. `if`・`match` は fold 定理つきの補助関数に切り出して小さく分ける。
-3. 大きな `exact <..., fun x => by ...>` を書かない。`refine <..., ?_, ?_>` または `apply` でゴールを分け、`·` で 1 つずつ証明する。
-4. 関数が `match`・`if` で始まるときは、`step` の前に `split` を入れる（入れないと証明中の定理を自身に適用して termination error になる）。
-5. `Nat` の引き算は 0 で止まるため、引き算は `Int` にするか、前提 `(h : a ≥ b)` を付けるか、`z + y = x` の形に書き換える。
-6. `simp_all` は必要な仮説を消すことがあるため、`simp [h1, h2]` または `simp [*]` を使う。
-7. `grind` よりも `agrind` を使う。`agrind` が落ちたら `simp [*]; agrind` を試す。
-8. **`omega` は使わない**（機械整数・`U32.max`・リストの長さを扱えない）。`scalar_tac`・`agrind` を使う。
-9. 生成されたモデルの名前を並べた大きな `simp only [...]` を書かない（再抽出で名前が変わると壊れる）。`simp [*]`・`agrind`・絞った書き換えを使い、未使用の `simp` 引数は消す。
-10. `Aeneas.Std` の定義（`Slice`・`Array`・`UScalar`・`core.*` 等）を `unfold` しない。`unfold` したくなったら補題不足の合図なので、既存補題を grep で探し、無ければ補題を足す。
-11. 後ろの条件が前の条件に依存する事後条件は `a ∧ b` ではなく `∃ (_ : a), b` で書く。
-12. `step*?` で展開した証明を出し、局所の `agrind` 補題を足して `step*` を回し直すことで短くする。
+Reference: [AeneasVerif/aeneas `documentation/tips-and-tricks.md`](https://github.com/AeneasVerif/aeneas/blob/main/documentation/tips-and-tricks.md) (read in full before starting). Key points:
 
-- 出どころ：オーナー（2026-12-07「ここは気を付けてね」、Aeneas `tips-and-tricks.md`）
+1. Write an informal proof outline in comments before coding the proof.
+2. Factor `if` and `match` blocks into small helper functions with fold theorems.
+3. Avoid large `exact <..., fun x => by ...>` terms. Split goals with `refine <..., ?_, ?_>` or `apply`, and prove each branch with `·`.
+4. When a function starts with `match` or `if`, call `split` before `step` (otherwise `step` applies the theorem being proved to itself and triggers a termination error).
+5. Because `Nat` subtraction truncates at 0, either lift subtraction to `Int`, add a precondition `(h : a ≥ b)`, or rewrite it as `z + y = x`.
+6. Avoid `simp_all`, which can discard needed hypotheses; use `simp [h1, h2]` or `simp [*]`.
+7. Prefer `agrind` over `grind`. If `agrind` fails, try `simp [*]; agrind`.
+8. **Do not use `omega`** (it does not handle machine integers, `U32.max`, or list lengths). Use `scalar_tac` and `agrind`.
+9. Avoid large `simp only [...]` lists referencing generated model names (they break on re-extraction). Use `simp [*]`, `agrind`, and focused rewrites, and remove unused `simp` arguments.
+10. Never `unfold` `Aeneas.Std` definitions (`Slice`, `Array`, `UScalar`, `core.*`, etc.). Wanting to `unfold` signals a missing lemma; grep for an existing lemma and add one if missing.
+11. Write dependent postconditions as `∃ (_ : a), b` rather than `a ∧ b` when `b` depends on `a`.
+12. Use `step*?` to inspect the expanded proof, add local `agrind` lemmas, and re-run `step*` to keep proofs concise.
 
-## 5. 時間の目安と上限
+- Source: Owner (2026-12-07), Aeneas `tips-and-tricks.md`.
 
-| 関数の大きさ | 検査時間の目安 | 超えたら |
+## 5. Time Budgets and Limits
+
+| Function Size | Target Check Time | If Exceeded |
 |---|---|---|
-| `bind` 3〜5 | 0.5〜2 秒 | — |
-| `bind` 10〜15 | 2〜10 秒 | — |
-| `bind` 20 以上 | 10〜60 秒 | 分割を検討する |
-| 60 秒超 | — | 分割する（fold 定理・補助補題） |
+| 3–5 `bind`s | 0.5–2 s | — |
+| 10–15 `bind`s | 2–10 s | — |
+| 20+ `bind`s | 10–60 s | Consider splitting |
+| Over 60 s | — | Split (fold theorems / helper lemmas) |
 
-- `set_option maxHeartbeats ... in` と `maxRecDepth` は最後の手段とし、既定にしない。`1,000,000` heartbeats 以上が必要なら上限を増やさず証明を組み直す。
-- 遅くなる兆し：`step` を約 25 回以上連続させる、仕様の量化子が深い、`grind` を使っている、仮説の多い大きな `simp`、大きな関数内の `simp_all`。
-  - 出どころ：オーナー（2026-12-07、Aeneas `tips-and-tricks.md`）
+- Treat `set_option maxHeartbeats ... in` and `maxRecDepth` as a last resort, never the default. If a proof needs 1,000,000 or more heartbeats, restructure the proof instead of raising the limit.
+- Warning signs of slow proofs: ~25+ consecutive `step` calls, deeply nested quantifiers in specs, using `grind`, large `simp` calls with many hypotheses, or `simp_all` inside large functions.
+  - Source: Owner (2026-12-07), Aeneas `tips-and-tricks.md`.
 
-## 6. ローカル実行時の計算資源保護
+## 6. Local Compute-Resource Protection
 
-- リポジトリのルートから `tools/lean/scripts/build.sh lake build <対象>` を実行する。ファイル 1 つの確認には `tools/lean/scripts/build.sh lake env lean RoundUp.lean` のように、`tools/lean/` からの相対パスを渡す。スクリプトは `tools/lean/` に移動してから Lake を呼ぶ。
-- Charon と Aeneas は同じスクリプトの `charon`・`aeneas`、ほかの Lean のコマンドは `run` で実行する。
-- `tools/lean/syn-check/` の `extract.sh`・`mutants.py` と、`tools/lean/ledger-domain/` の `check.sh`・`extract.sh`・`negative_control.sh` は、スクリプト自身が `build.sh` を経由する。そのスクリプトを直接実行する。
-- `build.sh` が `heavy-queue run --kind lean --` を呼ぶ。`scripts/check_pr.sh` の Lean の段は、`lake build` と公理の監査を `heavy-queue-lean-verify` に委ねる。遠隔で実行できない場合はローカルの Lean 用の列に戻る。Charon と Aeneas の再抽出は `build.sh` を使う。
-- 手書きの Lean ファイルは `import HeavyQueueGuard` を付ける。`module` 形式では `public meta import HeavyQueueGuard` を使う。ガードの import は [build.sh の試験](../../tools/lean/scripts/build_test.py) が確認する。生成ファイルだけを Lean で確認するときも、生成元の Charon・Aeneas を呼ぶときも `build.sh` を通す。[実行時の強制手段](../../AGENTS.md#rule-to-enforcement-mapping)
+- From the repository root, run `tools/lean/scripts/build.sh lake build <target>`. To check a single file, pass a path relative to `tools/lean/`, such as `tools/lean/scripts/build.sh lake env lean RoundUp.lean`. The script changes directory to `tools/lean/` before invoking Lake.
+- Invoke Charon and Aeneas via the same script's `charon` and `aeneas` subcommands, and other Lean commands via `run`.
+- `extract.sh` and `mutants.py` under `tools/lean/syn-check/` and `check.sh`, `extract.sh`, and `negative_control.sh` under `tools/lean/ledger-domain/` already invoke `build.sh` internally; run those scripts directly.
+- `build.sh` wraps invocations in `heavy-queue run --kind lean --`. The Lean stage of `scripts/check_pr.sh` delegates `lake build` and axiom audits to `heavy-queue-lean-verify`, falling back to the local Lean queue when remote execution is unavailable. Run Charon and Aeneas re-extraction through `build.sh`.
+- Hand-written Lean files must include `import HeavyQueueGuard` (or `public meta import HeavyQueueGuard` in `module` files). Guard imports are checked by [build.sh tests](../../tools/lean/scripts/build_test.py). Always go through `build.sh` even when checking only generated files or running Charon/Aeneas. See [Runtime Enforcement](../../AGENTS.md#rule-to-enforcement-mapping).

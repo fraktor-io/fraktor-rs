@@ -31,6 +31,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::{
+  actor::SelectionAnchor,
   dispatch::{ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{
     CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
@@ -89,7 +90,7 @@ use crate::kernel::executor::SystemBoundDeadline;
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
   actor::{
-    actor_path::{ActorPath, RootActorPath},
+    actor_path::ActorPath,
     actor_ref::{
       next_actor_id, next_actor_ref, next_actor_uid, ActorRef, ActorRefKind, DeadLettersEndpoint, SystemRoute,
     },
@@ -2337,14 +2338,11 @@ impl SharedTables {
   /// (which carries envelopes addressed to it), so it never borrows the
   /// executor when it sends.
   pub(crate) fn actor_selection(&self, path: ActorPath) -> ActorSelection {
-    ActorSelection::new(
-      self.boundary.clone(),
-      self.boundary_gate(),
-      self.dead_letters.as_ref().clone(),
-      self.root_guardian.clone(),
-      path,
-      Arc::downgrade(&self.tree),
-    )
+    let anchor = self.resolve_selection_anchor(
+      SelectionAnchor::for_address_match(path.root().address() == self.root.root().address()),
+      &self.root_guardian,
+    );
+    self.anchored_selection(anchor, path.elements())
   }
 
   /// Starts the guardian the system was given as the cell of `/user`, as
@@ -3640,18 +3638,30 @@ impl SharedTables {
   /// guardian of its address. A string that is neither selects dead letters.
   pub(crate) fn actor_selection_from_string(&self, lookup_root: &ActorRef, path: &str) -> ActorSelection {
     if let Some(elements) = RelativeActorPath::try_apply(path) {
-      return match elements.split_first() {
-        | None => self.anchored_selection(self.dead_letters.as_ref().clone(), Vec::new()),
-        | Some((head, tail)) if head.is_empty() => self.anchored_selection(self.root_guardian.clone(), tail.to_vec()),
-        | Some(_) => self.anchored_selection(lookup_root.clone(), elements),
+      let (anchor, selected) = match elements.split_first() {
+        | None => (SelectionAnchor::for_relative(false, false), Vec::new()),
+        | Some((head, tail)) if head.is_empty() => (SelectionAnchor::for_relative(true, true), tail.to_vec()),
+        | Some(_) => (SelectionAnchor::for_relative(true, false), elements),
       };
+      return self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), selected);
     }
     match ActorPathExtractor::try_apply(path) {
-      | Some((address, mut elements)) => {
-        elements.retain(|element| !element.is_empty());
-        self.actor_selection(ActorPath::new(RootActorPath::new(address), elements))
+      | Some((address, elements)) => {
+        let anchor = SelectionAnchor::for_address_match(&address == self.root.root().address());
+        self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), elements)
       },
-      | None => self.anchored_selection(self.dead_letters.as_ref().clone(), Vec::new()),
+      | None => {
+        let anchor = SelectionAnchor::for_unparseable();
+        self.anchored_selection(self.resolve_selection_anchor(anchor, lookup_root), Vec::new())
+      },
+    }
+  }
+
+  fn resolve_selection_anchor(&self, anchor: SelectionAnchor, lookup_root: &ActorRef) -> ActorRef {
+    match anchor {
+      | SelectionAnchor::RootGuardian => self.root_guardian.clone(),
+      | SelectionAnchor::LookupRoot => lookup_root.clone(),
+      | SelectionAnchor::DeadLetters => self.dead_letters.as_ref().clone(),
     }
   }
 

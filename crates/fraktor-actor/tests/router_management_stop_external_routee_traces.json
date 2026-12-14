@@ -1,0 +1,3 @@
+{
+"stopExternalRouteeTest":[{"action":"initStopExternal","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"mode":{"tag":"StopExternalRoutee","value":{"#tup":[]}},"routees":["A","B"],"stopped":{"#set":[]}}},{"action":"addExternal","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"mode":{"tag":"StopExternalRoutee","value":{"#tup":[]}},"routees":["A","B","E"],"stopped":{"#set":[]}}},{"action":"addExternal","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"mode":{"tag":"StopExternalRoutee","value":{"#tup":[]}},"routees":["A","B","E","E"],"stopped":{"#set":[]}}},{"action":"shrinkOne","pool":{"headAlive":true,"lastAbandoned":{"#set":["E"]},"mode":{"tag":"StopExternalRoutee","value":{"#tup":[]}},"routees":["A","B"],"stopped":{"#set":["E"]}}}]
+}

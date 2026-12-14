@@ -479,7 +479,7 @@ fn pipe_to_after_the_ask_expired_sends_status_failure() {
   };
   ask.pipe_to(recipient);
 
-  assert_eq!(ask_timeout_of(&sink.take()), expected);
+  assert_eq!(ask_timeout_of(&sink.take_within(Duration::from_secs(1))), expected);
 }
 
 // An ask to a recipient that had already been terminated fails at once with
@@ -497,7 +497,7 @@ fn pipe_to_an_ask_of_a_terminated_recipient_sends_status_failure() {
     system.dead_letters().ask_with_timeout("question", Timeout::new(TestTimeFactor::from_env().dilated(ASK_TIMEOUT)));
   ask.pipe_to(recipient);
 
-  let cause = ask_timeout_of(&sink.take());
+  let cause = ask_timeout_of(&sink.take_within(Duration::from_secs(1)));
   assert!(cause.to_string().contains("had already been terminated"), "unexpected cause: {cause}");
 }
 
