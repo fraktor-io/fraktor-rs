@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/SelectionAnchor.lean",
+    "tools/lean/SelectionAnchor/*"
+  ],
+  "axioms_file": "SelectionAnchor/Axioms.lean",
+  "extract": null
+}

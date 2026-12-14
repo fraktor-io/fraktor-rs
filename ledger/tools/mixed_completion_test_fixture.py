@@ -348,7 +348,7 @@ class OriginalAndScope(CompletionTest):
         self.assert_rejected(workspace.verify_green(self, *RESPONSE))
 
     def unsupported(self):
-        text = scala("one", "two", "three").replace("{\n", '{\n  "A" should {\n  }\n', 1)
+        text = scala("one", "two", "three").replace("{\n", '{\n  "A" when {\n  }\n', 1)
         return {NODE: text}
 
     def test_green_row_with_an_unsupported_original_is_rejected(self):

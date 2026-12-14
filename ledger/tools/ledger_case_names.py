@@ -10,7 +10,7 @@ import re
 _HEADING_SECTION = re.compile(r'^---\s*"(.+)"\s*---$')
 _UNDER = re.compile(r'^under\s+"(.+)"$')
 _QUOTED = re.compile(r'^"([^"]+)"$')
-_ONE_LINE = re.compile(r"^(.+?\s+must):\s*(.+)$")
+_ONE_LINE = re.compile(r"^(.+?\s+(?:must|should)):\s*(.+)$")
 
 
 def section_heading(comment):
@@ -23,7 +23,7 @@ def case_from_comments(comments, *, section_heading=None, allow_bare_quoted=Fals
     """Return (heading, name) attributed by a comment block, or None.
 
     A split form (``under "..."`` plus ``"..."``) wins over a one-line
-    ``... must: ...`` note. A bare quoted line is attributed to the current
+    ``... must|should: ...`` note. A bare quoted line is attributed to the current
     section heading; without one it is ambiguous and returns None unless
     ``allow_bare_quoted`` is set.
     """

@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "source": "crates/fraktor-actor/tests/router_management_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "router_management_mbt_test",
+  "test": "router_management_rejects_stopping_external_routee",
+  "job": "check",
+  "step": "cargo test",
+  "role": "negative",
+  "fixture": "crates/fraktor-actor/tests/router_management_stop_external_routee_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

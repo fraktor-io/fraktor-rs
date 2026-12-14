@@ -39,6 +39,8 @@
 //! drop of the future in that window finds the awaiter settled and its waker
 //! already taken out, so it lets go of nothing.
 
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::ToString;
 use alloc::task::Wake;
@@ -46,11 +48,15 @@ use alloc::vec::Vec;
 use core::any::type_name;
 use core::future::Future;
 use core::pin::Pin;
+use core::result::Result as CoreResult;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -60,7 +66,9 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::{IllegalStateException, Status};
+use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskError;
 use crate::kernel::tests::{
@@ -149,9 +157,76 @@ impl Wake for Probe {
   }
 }
 
+struct NoOpSignal;
+
+impl WakeSignal for NoOpSignal {
+  fn wait(&self, _max: Duration) -> bool {
+    false
+  }
+
+  fn notify(&self) {}
+}
+
+struct NoOpSignalFactory;
+
+impl WakeSignalFactory for NoOpSignalFactory {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(NoOpSignal)
+  }
+}
+
+type QueuedTask = Box<dyn FnOnce() + Send>;
+type TaskQueue = Arc<Mutex<VecDeque<QueuedTask>>>;
+
+#[derive(Clone, Default)]
+struct QueuedDispatcher {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl QueuedDispatcher {
+  fn hold(&self) {
+    self.holding.store(true, Ordering::SeqCst);
+  }
+}
+
+struct QueuedExecutor {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for QueuedExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), RejectedExecution> {
+    if self.holding.load(Ordering::SeqCst) {
+      self.tasks.lock().push_back(task);
+    } else {
+      task();
+    }
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for QueuedDispatcher {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+}
+
 struct Fixture {
   /// The system of the asked recipient, which `Terminate` ends.
   system: ActorSystem,
+  /// A separate system with a queued dispatcher holding a piped recipient, so
+  /// any synchronous timeout delivery during `poll` is observed directly.
+  observer: ActorSystem,
+  piped: bool,
+  piped_count: Arc<AtomicUsize>,
+  observer_deliveries: usize,
   replier: Arc<Mutex<Option<ActorRef>>>,
   responder: ActorRef,
   future: HeldFuture,
@@ -164,32 +239,65 @@ impl Fixture {
   fn start() -> Self {
     retire_manual_decisions();
     let mut system = ActorSystem::new("AskAwaitMBT", Arc::new(ChannelBoundary::new()));
+    let dispatcher = QueuedDispatcher::default();
+    let dispatchers = Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      Arc::new(dispatcher.clone()),
+      Throughput::new(5),
+    );
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
+      .with_setup(dispatchers);
+    let observer = ActorSystem::with_setup("AskAwaitMBTObserver", Arc::new(ChannelBoundary::new()), setup);
+    dispatcher.hold();
     let replier = Arc::new(Mutex::new(None));
     let captured = replier.clone();
     let responder = system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| {
       *captured.lock() = sender.cloned();
     });
     let deadline = manual_deadline(TIMEOUT, &responder, type_name::<&str>());
-    let future = Arc::new(Mutex::new(Some(AskFuture::new(responder.start_ask_with(
-      "responder",
-      deadline,
-      MANUAL_ASK_TIMER,
-      |replier| responder.tell("question", replier),
-    )))));
+    let ask_future = AskFuture::new(
+      responder.start_ask_with("responder", deadline, MANUAL_ASK_TIMER, |replier| responder.tell("question", replier)),
+    );
+    let piped_count = Arc::new(AtomicUsize::new(0));
+    let future = Arc::new(Mutex::new(Some(ask_future)));
     system.run_until_idle();
     let first = Probe::new(&future, false);
     let second = Probe::new(&future, true);
-    Self { system, replier, responder, future, first, second, ready: Outcome::Pending }
+    Self {
+      system,
+      observer,
+      piped: false,
+      piped_count,
+      observer_deliveries: 0,
+      replier,
+      responder,
+      future,
+      first,
+      second,
+      ready: Outcome::Pending,
+    }
   }
 
   fn poll(&mut self, second: bool) -> Result {
     let probe = if second { &self.second } else { &self.first };
     let waker = Waker::from(Arc::clone(probe));
+    let before = self.piped_count.load(Ordering::SeqCst);
     let mut held = self.future.lock();
     let future = held.as_mut().ok_or_else(|| IllegalStateException::new("the future was dropped".into()))?;
-    let poll = Pin::new(future).poll(&mut Context::from_waker(&waker));
+    let poll = Pin::new(&mut *future).poll(&mut Context::from_waker(&waker));
+    if poll.is_pending() && !self.piped {
+      let recorded = Arc::clone(&self.piped_count);
+      let recipient = self.observer.function_ref("piped", move |_: Option<&ActorRef>, _: Message| {
+        recorded.fetch_add(1, Ordering::SeqCst);
+      });
+      future.pipe_to(recipient);
+      self.piped = true;
+    }
     drop(held);
     drop(waker);
+    let after = self.piped_count.load(Ordering::SeqCst);
+    self.observer_deliveries += after.saturating_sub(before);
     self.ready = match poll {
       | Poll::Pending => Outcome::Pending,
       | Poll::Ready(Ok(reply)) if reply.downcast_ref::<&str>() == Some(&"reply") => Outcome::Replied,
@@ -257,6 +365,7 @@ struct AwaitState {
   second: Observed,
   dropped: bool,
   system_terminated: bool,
+  observer_deliveries: usize,
 }
 
 #[derive(Default)]
@@ -288,6 +397,7 @@ impl State<AwaitDriver> for AwaitState {
       second: fixture.second.observed(),
       dropped: fixture.future.lock().is_none(),
       system_terminated: fixture.system.is_terminated(),
+      observer_deliveries: fixture.observer_deliveries,
     })
   }
 }
@@ -331,7 +441,9 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
   };
   let armed: fn(&AwaitState, &AwaitState) -> bool = |model, rust| model.armed != rust.armed;
   let ready: fn(&AwaitState, &AwaitState) -> bool = |model, rust| model.ready != rust.ready;
-  let mutants: [RunMutant<'_, AwaitState>; 9] = [
+  let observer: fn(&AwaitState, &AwaitState) -> bool =
+    |model, rust| model.observer_deliveries != rust.observer_deliveries;
+  let mutants: [RunMutant<'_, AwaitState>; 10] = [
     // The ask settles without waking the task that waits, which keeps its waker.
     RunMutant {
       name: "settle-keeps-waker",
@@ -415,6 +527,16 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
       run: "terminateWhileWaitingTest",
       at: "Terminate",
       differs: armed,
+    },
+    // #164: a poll that settles a timed-out ask delivers pipe_to synchronously
+    // on the polling thread instead of dispatching asynchronously.
+    RunMutant {
+      name: "poll-delivers-on-observer",
+      from: "val looked = if (due(passed, gone, result)) settled(r, a, TimedOut) else (r, a, result)",
+      to: "val looked = if (due(passed, gone, result)) settled({ ...r, observerDeliveries: r.observerDeliveries + 1 }, a, TimedOut) else (r, a, result)",
+      run: "lookBeforeTimerTest",
+      at: "PollFirst",
+      differs: observer,
     },
   ];
   assert_rejects_run_mutants(SPEC, SEED, &mutants, AwaitDriver::default);

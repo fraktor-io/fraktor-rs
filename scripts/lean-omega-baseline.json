@@ -1,0 +1,10 @@
+{
+  "files": {
+    "tools/lean/CoreTime.lean": 3,
+    "tools/lean/PoolDrain/Proofs.lean": 5,
+    "tools/lean/RoundUpModel.lean": 2,
+    "tools/lean/StreamDomain/Proofs.lean": 23,
+    "tools/lean/StreamStage6/Proofs.lean": 3,
+    "tools/lean/UtcTimeOfDay/Proofs.lean": 8
+  }
+}

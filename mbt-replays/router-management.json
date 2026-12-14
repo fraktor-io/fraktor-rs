@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "source": "crates/fraktor-actor/tests/router_management_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
+  "package": "fraktor-actor",
+  "target": "router_management_mbt_test",
+  "test": "router_management_replays_positive_duplicate_shrink_traces",
+  "job": "check",
+  "step": "cargo test",
+  "role": "positive",
+  "negative_controls": [
+    "router-management-positional-keep-prefix",
+    "router-management-stop-external-routee"
+  ],
+  "fixture": "crates/fraktor-actor/tests/router_management_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/executor/routing.rs",
+    "crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint.rs"
+  ]
+}

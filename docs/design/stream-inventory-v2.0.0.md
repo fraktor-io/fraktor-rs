@@ -1,21 +1,23 @@
-# Apache Pekko v2.0.0 `pekko-stream` 移植準備 棚卸し（#1842）
+# Apache Pekko v2.0.0 `pekko-stream` Porting Preparation Inventory (#1842)
 
-- 作成日: 2026-12-07
-- 原典: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- 台本: `ledger/tools/stream_inventory.py`（`stream_inventory_specs.py` / `stream_inventory_ledger.py` / `stream_inventory_deps.py` / `stream_inventory_git.py`、`#1915` で main へ取り込み済み）
-- 台帳: `ledger/nodes.yaml`（`#1915` で stream 305 ノード［`unported` 300・`do_not_port` 5］へ同期済み、`#2002` で `#1924` 後の 13 ノード件数を再同期）
-- 計画: [stream-port-plan.md](stream-port-plan.md)
-- 方針: **除外するかどうかはこの文書で決めない（オーナー承認経由でオーナーに伺っている）。** 本書は判断材料としての事実層（原典の Spec・ケース数、actor 依存と fraktor-rs での状態、JVM・Scala 固有候補の 3 列整理）を記録する。
+English | [日本語](stream-inventory-v2.0.0.ja.md)
+
+- Created: 2026-12-07
+- Upstream baseline: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- Script: `ledger/tools/stream_inventory.py` (`stream_inventory_specs.py` / `stream_inventory_ledger.py` / `stream_inventory_deps.py` / `stream_inventory_git.py`, merged to `main` in `#1915`)
+- Ledger: `ledger/nodes.yaml` (synchronized in `#1915` to 305 stream nodes [`unported`: 300, `do_not_port`: 5]; 13 node counts re-synchronized in `#2002` after `#1924`)
+- Plan: [stream-port-plan.md](stream-port-plan.md)
+- Policy: **This document does not decide whether to exclude any item (exclusion requests are submitted to the owner for approval).** It records the factual basis for decision-making: upstream spec/case counts, actor dependencies and their status in `fraktor-rs`, and a three-column breakdown of JVM/Scala-specific candidates.
 
 ---
 
-## 1. Spec のノードとケースの一覧（原典 Pekko v2.0.0 / `9fbd2283b1`）
+## 1. Spec Nodes and Cases (Upstream Pekko v2.0.0 / `9fbd2283b1`)
 
-### 1.1 モジュール別集計
+### 1.1 Module Summary
 
-数え方: `ledger/tools/stream_inventory.py specs --ref v2.0.0` で Pekko `v2.0.0`（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の 6 モジュール（`stream`・`stream-testkit`・`stream-tests`・`stream-tests-tck`・`stream-typed`・`stream-typed-tests`）の `src/test` 配下にある `.scala` / `.java` 325 ファイルから、`(Spec|Test|Tests|Suite)\.(scala|java)$` に一致する **300 ファイル** を Spec/Test ノードとして抽出した（残る 25 ファイルは補助・fixture・docs サンプル、ほかに非コード resource が 9 ファイル）。ケース数は静的抽出数（Scala の `"..." in` / `s"..." in` / `it should/must` / `test("...")` / `@Test def`、Java の `@Test` / `@ParameterizedTest` / `@RepeatedTest`）。ループ展開や親クラス継承で動的に増えるケースは静的抽出に含まない。
+Counting method: `ledger/tools/stream_inventory.py specs --ref v2.0.0` scanned 325 `.scala` / `.java` files under `src/test` across the 6 modules of Pekko `v2.0.0` (`9fbd2283b1cf701c90a1223bf621942c191db61f`: `stream`, `stream-testkit`, `stream-tests`, `stream-tests-tck`, `stream-typed`, `stream-typed-tests`) and extracted **300 files** matching `(Spec|Test|Tests|Suite)\.(scala|java)$` as Spec/Test nodes (the remaining 25 files are helpers, fixtures, or docs samples, plus 9 non-code resource files). Case counts are statically extracted counts (Scala `"..." in`, `s"..." in`, `it should/must`, `test("...")`, `@Test def`; Java `@Test`, `@ParameterizedTest`, `@RepeatedTest`). Dynamically generated cases from loops or superclass inheritance are not included in static extraction.
 
-| モジュール | `src/main` | Spec/Test 計 | Scala | Java | 静的ケース計 | Scala ケース | Java `@Test` | `ledger_scala_cases` ok / fail | TCK | 静的0件 | 補助コード | resource |
+| Module | `src/main` | Spec/Test Total | Scala | Java | Static Cases Total | Scala Cases | Java `@Test` | `ledger_scala_cases` ok / fail | TCK | 0 Static Cases | Helpers | Resources |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `stream` | 255 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 |
 | `stream-testkit` | 13 | 4 | 4 | 0 | 25 | 25 | 0 | 1 / 3 | 0 | 2 | 7 | 1 |
@@ -23,115 +25,115 @@
 | `stream-tests-tck` | 0 | 24 | 24 | 0 | 0 | 0 | 0 | 0 / 24 | 24 | 24 | 5 | 0 |
 | `stream-typed` | 12 | 7 | 4 | 3 | 24 | 21 | 3 | 0 / 4 | 0 | 2 | 5 | 1 |
 | `stream-typed-tests` | 0 | 1 | 1 | 0 | 22 | 22 | 0 | 0 / 1 | 0 | 0 | 0 | 0 |
-| **合計** | **280** | **300** | **266** | **34** | **3044** | **2730** | **314** | **148 / 118** | **24** | **35** | **25** | **9** |
+| **Total** | **280** | **300** | **266** | **34** | **3044** | **2730** | **314** | **148 / 118** | **24** | **35** | **25** | **9** |
 
-### 1.2 既存台本（`ledger_scala_cases.py`）の不足点と数え未確認（#1846・#1924）
+### 1.2 Gaps in Existing Script (`ledger_scala_cases.py`) and Unverified Counts (#1846, #1924)
 
-- `#1924` 取り込み後の `ledger/tools/ledger_scala_cases.py` は Scala 266 ファイル中 `accounted=True` が **148 件**、`accounted=False` が **118 件**（`#1924` で読めない Spec を 0 件として通さない直しが入ったことで、TCK 24 件・`ScriptedTest`/`StreamSpec`・`GraphInterpreterPortsSpec` 等の 0 件偽陽性が `accounted=False` になり、同時に 60 ファイルが新たに読めるようになった。残るパーサ拡張は `#1846` で対応）。
-  1. `"..." should {` / `when {` / `can {` ブロック非対応
-  2. `in assertAllStagesStopped {`・`in new Setup {`・`in pending` 等の変種非対応
-  3. 文字列補間 `s"..."` とループ／ヘルパ生成ケース非対応
-  4. Java JUnit 5/4 非対応（34 ファイル・314 `@Test`）
-  5. Reactive Streams TCK 継承テスト非対応（`stream-tests-tck` 24 ファイル、`org.reactivestreams:reactive-streams-tck:1.0.4`）
-- `#1915` 取り込み後の `main` 上では `draft-ledger --dry-run` の数え未確認が **212 ファイル** だったが、`#1924` 後に再実行すると **152 ファイル**（Scala `accounted=False` 118［TCK 24 を含む］＋Java 34）へ減少した。新たに読めた 60 ファイルのうち `test_cases_approx` が原典 v2.0.0 と異なっていた 13 ノードを `#2002` で同期した。
+- After `#1924`, `ledger/tools/ledger_scala_cases.py` reports `accounted=True` for **148** and `accounted=False` for **118** of the 266 Scala files (`#1924` stopped treating unreadable specs as 0-case passes, turning 0-case false positives such as the 24 TCK files, `ScriptedTest`/`StreamSpec`, and `GraphInterpreterPortsSpec` into `accounted=False`, while making 60 additional files readable; remaining parser extensions are tracked in `#1846`):
+  1. `"..." should {` / `when {` / `can {` blocks are unsupported
+  2. Variants such as `in assertAllStagesStopped {`, `in new Setup {`, and `in pending` are unsupported
+  3. String interpolation `s"..."` and loop/helper-generated cases are unsupported
+  4. Java JUnit 5/4 is unsupported (34 files, 314 `@Test` cases)
+  5. Reactive Streams TCK inherited tests are unsupported (`stream-tests-tck`, 24 files, `org.reactivestreams:reactive-streams-tck:1.0.4`)
+- On `main` right after `#1915`, `draft-ledger --dry-run` reported **212 files** with unverified counts; re-running after `#1924` reduced this to **152 files** (118 Scala `accounted=False` [including 24 TCK] + 34 Java). Among the 60 newly readable files, 13 nodes whose `test_cases_approx` differed from upstream v2.0.0 were synchronized in `#2002`.
 
-### 1.3 静的抽出ケース 0 件ファイルの内訳（全 35 ファイル）
+### 1.3 Breakdown of Files with 0 Statically Extracted Cases (35 Files Total)
 
-- Reactive Streams TCK 継承クラス（24 ファイル）: `stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/*Test.scala`
-- 抽象基底クラス／fixture（3 ファイル）: `stream-testkit/.../ScriptedTest.scala`、`stream-testkit/.../StreamSpec.scala`、`stream-tests/.../StreamTest.java`
-- Java コンパイル検証専用（`@Test` なし、5 ファイル）: `FlowLogWithMarkerTest.java`、`SourceRunWithTest.java`、`SourceUnfoldTest.java`、`ActorFlowCompileTest.java`、`ActorSourceSinkCompileTest.java`
-- 親 Spec 継承（3 ファイル）: `DeflateAutoFlushSpec.scala`、`GzipAutoFlushSpec.scala`、`ZstdAutoFlushSpec.scala`
-
----
-
-## 2. 台帳の同期結果（#1915・#2002）
-
-- `ledger/nodes.yaml` の stream ノード計 **305 件**（`unported` 300・v2.0.0 削除済み `do_not_port` 5）。非 stream ノード（1,012 件）は変更なし。`#2002` で `#1924` 後に新たに読めるようになった 13 ノードの `test_cases_approx` を Pekko v2.0.0 実物と照合のうえ同期した（数え未確認 212 → 152）。
-- `ledger/nodes.yaml` には `quint` 列を持たせず、Quint の結びは領域ごとの `specs/requirements/<domain>/links.yaml` に置く方針（`#1416`）。
+- Reactive Streams TCK subclasses (24 files): `stream-tests-tck/src/test/scala/org/apache/pekko/stream/tck/*Test.scala`
+- Abstract base classes / fixtures (3 files): `stream-testkit/.../ScriptedTest.scala`, `stream-testkit/.../StreamSpec.scala`, `stream-tests/.../StreamTest.java`
+- Java compile-only tests (no `@Test`, 5 files): `FlowLogWithMarkerTest.java`, `SourceRunWithTest.java`, `SourceUnfoldTest.java`, `ActorFlowCompileTest.java`, `ActorSourceSinkCompileTest.java`
+- Parent-spec subclasses (3 files): `DeflateAutoFlushSpec.scala`, `GzipAutoFlushSpec.scala`, `ZstdAutoFlushSpec.scala`
 
 ---
 
-## 3. `stream/src/main`（および `stream-typed/src/main`）の actor 依存一覧
+## 2. Ledger Synchronization Results (#1915, #2002)
 
-数え方: `uv run --with pyyaml python3 ledger/tools/stream_inventory.py deps --ref v2.0.0` で Pekko `v2.0.0`（`9fbd2283b1`）の `stream/src/main`＋`stream-typed/src/main` の `.scala`/`.java` 全 **223 ファイル** を走査し、import と主要シンボルの呼び出しを 11 機能群へ分類した。
+- `ledger/nodes.yaml` now contains **305** stream nodes (`unported`: 300, `do_not_port` deleted in v2.0.0: 5). Non-stream nodes (1,012) are unchanged. In `#2002`, `test_cases_approx` for the 13 nodes newly readable after `#1924` was verified against upstream Pekko v2.0.0 and synchronized (unverified counts reduced from 212 to 152).
+- `ledger/nodes.yaml` does not carry a `quint` column; Quint links live in per-domain `specs/requirements/<domain>/links.yaml` (`#1416`).
 
-### 3.1 機能群ごとの依存・fraktor-rs 状態・未移植 actor 機能数
+---
 
-| # | 依存する actor 機能群 | 原典ヒット（ファイル / 行） | 代表的な原典 `file:line`（Pekko v2.0.0） | fraktor-rs 実装状況 | 該当 `ledger/nodes.yaml` 状態（green / red / unported / 他） | 依存する actor の未移植機能数 | `docs/pekko-differences.md` open 一時的ずれ | 関連 issue |
+## 3. Actor Dependencies in `stream/src/main` (and `stream-typed/src/main`)
+
+Counting method: `uv run --with pyyaml python3 ledger/tools/stream_inventory.py deps --ref v2.0.0` scanned all **223** `.scala`/`.java` files in `stream/src/main` + `stream-typed/src/main` of Pekko `v2.0.0` (`9fbd2283b1`) and classified imports and key symbol calls into 11 feature groups.
+
+### 3.1 Dependencies, `fraktor-rs` Status, and Unported Actor Feature Counts by Feature Group
+
+| # | Dependent Actor Feature Group | Upstream Hits (Files / Lines) | Representative Upstream `file:line` (Pekko v2.0.0) | `fraktor-rs` Implementation Status | Relevant `ledger/nodes.yaml` Status (green / red / unported / other) | Unported Dependent Actor Features | Open Temporary Divergences in `docs/pekko-differences.md` | Related Issues |
 |---:|---|---:|---|---|---|---:|---|---|
-| 1 | Materializer と `ActorSystem` / `ExtendedActorSystem` / `ClassicActorSystemProvider` / `ExtensionId` | 24 / 135 | `stream/.../SystemMaterializer.scala:27,41,65`<br>`stream/.../Materializer.scala:22`<br>`stream/.../ActorMaterializer.scala:25`<br>`stream/.../impl/ActorMaterializerImpl.scala:176` | `ExtensionId`・`ActorSystem` 実装済み。**`ClassicActorSystemProvider` 未実装** | 3（1 / 0 / 2 / 0）<br>`ExtensionSpec` green、`ActorSystemSpec`・`LocalActorRefProviderSpec` unported | **1**（`ClassicActorSystemProvider`） | なし | `#1881` |
-| 2 | Dispatchers（`Dispatchers` lookup、`default-blocking-io-dispatcher`、`internal-dispatcher`、`AbstractNodeQueue`） | 6 / 7 | `stream/.../SystemMaterializer.scala:30`<br>`stream/.../impl/PhasedFusingActorMaterializer.scala:36`<br>`stream/.../impl/BoundedSourceQueue.scala:22`<br>`stream/.../scaladsl/Hub.scala:33` | 既定 dispatcher・lookup あり。**`internal-dispatcher`・`default-blocking-io-dispatcher`・親継承 `..` 未実装** | 28（5 / 2 / 20 / dnp 1）<br>`DispatchersSpec` red、`DispatcherShutdownSpec` 等 unported | **2**（組み込み blocking-io / internal dispatcher、親継承 `..`） | `#256`、`#1566`、`#1224`、`#259` | `#256`, `#1224`, `#1268`, `#1566`, `#259`, `#1831` |
-| 3 | Scheduler（`scheduleOnce` / `scheduleWithFixedDelay` / `Cancellable`） | 23 / 91 | `stream/.../Materializer.scala:23`<br>`stream/.../impl/ActorMaterializerImpl.scala:139`<br>`stream/.../impl/FanoutPublisherBridgeStage.scala:94`<br>`stream/.../impl/RetryFlowCoordinator.scala:151` | `Scheduler` / `Cancellable` / `schedule_once` 実装済み。タイマの dispatcher 経路整備が継続中 | 1（0 / 1 / 0 / 0）<br>`SchedulerSpec` red | **0**（核機能は実装済み。dispatcher 統合 `#1226` あり） | `#1187` | `#1226`, `#1187` |
-| 4 | 監督とアクター生成（`systemActorOf` / `actorOf` / `Props` / `SupervisorStrategy` / `watch` / `Terminated`） | 21 / 87 | `stream/.../SystemMaterializer.scala:65`（`systemActorOf`）<br>`stream/.../impl/ActorMaterializerImpl.scala:62`<br>`stream/.../impl/ActorRefSinkStage.scala:52`（`.watch`） | `system_actor_of`・`Props`・`SupervisorStrategy`・`DeathWatch` 実装済み | 10（5 / 2 / 3 / 0）<br>`DeathWatchSpec`・`ActorLifeCycleSpec` 等 green、`SupervisorSpec` red、`Backoff*` unported | **1**（`BackoffSupervisor` / `RetrySupport::calculate_delay` `#1748`） | なし | `#1748`, `#1269` |
-| 5 | `ActorRef` を使う stage（`Source.actorRef` / `Sink.actorRef` / `Status.Success` / `Status.Failure` / `PoisonPill` / `watch`） | 21 / 57 | `stream/.../impl/ActorRefBackpressureSinkStage.scala:29`<br>`stream/.../impl/ActorRefSinkStage.scala:52`<br>`stream-typed/.../scaladsl/ActorSource.scala:59` | `ActorRef`・`Status`・`PoisonPill`・`watch` 実装済み | 1（0 / 1 / 0 / 0）<br>`ActorRefSpec` red | **0**（classic 側核機能は実装済み） | なし | `#1269`, `#1404` |
-| 6 | `ask` と `pipe`（`pekko.pattern.ask` / `extended.ask` / `pipeTo` / `StatusReply` / `AskTimeoutException` / `RetrySupport`） | 16 / 44 | `stream/.../SystemMaterializer.scala:31`<br>`stream/.../impl/ActorMaterializerImpl.scala:28`<br>`stream/.../impl/RetryFlowCoordinator.scala:20`<br>`stream-typed/.../scaladsl/ActorFlow.scala:23,44` | `ask`・`pipe_to`・`StatusReply`・`RetrySupport` 実装済み。**`extended.ask`（`replyTo` クロージャ型）未実装** | 4（0 / 3 / 1 / 0）<br>`AskSpec`・`PatternSpec`・`GracefulStopSpec` red、`PatternsTest` unported | **1**（`pattern.extended.ask` / `ExplicitAsk`） | `#1478`、`#1452`、`#1648` | `#1776`, `#1271`, `#1304`, `#1452`, `#1478`, `#1648` |
-| 7 | `EventStream` と `Logging`（`LoggingAdapter` / `Logging` / `BusLogging` / `DeadLetter` / `LogMarker`） | 27 / 84 | `stream/.../Materializer.scala:29`<br>`stream/.../MaterializerLoggingProvider.scala:18`<br>`stream/.../Attributes.scala:34`<br>`stream/.../MapAsyncPartitioned.scala:28` | `EventStream`・`LoggingAdapter`・`MarkerLogging` 実装済み（6 Spec green） | 12（6 / 2 / 3 / dnp 1）<br>`EventStreamSpec` 等 green、`LoggerSpec`・`Slf4jLoggerSpec` red | **0**（核機能は実装済み。細部は `#1219`・`#1354`・`#1616`・`#1810`） | `#1219`、`#1354`、`#1616` | `#1219`, `#1270`, `#1354`, `#1616`, `#1810` |
-| 8 | `CoordinatedShutdown` | 0 / 0 | 直接参照 0 件（`SystemMaterializer` は `systemActorOf` で `/system` 配下にぶら下がり終了時に自動停止） | `CoordinatedShutdown` 実装済み | 1（0 / 1 / 0 / 0）<br>`CoordinatedShutdownSpec` red | **0**（直接依存なし） | なし | `#1229`, `#1391`, `#1439`, `#1572` |
-| 9 | `Serialization`（`SerializerWithStringManifest` / `BaseSerializer` / `SerializationExtension` / `StreamRefSerializer`） | 1 / 4 | `stream/.../serialization/StreamRefSerializer.scala:23,29`<br>`stream/src/main/resources/reference.conf:210,220` | **actor 側 `Serializer` 選択・`SerializationExtension` 未移植** | 12（0 / 0 / 12 / 0）<br>`actor-tests/.../serialization/*` 8 件＋`serialization-jackson` 4 件すべて unported | **1**（`SerializationExtension` / `SerializerWithStringManifest`） | なし | `#1185`, `#1387`, `#1400` |
-| 10 | `IO` / `TCP` / `ByteString`（`pekko.io.Tcp` / `IO(Tcp)` / `Inet` / `ByteString`） | 47 / 456 | `stream/.../scaladsl/Tcp.scala`<br>`stream/.../impl/io/ConnectionSourceStage.scala`<br>`stream/.../SslTlsOptions.scala:22` | `ByteString` はほぼ移植済み（4 Spec green、`ByteStringSpec` のみ直列化残差で red）。**`IO(Tcp)` 未移植** | 28（11 / 1 / 14 / nb 1, dnp 1）<br>`TcpConnectionSpec`・`TcpIntegrationSpec`・`TcpListenerSpec`・`CapacityLimitSpec` unported | **1**（`IO(Tcp)`） | なし | `#1390`, `#1400` |
-| 11 | Typed の adapter（`stream-typed`: `ActorSource` / `ActorSink` / `ActorFlow` / `PubSub` / `toClassic`） | 8 / 27 | `stream-typed/.../scaladsl/ActorFlow.scala:22,38-44`<br>`stream-typed/.../scaladsl/ActorSource.scala:17,59`<br>`stream-typed/.../scaladsl/ActorSink.scala:18,43` | 内部に `crates/fraktor-actor-typed/src/adapter/classic_ref.rs` はあるが、**公開 `to_classic` / `to_typed` と `AdapterSpec` 未移植** | 13（0 / 2 / 11 / 0）<br>`AdapterSpec`・`PropsAdapterSpec`・`GuardianStartupSpec` 等 unported | **1**（typed ⇔ classic 公開アダプタ API） | `#1311`、`#1335` | `#1882`, `#1177`, `#1334`, `#1389`, `#1394`, `#1397` |
+| 1 | Materializer and `ActorSystem` / `ExtendedActorSystem` / `ClassicActorSystemProvider` / `ExtensionId` | 24 / 135 | `stream/.../SystemMaterializer.scala:27,41,65`<br>`stream/.../Materializer.scala:22`<br>`stream/.../ActorMaterializer.scala:25`<br>`stream/.../impl/ActorMaterializerImpl.scala:176` | `ExtensionId` and `ActorSystem` implemented. **`ClassicActorSystemProvider` unimplemented** | 3 (1 / 0 / 2 / 0)<br>`ExtensionSpec` green; `ActorSystemSpec`, `LocalActorRefProviderSpec` unported | **1** (`ClassicActorSystemProvider`) | None | `#1881` |
+| 2 | Dispatchers (`Dispatchers` lookup, `default-blocking-io-dispatcher`, `internal-dispatcher`, `AbstractNodeQueue`) | 6 / 7 | `stream/.../SystemMaterializer.scala:30`<br>`stream/.../impl/PhasedFusingActorMaterializer.scala:36`<br>`stream/.../impl/BoundedSourceQueue.scala:22`<br>`stream/.../scaladsl/Hub.scala:33` | Default dispatcher and lookup exist. **`internal-dispatcher`, `default-blocking-io-dispatcher`, and parent inheritance `..` unimplemented** | 28 (5 / 2 / 20 / dnp 1)<br>`DispatchersSpec` red; `DispatcherShutdownSpec` etc. unported | **2** (built-in blocking-io / internal dispatchers, parent inheritance `..`) | `#256`, `#1566`, `#1224`, `#259` | `#256`, `#1224`, `#1268`, `#1566`, `#259`, `#1831` |
+| 3 | Scheduler (`scheduleOnce` / `scheduleWithFixedDelay` / `Cancellable`) | 23 / 91 | `stream/.../Materializer.scala:23`<br>`stream/.../impl/ActorMaterializerImpl.scala:139`<br>`stream/.../impl/FanoutPublisherBridgeStage.scala:94`<br>`stream/.../impl/RetryFlowCoordinator.scala:151` | `Scheduler` / `Cancellable` / `schedule_once` implemented. Timer dispatcher routing work ongoing | 1 (0 / 1 / 0 / 0)<br>`SchedulerSpec` red | **0** (core implemented; dispatcher integration tracked in `#1226`) | `#1187` | `#1226`, `#1187` |
+| 4 | Supervision and actor creation (`systemActorOf` / `actorOf` / `Props` / `SupervisorStrategy` / `watch` / `Terminated`) | 21 / 87 | `stream/.../SystemMaterializer.scala:65` (`systemActorOf`)<br>`stream/.../impl/ActorMaterializerImpl.scala:62`<br>`stream/.../impl/ActorRefSinkStage.scala:52` (`.watch`) | `system_actor_of`, `Props`, `SupervisorStrategy`, `DeathWatch` implemented | 10 (5 / 2 / 3 / 0)<br>`DeathWatchSpec`, `ActorLifeCycleSpec`, etc. green; `SupervisorSpec` red; `Backoff*` unported | **1** (`BackoffSupervisor` / `RetrySupport::calculate_delay` `#1748`) | None | `#1748`, `#1269` |
+| 5 | Stages using `ActorRef` (`Source.actorRef` / `Sink.actorRef` / `Status.Success` / `Status.Failure` / `PoisonPill` / `watch`) | 21 / 57 | `stream/.../impl/ActorRefBackpressureSinkStage.scala:29`<br>`stream/.../impl/ActorRefSinkStage.scala:52`<br>`stream-typed/.../scaladsl/ActorSource.scala:59` | `ActorRef`, `Status`, `PoisonPill`, `watch` implemented | 1 (0 / 1 / 0 / 0)<br>`ActorRefSpec` red | **0** (classic core implemented) | None | `#1269`, `#1404` |
+| 6 | `ask` and `pipe` (`pekko.pattern.ask` / `extended.ask` / `pipeTo` / `StatusReply` / `AskTimeoutException` / `RetrySupport`) | 16 / 44 | `stream/.../SystemMaterializer.scala:31`<br>`stream/.../impl/ActorMaterializerImpl.scala:28`<br>`stream/.../impl/RetryFlowCoordinator.scala:20`<br>`stream-typed/.../scaladsl/ActorFlow.scala:23,44` | `ask`, `pipe_to`, `StatusReply`, `RetrySupport` implemented. **`extended.ask` (`replyTo` closure form) unimplemented** | 4 (0 / 3 / 1 / 0)<br>`AskSpec`, `PatternSpec`, `GracefulStopSpec` red; `PatternsTest` unported | **1** (`pattern.extended.ask` / `ExplicitAsk`) | `#1478`, `#1452`, `#1648` | `#1776`, `#1271`, `#1304`, `#1452`, `#1478`, `#1648` |
+| 7 | `EventStream` and `Logging` (`LoggingAdapter` / `Logging` / `BusLogging` / `DeadLetter` / `LogMarker`) | 27 / 84 | `stream/.../Materializer.scala:29`<br>`stream/.../MaterializerLoggingProvider.scala:18`<br>`stream/.../Attributes.scala:34`<br>`stream/.../MapAsyncPartitioned.scala:28` | `EventStream`, `LoggingAdapter`, `MarkerLogging` implemented (6 specs green) | 12 (6 / 2 / 3 / dnp 1)<br>`EventStreamSpec`, etc. green; `LoggerSpec`, `Slf4jLoggerSpec` red | **0** (core implemented; details in `#1219`, `#1354`, `#1616`, `#1810`) | `#1219`, `#1354`, `#1616` | `#1219`, `#1270`, `#1354`, `#1616`, `#1810` |
+| 8 | `CoordinatedShutdown` | 0 / 0 | 0 direct references (`SystemMaterializer` hangs under `/system` via `systemActorOf` and stops automatically on shutdown) | `CoordinatedShutdown` implemented | 1 (0 / 1 / 0 / 0)<br>`CoordinatedShutdownSpec` red | **0** (no direct dependency) | None | `#1229`, `#1391`, `#1439`, `#1572` |
+| 9 | `Serialization` (`SerializerWithStringManifest` / `BaseSerializer` / `SerializationExtension` / `StreamRefSerializer`) | 1 / 4 | `stream/.../serialization/StreamRefSerializer.scala:23,29`<br>`stream/src/main/resources/reference.conf:210,220` | **Actor-side `Serializer` selection and `SerializationExtension` unported** | 12 (0 / 0 / 12 / 0)<br>8 `actor-tests/.../serialization/*` + 4 `serialization-jackson`, all unported | **1** (`SerializationExtension` / `SerializerWithStringManifest`) | None | `#1185`, `#1387`, `#1400` |
+| 10 | `IO` / `TCP` / `ByteString` (`pekko.io.Tcp` / `IO(Tcp)` / `Inet` / `ByteString`) | 47 / 456 | `stream/.../scaladsl/Tcp.scala`<br>`stream/.../impl/io/ConnectionSourceStage.scala`<br>`stream/.../SslTlsOptions.scala:22` | `ByteString` mostly ported (4 specs green; `ByteStringSpec` red only on remaining serialization cases). **`IO(Tcp)` unported** | 28 (11 / 1 / 14 / nb 1, dnp 1)<br>`TcpConnectionSpec`, `TcpIntegrationSpec`, `TcpListenerSpec`, `CapacityLimitSpec` unported | **1** (`IO(Tcp)`) | None | `#1390`, `#1400` |
+| 11 | Typed adapters (`stream-typed`: `ActorSource` / `ActorSink` / `ActorFlow` / `PubSub` / `toClassic`) | 8 / 27 | `stream-typed/.../scaladsl/ActorFlow.scala:22,38-44`<br>`stream-typed/.../scaladsl/ActorSource.scala:17,59`<br>`stream-typed/.../scaladsl/ActorSink.scala:18,43` | Internal `crates/fraktor-actor-typed/src/adapter/classic_ref.rs` exists, but **public `to_classic` / `to_typed` and `AdapterSpec` are unported** | 13 (0 / 2 / 11 / 0)<br>`AdapterSpec`, `PropsAdapterSpec`, `GuardianStartupSpec`, etc. unported | **1** (public typed <-> classic adapter API) | `#1311`, `#1335` | `#1882`, `#1177`, `#1334`, `#1389`, `#1394`, `#1397` |
 
-**未移植 actor 機能の合計:** 8 項目（すべて issue 追跡済み：`#1881`, `#256`, `#1748`, `#1776`, `#1185`, `#1390`, `#1882`、およびタイマ dispatcher 統合 `#1226`）。段への割り当ては [stream-port-plan.md §5.2–5.3](stream-port-plan.md#53-actor-の側の-issue) を参照。
+**Total unported actor features:** 8 items (all tracked in issues: `#1881`, `#256`, `#1748`, `#1776`, `#1185`, `#1390`, `#1882`, plus timer dispatcher integration `#1226`). For phase assignments, see [stream-port-plan.md §5.2–5.3](stream-port-plan.md#53-actor-side-issues).
 
 ---
 
-## 4. JVM・Scala 固有の候補の一覧（伺いの材料・除外の是非は決めない）
+## 4. JVM/Scala-Specific Candidates (Decision Input, Exclusion Not Decided Here)
 
-除外にするかどうかはオーナー承認経由でオーナーに伺う。本書では事実整理（守る目的・Rust で達成している／できる根拠と `file:line`・穴が残るなら代わりの試験）のみを記す。
+Whether to exclude any candidate is submitted to the owner for approval. This document records only the factual analysis: what each candidate protects, how Rust achieves (or can achieve) it with `file:line` references, and what substitute tests cover any remaining gap.
 
-| 対象ファイル／ケース（件数） | 守る目的 | Rust で達成している（できる）根拠と `file:line` | 穴が残るなら代わりの試験 |
+| Target Files / Cases (Count) | Purpose Protected | Evidence That Rust Achieves (or Can Achieve) It (`file:line`) | Substitute Tests for Any Remaining Gap |
 |---|---|---|---|
-| **javadsl Java テスト群**（34 ファイル: `stream-tests` 31・`stream-typed` 3、静的 `@Test` 314 件＋コンパイル専用 5 件＋抽象基底 `StreamTest.java` 1 件） | `scaladsl` と同等のオペレータ意味論が Java API（`CompletionStage`・`Pair`・`japi.function`・`Optional`）からも型安全に呼べることを守る | Rust は単一言語 API（`Future`・タプル・`Fn`・`Option`）であり、`scaladsl` 側 Spec（233 ファイル）を移植すれば観測可能な振る舞いを網羅できる（前例: `docs/goals/issue-145-partial-function-builders.md`、`docs/decisions/ledger-schema-draft.md:116-150`） | `scaladsl` に同一検証が無い edge case だけ 1 件ずつ突き合わせて Rust 統合テストへ取り込む |
-| **Java コンパイル検証専用テスト**（5 ファイル・0 `@Test`: `FlowLogWithMarkerTest.java`, `SourceRunWithTest.java`, `SourceUnfoldTest.java`, `ActorFlowCompileTest.java`, `ActorSourceSinkCompileTest.java`） | Java のジェネリクス変性とオーバーロード解決がキャストなしで通ることを守る | Rust のジェネリクス・トレイト境界は型検査器がコンパイル時に検証する（`crates/fraktor-actor-typed/src/` と同様） | Rust 公開 API 確定後、`trybuild` または `tests/` のコンパイル通過テストで主要トレイト境界の組み合わせを検証する |
-| **`JavaFlowSupportCompileTest.java`**（1 件）および **`IterablePublisherViaJavaFlowPublisherTest.scala`**（TCK） | JDK 9+ `java.util.concurrent.Flow` と Reactive Streams の相互変換が成立することを守る | Rust には `java.util.concurrent.Flow` が無い。非同期ストリーム相互運用は `futures_core::Stream` / `futures_sink::Sink`（または `crates/fraktor-actor-adaptor-tokio/` 相当の拡張）が担う | `futures::Stream` / `Sink` との相互変換テスト（backpressure・cancel・error 伝搬）をアダプタ crate に置く |
-| **`DslConsistencySpec.scala`**（2 件: transforming / materializing operators） | Scala/Java 両 DSL の演算子メソッド網羅一致をリフレクションで守る | Rust は単一 DSL のため二言語間乖離は構造的に生じない（`docs/design/stream-port-plan.md` 段 4〜9 で公開 API を単一型へ実装） | 公開演算子の網羅は段 4〜9 の各演算子 Spec で確認し、`scripts/pub_api_diff.py` は追加された公開項目の一覧確認補助として使う |
-| **`DslFactoriesConsistencySpec.scala`**（1 件: `allows creating the same ${name}s as Scala DSL`） | Scala/Java 両 DSL のファクトリメソッド網羅一致をリフレクションで守る | Rust は単一 DSL であり `Source`/`Flow`/`Sink` のファクトリは 1 系統（`docs/design/stream-port-plan.md` 段 4 で作成） | 段 4 で期待するファクトリ名・型の一覧を明示的に照合する網羅テストを置く（`scripts/pub_api_diff.py` は追加項目の確認補助としてのみ使う） |
-| **`ForComprehensionsCompileSpec.scala`**（7 件: `Source` 4 件・`Flow` 3 件） | Scala の `for` 内包表記（`withFilter`/`map`/`flatMap`/`foreach` 構文糖）が `Source`/`Flow` でコンパイル・実行できることを守る | Rust に Scala `for` 内包表記は無く、メソッドチェーン（`.filter`/`.map`/`.foreach` は段 4、`.flat_map_concat` は `docs/design/stream-port-plan.md:475` の段 7 で作成）で同等の合成を行う | `filter`/`map`/`RunnableGraph`/`Sink` 合成の 4 件相当を段 4、`flat_map_concat` を使う 3 件相当を段 7 の型・動作テストとして置く |
-| **`SourceLocationAttributeSpec.scala`**（1 件: `not throw NPE`） | Scala ラムダ位置属性（`SourceLocation`）取得時に JVM 上で NPE を起こさないことを守る | Rust は `#[track_caller]`＋`core::panic::Location::caller()` が non-null 参照をコンパイル時に保証する（`docs/design/stream-port-plan.md` 段 3 の `Attributes` で作成） | `#[track_caller]` で取得した `Location` が `Attributes` に格納・読出できる単体テストを段 3 に置く |
-| **`StreamAttributeDocSpec.scala`**（1 件: `be shown`） | ドキュメント掲載用の `Attributes` 設定サンプルがコンパイル・実行できることを守る | `Attributes` の実動作は段 3 の `AttributesSpec` 等で検証し、文書サンプルの実行確認は Rust doc-test が担う（`docs/design/stream-port-plan.md` 段 3 で作成） | `RunnableGraph::with_attributes` の rustdoc 例（doc-test）で同等のコンパイル・実行確認を行う |
-| **`SinkAsJavaStreamSpec.scala`**（7 件）および **`StreamConvertersSpec.scala` の Java Stream / Collector 部分**（22 件） | 同期 pull 型 `java.util.stream.Stream`・`Collector` と非同期ストリームの双方向変換・close・並列集約・エラー伝搬を守る | Rust 標準の `Iterator` / `IntoIterator` / `FromIterator` と `std::sync::mpsc` で同じ観測可能な振る舞いを表現できる | `Source::from_iterator` / `Sink::as_iterator` / `Sink::collect` の 29 件相当を Rust テストで検証する |
-| **`InputStream*` / `OutputStream*` Spec 群**（Scala 4 ファイル 47 件＋`StreamConvertersSpec` IO 3 件＋Java 4 ファイル 4 件） | ブロッキング `InputStream` / `OutputStream` との橋渡し（満杯ブロック・二重 close・空配列無視・上流エラー伝搬）を守る | `std::io::Read` / `std::io::Write` と `crates/fraktor-actor-adaptor-std/`・ブロッキング dispatcher（`#256`）で同じ意味論を達成できる（`no_std` 核から分離） | `std::io::Read` / `std::io::Write` アダプタに対する同等の 50 件を std テストで実行する |
-| **Reactive Streams TCK 全 24 ファイル**（`stream-tests-tck`: Publisher 15・SubscriberBlackbox 4・SubscriberWhitebox 1・IdentityProcessor 4） | Reactive Streams 1.0.4 仕様（Rule 1.x〜4.x: demand 積算・overflow・cancel 後非配送・終了性・同期再入上限）への準拠を守る | JVM の `reactive-streams-tck:1.0.4`（TestNG）は Rust で実行できないが、GraphInterpreter の port 状態遷移と需要・キャンセル則は Quint（`crates/fraktor-actor/specs/*.qnt` と同方式）＋ Rust MBT・性質テストで検証できる | Reactive Streams 1.0.4 の規則ごとの Quint 不変条件と Rust 共通検証ハーネスを作り、24 対象の代表 stage を流す |
-| **`FileSinkSpec.scala`**（10 件）・**`FileSourceSpec.scala`**（12 件） | ファイルの非同期チャンク読み書き・開始位置・オープン制御・`IOResult`・ハンドル解放を守る | `std::fs::File` / `tokio::fs`＋既存 `ByteString`（`crates/fraktor-actor-kernel/src/kernel/util/byte_string/`）で達成できる | 同等 22 ケースを std / tokio アダプタ crate で検証する |
-| **`TcpSpec.scala`**（28 件）・**`TcpTest.java`**（3 件） | TCP bind・connect・half-close・idle timeout・backpressure・並列接続制限・bind 失敗を守る | `pekko.io.Tcp` は未移植（`#1390`）。Rust では `std::net` / `tokio::net` 上に stream TCP アダプタを構築できる | loopback TCP 統合テストで 28 ケース相当を検証する |
-| **TLS Spec 群 8 ファイル**（`TLSUtilsSpec` 5、`TlsSpec` 8、`TlsGraphStage*` 53、`TlsTransport*` 17、`TlsEngineSelectionSpec` 2 ＝計 85 件） | TLS ハンドシェイク・truncation 検出・暗号化/復号の backpressure・cancel 順序・エンジン選択を守る | 原典は JDK `SSLEngine` と JVM `System.setProperty` に依存。純 Rust TLS（`rustls` 等）で通信・backpressure・cancel は段 10 で試行検証し、`TlsEngineSelectionSpec` 2 件は JVM システムプロパティ固有 | TLS 83 件は段 10 の試行後に判断、`TlsEngineSelectionSpec` 2 件は Cargo feature / 設定値テストで代替する |
-| **圧縮 Spec 群 10 ファイル**（`CoderSpec` 18、`CompressionSpec` 3、`Deflate*` 1、`Gzip*` 9、`Zstd*` 24、`CompressionWithoutZstdSpec` 1 ＝計 56 件） | gzip / deflate / zstd のストリーミング圧縮・解凍、`autoFlush`、`maxBytesPerChunk`、zstd 未導入時の動作を守る | `flate2` / `zstd`＋`ByteString` で達成可能。`CompressionWithoutZstdSpec`（1 件）は JVM クラスパス検査であり Rust の Cargo feature（`--no-default-features`）に対応する | `zstd` feature 有効/無効の 2 構成で圧縮・解凍・autoFlush・チャンク上限テストを実行する |
-| **`StreamRefsSpec.scala`**（27 件、うち `StreamRefResolver` 直列化 2 件） | リモートノード間の `SourceRef` / `SinkRef` 受け渡し・backpressure・timeout・キャンセル/失敗・Protobuf 直列化往復を守る | `remote` と `SerializationExtension`（`#1185`）が未移植のため、現時点ではインメモリ輸送モック上の状態機械と Protobuf wire 互換のみ構築可能 | インメモリ輸送モック上で 25 件＋wire 形式往復 2 件を検証する |
-| **`MaterializerStateSpec.scala`**（5 件） | 稼働中ストリームの `StreamSnapshot` 診断取得を守る | Materializer の診断 API として Rust でも実装可能（ケース 3 の `TLSActor` 依存は TLS 導入後） | 稼働中・停止済み・複雑グラフの 4 件を直接検証し、TLS 分は段 10 後に追加する |
-| **`InstrumentationPointsSpec.scala`**（1 件） | OpenTelemetry Java Agent が計装する `GraphInterpreter.processPush(Connection)` シグネチャ保持を守る | Rust には JVM バイトコード計装・実行時リフレクションが無い。fraktor-rs の観測基盤は `tracing`（`#1219`・`#1354`） | `GraphInterpreter` の push/pull 境界で `tracing` span / event が出ることを検証するテストに置き換える |
+| **`javadsl` Java test suite** (34 files: 31 in `stream-tests`, 3 in `stream-typed`; 314 static `@Test` cases + 5 compile-only + 1 abstract base `StreamTest.java`) | Ensures operators have the same semantics and type safety from the Java API (`CompletionStage`, `Pair`, `japi.function`, `Optional`) as from `scaladsl` | Rust has a single-language API (`Future`, tuples, `Fn`, `Option`); porting the `scaladsl` specs (233 files) covers all observable behavior (precedents: `docs/goals/issue-145-partial-function-builders.md`, `docs/decisions/ledger-schema-draft.md:116-150`) | Cross-check edge cases that have no identical check in `scaladsl` one by one and bring them into Rust integration tests |
+| **Java compile-only tests** (5 files, 0 `@Test`: `FlowLogWithMarkerTest.java`, `SourceRunWithTest.java`, `SourceUnfoldTest.java`, `ActorFlowCompileTest.java`, `ActorSourceSinkCompileTest.java`) | Ensures Java generic variance and overload resolution compile without casts | Rust's type checker verifies generics and trait bounds at compile time (same as `crates/fraktor-actor-typed/src/`) | Once the Rust public API is fixed, verify key trait-bound combinations with `trybuild` or compile-pass tests under `tests/` |
+| **`JavaFlowSupportCompileTest.java`** (1 case) and **`IterablePublisherViaJavaFlowPublisherTest.scala`** (TCK) | Ensures interoperability between JDK 9+ `java.util.concurrent.Flow` and Reactive Streams | Rust has no `java.util.concurrent.Flow`; async stream interop is handled by `futures_core::Stream` / `futures_sink::Sink` (or an extension equivalent to `crates/fraktor-actor-adaptor-tokio/`) | Place conversion tests (backpressure, cancellation, error propagation) against `futures::Stream` / `Sink` in the adaptor crate |
+| **`DslConsistencySpec.scala`** (2 cases: transforming / materializing operators) | Uses reflection to ensure Scala and Java DSLs expose the same operator methods | Rust has a single DSL, so two-language divergence cannot occur structurally (public API implemented on single types in Phases 4–9 of `docs/design/stream-port-plan.md`) | Verify operator coverage via each operator spec in Phases 4–9; use `scripts/pub_api_diff.py` only as a helper to inspect added public items |
+| **`DslFactoriesConsistencySpec.scala`** (1 case: `allows creating the same ${name}s as Scala DSL`) | Uses reflection to ensure Scala and Java DSLs expose the same factory methods | Rust has a single DSL with one family of `Source`/`Flow`/`Sink` factories (created in Phase 4 of `docs/design/stream-port-plan.md`) | Add an explicit coverage test in Phase 4 checking expected factory names and types (use `scripts/pub_api_diff.py` only as a helper to inspect additions) |
+| **`ForComprehensionsCompileSpec.scala`** (7 cases: 4 `Source`, 3 `Flow`) | Ensures Scala `for`-comprehension syntax (`withFilter`/`map`/`flatMap`/`foreach`) compiles and runs on `Source`/`Flow` | Rust has no Scala `for`-comprehensions; method chaining (`.filter`/`.map`/`.foreach` in Phase 4, `.flat_map_concat` in Phase 7 per `docs/design/stream-port-plan.md:475`) provides equivalent composition | Add 4 type/behavior tests for `filter`/`map`/`RunnableGraph`/`Sink` composition in Phase 4 and 3 tests using `flat_map_concat` in Phase 7 |
+| **`SourceLocationAttributeSpec.scala`** (1 case: `not throw NPE`) | Ensures reading the Scala lambda source-location attribute (`SourceLocation`) does not throw NPE on the JVM | Rust `#[track_caller]` + `core::panic::Location::caller()` guarantees a non-null reference at compile time (created in Phase 3 `Attributes` per `docs/design/stream-port-plan.md`) | Add a unit test in Phase 3 verifying that a `Location` captured via `#[track_caller]` can be stored in and read from `Attributes` |
+| **`StreamAttributeDocSpec.scala`** (1 case: `be shown`) | Ensures documentation examples configuring `Attributes` compile and run | Actual `Attributes` behavior is verified by `AttributesSpec` in Phase 3, and doc example execution is handled by Rust doc-tests (created in Phase 3 per `docs/design/stream-port-plan.md`) | Run equivalent compile-and-execute checks via rustdoc examples (doc-tests) on `RunnableGraph::with_attributes` |
+| **`SinkAsJavaStreamSpec.scala`** (7 cases) and the **Java Stream / Collector part of `StreamConvertersSpec.scala`** (22 cases) | Protects bidirectional conversion, close semantics, parallel aggregation, and error propagation between synchronous pull-based `java.util.stream.Stream`/`Collector` and async streams | Rust's standard `Iterator` / `IntoIterator` / `FromIterator` and `std::sync::mpsc` express the same observable behavior | Verify 29 equivalent Rust test cases for `Source::from_iterator` / `Sink::as_iterator` / `Sink::collect` |
+| **`InputStream*` / `OutputStream*` specs** (4 Scala files, 47 cases + 3 `StreamConvertersSpec` IO cases + 4 Java files, 4 cases) | Protects bridging with blocking `InputStream` / `OutputStream` (blocking when full, double close, empty array ignored, upstream error propagation) | `std::io::Read` / `std::io::Write` with `crates/fraktor-actor-adaptor-std/` and the blocking dispatcher (`#256`) achieve the same semantics (kept separate from the `no_std` kernel) | Run 50 equivalent std tests against the `std::io::Read` / `std::io::Write` adaptors |
+| **All 24 Reactive Streams TCK files** (`stream-tests-tck`: 15 Publisher, 4 SubscriberBlackbox, 1 SubscriberWhitebox, 4 IdentityProcessor) | Protects conformance to Reactive Streams 1.0.4 rules (Rules 1.x–4.x: demand accumulation, overflow, no delivery after cancel, termination, sync recursion limit) | JVM `reactive-streams-tck:1.0.4` (TestNG) cannot run in Rust, but GraphInterpreter port state transitions and demand/cancellation rules can be verified with Quint (same approach as `crates/fraktor-actor/specs/*.qnt`) + Rust MBT and property tests | Build per-rule Quint invariants for Reactive Streams 1.0.4 and a shared Rust verification harness exercising representative stages for the 24 targets |
+| **`FileSinkSpec.scala`** (10 cases) and **`FileSourceSpec.scala`** (12 cases) | Protects async chunked file read/write, start offset, open options, `IOResult`, and handle release | Achievable with `std::fs::File` / `tokio::fs` + existing `ByteString` (`crates/fraktor-actor-kernel/src/kernel/util/byte_string/`) | Verify 22 equivalent cases in the std / tokio adaptor crate |
+| **`TcpSpec.scala`** (28 cases) and **`TcpTest.java`** (3 cases) | Protects TCP bind, connect, half-close, idle timeout, backpressure, concurrent connection limits, and bind failures | `pekko.io.Tcp` is unported (`#1390`); in Rust a stream TCP adaptor can be built on `std::net` / `tokio::net` | Verify 28 equivalent cases in loopback TCP integration tests |
+| **8 TLS spec files** (`TLSUtilsSpec` 5, `TlsSpec` 8, `TlsGraphStage*` 53, `TlsTransport*` 17, `TlsEngineSelectionSpec` 2 = 85 cases) | Protects TLS handshake, truncation detection, encrypt/decrypt backpressure, cancel ordering, and engine selection | Upstream depends on JDK `SSLEngine` and JVM `System.setProperty`. Pure-Rust TLS (`rustls`, etc.) will be prototyped in Phase 10 for transport/backpressure/cancel; the 2 `TlsEngineSelectionSpec` cases are JVM system-property specific | Decide on the 83 TLS cases after the Phase 10 prototype; replace the 2 `TlsEngineSelectionSpec` cases with Cargo feature / configuration tests |
+| **10 Compression spec files** (`CoderSpec` 18, `CompressionSpec` 3, `Deflate*` 1, `Gzip*` 9, `Zstd*` 24, `CompressionWithoutZstdSpec` 1 = 56 cases) | Protects streaming gzip/deflate/zstd compression/decompression, `autoFlush`, `maxBytesPerChunk`, and behavior when zstd is absent | Achievable with `flate2` / `zstd` + `ByteString`. `CompressionWithoutZstdSpec` (1 case) checks the JVM classpath, which maps to a Rust Cargo feature (`--no-default-features`) | Run compression, decompression, `autoFlush`, and chunk-limit tests under both `zstd` feature enabled and disabled configurations |
+| **`StreamRefsSpec.scala`** (27 cases, including 2 `StreamRefResolver` serialization cases) | Protects remote `SourceRef` / `SinkRef` handoff, backpressure, timeouts, cancellation/failure, and Protobuf serialization round-trips | Because `remote` and `SerializationExtension` (`#1185`) are unported, only the state machine over an in-memory transport mock and Protobuf wire compatibility can be built right now | Verify 25 cases over an in-memory transport mock plus 2 wire-format round-trip cases |
+| **`MaterializerStateSpec.scala`** (5 cases) | Protects `StreamSnapshot` diagnostics of running streams | Implementable in Rust as a Materializer diagnostics API (case 3's `TLSActor` dependency comes after TLS is added) | Directly verify the 4 running/stopped/complex-graph cases, and add the TLS case after Phase 10 |
+| **`InstrumentationPointsSpec.scala`** (1 case) | Protects the `GraphInterpreter.processPush(Connection)` signature instrumented by the OpenTelemetry Java Agent | Rust has no JVM bytecode instrumentation or runtime reflection; `fraktor-rs` observability uses `tracing` (`#1219`, `#1354`) | Replace with a test verifying that `tracing` spans/events are emitted at `GraphInterpreter` push/pull boundaries |
 
 ---
 
-## 5. 台本の流し方と未確認点
+## 5. How to Run the Scripts and Unverified Items
 
-### 5.1 台本の流し方
+### 5.1 How to Run the Scripts
 
-あらかじめ Apache Pekko のリポジトリ（タグ `v2.0.0` を含む）を手元に用意する。リポジトリ直下の `pekko/` へ自動取得する場合は `bash tools/pekko-source/prepare_pekko_source.sh` を実行する（別の場所へ取得する場合は `git clone https://github.com/apache/pekko.git <取得先>`）。`--pekko` を省略すると既定値 `~/Sources/github.com/j5ik2o/pekko` を参照するため、再現時は用意したパスを `--pekko <取得先>` で明示する。
+Prepare a local checkout of the Apache Pekko repository (including tag `v2.0.0`). To fetch it automatically into `pekko/` at the repository root, run `bash tools/pekko-source/prepare_pekko_source.sh` (or clone elsewhere via `git clone https://github.com/apache/pekko.git <dest>`). Omitting `--pekko` defaults to `~/Sources/github.com/j5ik2o/pekko`, so pass `--pekko <dest>` explicitly when reproducing.
 
 ```sh
-# 0. Pekko ソースの準備（リポジトリ直下の pekko/ へ取得）
+# 0. Prepare Pekko source (fetches into pekko/ at repo root)
 bash tools/pekko-source/prepare_pekko_source.sh
 
-# 1. Spec ノードとケースの一覧・集計（別の場所へ置いた場合は pekko をそのパスに置換）
+# 1. List and summarize Spec nodes and cases (replace pekko with your checkout path if elsewhere)
 uv run --with pyyaml python3 ledger/tools/stream_inventory.py specs --pekko pekko --ref v2.0.0 --json /tmp/stream_specs.json
 
-# 2. ledger/nodes.yaml の stream ブロック照合（--dry-run）
+# 2. Check the stream block of ledger/nodes.yaml (--dry-run)
 uv run --with pyyaml python3 ledger/tools/stream_inventory.py draft-ledger --pekko pekko --ref v2.0.0 --ledger ledger/nodes.yaml --dry-run
 
-# 3. stream/src/main と stream-typed/src/main の actor 依存抽出
+# 3. Extract actor dependencies from stream/src/main and stream-typed/src/main
 uv run --with pyyaml python3 ledger/tools/stream_inventory.py deps --pekko pekko --ref v2.0.0 --json /tmp/stream_deps.json
 ```
 
-### 5.2 未確認点
+### 5.2 Unverified Items
 
-1. **動的生成・継承ケースの実行時総数**: `for` / `.foreach` / ヘルパ関数、親 Spec 継承（3 ファイル）、および `stream-tests-tck` 24 ファイルが `reactive-streams-tck:1.0.4` から継承する TestNG ケース総数は、静的抽出（3,044 件）には含まれない。パーサ拡張は `#1846`、TCK 1.0.4 の規則別数え上げは後続の除外伺い準備 issue で行う。
-2. **補助ファイル 25 件と fixture 3 件**: 命名規則 `(Spec|Test|Tests|Suite)` に合致しない 25 ファイルはノード外。既存の `ScriptedTest.scala`・`StreamSpec.scala`・`StreamTest.java`（3 件）は `kind: test` のまま台帳にあり、移植着手時に人間承認で `kind: fixture` へ倒す判断が要る。
+1. **Runtime total of dynamically generated and inherited cases**: Cases generated by `for` / `.foreach` / helper functions, inherited from parent specs (3 files), or inherited as TestNG cases by the 24 `stream-tests-tck` files from `reactive-streams-tck:1.0.4` are not included in the static extraction count (3,044). Parser extensions are tracked in `#1846`, and per-rule counting for TCK 1.0.4 will be handled in the follow-up exclusion-request preparation issue.
+2. **25 helper files and 3 fixtures**: The 25 files not matching `(Spec|Test|Tests|Suite)` are outside the node set. The 3 existing files `ScriptedTest.scala`, `StreamSpec.scala`, and `StreamTest.java` currently remain `kind: test` in the ledger and require human approval to reclassify as `kind: fixture` when porting begins.
 
 ---
 
-## 付録: 全 300 Spec/Test ファイル一覧（Pekko v2.0.0 / `9fbd2283b1`）
+## Appendix: All 300 Spec/Test Files (Pekko v2.0.0 / `9fbd2283b1`)
 
-| # | モジュール | ファイル（Pekko 相対パス） | 言語 | 行数 | 静的ケース | `ledger_scala_cases` | 備考（TCK / フラグ） |
+| # | Module | File (Pekko Relative Path) | Language | Lines | Static Cases | `ledger_scala_cases` | Notes (TCK / Flags) |
 |---:|---|---|---|---:|---:|---|---|
 | 1 | `stream-testkit` | `stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/ScriptedTest.scala` | scala | 263 | 0 | fail (0) | has_loop |
 | 2 | `stream-testkit` | `stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/StreamSpec.scala` | scala | 74 | 0 | fail (0) | abstract/trait |

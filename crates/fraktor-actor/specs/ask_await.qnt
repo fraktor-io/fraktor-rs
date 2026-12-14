@@ -26,7 +26,10 @@
 // deadline running. The clock passing the deadline and the timer running its
 // armed decision are two steps: between them a poll or a reply settles the
 // ask as timed out, which stops the decision, and a poll that settles it
-// wakes its own task from inside that poll. A reply in that window differs
+// wakes its own task from inside that poll while dispatching any piped
+// recipient delivery asynchronously on the dispatcher (`PipeToSupport.scala`
+// L31-36, #164) rather than synchronously on the polling thread
+// (`observerDeliveries == 0`). A reply in that window differs
 // from Pekko: PromiseActorRef.! does not read the clock (AskSupport.scala
 // L615-630), so a reply that completes the promise before the timeout's
 // callback (L728-741) wins there. fraktor decides by the deadline's time
@@ -61,6 +64,7 @@ module ask_await {
     second: Probe,
     dropped: bool,
     systemTerminated: bool,
+    observerDeliveries: int,
   }
 
   var s: AwaitState
@@ -145,6 +149,7 @@ module ask_await {
       second: unregistered,
       dropped: false,
       systemTerminated: false,
+      observerDeliveries: 0,
     },
     outcome' = Pending,
     awaiter' = Idle,
@@ -308,8 +313,12 @@ module ask_await {
   val awaitedExpires: bool =
     (lastAction == FireTimer and not(discarded) and lastWaker != NoWaker) implies outcome != Pending
 
+  // Settling a timed-out ask from poll never delivers pipe_to synchronously on
+  // the polling thread (#164).
+  val noObserverPipeDelivery: bool = s.observerDeliveries == 0
+
   val invariant: bool =
-    oneWaker and nothingKept and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and awaitedExpires
+    oneWaker and nothingKept and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and awaitedExpires and noObserverPipeDelivery
 
   // Broken transitions (not connected to `step`) for negative controls.
   action bugSettleKeepsWaker: bool = all {
@@ -367,6 +376,20 @@ module ask_await {
     outcome == Replied,
     transition((s, awaiter, TimedOut), clockPassed, discarded, lastWaker, FireTimer),
   }
+  action bugPollDeliversOnObserver: bool = {
+    val after = poll(s, awaiter, outcome, clockPassed, discarded, FirstWaker)
+    all {
+      not(s.dropped),
+      due(clockPassed, discarded, outcome),
+      transition(
+        ({ ...after._1, observerDeliveries: after._1.observerDeliveries + 1 }, after._2, after._3),
+        clockPassed,
+        discarded,
+        lastWaker,
+        PollFirst,
+      ),
+    }
+  }
 
   action bugStepSettleKeepsWaker: bool = any { pollFirst, bugSettleKeepsWaker }
   action bugStepPollKeepsOldWaker: bool = any { pollFirst, bugPollKeepsOldWaker, reply }
@@ -374,6 +397,7 @@ module ask_await {
   action bugStepPollLeavesDeadline: bool = any { bugPollLeavesDeadline, passDeadline, fireTimer }
   action bugStepWakeBeforeResult: bool = any { pollFirst, bugWakeBeforeResult }
   action bugStepExpiryOverwritesReply: bool = any { reply, pollFirst, passDeadline, bugExpiryOverwritesReply }
+  action bugStepPollDeliversOnObserver: bool = any { passDeadline, bugPollDeliversOnObserver }
 
   run awaitReplyTest = init
     .then(pollFirst).expect(s.ready == Pending and s.first.registered == 1 and s.armed == 1 and invariant)
@@ -490,4 +514,8 @@ module ask_await {
     .then(pollFirst).expect(s.ready == Replied and invariant)
     .then(passDeadline)
     .then(bugExpiryOverwritesReply).expect(outcome == TimedOut and not(invariant))
+
+  run pollDeliversOnObserverViolatesInvariantTest = init
+    .then(passDeadline)
+    .then(bugPollDeliversOnObserver).expect(outcome == TimedOut and s.observerDeliveries == 1 and not(invariant))
 }

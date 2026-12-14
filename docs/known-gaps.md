@@ -1,12 +1,14 @@
-# 見つけた穴の台帳
+# Known Gaps Ledger
 
-issue を開かずに1行で足す穴の台帳である（重さが中と軽のもの）。このファイルの決まりは2つである。
+English | [日本語](known-gaps.ja.md)
 
-- Pekko とのずれは入れない（それは `docs/pekko-differences/`）。
-- 直すのは、その箇所を次に触る PR の中で。
+This ledger tracks medium- and minor-severity gaps as single-line entries without opening separate issues. Two rules apply to this file:
 
-## 一覧
+- Do not record behavioral differences from Apache Pekko here (those belong in `docs/pekko-differences/`).
+- Fix each entry in the next PR that touches the affected area.
 
-| 重さ | 穴 | 見つけた所 | 直す候補 |
+## Entries
+
+| Severity | Gap | Where Found | Fix Candidate |
 |:---|:---|:---|:---|
-| 軽 | `test:aislop` は CI で流していない。正本のテストは `j5ik2o/ci` で流す。`check:aislop` は必須の `check` ジョブ（`.github/workflows/ci.yml`）の中にある | takt-dash運用担当の洗い出し（pin を持つ20リポジトリ、オーナーの頼み） | CI に足さない（オーナーの決め。オーナーの「広げるな」による） |
+| Minor | `test:aislop` does not run in CI; canonical tests run in `j5ik2o/ci`. `check:aislop` runs inside the required `check` job (`.github/workflows/ci.yml`). | `takt-dash` ops audit (20 pinned repositories, per owner request) | Do not add to CI (owner decision: do not expand scope) |

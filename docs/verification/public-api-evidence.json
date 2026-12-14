@@ -1217,6 +1217,23 @@
     ],
     "scope": "router の種類の組ごとに、withFallback が下を取る・上を保つ・未設定を補う・hash mapping を取る・拒否するのどれになるかを証明する。"
   },
+  "selection-anchor": {
+    "lean": [
+      "tools/lean/SelectionAnchor/Proofs.lean#for_relative_refines",
+      "tools/lean/SelectionAnchor/Proofs.lean#for_address_match_refines",
+      "tools/lean/SelectionAnchor/Proofs.lean#for_unparseable_refines",
+      "tools/lean/SelectionAnchor/Proofs.lean#foreign_never_root_guardian",
+      "tools/lean/SelectionAnchor/Proofs.lean#unparseable_never_root_guardian",
+      "tools/lean/SelectionAnchor/Proofs.lean#refutes_mutant_foreign_at_root"
+    ],
+    "mbt": [
+      "selection-anchor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/selection_anchor.qnt#invariant"
+    ],
+    "scope": "Verifies anchor selection and deadLetters delivery for relative paths, local addresses, foreign addresses, and unparseable strings in actor_selection and actor_selection_from_string via Quint, real-path MBT, negative control, and Lean 4 proofs."
+  },
   "serialization-async-interface": {
     "pbt": [
       "crates/fraktor-actor/tests/async_serialize_spec.rs#async_and_sync_operations_round_trip_every_payload"

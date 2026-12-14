@@ -1,0 +1,18 @@
+{
+  "issue": 146,
+  "behavior": "When AdjustPoolSize shrinks a non-resizable pool router containing duplicate routees, RoutedActorCell removes every entry equal to each abandoned routee, unwatches each abandoned routee, stops direct children via stopIfChild, and keeps the router head alive (Pekko v2.0.0 RoutedActorCell.scala:82-89, 101-112, 206-214)",
+  "spec": "crates/fraktor-actor/specs/router_management.qnt",
+  "module": "router_management",
+  "run": "duplicateChildShrinkTest",
+  "replay": "router-management",
+  "evidence": {
+    "operation": "Create a RoundRobin pool with routees [A, B], send AddRoutee(A) to form [A, B, A], then send AdjustPoolSize(-1); also replay single duplicated child [A, A, A], duplicate external routee [A, B, E, E], and clamp-to-1 [A, B, B] with AdjustPoolSize(-10)",
+    "observation": "GetRoutees returns [B], child A stops while B stays alive; for [A, A, A], GetRoutees returns [] and A stops while the head stays alive; for [A, B, E, E], GetRoutees returns [A, B] and external actor E stays alive",
+    "pending": {
+      "quint": "positionalKeepPrefixTest and stopExternalRouteeTest verify expect(not(invariant)) in local quint test; CI run URL pending after PR opens",
+      "rust": "router-management-positional-keep-prefix and router-management-stop-external-routee reject the pre-fix and external-stop mutants at action shrinkOne in local cargo test; CI run URL pending after PR opens",
+      "before_fix": "Reproduced RED locally before fixing routing.rs: [A, B, A] shrunk by -1 left [A, B] without stopping A, [A, A, A] left [A, A], and [A, B, E, E] left [A, B, E]; CI run URL pending",
+      "reach": "Positive replay router-management passes locally via cargo test -p fraktor-actor --test router_management_mbt_test; CI run URL pending after merge"
+    }
+  }
+}

@@ -564,7 +564,7 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             with self.subTest(event=event, paths=paths[:1]):
                 self.assertEqual(unsharded_parts(choose(event, base_ref, paths)), [])
         self.assertEqual(unsharded_parts(ci_quint_parts.matrix_of([p for p, _, _ in ci_quint_parts.PARTS])), [])
-        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 3, "mbt": 3, "fixtures": 3})
+        self.assertEqual({p: n for p, _, n in ci_quint_parts.PARTS if n > 1}, {"specs": 4, "mbt": 3, "fixtures": 3})
 
     def test_a_matrix_without_a_shard_is_caught(self):
         matrix = choose("push", "", [])
@@ -581,9 +581,10 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(
             legs,
             [
-                ("specs 1/3", 20),
-                ("specs 2/3", 20),
-                ("specs 3/3", 20),
+                ("specs 1/4", 20),
+                ("specs 2/4", 20),
+                ("specs 3/4", 20),
+                ("specs 4/4", 20),
                 ("mbt 1/3", 15),
                 ("mbt 2/3", 15),
                 ("mbt 3/3", 15),
