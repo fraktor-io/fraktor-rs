@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Fixture for crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt (#258)."""
+
+from __future__ import annotations
+
+from quint_fixtures import Fixture, Mutant, project_stream_value
+
+FIXTURE = Fixture(
+    spec="crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt",
+    out="crates/fraktor-stream-typed/tests/stream_typed_actor_source_sink_traces.json",
+    runs=(
+        "actorSourceDrainAndAckTest",
+        "actorSourceBackpressureSendBeforeAckFailsTest",
+        "actorSourceImmediateCompletionAndRejectOverflowTest",
+        "actorSourceFailAndCancelDropTest",
+        "actorSourceRejectBackpressureOverflowTest",
+        "actorSinkNoBackpressureAcceptsDirectlyTest",
+        "actorSinkBufferedElementDefersCompletionTest",
+        "actorSinkBackpressureProtocolTest",
+        "actorSinkTargetTerminationTest",
+    ),
+    fields=(
+        "sourceApiMode",
+        "sourceOverflowConfig",
+        "sourceState",
+        "sourceBufLen",
+        "sourceAwaitingAck",
+        "sourceActorAlive",
+        "sourceDroppedOnCancel",
+        "sinkApiMode",
+        "sinkState",
+        "sinkInitSent",
+        "sinkPendingElem",
+        "sinkCompletionPending",
+        "sinkSentElems",
+        "sinkTerminalSentCount",
+        "sinkTargetAlive",
+        "sentBeforeAck",
+        "reentrantDoubleSend",
+    ),
+    mutants=(
+        Mutant(
+            name="bug_runs",
+            edits=(),
+            runs=(
+                "bugSourceLeakActorAfterCancelTest",
+                "bugSinkSendBeforeInitOrAckTest",
+                "bugSinkDoubleTerminalMessageTest",
+                "bugSinkIgnoreTargetTerminationTest",
+                "bugReentrantDoubleSendTest",
+            ),
+        ),
+    ),
+    project=project_stream_value,
+)

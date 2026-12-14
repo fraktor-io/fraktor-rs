@@ -4228,6 +4228,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::has_out_handler(&self, 
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::has_pending_cancellation_timer(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_cancellation_strategy(&mut self, strategy: CancellationStrategy)	gap-stream-runtime
@@ -4496,6 +4497,12 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Se
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::request(&self, n: i64) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self) -> Vec<T> where T: fmt::Debug	gap-testkit-state
+pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref<T: Any + Clone + Send + Sync + 'static>(target: ActorRef<T>, on_complete_message: T, on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static) -> TypedActorRefSink<T>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed::actor_sink::ActorSink::actor_ref_with_backpressure<T: Any + Send + Sync + 'static, M: Any + Clone + Send + Sync + 'static, A: Any + Clone + PartialEq + Send + Sync + 'static>(target: ActorRef<M>, message_adapter: impl Fn(ActorRef<A>, T) -> M + Send + Sync + 'static, on_init_message: impl Fn(ActorRef<A>) -> M + Send + Sync + 'static, ack_message: Option<A>, on_complete_message: M, on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static) -> TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed::actor_source::ActorSource::actor_ref<T: Any + Send + Sync + Clone + 'static>(completion_matcher: impl Fn(&T) -> bool + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TypedActorRefSource<T>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed::actor_source::ActorSource::actor_ref_with_backpressure<T: Any + Send + Sync + Clone + 'static, A: Any + Clone + Send + Sync + 'static>(ack_to: ActorRef<A>, ack_message: A, completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static, failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static) -> TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed::actor_source::TypedActorRefBackpressureSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
+pub fn fraktor_stream_typed::actor_source::TypedActorRefSource::with_attributes(self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
 pub fn fraktor_stream_typed::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<TypedMaterializer, ActorCreationError>	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<TypedMaterializer, ActorCreationError>	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-typed-materializer
@@ -6235,6 +6242,8 @@ pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
+pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
+pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::materializer	stream-typed-materializer
 pub mod fraktor_testkit::coroner	namespace
 pub mod fraktor_testkit::default_timeout	namespace
@@ -6970,6 +6979,12 @@ pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-t
 pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSink	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
+pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed::actor_sink::TypedActorRefSink<T>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed::actor_source::ActorSource	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed::actor_source::TypedActorRefBackpressureSource<T, A>	stream-typed-actor-source-sink
+pub struct fraktor_stream_typed::actor_source::TypedActorRefSource<T>	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed::materializer::SystemMaterializer	stream-typed-materializer
 pub struct fraktor_stream_typed::materializer::TypedMaterializer	stream-typed-materializer
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state

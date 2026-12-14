@@ -2052,6 +2052,19 @@
     "exclude": "pending-issue:#1900",
     "reason": "TLS のポート契約とエンジンの結果。handshake、wrap・unwrap、入出力の終了は段 10 の TLS 実装で照合する。"
   },
+  "stream-typed-actor-source-sink": {
+    "mbt": [
+      "stream-typed-actor-source-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt#sourceCreateOrReject",
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt#sourceEnqueueBackpressure",
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt#sinkSendInit",
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt#sinkReceiveAck",
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_source_sink.qnt#invariant"
+    ],
+    "scope": "Typed ActorSource and ActorSink builders (actor_ref and actor_ref_with_backpressure) and Stage 9B-1 custom delivery hooks (#258)."
+  },
   "stream-typed-materializer": {
     "mbt": [
       "stream-typed-materializer"

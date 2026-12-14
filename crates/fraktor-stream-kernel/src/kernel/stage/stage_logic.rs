@@ -149,6 +149,12 @@ impl StageLogic {
     self.async_parts.own_function_ref(supervisor, function_ref);
   }
 
+  /// Stops `actor`, an actor this stage spawned, once the stage stops or is dropped: it is sent
+  /// `PoisonPill` after `postStop`, so it handles every message the stage sent it first.
+  pub fn own_actor(&mut self, actor: ActorRef) {
+    self.async_parts.own_actor(actor);
+  }
+
   /// Returns the stage actor, once created.
   #[must_use]
   pub(crate) fn stage_actor(&self) -> Option<&StageActor> {
