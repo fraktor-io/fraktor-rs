@@ -6,7 +6,7 @@ English | [日本語](./io-udp-port-plan.ja.md)
 
 Start timing and sequencing follow the design decision (owner-approved, 2026-12-11). Because classic `IO(Udp)` and `IO(UdpConnected)` are non-deprecated official APIs in Pekko v2.0.0, they are not marked `do_not_port`; they remain `unported` in the ledger and are scheduled **after `stream`, `remote`, and `Serialization` (#1759)**, following [#1756](https://github.com/fraktor-io/fraktor-rs/issues/1756). Once started, implementation follows Wave 1 (port and domain), 2 (unconnected and `std`), 3 (connected and `std`), 4 (Tokio), 5 (name resolution), and 6 (compatibility verification and ledger). Wave 1 depends on the shared contracts from #1756. Dependencies are `stream / remote / Serialization (#1759) → #1756 → 1 → 2 → 3 → 4`, `3 + #1758 resolver contract → 5`, and `4 + 5 → 6`. Waves 4 and 5 can branch independently from `main` after Wave 3 lands. Targets and exit criteria per wave appear at the end of this document.
 
-Upstream line numbers were verified with `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path> | nl -ba` at tag commit `9fbd2283b1cf701c90a1223bf621942c191db61f`. Bare Scala filenames refer to paths under `actor/src/main/scala/org/apache/pekko/io/`. Target repository state was verified at `141bb06048e6570f5e6be733734b5283e1313f60`.
+Upstream line numbers were verified with `git -C <pekko-clone> show v2.0.0:<path> | nl -ba` at tag commit `9fbd2283b1cf701c90a1223bf621942c191db61f`. Bare Scala filenames refer to paths under `actor/src/main/scala/org/apache/pekko/io/`. Target repository state was verified at `141bb06048e6570f5e6be733734b5283e1313f60`.
 
 ## Crates and Public API
 
@@ -144,7 +144,7 @@ Upstream `UdpConnection.doConnect(address)` takes the resolved `address` paramet
 
 ### Ownership During Setup and Shutdown
 
-- Actors own the requester, original command, socket handle, and resolution/registration/watch IDs. `UdpSendState` tracks a slot ID while the actor owns the payload. Each actor processes at most one synchronous I/O result per turn; adaptor notifications enqueue into the mailbox.
+- Actors own the requester, original command, socket handle, and resolution/registration/watch IDs. `UdpSendState` tracks a slot ID while the actor owns the payload. Each synchronous I/O call made during an actor turn returns its result directly (one result per call, allowing multiple calls such as a receive batch in a single turn); adaptor notifications enqueue into the mailbox.
 - Once the selector or reactor accepts registration, it owns socket release. Actor-side handle I/O uses short borrows and drops the handle before shutdown. Notification targets use weak references created in `kernel` via `ActorRef::downgrade` wrapped in a trait object for `port`. Stopping before registration replies still releases the socket via request or handle cancellation.
 - Shutdown invalidates logical state and interest first, extracts resources and callbacks from the registry table, and drops/notifies outside any lock. Notifications already selected before cancellation are filtered by generation. Even if actor stop, runtime shutdown, and unrun task `Drop` overlap, physical close and capacity return execute exactly once. Tests include `Weak::upgrade().is_none()` leak checks and reentrancy checks from notification/`Drop` back into registration/stop. [kernel/sync.rs:17–29](../../crates/fraktor-actor-kernel/src/kernel/sync.rs) · [actor_ref_value.rs:143–146](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_value.rs)
 

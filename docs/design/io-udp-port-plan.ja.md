@@ -6,7 +6,7 @@
 
 着手の時期と段の順は設計裁定（オーナー承認、2026-12-11）に従う。classic の `IO(Udp)`・`IO(UdpConnected)` は Pekko v2.0.0 でも非推奨ではない正式 API のため `do_not_port` にせず、台帳では `unported` のまま保持し、**`stream`・`remote`・`Serialization`（#1759）の後段**で [#1756](https://github.com/fraktor-io/fraktor-rs/issues/1756) に続いて計画管理する。着手後の実装は Wave 1（port とドメイン）、2（非接続型と std）、3（接続型と std）、4（Tokio）、5（名前解決）、6（互換性の確認と台帳）の順を基本とする。Wave 1 は #1756 の共通契約に依存する。依存関係は `stream・remote・Serialization (#1759) → #1756 → 1 → 2 → 3 → 4`、`3 + #1758 のリゾルバー契約 → 5`、`4 + 5 → 6`。Wave 4 と 5 は Wave 3 の着地後に別々に main から分岐できる。変更先と各 Wave の通過条件は末尾に記す。
 
-原典の行番号は `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path> | nl -ba` で確認した。タグのコミットは `9fbd2283b1cf701c90a1223bf621942c191db61f`。Scala のファイル名だけを記した箇所は `actor/src/main/scala/org/apache/pekko/io/` 配下を指す。移植先の現状は `141bb06048e6570f5e6be733734b5283e1313f60` で確認した。
+原典の行番号は `git -C <pekko-clone> show v2.0.0:<path> | nl -ba` で確認した。タグのコミットは `9fbd2283b1cf701c90a1223bf621942c191db61f`。Scala のファイル名だけを記した箇所は `actor/src/main/scala/org/apache/pekko/io/` 配下を指す。移植先の現状は `141bb06048e6570f5e6be733734b5283e1313f60` で確認した。
 
 ## クレートと公開 API
 

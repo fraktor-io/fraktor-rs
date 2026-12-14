@@ -49,7 +49,7 @@ Many open PRs appended to the monolithic files. Migration was split into stages 
 
 1. **Switch readers (this PR).** Leave the three monolithic files untouched. Because readers support both formats, open PRs continue without conflict.
 2. **Write new entries to directories (after step 1 merges).** New PRs add per-entry files instead of appending to monolithic files. Open PRs that hit conflicts move their additions to per-entry files and reset the monolithic files to `main`.
-3. **Migrate existing entries (#1417).** Run `python3 scripts/mbt_registry.py split` to move all entries from the three files into directories and delete the monolithic files. `split` errors if the migrated data differs from the original (`mbt_registry.py dump` diff was zero). In the same PR, make readers reject monolithic files in the working tree and add `python3 scripts/mbt_registry.py check` to fast gates so a conflict resolution cannot silently resurrect deleted files.
+3. **Migrate existing entries (#1417).** Ran `python3 scripts/mbt_registry.py split` to move all entries from the three monolithic files into directories and deleted those files. `split` errored if the migrated data differed from the original (`mbt_registry.py dump` diff was zero) and was removed in the same PR once no longer needed. In the same PR, readers were updated to reject monolithic files in the working tree and `python3 scripts/mbt_registry.py check` was added to fast gates so conflict resolution cannot silently resurrect deleted files.
 
 Open PRs still appending to monolithic files at step 3 hit a modify/delete conflict and resolve it by moving their additions into per-entry files.
 
