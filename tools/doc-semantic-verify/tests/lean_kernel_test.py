@@ -118,6 +118,38 @@ class ProofHygieneAndContractTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("sorryAx", errors[0])
 
+    def test_primed_theorem_discovery_and_print_axioms_parsing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lean_dir = Path(tmp)
+            (lean_dir / "Primed.lean").write_text(
+                "namespace DocSemanticVerify\n"
+                "theorem checked : True := by trivial\n"
+                "theorem checked' : True := by trivial\n"
+                "theorem checked'' : True := by trivial\n"
+                "end DocSemanticVerify\n",
+                encoding="utf-8",
+            )
+            discovered = check_lean_proofs.discover_theorems(lean_dir)
+            self.assertEqual(
+                discovered, ["DocSemanticVerify.checked", "DocSemanticVerify.checked'", "DocSemanticVerify.checked''"]
+            )
+            good_output = (
+                "'DocSemanticVerify.checked' does not depend on any axioms\n"
+                "'DocSemanticVerify.checked'' does not depend on any axioms\n"
+                "'DocSemanticVerify.checked''' depends on axioms: [propext, Quot.sound]\n"
+            )
+            self.assertEqual(check_lean_proofs.parse_print_axioms_output(good_output, discovered), [])
+
+            bad_output = (
+                "'DocSemanticVerify.checked' does not depend on any axioms\n"
+                "'DocSemanticVerify.checked'' depends on axioms: [propext, sorryAx]\n"
+                "'DocSemanticVerify.checked''' does not depend on any axioms\n"
+            )
+            errors = check_lean_proofs.parse_print_axioms_output(bad_output, discovered)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("DocSemanticVerify.checked'", errors[0])
+            self.assertIn("sorryAx", errors[0])
+
     def test_vocab_contract_fails_closed_on_mutated_lean_vocab(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)

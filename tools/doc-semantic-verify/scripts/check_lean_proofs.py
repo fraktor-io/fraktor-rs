@@ -51,8 +51,8 @@ THEOREM_RE = re.compile(
     r"(?:theorem|lemma)[ \t]+([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)(?![A-Za-z0-9_'])",
     re.MULTILINE,
 )
-AXIOMS_LIST_RE = re.compile(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
-AXIOMS_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms\s*$")
+AXIOMS_LIST_RE = re.compile(r"^'(.+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
+AXIOMS_NONE_RE = re.compile(r"^'(.+)' does not depend on any axioms\s*$")
 
 
 def mask_lean_source(text: str, *, mask_strings: bool = True) -> str:
