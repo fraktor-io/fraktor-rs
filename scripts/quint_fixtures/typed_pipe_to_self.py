@@ -59,7 +59,7 @@ FIXTURE = Fixture(
             "maps_outside_the_actor",
             (("    val runs = reaches", "    val runs = true"),),
             runs=("resultBehindStopIsDeadLetteredTest",),
-            violates=("everyResultRunsOrIsDeadLettered", "complete"),
+            violates=("everyResultRunsOrIsDeadLettered", "completeBehindStop"),
         ),
         # The poller keeps the future after it sent the result, so the
         # future and the poller's waker keep each other alive.

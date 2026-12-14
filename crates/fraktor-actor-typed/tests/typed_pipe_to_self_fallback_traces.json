@@ -1,0 +1,3 @@
+{
+"deferredReadyPipeFallsBackWhenPollerCreationFailsTest":[{"action":"init","polls":0,"live":0,"mapRuns":0},{"action":"pipeReadyWhilePollerCreating","polls":0,"live":1,"mapRuns":0},{"action":"pollerCreationFails","polls":1,"live":0,"mapRuns":1}]
+}

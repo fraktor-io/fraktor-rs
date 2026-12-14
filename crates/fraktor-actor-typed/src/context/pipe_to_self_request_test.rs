@@ -14,10 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+  sync::{Arc, Weak},
+  vec::Vec,
+};
 use core::{
   future::{ready, Future},
   pin::Pin,
+  sync::atomic::{AtomicUsize, Ordering},
   task::{Context, Poll, Waker},
 };
 
@@ -109,4 +115,130 @@ fn a_kept_pipe_hands_no_handle_back() {
   let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
   let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
   assert!(piped(request, &delivered, &runs, true, false).is_none());
+}
+
+/// Ready at once, counting its polls, and holding `_held` until it is
+/// dropped.
+struct CountsItsPolls {
+  polls: Arc<AtomicUsize>,
+  _held: Arc<()>,
+}
+
+impl Future for CountsItsPolls {
+  type Output = Result<u32, ()>;
+
+  fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
+    self.polls.fetch_add(1, Ordering::SeqCst);
+    Poll::Ready(Ok(7))
+  }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct FallbackSnapshot {
+  polls: usize,
+  live: usize,
+  map_runs: usize,
+}
+
+/// The frames of the one run of a fixture written by
+/// `python3 scripts/quint_run_fixtures.py typed_pipe_to_self_fallback`.
+fn parse_fallback_frames(json: &str) -> Vec<(String, FallbackSnapshot)> {
+  let line = json.lines().find(|line| line.contains(":[")).expect("the fixture holds a run");
+  let (_, body) = line.split_once(":[").expect("the run's frames");
+  let body = body.trim_end_matches(',').strip_suffix(']').expect("the run's frames end with ]");
+  body
+    .split("},{")
+    .map(|entry| {
+      let mut action = String::new();
+      let mut snapshot = FallbackSnapshot { polls: 0, live: 0, map_runs: 0 };
+      for field in entry.trim_start_matches('{').trim_end_matches('}').split(',') {
+        let (key, value) = field.split_once(':').expect("key:value pair");
+        match key.trim_matches('"') {
+          | "action" => action = value.trim_matches('"').to_string(),
+          | "polls" => snapshot.polls = value.parse().expect("polls int"),
+          | "live" => snapshot.live = value.parse().expect("live int"),
+          | "mapRuns" => snapshot.map_runs = value.parse().expect("mapRuns int"),
+          | other => panic!("unknown field: {other}"),
+        }
+      }
+      (action, snapshot)
+    })
+    .collect()
+}
+
+/// A pipe made while the system's poller is created, whose creation then
+/// fails: the deferred pipe is handed to `defer` with no poller to keep it,
+/// as `ActorContextAdapter::pipe_through` hands it, and its handle released.
+struct FallbackHarness {
+  request: Option<PipeToSelfRequest<u32>>,
+  polls: Arc<AtomicUsize>,
+  map_runs: Arc<AtomicUsize>,
+  live: Weak<()>,
+}
+
+impl FallbackHarness {
+  fn new() -> Self {
+    Self { request: None, polls: Arc::default(), map_runs: Arc::default(), live: Weak::new() }
+  }
+
+  fn step(&mut self, action: &str) {
+    match action {
+      | "init" => {},
+      | "pipeReadyWhilePollerCreating" => {
+        let held = Arc::new(());
+        self.live = Arc::downgrade(&held);
+        let map_runs = Arc::clone(&self.map_runs);
+        let future = CountsItsPolls { polls: Arc::clone(&self.polls), _held: held };
+        self.request = Some(PipeToSelfRequest::new(future, move |result| {
+          map_runs.fetch_add(1, Ordering::SeqCst);
+          result.unwrap_or_default()
+        }));
+      },
+      | "pollerCreationFails" => {
+        let request = self.request.take().expect("no deferred pipe");
+        let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
+        if let Some(unkept) = piped(request, &delivered, &runs, false, true) {
+          unkept.release();
+        }
+      },
+      | other => panic!("unknown action in the fallback MBT: {other}"),
+    }
+  }
+
+  fn observe(&self) -> FallbackSnapshot {
+    FallbackSnapshot {
+      polls: self.polls.load(Ordering::SeqCst),
+      live: usize::from(self.live.upgrade().is_some()),
+      map_runs: self.map_runs.load(Ordering::SeqCst),
+    }
+  }
+}
+
+fn replay_fallback(json: &str) -> Result<(), Box<(usize, String, FallbackSnapshot, FallbackSnapshot)>> {
+  let mut harness = FallbackHarness::new();
+  for (index, (action, expected)) in parse_fallback_frames(json).into_iter().enumerate() {
+    harness.step(&action);
+    let actual = harness.observe();
+    if actual != expected {
+      return Err(Box::new((index, action, expected, actual)));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn a_deferred_pipe_no_poller_keeps_replays_its_fallback_poll() {
+  if let Err(divergence) = replay_fallback(include_str!("../../tests/typed_pipe_to_self_fallback_traces.json")) {
+    let (step, action, expected, actual) = *divergence;
+    panic!("run diverged at step {step} ({action}): expected {expected:?}, got {actual:?}");
+  }
+}
+
+#[test]
+fn a_deferred_pipe_no_poller_keeps_rejects_skipping_its_fallback_poll() {
+  let json = include_str!("../../tests/typed_pipe_to_self_fallback_skips_fallback_poll_traces.json");
+  let (step, action, expected, actual) = *replay_fallback(json).unwrap_err();
+  assert_eq!((step, action.as_str()), (2, "pollerCreationFails"));
+  assert_eq!(expected, FallbackSnapshot { polls: 0, live: 0, map_runs: 0 });
+  assert_eq!(actual, FallbackSnapshot { polls: 1, live: 0, map_runs: 1 });
 }

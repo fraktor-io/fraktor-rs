@@ -54,9 +54,21 @@
 //   `Deferred` without blocking or spinning (`pipePendingWhilePollerCreating`)
 //   and handed to the poller once creation finishes (`pollerCreationCompletes`),
 //   so its result is delivered without waiting for unrelated messages and
-//   survives supervisor restarts (`restartActor`). Only a system/poller stop
-//   (`stopSystem`) drops a deferred pipe; stopping the piping actor leaves it
+//   survives supervisor restarts (`restartActor`). A system stop
+//   (`stopSystem`) waits for the creation in progress, which hands the
+//   deferred pipe to the poller; the poller takes its first poll before the
+//   stop of the user actors reaches it, and the stop then releases the
+//   future. A future that was already complete when it was piped
+//   (`pipeReadyWhilePollerCreating`) sends its result with that first poll,
+//   whether the creation completes or the system stops. A stop that reaches
+//   the poller before that poll releases the future unpolled, as
+//   `dropScheduledRun` does. Stopping the piping actor leaves the pipe
 //   queued so its result goes to dead letters once the poller finishes.
+//   A creation that fails (`pollerCreationFails`) leaves the system without a
+//   poller to keep the deferred pipe, as a poller that has stopped does not
+//   keep it either: the pipe then takes the one poll `pipe_to_self` takes
+//   where no poller keeps the future, so a future that was already complete
+//   when it was piped (`pipeReadyWhilePollerCreating`) delivers its result.
 //   When another actor took the poller's name first (`takePollerName`), the
 //   poller takes the name with a number after it, so the stop releases the
 //   futures all the same.
@@ -69,6 +81,10 @@ module typed_pipe_to_self {
 
   pure val NoPipe = "none"
   pure val Deferred = "deferred"
+  // A future that was already complete when it was piped while the poller is
+  // created, queued for the poller. Its outcome is `Ok`: the outcomes are
+  // handled alike whichever poll sends them.
+  pure val DeferredReady = "deferred-ready"
   pure val Idle = "idle"
   pure val Scheduled = "scheduled"
   pure val Polling = "polling"
@@ -148,6 +164,10 @@ module typed_pipe_to_self {
     if (state == Idle or state == Scheduled) { next: Done, release: true }
     else { next: Done, release: false }
 
+  // A future piped and not yet done: held by the poller, or queued for it
+  // while it is created.
+  pure def waits(state: str): bool = state == Idle or state == Deferred or state == DeferredReady
+
   // Parks a delayed run for an unkept future, or refuses it once closed.
   pure def parkStep(closed: bool, held: int): { held: int, refused: bool } =
     if (closed) { held: held, refused: true }
@@ -183,7 +203,8 @@ module typed_pipe_to_self {
   // dropped. A running actor runs the function and handles what it returns,
   // or restarts when it fails; a stopped one, or one stopped before the
   // result (`behindStop`), never runs it and the result goes to dead letters.
-  action deliver(outcome: str, newPolls: int, behindStop: bool, marksReady: bool): bool = {
+  // A delivery that `endsPoller` leaves the system without a poller.
+  action deliver(outcome: str, newPolls: int, behindStop: bool, marksReady: bool, endsPoller: bool): bool = {
     val reaches = status == Running and not(behindStop)
     val runs = reaches
     val fails = reaches and outcome == MapFails
@@ -202,7 +223,7 @@ module typed_pipe_to_self {
       mapFailures' = if (fails) mapFailures + 1 else mapFailures,
       actorRestarts' = actorRestarts,
       deferredDroppedOnRestart' = deferredDroppedOnRestart,
-      pollerGone' = pollerGone,
+      pollerGone' = (pollerGone or endsPoller),
       nameTaken' = nameTaken,
       pollerReady' = if (marksReady and not(pollerGone)) true else pollerReady,
       parkedClosed' = parkedClosed,
@@ -233,8 +254,8 @@ module typed_pipe_to_self {
     parkedRuns' = parkedRuns,
   }
 
-  // The pending future was released after `newPolls` polls, its result
-  // never sent.
+  // The future was released after `newPolls` polls, its result never sent,
+  // as a failed poller creation leaves it.
   action released(newPolls: int): bool = all {
     drive' = Dropped,
     live' = 0,
@@ -250,7 +271,7 @@ module typed_pipe_to_self {
     mapFailures' = mapFailures,
     actorRestarts' = actorRestarts,
     deferredDroppedOnRestart' = deferredDroppedOnRestart,
-    pollerGone' = pollerGone,
+    pollerGone' = true,
     nameTaken' = nameTaken,
     pollerReady' = pollerReady,
     parkedClosed' = false,
@@ -261,11 +282,10 @@ module typed_pipe_to_self {
   // polls it once and sends its result.
   action pipeReady(outcome: str): bool = all {
     status == Running,
-    drive != Idle,
-    drive != Deferred,
+    not(waits(drive)),
     Outcomes.contains(outcome),
     pollEndStep(pollStartStep(Scheduled).next, true).next == Done,
-    deliver(outcome, 1, false, true),
+    deliver(outcome, 1, false, true, false),
   }
 
   // The behavior pipes a future whose source completes it later. Once the
@@ -276,13 +296,12 @@ module typed_pipe_to_self {
     val dropsHere = pollerGone and stopStep(polled.next).release
     all {
       status == Running,
-      drive != Idle,
-      drive != Deferred,
+      not(waits(drive)),
       polled.next == Idle,
       drive' = if (dropsHere) Dropped else Idle,
       live' = if (dropsHere) 0 else 1,
       polls' = polls + 1,
-      sourceCompleted' = if (dropsHere) sourceCompleted else false,
+      sourceCompleted' = false,
       status' = status,
       starts' = starts,
       handled' = handled,
@@ -315,7 +334,7 @@ module typed_pipe_to_self {
         all {
           handed.poll,
           pollEndStep(handed.next, true).next == Done,
-          deliver(outcome, 1, false, false),
+          deliver(outcome, 1, false, false, false),
         }
       } else {
         all {
@@ -354,7 +373,7 @@ module typed_pipe_to_self {
       drive == Idle,
       Outcomes.contains(outcome),
       firstRun.poll,
-      if (firstEnd.again and secondRun.poll) deliver(outcome, 2, false, false) else stayIdle(1, true),
+      if (firstEnd.again and secondRun.poll) deliver(outcome, 2, false, false, false) else stayIdle(1, true),
     }
   }
 
@@ -394,16 +413,24 @@ module typed_pipe_to_self {
     drive == Idle,
     status == Running,
     Outcomes.contains(outcome),
-    deliver(outcome, 1, true, false),
+    deliver(outcome, 1, true, false, false),
   }
 
   // The system stops while the source keeps the waker of the pending
   // future: its poller releases the future as it stops, whatever name the
-  // poller took.
+  // poller took. A deferred pipe takes its first poll before the stop
+  // releases it: the stop waits for the creation in progress, whose poller
+  // polls the pipe before the stop of the user actors reaches it. That poll
+  // sends the result of a future that was already complete, which reaches
+  // the actor ahead of its stop.
   action stopSystem: bool = {
+    val firstPolls = if (drive == Deferred) 1 else 0
     val stopped = if (drive == Deferred) { next: Done, release: true } else stopStep(drive)
     val releases = stopped.release
-    all {
+    if (drive == DeferredReady) all {
+      not(pollerGone),
+      deliver(Ok, 1, false, true, true),
+    } else all {
       not(pollerGone),
       drive == Idle or drive == Deferred,
       pollerGone' = true,
@@ -417,7 +444,7 @@ module typed_pipe_to_self {
       starts' = starts,
       handled' = handled,
       signals' = signals,
-      polls' = polls,
+      polls' = polls + firstPolls,
       mapRuns' = mapRuns,
       sourceCompleted' = sourceCompleted,
       completions' = completions,
@@ -455,18 +482,17 @@ module typed_pipe_to_self {
     parkedRuns' = parkedRuns,
   }
 
-  // The behavior pipes a pending future while another caller creates the
-  // system's poller: the pipe is queued as `Deferred` without blocking or
-  // spinning and without polling on the caller's stack yet.
-  action pipePendingWhilePollerCreating: bool = all {
+  // The behavior pipes a future while another caller creates the system's
+  // poller: the pipe is queued without blocking or spinning and without
+  // polling on the caller's stack yet.
+  action deferPipe(ready: bool): bool = all {
     status == Running,
     not(pollerReady),
     not(pollerGone),
-    drive != Idle,
-    drive != Deferred,
-    drive' = Deferred,
+    not(waits(drive)),
+    drive' = if (ready) DeferredReady else Deferred,
     live' = 1,
-    sourceCompleted' = false,
+    sourceCompleted' = ready,
     polls' = polls,
     status' = status,
     starts' = starts,
@@ -485,34 +511,58 @@ module typed_pipe_to_self {
     parkedRuns' = parkedRuns,
   }
 
+  // A pending future piped while the poller is created.
+  action pipePendingWhilePollerCreating: bool = deferPipe(false)
+
+  // A future that is already complete, piped while the poller is created.
+  action pipeReadyWhilePollerCreating: bool = deferPipe(true)
+
+  // The in-progress poller extension creation fails, or finishes without a
+  // poller that keeps the deferred pipe: the pipe takes the one poll
+  // `pipe_to_self` takes where no poller keeps the future, which delivers
+  // the result of a future that was already complete, and later pipes find
+  // no poller.
+  action pollerCreationFails: bool = {
+    val fallbackPolls = true
+    all {
+      not(pollerReady),
+      not(pollerGone),
+      drive == DeferredReady,
+      if (fallbackPolls) deliver(Ok, 1, false, false, true) else released(0),
+    }
+  }
+
   // The in-progress poller extension creation finishes: queued deferred pipes
   // are handed directly to the poller actor without waiting for any unrelated
-  // message to the piping actor (property 1).
+  // message to the piping actor (property 1). The poller keeps the pipe, and
+  // its first poll sends the result of a future that was already complete.
   action pollerCreationCompletes: bool = {
     val wakesDeferred = true
     all {
       not(pollerReady),
       not(pollerGone),
-      drive == Deferred or (drive == Dropped and deferredDroppedOnRestart),
-      pollerReady' = true,
-      drive' = if (drive == Deferred and wakesDeferred) Idle else drive,
-      polls' = if (drive == Deferred and wakesDeferred) polls + 1 else polls,
-      live' = live,
-      status' = status,
-      starts' = starts,
-      handled' = handled,
-      signals' = signals,
-      mapRuns' = mapRuns,
-      sourceCompleted' = sourceCompleted,
-      completions' = completions,
-      deadLettered' = deadLettered,
-      mapFailures' = mapFailures,
-      actorRestarts' = actorRestarts,
-      deferredDroppedOnRestart' = deferredDroppedOnRestart,
-      pollerGone' = pollerGone,
-      nameTaken' = nameTaken,
-      parkedClosed' = parkedClosed,
-      parkedRuns' = parkedRuns,
+      drive == Deferred or drive == DeferredReady or (drive == Dropped and deferredDroppedOnRestart),
+      if (drive == DeferredReady and wakesDeferred) deliver(Ok, 1, false, true, false) else all {
+        pollerReady' = true,
+        drive' = if (drive == Deferred and wakesDeferred) Idle else drive,
+        polls' = if (drive == Deferred and wakesDeferred) polls + 1 else polls,
+        live' = live,
+        status' = status,
+        starts' = starts,
+        handled' = handled,
+        signals' = signals,
+        mapRuns' = mapRuns,
+        sourceCompleted' = sourceCompleted,
+        completions' = completions,
+        deadLettered' = deadLettered,
+        mapFailures' = mapFailures,
+        actorRestarts' = actorRestarts,
+        deferredDroppedOnRestart' = deferredDroppedOnRestart,
+        pollerGone' = pollerGone,
+        nameTaken' = nameTaken,
+        parkedClosed' = parkedClosed,
+        parkedRuns' = parkedRuns,
+      },
     }
   }
 
@@ -749,6 +799,8 @@ module typed_pipe_to_self {
     wakeTwice,
     takePollerName,
     pipePendingWhilePollerCreating,
+    pipeReadyWhilePollerCreating,
+    pollerCreationFails,
     pollerCreationCompletes,
     restartActor,
     stopSystem,
@@ -803,9 +855,8 @@ module typed_pipe_to_self {
 
   // The function runs only in the actor, once per result it handles; every
   // other result goes to dead letters. A future released before it
-  // completed (`released`, as by `stopSystem` or
-  // `pipePendingWhileThePollerIsCreated`) has no result, and is counted
-  // neither as a completion nor as a dead letter.
+  // completed (as by `stopSystem`, `dropSource` or `dropScheduledRun`) has
+  // no result, and is counted neither as a completion nor as a dead letter.
   val everyResultRunsOrIsDeadLettered = mapRuns + deadLettered == completions
 
   // A completed source never leaves the poller waiting or deferred.
@@ -815,16 +866,20 @@ module typed_pipe_to_self {
   val noPollerLeftScheduled = drive != Scheduled
 
   // A stopped system leaves no pending or deferred future, whatever name its poller took.
-  val stopLeavesNoPendingFuture = pollerGone implies (drive != Idle and drive != Deferred)
+  val stopLeavesNoPendingFuture = pollerGone implies not(waits(drive))
 
   // Once the poller extension is ready, no pipe remains deferred waiting for it (property 1).
-  val readyPollerDrainsDeferred = pollerReady implies drive != Deferred
+  val readyPollerDrainsDeferred = pollerReady implies (drive != Deferred and drive != DeferredReady)
 
   // A deferred pipe survives supervisor restarts (property 4).
   val deferredSurvivesRestart = not(deferredDroppedOnRestart)
 
   // Only a pending or deferred future is kept; a done or dropped one is released.
-  val onlyPendingFutureIsKept = live == (if (drive == Idle or drive == Deferred) 1 else 0)
+  val onlyPendingFutureIsKept = live == (if (waits(drive)) 1 else 0)
+
+  // A future whose source completed is never released without sending its
+  // result, even when no poller keeps it (#342).
+  val completedNeverDropped = drive == Dropped implies not(sourceCompleted)
 
   // Every failure of the function restarts the actor, and none reaches the
   // behavior as a message.
@@ -846,6 +901,7 @@ module typed_pipe_to_self {
     closedParkedHoldsNoRun,
     everyResultRunsOrIsDeadLettered,
     completedNeverWaits,
+    completedNeverDropped,
     onlyPendingFutureIsKept,
     stopLeavesNoPendingFuture,
     readyPollerDrainsDeferred,
@@ -959,7 +1015,25 @@ module typed_pipe_to_self {
     init
       .then(pipePendingWhilePollerCreating)
       .then(stopSystem)
-      .expect(live == 0 and drive == Dropped and polls == 0 and handled == [] and mapRuns == 0)
+      .expect(live == 0 and drive == Dropped and polls == 1 and handled == [] and mapRuns == 0)
+
+  run deferredReadyPipeFallsBackWhenPollerCreationFailsTest =
+    init
+      .then(pipeReadyWhilePollerCreating)
+      .then(pollerCreationFails)
+      .expect(handled == ["ok"] and polls == 1 and live == 0 and mapRuns == 1 and pollerGone)
+
+  run deferredReadyPipeDeliversWhenPollerCreationCompletesTest =
+    init
+      .then(pipeReadyWhilePollerCreating)
+      .then(pollerCreationCompletes)
+      .expect(handled == ["ok"] and polls == 1 and live == 0 and mapRuns == 1 and pollerReady)
+
+  run systemStopDeliversTheDeferredReadyPipeTest =
+    init
+      .then(pipeReadyWhilePollerCreating)
+      .then(stopSystem)
+      .expect(handled == ["ok"] and polls == 1 and live == 0 and mapRuns == 1 and pollerGone)
 
   run deferredPipeAfterActorStopIsDeadLetteredTest =
     init
