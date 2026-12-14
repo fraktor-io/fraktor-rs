@@ -26,6 +26,7 @@ mod tests;
 // raises through a system property on a slow machine.
 use std::env;
 const TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
+const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 
 /// The timeouts the typed test kit waits with.
 ///
@@ -39,8 +40,8 @@ pub struct TestKitSettings {
 
 impl TestKitSettings {
   /// Returns the settings of `reference.conf`, with the time factor that
-  /// `FRAKTOR_TEST_TIME_FACTOR` names (1.0 when it is unset or is not a finite
-  /// positive number).
+  /// `FRAKTOR_TEST_TIME_FACTOR` names (clamped to at least 1.0; 1.0 when unset
+  /// or not a finite positive number).
   pub fn new() -> Self {
     Self::with_time_factor(Self::time_factor_from_env_value(env::var(TIME_FACTOR_ENV).ok().as_deref()))
   }
@@ -49,13 +50,18 @@ impl TestKitSettings {
     value
       .and_then(|text| text.trim().parse::<f64>().ok())
       .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .unwrap_or(1.0)
+      .map_or(MIN_ENV_TIME_FACTOR, |factor| factor.max(MIN_ENV_TIME_FACTOR))
   }
 
   /// Returns the settings that dilate every timeout by `time_factor`.
   ///
   /// Mirrors `pekko.actor.testkit.typed.timefactor`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `time_factor` is not finite and strictly positive.
   pub const fn with_time_factor(time_factor: f64) -> Self {
+    assert!(time_factor > 0.0 && time_factor < f64::INFINITY, "the time factor must be a finite positive number");
     Self { time_factor }
   }
 
@@ -64,11 +70,15 @@ impl TestKitSettings {
     self.time_factor
   }
 
-  /// Returns `duration` scaled by the time factor.
+  /// Returns `duration` scaled by the time factor, saturating to
+  /// [`Duration::MAX`] on overflow.
   ///
   /// Mirrors `TestKitSettings.dilated`.
   pub fn dilated(&self, duration: Duration) -> Duration {
-    duration.mul_f64(self.time_factor)
+    if duration.is_zero() {
+      return Duration::ZERO;
+    }
+    Duration::try_from_secs_f64(duration.as_secs_f64() * self.time_factor).unwrap_or(Duration::MAX)
   }
 
   /// Returns how long an expectation waits by default (`single-expect-default`).

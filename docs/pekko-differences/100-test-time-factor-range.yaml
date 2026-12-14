@@ -1,0 +1,7 @@
+category: 意図した違い（環境変数 `FRAKTOR_TEST_TIME_FACTOR` の下限クランプと `Duration` 飽和）
+topic: '`FRAKTOR_TEST_TIME_FACTOR` の `1.0` 未満の扱いと `dilated` のオーバーフロー飽和'
+pekko_source: '`TestKitExtension.scala:35-37`、`actor-testkit-typed/.../TestKitSettings.scala:62-64,87-88`、`testkit/package.scala:58-60`'
+current_behavior: 'API の `TestTimeFactor::new` と `TestKitSettings::with_time_factor` は原典どおり有限の正値（`> 0.0`、`1.0` 未満を含む）を受理し、非正・非有限値は panic で拒否する。一方、環境変数 `FRAKTOR_TEST_TIME_FACTOR` は試験スイートの保証範囲を `1.0`〜`3.0` とし、`1.0` 未満の値は `1.0` にクランプする（不正・非正・非有限値も `1.0` にフォールバック）。また `dilated` は `Duration::MAX` を超える乗算で panic させず `Duration::MAX` に飽和する'
+issue: '#100'
+resolution_plan: '直さない（設計上の選択。1.0 未満は 10 ms tick やスケジューリング遅延より待機を縮めて試験を壊すため保証外とする）'
+status: —
