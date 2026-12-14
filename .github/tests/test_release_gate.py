@@ -16,6 +16,7 @@ from release_test_support import (
     VERSION_FILE,
     load_gate,
     pull,
+    workspace_cargo_lock,
     workspace_cargo_toml,
     workspace_metadata,
 )
@@ -64,6 +65,23 @@ class LocateAndSetVersionTest(unittest.TestCase):
     def test_set_version_rejects_prerelease(self):
         with self.assertRaises(gate.GateError):
             gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1")
+
+    def test_set_version_rewrites_path_before_version_and_rejects_stale_pin(self):
+        manifest = (
+            '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
+            "[workspace.dependencies]\n"
+            'fraktor-actor-port = { path = "crates/fraktor-actor-port", version = "=0.1.0" }\n'
+        )
+        updated = gate.set_version(manifest, "0.1.1")
+        self.assertIn('version = "=0.1.1"', updated)
+
+        stale = (
+            '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
+            "[workspace.dependencies]\n"
+            'fraktor-actor-port = { path = "crates/fraktor-actor-port", version = "0.2.0" }\n'
+        )
+        with self.assertRaises(gate.GateError):
+            gate.set_version(stale, "0.1.1")
 
     def test_refused_shapes(self):
         cases = {
@@ -173,6 +191,62 @@ class CheckCandidateTest(unittest.TestCase):
             gate.check_candidate("release", make_candidate(tags={"v0.1.1": SHA}), "v0.1.2")
         with self.assertRaises(gate.GateError):
             gate.check_candidate("release", make_candidate(), "v0.1.1")
+
+    def test_requires_workspace_metadata_before_approval(self):
+        cand = gate.Candidate(
+            repository=REPOSITORY,
+            sha=SHA,
+            parent=workspace_cargo_toml("0.1.0"),
+            current=workspace_cargo_toml("0.1.1"),
+            changed_files=(VERSION_FILE,),
+            pulls=(pull(SHA),),
+            tags={"v0.1.0": "b" * 40},
+            on_main=True,
+            parents=1,
+            metadata=None,
+        )
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.check_candidate("tag", cand)
+        self.assertIn("metadata is required", str(ctx.exception))
+
+    def test_allow_lockfile_accepts_workspace_bump_and_rejects_registry_tampering(self):
+        b_lock = workspace_cargo_lock("0.1.0", ext_version="1.0.0")
+        a_lock = workspace_cargo_lock("0.1.1", ext_version="1.0.0")
+        pr_ok = pull(
+            SHA,
+            whole_diff={
+                "files": [VERSION_FILE, "Cargo.lock"],
+                "before": workspace_cargo_toml("0.1.0"),
+                "after": workspace_cargo_toml("0.1.1"),
+                "before_lock": b_lock,
+                "after_lock": a_lock,
+            },
+        )
+        cand_ok = gate.Candidate(
+            REPOSITORY,
+            SHA,
+            workspace_cargo_toml("0.1.0"),
+            workspace_cargo_toml("0.1.1"),
+            (VERSION_FILE, "Cargo.lock"),
+            (pr_ok,),
+            {"v0.1.0": "b" * 40},
+            True,
+            1,
+            workspace_metadata("0.1.1"),
+            allow_lockfile=True,
+            parent_lock=b_lock,
+            current_lock=a_lock,
+        )
+        self.assertEqual(gate.check_candidate("tag", cand_ok), "v0.1.1")
+
+        tampered_lock = workspace_cargo_lock("0.1.1", ext_version="1.0.1")
+        cand_bad = gate.Candidate(**{**cand_ok.__dict__, "current_lock": tampered_lock})
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("tag", cand_bad)
+
+        cand_missing = gate.Candidate(**{**cand_ok.__dict__, "current_lock": None})
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("tag", cand_missing)
 
     def test_check_next(self):
         self.assertEqual(gate.check_next(workspace_cargo_toml("0.1.0"), "0.1.1"), "0.1.1")

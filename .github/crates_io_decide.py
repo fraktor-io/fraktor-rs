@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pure domain logic for fraktor-rs 21-crate topological planning and crates.io checks.
-
-Python standard library only (zero third-party imports).
-"""
+"""Pure domain logic, manifest verification, and safe file I/O for crates-io.py."""
 
 from __future__ import annotations
 
@@ -14,6 +11,8 @@ import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 EXPECTED_CRATE_COUNT = 21
@@ -76,7 +75,7 @@ def version_key(version: str | None) -> tuple | None:
     core = tuple(int(part) for part in match.groups()[:3])
     if match.group(4) is None:
         return (*core, 1, ())
-    ids = tuple((0, int(part)) if part.isdigit() else (1, part) for part in match.group(4).split("."))
+    ids = tuple((0, int(p)) if p.isdigit() else (1, p) for p in match.group(4).split("."))
     return (*core, 0, ids)
 
 
@@ -93,17 +92,34 @@ def latest_release_tag(ls_remote: str) -> str | None:
     return best[1] if best else None
 
 
-def compute_publish_order(
-    metadata: dict,
-    expected_count: int = EXPECTED_CRATE_COUNT,
-    expected_layers: int | None = EXPECTED_LAYER_COUNT,
-    excluded: frozenset[str] = EXCLUDED_CRATES,
-) -> PublishPlan:
-    """Compute layered topological order (normal + build deps; alphabetical ties)."""
+def _parse_http_date(text: str, now: datetime | None) -> float | None:
+    try:
+        target = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if target.tzinfo is None:
+        target = target.replace(tzinfo=UTC)
+    ref = now if now is not None else datetime.now(UTC)
+    return max(0.0, (target - ref).total_seconds())
+
+
+def parse_retry_after(headers: object, now: datetime | None = None) -> float | None:
+    raw = headers.get("Retry-After") if headers and hasattr(headers, "get") else None
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    try:
+        val = float(text)
+    except ValueError:
+        return _parse_http_date(text, now)
+    return val if val >= 0 else None
+
+
+def _workspace_packages(metadata: dict, excluded: frozenset[str]) -> dict[str, dict]:
     if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
         raise Stop("cargo metadata must contain a 'packages' list")
-    raw_members = metadata.get("workspace_members")
-    members = set(raw_members) if isinstance(raw_members, list) else None
+    raw_m = metadata.get("workspace_members")
+    members = set(raw_m) if isinstance(raw_m, list) else None
     pkgs: dict[str, dict] = {}
     for pkg in metadata["packages"]:
         if not isinstance(pkg, dict) or (members is not None and pkg.get("id") not in members):
@@ -114,20 +130,29 @@ def compute_publish_order(
         if name in pkgs:
             raise Stop(f"duplicate workspace package {name!r}")
         pkgs[name] = pkg
+    return pkgs
+
+
+def compute_publish_order(
+    metadata: dict,
+    expected_count: int = EXPECTED_CRATE_COUNT,
+    expected_layers: int | None = EXPECTED_LAYER_COUNT,
+    excluded: frozenset[str] = EXCLUDED_CRATES,
+) -> PublishPlan:
+    """Compute layered topological order (normal + build deps; alphabetical ties)."""
+    pkgs = _workspace_packages(metadata, excluded)
     if len(pkgs) != expected_count:
         raise Stop(f"expected {expected_count} library crates, found {len(pkgs)}")
-
     deps: dict[str, set[str]] = {}
     for name, pkg in pkgs.items():
         pkg_deps: set[str] = set()
         for dep in pkg.get("dependencies") or ():
-            dep_name, dep_kind = dep.get("name"), dep.get("kind")
-            if dep_name in pkgs and dep_kind in (None, "build"):
-                if dep_name == name:
+            dn, dk = dep.get("name"), dep.get("kind")
+            if dn in pkgs and dk in (None, "build"):
+                if dn == name:
                     raise Stop(f"dependency cycle: self-dependency on {name}")
-                pkg_deps.add(dep_name)
+                pkg_deps.add(dn)
         deps[name] = pkg_deps
-
     layers, placed, remaining = [], set(), set(pkgs)
     while remaining:
         ready = sorted(name for name in remaining if deps[name].issubset(placed))
@@ -139,6 +164,28 @@ def compute_publish_order(
     if expected_layers is not None and len(layers) != expected_layers:
         raise Stop(f"expected {expected_layers} topological layers, found {len(layers)}")
     return PublishPlan(tuple(layers))
+
+
+def verify_metadata_versions(metadata: dict, version: str, plan: PublishPlan) -> None:
+    pkgs = _workspace_packages(metadata, EXCLUDED_CRATES)
+    skewed = sorted(
+        f"{name}={pkgs[name].get('version')!r}"
+        for name in plan.ordered
+        if name not in pkgs or pkgs[name].get("version") != version
+    )
+    if skewed:
+        raise Stop(f"workspace version skew (expected {version}): {', '.join(skewed)}")
+
+
+def validate_manifest_against_workspace(manifest: Manifest, metadata: dict, lockfile: Path | None = None) -> None:
+    plan = compute_publish_order(metadata)
+    if manifest.layers != plan.layers or set(manifest.crates) != set(plan.ordered):
+        raise Stop("manifest layers or crates do not match independently computed workspace plan")
+    verify_metadata_versions(metadata, manifest.version, plan)
+    if lockfile is not None:
+        digest = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
+        if digest != manifest.cargo_lock_sha256:
+            raise Stop(f"worktree {lockfile} SHA-256 {digest} != manifest {manifest.cargo_lock_sha256}")
 
 
 def parse_manifest(raw: object) -> Manifest:
@@ -223,16 +270,15 @@ def index_path(crate: str) -> str:
     low = crate.lower()
     if len(low) <= 2:
         return f"{len(low)}/{low}"
-    if len(low) == 3:
-        return f"3/{low[0]}/{low}"
-    return f"{low[0:2]}/{low[2:4]}/{low}"
+    return f"3/{low[0]}/{low}" if len(low) == 3 else f"{low[0:2]}/{low[2:4]}/{low}"
 
 
 def read_regular(path: Path, label: str) -> bytes:
     if os.path.islink(path):
         raise Stop(f"{label} ({path}) is a symbolic link; only regular files allowed")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(str(path), flags)
     except OSError as err:
         raise Stop(f"could not open regular {label} at {path}: {err}") from err
     if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -240,6 +286,19 @@ def read_regular(path: Path, label: str) -> bytes:
         raise Stop(f"{label} ({path}) is not a regular file")
     with os.fdopen(fd, "rb") as handle:
         return handle.read()
+
+
+def atomic_write_bytes(destination: Path, data: bytes, prefix: str = ".tmp-") -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(destination.parent), prefix=prefix)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, destination)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def load_manifest(path: Path) -> Manifest:
@@ -254,6 +313,7 @@ def record_manifest(version: str, lockfile: Path, crates_dir: Path, output_path:
     if not RELEASE.fullmatch(version):
         raise Stop(f"{version!r} is not a release version (X.Y.Z)")
     plan = compute_publish_order(metadata)
+    verify_metadata_versions(metadata, version, plan)
     lock_sha = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
     if os.path.islink(crates_dir) or not crates_dir.is_dir():
         raise Stop(f"crates dir {crates_dir} is missing or a symbolic link")
@@ -264,17 +324,7 @@ def record_manifest(version: str, lockfile: Path, crates_dir: Path, output_path:
         "layers": [list(x) for x in plan.layers],
         "crates": hashes,
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(output_path.parent), prefix=".manifest-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-            handle.write("\n")
-        os.replace(tmp, output_path)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    atomic_write_bytes(output_path, (json.dumps(payload, indent=2) + "\n").encode("utf-8"), ".manifest-")
     return Manifest(version, lock_sha, plan.layers, hashes)
 
 
@@ -289,16 +339,15 @@ def copy_lock(source_dir: str, destination: str, expected_sha256: str) -> None:
     digest = hashlib.sha256(data).hexdigest()
     if digest != expected_sha256:
         raise Stop(f"{source} SHA-256 {digest} != pre-build {expected_sha256}")
-    if os.path.lexists(destination):
-        if os.path.islink(destination) or not os.path.isfile(destination):
-            raise Stop(f"{destination} exists and is not a regular file")
-        os.remove(destination)
-    with open(destination, "xb") as handle:
-        handle.write(data)
+    if os.path.lexists(destination) and (os.path.islink(destination) or not os.path.isfile(destination)):
+        raise Stop(f"{destination} exists and is not a regular file")
+    atomic_write_bytes(Path(destination), data, ".cargo-lock-")
     print(f"copied Cargo.lock ({digest}) to {destination}")
 
 
-def verify_crates(manifest: Manifest, crates_dir: Path) -> None:
+def verify_crates(manifest: Manifest, crates_dir: Path, metadata: dict | None = None) -> None:
+    if metadata is not None:
+        validate_manifest_against_workspace(manifest, metadata)
     if os.path.islink(crates_dir) or not crates_dir.is_dir():
         raise Stop(f"crates dir {crates_dir} is missing or a symbolic link")
     for crate in manifest.ordered:
@@ -322,3 +371,34 @@ def load_cargo_metadata(metadata_path: str | None, manifest_path: str = "Cargo.t
         return json.loads(raw)
     except ValueError as err:
         raise Stop(f"cargo metadata invalid JSON: {err}") from err
+
+
+def ls_remote_tags(remote: str, deadline: object) -> str:
+    left = deadline.remaining()  # type: ignore[attr-defined]
+    if left <= 0:
+        raise Stop("deadline passed before reading remote tags")
+    try:
+        proc = subprocess.run(
+            ["git", "ls-remote", "--tags", remote], capture_output=True, text=True, timeout=left, check=False
+        )
+    except subprocess.TimeoutExpired as err:
+        raise Stop("reading remote tags timed out") from err
+    if proc.returncode != 0:
+        raise Stop(f"git ls-remote failed: {proc.stderr.strip()}")
+    return proc.stdout
+
+
+def cargo_publish(crate: str, deadline: object) -> None:
+    left = deadline.remaining()  # type: ignore[attr-defined]
+    if left <= 0:
+        raise Stop(f"deadline passed before publishing {crate}")
+    cmd = ["cargo", "publish", "--no-verify", "--locked", "--registry", "crates-io", "-p", crate]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False)
+    except subprocess.TimeoutExpired as err:
+        raise Stop(
+            f"cargo publish timed out for {crate}; upload may have succeeded, "
+            "re-run for fresh precheck and checksum confirmation"
+        ) from err
+    if proc.returncode != 0:
+        raise Stop(f"cargo publish failed for {crate}: {proc.stderr.strip() or proc.stdout.strip()}")

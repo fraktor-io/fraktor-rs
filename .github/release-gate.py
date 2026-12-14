@@ -7,39 +7,46 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
-import tomllib
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
-NUMERIC = r"0|[1-9][0-9]*"
-IDENT = r"0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
-VERSION = re.compile(rf"({NUMERIC})\.({NUMERIC})\.({NUMERIC})(?:-((?:{IDENT})(?:\.(?:{IDENT}))*))?")
-VERSION_FILE = "Cargo.toml"
-LOCK_FILE = "Cargo.lock"
-WORKSPACE_PACKAGE_HEADER = "[workspace.package]"
-WORKSPACE_DEPS_HEADER = "[workspace.dependencies]"
-EXPECTED_CRATE_COUNT = 21
-EXCLUDED_CRATES = frozenset({"fraktor-examples"})
-
-VERSION_LINE = re.compile(r'version = "([^"\\]*)"')
-VERSION_KEY = re.compile(r'[ \t]*(?:version(?=[ \t=.])|"version"|\'version\')')
-INTERNAL_DEP_VERSION = re.compile(
-    r'^(?P<prefix>fraktor-[a-z0-9-]+[ \t]*=[ \t]*\{[^}\n]*\bversion[ \t]*=[ \t]*"=?)'
-    r'(?P<ver>[^"\\]+)(?P<suffix>"[^}\n]*\bpath[ \t]*=[ \t]*"crates/[^"\\]+"[^}\n]*\})$'
+from release_gate_manifest import (
+    EXCLUDED_CRATES,
+    EXPECTED_CRATE_COUNT,
+    LOCK_FILE,
+    VERSION_FILE,
+    GateError,
+    Located,
+    locate_version,
+    parse,
+    set_version,
+    verify_lockfile_delta,
+    verify_workspace_metadata,
 )
 
-
-class GateError(Exception):
-    """Fail-closed release gate error."""
-
-
-@dataclass(frozen=True)
-class Located:
-    version: str
-    start: int
-    end: int
+__all__ = [
+    "EXCLUDED_CRATES",
+    "EXPECTED_CRATE_COUNT",
+    "LOCK_FILE",
+    "VERSION_FILE",
+    "Candidate",
+    "GateError",
+    "Located",
+    "approved_release",
+    "check_candidate",
+    "check_next",
+    "latest_tag",
+    "locate_version",
+    "parse",
+    "remote_tags",
+    "set_version",
+    "verify_lockfile_delta",
+    "verify_workspace_metadata",
+]
 
 
 @dataclass(frozen=True)
@@ -55,92 +62,8 @@ class Candidate:
     parents: int = 1
     metadata: dict | None = None
     allow_lockfile: bool = False
-
-
-def parse(version: str | None, release_only: bool = True) -> tuple | None:
-    """Return a semver sort key, or None if invalid or disallowed prerelease."""
-    match = VERSION.fullmatch(version or "")
-    if not match or (release_only and match.group(4)):
-        return None
-    core = tuple(int(part) for part in match.groups()[:3])
-    if match.group(4) is None:
-        return (*core, 1, ())
-    ids = tuple((0, int(p)) if p.isdigit() else (1, p) for p in match.group(4).split("."))
-    return (*core, 0, ids)
-
-
-def _find_headers(lines: list[str], header: str) -> list[int]:
-    return [idx for idx, line in enumerate(lines) if line == header]
-
-
-def locate_version(text: str) -> Located:
-    """Locate [workspace.package].version in root Cargo.toml; fail closed on anomalies."""
-    if text.startswith("\ufeff"):
-        raise GateError(f"{VERSION_FILE} must not start with a UTF-8 BOM")
-    if "\r" in text:
-        raise GateError(f"{VERSION_FILE} must use LF line endings, not CRLF")
-    lines = text.split("\n")
-    offsets, pos = [], 0
-    for line in lines:
-        offsets.append(pos)
-        pos += len(line) + 1
-    headers = _find_headers(lines, WORKSPACE_PACKAGE_HEADER)
-    if len(headers) != 1:
-        raise GateError(f"{VERSION_FILE} needs one {WORKSPACE_PACKAGE_HEADER} table")
-    found: Located | None = None
-    for num in range(headers[0] + 1, len(lines)):
-        line = lines[num]
-        if line.lstrip(" \t").startswith("["):
-            break
-        if not VERSION_KEY.match(line):
-            continue
-        match = VERSION_LINE.fullmatch(line)
-        if found is not None or not match:
-            raise GateError(f"{VERSION_FILE} invalid version line: {line!r}")
-        if parse(match.group(1), release_only=False) is None:
-            raise GateError(f"{VERSION_FILE} invalid semver: {match.group(1)!r}")
-        start = offsets[num] + len('version = "')
-        found = Located(match.group(1), start, start + len(match.group(1)))
-    if found is None:
-        raise GateError(f"{VERSION_FILE} missing version in {WORKSPACE_PACKAGE_HEADER}")
-    try:
-        parsed = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as err:
-        raise GateError(f"{VERSION_FILE} invalid TOML: {err}") from err
-    ws = parsed.get("workspace")
-    pkg = ws.get("package") if isinstance(ws, dict) else None
-    toml_ver = pkg.get("version") if isinstance(pkg, dict) else None
-    if toml_ver != found.version:
-        raise GateError(f"{VERSION_FILE} TOML version mismatch ({toml_ver!r})")
-    return found
-
-
-def _update_workspace_deps(text: str, old_ver: str, new_ver: str) -> str:
-    lines = text.split("\n")
-    headers = _find_headers(lines, WORKSPACE_DEPS_HEADER)
-    if not headers:
-        return text
-    if len(headers) > 1:
-        raise GateError(f"{VERSION_FILE} has duplicate {WORKSPACE_DEPS_HEADER}")
-    for idx in range(headers[0] + 1, len(lines)):
-        line = lines[idx]
-        if line.lstrip(" \t").startswith("["):
-            break
-        match = INTERNAL_DEP_VERSION.fullmatch(line)
-        if match and match.group("ver") == old_ver:
-            lines[idx] = f"{match.group('prefix')}{new_ver}{match.group('suffix')}"
-    return "\n".join(lines)
-
-
-def set_version(text: str, version: str) -> str:
-    """Return Cargo.toml with only the lockstep version updated."""
-    if parse(version) is None:
-        raise GateError(f"{version!r} is not a release version (X.Y.Z)")
-    loc = locate_version(text)
-    updated = _update_workspace_deps(text[: loc.start] + version + text[loc.end :], loc.version, version)
-    if locate_version(updated).version != version:
-        raise GateError(f"{VERSION_FILE}: version could not be written")
-    return updated
+    parent_lock: str | None = None
+    current_lock: str | None = None
 
 
 def stable_tags(names: list[str] | tuple[str, ...]) -> dict[str, tuple]:
@@ -164,33 +87,6 @@ def remote_tags(ls_remote: str) -> dict[str, str]:
         else:
             tags.setdefault(name, sha)
     return tags
-
-
-def verify_workspace_metadata(
-    metadata: dict,
-    expected_version: str,
-    expected_count: int = EXPECTED_CRATE_COUNT,
-    excluded: frozenset[str] = EXCLUDED_CRATES,
-) -> list[str]:
-    """Verify all 21 library crates in cargo metadata match expected_version."""
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("packages"), list):
-        raise GateError("cargo metadata must contain a 'packages' list")
-    raw_members = metadata.get("workspace_members")
-    members = set(raw_members) if isinstance(raw_members, list) else None
-    libs = [
-        pkg
-        for pkg in metadata["packages"]
-        if isinstance(pkg, dict)
-        and (members is None or pkg.get("id") in members)
-        and isinstance(pkg.get("name"), str)
-        and pkg["name"] not in excluded
-    ]
-    if len(libs) != expected_count:
-        raise GateError(f"expected {expected_count} library crates, found {len(libs)}")
-    skewed = sorted(f"{p['name']}={p.get('version')!r}" for p in libs if p.get("version") != expected_version)
-    if skewed:
-        raise GateError(f"workspace version skew ({expected_version}): {', '.join(skewed)}")
-    return sorted(p["name"] for p in libs)
 
 
 def merged_from(pull: dict, candidate: Candidate, branch: str) -> bool:
@@ -226,17 +122,20 @@ def whole_pull_is_the_version(pull: dict, after: str, allow_lockfile: bool = Fal
     if not isinstance(before_txt, str) or not isinstance(after_txt, str):
         return False
     try:
-        return (
+        before_ver = locate_version(before_txt).version
+        ok = (
             locate_version(after_txt).version == after
-            and locate_version(before_txt).version != after
+            and before_ver != after
             and set_version(before_txt, after) == after_txt
         )
+        if ok and LOCK_FILE in files:
+            verify_lockfile_delta(diff.get("before_lock"), diff.get("after_lock"), before_ver, after)
+        return ok
     except GateError:
         return False
 
 
 def approved_release(candidate: Candidate, before: str, after: str) -> str:
-    """Enforce all release invariants on candidate; return tag vX.Y.Z or raise."""
     ver = parse(after)
     if ver is None:
         raise GateError(f"{after} is not a release version (X.Y.Z)")
@@ -248,6 +147,8 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
         raise GateError(f"commit must change only {VERSION_FILE}")
     if candidate.parent is None or set_version(candidate.parent, after) != candidate.current:
         raise GateError(f"commit must change only the version in {VERSION_FILE}")
+    if LOCK_FILE in candidate.changed_files:
+        verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after)
     before_key = parse(before, release_only=False)
     if before_key is None or ver <= before_key:
         raise GateError(f"{after} must be greater than previous version {before}")
@@ -263,12 +164,15 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
     newest = latest_tag([n for n in candidate.tags if n != tag])
     if newest is not None and (nk := parse(newest[1:])) is not None and ver <= nk:
         raise GateError(f"{after} must be greater than latest tag {newest}")
-    if candidate.metadata is not None:
-        verify_workspace_metadata(candidate.metadata, after)
+    if candidate.metadata is None:
+        raise GateError("workspace metadata is required to approve a release")
+    verify_workspace_metadata(candidate.metadata, after)
     return tag
 
 
-def check_candidate(mode: str, candidate: Candidate, requested_tag: str | None = None) -> str | None:
+def check_candidate(
+    mode: str, candidate: Candidate, requested_tag: str | None = None, metadata_loader: Callable[[], dict] | None = None
+) -> str | None:
     if candidate.parent is None:
         if mode == "tag":
             print(f"no release: parent has no {VERSION_FILE}", file=sys.stderr)
@@ -289,6 +193,8 @@ def check_candidate(mode: str, candidate: Candidate, requested_tag: str | None =
     if mode == "tag" and remote == candidate.sha:
         print(f"no release: tag {tag} already points at {candidate.sha}", file=sys.stderr)
         return None
+    if candidate.metadata is None and metadata_loader is not None:
+        candidate = Candidate(**{**candidate.__dict__, "metadata": metadata_loader()})
     approved_release(candidate, before, after)
     if mode in ("release", "publish"):
         if requested_tag != tag:
@@ -335,34 +241,25 @@ def load_cargo_metadata(metadata_path: str | None, manifest_path: str = VERSION_
         raise GateError(f"cargo metadata is not valid JSON: {err}") from err
 
 
-def _cmd_latest_tag(_args: argparse.Namespace) -> None:
-    tag = latest_tag([line.strip() for line in sys.stdin])
-    if tag:
-        print(tag)
-
-
-def _cmd_read_version(args: argparse.Namespace) -> None:
-    print(locate_version(read_file(args.file)).version)
-
-
 def _cmd_set_version(args: argparse.Namespace) -> None:
-    text = set_version(read_file(args.file), args.version)
-    with open(args.file, "wb") as handle:
-        handle.write(text.encode("utf-8"))
-
-
-def _cmd_check_next(args: argparse.Namespace) -> None:
-    check_next(read_file(args.file), args.version)
-
-
-def _cmd_verify_workspace(args: argparse.Namespace) -> None:
-    crates = verify_workspace_metadata(load_cargo_metadata(args.metadata, args.manifest_path), args.version)
-    print(f"verified {len(crates)} library crates at version {args.version}")
+    target = Path(args.file)
+    data = set_version(read_file(args.file), args.version).encode("utf-8")
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".cargo-toml-")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, target)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
-    opt = lambda p: read_file(p) if os.path.exists(p) else None
-    candidate = Candidate(
+    def opt(path: str | None) -> str | None:
+        return read_file(path) if path and os.path.exists(path) else None
+
+    cand = Candidate(
         repository=args.repository,
         sha=args.sha,
         parent=opt(args.parent_version),
@@ -374,18 +271,23 @@ def _cmd_check(args: argparse.Namespace) -> None:
         parents=int(read_file(args.parents)),
         metadata=load_cargo_metadata(args.metadata) if args.metadata else None,
         allow_lockfile=args.allow_cargo_lock,
+        parent_lock=opt(args.parent_lock),
+        current_lock=opt(args.lock_file),
     )
-    tag = check_candidate(args.mode, candidate, args.tag)
+    tag = check_candidate(args.mode, cand, args.tag, lambda: load_cargo_metadata(None))
     if tag:
         print(tag)
 
 
 COMMANDS = {
-    "latest-tag": _cmd_latest_tag,
-    "read-version": _cmd_read_version,
+    "latest-tag": lambda _a: print(t) if (t := latest_tag([x.strip() for x in sys.stdin])) else None,
+    "read-version": lambda a: print(locate_version(read_file(a.file)).version),
     "set-version": _cmd_set_version,
-    "check-next": _cmd_check_next,
-    "verify-workspace": _cmd_verify_workspace,
+    "check-next": lambda a: check_next(read_file(a.file), a.version),
+    "verify-workspace": lambda a: print(
+        f"verified {len(verify_workspace_metadata(load_cargo_metadata(a.metadata, a.manifest_path), a.version))} "
+        f"library crates at version {a.version}"
+    ),
     "check": _cmd_check,
 }
 
@@ -406,12 +308,22 @@ def build_parser() -> argparse.ArgumentParser:
     gate = sub.add_parser("check")
     gate.add_argument("--mode", choices=("tag", "release", "publish"), required=True)
     gate.add_argument("--tag")
-    req = ("repository", "sha", "parents", "parent-version", "version-file", "changed-files", "pulls", "remote-tags")
-    for flag in req:
+    for flag in (
+        "repository",
+        "sha",
+        "parents",
+        "parent-version",
+        "version-file",
+        "changed-files",
+        "pulls",
+        "remote-tags",
+    ):
         gate.add_argument(f"--{flag}", required=True)
     gate.add_argument("--on-main", choices=("true", "false"), required=True)
     gate.add_argument("--metadata")
     gate.add_argument("--allow-cargo-lock", action="store_true")
+    gate.add_argument("--parent-lock")
+    gate.add_argument("--lock-file")
     return parser
 
 

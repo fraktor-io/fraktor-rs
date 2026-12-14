@@ -209,6 +209,33 @@ def pull(
     }
 
 
+def _semver_key(version: str) -> tuple:
+    core_str, _, pre = version.partition("-")
+    core = tuple(int(part) for part in core_str.split("."))
+    if not pre:
+        return (*core, 1, ())
+    ids = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre.split("."))
+    return (*core, 0, ids)
+
+
+def workspace_cargo_lock(version: str = "0.1.0", ext_version: str = "1.0.0", ext_checksum: str = "a" * 64) -> str:
+    return (
+        "version = 4\n\n"
+        "[[package]]\n"
+        'name = "fraktor-actor-port"\n'
+        f'version = "{version}"\n\n'
+        "[[package]]\n"
+        'name = "fraktor-actor"\n'
+        f'version = "{version}"\n'
+        f'dependencies = [\n "fraktor-actor-port {version}",\n "spin",\n]\n\n'
+        "[[package]]\n"
+        'name = "spin"\n'
+        f'version = "{ext_version}"\n'
+        'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        f'checksum = "{ext_checksum}"\n'
+    )
+
+
 class CratesStub:
     """In-process loopback HTTP stub for crates.io API and sparse index."""
 
@@ -274,7 +301,9 @@ class CratesStub:
                         if crate not in stub.crates:
                             self.send_json(404, {"errors": [{"detail": "Not Found"}]})
                             return
-                        versions = sorted(stub.crates[crate].values(), key=lambda item: item["num"], reverse=True)
+                        versions = sorted(
+                            stub.crates[crate].values(), key=lambda item: _semver_key(item["num"]), reverse=True
+                        )
                         self.send_json(200, {"versions": versions[:1]})
                         return
                     if len(parts) == 2:
@@ -289,7 +318,7 @@ class CratesStub:
                 if path.startswith("/index/"):
                     crate = path.rsplit("/", 1)[-1]
                     lines = [
-                        json.dumps({"name": crate, "vers": ver, "cksum": info["checksum"]})
+                        json.dumps({"name": crate, "vers": ver, "cksum": info.get("index_checksum", info["checksum"])})
                         for ver, info in stub.crates.get(crate, {}).items()
                         if (crate, ver) in stub.visible
                     ]
@@ -320,12 +349,14 @@ class CratesStub:
         yanked: bool = False,
         trust: bool = True,
         visible: bool = True,
+        index_checksum: str | None = None,
     ) -> None:
         trustpub = {"provider": "github", "repository": repository, "sha": sha} if trust else None
         self.crates.setdefault(crate, {})[version] = {
             "num": version,
             "yanked": yanked,
             "checksum": checksum,
+            "index_checksum": checksum if index_checksum is None else index_checksum,
             "trustpub_data": trustpub,
         }
         if visible:

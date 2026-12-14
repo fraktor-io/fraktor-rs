@@ -10,7 +10,6 @@ import http.client as http_client
 import json
 import os
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -25,17 +24,21 @@ from crates_io_decide import (
     Manifest,
     Response,
     Stop,
+    cargo_publish,
     compute_publish_order,
     copy_lock,
     index_path,
     latest_release_tag,
     load_cargo_metadata,
     load_manifest,
+    ls_remote_tags,
     parse_index_versions,
+    parse_retry_after,
     read_max_version,
     read_regular,
     read_version,
     record_manifest,
+    validate_manifest_against_workspace,
     validate_sha256,
     verify_crates,
     version_key,
@@ -52,6 +55,9 @@ class Runtime:
     clock: Callable[[], float] = time.monotonic
     git: Callable[[str, Deadline], str] | None = None
     publisher: Callable[[str], None] | None = None
+    metadata: dict | None = None
+    lockfile: Path | None = None
+    crates_dir: Path | None = None
 
 
 class Deadline:
@@ -105,15 +111,6 @@ def _read_body(resp: object, deadline: Deadline, timeout: float) -> bytes:
                 raise TimeoutError(f"socket shutdown failed: {shut_err[0]}")
 
 
-def _retry_after(headers: object) -> float | None:
-    raw = headers.get("Retry-After") if headers and hasattr(headers, "get") else None
-    try:
-        val = float(str(raw).strip()) if raw is not None else -1.0
-        return val if val >= 0 else None
-    except ValueError:
-        return None
-
-
 def http(url: str, deadline: Deadline, timeout: float = 60.0, headers: dict[str, str] | None = None) -> Response:
     left = deadline.remaining()
     if left <= 0:
@@ -128,11 +125,11 @@ def http(url: str, deadline: Deadline, timeout: float = 60.0, headers: dict[str,
             try:
                 with urllib.request.urlopen(req, timeout=step_t) as r:
                     body = _read_body(r, deadline, step_t)
-                    outcome.append(Response(r.status, body, _retry_after(r.headers)))
+                    outcome.append(Response(r.status, body, parse_retry_after(r.headers)))
             except urllib.error.HTTPError as err:
                 with err:
                     body = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
-                    outcome.append(Response(err.code, body, _retry_after(err.headers)))
+                    outcome.append(Response(err.code, body, parse_retry_after(err.headers)))
         except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
             outcome.append(Response(None))
         except BaseException as err:  # noqa: BLE001
@@ -172,21 +169,6 @@ def _api(path: str) -> str:
 def _index_url(crate: str) -> str:
     base = os.environ.get("CRATES_INDEX_URL", "https://index.crates.io").rstrip("/")
     return f"{base}/{index_path(crate)}"
-
-
-def ls_remote_tags(remote: str, deadline: Deadline) -> str:
-    left = deadline.remaining()
-    if left <= 0:
-        raise Stop("deadline passed before reading remote tags")
-    try:
-        proc = subprocess.run(
-            ["git", "ls-remote", "--tags", remote], capture_output=True, text=True, timeout=left, check=False
-        )
-    except subprocess.TimeoutExpired as err:
-        raise Stop("reading remote tags timed out") from err
-    if proc.returncode != 0:
-        raise Stop(f"git ls-remote failed: {proc.stderr.strip()}")
-    return proc.stdout
 
 
 def precheck_crate(
@@ -260,23 +242,26 @@ def confirm_crate(
 def publish_loop(
     manifest: Manifest, sha: str, remote: str, interval: float, deadline: Deadline, runtime: Runtime | None = None
 ) -> dict[str, list[str]]:
+    if not interval > 0:
+        raise Stop(f"--interval must be > 0, got {interval}")
     rt = runtime or Runtime()
+    if rt.metadata is not None:
+        validate_manifest_against_workspace(manifest, rt.metadata, rt.lockfile)
+    if rt.crates_dir is not None:
+        verify_crates(manifest, rt.crates_dir)
     latest_tag = latest_release_tag((rt.git or ls_remote_tags)(remote, deadline))
     skipped, published_now = [], []
-
-    def _pub(c: str) -> None:
-        proc = subprocess.run(
-            ["cargo", "publish", "--no-verify", "--locked", "-p", c], capture_output=True, text=True, check=False
-        )
-        if proc.returncode != 0:
-            raise Stop(f"cargo publish failed for {c}: {proc.stderr.strip() or proc.stdout.strip()}")
-
-    pub_fn = rt.publisher or _pub
+    pub_fn = rt.publisher or (lambda c: cargo_publish(c, deadline))
     for crate in manifest.ordered:
         if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":
-            print(f"skipping {crate} {manifest.version}: already published")
+            print(f"skipping upload for {crate} {manifest.version}: already published; confirming checksum")
+            confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, sleep=rt.sleep)
             skipped.append(crate)
             continue
+        if rt.crates_dir is not None:
+            arc = rt.crates_dir / f"{crate}-{manifest.version}.crate"
+            if hashlib.sha256(read_regular(arc, f"{crate} archive")).hexdigest() != manifest.crates[crate]:
+                raise Stop(f"{arc} changed before upload; aborting")
         print(f"publishing {crate} {manifest.version}")
         pub_fn(crate)
         confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, sleep=rt.sleep)
@@ -315,6 +300,16 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
             raise Stop(f"{a.crate} SHA-256 {dg} != {a.sha256}")
         print(f"{a.crate} matches verified crate ({dg})")
 
+    def _pub_loop(a: argparse.Namespace) -> None:
+        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, a.manifest_path)
+        lock = rt.lockfile if rt.lockfile is not None else Path(a.lockfile)
+        cdir = rt.crates_dir if rt.crates_dir is not None else (Path(a.crates_dir) if a.crates_dir else None)
+        eff_rt = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir)
+        res = publish_loop(
+            load_manifest(Path(a.manifest)), a.sha, a.remote, a.interval, Deadline(a.deadline, rt.clock), eff_rt
+        )
+        print(json.dumps(res))
+
     handlers = {
         "plan": lambda a: (
             print("\n".join(p.ordered) if a.format == "lines" else json.dumps({"layers": [list(x) for x in p.layers]}))
@@ -335,18 +330,14 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
             a.source, a.to, load_manifest(Path(a.manifest)).cargo_lock_sha256 if a.manifest else a.sha256
         ),
         "check-crate": _check_crate,
-        "verify-crates": lambda a: verify_crates(load_manifest(Path(a.manifest)), Path(a.crates_dir)),
+        "verify-crates": lambda a: verify_crates(
+            load_manifest(Path(a.manifest)), Path(a.crates_dir), load_cargo_metadata(a.metadata, a.manifest_path)
+        ),
         "precheck": _precheck,
         "confirm": lambda a: confirm_crate(
             a.crate, a.version, a.sha256, a.interval, Deadline(a.deadline, rt.clock), rt.sleep
         ),
-        "publish-loop": lambda a: print(
-            json.dumps(
-                publish_loop(
-                    load_manifest(Path(a.manifest)), a.sha, a.remote, a.interval, Deadline(a.deadline, rt.clock), rt
-                )
-            )
-        ),
+        "publish-loop": _pub_loop,
     }
     handlers[args.command](args)
 
@@ -375,7 +366,15 @@ def build_parser() -> argparse.ArgumentParser:
             ),
         ),
         ("check-crate", (("--crate", {"required": True}), ("--sha256", {"required": True}))),
-        ("verify-crates", (("--manifest", {"required": True}), ("--crates-dir", {"required": True}))),
+        (
+            "verify-crates",
+            (
+                ("--manifest", {"required": True}),
+                ("--crates-dir", {"required": True}),
+                ("--metadata", {}),
+                ("--manifest-path", {"default": "Cargo.toml"}),
+            ),
+        ),
         (
             "precheck",
             (
@@ -405,6 +404,10 @@ def build_parser() -> argparse.ArgumentParser:
                 ("--remote", {"default": "origin"}),
                 ("--interval", {"type": float, "default": 20}),
                 ("--deadline", {"type": float, "default": 3600}),
+                ("--metadata", {}),
+                ("--manifest-path", {"default": "Cargo.toml"}),
+                ("--lockfile", {"default": "Cargo.lock"}),
+                ("--crates-dir", {}),
             ),
         ),
     ):
