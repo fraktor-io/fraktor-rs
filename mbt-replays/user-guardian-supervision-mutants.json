@@ -13,7 +13,10 @@
   "fixtures": [
     "crates/fraktor-actor/tests/user_guardian_supervision_decided_in_child_turn_traces.json",
     "crates/fraktor-actor/tests/user_guardian_supervision_restart_skips_pre_restart_traces.json",
-    "crates/fraktor-actor/tests/user_guardian_supervision_kill_leaves_user_running_traces.json"
+    "crates/fraktor-actor/tests/user_guardian_supervision_kill_leaves_user_running_traces.json",
+    "crates/fraktor-actor/tests/user_guardian_supervision_stop_terminates_system_traces.json",
+    "crates/fraktor-actor/tests/user_guardian_supervision_stop_wrong_terminated_flags_traces.json",
+    "crates/fraktor-actor/tests/user_guardian_supervision_escalate_leaves_system_alive_traces.json"
   ],
   "generator": "scripts/guardian_delivery_traces.py"
 }
