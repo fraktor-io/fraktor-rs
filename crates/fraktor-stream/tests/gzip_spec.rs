@@ -24,12 +24,6 @@
 
 extern crate fraktor_actor;
 
-#[macro_use]
-mod support {
-  #[macro_use]
-  mod coder_spec_cases;
-}
-
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
@@ -247,7 +241,7 @@ macro_rules! gzip_ratio_case {
   };
 }
 
-mod gzip_spec {
+mod gzip_default_spec {
   use super::*;
 
   type Codec = GzipCodec<BEST_COMPRESSION, true>;

@@ -5,11 +5,11 @@
   "target_crate": "fraktor-examples",
   "mode": "fixture",
   "package": "fraktor-examples",
-  "target": "typed_timer_patterns_mbt_test",
+  "target": "integration",
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
   "role": "negative",
-  "test": "typed_timer_buncher_rejects_mutant",
+  "test": "typed_timer_patterns_mbt_test::typed_timer_buncher_rejects_mutant",
   "fixture": "examples/tests/fixtures/typed_timer_buncher_example_early_first_flush_traces.json"
 }

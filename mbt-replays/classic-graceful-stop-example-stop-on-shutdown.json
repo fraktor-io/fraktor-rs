@@ -5,11 +5,11 @@
   "target_crate": "fraktor-examples",
   "mode": "fixture",
   "package": "fraktor-examples",
-  "target": "classic_graceful_stop_mbt_test",
+  "target": "integration",
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
   "role": "negative",
-  "test": "classic_graceful_stop_rejects_stop_on_shutdown",
+  "test": "classic_graceful_stop_mbt_test::classic_graceful_stop_rejects_stop_on_shutdown",
   "fixture": "examples/tests/fixtures/classic_graceful_stop_example_stop_on_shutdown_traces.json"
 }

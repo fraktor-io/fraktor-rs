@@ -5,12 +5,12 @@
   "target_crate": "fraktor-examples",
   "mode": "fixture",
   "package": "fraktor-examples",
-  "target": "typed_timer_patterns_mbt_test",
+  "target": "integration",
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
   "role": "positive",
-  "test": "typed_tail_chopping_replays",
+  "test": "typed_timer_patterns_mbt_test::typed_tail_chopping_replays",
   "fixture": "examples/tests/fixtures/typed_tail_chopping_example_traces.json",
   "negative_controls": [
     "typed-tail-chopping-example-mutant"

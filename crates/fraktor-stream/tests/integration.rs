@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Consolidated integration test harness for `fraktor-stream`.
+
+extern crate fraktor_actor;
+
+#[macro_use]
+mod support {
+  #[macro_use]
+  mod coder_spec_cases;
+}
+
+mod byte_string_parser_spec;
+mod compression_spec;
+mod deflate_spec;
+mod file_sink_spec;
+mod file_source_spec;
+mod framing_spec;
+mod gzip_spec;
+mod input_stream_source_spec;
+mod json_framing_spec;
+mod output_stream_sink_spec;
+mod stream_io_review_regression_test;
+mod zstd_spec;
