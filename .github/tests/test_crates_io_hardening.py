@@ -261,8 +261,12 @@ class HardeningRegressionTest(unittest.TestCase):
             crates.cargo_publish("fraktor-actor-port", "0.1.1", sha, crates.Deadline(10.0), target_dir, mpath)
         self.assertIn("--target-dir", cmds[0])
         self.assertIn(str(target_dir), cmds[0])
+        self.assertIn("--registry", cmds[0])
+        self.assertEqual(cmds[0][cmds[0].index("--registry") + 1], "crates-io")
         self.assertIn("--manifest-path", cmds[0])
         self.assertIn(str(mpath), cmds[0])
+        self.assertIn("--registry", cmds[1])
+        self.assertEqual(cmds[1][cmds[1].index("--registry") + 1], "crates-io")
         self.assertIn("--manifest-path", cmds[1])
         self.assertIn(str(mpath), cmds[1])
 
@@ -357,19 +361,96 @@ class HardeningRegressionTest(unittest.TestCase):
             )
         self.assertIn("trust/yank", str(ctx.exception))
 
+    def test_record_manifest_defaults_lockfile_to_manifest_workspace_and_allows_override(self):
+        ws_a = self.dir / "ws-a"
+        ws_b = self.dir / "ws-b"
+        crates_dir = self.dir / "package"
+        ws_a.mkdir()
+        ws_b.mkdir()
+        crates_dir.mkdir()
+        lock_a = ws_a / "Cargo.lock"
+        lock_b = ws_b / "Cargo.lock"
+        lock_a.write_bytes(b"# lock A\n")
+        lock_b.write_bytes(b"# lock B\n")
+        (ws_b / "Cargo.toml").write_text("", encoding="utf-8")
+        for idx, name in enumerate(ALL_CRATES):
+            (crates_dir / f"{name}-0.1.1.crate").write_bytes(f"bytes-{idx}-{name}".encode())
+        meta_path = self.dir / "meta.json"
+        meta_path.write_text(json.dumps(workspace_metadata("0.1.1")), encoding="utf-8")
+        out_default = self.dir / "manifest-default.json"
+        proc_default = subprocess.run(
+            [
+                sys.executable,
+                str(GITHUB / "crates-io.py"),
+                "record-manifest",
+                "--version",
+                "0.1.1",
+                "--crates-dir",
+                str(crates_dir),
+                "--output",
+                str(out_default),
+                "--metadata",
+                str(meta_path),
+                "--manifest-path",
+                str(ws_b / "Cargo.toml"),
+            ],
+            cwd=ws_a,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_default.returncode, 0, proc_default.stderr)
+        recorded = crates.load_manifest(out_default)
+        self.assertEqual(recorded.cargo_lock_sha256, hashlib.sha256(b"# lock B\n").hexdigest())
+
+        out_explicit = self.dir / "manifest-explicit.json"
+        proc_explicit = subprocess.run(
+            [
+                sys.executable,
+                str(GITHUB / "crates-io.py"),
+                "record-manifest",
+                "--version",
+                "0.1.1",
+                "--crates-dir",
+                str(crates_dir),
+                "--output",
+                str(out_explicit),
+                "--metadata",
+                str(meta_path),
+                "--manifest-path",
+                str(ws_b / "Cargo.toml"),
+                "--lockfile",
+                str(lock_a),
+            ],
+            cwd=ws_a,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_explicit.returncode, 0, proc_explicit.stderr)
+        explicit = crates.load_manifest(out_explicit)
+        self.assertEqual(explicit.cargo_lock_sha256, hashlib.sha256(b"# lock A\n").hexdigest())
+
     def test_truncated_429_preserves_retry_after_and_mismatched_lockfile_rejected(self):
-        class Truncated429(crates.urllib.error.HTTPError):
+        class TruncatedBody:
             def __init__(self):
-                super().__init__("http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, None)
+                self.read_called = False
+                self.closed = False
 
             def read(self, _n=-1):
+                self.read_called = True
                 raise crates.http_client.IncompleteRead(b"ab", 3)
 
             def close(self):
-                pass
+                self.closed = True
 
-        with mock.patch.object(crates.urllib.request, "urlopen", side_effect=Truncated429()):
+        body_fp = TruncatedBody()
+        err = crates.urllib.error.HTTPError(
+            "http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, body_fp
+        )
+        with mock.patch.object(crates.urllib.request, "urlopen", side_effect=err):
             resp = crates.http("http://127.0.0.1/x", crates.Deadline(10.0))
+        self.assertTrue(body_fp.read_called)
         self.assertEqual(resp.code, 429)
         self.assertEqual(resp.retry_after, 120.0)
 

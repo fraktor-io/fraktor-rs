@@ -45,6 +45,7 @@ from crates_io_files import (
     ls_remote_tags,
     read_regular,
     record_manifest,
+    resolve_lockfile,
     validate_manifest_against_workspace,
     verify_crates,
 )
@@ -317,7 +318,7 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
     def _pub_loop(a: argparse.Namespace) -> None:
         mpath = rt.manifest_path or Path(a.manifest_path).resolve()
         meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, str(mpath))
-        lock = rt.lockfile or (Path(a.lockfile) if a.lockfile else mpath.parent / "Cargo.lock")
+        lock = rt.lockfile or resolve_lockfile(mpath, a.lockfile)
         cdir = rt.crates_dir or (Path(a.crates_dir) if a.crates_dir else None)
         eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath)
         print(
@@ -337,7 +338,7 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         "record-manifest": lambda a: (
             record_manifest(
                 a.version,
-                Path(a.lockfile),
+                resolve_lockfile(Path(a.manifest_path), a.lockfile),
                 Path(a.crates_dir),
                 Path(a.output),
                 load_cargo_metadata(a.metadata, a.manifest_path),
@@ -372,7 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
         ],
         "record-manifest": [
             ("--version", req),
-            ("--lockfile", {"default": "Cargo.lock"}),
+            ("--lockfile", {}),
             ("--crates-dir", req),
             ("--output", req),
             ("--metadata", {}),

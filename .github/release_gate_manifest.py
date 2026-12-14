@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 import tomllib
 from dataclasses import dataclass
@@ -89,6 +90,10 @@ def locate_version(text: str) -> Located:
     return found
 
 
+def _is_internal_crate_path(raw: str) -> bool:
+    return posixpath.normpath(raw.replace("\\", "/")).startswith("crates/")
+
+
 def _internal_lockstep_deps(parsed: dict) -> dict[str, str]:
     ws = parsed.get("workspace")
     deps = ws.get("dependencies") if isinstance(ws, dict) else None
@@ -99,7 +104,7 @@ def _internal_lockstep_deps(parsed: dict) -> dict[str, str]:
         if (
             isinstance(spec, dict)
             and isinstance(spec.get("path"), str)
-            and spec["path"].startswith("crates/")
+            and _is_internal_crate_path(spec["path"])
             and isinstance(spec.get("version"), str)
         ):
             result[name] = spec["version"]

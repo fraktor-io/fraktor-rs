@@ -154,11 +154,16 @@ def ls_remote_tags(remote: str, deadline: object) -> str:
     return proc.stdout
 
 
+def resolve_lockfile(manifest_path: Path | None, lockfile: Path | str | None) -> Path:
+    if lockfile:
+        return Path(lockfile)
+    return (manifest_path.resolve().parent if manifest_path is not None else Path.cwd()) / "Cargo.lock"
+
+
 def _pinned_lockfile_args(manifest_path: Path | None, lockfile: Path | None) -> list[str]:
     """Bind Cargo to the Cargo.lock that publish-loop hashed, overriding any inherited lockfile path."""
-    if lockfile is None:
-        lockfile = (manifest_path.resolve().parent if manifest_path is not None else Path.cwd()) / "Cargo.lock"
-    return ["--config", f"resolver.lockfile-path={json.dumps(str(lockfile.resolve()))}"]
+    resolved = resolve_lockfile(manifest_path, lockfile).resolve()
+    return ["--config", f"resolver.lockfile-path={json.dumps(str(resolved))}"]
 
 
 def cargo_publish(
@@ -179,7 +184,19 @@ def cargo_publish(
         left = deadline.remaining()  # type: ignore[attr-defined]
         if left <= 0:
             raise Stop(f"deadline passed before packaging {crate}")
-        pkg_cmd = ["cargo", "package", "--no-verify", "--locked", "--target-dir", str(out_dir), *m_args, "-p", crate]
+        pkg_cmd = [
+            "cargo",
+            "package",
+            "--no-verify",
+            "--locked",
+            "--registry",
+            "crates-io",
+            "--target-dir",
+            str(out_dir),
+            *m_args,
+            "-p",
+            crate,
+        ]
         try:
             pkg = subprocess.run(pkg_cmd, capture_output=True, text=True, timeout=left, check=False, env=env)
         except subprocess.TimeoutExpired as err:

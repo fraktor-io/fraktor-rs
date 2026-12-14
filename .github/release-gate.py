@@ -259,16 +259,39 @@ def _cmd_set_version(args: argparse.Namespace) -> None:
 
 
 def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERSION_FILE) -> dict:
-    proc = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    if proc.returncode != 0 or proc.stdout.strip() != expected_sha:
-        raise GateError(
-            f"--metadata omitted and checkout HEAD ({proc.stdout.strip() or 'unknown'}) "
-            f"does not match candidate --sha {expected_sha}"
+    if not expected_sha or expected_sha.startswith("-"):
+        raise GateError(f"invalid candidate commit SHA: {expected_sha!r}")
+    rel_manifest = Path(manifest_path)
+    if rel_manifest.is_absolute() or ".." in rel_manifest.parts:
+        raise GateError(f"manifest path must stay within checkout: {manifest_path!r}")
+    verify = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{expected_sha}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if verify.returncode != 0 or verify.stdout.strip() != expected_sha:
+        raise GateError(f"candidate --sha {expected_sha} is not a local commit; pass --metadata from candidate commit")
+    with tempfile.TemporaryDirectory(prefix="fraktor-meta-") as tmp_dir:
+        tmp = Path(tmp_dir)
+        checkout = tmp / "checkout"
+        checkout.mkdir()
+        env = {**os.environ, "GIT_INDEX_FILE": str(tmp / "index")}
+        read_tree = subprocess.run(
+            ["git", "read-tree", f"{expected_sha}^{{tree}}"], capture_output=True, text=True, check=False, env=env
         )
-    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=False)
-    if dirty.returncode != 0 or dirty.stdout.strip():
-        raise GateError("--metadata omitted and checkout worktree is not clean; pass --metadata from candidate commit")
-    return load_cargo_metadata(None, manifest_path)
+        if read_tree.returncode != 0:
+            raise GateError(f"git read-tree failed for {expected_sha}: {read_tree.stderr.strip()}")
+        checkout_idx = subprocess.run(
+            ["git", "checkout-index", "-a", f"--prefix={checkout}{os.sep}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        if checkout_idx.returncode != 0:
+            raise GateError(f"git checkout-index failed for {expected_sha}: {checkout_idx.stderr.strip()}")
+        return load_cargo_metadata(None, str(checkout / rel_manifest))
 
 
 def _cmd_check(args: argparse.Namespace) -> None:

@@ -67,21 +67,23 @@ class LocateAndSetVersionTest(unittest.TestCase):
             gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1")
 
     def test_set_version_rewrites_path_before_version_and_rejects_stale_pin(self):
-        manifest = (
-            '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
-            "[workspace.dependencies]\n"
-            'fraktor-actor-port = { path = "crates/fraktor-actor-port", version = "=0.1.0" }\n'
-        )
-        updated = gate.set_version(manifest, "0.1.1")
-        self.assertIn('version = "=0.1.1"', updated)
+        for dep_path in ("crates/fraktor-actor-port", "./crates/fraktor-actor-port", "crates/./fraktor-actor-port"):
+            with self.subTest(dep_path):
+                manifest = (
+                    '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
+                    "[workspace.dependencies]\n"
+                    f'fraktor-actor-port = {{ path = "{dep_path}", version = "=0.1.0" }}\n'
+                )
+                updated = gate.set_version(manifest, "0.1.1")
+                self.assertIn('version = "=0.1.1"', updated)
 
-        stale = (
-            '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
-            "[workspace.dependencies]\n"
-            'fraktor-actor-port = { path = "crates/fraktor-actor-port", version = "0.2.0" }\n'
-        )
-        with self.assertRaises(gate.GateError):
-            gate.set_version(stale, "0.1.1")
+                stale = (
+                    '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\n\n'
+                    "[workspace.dependencies]\n"
+                    f'fraktor-actor-port = {{ path = "{dep_path}", version = "0.2.0" }}\n'
+                )
+                with self.assertRaises(gate.GateError):
+                    gate.set_version(stale, "0.1.1")
 
     def test_refused_shapes(self):
         cases = {
@@ -321,21 +323,57 @@ class CheckCandidateTest(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.check_candidate("release", make_candidate(tags=lightweight_bad), "v0.1.1")
 
-    def test_checkout_metadata_fallback_rejects_mismatched_head(self):
-        with self.assertRaises(gate.GateError) as ctx:
+    def test_checkout_metadata_fallback_reads_committed_sha_ignoring_hidden_worktree_edits(self):
+        with self.assertRaises(gate.GateError):
             gate.load_verified_checkout_metadata("0" * 40)
-        self.assertIn("does not match candidate --sha", str(ctx.exception))
 
-        from unittest import mock
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "crates" / "one" / "src").mkdir(parents=True)
+            (repo / "Cargo.toml").write_text(
+                '[workspace]\nresolver = "2"\nmembers = ["crates/one"]\n', encoding="utf-8"
+            )
+            member_toml = repo / "crates" / "one" / "Cargo.toml"
+            member_toml.write_text('[package]\nname = "one"\nversion = "0.1.0"\nedition = "2021"\n', encoding="utf-8")
+            (repo / "crates" / "one" / "src" / "lib.rs").write_text("", encoding="utf-8")
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            for cmd in (["git", "init", "-q"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]):
+                res = subprocess.run(cmd, cwd=repo, env=git_env, capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, res.stderr)
+            sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+            ).stdout.strip()
 
-        def fake_git(cmd, **_kwargs):
-            if cmd[:2] == ["git", "rev-parse"]:
-                return subprocess.CompletedProcess(cmd, 0, SHA + "\n", "")
-            return subprocess.CompletedProcess(cmd, 0, " M Cargo.toml\n", "")
+            # Hide a worktree version edit behind assume-unchanged so `git status --porcelain` stays empty.
+            member_toml.write_text('[package]\nname = "one"\nversion = "0.1.1"\nedition = "2021"\n', encoding="utf-8")
+            subprocess.run(
+                ["git", "update-index", "--assume-unchanged", "crates/one/Cargo.toml"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+            status = subprocess.run(
+                ["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True
+            ).stdout.strip()
+            self.assertEqual(status, "")
 
-        with mock.patch.object(subprocess, "run", fake_git), self.assertRaises(gate.GateError) as ctx:
-            gate.load_verified_checkout_metadata(SHA)
-        self.assertIn("not clean", str(ctx.exception))
+            probe = (
+                f"import json, sys; sys.path.insert(0, {str(GITHUB)!r}); "
+                f"import importlib.util; "
+                f"spec = importlib.util.spec_from_file_location('rg', {str(GITHUB / 'release-gate.py')!r}); "
+                f"mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                f"print(json.dumps(mod.load_verified_checkout_metadata({sha!r})))"
+            )
+            res = subprocess.run([sys.executable, "-c", probe], cwd=repo, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            meta = json.loads(res.stdout)
+            versions = {pkg["name"]: pkg["version"] for pkg in meta["packages"]}
+            self.assertEqual(versions, {"one": "0.1.0"})
 
     def test_check_next(self):
         self.assertEqual(gate.check_next(workspace_cargo_toml("0.1.0"), "0.1.1"), "0.1.1")
