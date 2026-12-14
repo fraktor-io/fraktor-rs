@@ -18,7 +18,7 @@ def observed_state(_field, state):
 
 
 FIXTURE = Fixture(
-    spec="crates/fraktor-actor/specs/tokio_spawner.qnt",
+    spec="crates/fraktor-actor-adaptor-tokio/specs/tokio_spawner.qnt",
     out="crates/fraktor-actor-adaptor-tokio/tests/tokio_spawner_traces.json",
     runs=(
         "spawnAndBlockingOffWorkerTest",

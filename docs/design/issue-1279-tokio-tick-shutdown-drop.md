@@ -1,6 +1,6 @@
 # tokio_tick_shutdown.qnt に、駆動 Future の drop が走らせる終了と同じ worker の待ちを足す（#1279）
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor/specs/tokio_tick_shutdown.qnt` に当てる。
+#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt` に当てる。
 
 ## 対象の bug
 
