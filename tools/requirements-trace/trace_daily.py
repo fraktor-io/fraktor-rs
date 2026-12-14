@@ -40,7 +40,7 @@ class Gh:
         return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-GH_NOT_FOUND = "GraphQL: Could not resolve to "
+GH_NOT_FOUND = ("GraphQL: Could not resolve to an issue", "GraphQL: Could not resolve to a PullRequest")
 
 
 def view_state(gh, kind: str, number: str) -> str | None:
@@ -48,7 +48,7 @@ def view_state(gh, kind: str, number: str) -> str | None:
     try:
         return json.loads(gh(kind, "view", number, "--json", "state"))["state"]
     except subprocess.CalledProcessError as error:
-        if GH_NOT_FOUND in (error.stderr or ""):
+        if any(marker in (error.stderr or "") for marker in GH_NOT_FOUND):
             return None
         raise
 

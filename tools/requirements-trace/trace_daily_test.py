@@ -110,6 +110,20 @@ class ClosedReferenceTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             trace_daily.closed_references(self.fx.root, gh)
 
+    def test_view_state_treats_only_a_missing_issue_or_pr_as_a_missing_reference(self):
+        gh = FakeGh(
+            failures={("issue", "1"): NOT_FOUND_STDERR["issue"].format(1), ("pr", "42"): NOT_FOUND_STDERR["pr"].format(42)}
+        )
+        self.assertIsNone(trace_daily.view_state(gh, "issue", "1"))
+        self.assertIsNone(trace_daily.view_state(gh, "pr", "42"))
+
+    def test_view_state_raises_when_the_repository_cannot_be_resolved(self):
+        stderr = "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)\n"
+        for kind, number in (("issue", "1"), ("pr", "42")):
+            gh = FakeGh(failures={(kind, number): stderr})
+            with self.subTest(kind=kind), self.assertRaises(subprocess.CalledProcessError):
+                trace_daily.view_state(gh, kind, number)
+
     def test_collect_reports_a_hand_edited_snapshot(self):
         path = self.fx.root / "specs/requirements/mini/pekko-snapshot.json"
         snapshot = json.loads(path.read_text(encoding="utf-8"))
