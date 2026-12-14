@@ -319,8 +319,8 @@ def _check_pr_artifacts(
 
 def verify_merge_group(client: GitHubClient, req: VerifyRequest) -> tuple[bool, str]:
     """Verify merge_group precondition; return (passed, human_readable_report)."""
-    if req.kind == "main-pr-ci":
-        verify_merge_group_parents(req.root, req.ref, req.merge_group_base_sha, req.merge_group_head_sha)
+    if req.kind in ("main-pr-ci", "docs-ci"):
+        verify_merge_group_parents(req.root, req.ref, req.merge_group_base_sha, req.merge_group_head_sha, kind=req.kind)
     snapshot = snapshot_inputs(req.root, req.kind, req.ref)
     prs = discover_merge_group_prs(client, req)
     if not prs:
