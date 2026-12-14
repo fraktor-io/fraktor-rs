@@ -21,11 +21,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 COVERED_CRATES: tuple[str, ...] = (
+    "crates/fraktor-actor-adaptor-std",
+    "crates/fraktor-actor-adaptor-tokio",
+    "crates/fraktor-actor-kernel",
     "crates/fraktor-actor-kernel-domain",
     "crates/fraktor-actor-port",
     "crates/fraktor-actor-typed-domain",
+    "crates/fraktor-remote-kernel",
     "crates/fraktor-remote-kernel-domain",
     "crates/fraktor-remote-port",
+    "crates/fraktor-stream-adaptor-deflate",
+    "crates/fraktor-stream-adaptor-std",
+    "crates/fraktor-stream-adaptor-zstd",
     "crates/fraktor-stream-kernel-domain",
     "crates/fraktor-stream-port",
 )
