@@ -20,7 +20,7 @@
 //! The original pipes Scala `Future`s; the port pipes Rust futures whose
 //! output is a `Result`, as Pekko's `Try`. `Future.successful` and
 //! `Future.failed` are `std::future::ready`, and a `Promise` is the test's
-//! own [`Promise`](support::Promise).
+//! own [`Promise`](crate::support::Promise).
 //!
 //! The original's `pipe-to-self-spec-dispatcher` is a `PinnedDispatcher` of the
 //! test kit's config, and the actor is checked to run the function on that
@@ -42,18 +42,13 @@
 //! function, and what it returns, `None` included, reaches the actor as a
 //! message.
 
-mod support {
-  mod promise;
-
-  pub(super) use promise::Promise;
-}
-
 use std::{
   fmt,
   future::{ready, Future},
   thread,
 };
 
+use crate::support::Promise;
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{actor::setup::ActorSystemSetup, dispatch::Dispatchers, executor::ShardBoundary};
 use fraktor_actor_typed::{
@@ -62,7 +57,6 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-use support::Promise;
 
 const DISPATCHER: &str = "pipe-to-self-spec-dispatcher";
 const SYSTEM_NAME: &str = "ActorContextPipeToSelfSpec";

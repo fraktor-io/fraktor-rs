@@ -6,6 +6,51 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 exclude = ["**/*.qnt"]
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "console_reporter_mbt_test"
+path = "tests/console_reporter_mbt_test.rs"
+
+[[test]]
+name = "console_reporter_output_test"
+path = "tests/console_reporter_output_test.rs"
+
+[[test]]
+name = "dead_letter_warning_test"
+path = "tests/dead_letter_warning_test.rs"
+
+[[test]]
+name = "explicitly_triggered_scheduler_mbt_test"
+path = "tests/explicitly_triggered_scheduler_mbt_test.rs"
+
+[[test]]
+name = "histogram_snapshot_memory_test"
+path = "tests/histogram_snapshot_memory_test.rs"
+
+[[test]]
+name = "metrics_kit_file_descriptor_regression_test"
+path = "tests/metrics_kit_file_descriptor_regression_test.rs"
+
+[[test]]
+name = "test_actor_auto_pilot_mbt_test"
+path = "tests/test_actor_auto_pilot_mbt_test.rs"
+
+[[test]]
+name = "test_actor_auto_receive_mbt_test"
+path = "tests/test_actor_auto_receive_mbt_test.rs"
+
+[[test]]
+name = "test_fsm_ref_mbt_test"
+path = "tests/test_fsm_ref_mbt_test.rs"
+
+[[test]]
+name = "test_probe_poison_pill_mbt_test"
+path = "tests/test_probe_poison_pill_mbt_test.rs"
 
 [lints]
 workspace = true

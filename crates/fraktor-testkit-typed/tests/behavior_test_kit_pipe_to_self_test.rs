@@ -28,12 +28,6 @@
 //! result in the same call when it is ready, and otherwise ends without
 //! taking another message.
 
-mod support {
-  mod promise;
-
-  pub(super) use promise::Promise;
-}
-
 use std::{
   any::Any,
   future::{ready, Future},
@@ -46,9 +40,9 @@ use std::{
   task::{Context, Poll, Waker},
 };
 
+use crate::support::Promise;
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 use fraktor_testkit_typed::behavior_test_kit::BehaviorTestKit;
-use support::Promise;
 
 /// What the behavior saw and how often the function ran.
 #[derive(Default)]

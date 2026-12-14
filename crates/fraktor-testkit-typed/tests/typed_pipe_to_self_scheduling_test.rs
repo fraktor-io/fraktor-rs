@@ -29,12 +29,6 @@
 //! start the system's poller at once all get their results, and a wake after
 //! the system terminated releases the future without panicking.
 
-mod support {
-  mod promise;
-
-  pub(super) use promise::Promise;
-}
-
 use std::{
   future::{ready, Future},
   panic::panic_any,
@@ -48,6 +42,7 @@ use std::{
   time::Duration,
 };
 
+use crate::support::Promise;
 use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout};
 use fraktor_actor_kernel::kernel::{
@@ -68,7 +63,6 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestKitSettings};
-use support::Promise;
 
 /// A source whose state the future reads under the same lock.
 #[derive(Default)]

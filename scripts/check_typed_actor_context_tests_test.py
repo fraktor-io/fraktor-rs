@@ -222,6 +222,39 @@ fn only_kit_spawn_and_commented_self_ref() {
         self.assertIn("ActorContext::self_ref", stderr)
         self.assertIn("ActorContext::spawn", stderr)
 
+    def test_autotests_false_discovers_modules_wired_in_registered_harness(self) -> None:
+        cargo = (
+            '[package]\nname = "fraktor-testkit-typed"\nversion = "0.0.0"\nautotests = false\n\n'
+            '[[test]]\nname = "integration"\npath = "tests/integration.rs"\n'
+        )
+        root = self.make_workspace(
+            cargo_toml=cargo,
+            tests={
+                "integration.rs": "mod real_system_test;\n",
+                "real_system_test.rs": SAMPLE_REAL_TEST,
+            },
+        )
+        code, stdout, stderr = self.run_cli(root)
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("2/2 covered, 0 missing", stdout)
+
+    def test_autotests_false_ignores_unwired_sibling_with_registered_harness(self) -> None:
+        cargo = (
+            '[package]\nname = "fraktor-testkit-typed"\nversion = "0.0.0"\nautotests = false\n\n'
+            '[[test]]\nname = "integration"\npath = "tests/integration.rs"\n'
+        )
+        root = self.make_workspace(
+            cargo_toml=cargo,
+            tests={
+                "integration.rs": "// mod real_system_test;\n",
+                "real_system_test.rs": SAMPLE_REAL_TEST,
+            },
+        )
+        code, _stdout, stderr = self.run_cli(root)
+        self.assertEqual(code, 1)
+        self.assertIn("ActorContext::self_ref", stderr)
+        self.assertIn("ActorContext::spawn", stderr)
+
     def test_helper_function_counts_only_when_reachable_from_active_actor_test_kit_test(self) -> None:
         with_helper = """\
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
