@@ -37,6 +37,7 @@ mod invalid_actor_system_name_exception;
 mod platform;
 mod rejected_execution_exception;
 mod settings;
+mod shutdown_hooks_settings;
 #[cfg(feature = "blocking-api")]
 mod signal_waker;
 mod system_platform;
@@ -60,6 +61,7 @@ pub use fatal_error_settings::FatalErrorSettings;
 pub use invalid_actor_system_name_exception::InvalidActorSystemNameException;
 pub use rejected_execution_exception::RejectedExecutionException;
 pub use settings::Settings;
+pub use shutdown_hooks_settings::ShutdownHooksSettings;
 #[cfg(feature = "blocking-api")]
 pub(crate) use signal_waker::SignalWaker;
 pub(crate) use system_platform::SystemPlatform;

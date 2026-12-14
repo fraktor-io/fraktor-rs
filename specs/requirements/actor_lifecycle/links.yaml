@@ -593,7 +593,28 @@ scenarios:
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-355
   SCN-LC-021:
-    quint_excluded_reason: OS/JVM shutdown hook registration and cancellation (addCancellableJvmShutdownHook) is not yet implemented or modeled in Quint; tracked in #47 and #143 (GAP-LC-015).
+    quint_runs:
+    - coordinated_shutdown_system::userHookWithRunByHookOffTerminateOffTest
+    - coordinated_shutdown_system::userHookWithRunByHookOnTerminateOffTest
+    - coordinated_shutdown_system::userHookWithRunByHookOnTerminateOnTest
+    - coordinated_shutdown_system::userHookWithRunByHookOnJvmHooksOffTest
+    - coordinated_shutdown_system::accessExtensionAfterTerminationTest
+    quint_invariants:
+    - coordinated_shutdown_system::invariant
+    quint_actions:
+    - coordinated_shutdown_system::addUserHook
+    - coordinated_shutdown_system::cancelUserHook
+    - coordinated_shutdown_system::accessExtensionAfterTermination
+    - coordinated_shutdown_system::terminate
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system.json
+    rust_tests:
+    - crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs::coordinated_shutdown_system_replays_every_run_of_the_spec
+    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off
+    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off
+    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_on
+    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_jvm_shutdown_hooks_off
+    - crates/fraktor-actor/tests/coordinated_shutdown_spec.rs::coordinated_shutdown_must_access_extension_after_system_termination
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:585-649
@@ -1019,6 +1040,33 @@ negative_control_runs:
     - mbt-replays/coordinated-shutdown-system-unwired.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:573-583
+  coordinated_shutdown_system::bugRegistersSystemHookWhenJvmHooksOffTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:635-649
+  coordinated_shutdown_system::bugLeaksSystemHookOnTerminationTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:620-633
+  coordinated_shutdown_system::bugPostTerminationExtensionLeaksHookTest:
+    ears_ids:
+    - EARS-LC-017
+    breaks:
+    - coordinated_shutdown_system::invariant
+    mbt_replays:
+    - mbt-replays/coordinated-shutdown-system-unwired.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala:651-663
   coordinated_shutdown_watcher::deduplicateByNameBreaksInvariantTest:
     ears_ids:
     - EARS-LC-014
@@ -1369,20 +1417,20 @@ source_cases:
   - SCN-LC-017
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = off, terminate-actor-system = off
-  gaps:
-  - GAP-LC-015
+  scenarios:
+  - SCN-LC-021
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = off
-  gaps:
-  - GAP-LC-015
+  scenarios:
+  - SCN-LC-021
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, terminate-actor-system = on
-  gaps:
-  - GAP-LC-015
+  scenarios:
+  - SCN-LC-021
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   case: add and remove user JVM hooks with run-by-jvm-shutdown-hook = on, pekko.jvm-shutdown-hooks = off
-  gaps:
-  - GAP-LC-015
+  scenarios:
+  - SCN-LC-021
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/CoordinatedShutdownSpec.scala
   case: access extension after system termination
   scenarios:
@@ -1420,8 +1468,3 @@ gaps:
 - id: GAP-LC-014
   issue: '#133'
   reason: Configured user guardian supervisor strategy stop and escalation paths (ActorSystemSpec.scala:353-392) are tested in actor_system_spec.rs, but the strategy-driven transition from guardian failure to selective stop or system termination is not yet linked to Quint runs and negative controls. Tracked in #133.
-- id: GAP-LC-015
-  issue: '#47'
-  reason: CoordinatedShutdown OS/JVM shutdown hook registration and cancellation (CoordinatedShutdownSpec.scala:585-649, addCancellableJvmShutdownHook) has no Quint model or Rust port yet; tracked in #47 and #143.
-  ears_ids:
-  - EARS-LC-017

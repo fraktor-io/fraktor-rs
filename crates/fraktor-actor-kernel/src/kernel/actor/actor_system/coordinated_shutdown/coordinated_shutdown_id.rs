@@ -22,7 +22,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdo
 use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdown, CoordinatedShutdownSettings};
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
-use crate::kernel::actor::logging::{Info, LogLevel, Warning};
+use crate::kernel::actor::logging::{Debug, Info, LogLevel, Warning};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 /// The source the log lines of the coordinated shutdown name.
@@ -60,6 +60,7 @@ impl CoordinatedShutdownId {
     let stream = system.event_stream().downgrade();
     let log: ShutdownLog = Arc::new(move |level: LogLevel, message: String| match level {
       | LogLevel::Warning => stream.publish(Warning::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
+      | LogLevel::Debug => stream.publish(Debug::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
       | _ => stream.publish(Info::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
     });
     let coordinated = CoordinatedShutdown::new(
@@ -68,9 +69,10 @@ impl CoordinatedShutdownId {
       system.internal_task_executor(),
       log,
       system.downgrade(),
+      system.shutdown_hooks().map(|hooks| (String::from(system.name()), hooks)),
       &SpinLockFactory,
     );
-    coordinated.init(system.when_terminated());
+    coordinated.init(system);
     coordinated
   }
 }

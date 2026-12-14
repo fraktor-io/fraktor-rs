@@ -26,6 +26,11 @@
 // (`runCustomBugTerminatesWhenOff`, `stopActorBugTerminatesWhenOff`,
 // `initBugAcceptsConflictingConfig`) serve as negative controls that violate
 // `invariant`.
+//
+// Extended in #47 (`CoordinatedShutdown.scala:216-296,829-874`,
+// `CoordinatedShutdownSpec.scala:585-663,761-807`) with `ShutdownHooks` system
+// hook registration/cleanup, user hook registration/cancellation, and
+// post-termination extension access.
 module coordinated_shutdown_system {
   type Reason = NoReason | TerminateReason | CustomReason
   type Mode = Wired | Unwired
@@ -34,6 +39,8 @@ module coordinated_shutdown_system {
     mode: Mode,
     runByTerminate: bool,
     terminateActorSystem: bool,
+    runByShutdownHook: bool,
+    jvmShutdownHooks: bool,
     configRejected: bool,
     waitsForActor: bool,
     actorAlive: bool,
@@ -41,6 +48,9 @@ module coordinated_shutdown_system {
     terminated: bool,
     directTerminated: bool,
     runDone: bool,
+    systemHookRegistered: bool,
+    userHookRegistered: bool,
+    extensionAccessedAfterTermination: bool,
   }
 
   var system: System
@@ -50,14 +60,24 @@ module coordinated_shutdown_system {
 
   pure def started(s: System): bool = s.reason != NoReason
 
-  // The run has opened its phases: it ends once no task waits, and ends the
-  // system when terminate-actor-system is on.
+  pure def hooksCount(s: System): int =
+    (if (s.systemHookRegistered) 1 else 0) + (if (s.userHookRegistered) 1 else 0)
+
+  // The run has opened its phases: it ends once no task waits, ends the
+  // system when terminate-actor-system is on, and cleans up the system hook
+  // once terminated.
   pure def settle(s: System): System =
     if (s.configRejected)
       s
-    else if (s.mode == Wired and started(s) and not(s.waitsForActor and s.actorAlive))
-      { ...s, terminated: s.terminated or s.terminateActorSystem, runDone: true }
-    else if (s.mode == Unwired and started(s))
+    else if (s.mode == Wired and started(s) and not(s.waitsForActor and s.actorAlive)) {
+      val nowTerminated = s.terminated or s.terminateActorSystem
+      {
+        ...s,
+        terminated: nowTerminated,
+        systemHookRegistered: if (nowTerminated) false else s.systemHookRegistered,
+        runDone: true,
+      }
+    } else if (s.mode == Unwired and started(s))
       { ...s, runDone: not(s.waitsForActor and s.actorAlive) }
     else s
 
@@ -67,6 +87,8 @@ module coordinated_shutdown_system {
   action initWith(
     runByTerminate: bool,
     terminateActorSystem: bool,
+    runByShutdownHook: bool,
+    jvmShutdownHooks: bool,
     waitsForActor: bool,
     mode: Mode,
   ): bool = {
@@ -75,6 +97,8 @@ module coordinated_shutdown_system {
       mode: mode,
       runByTerminate: runByTerminate,
       terminateActorSystem: terminateActorSystem,
+      runByShutdownHook: runByShutdownHook,
+      jvmShutdownHooks: jvmShutdownHooks,
       configRejected: rejected,
       waitsForActor: waitsForActor,
       actorAlive: not(rejected),
@@ -82,23 +106,36 @@ module coordinated_shutdown_system {
       terminated: false,
       directTerminated: false,
       runDone: false,
+      systemHookRegistered: not(rejected) and runByShutdownHook and jvmShutdownHooks,
+      userHookRegistered: false,
+      extensionAccessedAfterTermination: false,
     }
   }
 
-  action initWaiting = initWith(true, true, true, Wired)
-  action initNoTask = initWith(true, true, false, Wired)
-  action initNotRunByTerminate = initWith(false, true, true, Wired)
-  action initNoTerminateWaiting = initWith(false, false, true, Wired)
-  action initNoTerminateNoTask = initWith(false, false, false, Wired)
-  action initConflictingConfig = initWith(true, false, false, Wired)
-  action initUnwired = initWith(true, true, false, Unwired)
+  action initWaiting = initWith(true, true, true, true, true, Wired)
+  action initNoTask = initWith(true, true, true, true, false, Wired)
+  action initNotRunByTerminate = initWith(false, true, true, true, true, Wired)
+  action initNoTerminateWaiting = initWith(false, false, true, true, true, Wired)
+  action initNoTerminateNoTask = initWith(false, false, true, true, false, Wired)
+  action initConflictingConfig = initWith(true, false, true, true, false, Wired)
+  action initHookOffTerminateOff = initWith(false, false, false, true, false, Wired)
+  action initHookOnTerminateOff = initWith(false, false, true, true, false, Wired)
+  action initHookOnTerminateOn = initWith(true, true, true, true, false, Wired)
+  action initHookOnJvmHooksOff = initWith(true, true, true, false, false, Wired)
+  action initUnwired = initWith(true, true, true, true, false, Unwired)
 
   action terminate = all {
     not(system.configRejected),
     not(system.terminated),
     system' = if (system.mode == Wired and system.runByTerminate) startRun(system, TerminateReason)
-      // Ending the system directly stops its actors, the waited one too.
-      else settle({ ...system, terminated: true, directTerminated: true, actorAlive: false }),
+      // Ending the system directly stops its actors and cleans up the system hook.
+      else settle({
+        ...system,
+        terminated: true,
+        directTerminated: true,
+        actorAlive: false,
+        systemHookRegistered: false,
+      }),
   }
 
   action runCustom = all {
@@ -114,13 +151,40 @@ module coordinated_shutdown_system {
     system' = settle({ ...system, actorAlive: false }),
   }
 
+  action addUserHook = all {
+    not(system.configRejected),
+    not(system.userHookRegistered),
+    system' = if (started(system)) system else { ...system, userHookRegistered: true },
+  }
+
+  action cancelUserHook = all {
+    not(system.configRejected),
+    system.userHookRegistered,
+    system' = { ...system, userHookRegistered: false },
+  }
+
+  action accessExtensionAfterTermination = all {
+    not(system.configRejected),
+    system.terminated,
+    not(system.extensionAccessedAfterTermination),
+    system' = { ...system, extensionAccessedAfterTermination: true, systemHookRegistered: false },
+  }
+
   // An ended or rejected system stays as it is.
   action idle = all {
     system.terminated or system.configRejected,
     system' = system,
   }
 
-  action step = any { terminate, runCustom, stopActor, idle }
+  action step = any {
+    terminate,
+    runCustom,
+    stopActor,
+    addUserHook,
+    cancelUserHook,
+    accessExtensionAfterTermination,
+    idle,
+  }
 
   action init = any {
     initWaiting,
@@ -129,20 +193,22 @@ module coordinated_shutdown_system {
     initNoTerminateWaiting,
     initNoTerminateNoTask,
     initConflictingConfig,
+    initHookOffTerminateOff,
+    initHookOnJvmHooksOff,
   }
 
   // Negative-control broken transitions (never wired into init or step).
   action runCustomBugTerminatesWhenOff = all {
     not(system.configRejected),
     not(system.terminated),
-    system' = { ...startRun(system, CustomReason), terminated: true },
+    system' = { ...startRun(system, CustomReason), terminated: true, systemHookRegistered: false },
   }
 
   action stopActorBugTerminatesWhenOff = all {
     not(system.configRejected),
     system.actorAlive,
     not(system.terminated),
-    system' = { ...settle({ ...system, actorAlive: false }), terminated: true },
+    system' = { ...settle({ ...system, actorAlive: false }), terminated: true, systemHookRegistered: false },
   }
 
   action initBugAcceptsConflictingConfig =
@@ -150,6 +216,8 @@ module coordinated_shutdown_system {
       mode: Wired,
       runByTerminate: true,
       terminateActorSystem: false,
+      runByShutdownHook: true,
+      jvmShutdownHooks: true,
       configRejected: false,
       waitsForActor: false,
       actorAlive: true,
@@ -157,18 +225,45 @@ module coordinated_shutdown_system {
       terminated: false,
       directTerminated: false,
       runDone: false,
+      systemHookRegistered: true,
+      userHookRegistered: false,
+      extensionAccessedAfterTermination: false,
     }
+
+  action initBugRegistersSystemHookWhenJvmHooksOff =
+    system' = {
+      mode: Wired, runByTerminate: true, terminateActorSystem: true,
+      runByShutdownHook: true, jvmShutdownHooks: false, configRejected: false,
+      waitsForActor: false, actorAlive: true, reason: NoReason,
+      terminated: false, directTerminated: false, runDone: false,
+      systemHookRegistered: true, userHookRegistered: false,
+      extensionAccessedAfterTermination: false,
+    }
+
+  action terminateBugLeaksSystemHook = all {
+    not(system.configRejected),
+    not(system.terminated),
+    system' = { ...startRun(system, TerminateReason), terminated: true, systemHookRegistered: true },
+  }
+
+  action accessExtensionBugReRegistersSystemHook = all {
+    not(system.configRejected),
+    system.terminated,
+    system' = { ...system, extensionAccessedAfterTermination: true, systemHookRegistered: true },
+  }
 
   val invariant = all {
     // Contradictory config (run-by-actor-system-terminate=on && terminate-actor-system=off) is rejected.
     system.configRejected == not(configValid(system.runByTerminate, system.terminateActorSystem)),
-    // A rejected configuration never starts a system, actor, or shutdown run.
+    // A rejected configuration never starts a system, actor, shutdown run, or hooks.
     system.configRejected implies (
       not(system.actorAlive)
         and not(started(system))
         and not(system.terminated)
         and not(system.directTerminated)
         and not(system.runDone)
+        and not(system.systemHookRegistered)
+        and not(system.userHookRegistered)
     ),
     // A run that has ended has ended its system when terminate-actor-system=on.
     (system.runDone and system.terminateActorSystem) implies system.terminated,
@@ -182,47 +277,82 @@ module coordinated_shutdown_system {
     (system.terminated and system.runByTerminate) implies started(system),
     // Not wired to terminate, terminating alone runs no shutdown.
     not(system.runByTerminate) implies system.reason != TerminateReason,
+    // Before termination, the system hook is registered iff both flags are enabled.
+    (not(system.configRejected) and not(system.terminated))
+      implies (system.systemHookRegistered == (system.runByShutdownHook and system.jvmShutdownHooks)),
+    // After termination, the system hook is always removed.
+    system.terminated implies not(system.systemHookRegistered),
   }
 
   run terminateWaitsForTheActorTest =
     initWaiting
       .then(terminate).expect(system.reason == TerminateReason and not(system.terminated) and invariant)
-      .then(stopActor).expect(system.terminated and system.runDone and invariant)
+      .then(stopActor).expect(system.terminated and system.runDone and not(system.systemHookRegistered) and invariant)
 
   run terminateWithoutTasksTest =
     initNoTask
-      .then(terminate).expect(system.reason == TerminateReason and system.runDone and invariant)
+      .then(terminate).expect(system.reason == TerminateReason and system.runDone and not(system.systemHookRegistered) and invariant)
 
   run runEndsTheSystemTest =
     initWaiting
       .then(runCustom).expect(system.reason == CustomReason and not(system.terminated) and invariant)
       .then(terminate).expect(system.reason == CustomReason and not(system.terminated) and invariant)
-      .then(stopActor).expect(system.reason == CustomReason and system.terminated and invariant)
+      .then(stopActor).expect(system.reason == CustomReason and system.terminated and not(system.systemHookRegistered) and invariant)
 
   run notRunByTerminateTest =
     initNotRunByTerminate
-      .then(terminate).expect(system.reason == NoReason and system.terminated and invariant)
+      .then(terminate).expect(system.reason == NoReason and system.terminated and not(system.systemHookRegistered) and invariant)
 
   run terminateDirectlyWhileARunWaitsTest =
     initNotRunByTerminate
       .then(runCustom).expect(system.reason == CustomReason and not(system.runDone) and invariant)
-      .then(terminate).expect(system.terminated and system.runDone and invariant)
+      .then(terminate).expect(system.terminated and system.runDone and not(system.systemHookRegistered) and invariant)
 
   run terminateOffRunLeavesSystemAliveTest =
     initNoTerminateNoTask
       .then(runCustom).expect(system.reason == CustomReason and system.runDone and not(system.terminated) and invariant)
-      .then(terminate).expect(system.reason == CustomReason and system.runDone and system.terminated and invariant)
+      .then(terminate).expect(system.reason == CustomReason and system.runDone and system.terminated and not(system.systemHookRegistered) and invariant)
 
   run terminateOffWaitsForActorAndLeavesSystemAliveTest =
     initNoTerminateWaiting
       .then(runCustom).expect(system.reason == CustomReason and not(system.runDone) and not(system.terminated) and invariant)
       .then(stopActor).expect(system.reason == CustomReason and system.runDone and not(system.terminated) and not(system.actorAlive) and invariant)
-      .then(terminate).expect(system.reason == CustomReason and system.runDone and system.terminated and invariant)
+      .then(terminate).expect(system.reason == CustomReason and system.runDone and system.terminated and not(system.systemHookRegistered) and invariant)
 
   run conflictingConfigIsRejectedTest =
     initConflictingConfig
       .expect(system.configRejected and not(system.actorAlive) and not(system.terminated) and invariant)
       .then(idle).expect(system.configRejected and not(system.terminated) and invariant)
+
+  // Shutdown hook registration, cancellation, and post-termination extension access (#47).
+  run userHookWithRunByHookOffTerminateOffTest =
+    initHookOffTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(hooksCount(system) == 0 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run userHookWithRunByHookOnTerminateOffTest =
+    initHookOnTerminateOff
+      .then(addUserHook).expect(hooksCount(system) == 2 and invariant)
+      .then(cancelUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run userHookWithRunByHookOnTerminateOnTest =
+    initHookOnTerminateOn
+      .then(addUserHook).expect(hooksCount(system) == 2 and invariant)
+      .then(cancelUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run userHookWithRunByHookOnJvmHooksOffTest =
+    initHookOnJvmHooksOff
+      .then(addUserHook).expect(hooksCount(system) == 1 and invariant)
+      .then(cancelUserHook).expect(hooksCount(system) == 0 and invariant)
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+
+  run accessExtensionAfterTerminationTest =
+    initHookOnTerminateOn
+      .then(terminate).expect(system.terminated and hooksCount(system) == 0 and invariant)
+      .then(accessExtensionAfterTermination).expect(system.extensionAccessedAfterTermination and hooksCount(system) == 0 and invariant)
 
   // Negative controls: each broken behavior violates invariant.
   run unwiredTest =
@@ -242,4 +372,17 @@ module coordinated_shutdown_system {
     initBugAcceptsConflictingConfig
       .expect(not(system.configRejected) and not(invariant))
       .then(terminate).expect(system.reason == TerminateReason and system.runDone and not(system.terminated) and not(invariant))
+
+  run bugRegistersSystemHookWhenJvmHooksOffTest =
+    initBugRegistersSystemHookWhenJvmHooksOff
+      .expect(system.systemHookRegistered and not(system.jvmShutdownHooks) and not(invariant))
+
+  run bugLeaksSystemHookOnTerminationTest =
+    initHookOnTerminateOn
+      .then(terminateBugLeaksSystemHook).expect(system.terminated and system.systemHookRegistered and not(invariant))
+
+  run bugPostTerminationExtensionLeaksHookTest =
+    initHookOnTerminateOn
+      .then(terminate).expect(system.terminated and not(system.systemHookRegistered) and invariant)
+      .then(accessExtensionBugReRegistersSystemHook).expect(system.terminated and system.systemHookRegistered and not(invariant))
 }

@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
       CoordinatedShutdownFuture, CoordinatedShutdownId, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError,
       Reason, ShutdownPhaseConfig, UnknownReason,
     },
-    ActorSystem,
+    ActorSystem, ShutdownHooksSettings,
   },
   actor::scheduler::{Cancellable, FnSchedulerTask, Scheduler, TaskExecutor},
   actor::setup::ActorSystemSetup,
@@ -48,9 +48,11 @@ use fraktor_actor_kernel::kernel::{
     PoisonPill, SchedulerSettings, Terminated,
   },
   event::EventClass,
-  message::Message,
+  executor::ShardBoundary,
+  message::{Envelope, Message},
   routing::TimeoutException,
 };
+use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit::TestProbe;
 
@@ -1008,5 +1010,174 @@ fn coordinated_shutdown_must_allow_watching_the_same_actor_twice_in_different_ph
     actor_to_watch.expect_no_message(TestTimeFactor::from_env().dilated(NO_MESSAGE));
     actor_to_watch.ref_handle().tell(PoisonPill, system.dead_letters());
     assert_eq!(future_value(system, &result), Some(Ok(())));
+  });
+}
+
+type HookFn = Box<dyn FnOnce() + Send + 'static>;
+
+/// Mock `ShutdownHooks` registry mirroring `JvmHookTest.mockRuntime`
+/// (`CoordinatedShutdownSpec.scala:769-795`).
+struct MockShutdownHooks {
+  next_id: AtomicU64,
+  hooks: Mutex<BTreeMap<ShutdownHookId, HookFn>>,
+}
+
+impl MockShutdownHooks {
+  fn new() -> Self {
+    Self { next_id: AtomicU64::new(1), hooks: Mutex::new(BTreeMap::new()) }
+  }
+
+  fn count(&self) -> usize {
+    self.hooks.lock().unwrap().len()
+  }
+}
+
+impl ShutdownHooks for MockShutdownHooks {
+  fn add_hook(&self, _name: &str, hook: HookFn) -> Result<ShutdownHookId, ShutdownHookError> {
+    let id = ShutdownHookId::new(self.next_id.fetch_add(1, Ordering::AcqRel));
+    self.hooks.lock().unwrap().insert(id, hook);
+    Ok(id)
+  }
+
+  fn remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError> {
+    Ok(self.hooks.lock().unwrap().remove(&id).is_some())
+  }
+}
+
+struct HookBoundary {
+  inner: ChannelBoundary,
+  hooks: Arc<MockShutdownHooks>,
+}
+
+impl ShardBoundary for HookBoundary {
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    Some(Arc::clone(&self.hooks) as Arc<dyn ShutdownHooks>)
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
+/// Shared harness mirroring `JvmHookTest`
+/// (`CoordinatedShutdownSpec.scala:761-807`).
+fn run_jvm_hook_test(
+  system_name: &str,
+  config: CoordinatedShutdownConfig,
+  jvm_shutdown_hooks: bool,
+  with_system_running: impl FnOnce(&mut ActorSystem, &CoordinatedShutdown, &MockShutdownHooks),
+) {
+  let settings = CoordinatedShutdownSettings::try_from(config).expect("the config is valid");
+  let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(ShutdownHooksSettings::new(jvm_shutdown_hooks));
+  let hooks = Arc::new(MockShutdownHooks::new());
+  let boundary = Arc::new(HookBoundary { inner: ChannelBoundary::new(), hooks: Arc::clone(&hooks) });
+  let mut new_system = ActorSystem::with_setup(system_name, boundary, setup);
+  let cs = new_system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
+
+  with_system_running(&mut new_system, &cs, &hooks);
+
+  new_system.terminate();
+  new_system.run_until_idle();
+  assert!(new_system.when_terminated().is_completed());
+  assert_eq!(hooks.count(), 0, "all shutdown hooks must be removed after system termination");
+}
+
+// CoordinatedShutdown must "add and remove user JVM hooks with
+// run-by-jvm-shutdown-hook = off, terminate-actor-system = off"
+// (CoordinatedShutdownSpec.scala:585-600).
+#[test]
+fn coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_off_terminate_off() {
+  let config = CoordinatedShutdownConfig {
+    run_by_shutdown_hook: false,
+    terminate_actor_system: false,
+    run_by_actor_system_terminate: false,
+    ..CoordinatedShutdownConfig::default()
+  };
+  run_jvm_hook_test("CoordinatedShutdownSpec-JvmHooks-1", config, true, |_sys, cs, hooks| {
+    let cancellable = cs.add_cancellable_jvm_shutdown_hook(|| {});
+    assert_eq!(hooks.count(), 1); // one user, none from system
+    assert!(cancellable.cancel());
+  });
+}
+
+// CoordinatedShutdown must "add and remove user JVM hooks with
+// run-by-jvm-shutdown-hook = on, terminate-actor-system = off"
+// (CoordinatedShutdownSpec.scala:602-618).
+#[test]
+fn coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_off() {
+  let config = CoordinatedShutdownConfig {
+    run_by_shutdown_hook: true,
+    terminate_actor_system: false,
+    run_by_actor_system_terminate: false,
+    ..CoordinatedShutdownConfig::default()
+  };
+  run_jvm_hook_test("CoordinatedShutdownSpec-JvmHooks-2", config, true, |_sys, cs, hooks| {
+    let cancellable = cs.add_cancellable_jvm_shutdown_hook(|| {});
+    assert_eq!(hooks.count(), 2); // one user, one from system
+    assert!(cancellable.cancel());
+  });
+}
+
+// CoordinatedShutdown must "add and remove user JVM hooks with
+// run-by-jvm-shutdown-hook = on, terminate-actor-system = on"
+// (CoordinatedShutdownSpec.scala:620-633).
+#[test]
+fn coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_terminate_on() {
+  let config = CoordinatedShutdownConfig {
+    run_by_shutdown_hook: true,
+    terminate_actor_system: true,
+    ..CoordinatedShutdownConfig::default()
+  };
+  run_jvm_hook_test("CoordinatedShutdownSpec-JvmHooks-3", config, true, |_sys, cs, hooks| {
+    let cancellable = cs.add_cancellable_jvm_shutdown_hook(|| {});
+    assert_eq!(hooks.count(), 2); // one user, one from actor system
+    assert!(cancellable.cancel());
+  });
+}
+
+// CoordinatedShutdown must "add and remove user JVM hooks with
+// run-by-jvm-shutdown-hook = on, pekko.jvm-shutdown-hooks = off"
+// (CoordinatedShutdownSpec.scala:635-649).
+#[test]
+fn coordinated_shutdown_must_add_and_remove_user_jvm_hooks_with_run_by_hook_on_jvm_shutdown_hooks_off() {
+  let config = CoordinatedShutdownConfig { run_by_shutdown_hook: true, ..CoordinatedShutdownConfig::default() };
+  run_jvm_hook_test("CoordinatedShutdownSpec-JvmHooks-4", config, false, |_sys, cs, hooks| {
+    let cancellable = cs.add_cancellable_jvm_shutdown_hook(|| {});
+    assert_eq!(hooks.count(), 1); // one user, none from actor system
+    assert!(cancellable.cancel());
+  });
+}
+
+// CoordinatedShutdown must "access extension after system termination"
+// (CoordinatedShutdownSpec.scala:651-663).
+#[test]
+fn coordinated_shutdown_must_access_extension_after_system_termination() {
+  let config = CoordinatedShutdownConfig {
+    run_by_shutdown_hook: true,
+    terminate_actor_system: true,
+    ..CoordinatedShutdownConfig::default()
+  };
+  run_jvm_hook_test("CoordinatedShutdownSpec-terminated", config, true, |new_system, _cs, hooks| {
+    new_system.terminate();
+    new_system.run_until_idle();
+    assert!(new_system.when_terminated().is_completed());
+    assert!(new_system.register_extension(&CoordinatedShutdownId).is_ok());
+    assert_eq!(hooks.count(), 0);
   });
 }

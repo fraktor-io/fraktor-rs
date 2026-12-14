@@ -15,9 +15,13 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of `specs/coordinated_shutdown_system.qnt` on an
-//! actor system (#1261).
+//! actor system (#1261, #47).
 
-use std::sync::Arc;
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -25,12 +29,14 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownId,
   CoordinatedShutdownSettings, Reason, UnknownReason,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings};
+use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use serde::Deserialize;
 
-use std::any::Any;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
 enum ModelReason {
@@ -47,11 +53,16 @@ enum ModelReason {
 struct SystemState {
   run_by_terminate: bool,
   terminate_actor_system: bool,
+  run_by_shutdown_hook: bool,
+  jvm_shutdown_hooks: bool,
   config_rejected: bool,
   waits_for_actor: bool,
   reason: ModelReason,
   terminated: bool,
   run_done: bool,
+  system_hook_registered: bool,
+  user_hook_registered: bool,
+  extension_accessed_after_termination: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +82,15 @@ struct Traces {
   terminate_off_run_leaves_system_alive_test: Vec<Step>,
   terminate_off_waits_for_actor_and_leaves_system_alive_test: Vec<Step>,
   conflicting_config_is_rejected_test: Vec<Step>,
+  user_hook_with_run_by_hook_off_terminate_off_test: Vec<Step>,
+  user_hook_with_run_by_hook_on_terminate_off_test: Vec<Step>,
+  user_hook_with_run_by_hook_on_terminate_on_test: Vec<Step>,
+  user_hook_with_run_by_hook_on_jvm_hooks_off_test: Vec<Step>,
+  access_extension_after_termination_test: Vec<Step>,
   unwired_test: Vec<Step>,
+  bug_registers_system_hook_when_jvm_hooks_off_test: Vec<Step>,
+  bug_leaks_system_hook_on_termination_test: Vec<Step>,
+  bug_post_termination_extension_leaks_hook_test: Vec<Step>,
 }
 
 /// What the replay reads of the system after each step, in the model's terms.
@@ -80,6 +99,8 @@ struct Observed {
   reason: ModelReason,
   terminated: bool,
   run_done: bool,
+  hooks_count: usize,
+  extension_accessed_after_termination: bool,
 }
 
 #[derive(Debug)]
@@ -94,6 +115,66 @@ struct CustomReason;
 
 impl Reason for CustomReason {}
 
+type HookFn = Box<dyn FnOnce() + Send + 'static>;
+
+struct ReplayShutdownHooks {
+  next_id: AtomicU64,
+  hooks: Mutex<BTreeMap<ShutdownHookId, HookFn>>,
+}
+
+impl ReplayShutdownHooks {
+  fn new() -> Self {
+    Self { next_id: AtomicU64::new(1), hooks: Mutex::new(BTreeMap::new()) }
+  }
+
+  fn count(&self) -> usize {
+    self.hooks.lock().unwrap().len()
+  }
+}
+
+impl ShutdownHooks for ReplayShutdownHooks {
+  fn add_hook(&self, _name: &str, hook: HookFn) -> Result<ShutdownHookId, ShutdownHookError> {
+    let id = ShutdownHookId::new(self.next_id.fetch_add(1, Ordering::AcqRel));
+    self.hooks.lock().unwrap().insert(id, hook);
+    Ok(id)
+  }
+
+  fn remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError> {
+    Ok(self.hooks.lock().unwrap().remove(&id).is_some())
+  }
+}
+
+struct ReplayHookBoundary {
+  inner: ChannelBoundary,
+  hooks: Arc<ReplayShutdownHooks>,
+}
+
+impl ShardBoundary for ReplayHookBoundary {
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    Some(Arc::clone(&self.hooks) as Arc<dyn ShutdownHooks>)
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+}
+
 fn reason_of(co: &CoordinatedShutdown) -> ModelReason {
   match co.shutdown_reason() {
     | None => ModelReason::Unset,
@@ -103,12 +184,27 @@ fn reason_of(co: &CoordinatedShutdown) -> ModelReason {
   }
 }
 
-fn observe(system: &ActorSystem, co: &CoordinatedShutdown) -> Observed {
+fn observe(
+  system: &ActorSystem,
+  co: &CoordinatedShutdown,
+  hooks: &ReplayShutdownHooks,
+  extension_accessed_after_termination: bool,
+) -> Observed {
   let reason = reason_of(co);
   // A run that has started answers its completion to a later call without
   // starting another.
   let run_done = reason != ModelReason::Unset && co.run(UnknownReason).is_completed();
-  Observed { reason, terminated: system.when_terminated().is_completed(), run_done }
+  Observed {
+    reason,
+    terminated: system.when_terminated().is_completed(),
+    run_done,
+    hooks_count: hooks.count(),
+    extension_accessed_after_termination,
+  }
+}
+
+fn model_hooks_count(state: &SystemState) -> usize {
+  usize::from(state.system_hook_registered) + usize::from(state.user_hook_registered)
 }
 
 fn replay(steps: &[Step]) -> Result<(), Difference> {
@@ -116,6 +212,7 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
   let config = CoordinatedShutdownConfig {
     run_by_actor_system_terminate: first.run_by_terminate,
     terminate_actor_system: first.terminate_actor_system,
+    run_by_shutdown_hook: first.run_by_shutdown_hook,
     ..CoordinatedShutdownConfig::default()
   };
   let settings = match CoordinatedShutdownSettings::try_from(config) {
@@ -128,16 +225,18 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
       return Ok(());
     },
   };
-  let mut system = ActorSystem::with_setup(
-    "coordinatedShutdownSystem",
-    Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty().with_setup(settings),
-  );
+  let hooks = Arc::new(ReplayShutdownHooks::new());
+  let setup =
+    ActorSystemSetup::empty().with_setup(settings).with_setup(ShutdownHooksSettings::new(first.jvm_shutdown_hooks));
+  let boundary = Arc::new(ReplayHookBoundary { inner: ChannelBoundary::new(), hooks: Arc::clone(&hooks) });
+  let mut system = ActorSystem::with_setup("coordinatedShutdownSystem", boundary, setup);
   let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
   let actor = system.function_ref("watched", |_: Option<&ActorRef>, _: Message| {});
   if first.waits_for_actor {
     co.add_actor_termination_task("before-actor-system-terminate", "watched", &actor, None).unwrap();
   }
+  let mut user_hook: Option<Arc<dyn Cancellable>> = None;
+  let mut extension_accessed_after_termination = false;
   for step in steps {
     match step.action.as_str() {
       | "initWaiting"
@@ -146,17 +245,39 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
       | "initNoTerminateWaiting"
       | "initNoTerminateNoTask"
       | "initConflictingConfig"
+      | "initHookOffTerminateOff"
+      | "initHookOnTerminateOff"
+      | "initHookOnTerminateOn"
+      | "initHookOnJvmHooksOff"
       | "initUnwired"
+      | "initBugRegistersSystemHookWhenJvmHooksOff"
       | "idle" => {},
-      | "terminate" => drop(system.terminate()),
+      | "terminate" | "terminateBugLeaksSystemHook" => drop(system.terminate()),
       | "runCustom" => drop(co.run(CustomReason)),
       | "stopActor" => system.stop(&actor),
+      | "addUserHook" => {
+        user_hook = Some(co.add_cancellable_jvm_shutdown_hook(|| {}));
+      },
+      | "cancelUserHook" => {
+        if let Some(handle) = user_hook.take() {
+          handle.cancel();
+        }
+      },
+      | "accessExtensionAfterTermination" | "accessExtensionBugReRegistersSystemHook" => {
+        system.register_extension(&CoordinatedShutdownId).expect("extension accessible after termination");
+        extension_accessed_after_termination = true;
+      },
       | action => panic!("unrecognized action {action}"),
     }
     system.run_until_idle();
-    let model =
-      Observed { reason: step.system.reason, terminated: step.system.terminated, run_done: step.system.run_done };
-    let actual = observe(&system, &co);
+    let model = Observed {
+      reason: step.system.reason,
+      terminated: step.system.terminated,
+      run_done: step.system.run_done,
+      hooks_count: model_hooks_count(&step.system),
+      extension_accessed_after_termination: step.system.extension_accessed_after_termination,
+    };
+    let actual = observe(&system, &co, &hooks, extension_accessed_after_termination);
     if actual != model {
       return Err(Difference { action: step.action.clone(), model, actual });
     }
@@ -176,6 +297,11 @@ fn coordinated_shutdown_system_replays_every_run_of_the_spec() {
     traces.terminate_off_run_leaves_system_alive_test,
     traces.terminate_off_waits_for_actor_and_leaves_system_alive_test,
     traces.conflicting_config_is_rejected_test,
+    traces.user_hook_with_run_by_hook_off_terminate_off_test,
+    traces.user_hook_with_run_by_hook_on_terminate_off_test,
+    traces.user_hook_with_run_by_hook_on_terminate_on_test,
+    traces.user_hook_with_run_by_hook_on_jvm_hooks_off_test,
+    traces.access_extension_after_termination_test,
   ] {
     assert!(!trace.is_empty());
     replay(&trace).unwrap();
@@ -189,4 +315,19 @@ fn coordinated_shutdown_system_rejects_a_run_that_leaves_the_system_running() {
   assert_eq!(difference.action, "runCustom");
   assert!(!difference.model.terminated);
   assert!(difference.actual.terminated);
+
+  let diff1 = replay(&traces.bug_registers_system_hook_when_jvm_hooks_off_test).unwrap_err();
+  assert_eq!(diff1.action, "initBugRegistersSystemHookWhenJvmHooksOff");
+  assert_eq!(diff1.model.hooks_count, 1);
+  assert_eq!(diff1.actual.hooks_count, 0);
+
+  let diff2 = replay(&traces.bug_leaks_system_hook_on_termination_test).unwrap_err();
+  assert_eq!(diff2.action, "terminateBugLeaksSystemHook");
+  assert_eq!(diff2.model.hooks_count, 1);
+  assert_eq!(diff2.actual.hooks_count, 0);
+
+  let diff3 = replay(&traces.bug_post_termination_extension_leaks_hook_test).unwrap_err();
+  assert_eq!(diff3.action, "accessExtensionBugReRegistersSystemHook");
+  assert_eq!(diff3.model.hooks_count, 1);
+  assert_eq!(diff3.actual.hooks_count, 0);
 }
