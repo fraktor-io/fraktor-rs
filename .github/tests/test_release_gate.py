@@ -248,6 +248,31 @@ class CheckCandidateTest(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.check_candidate("tag", cand_missing)
 
+        extra_table_lock = a_lock + '\n[metadata]\ninjected = "bad"\n'
+        cand_extra_table = gate.Candidate(**{**cand_ok.__dict__, "current_lock": extra_table_lock})
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("tag", cand_extra_table)
+
+    def test_annotated_and_lightweight_tag_resolution_in_release_mode(self):
+        annotated_ok = gate.remote_tags(f"{'9' * 40}\trefs/tags/v0.1.1\n{SHA}\trefs/tags/v0.1.1^{{}}\n")
+        self.assertEqual(gate.check_candidate("release", make_candidate(tags=annotated_ok), "v0.1.1"), "v0.1.1")
+
+        annotated_bad_peel = gate.remote_tags(f"{SHA}\trefs/tags/v0.1.1\n{'8' * 40}\trefs/tags/v0.1.1^{{}}\n")
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("release", make_candidate(tags=annotated_bad_peel), "v0.1.1")
+
+        lightweight_ok = gate.remote_tags(f"{SHA}\trefs/tags/v0.1.1\n")
+        self.assertEqual(gate.check_candidate("release", make_candidate(tags=lightweight_ok), "v0.1.1"), "v0.1.1")
+
+        lightweight_bad = gate.remote_tags(f"{'7' * 40}\trefs/tags/v0.1.1\n")
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("release", make_candidate(tags=lightweight_bad), "v0.1.1")
+
+    def test_checkout_metadata_fallback_rejects_mismatched_head(self):
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.load_verified_checkout_metadata("0" * 40)
+        self.assertIn("does not match candidate --sha", str(ctx.exception))
+
     def test_check_next(self):
         self.assertEqual(gate.check_next(workspace_cargo_toml("0.1.0"), "0.1.1"), "0.1.1")
         for bad in ("0.1.0", "0.0.9", "0.2.0-rc.1", "v0.1.1"):

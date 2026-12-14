@@ -3,15 +3,25 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-from release_test_support import ALL_CRATES, LOOPBACK, REPOSITORY, CratesStub, load_crates_io, workspace_metadata
+from release_test_support import (
+    ALL_CRATES,
+    GITHUB,
+    LOOPBACK,
+    REPOSITORY,
+    CratesStub,
+    load_crates_io,
+    workspace_metadata,
+)
 
 crates = load_crates_io()
 SHA = "a" * 40
@@ -142,11 +152,40 @@ class HardeningRegressionTest(unittest.TestCase):
     def test_fifo_rejected_without_blocking(self):
         fifo = self.dir / "Cargo.lock"
         os.mkfifo(fifo)
-        with self.assertRaises(crates.Stop) as ctx:
-            crates.read_regular(fifo, "Cargo.lock")
-        self.assertIn("not a regular file", str(ctx.exception))
+        code = (
+            f"import sys; from pathlib import Path; sys.path.insert(0, {str(GITHUB)!r}); "
+            f"from crates_io_decide import Stop, read_regular\n"
+            f"try:\n"
+            f"    read_regular(Path({str(fifo)!r}), 'Cargo.lock')\n"
+            f"except Stop as err:\n"
+            f"    print(err); sys.exit(42)\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=5, check=False)
+        self.assertEqual(proc.returncode, 42, proc.stderr)
+        self.assertIn("not a regular file", proc.stdout)
 
-    def test_publish_loop_validates_worktree_lockfile_and_cargo_registry_timeout(self):
+    def test_confirm_carries_retry_after_into_next_poll_wait(self):
+        self.stub.fail_sequence["/index/"] = [(429, 120)] * 5
+        self.stub.add("fraktor-actor-port", "0.1.1", sha=SHA, checksum="c" * 64)
+        clock = [0.0]
+        slept: list[float] = []
+
+        def fake_sleep(sec: float) -> None:
+            slept.append(sec)
+            clock[0] += sec
+
+        with mock.patch.dict(os.environ, self.env):
+            crates.confirm_crate(
+                "fraktor-actor-port",
+                "0.1.1",
+                "c" * 64,
+                interval=20.0,
+                deadline=crates.Deadline(1000.0, lambda: clock[0]),
+                sleep=fake_sleep,
+            )
+        self.assertEqual(slept[-1], 120.0)
+
+    def test_publish_loop_validates_worktree_lockfile_and_cargo_package_digest_and_timeout(self):
         lock, crates_dir, meta, manifest = self._make_manifest("0.1.1")
         lock.write_bytes(b"# tampered lock\n")
         with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop):
@@ -165,16 +204,42 @@ class HardeningRegressionTest(unittest.TestCase):
                 ),
             )
 
-        seen_cmds: list[list[str]] = []
+        target_dir = self.dir / "cargo-target"
+        (target_dir / "package").mkdir(parents=True)
+        expected_bytes = b"exact-verified-crate"
+        expected_sha = hashlib.sha256(expected_bytes).hexdigest()
+        seen_tampered: list[list[str]] = []
 
-        def fake_run(cmd, **_kwargs):
-            seen_cmds.append(cmd)
-            raise subprocess.TimeoutExpired(cmd, 5.0)
+        def tampered_pkg_run(cmd, **_kwargs):
+            seen_tampered.append(cmd)
+            (target_dir / "package" / "fraktor-actor-port-0.1.1.crate").write_bytes(b"different-checkout-bytes")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        with mock.patch.object(subprocess, "run", fake_run), self.assertRaises(crates.Stop) as ctx:
-            crates.cargo_publish("fraktor-actor-port", crates.Deadline(5.0))
-        self.assertIn("--registry", seen_cmds[0])
-        self.assertIn("crates-io", seen_cmds[0])
+        with mock.patch.object(subprocess, "run", tampered_pkg_run), self.assertRaises(crates.Stop) as ctx:
+            crates.cargo_publish("fraktor-actor-port", "0.1.1", expected_sha, crates.Deadline(10.0), target_dir)
+        self.assertEqual(len(seen_tampered), 1)
+        self.assertEqual(seen_tampered[0][:2], ["cargo", "package"])
+        self.assertIn("aborting before upload", str(ctx.exception))
+
+        clock = [100.0]
+        dl = crates.Deadline(5.0, lambda: clock[0])
+        seen_calls: list[tuple[list[str], float | None]] = []
+
+        def matching_then_timeout_run(cmd, **kwargs):
+            seen_calls.append((cmd, kwargs.get("timeout")))
+            if cmd[:2] == ["cargo", "package"]:
+                (target_dir / "package" / "fraktor-actor-port-0.1.1.crate").write_bytes(expected_bytes)
+                clock[0] = 101.5
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+
+        with mock.patch.object(subprocess, "run", matching_then_timeout_run), self.assertRaises(crates.Stop) as ctx:
+            crates.cargo_publish("fraktor-actor-port", "0.1.1", expected_sha, dl, target_dir)
+        self.assertEqual(len(seen_calls), 2)
+        pub_cmd, pub_timeout = seen_calls[1]
+        self.assertIn("--registry", pub_cmd)
+        self.assertIn("crates-io", pub_cmd)
+        self.assertEqual(pub_timeout, 3.5)
         self.assertIn("upload may have succeeded", str(ctx.exception))
 
 

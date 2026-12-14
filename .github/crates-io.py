@@ -167,8 +167,7 @@ def _api(path: str) -> str:
 
 
 def _index_url(crate: str) -> str:
-    base = os.environ.get("CRATES_INDEX_URL", "https://index.crates.io").rstrip("/")
-    return f"{base}/{index_path(crate)}"
+    return f"{os.environ.get('CRATES_INDEX_URL', 'https://index.crates.io').rstrip('/')}/{index_path(crate)}"
 
 
 def precheck_crate(
@@ -184,14 +183,9 @@ def precheck_crate(
     repo = os.environ["GITHUB_REPOSITORY"]
     existing = read_version(http_with_backoff(_api(f"/api/v1/crates/{crate}/{version}"), deadline, sleep=sleep))
     if existing is not None:
-        trust = existing.get("trustpub_data")
-        valid_trust = (
-            isinstance(trust, dict)
-            and trust.get("provider") == "github"
-            and trust.get("repository") == repo
-            and trust.get("sha") == sha
-        )
-        if existing.get("num") != version or existing.get("yanked") is not False or not valid_trust:
+        t = existing.get("trustpub_data")
+        ok = isinstance(t, dict) and (t.get("provider"), t.get("repository"), t.get("sha")) == ("github", repo, sha)
+        if existing.get("num") != version or existing.get("yanked") is not False or not ok:
             raise Stop(f"{crate} {version} on crates.io failed trust/yank check")
         return "published"
     max_v = read_max_version(
@@ -219,14 +213,18 @@ def confirm_crate(
     attempt = 0
     while True:
         attempt += 1
-        found = parse_index_versions(
-            http_with_backoff(_index_url(crate), deadline, headers={"Cache-Control": "no-cache"}, sleep=sleep)
-        )
+        wait = interval
+        idx_resp = http_with_backoff(_index_url(crate), deadline, headers={"Cache-Control": "no-cache"}, sleep=sleep)
+        if idx_resp.retry_after is not None:
+            wait = max(wait, idx_resp.retry_after)
+        found = parse_index_versions(idx_resp)
         if found is not None and version in found:
             if sha256 is None:
                 print(f"sparse index serves {crate} {version} (attempt {attempt})")
                 return
             api = http_with_backoff(_api(f"/api/v1/crates/{crate}/{version}"), deadline, sleep=sleep)
+            if api.retry_after is not None:
+                wait = max(wait, api.retry_after)
             if api.code == 200:
                 info = read_version(api)
                 api_ck = info.get("checksum") if info else None
@@ -236,7 +234,7 @@ def confirm_crate(
                 return
         if deadline.remaining() <= 0:
             raise Stop(f"timeout confirming {crate} {version}; re-run safely")
-        sleep(min(interval, deadline.remaining()))
+        sleep(min(wait, deadline.remaining()))
 
 
 def publish_loop(
@@ -251,7 +249,7 @@ def publish_loop(
         verify_crates(manifest, rt.crates_dir)
     latest_tag = latest_release_tag((rt.git or ls_remote_tags)(remote, deadline))
     skipped, published_now = [], []
-    pub_fn = rt.publisher or (lambda c: cargo_publish(c, deadline))
+    pub_fn = rt.publisher or (lambda c: cargo_publish(c, manifest.version, manifest.crates[c], deadline))
     for crate in manifest.ordered:
         if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":
             print(f"skipping upload for {crate} {manifest.version}: already published; confirming checksum")

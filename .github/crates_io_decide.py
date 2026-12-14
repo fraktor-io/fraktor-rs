@@ -388,7 +388,25 @@ def ls_remote_tags(remote: str, deadline: object) -> str:
     return proc.stdout
 
 
-def cargo_publish(crate: str, deadline: object) -> None:
+def cargo_publish(
+    crate: str, version: str, expected_sha256: str, deadline: object, target_dir: Path | None = None
+) -> None:
+    validate_sha256(expected_sha256, "expected_sha256")
+    left = deadline.remaining()  # type: ignore[attr-defined]
+    if left <= 0:
+        raise Stop(f"deadline passed before packaging {crate}")
+    pkg_cmd = ["cargo", "package", "--no-verify", "--locked", "-p", crate]
+    try:
+        pkg = subprocess.run(pkg_cmd, capture_output=True, text=True, timeout=left, check=False)
+    except subprocess.TimeoutExpired as err:
+        raise Stop(f"cargo package timed out for {crate}") from err
+    if pkg.returncode != 0:
+        raise Stop(f"cargo package failed for {crate}: {pkg.stderr.strip() or pkg.stdout.strip()}")
+    base = target_dir if target_dir is not None else Path(os.environ.get("CARGO_TARGET_DIR", "target"))
+    archive = base / "package" / f"{crate}-{version}.crate"
+    digest = hashlib.sha256(read_regular(archive, f"{crate} archive")).hexdigest()
+    if digest != expected_sha256:
+        raise Stop(f"{archive} SHA-256 {digest} != manifest {expected_sha256}; aborting before upload")
     left = deadline.remaining()  # type: ignore[attr-defined]
     if left <= 0:
         raise Stop(f"deadline passed before publishing {crate}")

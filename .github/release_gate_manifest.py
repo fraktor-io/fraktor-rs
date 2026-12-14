@@ -174,7 +174,9 @@ def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, befor
             ]
         return out
 
-    if [_norm(p) for p in b_pkgs] != a_pkgs:
+    expected_doc = dict(b_doc)
+    expected_doc["package"] = [_norm(p) for p in b_pkgs]
+    if expected_doc != a_doc:
         raise GateError(f"{LOCK_FILE} contains non-lockstep dependency or checksum changes")
 
 

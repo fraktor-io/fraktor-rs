@@ -255,6 +255,16 @@ def _cmd_set_version(args: argparse.Namespace) -> None:
         raise
 
 
+def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERSION_FILE) -> dict:
+    proc = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or proc.stdout.strip() != expected_sha:
+        raise GateError(
+            f"--metadata omitted and checkout HEAD ({proc.stdout.strip() or 'unknown'}) "
+            f"does not match candidate --sha {expected_sha}"
+        )
+    return load_cargo_metadata(None, manifest_path)
+
+
 def _cmd_check(args: argparse.Namespace) -> None:
     def opt(path: str | None) -> str | None:
         return read_file(path) if path and os.path.exists(path) else None
@@ -274,7 +284,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
         parent_lock=opt(args.parent_lock),
         current_lock=opt(args.lock_file),
     )
-    tag = check_candidate(args.mode, cand, args.tag, lambda: load_cargo_metadata(None))
+    tag = check_candidate(args.mode, cand, args.tag, lambda: load_verified_checkout_metadata(args.sha))
     if tag:
         print(tag)
 
