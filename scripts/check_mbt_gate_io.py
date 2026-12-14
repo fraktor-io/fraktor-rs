@@ -18,18 +18,6 @@ IO_ADAPTOR_CRATES = (
 IO_ADAPTOR_CRATE_NAMES = frozenset(name for name, _ in IO_ADAPTOR_CRATES)
 IO_ADAPTOR_PREFIXES = tuple(f"crates/{name}/" for name, _ in IO_ADAPTOR_CRATES)
 
-# These specs still live in the actor crate. Remove the old paths when #2574 moves them.
-ACTOR_SIDE_TOKIO_SPECS = frozenset(
-    {
-        "crates/fraktor-actor/specs/tokio_channel.qnt",
-        "crates/fraktor-actor/specs/tokio_signal.qnt",
-        "crates/fraktor-actor/specs/tokio_spawner.qnt",
-        "crates/fraktor-actor/specs/tokio_tick_driver.qnt",
-        "crates/fraktor-actor/specs/tokio_tick_shutdown.qnt",
-        "crates/fraktor-actor/specs/tokio_wait.qnt",
-    }
-)
-
 STATEFUL_PRIMITIVE_RE = re.compile(
     r"\b(?:Mutex|Condvar|Notify|Waker|Atomic[A-Za-z0-9_]*|spawn_blocking|BinaryHeap|VecDeque|mpsc)\b"
     r"|thread::(?:spawn|park|park_timeout)\b"

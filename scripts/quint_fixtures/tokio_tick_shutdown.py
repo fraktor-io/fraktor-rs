@@ -1,6 +1,6 @@
 """Tokio scheduler shutdown and actor system driver cancellation."""
 
-from quint_fixtures import actor_fixture
+from quint_fixtures import Fixture
 
 
 def observed_state(_field, state):
@@ -11,8 +11,9 @@ def observed_state(_field, state):
     }
 
 
-FIXTURE = actor_fixture(
-    "tokio_tick_shutdown",
+FIXTURE = Fixture(
+    spec="crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt",
+    out="crates/fraktor-actor/tests/tokio_tick_shutdown_traces.json",
     runs=(
         "shutdownDuringStepTest",
         "shutdownDuringSleepTest",

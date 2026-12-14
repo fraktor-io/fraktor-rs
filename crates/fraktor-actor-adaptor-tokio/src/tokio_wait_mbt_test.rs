@@ -16,7 +16,7 @@
 
 //! Model-based replay tests for [`block_until`](crate::wait::block_until) and
 //! [`deadline_after`](crate::wait::deadline_after) against
-//! `crates/fraktor-actor/specs/tokio_wait.qnt`.
+//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_wait.qnt`.
 
 use crate::tests::dilated;
 use core::{
