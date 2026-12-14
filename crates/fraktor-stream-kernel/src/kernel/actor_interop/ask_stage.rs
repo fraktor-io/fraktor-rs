@@ -16,7 +16,7 @@
 
 //! `Flow.ask` (`Flow.scala:1482-1535`, `Ops.scala:1355-1495`, `Ops.scala:1609-1637`).
 
-use alloc::{boxed::Box, collections::VecDeque, format, string::ToString, vec};
+use alloc::{boxed::Box, collections::VecDeque, format, vec};
 use core::{
   any::{type_name, Any},
   future::Future,
@@ -103,9 +103,7 @@ impl AskBuffer {
 fn classify_ask_error(error: AskError) -> (AskReplyOutcome, StreamError) {
   match error {
     | AskError::AskTimedOut(cause) => (AskReplyOutcome::classify(false, true, false), StreamError::from_error(cause)),
-    | AskError::Failed(cause) => {
-      (AskReplyOutcome::classify(true, false, false), StreamError::from_message(cause.to_string()))
-    },
+    | AskError::Failed(cause) => (AskReplyOutcome::classify(true, false, false), StreamError::from_shared(cause)),
     | AskError::WaitTimedOut => {
       (AskReplyOutcome::classify(false, true, false), StreamError::from_message("ask wait limit expired"))
     },
