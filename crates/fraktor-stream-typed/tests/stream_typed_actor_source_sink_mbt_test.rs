@@ -29,7 +29,10 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, ClassicActorSystemProvider},
+  timing::timeout::Timeout,
+};
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
@@ -63,6 +66,7 @@ struct Snap {
   source_buf_len: usize,
   source_awaiting_ack: bool,
   source_actor_alive: bool,
+  source_bridge_alive: bool,
   source_dropped_on_cancel: usize,
   sink_api_mode: String,
   sink_state: String,
@@ -72,6 +76,7 @@ struct Snap {
   sink_sent_elems: usize,
   sink_terminal_sent_count: usize,
   sink_target_alive: bool,
+  sink_bridge_alive: bool,
   sent_before_ack: bool,
   reentrant_double_send: bool,
 }
@@ -161,10 +166,34 @@ fn run_graph(sup: &StreamSupervisor, s0: StageLogic, s1: StageLogic) -> GraphInt
   pump(sup, &mut i);
   i
 }
+fn resolve_bridge(kit: &ActorTestKit, sup: &StreamSupervisor) -> ClassicActorRef {
+  let t = dilated(Duration::from_secs(3));
+  let selection = kit.system().classic_system().actor_selection_from_string("/system/StreamTypedDelivery-*");
+  let resolved = selection.resolve_one(Timeout::new(t));
+  sup.system().run_until_idle();
+  resolved.try_await_result(t).expect("delivery bridge alive")
+}
+fn await_bridge_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, bridge: Option<&ClassicActorRef>) {
+  let Some(bridge) = bridge else {
+    return;
+  };
+  wait_until(|| {
+    pump(sup, i);
+    bridge.is_terminated().then_some(())
+  });
+}
 type EvQueue = Arc<Mutex<VecDeque<SrcEv>>>;
 type UpLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
-type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>);
-type SnkRt = (GraphInterpreter, UpLog, ActorRef<SnkMsg>, TestProbe<SnkMsg>, Arc<AtomicBool>, Option<ActorRef<String>>);
+type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>, Option<ClassicActorRef>);
+type SnkRt = (
+  GraphInterpreter,
+  UpLog,
+  ActorRef<SnkMsg>,
+  TestProbe<SnkMsg>,
+  Arc<AtomicBool>,
+  Option<ActorRef<String>>,
+  Option<ClassicActorRef>,
+);
 struct Harness {
   kit: ActorTestKit,
   sup: StreamSupervisor,
@@ -220,7 +249,9 @@ impl Harness {
         .create_logic_and_materialized_value(0, &cx)
         .expect("plain")
     };
-    self.snk = Some((run_graph(&self.sup, up, logic), up_log, target, probe, auto_ack, None));
+    let interp = run_graph(&self.sup, up, logic);
+    let bridge = resolve_bridge(&self.kit, &self.sup);
+    self.snk = Some((interp, up_log, target, probe, auto_ack, None, Some(bridge)));
   }
   fn next_snk(&mut self) -> SnkMsg {
     let rt = self.snk.as_mut().expect("snk");
@@ -233,6 +264,7 @@ impl Harness {
     wait_async(&self.sup, &mut rt.0);
     if let Some((ev, st)) = expect {
       assert!(rt.2.lock().expect("ev").pop_front() == Some(ev));
+      await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
       self.set_src(st);
     }
   }
@@ -249,6 +281,8 @@ impl Harness {
     s.source_actor_alive = self.src.as_ref().is_some_and(|rt| {
       !rt.0.is_finished() && !matches!(s.source_state.as_str(), "completed" | "failed" | "cancelled")
     });
+    s.source_bridge_alive = self.src.as_ref().and_then(|rt| rt.4.as_ref()).is_some_and(|b| !b.is_terminated());
+    s.sink_bridge_alive = self.snk.as_ref().and_then(|rt| rt.6.as_ref()).is_some_and(|b| !b.is_terminated());
     s.sent_before_ack = false;
     s.reentrant_double_send = false;
     s
@@ -289,7 +323,10 @@ impl Harness {
         }
       },
       | "sourceMatchCompleteImmediately" => self.tell_src(SrcMsg::Immediate, Some((SrcEv::Complete, "completed"))),
-      | "sourceFinishDrain" | "sourceCancelDrop" | "bugSourceLeakActorAfterCancel" => {
+      | "sourceFinishDrain"
+      | "sourceCancelDrop"
+      | "bugSourceLeakActorAfterCancel"
+      | "bugSourceLeakBridgeAfterCancel" => {
         let rt = self.src.as_mut().expect("src");
         if action != "sourceFinishDrain" {
           rt.0.with_stage_context(1, |cx| cx.cancel(IN0, None));
@@ -298,6 +335,7 @@ impl Harness {
         if action == "sourceFinishDrain" {
           assert!(rt.2.lock().expect("ev").pop_front() == Some(SrcEv::Complete));
         }
+        await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
         self.set_src(if action == "sourceFinishDrain" { "completed" } else { "cancelled" });
       },
       | "sourceMatchFailure" => self.tell_src(SrcMsg::Fail("boom".into()), Some((SrcEv::Error, "failed"))),
@@ -317,17 +355,29 @@ impl Harness {
         self.snk_push(());
         self.snap.sink_pending_elem = true;
       },
-      | "sinkUpstreamCompleteDeferred" | "sinkComplete" => {
+      | "sinkUpstreamCompleteDeferred" | "sinkComplete" | "bugSinkLeakBridgeAfterComplete" => {
         let rt = self.snk.as_mut().expect("snk");
         rt.0.with_stage_context(0, |cx| cx.complete(OUT0));
         pump(&self.sup, &mut rt.0);
-        if action == "sinkComplete" {
+        if action != "sinkUpstreamCompleteDeferred" {
+          let bridge = rt.6.clone();
+          await_bridge_stopped(&self.sup, &mut rt.0, bridge.as_ref());
           assert!(matches!(self.next_snk(), SnkMsg::Complete));
           self.snap.sink_terminal_sent_count += 1;
           self.snap.sink_state = "completed".into();
         } else {
           self.snap.sink_completion_pending = true;
         }
+      },
+      | "sinkFail" => {
+        let rt = self.snk.as_mut().expect("snk");
+        rt.0.with_stage_context(0, |cx| cx.fail(OUT0, StreamError::from_message("boom")));
+        pump(&self.sup, &mut rt.0);
+        let bridge = rt.6.clone();
+        await_bridge_stopped(&self.sup, &mut rt.0, bridge.as_ref());
+        assert!(matches!(self.next_snk(), SnkMsg::Failed));
+        self.snap.sink_terminal_sent_count += 1;
+        self.snap.sink_state = "failed".into();
       },
       | "sinkReceiveAck" => self.snk_ack(),
       | "sinkSendElement" | "sinkReentrantAckSerialized" | "bugReentrantDoubleSend" => {
@@ -352,6 +402,7 @@ impl Harness {
           pump(&sup, &mut rt.0);
           rt.1.lock().expect("log").iter().any(|e| matches!(e, InterpreterTestEvent::Cancel { .. })).then_some(())
         });
+        await_bridge_stopped(&sup, &mut rt.0, rt.6.as_ref());
         self.snap.sink_target_alive = false;
         self.snap.sink_state = "cancelled".into();
       },
@@ -398,7 +449,9 @@ impl Harness {
     let events = Arc::default();
     let mut down = StageLogic::new(vec![0], vec![]);
     down.set_in_handler(0, Box::new(Down(Arc::clone(&events))));
-    self.src = Some((run_graph(&self.sup, logic, down), actor, events, ack));
+    let interp = run_graph(&self.sup, logic, down);
+    let bridge = ack.is_some().then(|| resolve_bridge(&self.kit, &self.sup));
+    self.src = Some((interp, actor, events, ack, bridge));
     self.snap.source_state = "running".into();
   }
   fn snk_ack(&mut self) {
@@ -412,6 +465,9 @@ impl Harness {
       self.snap.sink_sent_elems += 1;
       self.snap.sink_state = "awaiting_elem_ack".into();
     } else if self.snap.sink_completion_pending {
+      let rt = self.snk.as_mut().expect("snk");
+      let bridge = rt.6.clone();
+      await_bridge_stopped(&self.sup, &mut rt.0, bridge.as_ref());
       assert!(matches!(self.next_snk(), SnkMsg::Complete));
       self.snap.sink_completion_pending = false;
       self.snap.sink_terminal_sent_count += 1;
@@ -421,24 +477,52 @@ impl Harness {
     }
   }
 }
+fn assert_bridge_leak_divergence(name: &str, idx: usize, action: &str, actual: &Snap, expected: &Snap) {
+  if name == "bugSinkLeakBridgeAfterCompleteTest" {
+    assert_eq!((idx, action), (1, "bugSinkLeakBridgeAfterComplete"));
+    assert!(!actual.sink_bridge_alive && expected.sink_bridge_alive, "{name} expected sink_bridge_alive divergence");
+    let mut adjusted = expected.clone();
+    adjusted.sink_bridge_alive = false;
+    assert_eq!(actual, &adjusted, "{name} diverged on unexpected field");
+  } else if name == "bugSourceLeakBridgeAfterCancelTest" {
+    assert_eq!((idx, action), (2, "bugSourceLeakBridgeAfterCancel"));
+    assert!(
+      !actual.source_bridge_alive && expected.source_bridge_alive,
+      "{name} expected source_bridge_alive divergence"
+    );
+    let mut adjusted = expected.clone();
+    adjusted.source_bridge_alive = false;
+    assert_eq!(actual, &adjusted, "{name} diverged on unexpected field");
+  }
+}
 fn run_suite(json: &str, count: usize, expect_ok: bool) {
   let traces: BTreeMap<String, Vec<Row>> = serde_json::from_str(json).expect("traces");
   assert_eq!(traces.len(), count);
   for (name, rows) in &traces {
     let mut h = Harness::new(name, &rows[0].state);
-    let ok = rows.iter().all(|row| {
+    let mut mismatch = None;
+    for (idx, row) in rows.iter().enumerate() {
       h.step(&row.action);
-      h.observe() == row.state
-    });
+      let actual = h.observe();
+      if actual != row.state {
+        mismatch = Some((idx, row.action.as_str(), actual, &row.state));
+        break;
+      }
+    }
     h.kit.shutdown_test_kit();
-    assert_eq!(ok, expect_ok, "{name} mismatch");
+    if expect_ok {
+      assert!(mismatch.is_none(), "{name} mismatch: {mismatch:?}");
+    } else {
+      let (idx, action, actual, expected) = mismatch.unwrap_or_else(|| panic!("{name} unexpectedly matched"));
+      assert_bridge_leak_divergence(name, idx, action, &actual, expected);
+    }
   }
 }
 #[test]
 fn stream_typed_actor_source_sink_replays_all_positive_traces() {
-  run_suite(include_str!("stream_typed_actor_source_sink_traces.json"), 9, true);
+  run_suite(include_str!("stream_typed_actor_source_sink_traces.json"), 10, true);
 }
 #[test]
 fn stream_typed_actor_source_sink_rejects_each_mutant() {
-  run_suite(include_str!("stream_typed_actor_source_sink_bug_runs_traces.json"), 5, false);
+  run_suite(include_str!("stream_typed_actor_source_sink_bug_runs_traces.json"), 7, false);
 }

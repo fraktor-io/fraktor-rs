@@ -34,6 +34,8 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, StageLogic},
 };
 
+const DELIVERY_MAILBOX: &str = "pekko.actor.mailbox.unbounded-queue-based";
+
 static DELIVERY_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 pub(crate) struct TypedDeliveryActor<M> {
@@ -69,7 +71,8 @@ impl<M: Any + Clone + Send + Sync + 'static> TypedDeliveryActor<M> {
     let watch = target.classic_ref();
     let id = DELIVERY_COUNTER.fetch_add(1, Ordering::Relaxed);
     let name = format!("StreamTypedDelivery-{id}");
-    let props = Props::new(move || Self { target: target.clone(), watch: watch.clone() });
+    let props =
+      Props::new(move || Self { target: target.clone(), watch: watch.clone() }).with_mailbox(DELIVERY_MAILBOX);
     supervisor.system().system_actor_of(props, &name).map_err(StreamError::from_error)
   }
 
