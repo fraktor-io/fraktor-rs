@@ -45,6 +45,7 @@ use fraktor_stream_kernel::kernel::{
   error::WatchedActorTerminatedError,
   supervision::SupervisionDecider,
 };
+use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use support::{ActorProbe, ActorStreamProbe, TestSystem, TestTime};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +61,48 @@ impl fmt::Display for BoomError {
 }
 
 impl Error for BoomError {}
+
+#[derive(Clone, Debug)]
+struct InnerCause(String);
+
+impl fmt::Display for InnerCause {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(&self.0)
+  }
+}
+
+impl Error for InnerCause {}
+
+#[derive(Clone, Debug)]
+struct ChainedBoomError {
+  message: String,
+  source: InnerCause,
+}
+
+impl fmt::Display for ChainedBoomError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(&self.message)
+  }
+}
+
+impl Error for ChainedBoomError {
+  fn source(&self) -> Option<&(dyn Error + 'static)> {
+    Some(&self.source)
+  }
+}
+
+struct FailWithChainedError;
+
+impl Actor for FailWithChainedError {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(&n) = message.downcast_ref::<i32>() {
+      let self_ref = context.self_ref().clone();
+      let error = ChainedBoomError { message: format!("Outer boom for {n}!"), source: InnerCause(format!("root {n}")) };
+      context.sender().tell(Status::failure(error), self_ref);
+    }
+    Ok(())
+  }
+}
 
 struct Replier;
 
@@ -390,4 +433,54 @@ fn should_handle_cancel_properly() {
   probe.expect_request();
   probe.cancel();
   probe.expect_cancellation();
+}
+
+#[test]
+fn preserve_failure_cause_and_source_chain() {
+  let (mut system, supervisor) = TestSystem::start("FlowAskSpec-failure-cause");
+  let failing =
+    system.actor_of_named(Props::new(|| FailWithChainedError), "chainedFailureReplier").expect("chainedFailureReplier");
+  let mut probe = ActorStreamProbe::<i32, Reply>::flow(
+    &supervisor,
+    Box::new(AskStage::<i32, Reply>::new(4, failing, default_timeout())),
+    &Attributes::none(),
+  );
+  probe.request(10);
+  probe.expect_request().send_next(1);
+  let error = probe.expect_error();
+  let outer = error.downcast_ref::<ChainedBoomError>().expect("expected ChainedBoomError via downcast_ref");
+  assert_eq!(outer.message, "Outer boom for 1!");
+  let inner = error
+    .source()
+    .and_then(|source| source.downcast_ref::<InnerCause>())
+    .expect("expected InnerCause in error source chain");
+  assert_eq!(inner.0, "root 1");
+  assert_eq!(error.to_string(), "Outer boom for 1!");
+}
+
+#[test]
+fn typed_supervision_matches_original_ask_failure_type() {
+  let (mut system, supervisor) = TestSystem::start("FlowAskSpec-typed-supervision");
+  let fails_on_2 = system.actor_of_named(Props::new(|| FailOn(2)), "typedFailureReplier").expect("typedFailureReplier");
+  let decider = SupervisionDecider::new(|error| {
+    if error.downcast_ref::<BoomError>().is_some() {
+      SupervisionDirective::Resume
+    } else {
+      SupervisionDirective::Stop
+    }
+  });
+  let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(decider));
+  let mut probe = ActorStreamProbe::<i32, Reply>::flow(
+    &supervisor,
+    Box::new(AskStage::<i32, Reply>::new(4, fails_on_2, default_timeout())),
+    &attrs,
+  );
+  probe.request(10);
+  for n in 1..=3 {
+    probe.expect_request().send_next(n);
+  }
+  probe.send_complete();
+  probe.expect_next(Reply(1));
+  probe.expect_next(Reply(3));
+  probe.expect_complete();
 }
