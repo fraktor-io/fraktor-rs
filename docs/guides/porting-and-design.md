@@ -1,137 +1,139 @@
-# Pekko v2.0.0 移植・設計・型の写し方
+# Porting, Design, and Type Mapping from Apache Pekko v2.0.0
 
-`fraktor-rs` における Apache Pekko v2.0.0 からの移植原則、型の対応、モジュール設計、着手前の確認事項をまとめる。
-意味論優先の基本決定は [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md)、個別パターンの前例は [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md) を正本とする。
+English | [日本語](porting-and-design.ja.md)
 
-## 1. 原典の参照方法
+This guide defines the porting principles, type mappings, module design rules, and pre-work checks for porting Apache Pekko v2.0.0 to `fraktor-rs`.
+For the foundational semantics-first decision, see [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md). For documented precedents on individual patterns, see [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md).
 
-- 原典は Apache Pekko **v2.0.0** である。ローカルの Pekko リポジトリ作業ツリーが別バージョン（例：`v1.7.1`）を指していることがあるため、必ず `git -C <pekko-repo> show v2.0.0:<path>` で v2.0.0 の内容と行番号を確認する。別バージョンの行番号を v2.0.0 として記載しない。
-  - 出どころ：開発記録（2026-11-27、`v1.7.1` 作業ツリーとの取り違え防止）
-- コードの読み取りと実際の実行結果が食い違うことがあるため、迷う場合は原典を実行して振る舞いを実測する。
-  - 出どころ：オーナー原則・開発記録（2026-12-06）
+## 1. Referencing Upstream Sources
 
-## 2. Pekko 互換の原則と拡張（`extends Pekko`）
+- The upstream reference is Apache Pekko **v2.0.0**. Because a local Pekko checkout may point to another version (such as `v1.7.1`), always inspect v2.0.0 contents and line numbers with `git -C <pekko-repo> show v2.0.0:<path>`. Never cite line numbers from another version as v2.0.0.
+  - Source: Development log (2026-11-27, preventing mix-ups with a `v1.7.1` working tree).
+- Static reading can diverge from runtime behavior; when in doubt, run upstream Pekko and measure the actual behavior.
+  - Source: Owner principle and development log (2026-12-06).
 
-- 既定の振る舞いは Pekko v2.0.0 の観察できる振る舞いと同一に保つ。設計の選択肢や承認案に、既定の振る舞いを変える案を並べない（作り直し・検査の追加・試験の除外・性能最適化も同様）。
-- 互換性を保ったままの拡張（新しい API・設定・利用者が選んで使う補助）や調整は選択肢に含めてよい。
-- 各選択肢には Pekko 互換への影響を 1 行で記載し、根拠として原典の `file:line` または原典での実行観測を添える。拡張案には「既定の振る舞いが原典と同一であること」「拡張を使わない利用者から見て何も変わらないこと」の根拠を添える。
-- Rust や `no_std` の制約により既定の互換を保てない場合は、制約と代替案を示してオーナーの判断を求める。「環境の違い」として記録できるのは、オーナーが承認した範囲に限る。差異の記録には原典の位置と承認の根拠を添える。[差異の記録方法](../pekko-differences/README.md)
-  - 出どころ：オーナー（2026-12-06「どんな選択肢をとってもPekko互換の目的を壊したらダメです」「fraktor-rs extends Pekkoならよいです。互換性があってさらなる拡張や調整ならよいです」）
+## 2. Pekko Compatibility and Extensions (`extends Pekko`)
 
-## 3. 失敗・`null`・例外の型の写し方
+- Keep default observable behavior identical to Apache Pekko v2.0.0. Never propose options that alter default behavior in design choices or approval proposals (including rewrites, added checks, test exclusions, and performance optimizations).
+- Extensions that preserve compatibility (new APIs, opt-in configuration, optional helpers) and compatible adjustments are allowed.
+- For every design option, include a one-line statement of its impact on Pekko compatibility backed by an upstream `file:line` citation or upstream runtime observation. For extension proposals, document why default behavior remains identical to upstream and why users who do not opt in see no change.
+- When Rust or `no_std` constraints make default compatibility impossible, present the constraint and alternatives for owner approval. Record an entry as an "environment difference" only within the owner-approved scope, citing both the upstream location and the approval record. See [Recording Differences](../pekko-differences/README.md).
+  - Source: Owner (2026-12-06).
 
-### 3.1 Scala / Java の型と Rust の型の対応
+## 3. Mapping Failure, `null`, and Exceptions to Rust Types
 
-- `Either[L, R]` → `Result<R, L>`（左右が入れ替わり、`Left` が `Err`）
-- `Try[T]` → `Result<T, E>`
-- `Future[T]` の失敗 → 完了値の `Result` の `Err`
-- `Option[T]` → `Option<T>`
-- `null` になり得る値 → `Option<T>`
-  - 出どころ：オーナー（2026-12-06、原典の失敗の型の写し方）
+### 3.1 Scala / Java to Rust Type Mapping
 
-### 3.2 `null` になり得る型と `null` 判定
+- `Either[L, R]` -> `Result<R, L>` (sides swap; `Left` maps to `Err`)
+- `Try[T]` -> `Result<T, E>`
+- Failed `Future[T]` -> `Err` of the completion `Result`
+- `Option[T]` -> `Option<T>`
+- Nullable values -> `Option<T>`
+  - Source: Owner (2026-12-06).
 
-- 原典で `null` になり得る値（引数・戻り値・フィールド）は、Rust で必ず `Option<T>` で表す。番兵値・空文字・既定値で代用しない。既存コードで代用している箇所を見つけたら、修正するか issue に切り出す。
-  - 出どころ：オーナー（2026-12-06「nullになり得るデータ型は必ずOption型にせよ」）
-- 原典の `null` の扱い（`null` を渡す・返す・拒否する）は JVM 固有として除外しない。`Option::None` に対応させ、`None` の場面で原典と同じ振る舞い（拒否・空扱い・既定値）を試験として移す。
-  - 出どころ：オーナー（2026-12-06「null判定は、OptionのNoneに置換え可能だろが」）
+### 3.2 Nullable Types and `null` Checks
 
-### 3.3 例外は `panic` か `Result` に対応させる
+- Always represent values that can be `null` upstream (parameters, return values, fields) as `Option<T>` in Rust. Never substitute sentinel values, empty strings, or defaults. If existing code uses a substitute, fix it or open an issue.
+  - Source: Owner (2026-12-06).
+- Do not exclude upstream `null` handling (passing, returning, or rejecting `null`) as JVM-specific. Map `null` to `Option::None` and port tests verifying the same behavior for `None` (rejection, empty handling, or default value).
+  - Source: Owner (2026-12-06).
 
-- 原典が投げる**回復不能な例外**（前提条件違反＝バグ：`IllegalArgumentException`・`IllegalStateException`・`require` 失敗・`NullPointerException`・到達不可）は Rust の `panic`（`assert!`・`panic!`・`unreachable!`）に対応させる。
-- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）は `Result` の `Err` に対応させる。
-- 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外せず、`#[should_panic]` または `Err` を検証する試験として移すか、型で起こり得ないこと（`Option`・符号なし型など）の根拠を付けて扱う。
-  - 出どころ：オーナー（2026-12-06「Java,Scalaの場合はpanicが特定の例外になっています」、`j5ik2o/ai-tools` error-handling guidelines）
+### 3.3 Mapping Exceptions to `panic` or `Result`
 
-### 3.4 公開 API 境界の `Option` / `Result`
+- Map **unrecoverable exceptions** thrown upstream (precondition violations / bugs: `IllegalArgumentException`, `IllegalStateException`, `require` failures, `NullPointerException`, unreachable states) to Rust `panic` (`assert!`, `panic!`, `unreachable!`).
+- Map **recoverable failures** (external causes, input errors, `Future` failures, `Either::Left`, returned failure values) to `Result::Err`.
+- Do not exclude upstream "throws exception" cases as JVM-specific; port them as `#[should_panic]` or `Err` assertions, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers).
+  - Source: Owner (2026-12-06), `j5ik2o/ai-tools` error-handling guidelines.
 
-- 型の境界面（公開 API）に現れる `Option` と `Result` の形は、原典の「`null` になり得る・失敗の返し方」と一致させる。
-  - 出どころ：オーナー（2026-12-06「各型の境界面に現れるデータ型でOption型が必要なものは早急に直さないとね」「Result型も同じ」）
+### 3.4 `Option` and `Result` at Public API Boundaries
 
-## 4. Java・Scala 固有ケースの除外基準
+- Ensure `Option` and `Result` signatures across public API boundaries match upstream nullability and failure-reporting semantics.
+  - Source: Owner (2026-12-06).
 
-- Pekko どおりに写せるものは、JVM・Scala の癖であっても伺わずにそのまま写す。
-  - 出どころ：オーナー（2026-11-26、オーナー承認、`docs/decisions/pekko-semantics-first.md`）
-- Java・Scala 固有のケースを除外申請・記録するときは、ケースごとに次の 3 点を必ず明記する。
-  1. そのケースが守る目的（利用者に約束する振る舞い）
-  2. Rust でその目的をどう達成しているか（型で起こり得ない・別の試験が見ている等、根拠となるファイルと行）
-  3. 穴が残る場合の代替試験（`compile_fail` 試験など）
-- (3) が必要であるにもかかわらず代替案が無い場合は、除外にしない。
-  - 出どころ：オーナー（2026-12-06「目的が達成できるなら、Java/Scala固有は外してもよい。達成できない穴ができるなら、代替案が必要」）
-- 除外を台帳に反映する前に、ケースごとにオーナーの承認を得る。[台帳の除外規則](porting-rules.ja.md#台帳とゴール)
+## 4. Criteria for Excluding Java / Scala-Specific Cases
 
-## 5. 状態遷移のレシーバの形
+- Port anything representable in Rust faithfully without asking, even when it is a JVM or Scala quirk.
+  - Source: Owner (2026-11-26, owner approval, `docs/decisions/pekko-semantics-first.md`).
+- When requesting or recording an exclusion for a Java/Scala-specific case, explicitly state all three items per case:
+  1. The goal the case protects (the behavior promised to users).
+  2. How Rust achieves that goal (unrepresentable in types, covered by another test, etc., with file and line evidence).
+  3. An alternative test (such as a `compile_fail` test) if any gap remains.
+- If item (3) is required and no alternative exists, do not exclude the case.
+  - Source: Owner (2026-12-06).
+- Obtain owner approval per case before recording exclusions in the ledger. See [Ledger Exclusion Rules](porting-rules.md#ledger-and-goals).
 
-- 値オブジェクトの状態遷移は `&mut self` が目標だが、Pekko（Scala）からそのまま写した結果が `&self` で新しい値を返す不変スタイルになっていてもよい。
-- 切り出しや移植の PR で形を変えるために振る舞いを変えない。Rust らしい形への最適化は着地後に別タスクで行う。
-  - 出どころ：オーナー（2026-12-07「Pekkoからそのまま写すと&mut selfではなく&selfでScala的Immutableになっているかも。これは仕方ないです。着地してから、随時Rustらしく最適化すればいい」）
+## 5. Receiver Shape for State Transitions
 
-## 6. モジュール構造・命名・境界・構造規約
+- `&mut self` is the target receiver shape for value-object state transitions, but an immutable `&self` style returning a new value (ported directly from Scala) is acceptable.
+- Never alter behavior just to change receiver shape during extraction or porting PRs. Optimize toward idiomatic Rust in a separate task after landing.
+  - Source: Owner (2026-12-07).
 
-- **低結合・高凝集**。Pekko v2.0.0 のパッケージ構成を確認し、Rust のファイルを責務ごとのモジュールにまとめる。モジュール間の依存は少なくし、向きを一方向に保つ。
-  - 出どころ：オーナー（2026-12-04「なんでもかんでもフラットに置くのはやめて。低結合高凝集まもって」）
-- **ファイル・ディレクトリ名**：Pekko の名前を写す場合でも、Rust のモジュールファイル名・ディレクトリ名は `snake_case` の小文字にする（例：`Logging/` ではなく `logging/`）。
-  - 出どころ：オーナー（2026-12-05、`kernel/actor/Logging/` に関する指摘）
-- **1 型 1 ファイル・再エクスポート・`syn-check`**：
-  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
-  - 再エクスポートは利用者向けの公開面であり、crate 内部のコード・試験・`tools` は定義元の crate のパスから直接参照する。許可されるのは末端モジュールの直属の親による `mod x; pub use x::X;` のみ（#1045）。
-  - `syn-check` に抑制コメントの仕組みは無い（#1044）。`// syn-check: allow(...)` 等の抑制コメントはルール違反となるため、構造を直して対応する。
-  - モジュールを再配置する PR では、呼び出し元を新しい定義元へ移す。旧パスだけを残す `pub use` や委譲用の互換シムは置かない。
-  - 出どころ：オーナー（2026-12-04・2026-12-05、#1044・#1045）
-- **Port & Adaptor と crate 構成**：
-  - actor 層は `fraktor-actor-port`（`no_std`）、`fraktor-actor-kernel-domain`（`no_std`、外部を含む一切の依存を持たない純粋ドメインモデル）、`fraktor-actor-kernel`（`no_std`、ワークスペース内依存は port と kernel-domain のみ）、`fraktor-actor-adaptor-std`・`fraktor-actor-adaptor-tokio`（ワークスペース内依存は port のみ）、および利用者向けバンドル `fraktor-actor` の構成を守る。adaptor は kernel を知らず駆動しない。
-  - typed 層は `fraktor-actor-typed`（`no_std`、ワークスペース内依存は port・kernel・typed-domain・kernel-domain）と `fraktor-testkit-typed`（`std`）に分かれる。classic 試験基盤は `fraktor-testkit`（`std`）が担う。`fraktor-testkit-typed` は `fraktor-testkit` に依存できる。
-  - typed と typed testkit は `fraktor_actor_kernel_domain::actor` の公開値オブジェクトを定義元から参照する（#2163、オーナー裁定）。kernel 内部の判定は kernel 側で使う。Cargo の依存方向に加え、`tools/actor-architecture` がソースの参照先を検査する。bundle は dev-dependency も含めて kernel-domain に直接依存しない。
-  - 機械検査の `scripts/check_crate_dependencies.py` の許可リスト（`ALLOWED`）はワークスペース内部 crate（`fraktor-*` / path 依存）間の依存方向を対象とし、外部 crate は `fraktor-actor-kernel-domain` の全面禁止および `port` / `kernel` 系のロギングファサード禁止を除き対象外である。
-  - OS や実行環境に依存する機能は port のトレイトで定義し、adaptor で実装する。たとえば乱数は kernel から port 経由で取得する。実装のない環境に合わせて固定値に置き換えない。
-  - 出どころ：オーナー（2026-12-04・2026-12-05、#931、`docs/design/issue-931-crate-split.md`、`docs/design/actor-typed-plan.md`）
-- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-kernel-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.md#1-位置づけと対象範囲)
-- **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
-- **試験専用の処理・迂回コードの禁止**：
-  - `kernel`・`port`・`adaptor`・`testkit` を含む製品コードに、試験専用の実行処理や迂回コードを置かない。試験だけが読む公開 API、試験専用の Cargo feature、実行の途中で止めるためだけの型引数も追加しない。
-  - 試験の実装は独立した試験ファイルに置く。本体ファイルの `#[cfg(test)]` は、その試験ファイルを参照するモジュール宣言に使う。差し替えや観測は試験ファイル内か、本番の port を通じて行う。[Rust 構造規約](coding-rules.ja.md)・[PR #1022](https://github.com/fraktor-io/fraktor-rs/pull/1022)
-  - 並行処理の途中に試験用の停止処理を置けない場合の MBT は、[観測可能な境界での照合](testing-and-verification.md#観測可能な境界で並行処理を照合する)に従う。
-- **`lib` 内試験の同期プリミティブ**：
-  - `fraktor-actor` 等の `lib` 内の単体試験（`*_mbt_test.rs` 等）で Mutex が必要な場合、`std::sync::Mutex` を使うと `syn-check` の `cfg-std-forbid` に抵触するため `spin::Mutex` を使う。
-  - 出どころ：開発記録（2026-12-04、#718・#843）
-- **組み込み（`thumbv7em`・`embassy`）の検証範囲**：
-  - 組み込み実機基盤が整うまでは、Mac 上で確認できる範囲（`std` テストおよび `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`）で検証し、実機検証をブロッカーにしない。
-  - 出どころ：オーナー（2026-11-30、#263 ほか）
+## 6. Module Structure, Naming, Boundaries, and Structural Rules
 
-## 7. 着手前の事前洗い出し
+- **Low coupling, high cohesion**: Follow Apache Pekko v2.0.0's package layout and group Rust files into responsibility-focused modules. Keep inter-module dependencies minimal and unidirectional.
+  - Source: Owner (2026-12-04).
+- **File and directory names**: Even when mirroring Pekko names, keep Rust module file and directory names lowercase `snake_case` (for example, `logging/`, not `Logging/`).
+  - Source: Owner (2026-12-05, feedback on `kernel/actor/Logging/`).
+- **One type per file, re-exports, and `syn-check`**:
+  - See [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping) and [syn-check definitions](../../tools/syn-check/README.md) for structural checks.
+  - Re-exports form the user-facing surface; internal crate code, tests, and `tools` must import directly from the defining crate path. Only a direct parent wiring a leaf module via `mod x; pub use x::X;` is allowed (#1045).
+  - `syn-check` has no suppression mechanism (#1044). Comments such as `// syn-check: allow(...)` are themselves violations; fix the structure instead.
+  - When relocating modules, update callers to the new defining path in the same PR. Do not leave compatibility `pub use` re-exports or forwarding shims for old paths.
+  - Source: Owner (2026-12-04, 2026-12-05; #1044, #1045).
+- **Port & Adaptor and crate layout**:
+  - The actor layer enforces strict boundaries across `fraktor-actor-port` (`no_std`), `fraktor-actor-kernel-domain` (`no_std`, pure domain model with zero external or workspace dependencies), `fraktor-actor-kernel` (`no_std`, workspace deps limited to `port` and `kernel-domain`), `fraktor-actor-adaptor-std` and `fraktor-actor-adaptor-tokio` (workspace deps limited to `port` only), and the user-facing bundle `fraktor-actor`. Adaptors neither know nor drive the kernel.
+  - The typed layer splits into `fraktor-actor-typed` (`no_std`, workspace deps: `port`, `kernel`, `typed-domain`, `kernel-domain`) and `fraktor-testkit-typed` (`std`). Classic test infrastructure lives in `fraktor-testkit` (`std`), which `fraktor-testkit-typed` may depend on.
+  - `typed` and `testkit-typed` import public value objects in `fraktor_actor_kernel_domain::actor` from their defining crate (#2163, owner ruling). Kernel-internal decision logic stays on the kernel side. In addition to Cargo dependency checks, `tools/actor-architecture` verifies source import targets. The bundle crate never depends directly on `kernel-domain`, including in dev-dependencies.
+  - The allowlist (`ALLOWED`) in `scripts/check_crate_dependencies.py` governs workspace-internal (`fraktor-*` / path) dependency directions; external crates are checked separately via the zero-dependency rule on `fraktor-actor-kernel-domain` and the logging-facade prohibition on `port` and `kernel`.
+  - Define OS- or runtime-dependent capabilities as traits in `port` and implement them in `adaptor`. For example, the kernel obtains randomness through `port` rather than substituting fixed constants for unsupported environments.
+  - Source: Owner (2026-12-04, 2026-12-05; #931, `docs/design/issue-931-crate-split.md`, `docs/design/actor-typed-plan.md`).
+- **Domain object placement**: Place actor-kernel domain primitives and entities in `fraktor-actor-kernel-domain`, encapsulating invariants and decision logic in types. Start migrations with domain primitives. Obtain owner approval before introducing a new domain service. Add Lean 4 proofs in the same PR as any added or moved domain object. See [Lean 4 Scope](lean-aeneas.md#1-role-and-scope).
+- **External crate dependencies**: Do not add dependencies when existing types and the standard library suffice. Never add `parking_lot`. Prefer `LockCell` in `fraktor-actor-port` or `std::sync` in `std` adaptors.
+- **No test-only code or bypass hooks in production crates**:
+  - Never add test-only execution paths or bypasses to production crates (`kernel`, `port`, `adaptor`, `testkit`). Never add public APIs read only by tests, test-only Cargo features, or type parameters solely for pausing mid-execution.
+  - Place test implementations in separate test files; keep `#[cfg(test)]` in production files strictly to module declarations referencing those test files. Perform substitution and observation inside test files or through production ports. See [Rust Coding Rules](coding-rules.md) and [PR #1022](https://github.com/fraktor-io/fraktor-rs/pull/1022).
+  - For concurrent primitives that cannot be paused mid-operation without altering production code, see [Matching Concurrency at Observable Boundaries](testing-and-verification.md#matching-concurrency-at-observable-boundaries).
+- **Synchronization primitives in `lib` unit tests**:
+  - When unit tests inside `lib` (such as `*_mbt_test.rs` in `fraktor-actor`) need a mutex, use `spin::Mutex` rather than `std::sync::Mutex`, which triggers `syn-check` `cfg-std-forbid`.
+  - Source: Development log (2026-12-04, #718, #843).
+- **Embedded (`thumbv7em` / `embassy`) verification scope**:
+  - Until embedded hardware CI is in place, verify what is checkable on macOS (`std` tests plus `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`); do not treat physical hardware runs as a blocker.
+  - Source: Owner (2026-11-30, #263 and related).
 
-修正・実装に着手する前に次の 3 点を洗い出し、PR 本文の「影響範囲」に記載する。
+## 7. Pre-Work Scoping Checklist
 
-1. **原典 Spec の全ケース確認**：対象機能の Pekko v2.0.0 Spec のケースをすべて挙げ、移植済みか・今回移すかを決める（実装より先に原典の試験を RED で移す）。
-2. **同じ根・同じ形の兄弟経路**：同じ関数の呼び元、同じロック・再入・終了経路、同じ API の兄弟を挙げ、今回の PR に含めるか着手時点で別 issue に切り出すかを決める。
-3. **CI・ワークフロー・運用の影響見積り**：CI や運用スクリプトを変更する場合は、起動条件・1 時間あたりの起動回数・他 workflow・マージキュー・ボットとの絡みを見積もる。
+Before writing code, audit these three areas and record the findings in the PR's blast-radius section:
 
-- 出どころ：オーナー（2026-12-06「芋づる式に問題が露呈するのは事前の考慮が無かったから」）
+1. **Full upstream Spec case inventory**: List every case in the relevant Pekko v2.0.0 Spec and decide which are already ported vs. ported in this PR (port upstream tests RED before implementing).
+2. **Sibling paths sharing the same root or shape**: List callers of the same function, sibling lock/reentrancy/shutdown paths, and sibling APIs, deciding upfront which belong in this PR vs. separate issues.
+3. **CI, workflow, and operational impact**: For CI or script changes, estimate trigger conditions, hourly run rate, interactions with other workflows, merge queue impact, and bot behavior.
 
-## 8. `docs/pekko-differences/` の運用
+- Source: Owner (2026-12-06).
 
-基本規則は [docs/pekko-differences/README.md](../pekko-differences/README.md) 冒頭の 4 ルールを正本とする。
+## 8. Managing `docs/pekko-differences/`
 
-- `docs/pekko-differences/<issue>-<slug>.yaml` に「一時的」のエントリを追加する PR は、同じ PR 内で戻すか、すぐ後に続く issue（番号）で戻す道筋を PR 本文とファイルに明記する。戻す道筋の無い一時的なずれは追加しない。
-- 一時的なずれを戻す作業は bug と同じ扱いとし、新しい移植より優先する。
-- 原典どおりに直したら、同じ PR で `status: closed` を残さず該当する `docs/pekko-differences/<file>.yaml` を削除する（履歴は Git に任せる。`AGENTS.md`）。
-- Rust で同じ振る舞いを作れる差を「承認待ち」「許された差」と書かず、「原典と違う。直すのは #N、原典の行はここ」と記録して原典どおりに寄せる。
-  - 出どころ：オーナー（2026-11-28）、オーナー（2026-11-28・2026-12-07）
+The four rules at the top of [docs/pekko-differences/README.md](../pekko-differences/README.md) are authoritative.
 
-## 9. GPL 系のコードと依存を入れない
+- Any PR adding a temporary entry in `docs/pekko-differences/<issue>-<slug>.yaml` must specify the path back to upstream parity (either within the same PR or via an immediate follow-up issue number) in both the PR body and the YAML file. Never add a temporary divergence without a remediation path.
+- Resolving temporary divergences carries the same priority as bug fixes and takes precedence over new porting work.
+- Once behavior matches upstream, delete the corresponding `docs/pekko-differences/<file>.yaml` in the same PR without leaving `status: closed` (Git preserves history; see `AGENTS.md`).
+- Never label a difference that Rust can faithfully reproduce as "pending approval" or "permitted difference"; record it as diverging from upstream with the fixing issue `#N` and upstream line citation, and converge to upstream behavior.
+  - Source: Owner (2026-11-28, 2026-12-07).
 
-- **根拠にしてよい資料**は、Apache Pekko v2.0.0（Apache-2.0）のソース・Spec・文書と、その公開の振る舞い、Rust の標準ライブラリと依存 crate の公開 API の文書に限る。Pekko v2.0.0 の `LICENSE` と `NOTICE` には GPL 系の第三者コードは無い（2026-12-13 に `git -C <pekko-repo> show v2.0.0:LICENSE` と `NOTICE` で GPL・Classpath の語が無いことを確かめた）。
-- 実装する担当は JDK や GPL 系の実装のソースを読まない。根拠は前の項の資料に限る。
-- **写さない・移さないコード**は、GPL・LGPL・AGPL のライセンスのコードである。OpenJDK のソース（GPLv2 に Classpath Exception を付けたもの）を含む。Classpath Exception は JDK にリンクするプログラムのための例外で、JDK のソースを写してよいという許可ではない。禁止する形は次のとおり。
-  1. 文やコメントをそのまま写す。
-  2. Java などのコードを、行の並び・変数名・分岐の形を保ったまま Rust に書き換える（逐語的な移植）。
-  3. 実装を写した設計メモや差分を経由して取り込む。
-- Pekko v2.0.0 が呼んでいる・名指ししている JDK の公開 API の名前（クラス名・メソッド名）は、原典の `file:line` を示せばそのまま使ってよい。
-- **レビューで見る兆し**。次のどれかを見つけたら「出どころを調べる候補」として指摘する。決めつけず、書き手には Pekko v2.0.0 の `file:line` か公開 API の文書で出どころを示すよう求める。示せれば指摘は閉じる。
-  1. Pekko v2.0.0 に無い JDK のクラス名・メソッド名・内部のフィールド名を、そのまま型名・関数名・フィールド名に使っている。
-  2. Pekko に無い JDK の実装の注釈を訳したような言い回しがある（実装の内部の手順を Java の型名やフィールド名で説明しているなど）。
-  3. `@author` の行、Oracle や Sun Microsystems の著作権の行、GPL や Classpath Exception の文言がある。
-  4. 出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈・コミットメッセージ・PR 本文がある。
-- 写したと分かったら、その差分を取り込まずにオーナーに知らせる。書き直しは、写したコードを見ていない担当が公開の仕様と観測できる振る舞いから行う。
-- **依存**。新しい外部 crate や npm パッケージに、GPL・LGPL・AGPL でしか使えないものを入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように、`OR` で許容されるライセンスを選べる式は入れてよい。依存を足す PR と、既存の依存の版を上げる PR では、`Cargo.lock` と `package-lock.json` の差分で新しく入る版（間接依存を含む）ごとに、crates.io や npm の `license` の欄を確かめて PR 本文に書く。版を上げるとライセンスが変わることがあり、許容ライセンスの直接依存が GPL 系の間接依存を連れてくることもあるからである。MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り自分たちのコードに及ばないので、入れてよい。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は、改変にあたるので入れる前にオーナーに諮る。Rust 依存のライセンスは `deny.toml`（`licenses.allow` のみ検査、GPL・LGPL・AGPL は含まない）と `cargo deny check licenses`（`scripts/check_cargo_deny_licenses.py`、`scripts/check_pr.sh` / CI `fast-gates`）で、追跡している全 `Cargo.lock` に対して機械検査する（#2675）。npm 依存とパッチの改変有無はレビューで見る。
-  - 出どころ：オーナー（2026-12-13「コーディングガイドラインに GPL 禁止と書けばレビューボットも助言してくれるかも」「新天地にはGPL依存は持ち越せません」）
+## 9. Clean-Room Policy: No GPL-Family Code or Dependencies
+
+- **Permitted reference sources** are strictly limited to Apache Pekko v2.0.0 (Apache-2.0) sources, specs, docs, and observable public behavior, plus the Rust standard library and public API documentation of dependencies. Pekko v2.0.0 `LICENSE` and `NOTICE` contain no GPL-family third-party code (verified on 2026-12-13 via `git -C <pekko-repo> show v2.0.0:LICENSE` and `NOTICE`).
+- Implementers must not read JDK or GPL-family implementation sources; ground all work strictly in the sources above.
+- **Prohibited code**: Never copy or port code licensed under GPL, LGPL, or AGPL, including OpenJDK sources (GPLv2 with Classpath Exception). The Classpath Exception permits linking against the JDK; it does not permit copying JDK source code. Prohibited practices include:
+  1. Copying statements or comments verbatim.
+  2. Translating Java or other code into Rust while preserving line order, variable names, or branch structure (verbatim translation).
+  3. Indirectly importing copied implementations through design notes or diffs.
+- Public JDK API names (class names and method names) explicitly called or named by Pekko v2.0.0 may be used when backed by an upstream `file:line` citation.
+- **Review indicators**: Flag any of the following as an "origin-check candidate" without presuming guilt; ask the author to cite Pekko v2.0.0 `file:line` or public API docs, and close the comment once verified:
+  1. Type, function, or field names matching JDK internal class/method/field names absent from Pekko v2.0.0.
+  2. Comments resembling translations of JDK implementation comments (e.g., explaining internal steps using Java type or field names absent from Pekko).
+  3. `@author` lines, Oracle or Sun Microsystems copyright notices, or GPL / Classpath Exception wording.
+  4. Comments, commit messages, or PR descriptions citing JDK `.java` source paths or URLs.
+- If copying is confirmed, do not merge the diff; notify the owner. Reimplementation must be performed from public specs and observable behavior by someone who has not viewed the copied code.
+- **Dependencies**: Never add a Cargo crate or npm package licensed exclusively under GPL, LGPL, or AGPL. Dual-licensed expressions with an approved `OR` option (such as `MIT OR Apache-2.0 OR LGPL-2.1-or-later`) are permitted. In any PR adding dependencies or bumping versions, verify the `license` field on crates.io or npm for every newly introduced version (including transitive dependencies) in the `Cargo.lock` / `package-lock.json` diff and document it in the PR body, because version bumps can change licenses or pull in GPL transitive dependencies. `MPL-2.0` is file-level copyleft and is permitted when used unmodified; modifying an `MPL-2.0` dependency via `patches/` (`patch-package`) or Cargo `[patch]` requires owner approval beforehand. Rust dependency licenses are mechanically checked via `deny.toml` (`licenses.allow` only, excluding GPL/LGPL/AGPL) and `cargo deny check licenses` (`scripts/check_cargo_deny_licenses.py`, `scripts/check_pr.sh`, and CI `fast-gates`) across every tracked `Cargo.lock` (#2675). npm dependencies and patch modifications are verified in review.
+  - Source: Owner (2026-12-13).
