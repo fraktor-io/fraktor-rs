@@ -421,6 +421,37 @@ pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::peer_ui
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::kind(&self) -> InboundPacketKind	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::lane(&self) -> StreamId	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::new(origin_uid: u64, lane: StreamId, kind: InboundPacketKind, propagate_harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::origin_uid(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundPacket::propagate_harmless(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck::can_reply(policy: QuarantineOriginPolicy, packet: &InboundPacket) -> bool	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck::check(policy: QuarantineOriginPolicy, envelope: InboundQuarantineEnvelope) -> InboundQuarantineDecision	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::delivered(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::envelope(&self) -> &InboundQuarantineEnvelope	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::new(envelope: InboundQuarantineEnvelope, delivered: bool, replied: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision::replied(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::current(packet: InboundPacket) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::detach(self, policy: QuarantineOriginPolicy) -> Self	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::new(packet: InboundPacket, origin: InboundEnvelopeOrigin) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::origin(&self) -> InboundEnvelopeOrigin	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope::packet(&self) -> &InboundPacket	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::harmless(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::incarnation(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::known(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::new(remove_after: u32) -> Self	remote-quarantine-runtime
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::notice(&self) -> QuarantineNotice	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::parked_frame(&self) -> Option<&InboundQuarantineEnvelope>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::quarantined(&self) -> &BTreeSet<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_armed(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::streams(&self) -> QuarantineStreamState	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::uid(&self) -> Option<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::unused_ticks(&self) -> u32	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_harmless(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_known(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::is_quarantined(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy::new(known: bool, quarantined: bool, harmless: bool) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
@@ -999,6 +1030,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
+pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1184,6 +1216,11 @@ pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::InboundPacketKind	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineNotice	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome	data-value
+pub enum fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::compression_table::TableSlot	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::ControlManifest	data-value
 pub enum fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError	data-value
@@ -3433,6 +3470,23 @@ pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push(&mut self
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeReply::into_response(self) -> HandshakeRsp	data-value
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::liveness_probe_interval(&self) -> Duration	remote-handshake-transport-settings
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::begin_notice(&mut self) -> Option<(u64, bool)>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::check_inbound(&mut self) -> Option<InboundQuarantineDecision>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::current_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::defer_inbound(&mut self, packet: InboundPacket) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::finish_notice(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::handshake(&mut self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::is_gated(&self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::is_quarantined(&self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::offer_ordinary(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::quarantined_but_harmless(&self, uid: u64) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::recreate(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::remove_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::request_quarantine(&mut self, uid: u64, harmless: bool) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_control(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
@@ -5488,6 +5542,21 @@ pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::inject
 pub fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::quarantine_idle_outbound_after: Duration	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::HandshakeReq(HandshakeReq)	data-value
 pub fraktor_remote_kernel::kernel::handshake::OutboundItem::User(M)	data-value
+pub fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin::CurrentAssociation	data-value
+pub fraktor_remote_kernel::kernel::quarantine::InboundEnvelopeOrigin::RemovedAssociation(QuarantineOriginPolicy)	data-value
+pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Heartbeat	data-value
+pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Payload	data-value
+pub fraktor_remote_kernel::kernel::quarantine::InboundPacketKind::Quarantined	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::None	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::Pending { uid: u64 }	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineNotice::Publishing { uid: u64, harmless: bool }	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ControlSent	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::Dropped	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::OrdinarySent(u64)	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineSendOutcome::ProbeSent	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Active	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Idle	data-value
+pub fraktor_remote_kernel::kernel::quarantine::QuarantineStreamState::Removed	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Active	data-value
 pub fraktor_remote_kernel_domain::compression_table::TableSlot::Old(u8)	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ActorRefAdvertisement	data-value
@@ -6080,6 +6149,7 @@ pub mod fraktor_remote_kernel::kernel::envelope	namespace
 pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
+pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
@@ -6563,6 +6633,12 @@ pub struct fraktor_remote_kernel::kernel::handshake::AssociationState	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeReply	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-value
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel::kernel::quarantine::InboundPacket	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineCheck	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineDecision	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantineEnvelope	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
