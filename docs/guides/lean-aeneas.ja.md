@@ -12,7 +12,7 @@
   - Lake は `lakefile.lean` が変わるまで設定を使い回すので、`tools/lean/scripts/build.sh` はターゲットのファイルが変わったときだけ `lake -R` で流して設定を作り直す。`scripts/check_lean_targets.py` は、`lakefile.lean` にターゲットの `lean_lib` を書くことと、廃止した `tools/lean/targets.json` を置くことを落とす。
   - 出どころ：オーナー決定（2026-12-07）、#2426、`scripts/lean_verify_ci.py`、`tools/lean/lakefile.lean`
 - バグ修正・機能追加・改善では、Quint と該当する MBT・負の対照に加え、純粋な判定・値オブジェクト・状態遷移規則の Lean 4 証明を同じ PR に入れる。対象となる証明を後続 issue に回す場合は実装完了としない。`sorry` や `admit` を残さない。
-- ロックや手続きコードに埋まった判定は `fraktor-actor-kernel-domain` や `fraktor-actor-typed-domain` などのドメイン層へ切り出す。actor kernel のドメインオブジェクトを追加・移設するときは、実装ファイルのパスを `rust_paths` に明記し、同じ PR に対応する定理を添える。[ドメイン実装と証明の照合](../../scripts/check_domain_lean_coverage.py)
+- ロックや手続きコードに埋まった判定は `crates/*-domain`（`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`）などのドメイン層へ切り出す。`crates/*-domain` にドメインオブジェクトを追加・移設するときは、実装ファイルの正確なパスを `rust_paths` に明記し、同じ PR に対応する定理を添える。[ドメイン実装と証明の照合](../../scripts/check_domain_lean_coverage.py)
 - Aeneas は `&mut` を後ろ向きの関数（backward function）に翻訳する。可変状態（`&mut self`）や入れ子でないループを持つ safe Rust も証明の対象にできる。
 
 ### Lean 対象外にできる変更

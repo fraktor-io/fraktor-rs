@@ -147,6 +147,7 @@ class FastGatesTest(unittest.TestCase):
             "scripts/check_direct_spin_mutex_test.py": ("python", "ledger", "aislop"),
             "scripts/check_domain_lean_coverage.py": ("python", "ledger", "hygiene", "aislop"),
             "scripts/check_domain_lean_coverage_test.py": ("python", "ledger", "aislop"),
+            "scripts/domain-lean-coverage-baseline.json": ("ledger", "hygiene"),
             "scripts/lean_proof_source.py": ("public-api", "python", "ledger", "hygiene", "aislop"),
             "tools/lean/targets/PoolDrain.json": ("public-api", "python", "hygiene"),
             "tools/lean/PoolDrain/Proofs.lean": ("public-api", "python", "hygiene"),
