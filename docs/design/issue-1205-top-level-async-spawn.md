@@ -1,96 +1,98 @@
-# #1205 top-level の生成を原典どおり非同期にする
+# #1205 Make top-level actor creation asynchronous as in upstream
 
-固定の版：main `26e8f7b94`、Pekko v2.0.0（`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`）。
+English | [日本語](./issue-1205-top-level-async-spawn.ja.md)
 
-## 1. 原典の流れ
+Pinned revisions: main `26e8f7b94`, Pekko v2.0.0 (`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`).
 
-`system.actorOf` は user guardian の `attachChild` で子を `async = true` で作る（`ActorSystem.scala:944-958`、`dungeon/Children.scala:63-66`）。
+## 1. Upstream flow
 
-1. `makeChild` が名前を予約し、`provider.actorOf(..., async = true)` を呼ぶ（`Children.scala:279-330`）。
-2. `LocalActorRefProvider.actorOf` は呼び出し元のスレッドで設定を検査する（`ActorRefProvider.scala:690-762`）。dispatcher があるか、`getMailboxType` が引けるか。ルーターなら router と routee の dispatcher と mailbox の型（routee の path の deployment は当てない）。ここで投げた値は `ConfigurationException` に包まれて `system.actorOf` の呼び出し元へ届き、`makeChild` は名前の予約を外す。
-3. 検査が通ると `RepointableActorRef.initialize(async = true)` が `UnstartedCell` を置き、guardian へ `Supervise(child, async = true)` を送って ref を返す（`RepointableActorRef.scala:95-104`）。`UnstartedCell` は届いた通常のメッセージと system message をためる。
-4. guardian が `Supervise` を処理する番に `handleSupervise` → `point(catchFailures = true)` が走る（`ActorCell.scala:730-733`、`RepointableActorRef.scala:112-131`）。
-   - `newCell` がセルを作る。`init` で mailbox のキューを作る（`MailboxType.create`）。ここで投げた値は `catchFailures` で受け、`initWithFailure(ex)` になる。UnboundedMailbox のセルが `Create(Some(ActorInitializationException(self, "failure while creating ActorCell", ex)))` を持ち、子の初期化の失敗として guardian に監督される（既定の decider で Stop、log は1回）。
-   - `cell.start()` は `catchFailures` に包まれない。Pool の `RoutedActorCell.start` は routee を head の `context.actorOf`（`async = false`）で作る（`routing/RoutedActorCell.scala:114-128`）。routee の path の deployment を当てた設定の拒否や routee のキューの失敗はここで投げ、guardian の `systemInvoke` の失敗になる（`ActorCell.scala:542-544`）。guardian の監督者は root で、`rootGuardianStrategy`（`ActorRefProvider.scala:525-529`）が「guardian failed, shutting down system」を log して Stop するので系が止まる。
-   - `replaceWith` がためたメッセージを本物のセルへ流す。
+`system.actorOf` creates a child with `async = true` through the user guardian's `attachChild` (`ActorSystem.scala:944-958`, `dungeon/Children.scala:63-66`).
 
-SupervisorSpec の「log pre-creation check failures」（L510-546）は、top-level（ケース 19・21）で ref が返り、`ActorInitializationException` が1回 log され、ref が終わることを確かめる。子（ケース 20・22）は原因つきの `ConfigurationException` が親の監督へ届く。
+1. `makeChild` reserves the name and calls `provider.actorOf(..., async = true)` (`Children.scala:279-330`).
+2. `LocalActorRefProvider.actorOf` validates configuration on the caller thread (`ActorRefProvider.scala:690-762`): whether the dispatcher exists, whether `getMailboxType` resolves, and for routers, the dispatcher and mailbox types of both router and routees (without applying deployment for the routee's path). Any thrown exception is wrapped in `ConfigurationException` and returned to the caller of `system.actorOf`, and `makeChild` releases the name reservation.
+3. Once validation passes, `RepointableActorRef.initialize(async = true)` installs an `UnstartedCell`, sends `Supervise(child, async = true)` to the guardian, and returns the ref (`RepointableActorRef.scala:95-104`). `UnstartedCell` buffers both normal and system messages.
+4. On the guardian's turn to process `Supervise`, `handleSupervise` calls `point(catchFailures = true)` (`ActorCell.scala:730-733`, `RepointableActorRef.scala:112-131`).
+   - `newCell` constructs the cell, and `init` creates the mailbox queue (`MailboxType.create`). Any failure thrown here is caught by `catchFailures` and turned into `initWithFailure(ex)`. An `UnboundedMailbox` cell receives `Create(Some(ActorInitializationException(self, "failure while creating ActorCell", ex)))` and is supervised by the guardian as a child initialization failure (the default decider stops it and logs once).
+   - `cell.start()` is not wrapped in `catchFailures`. For a Pool, `RoutedActorCell.start` creates routees via the head's `context.actorOf` (`async = false`) (`routing/RoutedActorCell.scala:114-128`). Rejection of a routee path deployment or failure of a routee queue throws here and becomes a `systemInvoke` failure of the guardian (`ActorCell.scala:542-544`). The root guardian supervises the user guardian; `rootGuardianStrategy` (`ActorRefProvider.scala:525-529`) logs "guardian failed, shutting down system" and stops it, shutting down the system.
+   - `replaceWith` drains buffered messages into the real cell.
 
-## 2. fraktor の今
+`SupervisorSpec`'s "log pre-creation check failures" (L510-546) verifies that for top-level actors (cases 19 and 21), a ref is returned, `ActorInitializationException` is logged once, and the ref terminates. For child actors (cases 20 and 22), `ConfigurationException` with cause reaches the parent's supervision.
 
-`ActorSystem::actor_of`・`try_actor_of`・`actor_of_named` は `Executor::try_spawn_user` を呼ぶ。`try_spawn_user` は同期に作る。キューを作り（`try_spawn_at_reporting`・`try_spawn_router`）、`install_actor` で登録し、すぐ `Create` を積む。キューの失敗（#722、PR #1244）も Pool の routee の拒否（#1186、PR #1245）も、`Err(ActorCreationError::Configuration)` で返す。
+## 2. Current state in fraktor
 
-user guardian はセルも mailbox も持たない。guardian 宛ての通常のメッセージは `ManualTask::Envelope` として executor の作業の列に入り、`deliver` → `handle_guardian_message` で処理される。子の失敗は `ManualTask::UserGuardianFailure` として guardian の番に入る。guardian の番は `ManualTask::is_user_turn` が決め、`UserTurn` が同時に2つ走らないようにする。
+`ActorSystem::actor_of`, `try_actor_of`, and `actor_of_named` call `Executor::try_spawn_user`, which spawns synchronously. It creates the queue (`try_spawn_at_reporting` and `try_spawn_router`), registers the actor via `install_actor`, and immediately enqueues `Create`. Both queue creation failure (#722, PR #1244) and Pool routee rejection (#1186, PR #1245) return `Err(ActorCreationError::Configuration)`.
 
-遅延の開始の仕組みはすでにある。`SpawnOrigin::External`（`WeakActorSystem::try_spawn_child`）は mailbox を `with_deferred_start(true)` で作り、`Supervise` を受けた親が `point_child` → `Mailbox::point_and_enqueue_create` で `Create` を先頭に積む。開始前に届いたメッセージは mailbox がためる。親が止まっていれば `abort_unstarted_child` が子を片付ける。ただし親が guardian のときは mailbox が無いので、その場で `point_child` を呼ぶ（同期）。
+The user guardian has no cell and no mailbox. Normal messages to the guardian enter the executor's task queue as `ManualTask::Envelope` and run through `deliver` to `handle_guardian_message`. Child failures enter the guardian's turn as `ManualTask::UserGuardianFailure`. `ManualTask::is_user_turn` determines guardian turns and prevents two `UserTurn` tasks from running at once.
 
-## 3. 失敗の原因と見え方
+Deferred startup already exists. `SpawnOrigin::External` (`WeakActorSystem::try_spawn_child`) builds the mailbox with `with_deferred_start(true)`, and the parent receiving `Supervise` calls `point_child` and `Mailbox::point_and_enqueue_create` to enqueue `Create` at the front. Messages arriving before startup are buffered by the mailbox. If the parent has stopped, `abort_unstarted_child` cleans up the child. When the parent is the guardian, however, there is no mailbox, so `point_child` runs inline (synchronously).
 
-| 原因 | 原典の場所 | 原典の見え方 | 今の fraktor | 直したあと |
+## 3. Failure causes and observable behavior
+
+| Cause | Upstream location | Upstream behavior | Current fraktor | After fix |
 |---|---|---|---|---|
-| 名前が不正・重複 | `makeChild`（`checkName`・`reserveChild`） | 呼び出し元へ投げる | `Err` | 変えない |
-| 系や guardian が止まっている | `makeChild`（`isTerminating`） | 呼び出し元へ投げる | `Err` | 変えない |
-| dispatcher が無い、mailbox の型が引けない・要件に合わない、ルーターの router と routee の設定（routee の deployment は当てない） | `LocalActorRefProvider.actorOf` | `ConfigurationException` を呼び出し元へ投げる | `verify_configuration` が `Err` | 変えない |
-| アクター（Pool の head を含む）のキューの生成が投げる | `newCell` → `init` | ref が返り、子の初期化の失敗（`ActorInitializationException`「failure while creating ActorCell」、原因は投げた値） | `Err`（#722） | 段1で原典どおり |
-| Pool の routee の path の deployment を当てた設定の拒否、routee のキューの失敗 | `cell.start()` → `RoutedActorCell.start` | ref が返り、guardian の `systemInvoke` の失敗（系が止まる） | `Err`（#1186） | 段2で原典どおり |
-| guardian が `Supervise` を処理する前に止まった | `Supervise` が dead letters へ | 子は始まらない | （同期なので起きない） | 段1で `abort_unstarted_child` |
+| Invalid or duplicate name | `makeChild` (`checkName`, `reserveChild`) | Throws to caller | `Err` | Unchanged |
+| System or guardian is stopping | `makeChild` (`isTerminating`) | Throws to caller | `Err` | Unchanged |
+| Missing dispatcher, unresolvable or incompatible mailbox type, router/routee config (without routee deployment) | `LocalActorRefProvider.actorOf` | Throws `ConfigurationException` to caller | `verify_configuration` returns `Err` | Unchanged |
+| Queue creation throws for an actor (including Pool head) | `newCell` -> `init` | Returns ref; child initialization failure (`ActorInitializationException` "failure while creating ActorCell" with thrown cause) | `Err` (#722) | Matches upstream in Stage 1 |
+| Pool routee path deployment rejection or routee queue failure | `cell.start()` -> `RoutedActorCell.start` | Returns ref; guardian `systemInvoke` failure (system shuts down) | `Err` (#1186) | Matches upstream in Stage 2 |
+| Guardian stops before processing `Supervise` | `Supervise` goes to dead letters | Child never starts | Does not happen (synchronous) | `abort_unstarted_child` in Stage 1 |
 
-後始末：原典で `cell.start()` が投げると `replaceWith` に届かない。先に作られた routee は head の子のまま残り、guardian の停止で系ごと止まる。fraktor では `guardian_failed(user_guardian)` が guardian の子をすべて止める。段2では、途中まで作った routee と未開始の head が残らずに止まることを試験で見る。
+Cleanup. In upstream, if `cell.start()` throws, `replaceWith` is never reached. Partially created routees remain children of head and stop with the system when the guardian stops. In fraktor, `guardian_failed(user_guardian)` stops all children of the guardian. Stage 2 tests verify that partially created routees and the unstarted head stop cleanly with no leftovers.
 
-## 4. 設計
+## 4. Design
 
-### 4.1 入口を分ける
+### 4.1 Split entry points
 
-- `ActorSystem::actor_of`・`try_actor_of`・`actor_of_named` は新しい非同期の入口（`Executor::try_attach_user`）を呼ぶ。原典の `attachChild` に当たる。
-- `spawn_named_child`（guardian 自身の文脈、終了フックなど）は原典では guardian の `context.actorOf`（`async = false`）なので、今の同期の `try_spawn_user` のまま残す。
+- `ActorSystem::actor_of`, `try_actor_of`, and `actor_of_named` call a new asynchronous entry point `Executor::try_attach_user`, corresponding to upstream `attachChild`.
+- `spawn_named_child` (used from the guardian's own context, such as termination hooks) corresponds to the guardian's `context.actorOf` (`async = false`), so it stays on the synchronous `try_spawn_user`.
 
-### 4.2 ref を返し、guardian の番でセルを用意する
+### 4.2 Return the ref and prepare the cell on the guardian's turn
 
-`try_attach_user` は、名前と状態と `verify_configuration` を今と同じく同期に検査する。そのあと mailbox を `with_deferred_start(true)` で作って `install_actor` で登録し（名前の予約）、`Create` を積まずに ref を返す。同時に、guardian の番の作業 `ManualTask::UserGuardianSupervise(child)` を作業の列に入れる。
+`try_attach_user` synchronously checks the name, system state, and `verify_configuration` as before. It then creates the mailbox with `with_deferred_start(true)`, registers the actor with `install_actor` (reserving the name), and returns the ref without enqueuing `Create`. At the same time, it queues `ManualTask::UserGuardianSupervise(child)` for the guardian's turn.
 
-順序：原典の `Supervise` は system message なので、guardian にたまっている通常のメッセージより先に処理される。`UserGuardianSupervise` は、guardian 宛ての最初の `Envelope` の前（無ければ末尾）に入れる。`UserGuardianFailure` との順は入れた順のまま。
+Ordering. Upstream `Supervise` is a system message, so it runs ahead of normal messages queued for the guardian. `UserGuardianSupervise` is inserted before the first `Envelope` addressed to the guardian (or at the back if none exists), preserving FIFO order relative to `UserGuardianFailure`.
 
-guardian の番で `UserGuardianSupervise` を処理する：
+When the guardian processes `UserGuardianSupervise`:
 
-- guardian が止まっている、系が終わっている → `abort_unstarted_child`。
-- そうでなければ `point_child` → `Mailbox::point_and_enqueue_create`。段2では Pool の routee の用意もここで行う。
+- If the guardian is stopping or the system has terminated, call `abort_unstarted_child`.
+- Otherwise, call `point_child` and `Mailbox::point_and_enqueue_create`. Stage 2 also prepares Pool routees here.
 
-### 4.3 キューの失敗を子の初期化の失敗にする（段1）
+### 4.3 Turn queue failures into child initialization failures (Stage 1)
 
-原典はキューの生成を guardian の番に行う。fraktor の mailbox はキューを作るときに受け取り、あとで差し替える仕組みを持たない。キューの生成だけを guardian の番へ遅らせる案（ためる用のキューを置き、point で本物に差し替える）と、生成は呼び出し元で行い、失敗を初期化の失敗として guardian の番で表す案を比べた。
+Upstream creates the queue on the guardian's turn. A fraktor mailbox receives its queue at construction time and cannot swap it later. We compared deferring queue creation to the guardian's turn (using a buffering queue swapped at point time) against creating the queue on the caller thread and reporting failure as an initialization failure on the guardian's turn.
 
-- 案 A（採る）：呼び出し元でキューを作る。`create_queue` が panic したら、その値を受け、Unbounded のキューで mailbox を作る（原典の `initWithFailure` が `UnboundedMailbox` を使うのと同じ）。セルに「作成の失敗」（投げた値）を持たせる。`Create` を処理するとき、それがあれば `ActorInitializationException`「failure while creating ActorCell」（原因は投げた値）の初期化の失敗として監督へ渡す。ref は返り、log は1回、ref は終わる。ためたメッセージは停止で dead letters へ行く。
-- 案 B：`MessageQueue` を包む「未開始のキュー」を置き、point でキューを作って中身を移す。原典と同じく factory が guardian の番に走る。`MessageQueue` の全メソッド（`classify`・`wait_for_room`・`enqueue_first` など）を、ためる間と差し替えたあとの両方で正しく委ねる必要があり、境界付きのキューへ移すときのあふれの扱いも決める必要がある。
+- Option A (chosen). Create the queue on the caller thread. If `create_queue` panics, catch the payload and construct the mailbox with an unbounded queue (matching upstream `initWithFailure` using `UnboundedMailbox`). Store the creation failure payload on the cell. When `Create` runs, deliver it to supervision as an `ActorInitializationException` initialization failure with the thrown cause. The ref is returned, one log is emitted, the ref terminates, and buffered messages go to dead letters on stop.
+- Option B. Wrap `MessageQueue` in an unstarted queue, create the real queue at point time, and transfer buffered messages. The factory runs on the guardian's turn as in upstream, but every `MessageQueue` method (`classify`, `wait_for_room`, `enqueue_first`, and others) must delegate both while buffering and after swapping, and overflow into a bounded queue must be defined.
 
-案 A と原典の違いは2つある。`create_queue` を呼ぶスレッドと時点（呼び出し元で、ref を返す前）と、初期化の失敗の包みの文面（原典の「failure while creating ActorCell」でなく、構築子の失敗と同じ「exception during creation, root cause message: [...]」。`Failure` と `RestartCause` が包みの文面を持たないため）。SupervisorSpec のケース 19・21 の観測（ref が返る、`ActorInitializationException` の log が1回、ref が終わる）は同じになる。2つの違いは差異表に「一時的」の行として残し、#1292 で案 B に戻す（運用判断）。
+Option A differs from upstream in two ways: the thread and timing of `create_queue` (caller thread before returning the ref) and the wrapper message text (the constructor failure wording `exception during creation, root cause message: [...]` instead of upstream `failure while creating ActorCell`, because `Failure` and `RestartCause` do not carry custom wrapper text). The observations in `SupervisorSpec` cases 19 and 21 (ref returned, one `ActorInitializationException` log, ref terminated) match. Both differences are recorded as temporary rows in the differences table and tracked for Option B in #1292 (operational decision).
 
-`create_queue` の投げた値は、セルに持たせ（`ActorCell::fail_creation`）、`Create` のときに catcher の中で投げ直す。構築子が投げたときと同じ初期化の失敗として監督へ届く。
+The panic payload from `create_queue` is stored on the cell (`ActorCell::fail_creation`) and rethrown inside the catcher when `Create` runs, reaching supervision through the same initialization-failure path as a constructor panic.
 
-### 4.3.1 router の head の開始
+### 4.3.1 Starting a router head
 
-開始前の head は、届いた通常のメッセージを head の mailbox にためる（`RoutedEndpoint` の `buffer_until_idle`、原典の `UnstartedCell`）。今までは「head が暇なときの次の送信」でためるのをやめていた。原典は `replaceWith` がためたものを流し終えると、そのあとは直接ルーティングする（`RepointableActorRef.scala:224-250`）。top-level の router は guardian の番で開始するようになったので、point の時点でためたものが無ければ、その場で直接のルーティングに切り替える（`Mailbox::open_routing_if_empty`）。ためたものがあれば、今までどおり head が流し終えてから切り替える。
+Before startup, a router head buffers normal messages in its mailbox (`buffer_until_idle` on `RoutedEndpoint`, matching upstream `UnstartedCell`). Previously, buffering ended on the next send while the head was idle. In upstream, once `replaceWith` finishes draining buffered messages, subsequent sends route directly (`RepointableActorRef.scala:224-250`). Because top-level routers now start on the guardian's turn, if nothing is buffered at point time, routing switches immediately to direct mode (`Mailbox::open_routing_if_empty`). If messages are buffered, switching waits until the head drains them as before.
 
-### 4.4 Pool の routee の拒否を guardian の失敗にする（段2）
+### 4.4 Turn Pool routee rejection into a guardian failure (Stage 2)
 
-top-level の Pool では、`prepare_pool_routees`（routee の path の deployment を当てた検査とキューの用意）を `UserGuardianSupervise` の処理まで遅らせる。拒否は `guardian_failed(user_guardian, ...)` で guardian の失敗にする（原典の `systemInvoke` の失敗。root が Stop して系が止まる）。`prepare_pool_routees` は routee を登録する前に失敗するので、作りかけの routee は残らない。head はまだ始まっていないので、guardian を失敗させる前に `abort_unstarted_child` で片付ける（始まっていない head に止める指示をためたままにすると、guardian が子の終わりを待ち続ける）。head にためたメッセージは dead letters に行く。子の入口（`ActorContext::actor_of`、`async = false`）は #1186 のとおり生成の拒否のまま。
+For top-level Pools, defer `prepare_pool_routees` (checking routee path deployments and preparing routee queues) until `UserGuardianSupervise` runs. A rejection becomes a guardian failure via `guardian_failed(user_guardian, ...)` (upstream `systemInvoke` failure, where root stops the guardian and shuts down the system). Because `prepare_pool_routees` fails before registering routees, no partial routees remain. The unstarted head is cleaned up with `abort_unstarted_child` before failing the guardian (otherwise a queued stop on an unstarted head would leave the guardian waiting forever for the child to finish), and messages buffered on head go to dead letters. The child entry point (`ActorContext::actor_of`, `async = false`) keeps returning creation rejection as in #1186.
 
-### 4.5 範囲の外
+### 4.5 Out of scope
 
-`WeakActorSystem::try_spawn_child` で guardian を親にした生成と、`system_actor_of`（原典の `systemActorOf` も `attachChild` で `async = true`）は、guardian に mailbox が無いのでその場で point し、キューの失敗を `Err` で返す。同じずれなので #1291 に切り出した。
+Spawning under the guardian via `WeakActorSystem::try_spawn_child` and `system_actor_of` (upstream `systemActorOf` also uses `attachChild` with `async = true`) still points inline and returns `Err` on queue failure because the guardian has no mailbox. That matching divergence is split out into #1291.
 
-## 5. 段と検証
+## 5. Stages and verification
 
-- 段1：§4.1〜4.3。Pool の routee は今の同期の拒否のまま。
-  - 回帰：SupervisorSpec のケース 19・21 に当たる試験（top-level のアクターと top-level の Pool の head のキューが投げると、ref が返り、`ActorInitializationException` が1回 log され、ref が終わる）。`actor_creation_configuration_test.rs` の top-level のキューの試験は期待を逆にする。ref を返してから guardian の番までに送ったメッセージが `Create` のあとに届くこと、guardian が先に止まったら子が始まらないことも見る。
-  - MBT：新しい `top_level_attach.qnt`。状態は子の段（予約済み・開始待ち・開始・初期化の失敗・片付け）と guardian の段と作業の列。不変条件は「`Create` の前に通常のメッセージを処理しない」「guardian の番より前に開始しない」「止まった guardian の下で開始しない」「キューの失敗は初期化の失敗にだけなる」。Rust の再生と、修正前の振る舞い（同期に開始する）を表す壊した版を退ける負の対照を入れる。`ledger/mbt-targets.json` と `mbt-replays.json` に登録する。
-- 段2：§4.4。
-  - 回帰：top-level の Pool で routee の deployment が拒まれたら、ref が返り、guardian の失敗として系が止まり、head と作りかけの routee が残らない。`actor_creation_configuration_test.rs` の top-level の Pool の試験は期待を逆にし、`docs/design/issue-1186-pool-routee-deployment.md` の top-level の行を直す。
-  - MBT：段1の `.qnt` に routee の用意と guardian の失敗を足す。
-- `Closes #1205` と差異表の行の更新は段2の PR に付け、段1は `Refs #1205` にする。
+- Stage 1 (§4.1 to §4.3). Pool routees keep synchronous rejection.
+  - Regression tests matching `SupervisorSpec` cases 19 and 21 (when a top-level actor or top-level Pool head queue throws, the ref is returned, `ActorInitializationException` is logged once, and the ref terminates). Invert expectations in the top-level queue tests in `actor_creation_configuration_test.rs`. Verify that messages sent between returning the ref and the guardian's turn arrive after `Create`, and that if the guardian stops first, the child never starts.
+  - MBT: new `top_level_attach.qnt`. State tracks child phases (reserved, waiting to start, started, init failed, aborted), guardian phase, and the task queue. Invariants: no normal message processed before `Create`, no start before the guardian's turn, no start under a stopped guardian, and queue failures become initialization failures only. Include Rust replay and a negative-control mutant representing pre-fix synchronous startup, registered in `ledger/mbt-targets.json` and `mbt-replays.json`.
+- Stage 2 (§4.4).
+  - Regression tests: when a top-level Pool routee deployment is rejected, the ref is returned, the system shuts down via guardian failure, and neither head nor partial routees remain. Invert expectations in the top-level Pool tests in `actor_creation_configuration_test.rs` and update the top-level row in `docs/design/issue-1186-pool-routee-deployment.md`.
+  - MBT: extend the Stage 1 `.qnt` spec with routee preparation and guardian failure.
+- Attach `Closes #1205` and the differences table update to the Stage 2 PR; use `Refs #1205` on Stage 1.
 
-## 6. #1186 と #722 との関係
+## 6. Relation to #1186 and #722
 
-- #1186（PR #1245）は Pool の routee の拒否を、top-level でも生成の拒否として返した。top-level を同期に作る今の形に合わせた判断で、段2で原典の見え方（guardian の失敗）に戻す。子の入口の見え方は原典どおりなので変えない。
-- #722 の PR-A（PR #1244）は子の入口のキューの失敗を原因つきの `ConfigurationException` にした。PR-B（トップレベルのキューの失敗を初期化の失敗にする）は、非同期の生成が前提で、段1そのものになる。段1の PR は #722 の top-level の完了の条件を満たす。
-- 案 A を採るので、差異表には「`create_queue` を呼び出し元で ref を返す前に呼ぶ」違いが残る。区分は「一時的」で、戻す issue は #1292（運用判断）。
-- `try_attach_user` は、guardian が止まり始めたあと（`user_guardian_stopping`）の生成を拒む。原典の guardian は `Terminate` を処理すると `isTerminating` になり、`makeChild` が投げる。fraktor の `stop_user_guardian` はその場で止める処理なので、その時点で拒む。止まり始める前に付けた子は、止める指示（`Terminate`）をためたまま guardian の番で開始し、そのまま止まる（原典の system message の順と同じ）。
+- #1186 (PR #1245) returned Pool routee rejection as a creation error even at top level to match the synchronous top-level spawn at the time. Stage 2 restores upstream guardian-failure semantics while keeping child creation unchanged.
+- #722 PR-A (PR #1244) turned child queue failures into `ConfigurationException` with cause. PR-B (turning top-level queue failures into initialization failures) requires asynchronous spawn and corresponds directly to Stage 1, satisfying #722's top-level completion criteria.
+- Because Option A is chosen, the difference "calling `create_queue` on the caller thread before returning the ref" remains as a temporary row in the differences table, tracked by #1292 (operational decision).
+- `try_attach_user` rejects spawns once the guardian has started stopping (`user_guardian_stopping`). Upstream guardians set `isTerminating` when handling `Terminate`, causing `makeChild` to throw. Because fraktor's `stop_user_guardian` stops immediately, rejection happens at that point. Children attached before stopping begins buffer `Terminate`, start on the guardian's turn, and immediately stop, matching upstream system-message ordering.

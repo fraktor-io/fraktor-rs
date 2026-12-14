@@ -1,54 +1,56 @@
-# tokio_tick_shutdown.qnt に、駆動 Future の drop が走らせる終了と同じ worker の待ちを足す（#1279）
+# Add driving-Future drop termination and same-worker wait to tokio_tick_shutdown.qnt (#1279)
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt` に当てる。
+English | [日本語](./issue-1279-tokio-tick-shutdown-drop.ja.md)
 
-## 対象の bug
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_shutdown.qnt`.
 
-issue と #1265 の表は #1150 を挙げるが、#1150 は `Recreate` の bug である。この経路の bug は #1142（駆動 Future を中止したときの終了処理を runtime worker から切り離す、#1152 で修正）である。この文書と仕様は #1142 を指す。
+## Target bug
 
-#1142 では、idle 待機中の `ActorSystem::drive_async` の Future を中止すると、Future の drop が系を drop し、系の drop が終了と終了 callback を同じ worker の上で走らせた。callback が同じ current-thread runtime の別 task の返信を待つと、その task は worker が空かないので動けず、worker が止まった。
+The issue and the #1265 table cite #1150, which is the `Recreate` bug. The bug on this path is #1142 (detaching termination from the runtime worker when the driving Future is cancelled, fixed in #1152). This document and spec target #1142.
 
-## 原典との対応
+In #1142, cancelling an idle `ActorSystem::drive_async` Future caused the Future's `drop` to drop the system, running shutdown and termination callbacks inline on the same worker. When a callback waited for a reply from another task on the same current-thread runtime, that task could not run because the worker was occupied, deadlocking the worker.
 
-Pekko v2.0.0 の `terminate()` は終了を始めてすぐ戻る（`ActorSystem.scala:1120-1134`）。終了 callback は `TerminationCallbacks` が `andThen` でつなぎ、系の dispatcher（`ExecutionContext`）の上で走る（`ActorSystem.scala:1335-1363`）。callback は `terminate()` を呼んだスレッドでは走らない。`handOffTermination` はこれに当たる。
+## Upstream correspondence
 
-駆動 Future の drop と、それを drop する tokio の worker は、原典に当たる行が無い。Pekko の系は dispatcher のスレッドで動き、利用者が中止できる駆動の Future を持たない。fraktor は利用者の runtime の上で系を駆動するので、Future の drop が終了の入口の1つになる。仕様はこの入口を `cancelIdleDrive` に置き、終了をどこで走らせるかを次の手に分けた。
+In Pekko v2.0.0, `terminate()` starts shutdown and returns immediately (`ActorSystem.scala:1120-1134`). Termination callbacks are chained with `andThen` by `TerminationCallbacks` and run on the system's dispatcher (`ExecutionContext`) (`ActorSystem.scala:1335-1363`), never on the thread that called `terminate()`. `handOffTermination` corresponds to this hand-off.
 
-## 足した action
+There is no upstream counterpart to dropping a driving Future on a Tokio worker, because Pekko runs on dispatcher threads without a user-cancellable driving Future. Because fraktor drives the system on the user's runtime, dropping the Future is a termination entry point. The spec models that entry point as `cancelIdleDrive` and separates where termination runs into the next step.
 
-名前は #1265 の設計（`docs/design/issue-1265-qnt-lock-reentry-panic.md`、#1297）と、#1280 の `repeating_message_scheduler.qnt` の書き方にそろえた。bug の action は `<動詞>Bug<何が起きるか>` とし、`step` に入れない。
+## Added actions
 
-| 手 | action | 相の移り | `step` |
+Names follow the #1265 design (`docs/design/issue-1265-qnt-lock-reentry-panic.md`, #1297) and `repeating_message_scheduler.qnt` (#1280). Bug actions use `<verb>Bug<whatHappens>` and stay out of `step`.
+
+| Step | Action | Phase transition | In `step` |
 |---|---|---|---|
-| 駆動 Future の中止（drop） | `cancelIdleDrive` | `ActorIdle` → `Dropped` | 入る |
-| 終了を別の実行文脈へ渡す | `handOffTermination` | `Dropped` → `CallbackRunning`（`callbackOnWorker: false`） | 入る |
-| drop がその場で終了を走らせる（修正前） | `dropBugTerminatesInline` | `Dropped` → `CallbackRunning`（`callbackOnWorker: true`） | 入らない |
-| callback が同じ runtime の別 task の返信を待つ | `awaitReply` | `CallbackRunning` → `AwaitingReply` | 入る |
-| 返信 task が返信する | `replyToCallback` | `AwaitingReply` → `CallbackReplied`（worker が空いているときだけ） | 入る |
-| callback が終わる | `finishCallback` | `CallbackReplied` → `Finished` | 入る |
+| Cancel (drop) the driving Future | `cancelIdleDrive` | `ActorIdle` -> `Dropped` | Yes |
+| Hand termination off to another execution context | `handOffTermination` | `Dropped` -> `CallbackRunning` (`callbackOnWorker: false`) | Yes |
+| Drop runs termination inline (pre-fix) | `dropBugTerminatesInline` | `Dropped` -> `CallbackRunning` (`callbackOnWorker: true`) | No |
+| Callback waits for a reply from another task on the same runtime | `awaitReply` | `CallbackRunning` -> `AwaitingReply` | Yes |
+| Reply task sends the reply | `replyToCallback` | `AwaitingReply` -> `CallbackReplied` (only when the worker is free) | Yes |
+| Callback finishes | `finishCallback` | `CallbackReplied` -> `Finished` | Yes |
 
-`InlineDrop` のモードと `initInlineDrop` は消した。修正前の振る舞いは、モードではなく bug の action が表す。
+The `InlineDrop` mode and `initInlineDrop` were removed; pre-fix behavior is now expressed by the bug action instead of a mode.
 
-## 不変条件
+## Invariant
 
-`cancellationKeepsWorkerFree`：callback が返信を待つ間（`AwaitingReply`）、callback は worker の上にいない。返信 task は worker で動くので、この条件が保たれるうちは返信 task が進み、終了が完了する（`replyToCallback` と `finishCallback` が取れる）。名前は `ledger/mbt-targets.json` の bug-1142 の行が指すものをそのまま残した。
+`cancellationKeepsWorkerFree`: while a callback is waiting for a reply (`AwaitingReply`), the callback is not on the worker. Because the reply task runs on the worker, keeping this invariant allows `replyToCallback` and `finishCallback` to progress and complete shutdown. The name matches the `bug-1142` entry in `ledger/mbt-targets.json`.
 
-## run
+## Runs
 
-- `abortIdleDriveTest`：`cancelIdleDrive`、`handOffTermination`、`awaitReply`、`replyToCallback`、`finishCallback` の順に進み、`Finished` で終わる。
-- `inlineDropBlocksReplyTest`：`cancelIdleDrive`、`dropBugTerminatesInline`、`awaitReply` の順に進み、`expect(not(cancellationKeepsWorkerFree) and not(invariant))` で不変条件が破れることを示す。
+- `abortIdleDriveTest`: executes `cancelIdleDrive`, `handOffTermination`, `awaitReply`, `replyToCallback`, and `finishCallback`, ending in `Finished`.
+- `inlineDropBlocksReplyTest`: executes `cancelIdleDrive`, `dropBugTerminatesInline`, and `awaitReply`, asserting `expect(not(cancellationKeepsWorkerFree) and not(invariant))`.
 
-`quint-verify.json` にこの仕様を足した。これまで `quint verify` の対象ではなかった。`abortIdleDriveTest` が7状態なので、`max_steps` は8にした。`dropBugTerminatesInline` を `step` に入れた写しでは、`quint verify` が4状態目で `invariant` の違反を返す（手元）。
+Added this spec to `quint-verify.json` (previously not covered by `quint verify`). Because `abortIdleDriveTest` has 7 states, `max_steps` is set to 8. On a copy with `dropBugTerminatesInline` added to `step`, `quint verify` reports an `invariant` violation at state 4 (local).
 
-## 再生と負の対照
+## Replay and negative controls
 
-再生は `crates/fraktor-actor/tests/port_contract/tick_shutdown_replay.rs` の `replay_idle_abort` である。
+Replay is `replay_idle_abort` in `crates/fraktor-actor/tests/port_contract/tick_shutdown_replay.rs`.
 
-- `cancelIdleDrive` は `driver.abort()` だけを呼ぶ。current-thread runtime では、試験の task が譲るまで Future は drop されない。
-- `handOffTermination` と `dropBugTerminatesInline` は、callback が走り始めたスレッドを受け取り、worker かどうかを `callbackOnWorker` と比べる。違えば、その段を食い違いとして返す。
-- `awaitReply` は、callback の結果がまだ出ていないこと（返信を待っていること）を確かめる。
-- `replyToCallback` は同じ runtime の別 task から返信し、`finishCallback` は callback が `Ok` で終わることを確かめる。
+- `cancelIdleDrive` only calls `driver.abort()`. On a current-thread runtime, the Future is not dropped until the test task yields.
+- `handOffTermination` and `dropBugTerminatesInline` receive the thread on which the callback starts and compare whether it is the worker against `callbackOnWorker`, returning a mismatch if they differ.
+- `awaitReply` verifies that the callback has not yet completed (it is waiting for the reply).
+- `replyToCallback` replies from another task on the same runtime, and `finishCallback` verifies that the callback ends with `Ok`.
 
-負の対照は、bug の action を含む `inlineDropBlocksReplyTest` を同じ fixture から再生し、実装が `dropBugTerminatesInline` の段で `callbackOnWorker: false` を観測して退けることを確かめる。#1265 の設計は負の対照に fixture の変異（`Mutant`）を使うが、この仕様は既存の負の対照（`returnsBeforeJoinTest`・`losesWakeTest`・`inlineDropBlocksReplyTest`）を同じ fixture の run として持ち、台帳の bug-1142 の行がその run と fixture のキーを指す。変異の fixture に移すとキーが変わり、記録した CI の証跡と合わなくなるので、run のまま残した。
+The negative control replays `inlineDropBlocksReplyTest` (which contains the bug action) from the same fixture and verifies that the implementation rejects it at `dropBugTerminatesInline` by observing `callbackOnWorker: false`. Although #1265 uses mutant fixtures (`Mutant`) for negative controls, this spec keeps its existing negative controls (`returnsBeforeJoinTest`, `losesWakeTest`, `inlineDropBlocksReplyTest`) as runs in the same fixture because the ledger's `bug-1142` entry points to that run and fixture key; moving to a mutant fixture would change the key and break the recorded CI evidence.
 
-修正前：`DrivenSystem` の drop を `detached_drop(system)` から系をその場で drop する形に戻すと、正の再生は `handOffTermination` の段で callback が worker にいることを観測して落ちる。負の対照も、callback が worker の上で返信を待ちきれずに終わるため、`awaitReply` の段で落ちる（手元で確かめた）。
+Pre-fix check: changing `DrivenSystem`'s `drop` from `detached_drop(system)` back to dropping the system inline caused positive replay to fail at `handOffTermination` (observing the callback on the worker) and negative control to fail at `awaitReply` because the callback could not finish waiting for its reply on the worker (verified locally).
