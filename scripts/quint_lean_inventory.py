@@ -15,11 +15,13 @@ from lean_proof_source import LeanProofs, read_lean_proofs
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DOC = Path("docs/design/quint-lean-coverage.md")
-QNT_SECTION_HEADING = "## Quint → Lean 対応表"
-EXTRA_LEAN_SECTION_HEADING = "## Quint 外の Lean 証明モジュール"
+QNT_SECTION_HEADINGS = ("## Quint → Lean 対応表", "## Quint -> Lean Mapping Table", "## Quint → Lean Mapping Table")
+EXTRA_LEAN_SECTION_HEADINGS = ("## Quint 外の Lean 証明モジュール", "## Lean Proof Modules Outside Quint")
+QNT_SECTION_HEADING = QNT_SECTION_HEADINGS[0]
+EXTRA_LEAN_SECTION_HEADING = EXTRA_LEAN_SECTION_HEADINGS[0]
 
 VALID_KINDS = frozenset({"val", "action", "def"})
-EMPTY_REASONS = frozenset({"", "-", "なし", "N/A", "n/a", "TBD", "TODO"})
+EMPTY_REASONS = frozenset({"", "-", "なし", "None", "none", "N/A", "n/a", "TBD", "TODO"})
 SKIP_DIRS = frozenset({"target", "node_modules", ".git", "pekko"})
 
 BACKTICK_RE = re.compile(r"`([^`]+)`")
@@ -101,7 +103,9 @@ def _unquote_code(cell: str) -> str:
     return match.group(1) if match else cell.strip()
 
 
-def _parse_section_tables(text: str, heading: str, expected_cols: int) -> tuple[list[tuple[int, list[str]]], list[str]]:
+def _parse_section_tables(
+    text: str, headings: tuple[str, ...], expected_cols: int
+) -> tuple[list[tuple[int, list[str]]], list[str]]:
     in_section = found_section = header_seen = False
     rows: list[tuple[int, list[str]]] = []
     errors: list[str] = []
@@ -110,7 +114,7 @@ def _parse_section_tables(text: str, heading: str, expected_cols: int) -> tuple[
         if stripped.startswith("## "):
             if in_section:
                 break
-            if stripped == heading:
+            if stripped in headings:
                 in_section = found_section = True
             continue
         if not in_section or not stripped.startswith("|"):
@@ -125,17 +129,18 @@ def _parse_section_tables(text: str, heading: str, expected_cols: int) -> tuple[
             errors.append(f"line {line_no}: expected {expected_cols} columns, got {len(cells)}")
             continue
         rows.append((line_no, cells))
+    heading_label = " / ".join(headings)
     if not found_section:
-        errors.append(f"missing required section: {heading}")
+        errors.append(f"missing required section: {heading_label}")
     elif not rows:
-        errors.append(f"section has no data rows: {heading}")
+        errors.append(f"section has no data rows: {heading_label}")
     return rows, errors
 
 
 def parse_coverage_doc(doc_path: Path) -> tuple[list[CoverageRow], list[ExtraLeanRow], list[str]]:
     text = doc_path.read_text(encoding="utf-8")
-    raw_qnt, qnt_errors = _parse_section_tables(text, QNT_SECTION_HEADING, 6)
-    raw_extra, extra_errors = _parse_section_tables(text, EXTRA_LEAN_SECTION_HEADING, 4)
+    raw_qnt, qnt_errors = _parse_section_tables(text, QNT_SECTION_HEADINGS, 6)
+    raw_extra, extra_errors = _parse_section_tables(text, EXTRA_LEAN_SECTION_HEADINGS, 4)
     qnt_rows = [
         CoverageRow(n, _unquote_code(c[0]), _unquote_code(c[1]), _unquote_code(c[2]), c[3], c[4], c[5])
         for n, c in raw_qnt

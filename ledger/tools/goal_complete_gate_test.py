@@ -1315,7 +1315,7 @@ def test_real_goal_documents_match_current_ledger():
 
     ledger_nodes = rollup.load_nodes(str(REAL_LEDGER))
     ledger_retired = rollup.load_retired(str(REAL_LEDGER))
-    docs = sorted(GOALS.glob("*.md"))
+    docs = [p for p in sorted(GOALS.glob("*.md")) if not p.name.endswith(".ja.md")]
     assert docs, f"no goal documents under {GOALS}"
     for doc_path in docs:
         with tempfile.TemporaryDirectory() as temporary:
@@ -1336,7 +1336,7 @@ def test_real_goal_documents_match_current_ledger():
             response = root / "context" / "system-commands" / UUID / "response.txt"
 
             first_line = doc_path.read_text(encoding="utf-8").splitlines()[0]
-            m = re.match(r"^# ゴール (G0[a-z0-9]+)：", first_line)
+            m = re.match(r"^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]", first_line)
             assert m, (doc_path.name, first_line)
             goal_id = m.group(1)
             members = sorted(n["id"] for n in ledger_nodes if n.get("goal") == goal_id)
@@ -1531,6 +1531,115 @@ def test_row_missing_id_column_fails_with_shape_reason():
         print("27. row missing id column: exit_code =", result["exit_code"])
 
 
+def english_goal_doc(goal_id: str, ids: list[str], colon: str = ":", section: str = "## Target Nodes") -> str:
+    header = "| Order | id | kind | Cases (approx) | needs.testkit |\n|---|---|---|---|---|\n"
+    rows = "".join(f"| 1 | `{i}` | test | 1 | none |\n" for i in ids)
+    return f"# Goal {goal_id}{colon} Test goal\n\nBody.\n\n{section} ({len(ids)})\n\n{header}{rows}\n"
+
+
+def test_english_goal_document_passes():
+    for label, colon, section in (
+        ("49a. English ASCII colon", ":", "## Target Nodes"),
+        ("49b. English fullwidth colon", "：", "## Target Nodes"),
+    ):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ids = ["a/A.scala", "a/B.scala"]
+            ledger = ledger_yaml([(ids[0], "green", "G0z"), (ids[1], "green", "G0z")])
+            doc = english_goal_doc("G0z", ids, colon=colon, section=section)
+            response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+            result = run_gate(root, response)
+            assert result["exit_code"] == 0, (label, result)
+            print(f"{label}: exit_code =", result["exit_code"])
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ids = ["a/A.scala"]
+        ledger = ledger_yaml([(ids[0], "green", "G0z")])
+        doc = (
+            "# Goal G0z: Test goal\n\n"
+            "```markdown\n## Target Nodes\n\n| id |\n|---|\n| `bogus/X.scala` |\n```\n\n"
+            "## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        )
+        response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+        result = run_gate(root, response)
+        assert result["exit_code"] == 0, ("49c. fenced heading skipped before real heading", result)
+        print("49c. fenced heading skipped before real heading: exit_code =", result["exit_code"])
+
+
+def test_ja_companion_goal_path_is_rejected_and_ignored_in_glob():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ids = ["a/A.scala"]
+        ledger = ledger_yaml([(ids[0], "green", "G0z")])
+        docs = {"g0z-stub.md": english_goal_doc("G0z", ids), "g0z-stub.ja.md": goal_doc("G0z", ids)}
+        response = make_run(root, order_with(["docs/goals/g0z-stub.ja.md"]), ledger, docs)
+        result = run_gate(root, response)
+        assert result["exit_code"] != 0, result
+        assert "0 件" in result["detail"], result
+        matched = [p.name for p in sorted((root / "docs" / "goals").glob("*.md")) if not p.name.endswith(".ja.md")]
+        assert matched == ["g0z-stub.md"], matched
+        print("50. *.ja.md rejected by GOAL_PATH and ignored by real-doc glob")
+
+
+def test_invalid_or_missing_english_headings_fail():
+    ids = ["a/A.scala"]
+    ledger = ledger_yaml([(ids[0], "green", "G0z")])
+    cases = (
+        ("51a. missing colon in English H1", english_goal_doc("G0z", ids, colon="")),
+        ("51b. wrong English H2 heading", english_goal_doc("G0z", ids, section="## Target Node")),
+        ("51c. missing English H2 section", "# Goal G0z: Test goal\n\n| id |\n|---|\n| `a/A.scala` |\n"),
+        ("51d. English H2 missing boundary", english_goal_doc("G0z", ids, section="## Target NodesOops")),
+        (
+            "51e. English H2 only inside backtick fence",
+            "# Goal G0z: Test goal\n\n```markdown\n## Target Nodes\n\n| id |\n|---|\n| `a/A.scala` |\n```\n",
+        ),
+        (
+            "51f. English H2 only inside tilde fence",
+            "# Goal G0z: Test goal\n\n~~~\n## Target Nodes\n\n| id |\n|---|\n| `a/A.scala` |\n~~~\n",
+        ),
+        (
+            "51g. Japanese H2 only inside fence",
+            "# ゴール G0z：テスト\n\n```markdown\n## 対象ノード\n\n| id |\n|---|\n| `a/A.scala` |\n```\n",
+        ),
+    )
+    for label, doc in cases:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+            result = run_gate(root, response)
+            assert result["exit_code"] != 0, (label, result)
+            print(f"{label}: exit_code =", result["exit_code"])
+
+
+def test_four_space_indented_backticks_do_not_open_a_fence():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ids = ["a/A.scala"]
+        ledger = ledger_yaml([(ids[0], "green", "G0z")])
+        doc = "# Goal G0z: Test goal\n\n    ```\n\n## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+        result = run_gate(root, response)
+        assert result["exit_code"] == 0, ("52. four-space-indented backticks are not a fence", result)
+        print("52. four-space-indented backticks are not a fence: exit_code =", result["exit_code"])
+
+
+def test_fence_closer_must_be_one_contiguous_run():
+    ids = ["a/A.scala"]
+    ledger = ledger_yaml([(ids[0], "green", "G0z")])
+    for label, fence in (("53a. tilde fence", "~~~"), ("53b. backtick fence", "```")):
+        doc = (
+            f"# Goal G0z: Test goal\n\n{fence}\n{fence} {fence}\n"
+            "## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+            result = run_gate(root, response)
+            assert result["exit_code"] != 0, (label, result)
+            print(f"{label}: split closer keeps the fence open: exit_code =", result["exit_code"])
+
+
 def main() -> int:
     tests = [
         test_pending_node_is_not_complete,
@@ -1598,6 +1707,11 @@ def main() -> int:
         test_separator_line_with_three_dashes_is_skipped,
         test_single_dash_data_row_is_not_treated_as_separator,
         test_row_missing_id_column_fails_with_shape_reason,
+        test_english_goal_document_passes,
+        test_ja_companion_goal_path_is_rejected_and_ignored_in_glob,
+        test_invalid_or_missing_english_headings_fail,
+        test_four_space_indented_backticks_do_not_open_a_fence,
+        test_fence_closer_must_be_one_contiguous_run,
     ]
     failures = 0
     for test in tests:

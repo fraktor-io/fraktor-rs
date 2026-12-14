@@ -43,6 +43,7 @@ TABLE_COLUMNS = (
 ENTRY_FIELDS = ("category", "topic", "pekko_source", "current_behavior", "issue", "resolution_plan", "status")
 NON_EMPTY_FIELDS = ("category", "topic", "current_behavior", "issue", "status")
 ENTRY_FILENAME = re.compile(r"^[a-z0-9][a-z0-9-]*\.yaml$")
+ALLOWED_README_FILENAMES = frozenset({"README.md", "README.ja.md"})
 TEMPORARY_PREFIX = "一時的"
 CLOSED_STATUS_PREFIX = "closed"
 PORTED_STATUS = "green"
@@ -158,12 +159,12 @@ def load_entries(differences: Path) -> list[DifferenceEntry]:
 
     entries: list[DifferenceEntry] = []
     for child in sorted(differences.iterdir(), key=lambda p: p.name):
-        if child.name == "README.md" and child.is_file():
+        if child.name in ALLOWED_README_FILENAMES and child.is_file():
             continue
         if not child.is_file() or not ENTRY_FILENAME.fullmatch(child.name):
             raise InputError(
                 f"差の一覧ディレクトリに不正なファイルまたはディレクトリがある: {child}"
-                "（`README.md` と `[a-z0-9][a-z0-9-]*.yaml` のみ許可）"
+                "（`README.md`、`README.ja.md`、`[a-z0-9][a-z0-9-]*.yaml` のみ許可）"
             )
         entries.append(load_entry(child))
 
