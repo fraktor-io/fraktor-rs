@@ -39,7 +39,7 @@
 ## 登録
 
 - `quint-verify/fsm_transition.json`（既存・1 件 1 ファイル）を継続使用（`spec`・`main`・`invariant` 変更なし）。
-- `ledger/mbt-targets/` には足さない。#1546 の受け入れ条件は `ledger/mbt-targets/` への登録も挙げているが、2026-12-07 の方針では、`ledger/mbt-targets/` に足すのは、再生で bug が見つかったときの `bug-<N>.json` だけとしている。この PR の再生では bug は見つからなかった。`test-1539.json` は、この方針より前に入ったもの。
+- `ledger/mbt-targets/` には足さない。#1546 の受け入れ条件は `ledger/mbt-targets/` への登録も挙げているが、この作業の 2026-12-07 の判断では、本件で `ledger/mbt-targets/` に足すのは再生で bug が見つかったときの `bug-<N>.json` だけとしている。この PR の再生では bug は見つからなかった。`test-1539.json` は、この判断より前に入ったもの。
 
 ## 見直しと MBT への接続（claude / claude-opus-5-5）
 
