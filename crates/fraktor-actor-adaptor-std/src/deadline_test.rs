@@ -16,18 +16,24 @@
 
 //! Unit tests for the real-time timer of an ask's deadline.
 
+use crate::delivery_pool_decision::DeliveryPoolDecision;
 use crate::tests::dilated;
 use core::time::Duration;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
-  mpsc, Arc,
+  mpsc, Arc, Mutex,
 };
 
 use fraktor_actor_port::{DeadlineJob, DeadlineTimer};
+use serde::Deserialize;
 
 use super::{lock, schedule_cancellable, DeliveryPool};
 use crate::StdExecutionHost;
 
+use std::env;
+use std::panic;
+use std::process::Command;
 use std::thread;
 use std::time::Instant;
 #[test]
@@ -207,4 +213,175 @@ fn delivery_pool_retires_excess_idle_workers_after_keep_alive() {
   for release in releases {
     let _sent = release.send(());
   }
+}
+
+const SPAWN_FAILURE_CHILD_ENV: &str = "FRAKTOR_DEADLINE_SPAWN_FAILURE_CHILD";
+
+struct DropPanics;
+
+impl Drop for DropPanics {
+  fn drop(&mut self) {
+    panic!("panic while dropping panic payload");
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+struct SpawnFailObserved {
+  phases: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpawnFailRow {
+  action: String,
+  s: SpawnFailObserved,
+}
+
+fn replay_spawn_failure_trace(pool: &Arc<DeliveryPool>, rows: &[SpawnFailRow]) -> Result<(), (usize, String)> {
+  let decided = Arc::new(Mutex::new(BTreeSet::<u32>::new()));
+  let delivered = Arc::new(Mutex::new(BTreeSet::<u32>::new()));
+  let mut next = 0_u32;
+
+  for (step, row) in rows.iter().enumerate() {
+    match row.action.as_str() {
+      | action if action.starts_with("initWith(") => {},
+      | "scheduleDue(SpawnFailDelivery)" => {
+        next += 1;
+        let id = next;
+        lock(&decided).insert(id);
+        let delivered_log = Arc::clone(&delivered);
+        pool.submit(Box::new(move || {
+          lock(&delivered_log).insert(id);
+        }));
+      },
+      | other => panic!("unexpected action in spawn-failure trace: {other}"),
+    }
+
+    let decided_set = lock(&decided);
+    let delivered_set = lock(&delivered);
+    let actual = SpawnFailObserved {
+      phases: (1..=4_u32)
+        .map(|id| {
+          if delivered_set.contains(&id) {
+            String::from("Delivered")
+          } else if decided_set.contains(&id) {
+            String::from("AwaitingDelivery")
+          } else {
+            String::from("NotRun")
+          }
+        })
+        .collect(),
+    };
+    if actual != row.s {
+      return Err((step, row.action.clone()));
+    }
+  }
+  Ok(())
+}
+
+fn assert_spawn_failure_child() {
+  let pool = DeliveryPool::new(2, Duration::from_secs(30));
+  assert!(pool.spawn_worker().is_err(), "child process with oversized RUST_MIN_STACK must fail OS thread creation");
+
+  let (done_tx, done_rx) = mpsc::channel::<()>();
+  pool.submit(Box::new(move || {
+    let _sent = done_tx.send(());
+  }));
+  done_rx
+    .recv_timeout(dilated(Duration::from_millis(500)))
+    .expect("queued job must run even when worker spawn fails with no live workers");
+
+  let (after_panic_tx, after_panic_rx) = mpsc::channel::<()>();
+  {
+    let mut state = lock(&pool.state);
+    state.queue.push_back(Box::new(|| panic!("panicking delivery during inline fallback")));
+    state.queue.push_back(Box::new(|| panic::panic_any(DropPanics)));
+  }
+  pool.submit(Box::new(move || {
+    let _sent = after_panic_tx.send(());
+  }));
+  after_panic_rx
+    .recv_timeout(dilated(Duration::from_millis(500)))
+    .expect("panicking inline fallback job must not block draining remaining queued jobs");
+
+  let state = lock(&pool.state);
+  assert!(state.queue.is_empty(), "queue must be empty after spawn-failure recovery");
+  assert_eq!(state.total_workers, 0, "failed spawn must not leak worker count");
+  drop(state);
+
+  let traces: BTreeMap<String, Vec<SpawnFailRow>> =
+    serde_json::from_str(include_str!("../tests/std_deadline_timer_traces.json"))
+      .expect("std_deadline_timer fixture decodes");
+  let positive = traces.get("spawnFailureStillDeliversTest").expect("positive spawn-failure trace exists");
+  replay_spawn_failure_trace(&pool, positive).expect("positive spawn-failure trace must match DeliveryPool");
+
+  let negative = traces.get("spawnFailStallsViolatesInvariantTest").expect("negative spawn-failure trace exists");
+  let (_, diverged_action) = replay_spawn_failure_trace(&pool, negative)
+    .expect_err("broken SpawnFailStalls trace must diverge from fixed DeliveryPool");
+  assert_eq!(diverged_action, "scheduleDue(SpawnFailDelivery)");
+}
+
+#[test]
+fn delivery_pool_runs_job_when_worker_spawn_fails() {
+  if env::var_os(SPAWN_FAILURE_CHILD_ENV).is_some() {
+    assert_spawn_failure_child();
+    return;
+  }
+
+  let exe = env::current_exe().expect("current test binary path");
+  let output = Command::new(exe)
+    .env(SPAWN_FAILURE_CHILD_ENV, "1")
+    .env("RUST_MIN_STACK", (usize::MAX / 2).to_string())
+    .args(["--exact", "deadline::tests::delivery_pool_runs_job_when_worker_spawn_fails", "--test-threads=1"])
+    .output()
+    .expect("spawn child test process");
+  assert!(
+    output.status.success(),
+    "spawn-failure child test failed:\nstdout:\n{}\nstderr:\n{}",
+    String::from_utf8_lossy(&output.stdout),
+    String::from_utf8_lossy(&output.stderr)
+  );
+}
+
+#[test]
+fn delivery_pool_decision_matches_scheduling_contract() {
+  assert_eq!(DeliveryPoolDecision::on_submit(0, 0), DeliveryPoolDecision::Done);
+  assert_eq!(DeliveryPoolDecision::on_submit(1, 0), DeliveryPoolDecision::SpawnWorker);
+  assert_eq!(DeliveryPoolDecision::on_submit(2, 1), DeliveryPoolDecision::SpawnWorker);
+  assert_eq!(DeliveryPoolDecision::on_submit(1, 1), DeliveryPoolDecision::NotifyIdle);
+  assert_eq!(DeliveryPoolDecision::on_submit(2, 3), DeliveryPoolDecision::NotifyIdle);
+
+  assert_eq!(DeliveryPoolDecision::on_spawn_failure(0, 0), DeliveryPoolDecision::Done);
+  assert_eq!(DeliveryPoolDecision::on_spawn_failure(0, 2), DeliveryPoolDecision::Done);
+  assert_eq!(DeliveryPoolDecision::on_spawn_failure(1, 0), DeliveryPoolDecision::RunInline);
+  assert_eq!(DeliveryPoolDecision::on_spawn_failure(2, 1), DeliveryPoolDecision::NotifyExisting);
+
+  assert!(!DeliveryPoolDecision::should_retire(1, 3, 2, true));
+  assert!(!DeliveryPoolDecision::should_retire(0, 3, 2, false));
+  assert!(!DeliveryPoolDecision::should_retire(0, 2, 2, true));
+  assert!(DeliveryPoolDecision::should_retire(0, 3, 2, true));
+}
+
+#[test]
+fn drop_panicking_payloads_do_not_kill_timer_or_delivery_workers() {
+  let _bad_decision = StdExecutionHost.schedule_after(Duration::ZERO, Box::new(|| panic::panic_any(DropPanics)));
+  let _bad_delivery = StdExecutionHost.schedule_after(
+    Duration::ZERO,
+    Box::new(|| {
+      Some(Box::new(|| -> () {
+        panic::panic_any(DropPanics);
+      }) as DeadlineJob)
+    }),
+  );
+
+  let (tx, rx) = mpsc::channel::<()>();
+  let _next = StdExecutionHost.schedule_after(
+    Duration::from_millis(10),
+    Box::new(move || {
+      Some(Box::new(move || {
+        let _sent = tx.send(());
+      }) as DeadlineJob)
+    }),
+  );
+  rx.recv_timeout(dilated(Duration::from_secs(2)))
+    .expect("timer and delivery workers must keep advancing after drop-panicking payloads");
 }

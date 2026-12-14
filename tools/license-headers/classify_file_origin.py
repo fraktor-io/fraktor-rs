@@ -87,10 +87,13 @@ SELF_EXCLUDE_FILES = {
     "LICENSE-MIT",
     "NOTICE",
     "docs/design/issue-206-license-policy.md",
+    "docs/design/issue-206-license-policy.ja.md",
     "docs/design/issue-206-file-origin.tsv",
     "docs/design/issue-206-origin-decisions.tsv",
     "docs/design/issue-206-mit-candidates.md",
+    "docs/design/issue-206-mit-candidates.ja.md",
     "docs/design/issue-206-known-exceptions.md",
+    "docs/design/issue-206-known-exceptions.ja.md",
 }
 
 SELF_EXCLUDE_DIRS = ("tools/license-headers/",)

@@ -31,7 +31,7 @@ mod tests;
 /// The pairs of the watched address and its watcher. The address is held
 /// weakly: the address's own route owns this state, so a strong one would keep
 /// both alive.
-type ReplyWatchers = Vec<(WeakActorRef, ActorRef)>;
+pub(crate) type ReplyWatchers = Vec<(WeakActorRef, ActorRef)>;
 
 /// The state of a temporary reply address, as Pekko's `PromiseActorRef`.
 ///
@@ -71,15 +71,18 @@ impl<S: ReplySink> TemporaryReply<S> {
     let Some(watchers) = self.watchers.with(Option::take) else {
       return Err(outcome);
     };
-    let mut watchers = Some(watchers);
-    self.sink.deliver(outcome, &mut || {
-      for (watchee, watcher) in watchers.take().into_iter().flatten() {
-        if let Some(watchee) = watchee.upgrade() {
-          self.sink.guard(&mut || watchee.notify_temporary_reply_termination(&watcher));
-        }
-      }
-    });
+    self.sink.deliver(outcome, watchers);
     Ok(())
+  }
+
+  /// Sends a termination notice to each watcher in `watchers`, guarding each
+  /// call with `guard`.
+  pub(crate) fn notify_watchers(watchers: ReplyWatchers, mut guard: impl FnMut(&mut dyn FnMut())) {
+    for (watchee, watcher) in watchers {
+      if let Some(watchee) = watchee.upgrade() {
+        guard(&mut || watchee.notify_temporary_reply_termination(&watcher));
+      }
+    }
   }
 
   /// Ends the address as stopped, as `PromiseActorRef.stop`.

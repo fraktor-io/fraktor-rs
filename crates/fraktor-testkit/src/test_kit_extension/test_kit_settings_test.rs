@@ -68,16 +68,23 @@ fn an_unset_time_factor_variable_gives_one() {
 
 #[test]
 fn a_time_factor_variable_that_is_not_a_finite_positive_number_gives_one() {
-  for text in ["", "three", "0", "-2", "NaN", "inf", "1.5x"] {
+  for text in ["", "three", "0", "-0", "-2", "NaN", "inf", "-inf", "infinity", "-infinity", "1.5x"] {
     assert_eq!(TestTimeFactor::from_env_value(Some(text)), TestTimeFactor::new(1.0), "{text:?}");
   }
 }
 
 #[test]
-fn a_positive_time_factor_variable_is_the_factor() {
-  assert_eq!(TestTimeFactor::from_env_value(Some("3")), TestTimeFactor::new(3.0));
+fn a_time_factor_variable_below_one_is_clamped_to_one() {
+  for text in ["0.001", "0.01", "0.5", "0.999", " 0.25 "] {
+    assert_eq!(TestTimeFactor::from_env_value(Some(text)), TestTimeFactor::new(1.0), "{text:?}");
+  }
+}
+
+#[test]
+fn a_time_factor_variable_of_at_least_one_is_the_factor() {
+  assert_eq!(TestTimeFactor::from_env_value(Some("1")), TestTimeFactor::new(1.0));
   assert_eq!(TestTimeFactor::from_env_value(Some(" 2.5 ")), TestTimeFactor::new(2.5));
-  assert_eq!(TestTimeFactor::from_env_value(Some("0.5")), TestTimeFactor::new(0.5));
+  assert_eq!(TestTimeFactor::from_env_value(Some("3")), TestTimeFactor::new(3.0));
 }
 
 #[test]
@@ -116,4 +123,17 @@ fn standalone_dilation_preserves_whole_and_half_milliseconds() {
       assert_eq!(factor.dilated(Duration::from_millis(millis)), expected);
     }
   }
+}
+
+#[test]
+fn dilated_saturates_to_duration_max_on_overflow() {
+  assert_eq!(TestTimeFactor::new(1e300).dilated(Duration::from_secs(1)), Duration::MAX);
+  assert_eq!(TestTimeFactor::new(f64::MAX).dilated(Duration::from_nanos(1)), Duration::MAX);
+  assert_eq!(TestTimeFactor::new(2.0).dilated(Duration::MAX), Duration::MAX);
+  assert_eq!(TestTimeFactor::new(1.0).dilated(Duration::MAX), Duration::MAX);
+  assert_eq!(TestTimeFactor::new(1e300).dilated(Duration::ZERO), Duration::ZERO);
+  assert_eq!(TestTimeFactor::new(f64::MIN_POSITIVE).dilated(Duration::from_secs(1)), Duration::ZERO);
+
+  let settings = TestKitSettings::with_time_factor(TestTimeFactor::new(1e300));
+  assert_eq!(settings.dilated(Duration::from_secs(1)), Duration::MAX);
 }

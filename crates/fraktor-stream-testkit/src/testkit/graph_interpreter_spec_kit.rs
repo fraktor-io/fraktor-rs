@@ -86,7 +86,7 @@ impl<T: fmt::Debug + Send + 'static> InHandler for ProbeInHandler<T> {
   }
 }
 
-/// Drives a [`GraphInterpreter`] directly without an ActorSystem or Materializer
+/// Drives a [`GraphInterpreter`] directly without an `ActorSystem` or `Materializer`
 /// (`GraphInterpreterSpecKit.scala`).
 pub struct GraphInterpreterSpecKit {
   interpreter: GraphInterpreter,
@@ -201,6 +201,10 @@ impl GraphInterpreterSpecKit {
   }
 
   /// Pushes `elem` from upstream probe `stage_id` and runs up to `event_limit` events.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `stage_id` is not active or pushing to its outlet fails.
   pub fn push_upstream<T: Send + 'static>(&mut self, stage_id: usize, elem: T, event_limit: usize) {
     self
       .interpreter
@@ -223,6 +227,10 @@ impl GraphInterpreterSpecKit {
   }
 
   /// Requests one element from downstream probe `stage_id` and runs up to `event_limit` events.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `stage_id` is not active or pulling from its inlet fails.
   pub fn request_downstream(&mut self, stage_id: usize, event_limit: usize) {
     self
       .interpreter

@@ -188,6 +188,8 @@ jobs:
           python3 scripts/report_qnt_gaps_test.py
       - uses: astral-sh/setup-uv@v6
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
       - name: actor Cargo dependency directions (#930)
         run: |
@@ -429,6 +431,8 @@ jobs:
           fi
       - uses: astral-sh/setup-uv@v6
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -579,6 +583,7 @@ jobs:
         if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             tools/kernel-source-tests
@@ -586,6 +591,7 @@ jobs:
         if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
         with:
           key: quint-mbt-${{ matrix.shard }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - uses: actions/setup-node@v4
         with:
@@ -736,6 +742,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/no-std-reentry-verify
       - name: no-std reentry verify (#689)
         run: |
@@ -776,6 +783,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
       - name: kernel unit tests without std (#964)
         run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
@@ -820,6 +828,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: scripts/issue-263/irq-model
       - name: armv5te linker and qemu-user
         run: |
@@ -879,6 +888,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/execution-host-link-check
             tools/execution-host-link-check/single-definer
@@ -920,6 +930,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: tools/embedded-link-check
       - name: embedded link check (#1013)
         run: |
@@ -946,6 +957,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: fsm-timer-scan-coverage
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools
       - name: Build and check FSM timer cancellation with coverage
@@ -980,6 +992,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: condition-one-coverage
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Install LLVM coverage tools
         run: rustup component add llvm-tools
       - name: Build and count the clones per message with coverage
@@ -1004,6 +1017,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: cargo test (host DNS configuration)
         # pwsh, the Windows default, does not stop when a command fails, so
         # only the last line would decide the step (#1034). Bash runs with -e.

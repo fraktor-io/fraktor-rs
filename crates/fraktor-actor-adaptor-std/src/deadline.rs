@@ -35,6 +35,7 @@ use alloc::{
 };
 use core::{
   cmp::{Ordering, Reverse},
+  mem,
   sync::atomic::{AtomicU64, AtomicU8},
   time::Duration,
 };
@@ -45,6 +46,7 @@ use std::{
 
 use fraktor_actor_port::{DeadlineDecision, DeadlineJob, DeadlineTimer};
 
+use crate::delivery_pool_decision::DeliveryPoolDecision;
 use crate::StdExecutionHost;
 
 #[cfg(test)]
@@ -87,6 +89,11 @@ fn schedule_cancellable(delay: Duration, decide: DeadlineDecision) -> TimerCance
 }
 
 /// Runs `job` soon on a delivery thread, where it may call user code.
+///
+/// Under degraded OS thread exhaustion where no live delivery worker exists
+/// and spawning a worker fails, `DeliveryPool::submit` falls back to draining
+/// queued jobs inline on the caller thread so deliveries are not permanently
+/// stranded.
 fn deliver(job: DeadlineJob) {
   static DELIVERY: OnceLock<Arc<DeliveryPool>> = OnceLock::new();
   let pool = DELIVERY.get_or_init(|| DeliveryPool::new(MIN_DELIVERY_THREADS, DELIVERY_IDLE_KEEP_ALIVE));
@@ -126,18 +133,45 @@ impl DeliveryPool {
     let need_spawn = {
       let mut state = lock(&self.state);
       state.queue.push_back(job);
-      if state.idle_workers >= state.queue.len() {
-        self.available.notify_one();
-        false
-      } else {
-        state.total_workers += 1;
-        true
+      match DeliveryPoolDecision::on_submit(state.queue.len(), state.idle_workers) {
+        | DeliveryPoolDecision::NotifyIdle => {
+          self.available.notify_one();
+          false
+        },
+        | DeliveryPoolDecision::SpawnWorker => {
+          state.total_workers += 1;
+          true
+        },
+        | DeliveryPoolDecision::RunInline | DeliveryPoolDecision::NotifyExisting | DeliveryPoolDecision::Done => false,
       }
     };
     if need_spawn && self.spawn_worker().is_err() {
-      let mut state = lock(&self.state);
-      state.total_workers = state.total_workers.saturating_sub(1);
-      self.available.notify_one();
+      self.recover_after_spawn_failure();
+    }
+  }
+
+  fn recover_after_spawn_failure(&self) {
+    let mut rolled_back = false;
+    loop {
+      let inline_job = {
+        let mut state = lock(&self.state);
+        if !rolled_back {
+          state.total_workers = state.total_workers.saturating_sub(1);
+          rolled_back = true;
+        }
+        match DeliveryPoolDecision::on_spawn_failure(state.queue.len(), state.total_workers) {
+          | DeliveryPoolDecision::RunInline => state.queue.pop_front(),
+          | DeliveryPoolDecision::NotifyExisting => {
+            self.available.notify_one();
+            None
+          },
+          | DeliveryPoolDecision::Done | DeliveryPoolDecision::NotifyIdle | DeliveryPoolDecision::SpawnWorker => None,
+        }
+      };
+      let Some(job) = inline_job else {
+        return;
+      };
+      run_isolated(job);
     }
   }
 
@@ -151,7 +185,7 @@ impl DeliveryPool {
       let Some(job) = self.next_job() else {
         break;
       };
-      drop(panic::catch_unwind(panic::AssertUnwindSafe(job)));
+      run_isolated(job);
     }
   }
 
@@ -174,7 +208,7 @@ impl DeliveryPool {
       if let Some(job) = state.queue.pop_front() {
         return Some(job);
       }
-      if timed_out && state.total_workers > self.min_idle_workers {
+      if DeliveryPoolDecision::should_retire(state.queue.len(), state.total_workers, self.min_idle_workers, timed_out) {
         state.total_workers -= 1;
         return None;
       }
@@ -198,6 +232,23 @@ fn timer() -> &'static Timer {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Runs `f` inside `catch_unwind` and isolates dropping any panic payload so a
+/// payload whose `Drop` panics cannot unwind out of the timer or worker thread.
+fn run_isolated<T, F: FnOnce() -> T>(f: F) -> Option<T> {
+  match panic::catch_unwind(panic::AssertUnwindSafe(f)) {
+    | Ok(value) => Some(value),
+    | Err(payload) => {
+      let mut payload = Some(payload);
+      if let Err(double_payload) = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        drop(payload.take());
+      })) {
+        mem::forget(double_payload);
+      }
+      None
+    },
+  }
 }
 
 /// The decisions waiting for their time, earliest first.
@@ -239,7 +290,7 @@ impl Timer {
       // stops the decision and its delivery, and a decision that runs makes a
       // later cancel return `false`.
       if claim(&due.state, RAN) {
-        if let Ok(Some(delivery)) = panic::catch_unwind(panic::AssertUnwindSafe(due.decide)) {
+        if let Some(delivery) = run_isolated(due.decide).flatten() {
           deliver(delivery);
         }
       }

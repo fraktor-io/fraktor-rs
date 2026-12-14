@@ -254,6 +254,8 @@ scenarios:
     quint_runs:
       - ask_pipe_timeout::pipeThenExpireTest
       - ask_pipe_timeout::expireThenPipeTest
+      - ask_pipe_timeout::pipeThenLookThenDispatchTest
+      - ask_pipe_timeout::lookThenPipeThenDispatchTest
       - ask_pipe_timeout::replyThenExpireTest
       - ask_pipe_timeout::expireThenReplyTest
       - ask_pipe_timeout::pipeThenFailTest
@@ -265,6 +267,8 @@ scenarios:
       - ask_pipe_timeout::reply
       - ask_pipe_timeout::failReply
       - ask_pipe_timeout::expire
+      - ask_pipe_timeout::look
+      - ask_pipe_timeout::dispatch
     mbt_replays: [mbt-replays/ask-pipe-timeout.json]
     rust_tests:
       - crates/fraktor-actor/tests/actor_status_ask_spec.rs::pipe_to_sends_status_failure_when_the_ask_expires
@@ -452,11 +456,11 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:199-209
   SCN-ASK-023:
     quint_runs: [temporary_reply::onlySeveralRouteesTest, temporary_reply::onlyNoRouteeTest]
-    quint_invariants: [temporary_reply::timerInvariant]
+    quint_invariants: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
     quint_actions: [temporary_reply::advance]
     mbt_replays: [mbt-replays/temporary-reply-no-routee.json]
-    # Fraktor の no_routee_mbt は Several または NoRoutee だけを含む非空のリストを再生する。
-    # 即時の NoRoutees と Pekko の未完了の差は GAP-ASK-009（#2597）。
+    # Several または NoRoutee だけを含む非空リストでは期限予約も結果配送も0件のまま
+    # 未完了を保ち、Pekko v2.0.0 に一致する。早期失敗と期限予約は負の対照で退ける。
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
   SCN-ASK-024:
@@ -626,6 +630,10 @@ negative_control_runs:
     ears_ids: [EARS-ASK-012]
     breaks: [ask_pipe_timeout::invariant]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に失敗応答を成功値として配送する変異はない。
+  ask_pipe_timeout::lookDeliversOnObserverViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
   temporary_reply::bugDoubleReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-001, EARS-ASK-009]
     breaks: [temporary_reply::timerInvariant]
@@ -680,6 +688,14 @@ negative_control_runs:
   temporary_reply::bugRaceDuplicateReplyDroppedTest:
     ears_ids: [EARS-ASK-018]
     breaks: [temporary_reply::gatherDeadLetterInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugOnlySeveralFailsEarlyTest:
+    ears_ids: [EARS-ASK-017]
+    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugOnlyNoRouteeFailsEarlyTest:
+    ears_ids: [EARS-ASK-017]
+    breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
 
 source_cases:
@@ -847,14 +863,3 @@ gaps:
       StopFromSystem で通知を欠く既存の対照は EARS-ASK-009 の明示停止を扱う。
       temporary_reply_mbt_test.rs:925-932 の Rust 変異 reply-skips-watcher-notice は
       Gather の watchReplyTest を使い、通常 ask の対照は #2593 で追跡する。
-  - id: GAP-ASK-009
-    kind: implementation-gap
-    ears_ids: [EARS-ASK-017]
-    issue: "#2597"
-    note: >-
-      SCN-ASK-023 の非空リストについて、Pekko v2.0.0 の
-      ScatterGatherFirstCompleted.scala:65-75 は直下の ActorRefRoutee と ActorSelectionRoutee だけに
-      問い合わせる。該当する要素がなければ集約用 promise は未完了のままで、結果配送は0件。
-      Fraktor の scatter_gather_routees.rs:55-69 は Several または NoRoutee だけのリストに
-      期限予約を作る前に失敗を返す。temporary_reply_mbt_test.rs:446-454,585-599,639-649,791-795 の
-      no_routee_mbt は即時の NoRoutees 1件と予約0件を現状の観測として照合する。

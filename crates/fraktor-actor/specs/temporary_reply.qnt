@@ -38,8 +38,9 @@ module temporary_reply {
 
   // Where the routee lives: with the pool (Local), in another system with the
   // watcher and the asker (RemoteRoutee), alone in another system
-  // (RemoteDeadline), or two competing routees in a local pool (MultiRoutee).
-  type Layout = Local | RemoteRoutee | RemoteDeadline | MultiRoutee
+  // (RemoteDeadline), two competing routees in a local pool (MultiRoutee), or
+  // a non-empty list with no directly askable routees (Unqueryable).
+  type Layout = Local | RemoteRoutee | RemoteDeadline | MultiRoutee | Unqueryable
 
   type Outcome = Pending | Replied | Failed | TimedOut | NoRoutees | Stopped
 
@@ -88,7 +89,9 @@ module temporary_reply {
     ...gather, layout: MultiRoutee, timerKey: 2, routee1Pending: true, routee2Pending: true
   }
 
-  pure val noRoutees = { ...gather, deadline: 0, timerKey: 0, outcome: NoRoutees, replies: 1 }
+  pure val unqueryable = {
+    ...gather, layout: Unqueryable, deadline: 0, timerKey: 0, outcome: Pending, replies: 0
+  }
 
   action begin(initial: ReplyState, kind: Action): bool = all {
     s' = initial,
@@ -99,6 +102,8 @@ module temporary_reply {
   action init: bool = any {
     begin(ask, StartAsk),
     begin(gather, Start),
+    begin(unqueryable, StartSeveral),
+    begin(unqueryable, StartNoRoutee),
     begin(remoteRoutee, StartRemoteRoutee),
     begin(remoteDeadline, StartRemoteDeadline),
     begin(multiRoutee, StartRace),
@@ -200,6 +205,7 @@ module temporary_reply {
 
   action reply: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     transition(if (s.outcome == Pending) complete(s, Replied) else lateReply(s), Reply),
   }
 
@@ -207,12 +213,14 @@ module temporary_reply {
   // dead letters when an ask's address has already ended (AskSupport.scala L615-630).
   action replyFailure: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     transition(if (s.outcome == Pending) complete(s, Failed) else lateReply(s), ReplyFailure),
   }
 
   action replyAt(reading: int): bool = all {
     s.kind == Gather,
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     not(s.deadlineSystemTerminated),
     reading >= s.now,
     val moved = { ...s, now: reading }
@@ -234,6 +242,7 @@ module temporary_reply {
 
   action watch: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     val updated = if (s.outcome == Pending) { ...s, watching: true }
                   else { ...s, notices: s.notices + 1 }
     transition(updated, Watch),
@@ -241,6 +250,7 @@ module temporary_reply {
 
   action unwatch: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     transition({ ...s, watching: false }, Unwatch),
   }
 
@@ -263,10 +273,12 @@ module temporary_reply {
 
   action stopFromSystem: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     transition(stop(s), StopFromSystem),
   }
   action stopFromContext: bool = all {
     s.layout != MultiRoutee,
+    s.layout != Unqueryable,
     transition(stop(s), StopFromContext),
   }
 
@@ -369,6 +381,14 @@ module temporary_reply {
         s.replies == 1,
         not(s.watching),
       },
+    } else if (s.layout == Unqueryable) all {
+      s.kind == Gather,
+      s.outcome == Pending,
+      s.timerKey == 0,
+      s.deadline == 0,
+      s.replies == 0,
+      s.notices == 0,
+      not(s.watching),
     } else if (s.outcome == Pending) all {
       s.replies == 0,
       s.notices == 0,
@@ -402,8 +422,8 @@ module temporary_reply {
   val transitionInvariant: bool = match lastAction {
     | StartAsk => s == ask
     | Start => s == gather
-    | StartSeveral => s == noRoutees
-    | StartNoRoutee => s == noRoutees
+    | StartSeveral => s == unqueryable
+    | StartNoRoutee => s == unqueryable
     | StartRemoteRoutee => s == remoteRoutee
     | StartRemoteDeadline => s == remoteDeadline
     | StartRace => s == multiRoutee
@@ -556,11 +576,13 @@ module temporary_reply {
     .then(replyAt(103)).expect(s.outcome == TimedOut and s.notices == 1 and invariant)
     .then(reply).expect(s.replies == 1 and s.notices == 1 and invariant)
 
-  run onlySeveralRouteesTest = begin(noRoutees, StartSeveral)
-    .then(advance(15)).expect(s.outcome == NoRoutees and invariant)
+  run onlySeveralRouteesTest = begin(unqueryable, StartSeveral)
+    .expect(s.outcome == Pending and s.replies == 0 and s.timerKey == 0 and invariant)
+    .then(advance(15)).expect(s.outcome == Pending and s.replies == 0 and s.timerKey == 0 and invariant)
 
-  run onlyNoRouteeTest = begin(noRoutees, StartNoRoutee)
-    .then(advance(15)).expect(s.outcome == NoRoutees and invariant)
+  run onlyNoRouteeTest = begin(unqueryable, StartNoRoutee)
+    .expect(s.outcome == Pending and s.replies == 0 and s.timerKey == 0 and invariant)
+    .then(advance(15)).expect(s.outcome == Pending and s.replies == 0 and s.timerKey == 0 and invariant)
 
   run watchReplyTest = begin(gather, Start)
     .then(watch).expect(s.watching and s.notices == 0)
@@ -735,4 +757,14 @@ module temporary_reply {
   run bugRaceDuplicateReplyDroppedTest = begin(multiRoutee, StartRace)
     .then(replyFrom(2)).expect(s.winner == 2 and invariant)
     .then(replyFromBugDropsDuplicateDeadLetter(2)).expect(not(gatherDeadLetterInvariant) and not(invariant))
+
+  // Negative controls (#131): a non-empty list with only Several or NoRoutee
+  // must stay pending with zero timers instead of failing early with NoRoutees.
+  pure val bugEarlyNoRoutees = { ...unqueryable, outcome: NoRoutees, replies: 1 }
+
+  run bugOnlySeveralFailsEarlyTest = begin(bugEarlyNoRoutees, StartSeveral)
+    .expect(s.outcome == NoRoutees and s.replies == 1 and not(timerInvariant) and not(transitionInvariant) and not(invariant))
+
+  run bugOnlyNoRouteeFailsEarlyTest = begin(bugEarlyNoRoutees, StartNoRoutee)
+    .expect(s.outcome == NoRoutees and s.replies == 1 and not(timerInvariant) and not(transitionInvariant) and not(invariant))
 }

@@ -25,6 +25,9 @@ pub fn dilated(duration: Duration) -> Duration {
     .ok()
     .and_then(|value| value.trim().parse::<f64>().ok())
     .filter(|factor| factor.is_finite() && *factor > 0.0)
-    .unwrap_or(1.0);
-  duration.mul_f64(factor)
+    .map_or(1.0, |factor| factor.max(1.0));
+  if duration.is_zero() {
+    return Duration::ZERO;
+  }
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
