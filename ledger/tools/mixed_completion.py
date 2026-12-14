@@ -10,10 +10,10 @@ side). Nothing here writes the ledger.
 
 import json
 import re
-import subprocess
 from pathlib import Path
 
 import ledger_case_check
+from cargo_test_target import run_test_file
 from ledger_ignored_cases import ignored_counted_tests
 from ledger_rust_cases import parse_rust_tests, read_scala_cases
 
@@ -120,49 +120,20 @@ def computed_ported(node, repo_root):
     )
 
 
-def _run_target_binary(crate: str, test_file: str):
-    """Run one test file's binary; return (passed, failed, ignored) or None."""
-    stem = Path(test_file).stem
-    try:
-        proc = subprocess.run(
-            ["cargo", "test", "-p", crate, "--test", stem], capture_output=True, text=True, timeout=540
-        )
-    except Exception:  # noqa: BLE001
-        return None
-    out = proc.stdout + proc.stderr
-    results = re.findall(
-        r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; "
-        r"(\d+) ignored;",
-        out,
-        re.MULTILINE,
-    )
-    if not results:
-        return None
-    passed = sum(int(r[1]) for r in results)
-    failed = sum(int(r[2]) for r in results)
-    ignored = sum(int(r[3]) for r in results)
-    if proc.returncode != 0 or failed or any(r[0] != "ok" for r in results):
-        return None
-    return passed, failed, ignored
-
-
 class CandidateRejected(Exception):
     """A static contradiction found while collecting this run's evidence."""
 
 
 def _binary_statuses(crate: str, test_file: str):
-    """Per-test statuses of one test file's binary, or None on failure."""
-    stem = Path(test_file).stem
+    """Per-test statuses of one test file, named as in its own binary, or None on failure."""
     try:
-        proc = subprocess.run(
-            ["cargo", "test", "-p", crate, "--test", stem], capture_output=True, text=True, timeout=540
-        )
+        returncode, output = run_test_file(crate, test_file)
     except Exception:  # noqa: BLE001
         return None
-    if proc.returncode != 0:
+    if returncode != 0:
         return None
     statuses = {}
-    for line in (proc.stdout + proc.stderr).splitlines():
+    for line in output.splitlines():
         m = re.match(r"^test (\S+)(?: - should panic)? \.\.\. (ok|ignored|FAILED)\s*$", line.strip())
         if m:
             statuses[m.group(1)] = m.group(2)
