@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Preserve the current page path and hash fragment when switching between / (en) and /ja/ (ja).
-document.addEventListener("DOMContentLoaded", () => {
+function updateLanguageLinks() {
   const path = window.location.pathname;
   const hash = window.location.hash || "";
   const isJa = path === "/ja" || path.startsWith("/ja/");
@@ -15,4 +15,8 @@ document.addEventListener("DOMContentLoaded", () => {
       link.setAttribute("href", `${normalizedPath}${hash}`);
     }
   });
-});
+}
+
+document.addEventListener("DOMContentLoaded", updateLanguageLinks);
+window.addEventListener("hashchange", updateLanguageLinks);
+window.addEventListener("popstate", updateLanguageLinks);

@@ -23,7 +23,13 @@ WHITELIST_DOC_LAYERS: tuple[str, ...] = ("common", "user", "dev")
 WHITELIST_STATIC_DIRS: tuple[str, ...] = ("assets",)
 JA_NAV_LABELS: dict[str, str] = {"Home": "ホーム"}
 
-MD_LINK_RE = re.compile(r"(\[[^\]]+\]\()([^)#]+?)(#[^)]+)?(\))")
+INLINE_LINK_RE = re.compile(r'(\[[^\]]+\]\()([^)\s#]+?)(#[^)\s]+)?(\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?(\))')
+REF_LINK_DEF_RE = re.compile(
+    r'^([ \t]{0,3}\[[^\]]+\]:[ \t]*<?)([^\s>#]+?)(#[^\s>]+)?(>?(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?[ \t]*)$',
+    re.MULTILINE,
+)
+FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+INLINE_CODE_RE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1")
 SITE_URL_RE = re.compile(r'^(site_url\s*=\s*")([^"]+)(")$', re.MULTILINE)
 THEME_LANG_RE = re.compile(r'^(language\s*=\s*")en(")$', re.MULTILINE)
 
@@ -43,39 +49,106 @@ def normalize_rel_path(rel_dir: Path, target: str) -> str:
     return "/".join(parts)
 
 
+def _cross_locale_url(stem: str, locale_prefix: str) -> str:
+    parts = [part for part in stem.split("/") if part]
+    if parts and parts[-1] in ("index", "README"):
+        parts.pop()
+    if not parts:
+        return f"{locale_prefix}/"
+    return f"{locale_prefix}/{'/'.join(parts)}/"
+
+
+def _replace_filename(target: str, new_name: str) -> str:
+    slash = target.rfind("/")
+    return f"{target[: slash + 1]}{new_name}" if slash >= 0 else new_name
+
+
+def _rewrite_link_target(target: str, rel_dir: Path, lang: str) -> str | None:
+    """Return the rewritten link target for `lang`, or `None` if unchanged."""
+    if target.startswith(("http://", "https://", "//", "/", "mailto:")):
+        return None
+    if not target.endswith(".md"):
+        return None
+
+    norm = normalize_rel_path(rel_dir, target)
+    if lang == "en":
+        if norm.endswith(".ja.md"):
+            return _cross_locale_url(norm[:-6], "/ja")
+        if norm == "README.md" or norm.endswith("/README.md"):
+            return _replace_filename(target, "index.md")
+        return None
+
+    if norm.endswith(".ja.md"):
+        if norm == "README.ja.md" or norm.endswith("/README.ja.md"):
+            return _replace_filename(target, "index.md")
+        return f"{target[:-6]}.md"
+
+    return _cross_locale_url(norm[:-3], "")
+
+
+def _rewrite_prose_segment(segment: str, rel_dir: Path, lang: str) -> str:
+    def replace_inline(match: re.Match[str]) -> str:
+        prefix, target, anchor, title, suffix = match.groups()
+        rewritten = _rewrite_link_target(target, rel_dir, lang)
+        if rewritten is None:
+            return match.group(0)
+        return f"{prefix}{rewritten}{anchor or ''}{title or ''}{suffix}"
+
+    def replace_ref(match: re.Match[str]) -> str:
+        prefix, target, anchor, suffix = match.groups()
+        rewritten = _rewrite_link_target(target, rel_dir, lang)
+        if rewritten is None:
+            return match.group(0)
+        return f"{prefix}{rewritten}{anchor or ''}{suffix}"
+
+    updated = INLINE_LINK_RE.sub(replace_inline, segment)
+    return REF_LINK_DEF_RE.sub(replace_ref, updated)
+
+
+def _rewrite_line_outside_inline_code(line: str, rel_dir: Path, lang: str) -> str:
+    out: list[str] = []
+    pos = 0
+    for match in INLINE_CODE_RE.finditer(line):
+        if match.start() > pos:
+            out.append(_rewrite_prose_segment(line[pos : match.start()], rel_dir, lang))
+        out.append(match.group(0))
+        pos = match.end()
+    if pos < len(line):
+        out.append(_rewrite_prose_segment(line[pos:], rel_dir, lang))
+    return "".join(out)
+
+
 def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
-    """Rewrite GitHub-native relative `.md` and `.ja.md` links for staged Zensical trees."""
+    """Rewrite GitHub-native relative `.md` and `.ja.md` links outside code blocks and inline code."""
     if lang not in ("en", "ja"):
         raise ValueError(f"Unsupported locale: {lang}")
 
-    def repl(match: re.Match[str]) -> str:
-        prefix, target, anchor, suffix = match.groups()
-        anchor_text = anchor or ""
-        if target.startswith(("http://", "https://", "/", "mailto:")):
-            return match.group(0)
-        if not target.endswith(".md"):
-            return match.group(0)
+    out_lines: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
 
-        norm = normalize_rel_path(rel_dir, target)
-        if lang == "en":
-            if norm.endswith(".ja.md"):
-                stem = norm[:-6]
-                url = "/ja/" if stem in ("index", "README") else f"/ja/{stem}/"
-                return f"{prefix}{url}{anchor_text}{suffix}"
-            if norm == "README.md":
-                return f"{prefix}index.md{anchor_text}{suffix}"
-            return match.group(0)
+    for line in text.splitlines(keepends=True):
+        fence_match = FENCE_RE.match(line)
+        if fence_char is None:
+            if fence_match is not None:
+                marker = fence_match.group(1)
+                fence_char = marker[0]
+                fence_len = len(marker)
+                out_lines.append(line)
+            else:
+                out_lines.append(_rewrite_line_outside_inline_code(line, rel_dir, lang))
+        else:
+            out_lines.append(line)
+            if (
+                fence_match is not None
+                and fence_match.group(1)[0] == fence_char
+                and len(fence_match.group(1)) >= fence_len
+                and line[fence_match.end() :].strip() == ""
+            ):
+                fence_char = None
+                fence_len = 0
 
-        if norm.endswith(".ja.md"):
-            if norm in ("index.ja.md", "README.ja.md"):
-                return f"{prefix}index.md{anchor_text}{suffix}"
-            return f"{prefix}{target[:-6]}.md{anchor_text}{suffix}"
-
-        stem = norm[:-3]
-        url = "/" if stem in ("index", "README") else f"/{stem}/"
-        return f"{prefix}{url}{anchor_text}{suffix}"
-
-    return MD_LINK_RE.sub(repl, text)
+    return "".join(out_lines)
 
 
 def render_locale_config(base_config_text: str, lang: str) -> str:
@@ -130,15 +203,24 @@ def stage_locale_docs(docs_src: Path, docs_dst: Path, lang: str) -> list[Path]:
         if not src_layer.is_dir():
             continue
         dst_layer = docs_dst / layer
-        for md in sorted(src_layer.rglob("*.md")):
-            is_ja = md.name.endswith(".ja.md")
+        for src_file in sorted(src_layer.rglob("*")):
+            if not src_file.is_file():
+                continue
+            rel_sub = src_file.relative_to(src_layer)
+            if src_file.suffix != ".md":
+                out_path = dst_layer / rel_sub
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, out_path)
+                staged.append(out_path.relative_to(docs_dst))
+                continue
+
+            is_ja = src_file.name.endswith(".ja.md")
             if (lang == "en" and is_ja) or (lang == "ja" and not is_ja):
                 continue
-            rel_sub = md.relative_to(src_layer)
             out_rel = rel_sub.with_name(rel_sub.name[:-6] + ".md") if is_ja else rel_sub
             out_path = dst_layer / out_rel
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            rewritten = rewrite_markdown_links(md.read_text(encoding="utf-8"), Path(layer) / rel_sub.parent, lang)
+            rewritten = rewrite_markdown_links(src_file.read_text(encoding="utf-8"), Path(layer) / rel_sub.parent, lang)
             out_path.write_text(rewritten, encoding="utf-8")
             staged.append(out_path.relative_to(docs_dst))
 
@@ -170,7 +252,10 @@ def mount_api_docs(api_src: Path, site_out: Path) -> None:
 
 def run_zensical_build(zensical_bin: str, config_file: Path) -> None:
     """Execute `zensical build --clean` for a staged locale directory."""
-    subprocess.run([zensical_bin, "build", "--clean", "-f", str(config_file)], cwd=config_file.parent, check=True)
+    resolved_config = config_file.resolve()
+    subprocess.run(
+        [zensical_bin, "build", "--clean", "-f", str(resolved_config)], cwd=resolved_config.parent, check=True
+    )
 
 
 def build_site(

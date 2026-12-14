@@ -4,29 +4,34 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_site
 import verify_site
 
-BASE_CONFIG = """\
+EXPECTED_COPYRIGHT = "Copyright 2024-2026 IDEO PLUS LLC · Copyright 2026 The Fraktor Project Authors"
+
+BASE_CONFIG = f"""\
 [project]
 site_name = "fraktor-rs"
 site_url = "https://docs.fraktor.io/"
 docs_dir = "docs"
 site_dir = "site"
 exclude_docs = "wip/**"
+copyright = "{EXPECTED_COPYRIGHT}"
 extra_javascript = ["assets/lang-switch.js"]
 
 nav = [
-  { "Home" = "index.md" },
+  {{ "Home" = "index.md" }},
 ]
 
 [project.theme]
@@ -35,7 +40,7 @@ language = "en"
 
 
 class RewriteMarkdownLinksTests(unittest.TestCase):
-    def test_en_rewrites_ja_and_readme_links_and_preserves_anchors(self) -> None:
+    def test_en_rewrites_ja_nested_index_and_readme_links_preserving_traversal(self) -> None:
         text = (
             "[日本語](index.ja.md)\n"
             "[日本語ガイド](guide.ja.md#overview)\n"
@@ -48,9 +53,9 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
         self.assertEqual(
             rewritten.splitlines(),
             [
-                "[日本語](/ja/user/index/)",
+                "[日本語](/ja/user/)",
                 "[日本語ガイド](/ja/user/guide/#overview)",
-                "[Root](index.md#top)",
+                "[Root](../index.md#top)",
                 "[Sibling](next.md#step-1)",
                 "[External](https://example.com/page.md#frag)",
                 "[Asset](assets/diagram.png)",
@@ -62,11 +67,13 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
             build_site.rewrite_markdown_links("[日本語](index.ja.md#top)", Path("."), "en"), "[日本語](/ja/#top)"
         )
 
-    def test_ja_rewrites_same_locale_and_cross_locale_links(self) -> None:
+    def test_ja_rewrites_same_locale_and_cross_locale_links_preserving_traversal(self) -> None:
         text = (
             "[English](../index.md#top)\n"
+            "[English Section](index.md#sec)\n"
             "[English Guide](guide.md#details)\n"
             "[ホーム](../index.ja.md#start)\n"
+            "[ルート](../README.ja.md#root)\n"
             "[次へ](next.ja.md#section)"
         )
         rewritten = build_site.rewrite_markdown_links(text, Path("user"), "ja")
@@ -74,10 +81,64 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
             rewritten.splitlines(),
             [
                 "[English](/#top)",
+                "[English Section](/user/#sec)",
                 "[English Guide](/user/guide/#details)",
-                "[ホーム](index.md#start)",
+                "[ホーム](../index.md#start)",
+                "[ルート](../index.md#root)",
                 "[次へ](next.md#section)",
             ],
+        )
+
+    def test_rewrites_titled_inline_and_reference_links(self) -> None:
+        en_text = (
+            '[日本語](guide.ja.md#overview "Japanese Guide")\n'
+            "[Ref][ja-ref]\n\n"
+            '[ja-ref]: index.ja.md#top "Section Home"\n'
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(en_text, Path("user"), "en"),
+            '[日本語](/ja/user/guide/#overview "Japanese Guide")\n'
+            "[Ref][ja-ref]\n\n"
+            '[ja-ref]: /ja/user/#top "Section Home"\n',
+        )
+
+        ja_text = (
+            "[次へ](next.ja.md#sec 'Next Page')\n"
+            "[ホーム][home]\n\n"
+            '[home]: ../index.ja.md#top "Home"\n'
+            "[en-guide]: guide.md\n"
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(ja_text, Path("user"), "ja"),
+            "[次へ](next.md#sec 'Next Page')\n"
+            "[ホーム][home]\n\n"
+            '[home]: ../index.md#top "Home"\n'
+            "[en-guide]: /user/guide/\n",
+        )
+
+    def test_does_not_rewrite_fenced_code_blocks_or_inline_code(self) -> None:
+        text = (
+            "Inline sample `[日本語](index.ja.md)` and real [日本語](index.ja.md).\n"
+            "```markdown\n"
+            "[日本語](guide.ja.md)\n"
+            "[ref]: ../README.md\n"
+            "```\n"
+            "~~~md\n"
+            "[English](index.md)\n"
+            "~~~\n"
+            "After fence [次へ](next.ja.md).\n"
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(text, Path("user"), "ja"),
+            "Inline sample `[日本語](index.ja.md)` and real [日本語](index.md).\n"
+            "```markdown\n"
+            "[日本語](guide.ja.md)\n"
+            "[ref]: ../README.md\n"
+            "```\n"
+            "~~~md\n"
+            "[English](index.md)\n"
+            "~~~\n"
+            "After fence [次へ](next.md).\n",
         )
 
 
@@ -88,6 +149,7 @@ class LocaleConfigTests(unittest.TestCase):
         self.assertEqual(parsed["project"]["site_url"], "https://docs.fraktor.io/ja/")
         self.assertEqual(parsed["project"]["theme"]["language"], "ja")
         self.assertEqual(parsed["project"]["nav"], [{"ホーム": "index.md"}])
+        self.assertEqual(parsed["project"]["copyright"], EXPECTED_COPYRIGHT)
 
     def test_render_locale_config_rejects_missing_wip_exclusion(self) -> None:
         bad_config = BASE_CONFIG.replace('exclude_docs = "wip/**"', 'exclude_docs = ""')
@@ -96,20 +158,21 @@ class LocaleConfigTests(unittest.TestCase):
 
 
 class WhitelistStagingTests(unittest.TestCase):
-    def test_stage_locale_docs_excludes_wip_canary_and_unknown_dirs(self) -> None:
+    def test_stage_locale_docs_preserves_layer_assets_and_excludes_wip_canary(self) -> None:
         canary = "WIP_CANARY_DO_NOT_PUBLISH_7391"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             docs_src = root / "docs"
             (docs_src / "wip").mkdir(parents=True)
             (docs_src / "design").mkdir(parents=True)
-            (docs_src / "user").mkdir(parents=True)
+            (docs_src / "user" / "images").mkdir(parents=True)
             (docs_src / "assets").mkdir(parents=True)
 
             (docs_src / "index.md").write_text("# Home\n[日本語](index.ja.md)\n", encoding="utf-8")
             (docs_src / "index.ja.md").write_text("# ホーム\n[English](index.md)\n", encoding="utf-8")
             (docs_src / "user" / "guide.md").write_text("# Guide\n", encoding="utf-8")
             (docs_src / "user" / "guide.ja.md").write_text("# ガイド\n", encoding="utf-8")
+            (docs_src / "user" / "images" / "diagram.svg").write_text("<svg/>", encoding="utf-8")
             (docs_src / "assets" / "lang-switch.js").write_text("// ok\n", encoding="utf-8")
             (docs_src / "wip" / "secret.md").write_text(f"# WIP\n{canary}\n", encoding="utf-8")
             (docs_src / "wip" / "secret.ja.md").write_text(f"# WIP JA\n{canary}\n", encoding="utf-8")
@@ -119,10 +182,32 @@ class WhitelistStagingTests(unittest.TestCase):
                 dst = root / "staged" / lang
                 staged = build_site.stage_locale_docs(docs_src, dst, lang)
                 rel_paths = [p.as_posix() for p in staged]
-                self.assertEqual(rel_paths, ["assets/lang-switch.js", "index.md", "user/guide.md"])
+                self.assertEqual(
+                    rel_paths, ["assets/lang-switch.js", "index.md", "user/guide.md", "user/images/diagram.svg"]
+                )
                 for rel in staged:
                     content = (dst / rel).read_text(encoding="utf-8")
                     self.assertNotIn(canary, content)
+
+    def test_run_zensical_build_resolves_relative_config_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rel_dir = root / "work" / "en"
+            rel_dir.mkdir(parents=True)
+            cfg = rel_dir / "zensical.toml"
+            cfg.write_text(BASE_CONFIG, encoding="utf-8")
+
+            previous_cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch.object(build_site.subprocess, "run") as run_mock:
+                    build_site.run_zensical_build("zensical", Path("work/en/zensical.toml"))
+                    expected_cfg = cfg.resolve()
+                    run_mock.assert_called_once_with(
+                        ["zensical", "build", "--clean", "-f", str(expected_cfg)], cwd=expected_cfg.parent, check=True
+                    )
+            finally:
+                os.chdir(previous_cwd)
 
     def test_mount_api_docs_copies_into_api_subdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,7 +222,7 @@ class WhitelistStagingTests(unittest.TestCase):
             self.assertTrue((site_out / "api" / "index.html").is_file())
 
     @unittest.skipUnless(shutil.which("zensical"), "zensical CLI not installed in current PATH")
-    def test_end_to_end_zensical_build_excludes_wip_canary_from_html_and_search(self) -> None:
+    def test_end_to_end_zensical_build_excludes_wip_canary_and_renders_copyright(self) -> None:
         canary = "WIP_CANARY_DO_NOT_PUBLISH_7391"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -150,7 +235,7 @@ class WhitelistStagingTests(unittest.TestCase):
             (docs_src / "wip" / "draft.md").write_text(f"# Draft\n\n{canary}\n", encoding="utf-8")
             (docs_src / "wip" / "draft.ja.md").write_text(f"# 下書き\n\n{canary}\n", encoding="utf-8")
             cfg = root / "zensical.toml"
-            cfg.write_text(BASE_CONFIG, encoding="utf-8")
+            cfg.write_text(build_site.DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
             out_dir = root / "site"
             work_dir = root / "work"
 
@@ -160,6 +245,8 @@ class WhitelistStagingTests(unittest.TestCase):
             self.assertEqual(report.isolation.leaked_html, [])
             self.assertEqual(report.isolation.leaked_search, [])
             self.assertEqual(report.broken_links, [])
+            self.assertIn(EXPECTED_COPYRIGHT, (out_dir / "index.html").read_text(encoding="utf-8"))
+            self.assertIn(EXPECTED_COPYRIGHT, (out_dir / "ja" / "index.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

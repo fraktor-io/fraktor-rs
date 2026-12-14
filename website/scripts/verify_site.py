@@ -177,8 +177,13 @@ def check_internal_links(site_dir: Path, check_api: bool = False) -> list[tuple[
         for href in parser.hrefs:
             if href.startswith(IGNORED_HREF_PREFIXES):
                 continue
+            parsed_href = urlparse(href)
+            if parsed_href.scheme or parsed_href.netloc:
+                continue
             target_url = urljoin(page_url, href)
             parsed = urlparse(target_url)
+            if parsed.scheme or parsed.netloc:
+                continue
             decoded_path = unquote(parsed.path)
             if decoded_path.startswith("/api/") and not check_api:
                 continue

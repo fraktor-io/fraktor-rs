@@ -89,6 +89,18 @@ class VerifySiteTests(unittest.TestCase):
             self.assertFalse(report.passed)
             self.assertEqual(report.broken_links, [("/index.html", "/missing/page/")])
 
+    def test_skips_protocol_relative_external_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "site"
+            write_minimal_clean_site(site)
+            (site / "index.html").write_text(
+                '<html><body><a href="//github.com/fraktor-io/fraktor-rs">GitHub</a></body></html>', encoding="utf-8"
+            )
+
+            report = verify_site.verify_site(site)
+            self.assertTrue(report.passed)
+            self.assertEqual(report.broken_links, [])
+
     def test_cloudflare_limits_fail_on_file_count_exceeded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             site = Path(tmp) / "site"
