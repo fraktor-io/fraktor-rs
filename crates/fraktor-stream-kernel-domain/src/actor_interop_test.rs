@@ -15,9 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::{
-  AckGate, AckGateAdmission, ActorRefElementDecision, ActorRefMessageClass, BackpressureSinkBuffer,
+  AckGate, AckGateAdmission, ActorRefElementDecision, ActorRefMessageClass, AskReplyOutcome, BackpressureSinkBuffer,
   CompletionStrategyKind, DrainingCompletion, SinkAckStep, StageActorDispatch, TellOutcome, TerminalSignal,
-  TerminatedRouting,
+  TerminatedRouting, WatchedStageKind,
 };
 use crate::buffering::OverflowStrategyKind;
 
@@ -129,4 +129,21 @@ fn stage_actor_dispatch_elects_one_drain_and_stops_for_good() {
   }
   assert_eq!(StageActorDispatch::Stopped.after_drain(true, false), StageActorDispatch::Stopped);
   assert_eq!(TerminatedRouting::route(false), TerminatedRouting::Drop);
+}
+
+#[test]
+fn ask_reply_outcome_and_watched_stage_kind() {
+  assert_eq!(AskReplyOutcome::classify(false, false, true), AskReplyOutcome::Reply);
+  assert_eq!(AskReplyOutcome::classify(false, false, false), AskReplyOutcome::WrongType);
+  assert_eq!(AskReplyOutcome::classify(true, false, true), AskReplyOutcome::Failure);
+  assert_eq!(AskReplyOutcome::classify(false, true, true), AskReplyOutcome::Timeout);
+  assert!(AskReplyOutcome::Failure.fails_fast(true));
+  assert!(AskReplyOutcome::Timeout.fails_fast(true));
+  assert!(!AskReplyOutcome::WrongType.fails_fast(true));
+  assert!(!AskReplyOutcome::Failure.skips_on_head(true));
+  assert!(AskReplyOutcome::WrongType.skips_on_head(false));
+  assert_eq!(WatchedStageKind::for_ask(true), WatchedStageKind::Ask);
+  assert_eq!(WatchedStageKind::for_ask(false), WatchedStageKind::Watch);
+  assert_eq!(WatchedStageKind::Watch.renamed_for_ask(), WatchedStageKind::Ask);
+  assert!(WatchedStageKind::Ask.is_ask());
 }

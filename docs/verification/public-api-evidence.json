@@ -1463,6 +1463,18 @@
     ],
     "scope": "背圧付きソースは保留中の要素を push したときに ack を返す。未応答の次の要素で失敗し、draining の完了は保留中の要素を送った後に通知する。"
   },
+  "stream-ask-watch": {
+    "lean": [
+      "tools/lean/StreamStage9/Proofs.lean#ask_reply_timeout_and_failure_fail_fast_under_stop",
+      "tools/lean/StreamStage9/Proofs.lean#ask_reply_wrong_type_does_not_fail_fast",
+      "tools/lean/StreamStage9/Proofs.lean#ask_reply_stop_never_skips",
+      "tools/lean/StreamStage9/Proofs.lean#watched_stage_renamed_for_ask_is_ask"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/ask_watch.qnt#invariant"
+    ],
+    "scope": "Flow.ask keeps at most parallelism in-flight asks in upstream order, checks reply types at head of line, respects supervision directives, and renames watched termination failures to ask()."
+  },
   "stream-actor-ref-sink": {
     "lean": [
       "tools/lean/StreamStage9/Proofs.lean#validated_input_buffer_positive",

@@ -30277,10 +30277,10 @@ nodes:
     module: stream-tests
     class: FlowAskSpec
     test_cases_approx: 11
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: "Stage 9B-2a (#255) ported all 11 upstream cases to AskStage on GraphInterpreter with ActorStreamProbe."
   needs:
     testkit: ['extends-stream-spec', 'expect-msg', 'expect-no-message', 'test-probe', 'last-sender', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -30288,14 +30288,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 11
+    passing: 11
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-kernel
+    test_file: crates/fraktor-stream-kernel/tests/flow_ask_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
   name: stream-tests:FlowBatchSpec
   kind: test

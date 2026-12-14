@@ -25,6 +25,10 @@ stage 9A Quint specifications:
 | `sink_sends_only_with_ack_credit` | `actor_ref_sink.qnt` | onPush, backpressureSendsOnlyWithAckCredit |
 | `sink_finishes_on_ack_only_when_drained` | `actor_ref_sink.qnt` | onAck, completionOnlyAfterAllElementsForwarded |
 | `terminal_signal_sent_at_most_once` | `actor_ref_sink.qnt` | finish / stopStage, atMostOneTerminalSignal |
+| `ask_reply_timeout_and_failure_fail_fast_under_stop` | `ask_watch.qnt` | isFailureReply, reply (Stop fails fast) |
+| `ask_reply_wrong_type_does_not_fail_fast` | `ask_watch.qnt` | isFailureReply, pushHeadOnce (type check at head) |
+| `ask_reply_stop_never_skips` | `ask_watch.qnt` | pushHeadOnce, stopDeciderNeverSkips |
+| `watched_stage_renamed_for_ask_is_ask` | `ask_watch.qnt` | handleTermination, terminationFailureNamesOperator |
 
 All `.qnt` files are under `crates/fraktor-stream-kernel/specs/`.
 -/
@@ -49,6 +53,8 @@ abbrev SinkBuffer := actor_interop.backpressure_sink_buffer.BackpressureSinkBuff
 abbrev SinkAckStep := actor_interop.sink_ack_step.SinkAckStep
 abbrev SinkPushStep := actor_interop.sink_push_step.SinkPushStep
 abbrev TerminalSignal := actor_interop.terminal_signal.TerminalSignal
+abbrev AskReplyOutcome := actor_interop.ask_reply_outcome.AskReplyOutcome
+abbrev WatchedStageKind := actor_interop.watched_stage_kind.WatchedStageKind
 
 -- ============================================================================
 -- 1. Stage actor dispatch (`stage_actor_ref.qnt`)
@@ -215,5 +221,34 @@ theorem terminal_signal_sent_at_most_once (s : TerminalSignal) :
   unfold actor_interop.terminal_signal.TerminalSignal.signal
     actor_interop.terminal_signal.TerminalSignal.abrupt_on_post_stop
   simp
+
+-- ============================================================================
+-- 5. `Flow.ask` / `Flow.watch` (`ask_watch.qnt`)
+-- ============================================================================
+
+/- Informal: under `Stop`, `Failure` and `Timeout` fail fast (`Ops.scala:1399-1407`). -/
+theorem ask_reply_timeout_and_failure_fail_fast_under_stop (o : AskReplyOutcome)
+    (h : o = .Failure ∨ o = .Timeout) :
+    actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast o true = ok true := by
+  unfold actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast
+  rcases h with rfl | rfl <;> simp
+
+/- Informal: a wrong-type reply never fails fast; it waits for head-of-line demand (`Flow.scala:1522-1528`). -/
+theorem ask_reply_wrong_type_does_not_fail_fast (stop_on_failure : Bool) :
+    actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast .WrongType stop_on_failure = ok false := by
+  unfold actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast
+  cases stop_on_failure <;> simp
+
+/- Informal: under `Stop`, no outcome is ever skipped (`stopDeciderNeverSkips`). -/
+theorem ask_reply_stop_never_skips (o : AskReplyOutcome) :
+    actor_interop.ask_reply_outcome.AskReplyOutcome.skips_on_head o true = ok false := by
+  unfold actor_interop.ask_reply_outcome.AskReplyOutcome.skips_on_head
+  simp
+
+/- Informal: a watched termination failure renamed inside `Flow.ask` always reports `Ask` (`ask()`). -/
+theorem watched_stage_renamed_for_ask_is_ask (k : WatchedStageKind) :
+    actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask k = ok .Ask := by
+  unfold actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask
+  cases k <;> simp
 
 end StreamStage9.Proofs

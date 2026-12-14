@@ -25,6 +25,7 @@ mod spec_violation_error;
 mod stream_detached_error;
 mod stream_error;
 mod subscription_timeout_error;
+mod watched_actor_terminated_error;
 
 pub use abrupt_stage_termination_error::AbruptStageTerminationError;
 pub use abrupt_termination_error::AbruptTerminationError;
@@ -35,3 +36,4 @@ pub use spec_violation_error::SpecViolationError;
 pub use stream_detached_error::StreamDetachedError;
 pub use stream_error::StreamError;
 pub use subscription_timeout_error::SubscriptionTimeoutError;
+pub use watched_actor_terminated_error::WatchedActorTerminatedError;
