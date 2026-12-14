@@ -932,6 +932,7 @@ pub const fn fraktor_stream_testkit::testkit::GraphInterpreterSpecKit::interpret
 pub const fn fraktor_stream_testkit::testkit::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::completed(lazy: bool) -> Self	gap-testkit-state
 pub const fn fraktor_stream_testkit::testkit::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	gap-testkit-state
+pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::messages(mut self, messages: usize) -> Self	gap-testkit-state
@@ -4475,6 +4476,20 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Se
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::request(&self, n: i64) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self) -> Vec<T> where T: fmt::Debug	gap-testkit-state
+pub fn fraktor_stream_typed::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<TypedMaterializer, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<TypedMaterializer, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::SystemMaterializer::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context<T: 'static>(context: &mut dyn ActorContext<T>) -> Result<Self, StreamError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context_with_attributes<T: 'static>(context: &mut dyn ActorContext<T>, default_attributes: Attributes) -> Result<Self, StreamError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system_with_attributes(system: &(impl ClassicActorSystemProvider + ?Sized), default_attributes: Attributes) -> Result<Self, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::is_shutdown(&self) -> bool	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::retained_count(&self) -> usize	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::shutdown(&self)	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::stream_materializer(&self) -> &StreamMaterializer	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-typed-materializer
 pub fn fraktor_testkit::coroner::WatchHandle::cancel(&self)	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::ready(&self, max: Duration) -> &Self	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::result(&self, max: Duration) -> bool	gap-testkit-state
@@ -6199,6 +6214,7 @@ pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
+pub mod fraktor_stream_typed::materializer	stream-typed-materializer
 pub mod fraktor_testkit::coroner	namespace
 pub mod fraktor_testkit::default_timeout	namespace
 pub mod fraktor_testkit::event_filter	namespace
@@ -6932,6 +6948,8 @@ pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-t
 pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSink	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
+pub struct fraktor_stream_typed::materializer::SystemMaterializer	stream-typed-materializer
+pub struct fraktor_stream_typed::materializer::TypedMaterializer	stream-typed-materializer
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state
 pub struct fraktor_testkit::default_timeout::DefaultTimeout	gap-testkit-state
 pub struct fraktor_testkit::event_filter::CauseHierarchy	gap-testkit-state

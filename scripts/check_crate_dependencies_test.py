@@ -70,6 +70,16 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("zstd", "dev"),
             ),
             package("fraktor-stream-testkit", ("fraktor-stream-kernel", None), ("fraktor-actor", None)),
+            package(
+                "fraktor-stream-typed",
+                ("fraktor-actor-kernel", None),
+                ("fraktor-actor-typed", None),
+                ("fraktor-stream-kernel", None),
+                ("fraktor-actor", "dev"),
+                ("fraktor-stream-testkit", "dev"),
+                ("fraktor-testkit", "dev"),
+                ("fraktor-testkit-typed", "dev"),
+            ),
             package("fraktor-testkit-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed", None)),
         ]
     }
@@ -135,6 +145,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-kernel-domain is missing from Cargo metadata",
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
+                "fraktor-stream-typed is missing from Cargo metadata",
                 "fraktor-testkit-typed is missing from Cargo metadata",
             ],
         )

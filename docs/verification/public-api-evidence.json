@@ -2032,6 +2032,19 @@
     "exclude": "pending-issue:#1900",
     "reason": "TLS のポート契約とエンジンの結果。handshake、wrap・unwrap、入出力の終了は段 10 の TLS 実装で照合する。"
   },
+  "stream-typed-materializer": {
+    "mbt": [
+      "stream-typed-materializer"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#materializeOnBoundActor",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#boundActorStops",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#reentrantStopIdempotent",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#deadBoundActorStopsMaterializerAndStreams",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#noReentrantDoubleAbrupt"
+    ],
+    "scope": "Typed SystemMaterializer extension registration, additional system materializers, and actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257)."
+  },
   "stream-virtual-publisher": {
     "mbt": [
       "stream-virtual-publisher"

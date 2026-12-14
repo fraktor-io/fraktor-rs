@@ -1,0 +1,3 @@
+{
+"bugKeepBoundStreamsAliveAfterActorStopTest":[{"action":"initWith(\"dropHead\")","systemAlive":true,"boundActorAlive":true,"boundMatActive":true,"boundRunningStreams":{"#bigint":"0"},"boundStreamsAbruptlyFailed":{"#bigint":"0"},"reentrantDoubleAbrupt":false},{"action":"materializeOnBoundActor","systemAlive":true,"boundActorAlive":true,"boundMatActive":true,"boundRunningStreams":{"#bigint":"1"},"boundStreamsAbruptlyFailed":{"#bigint":"0"},"reentrantDoubleAbrupt":false},{"action":"bugKeepBoundStreamsAliveAfterActorStop","systemAlive":true,"boundActorAlive":false,"boundMatActive":true,"boundRunningStreams":{"#bigint":"1"},"boundStreamsAbruptlyFailed":{"#bigint":"0"},"reentrantDoubleAbrupt":false}]
+}

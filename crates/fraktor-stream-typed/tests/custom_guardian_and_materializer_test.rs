@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Rust alternative tests for Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`)
+//! `stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java` (#257).
+
+extern crate fraktor_actor;
+
+use std::{sync::Arc, time::Duration};
+
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
+use fraktor_stream_kernel::kernel::{
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::{AbruptTerminationError, StreamError},
+  materializer::StreamMaterializer,
+};
+use fraktor_stream_testkit::testkit::TestSink;
+use fraktor_stream_typed::materializer::{SystemMaterializer, TypedMaterializer};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+fn dilated_secs(secs: u64) -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(secs))
+}
+
+fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
+  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
+  probe.request(1);
+  let item = probe.expect_next_n(1).into_iter().next().expect("single element");
+  probe.expect_complete();
+  item
+}
+
+struct AbruptNotifySubscriber {
+  target: ActorRef<bool>,
+}
+
+impl Subscriber<String> for AbruptNotifySubscriber {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(1);
+  }
+
+  fn on_next(&self, _element: String) {}
+
+  fn on_error(&self, error: StreamError) {
+    self.target.tell(error.downcast_ref::<AbruptTerminationError>().is_some());
+  }
+
+  fn on_complete(&self) {}
+}
+
+// CustomGuardianAndMaterializerTest.java:42-46 — useSystemWideMaterialiser
+#[test]
+fn custom_guardian_use_system_wide_materialiser() {
+  let mut kit = ActorTestKit::new("CustomGuardianSystemWide");
+  let result = run_single_head("hello", SystemMaterializer::get(kit.system()).materializer());
+  assert_eq!(result, "hello");
+  kit.shutdown_test_kit();
+}
+
+// CustomGuardianAndMaterializerTest.java:49-54 — createCustomSystemLevelMaterialiser
+#[test]
+fn custom_guardian_create_custom_system_level_materialiser() {
+  let mut kit = ActorTestKit::new("CustomGuardianCustomSystemLevel");
+  let materializer = TypedMaterializer::from_system(kit.system()).expect("custom system materializer");
+  let result = run_single_head("hello", materializer.stream_materializer());
+  assert_eq!(result, "hello");
+  kit.shutdown_test_kit();
+}
+
+// CustomGuardianAndMaterializerTest.java:56-79 — createCustomActorLevelMaterializer
+#[test]
+fn custom_guardian_create_custom_actor_level_materializer() {
+  let mut kit = ActorTestKit::new("CustomGuardianActorLevel");
+  let probe = kit.create_test_probe::<bool>();
+  let probe_ref = probe.actor_ref().clone();
+
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let materializer = TypedMaterializer::from_context(context).expect("actor-level materializer");
+    let boundary = ActorOutputBoundary::<String>::new();
+    let subscriber = Arc::new(AbruptNotifySubscriber { target: probe_ref.clone() });
+    let () =
+      Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), materializer.stream_materializer());
+
+    Behaviors::receive_message(|msg: String| if msg == "stop" { Behaviors::stopped() } else { Behaviors::same() })
+  }));
+
+  actor.tell("stop".to_owned());
+  probe.expect_message_within(dilated_secs(3), true);
+  kit.shutdown_test_kit();
+}

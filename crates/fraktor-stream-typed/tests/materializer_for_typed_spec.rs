@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`),
+//! `stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala` (4 cases, #257).
+
+extern crate fraktor_actor;
+
+use std::{
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc, Arc, Mutex,
+  },
+  time::Duration,
+};
+
+use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext};
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  dsl::{Sink, Source},
+  error::{AbruptTerminationError, StreamError},
+  materializer::StreamMaterializer,
+};
+use fraktor_stream_testkit::testkit::TestSink;
+use fraktor_stream_typed::materializer::{SystemMaterializer, TypedMaterializer};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+fn dilated_secs(secs: u64) -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(secs))
+}
+
+fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
+  let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
+  probe.request(1);
+  let item = probe.expect_next_n(1).into_iter().next().expect("single element");
+  probe.expect_complete();
+  item
+}
+
+type ErrorHook = Arc<dyn Fn(&StreamError) + Send + Sync>;
+
+struct IgnoringSubscriber {
+  on_error_tx: Mutex<Option<mpsc::Sender<StreamError>>>,
+  error_count: Arc<AtomicUsize>,
+  on_error_hook: Option<ErrorHook>,
+}
+
+impl IgnoringSubscriber {
+  fn new(
+    on_error_tx: mpsc::Sender<StreamError>,
+    error_count: Arc<AtomicUsize>,
+    on_error_hook: Option<ErrorHook>,
+  ) -> Arc<Self> {
+    Arc::new(Self { on_error_tx: Mutex::new(Some(on_error_tx)), error_count, on_error_hook })
+  }
+}
+
+impl Subscriber<String> for IgnoringSubscriber {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(1);
+  }
+
+  fn on_next(&self, _element: String) {}
+
+  fn on_error(&self, error: StreamError) {
+    self.error_count.fetch_add(1, Ordering::AcqRel);
+    if let Some(hook) = self.on_error_hook.as_ref() {
+      hook(&error);
+    }
+    if let Some(tx) = self.on_error_tx.lock().expect("on_error_tx lock").take() {
+      let _sent = tx.send(error);
+    }
+  }
+
+  fn on_complete(&self) {}
+}
+
+// MaterializerForTypedSpec.scala:36-39 — "use system materializer by default"
+#[test]
+fn use_system_materializer_by_default() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecDefault");
+  let sys_mat_first = SystemMaterializer::get(kit.system());
+  let sys_mat_second = SystemMaterializer::get(kit.system());
+  assert!(Arc::ptr_eq(&sys_mat_first, &sys_mat_second));
+  assert!(!sys_mat_first.materializer().is_shutdown());
+
+  let result = run_single_head("hello", sys_mat_first.materializer());
+  assert_eq!(result, "hello");
+  kit.shutdown_test_kit();
+}
+
+// MaterializerForTypedSpec.scala:41-45 — "allow for custom instances for special cases"
+#[test]
+fn allow_for_custom_instances_for_special_cases() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecCustom");
+  let default_mat = SystemMaterializer::get(kit.system());
+  let custom_mat = TypedMaterializer::from_system_with_attributes(kit.system(), Attributes::name("custom"))
+    .expect("custom system materializer");
+
+  let result = run_single_head("hello", custom_mat.stream_materializer());
+  assert_eq!(result, "hello");
+  assert_eq!(custom_mat.stream_materializer().default_attributes().name_lifted().as_deref(), Some("custom"));
+
+  custom_mat.shutdown();
+  assert!(custom_mat.is_shutdown());
+  assert!(!default_mat.materializer().is_shutdown());
+  kit.shutdown_test_kit();
+}
+
+// MaterializerForTypedSpec.scala:47-61 — "allow for actor context bound instances"
+#[test]
+fn allow_for_actor_context_bound_instances() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecActorBound");
+  let probe = kit.create_test_probe::<String>();
+  let reply_ref = probe.actor_ref().clone();
+
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let materializer_for_actor = TypedMaterializer::from_context(context).expect("context-bound materializer");
+    let reply = reply_ref.clone();
+    Behaviors::receive_message(move |msg: String| {
+      if msg == "run" {
+        let outcome = run_single_head("hello", materializer_for_actor.stream_materializer());
+        reply.tell(outcome);
+      }
+      Behaviors::same()
+    })
+  }));
+
+  actor.tell("run".to_owned());
+  let received = probe.expect_message_within(dilated_secs(3), "hello".to_owned());
+  assert_eq!(received, "hello");
+  kit.shutdown_test_kit();
+}
+
+// MaterializerForTypedSpec.scala:63-78 — "should kill streams with bound actor context"
+#[test]
+fn should_kill_streams_with_bound_actor_context() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecKillStreams");
+  let ready_probe = kit.create_test_probe::<()>();
+  let ready_ref = ready_probe.actor_ref().clone();
+  let err_probe = kit.create_test_probe::<bool>();
+  let err_ref = err_probe.actor_ref().clone();
+  let bound_mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
+  let bound_mat_store = bound_mat_slot.clone();
+  let error_count = Arc::new(AtomicUsize::new(0));
+  let error_count_cb = error_count.clone();
+
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let mat = TypedMaterializer::from_context(context).expect("context-bound materializer");
+    *bound_mat_store.lock().expect("bound_mat_store lock") = Some(mat.clone());
+    let boundary = ActorOutputBoundary::<String>::new();
+    let mat_for_reentry = mat.clone();
+    let notify_err = err_ref.clone();
+    let hook: ErrorHook = Arc::new(move |err| {
+      mat_for_reentry.shutdown();
+      notify_err.tell(err.downcast_ref::<AbruptTerminationError>().is_some());
+    });
+    let (err_tx, _err_rx) = mpsc::channel::<StreamError>();
+    let subscriber = IgnoringSubscriber::new(err_tx, error_count_cb.clone(), Some(hook));
+    let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), mat.stream_materializer());
+    ready_ref.tell(());
+
+    Behaviors::receive_message(|_msg: String| Behaviors::stopped())
+  }));
+
+  ready_probe.expect_message_within(dilated_secs(3), ());
+  let bound_mat = bound_mat_slot.lock().expect("bound_mat_slot lock").clone().expect("bound materializer");
+  assert_eq!(bound_mat.retained_count(), 1);
+
+  actor.tell("kill".to_owned());
+  err_probe.expect_message_within(dilated_secs(3), true);
+  assert!(bound_mat.is_shutdown());
+  assert_eq!(bound_mat.retained_count(), 0);
+  // Idempotent / re-entrant shutdown must never double-fail active streams.
+  bound_mat.shutdown();
+  assert_eq!(error_count.load(Ordering::Acquire), 1);
+  kit.shutdown_test_kit();
+}
