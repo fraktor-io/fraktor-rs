@@ -840,7 +840,7 @@ fn materialize_graph_hosts_the_island_on_the_graph_scoped_dispatcher() {
     b.build_closed().expect("closed graph")
   };
   let shared = each_stage(&|| missing.clone());
-  assert!(mat.materialize_graph(&shared).is_err(), "one declaration shared by every stage scopes the graph");
+  assert!(mat.materialize_graph(&shared).is_ok(), "per-stage declarations never move the island even when cloned");
   let separate = each_stage(&|| Attributes::dispatcher(MISSING_DISPATCHER));
   assert!(mat.materialize_graph(&separate).is_ok(), "equal declarations made per stage scope only their stage");
   sys.run_until_idle();
@@ -896,4 +896,158 @@ fn hosted_graph_snapshot_reports_the_interpreter_topology() {
   let (gi, _cb, _sub, _rx) = wire_graph(&bnd, None, None, &m);
   mat.materialize_interpreter(gi, None).expect("one-edge graph");
   assert_eq!(hosted_connections(&mat).iter().map(Vec::len).collect::<Vec<_>>(), [1], "one edge, one connection");
+}
+
+fn delayed_with_post_stop(stopped: &Arc<AtomicBool>) -> GraphInterpreter {
+  let flag = stopped.clone();
+  let mut src = StageLogic::new(vec![], vec![0]);
+  src.set_out_handler(0, Box::new(TestOut(None, Arc::new(Metrics::default()))));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_in_handler(0, Box::new(Discard));
+  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  sink.set_post_stop(move || flag.store(true, SeqCst));
+  GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
+}
+
+#[test]
+fn refused_initialized_interpreter_runs_post_stop() {
+  let mut sys = ActorSystem::new("DriverRefusedTeardown", Arc::new(Clockless(ChannelBoundary::new())));
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+
+  let delay_stopped = Arc::new(AtomicBool::new(false));
+  let mut gi = delayed_with_post_stop(&delay_stopped);
+  gi.init();
+  assert!(mat.materialize_interpreter(gi, None).is_err(), "clockless AfterDelay must be refused");
+  assert!(delay_stopped.load(SeqCst), "refused initialized interpreter must run post_stop");
+
+  let uninit_stopped = Arc::new(AtomicBool::new(false));
+  assert!(mat.materialize_interpreter(delayed_with_post_stop(&uninit_stopped), None).is_err());
+  assert!(!uninit_stopped.load(SeqCst), "uninitialized refused interpreter must not run post_stop");
+
+  mat.shutdown();
+  let shutdown_stopped = Arc::new(AtomicBool::new(false));
+  let flag = shutdown_stopped.clone();
+  let mut live = keep_going();
+  live.set_post_stop(move || flag.store(true, SeqCst));
+  let mut gi_shutdown = GraphInterpreter::new(vec![live], vec![]);
+  gi_shutdown.init();
+  assert!(mat.materialize_interpreter(gi_shutdown, None).is_err(), "shut-down materializer must refuse hosting");
+  assert!(shutdown_stopped.load(SeqCst), "interpreter refused after shutdown must run post_stop");
+  sys.run_until_idle();
+}
+
+#[test]
+fn hosted_graph_snapshot_preserves_already_stopped_stages() {
+  let (_sys, sup) = start_pooled("DriverStoppedSnapshot");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let mut done = StageLogic::new(vec![], vec![]);
+  done.set_pre_start(|cx| {
+    cx.complete_stage();
+    Ok(())
+  });
+  let mut gi = GraphInterpreter::new(vec![done, keep_going()], vec![]);
+  gi.init();
+  assert!(gi.stage(0).is_finalized() && !gi.stage(1).is_finalized());
+  mat.materialize_interpreter(gi, None).expect("materialize initialized graph");
+  let snapshots = MaterializerState::stream_snapshots(&mat);
+  let (logics, stopped) = snapshots
+    .iter()
+    .flat_map(|s| s.active_interpreters())
+    .find_map(|i| match i {
+      | InterpreterSnapshot::Running { logics, stopped_logics, .. } => Some((logics.clone(), stopped_logics.clone())),
+      | InterpreterSnapshot::Uninitialized { .. } => None,
+    })
+    .expect("running interpreter snapshot");
+  assert_eq!(logics.len(), 2, "both stages appear in logics");
+  assert!(logics[0].is_stopped(), "already-finalized stage 0 must be marked stopped");
+  assert!(!logics[1].is_stopped(), "live stage 1 must not be marked stopped");
+  assert_eq!(stopped, vec![logics[0].clone()], "stopped_logics must include already-finalized stage 0");
+  mat.shutdown();
+}
+
+#[test]
+fn materialize_graph_honors_most_specific_stacked_graph_dispatcher() {
+  let (mut sys, _sup, mat) =
+    dispatched_materializer("DriverStackedDispatcher", DispatcherAttribute::DEFAULT_DISPATCHER);
+  let (missing, calling) = (Attributes::dispatcher(MISSING_DISPATCHER), Attributes::dispatcher(CALLING_THREAD));
+  let stacked = |first: Attributes, second: Attributes, inner: Attributes| {
+    let fragment = GraphFragment::new(move |b| {
+      b.add(Done);
+      b.add_with_attributes(Done, inner);
+      Ok(((), b.not_used()))
+    });
+    let mut b = GraphDsl::new();
+    fragment.with_attributes(first).add_attributes(second).add_to(&mut b).expect("embed");
+    b.build_closed().expect("closed graph")
+  };
+  let cases = [
+    (missing.clone(), calling.clone(), Attributes::none(), true, "add_attributes overrides with_attributes"),
+    (calling.clone(), missing.clone(), Attributes::none(), false, "more-specific missing overrides registered"),
+    (missing.clone(), calling, missing, true, "stacked graph scope beats inner stage-only dispatcher"),
+  ];
+  for (first, second, inner, accepted, why) in cases {
+    assert_eq!(mat.materialize_graph(&stacked(first, second, inner)).is_ok(), accepted, "{why}");
+    sys.run_until_idle();
+  }
+}
+
+#[test]
+fn single_stage_and_nested_inner_dispatcher_never_override_graph_dispatcher() {
+  let (mut sys, _sup, mat) =
+    dispatched_materializer("DriverSingleStageInnerDispatcher", DispatcherAttribute::DEFAULT_DISPATCHER);
+  let (missing, calling) = (Attributes::dispatcher(MISSING_DISPATCHER), Attributes::dispatcher(CALLING_THREAD));
+  let single = |graph: Attributes, inner: Attributes| {
+    let fragment = GraphFragment::new(move |b| {
+      b.add_with_attributes(Done, inner);
+      Ok(((), b.not_used()))
+    });
+    let mut b = GraphDsl::new();
+    fragment.with_attributes(graph).add_to(&mut b).expect("embed");
+    b.build_closed().expect("closed graph")
+  };
+  let nested = |outer: Attributes, inner: Attributes| {
+    let inner_frag = GraphFragment::new(|b| {
+      b.add(Done);
+      b.add(Done);
+      Ok(((), b.not_used()))
+    })
+    .with_attributes(inner);
+    let outer_frag = GraphFragment::new(move |b| {
+      inner_frag.add_to(b)?;
+      Ok(((), b.not_used()))
+    })
+    .with_attributes(outer);
+    let mut b = GraphDsl::new();
+    outer_frag.add_to(&mut b).expect("embed");
+    b.build_closed().expect("closed graph")
+  };
+  let mut direct = GraphDsl::new();
+  direct.add_with_attributes(Done, missing.clone());
+  let direct_single = direct.build_closed().expect("closed graph");
+  assert!(
+    mat.materialize_graph(&single(calling.clone(), missing.clone())).is_ok(),
+    "single-stage inner dispatcher must not override enclosing graph dispatcher"
+  );
+  assert!(
+    mat.materialize_graph(&single(Attributes::none(), missing.clone())).is_ok(),
+    "single-stage inner dispatcher alone leaves root island dispatcher unset"
+  );
+  assert!(
+    mat.materialize_graph(&direct_single).is_ok(),
+    "direct single-stage attribute leaves island dispatcher unset"
+  );
+  assert!(
+    mat.materialize_graph(&nested(calling, missing.clone())).is_ok(),
+    "nested fragment covering all stages must not override outer graph dispatcher"
+  );
+  assert!(
+    mat.materialize_graph(&nested(Attributes::none(), missing)).is_ok(),
+    "nested fragment covering all stages leaves outer graph dispatcher unset"
+  );
+  sys.run_until_idle();
 }

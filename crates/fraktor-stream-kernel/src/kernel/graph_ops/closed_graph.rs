@@ -25,11 +25,10 @@ use super::{
   stage_node::StageNode,
 };
 use crate::kernel::{
-  attributes::DispatcherAttribute,
+  attributes::{Attributes, DispatcherAttribute},
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   stage::{MaterializationEnv, StageLogic},
-  sync::Arc,
   traversal::NotUsed,
 };
 
@@ -41,6 +40,7 @@ pub struct ClosedGraph<M> {
   ops: Vec<MatOp>,
   slot_count: usize,
   root_slot: usize,
+  attributes: Attributes,
   _mat: PhantomData<fn(M) -> M>,
 }
 
@@ -52,6 +52,7 @@ impl<M> Clone for ClosedGraph<M> {
       ops: self.ops.clone(),
       slot_count: self.slot_count,
       root_slot: self.root_slot,
+      attributes: self.attributes.clone(),
       _mat: PhantomData,
     }
   }
@@ -64,8 +65,9 @@ impl<M: Send + 'static> ClosedGraph<M> {
     ops: Vec<MatOp>,
     slot_count: usize,
     root_slot: usize,
+    attributes: Attributes,
   ) -> Self {
-    Self { nodes, edges, ops, slot_count, root_slot, _mat: PhantomData }
+    Self { nodes, edges, ops, slot_count, root_slot, attributes, _mat: PhantomData }
   }
 
   /// Returns the number of stages in this closed graph.
@@ -74,20 +76,14 @@ impl<M: Send + 'static> ClosedGraph<M> {
     self.nodes.len()
   }
 
-  /// Returns the dispatcher of the root island: the outermost dispatcher declaration that every
-  /// stage shares. Pekko merges the top-level graph's own attributes over the materializer
-  /// defaults for the root island (`PhasedFusingActorMaterializer.scala:495-512`), while inner
-  /// scopes never move it. A closed graph keeps no attributes of its own, so the one declaration
-  /// shared by all stages stands in for them. A dispatcher that scopes only some of the fused
-  /// stages, or an equal one declared separately on each, yields `None`.
+  /// Returns the dispatcher declared on this closed graph's top-level attributes, if any.
+  ///
+  /// Pekko merges the top-level graph's own attributes over the materializer defaults for the root
+  /// island (`PhasedFusingActorMaterializer.scala:495-512`), while inner stage or nested-fragment
+  /// scopes never move it. Reading via `Attributes::get` preserves precedence when multiple
+  /// dispatcher attributes are stacked (`with_attributes` + `add_attributes`).
   pub(crate) fn island_dispatcher(&self) -> Option<&DispatcherAttribute> {
-    let mut outermost = self.nodes.iter().map(|node| {
-      let attributes = node.attributes().attribute_list();
-      attributes.iter().rev().find(|attribute| attribute.as_any().is::<DispatcherAttribute>())
-    });
-    let shared = outermost.next()??;
-    let encloses_all = outermost.all(|dispatcher| dispatcher.is_some_and(|other| Arc::ptr_eq(other, shared)));
-    encloses_all.then(|| shared.as_any().downcast_ref::<DispatcherAttribute>()).flatten()
+    self.attributes.get::<DispatcherAttribute>()
   }
 
   /// Materializes this graph in `env`, creating fresh stage logic and executing every recorded
