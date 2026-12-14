@@ -61,6 +61,10 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Pops and returns the next raw [`SubscriberEvent`], waiting up to `timeout`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no [`SubscriberEvent`] arrives within `timeout`.
   pub fn expect_event_within(&self, timeout: Duration) -> SubscriberEvent<T> {
     let deadline = Instant::now() + timeout;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -81,6 +85,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Expects `OnSubscribe`, stores the subscription on the probe, and returns it.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or the next event is not
+  /// `SubscriberEvent::OnSubscribe`.
   pub fn expect_subscription(&self) -> Arc<dyn Subscription> {
     let event = self.expect_event();
     let SubscriberEvent::OnSubscribe(sub) = event else {
@@ -109,6 +118,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Asserts that `OnComplete` is the next event.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or the next event is not
+  /// `SubscriberEvent::OnComplete`.
   pub fn expect_complete(&self) -> &Self {
     self.consume_head_subscription();
     match self.expect_event() {
@@ -120,6 +134,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Asserts that `OnError` is the next event and returns the [`StreamError`].
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout or the next event is not
+  /// `SubscriberEvent::OnError`.
   pub fn expect_error(&self) -> StreamError {
     self.consume_head_subscription();
     match self.expect_event() {
@@ -131,6 +150,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Asserts that the next event is `OnNext` matching `pf`, returning its mapped value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout, the next event is not
+  /// `SubscriberEvent::OnNext`, or `pf` returns `None`.
   pub fn expect_next_pf<R>(&self, pf: impl FnOnce(&T) -> Option<R>) -> R {
     self.consume_head_subscription();
     match self.expect_event() {
@@ -144,12 +168,21 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Asserts no pending events are queued on this probe.
+  ///
+  /// # Panics
+  ///
+  /// Panics if one or more events are queued on this probe.
   pub fn expect_no_message(&self) {
     let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     assert!(guard.events.is_empty(), "expected no message, but {} event(s) were queued", guard.events.len());
   }
 
   /// Requests all elements until completion (`TestSubscriber.Probe#toStrict`, `StreamTestKitSpec.scala:32-71`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if waiting for a subscription or event times out, or if `SubscriberEvent::OnError` is
+  /// received before completion.
   pub fn to_strict(&self) -> Vec<T>
   where
     T: fmt::Debug,
@@ -199,6 +232,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
 
 impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   /// Asserts that `OnNext(expected)` is the next event.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout, the next event is not
+  /// `SubscriberEvent::OnNext`, or the element does not equal `expected`.
   pub fn expect_next(&self, expected: T) -> &Self {
     self.consume_head_subscription();
     match self.expect_event() {
@@ -213,6 +251,11 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   }
 
   /// Collects and returns the next `count` elements from `OnNext` events.
+  ///
+  /// # Panics
+  ///
+  /// Panics if waiting for an event times out or a non-`OnNext` event arrives before `count`
+  /// elements are collected.
   pub fn expect_next_n(&self, count: usize) -> Vec<T> {
     self.consume_head_subscription();
     let mut out = Vec::with_capacity(count);
@@ -228,6 +271,12 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   }
 
   /// Asserts the next event is either `OnNext(expected)` or `OnError(expected_error)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout, an `OnNext` element does not equal
+  /// `expected`, an `OnError` does not match `expected_error`, or `OnComplete` / `OnSubscribe` is
+  /// received.
   pub fn expect_next_or_error(&self, expected: T, expected_error: &StreamError) -> &Self {
     self.consume_head_subscription();
     match self.expect_event() {
@@ -245,6 +294,11 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
   }
 
   /// Asserts the next event is either `OnNext(expected)` or `OnComplete`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no event arrives before the default timeout, an `OnNext` element does not equal
+  /// `expected`, or `OnError` / `OnSubscribe` is received.
   pub fn expect_next_or_complete(&self, expected: T) -> &Self {
     self.consume_head_subscription();
     match self.expect_event() {

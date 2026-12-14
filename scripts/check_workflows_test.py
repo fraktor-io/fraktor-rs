@@ -262,6 +262,50 @@ class WorkflowLintTests(unittest.TestCase):
             rules(CI_BEFORE_1040.replace("        run: |", "        shell: pwsh\n        run: |")), ["windows-shell"]
         )
 
+    def test_rust_cache_without_save_if_does_not_pass(self):
+        missing = """
+on:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Swatinem/rust-cache@v2
+"""
+        self.assertEqual(rules(missing), ["rust-cache-save-policy"])
+
+    def test_rust_cache_with_true_or_incomplete_save_if_does_not_pass(self):
+        for bad_value in ("true", "${{ github.ref == 'refs/heads/main' }}", "${{ github.event_name == 'push' }}"):
+            wf = f"""
+on:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: {bad_value}
+"""
+            with self.subTest(save_if=bad_value):
+                self.assertEqual(rules(wf), ["rust-cache-save-policy"])
+
+    def test_rust_cache_with_main_push_or_false_save_if_passes(self):
+        for good_value in (check_workflows.RUST_CACHE_SAVE_IF, "false", "'false'"):
+            wf = f"""
+on:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: {good_value}
+"""
+            with self.subTest(save_if=good_value):
+                self.assertEqual(rules(wf), [])
+
 
 CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"

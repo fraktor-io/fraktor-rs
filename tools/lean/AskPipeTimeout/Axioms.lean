@@ -9,6 +9,7 @@ import AskPipeTimeout
 #print axioms AskPipeTimeout.Proofs.reply_refines
 #print axioms AskPipeTimeout.Proofs.fail_reply_refines
 #print axioms AskPipeTimeout.Proofs.expire_refines
+#print axioms AskPipeTimeout.Proofs.look_refines
 #print axioms AskPipeTimeout.Proofs.terminate_refines
 #print axioms AskPipeTimeout.Proofs.init_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.pipeFirst_preserves_invariant
@@ -16,10 +17,13 @@ import AskPipeTimeout
 #print axioms AskPipeTimeout.Proofs.reply_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.failReply_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.expire_preserves_invariant
+#print axioms AskPipeTimeout.Proofs.look_preserves_invariant
+#print axioms AskPipeTimeout.Proofs.dispatch_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.terminate_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_pipe_first_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_pipe_second_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_reply_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_fail_reply_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_expire_preserves_invariant
+#print axioms AskPipeTimeout.Proofs.rust_look_preserves_invariant
 #print axioms AskPipeTimeout.Proofs.rust_terminate_preserves_invariant

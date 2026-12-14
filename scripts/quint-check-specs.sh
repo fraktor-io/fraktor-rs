@@ -3,11 +3,10 @@
 # typecheck, every `run` as a test, and a short simulation of `invariant`.
 # Run from the repository root. CI runs it in the `quint` job of ci.yml.
 # QUINT_CHECK_JOBS defaults to 4 and is capped at the number of CPUs.
-# QUINT_SHARD=k with QUINT_SHARDS=n checks shard k of n (#2541). Shard k
-# typechecks and tests the specs of ranks k, k+n, k+2n, ... (ranked by size,
-# largest first) and simulates every spec. Divide the 10000 samples per spec
-# evenly and hand out any remainder one sample at a time, starting at shard 1.
-# Without both settings, every spec is checked in full.
+# QUINT_SHARD=k with QUINT_SHARDS=n checks shard k of n (#2541, #169). Shard k
+# checks the specs of ranks k, k+n, k+2n, ... (ranked by size, largest first),
+# running typecheck, tests, and the full 10000-sample simulation for each spec
+# it owns. Without both settings, every spec is checked in full.
 # Design: docs/design/quint-in-ci.md.
 set -uo pipefail
 shopt -s nullglob
@@ -43,15 +42,15 @@ quint_to() {
 }
 
 check_spec() {
-  local spec=$1 dir=$2 role=$3 base ir out max
+  local spec=$1 dir=$2 base ir out max
   base=$(basename "$spec" .qnt)
   ir=$dir/ir.json
   out=$dir/out
 
-  [ "$role" = share ] || check_definitions "$spec" "$dir" "$base" "$ir" "$out" || return 1
+  check_definitions "$spec" "$dir" "$base" "$ir" "$out" || return 1
 
   # `invariant` is required: a spec without it fails with QNT404. 20 steps and
-  # 10000 traces (quint's default) in all, split over the shards. The seed is
+  # 10000 traces (quint's default) per spec on its owning shard. The seed is
   # random on each run; a violation prints the seed that reproduces it.
   # The worker pool shares CPUs across specs. Each simulation uses one thread.
   quint_to "$out" run --invariant=invariant --max-steps=20 --max-samples="$samples" --verbosity=2 --n-threads=1 "$spec" || return 1
@@ -85,12 +84,12 @@ check_definitions() {
 }
 
 check_job() {
-  local spec=$1 dir=$2 role=$3 status=0 start=$SECONDS
+  local spec=$1 dir=$2 status=0 start=$SECONDS
   mkdir "$dir" || return 1
   # Append only: quint's stderr and the copy of its stdout share this file, and
   # uutils tee splice(2)s into a non-append file at an offset another writer may
   # reuse (#2433).
-  check_spec "$spec" "$dir" "$role" >>"$dir/log" 2>&1 || status=$?
+  check_spec "$spec" "$dir" >>"$dir/log" 2>&1 || status=$?
   printf '%s\n' $((SECONDS - start)) >"$dir/seconds"
   printf '%s\n' "$status" >"$dir/status"
 }
@@ -109,17 +108,13 @@ elif ! [[ "$shard" =~ ^[1-9][0-9]{0,3}$ && "$shards" =~ ^[1-9][0-9]{0,3}$ ]] || 
   exit 1
 fi
 
-# Every spec, largest first so the pool starts those first. The shards take
-# turns down the ranking for the typecheck and the tests (role own); the
-# others of this shard only simulate their share (role share).
-order=() roles=() owned=0 rank=0
+# Assign specs round-robin down the size ranking (largest first) so each shard
+# checks and simulates only its own specs without repeating quint startup across shards.
+order=() selected=() rank=0
 while read -r _ i; do
-  order+=("$i")
   if [ $((rank % shards)) -eq $((shard - 1)) ]; then
-    roles[i]=own
-    owned=$((owned + 1))
-  else
-    roles[i]=share
+    order+=("$i")
+    selected[i]=1
   fi
   rank=$((rank + 1))
 done < <(
@@ -128,13 +123,13 @@ done < <(
     printf '%s %s\n' "$size" "$i"
   done | sort -k1,1nr -k2,2n
 )
-if [ "$owned" -eq 0 ]; then
+if [ "${#order[@]}" -eq 0 ]; then
   echo "::error::Shard $shard of $shards has no spec: there are ${#specs[@]}"
   exit 1
 fi
-samples=$((10000 / shards + (shard <= 10000 % shards)))
+samples=10000
 if [ "$shards" -gt 1 ]; then
-  echo "::notice::Shard $shard of $shards typechecks and tests $owned of ${#specs[@]} specs and simulates each with $samples samples"
+  echo "::notice::Shard $shard of $shards checks ${#order[@]} of ${#specs[@]} specs ($samples samples each)"
 fi
 
 cpus=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null) || cpus=1
@@ -182,8 +177,8 @@ set -m
   # Give the largest specs a head start. Logs are still printed in path order.
   # shellcheck disable=SC2016
   for i in "${order[@]}"; do
-    printf '%s\0' "${specs[i]}" "$work/$i" "${roles[i]}"
-  done | xargs -0 -n 3 -P "$jobs" "$BASH" -uo pipefail -c 'check_job "$1" "$2" "$3"' _
+    printf '%s\0' "${specs[i]}" "$work/$i"
+  done | xargs -0 -n 2 -P "$jobs" "$BASH" -uo pipefail -c 'check_job "$1" "$2"' _
 ) &
 if wait "$!"; then
   pool_done=true
@@ -194,9 +189,10 @@ set +m
 
 failed=()
 for i in "${!specs[@]}"; do
+  [ -n "${selected[i]-}" ] || continue
   spec=${specs[i]} dir=$work/$i
   echo "::group::$spec"
-  [ -f "$dir/seconds" ] && printf 'quint check (%s, %s samples) took %ss\n' "${roles[i]}" "$samples" "$(cat "$dir/seconds")"
+  [ -f "$dir/seconds" ] && printf 'quint check (%s samples) took %ss\n' "$samples" "$(cat "$dir/seconds")"
   if ! cat "$dir/log" 2>&1 || [ "$(cat "$dir/status" 2>/dev/null)" != 0 ]; then
     failed+=("$spec")
   fi

@@ -122,5 +122,5 @@ pub use status_reply::StatusReply;
 pub use status_reply_ack::StatusReplyAck;
 #[cfg(feature = "blocking-api")]
 pub(crate) use stop_on_unwind::StopOnUnwind;
-pub(crate) use temporary_reply::TemporaryReply;
+pub(crate) use temporary_reply::{ReplyWatchers, TemporaryReply};
 pub use timeout::timeout;

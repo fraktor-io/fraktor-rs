@@ -155,6 +155,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSource.probe ~> flow ~> TestSink.probe`, returning the flow's materialized value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `flow` fails.
   #[must_use]
   pub fn manual_flow<F: FlowStage>(flow: &F, attributes: &Attributes) -> (Self, F::Mat) {
     let env = MaterializationEnv::empty();
@@ -165,6 +169,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `Source(items) ~> flow ~> TestSink.probe`, returning the flow's materialized value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `flow` fails.
   #[must_use]
   pub fn scripted_flow<F: FlowStage>(
     items: Vec<Result<S, StreamError>>,
@@ -180,6 +188,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
 
   /// `source ~> operators ~> TestSink.probe`: the upstream is a real source stage, returning its
   /// materialized value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `source` or any operator in `operators` fails.
   #[must_use]
   pub fn from_source_stage<Src: SourceStage>(
     source: &Src,
@@ -194,6 +206,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `source ~> operators ~> sink`: both ends are real stages; returns both materialized values.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `source`, `sink`, or any operator in `operators` fails.
   #[must_use]
   pub fn from_source_stage_to_sink<Src: SourceStage, Snk: SinkStage>(
     source: &Src,
@@ -211,6 +227,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSource.probe ~> operators ~> sink`: returns the sink's materialized value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `sink` or any operator in `operators` fails.
   #[must_use]
   pub fn manual_to_sink<Snk: SinkStage>(
     operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
@@ -226,6 +246,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `Source(items) ~> operators ~> sink`: returns the sink's materialized value.
+  ///
+  /// # Panics
+  ///
+  /// Panics if materializing `sink` or any operator in `operators` fails.
   #[must_use]
   pub fn scripted_to_sink<Snk: SinkStage>(
     items: Vec<Result<S, StreamError>>,
@@ -377,6 +401,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSubscriber.expectNext(element)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal is available, the next signal is not `ProbeSignal::Next`, or the
+  /// received element does not equal `expected`.
   pub fn expect_next(&mut self, expected: T) -> &mut Self {
     match self.next_signal() {
       | Some(ProbeSignal::Next(actual)) => assert_eq!(actual, expected),
@@ -399,6 +428,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSubscriber.expectComplete()`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal is available or the next signal is not `ProbeSignal::Complete`.
   pub fn expect_complete(&mut self) -> &mut Self {
     match self.next_signal() {
       | Some(ProbeSignal::Complete) => {},
@@ -408,6 +441,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSubscriber.expectError()`: returns the failure.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal is available or the next signal is not `ProbeSignal::Error`.
   pub fn expect_error(&mut self) -> StreamError {
     match self.next_signal() {
       | Some(ProbeSignal::Error(error)) => error,
@@ -416,6 +453,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestSubscriber.expectNoMessage()`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if any downstream signal is pending.
   pub fn expect_no_message(&mut self) -> &mut Self {
     let pending = self.next_signal();
     assert!(pending.is_none(), "expected no message, got {pending:?}");
@@ -424,6 +465,15 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
 
   /// Drains every downstream element until a terminal signal (`Sink.seq`): `Ok(elements)` on
   /// completion, `Err` on failure.
+  ///
+  /// # Errors
+  ///
+  /// Returns `Err` containing the [`StreamError`] if the stream terminates with a failure signal.
+  ///
+  /// # Panics
+  ///
+  /// Panics if this probe ends in a sink stage rather than a downstream probe, or if the stream
+  /// neither completes nor fails after the interpreter stops making progress.
   pub fn run_to_seq(&mut self) -> Result<Vec<T>, StreamError> {
     self.request(u64::MAX / 2);
     let mut elements = Vec::new();
@@ -441,6 +491,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestPublisher.sendNext(element)` for a manual upstream.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream stage is no longer running or has no demand to accept `element`.
   pub fn send_next(&mut self, element: S) -> &mut Self {
     self
       .interpreter
@@ -451,6 +505,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestPublisher.sendComplete()`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream stage is no longer running.
   pub fn send_complete(&mut self) -> &mut Self {
     self
       .interpreter
@@ -461,6 +519,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestPublisher.sendError(error)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream stage is no longer running.
   pub fn send_error(&mut self, error: StreamError) -> &mut Self {
     self
       .interpreter
@@ -471,6 +533,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestPublisher.expectRequest()`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no upstream signal is queued or the next signal is not `UpstreamSignal::Request`.
   pub fn expect_request(&mut self) -> &mut Self {
     self.run_async_inputs();
     match lock(&self.upstream_log).pop_front() {
@@ -482,6 +548,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
 
   /// `TestPublisher.expectNoMessage()`: upstream has received no request or cancellation that
   /// has not been read yet.
+  ///
+  /// # Panics
+  ///
+  /// Panics if any upstream signal is queued.
   pub fn expect_no_upstream_message(&mut self) -> &mut Self {
     self.run_async_inputs();
     let pending = lock(&self.upstream_log).pop_front();
@@ -490,6 +560,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   }
 
   /// `TestPublisher.expectCancellation()`: skips requests and returns the cancel cause.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no `UpstreamSignal::Cancel` signal is present in the upstream log.
   pub fn expect_cancellation(&mut self) -> Option<StreamError> {
     self.run_async_inputs();
     let mut log = lock(&self.upstream_log);
