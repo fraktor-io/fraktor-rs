@@ -19,6 +19,8 @@ pub mod no_std_minimal;
 #[cfg(feature = "std")]
 mod typed_dispatcher_selection;
 #[cfg(feature = "std")]
+pub mod typed_event_stream;
+#[cfg(feature = "std")]
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
 mod typed_logging;
@@ -34,6 +36,8 @@ pub mod typed_mini_rate_limiter;
 pub mod typed_per_session_child;
 #[cfg(feature = "std")]
 pub mod typed_pipe_to_self;
+#[cfg(feature = "std")]
+pub mod typed_receptionist;
 #[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]

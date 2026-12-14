@@ -1,0 +1,4 @@
+[subscribe] ponged:ping-service
+[find] ponged:ping-service
+[register] instances=1
+[deregister] instances=0
