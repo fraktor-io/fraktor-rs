@@ -115,7 +115,11 @@ impl QueuedDispatcher {
   }
 
   fn drain(&self) {
-    while let Some(task) = self.tasks.lock().pop_front() {
+    loop {
+      let next = self.tasks.lock().pop_front();
+      let Some(task) = next else {
+        break;
+      };
       task();
     }
   }

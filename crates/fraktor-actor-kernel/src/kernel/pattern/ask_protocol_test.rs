@@ -452,7 +452,11 @@ impl QueuedDispatcher {
 
   fn drain(&self) -> usize {
     let mut ran = 0;
-    while let Some(task) = self.tasks.lock().unwrap_or_else(|p| p.into_inner()).pop_front() {
+    loop {
+      let next = self.tasks.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
+      let Some(task) = next else {
+        break;
+      };
       task();
       ran += 1;
     }

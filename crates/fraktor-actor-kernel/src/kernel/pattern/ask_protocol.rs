@@ -412,7 +412,7 @@ fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, 
   match tables {
     | Some(tables) => {
       let executor = tables.execution_context();
-      ignore_unwind(|| executor.execute(Box::new(move || ignore_unwind(job))));
+      ignore_unwind(|| executor.execute(Box::new(job)));
     },
     | None => ignore_unwind(job),
   }
