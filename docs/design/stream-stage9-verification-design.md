@@ -1,140 +1,142 @@
-# stream 段 9 検証設計書：順方向仕様鎖・クリーンルーム Quint・MBT・Lean 4 引き継ぎ契約（#1898）
+# Stream stage 9 verification design: forward spec chain, clean-room Quint, MBT, and Lean 4 handoff contract (#1898)
 
-- **対象 Issue**: `#1898`（親: `#1842`、`docs/design/stream-port-plan.md` 段 9）
-- **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- **対象範囲**: 段 9A（順方向仕様鎖 6 ドメイン・クリーンルーム Quint 6 仕様・`quint-verify/*.json`・`mbt-replays/stream-*.json`）から、段 9B 以降（実装・Lean 4・MBT・Pekko Spec 移植）への引き継ぎ契約。
-- **Lean 対象外（段 9A）**: 厳格 4 類 ③。段 9A は仕様・設計文書・Quint 定義だけで、製品の Rust コードを含まない。§3 の純粋な判定の Lean 4 証明は、段 9B 以降の実装 PR で `fraktor-stream-kernel-domain` への切り出しと同時に足す。
+English | [日本語](./stream-stage9-verification-design.ja.md)
+
+- **Target issue**: `#1898` (parent: `#1842`, `docs/design/stream-port-plan.md` stage 9)
+- **Pinned upstream baseline**: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- **Scope**: Handoff contract from stage 9A (6-domain forward spec chain, 6 clean-room Quint specs, `quint-verify/*.json`, `mbt-replays/stream-*.json`) to stage 9B and later stages (implementation, Lean 4 proofs, MBT, and Pekko spec ports).
+- **Out-of-Lean scope (stage 9A)**: Strict Category 3. Stage 9A contains only specs, design documents, and Quint definitions, with no production Rust code. Lean 4 proofs for the pure decisions in §4 are added in stage 9B and later implementation PRs alongside extraction into `fraktor-stream-kernel-domain`.
 
 ---
 
-## 1. 6 ドメイン分割と 9 Spec（100% 割当）
+## 1. 6-domain split and 9 specs (100% assigned)
 
-| # | ドメイン名 | `domain_code` | `.qnt`（`crates/fraktor-stream-kernel/specs/`） | `mbt-replays/` | 原典 Spec | 静的ケース数 |
+| # | Domain | `domain_code` | `.qnt` (`crates/fraktor-stream-kernel/specs/`) | `mbt-replays/` | Upstream specs | Static cases |
 |---:|---|---|---|---|---|---:|
 | 1 | `actor_ref_source` | `SAS` | `actor_ref_source.qnt` | `stream-actor-ref-source.json` | `ActorRefSourceSpec` | 18 |
 | 2 | `actor_ref_backpressure_source` | `SAP` | `actor_ref_backpressure_source.qnt` | `stream-actor-ref-backpressure-source.json` | `ActorRefBackpressureSourceSpec` | 5 |
-| 3 | `actor_ref_sink` | `SAK` | `actor_ref_sink.qnt` | `stream-actor-ref-sink.json` | `ActorRefSinkSpec`・`ActorRefBackpressureSinkSpec` | 13 |
-| 4 | `ask_watch` | `SAW` | `ask_watch.qnt` | `stream-ask-watch.json` | `FlowAskSpec`・`FlowWatchSpec` | 14 |
+| 3 | `actor_ref_sink` | `SAK` | `actor_ref_sink.qnt` | `stream-actor-ref-sink.json` | `ActorRefSinkSpec`, `ActorRefBackpressureSinkSpec` | 13 |
+| 4 | `ask_watch` | `SAW` | `ask_watch.qnt` | `stream-ask-watch.json` | `FlowAskSpec`, `FlowWatchSpec` | 14 |
 | 5 | `stage_actor_ref` | `SSA` | `stage_actor_ref.qnt` | `stream-stage-actor-ref.json` | `StageActorRefSpec` | 11 |
-| 6 | `stream_log` | `SLG` | `stream_log.qnt` | `stream-log.json` | `FlowLogSpec`・`FlowLogWithMarkerSpec` | 20 |
-| — | **合計** | — | **6 `.qnt`** | **6 件（`selection_tracking_issue: 1898`）** | **9** | **81** |
+| 6 | `stream_log` | `SLG` | `stream_log.qnt` | `stream-log.json` | `FlowLogSpec`, `FlowLogWithMarkerSpec` | 20 |
+| - | **Total** | - | **6 `.qnt` files** | **6 entries (`selection_tracking_issue: 1898`)** | **9** | **81** |
 
-- 静的ケース数は `requirements_trace.py snapshot` が原典から拾った数で、`requirements_trace.py check --all` では 6 領域とも「結べた 81、外した 0、ほかの領域 0、穴 0」になる。
-- 台帳 `ledger/nodes.yaml` の `StageActorRefSpec` の `test_cases_approx` は 8 だが、原典 v2.0.0 のケースは 11 ある。台帳の数え直しは `#1846` の範囲で、本 PR は台帳に触らない。
-- `FlowLogSpec`・`FlowLogWithMarkerSpec` の `debug each element` は scaladsl と javadsl の 4 ケースが同じ名前で、ケース名で結ぶ追跡では 1 行にまとまる。javadsl の除外はオーナーへの伺いの範囲（Issue `#1898` の「やらないこと」）なので、本 PR は除外を決めずに結ぶ。
-- 領域の分け方は「1 つのステージ実装（またはステージの組）＝ 1 つの `.qnt`」とした。`Source.actorRef` と背圧つき版は状態（バッファか保留 1 要素か）が違うので分けた。2 つの Sink は postStop の終了の通知を共有するので 1 つにまとめた。`ask` は `watch` と `mapAsync` の合成（`Flow.scala:1517-1535`）なので 1 つにまとめた。
+- Static case counts are extracted from upstream by `requirements_trace.py snapshot`. Under `requirements_trace.py check --all`, all 6 domains report 81 linked, 0 excluded, 0 in other domains, and 0 gaps.
+- `ledger/nodes.yaml` lists `test_cases_approx: 8` for `StageActorRefSpec`, whereas upstream v2.0.0 contains 11 cases. Recounting the ledger belongs to `#1846`, and this PR does not touch the ledger.
+- In `FlowLogSpec` and `FlowLogWithMarkerSpec`, 4 cases across `scaladsl` and `javadsl` share the name `debug each element`, so name-based tracing collapses them into one row. Excluding `javadsl` is pending an owner decision (listed under non-goals of issue `#1898`), so this PR links them without deciding exclusion.
+- Domains are partitioned as one stage implementation (or stage pair) per `.qnt` file. `Source.actorRef` and its backpressured variant are split because their state differs (a buffer vs. a single pending element). The two sinks share `postStop` termination notification, so they are grouped into one domain. `ask` is a composition of `watch` and `mapAsync` (`Flow.scala:1517-1535`), so they are grouped into one domain.
 
 ---
 
-## 2. Rust 固有の異常遷移 3 観点（2026-12-10 オーナー承認）の反映
+## 2. Incorporating the 3 Rust-specific abnormal transition aspects (owner-approved 2026-12-10)
 
-| `.qnt` | ① `pop` 後〜完了前（in-flight / deferred） | ② キュー投入後の未実行 `Drop`（stop / cancel） | ③ コールバック内の再入 |
+| `.qnt` | (1) `in-flight` / `deferred` between `pop` and completion | (2) Unexecuted `Drop` after enqueue (`stop` / `cancel`) | (3) Callback reentrancy |
 |---|---|---|---|
-| `actor_ref_source` | `popMailbox` と `handleCurrent` を分け、`current` を処理中として持つ | `stopStage` が `mailbox` と `current` を捨て、`refRegistered` を外す（`stopReleasesRefAndQueuedWork`） | push の途中（`pushInProgress`）に再入する `reentrantPull` が同じ要素を 2 回出さない。`tryPush` は push の前に取り出すので、取り出す前に push すると再入で二重に出る（`bugPushBeforeDequeue` → `bugDoublePushOnReentrantPullTest`） |
-| `actor_ref_backpressure_source` | 保留中の `pending` と処理中の `current` | 取り消しで `pending` を ack なしで捨てる（`bugAckDroppedPendingOnCancel`） | ack が出ている間（`ackInFlight`）に送り手の次の tell が `reentrantTell` で再入する。保留を空にしてから ack を送るので受け付けられる。ack の後に空にすると再入した要素が Overrun で失敗する（`bugAckBeforeClearingPending` → `reentrantTell`） |
-| `actor_ref_sink` | ステージアクターの `stageQueue` に積まれた ack と Terminated（遅れて届く通知） | 突然の停止で `stageQueue` と入力バッファを捨て、postStop が失敗を 1 回送る（`bugSilentAbruptStop`） | `finish()` の中の `completeStage` が postStop を同期で呼ぶので、完了の印を先に立てる（`bugCompleteStageBeforeSignalFlag`） |
-| `ask_watch` | 応答待ちのスロット（`PENDING`）と、積まれた Terminated（`terminationQueued`） | 取り消しと失敗でスロットを捨て、後から届いた応答を出さない（`lateReply`・`bugEmitLateReplyAfterCancel`） | 応答のコールバックが先頭の未完了を追い越して出さない（`bugEmitCompletedReplyOutOfOrder`）。Resume で失敗を読み飛ばした後の繰り返しは同じコールバックの中で続ける。`continuing` の間は、ステージのハンドラに当たる遷移（`reply`・`requestDemand`・`upstreamPush`・`upstreamFinish`・`handleTermination`・`cancelDownstream`）を選ばせない。外から届く終了通知の投入（`targetTerminates`）は選べるが、その処理（`handleTermination`）は繰り返しが終わるまで待つ |
-| `stage_actor_ref` | ドレインが取り出した `current` と、IDLE へ戻るときの確かめ直し（`bugIdleWithoutRecheck`） | ステージの停止でキューと `current` を捨て、停止後の tell を dead letters に回す（`bugHandleQueuedAfterStop`） | ハンドラの中の `getStageActor` は同じ ref を返し（`bugNewRefOnReentrantGetStageActor`）、自分への tell は入れ子で処理しない（`bugSynchronousSelfTell`） |
-| `stream_log` | 上流へ引いた要素は `onPush` まで記録しない | 取り消しで引いていた要素を記録せず、停止後は何も記録しない（`bugRecordAfterCancel`） | `onUpstreamFinish` の中の完了が `onDownstreamFinish` に再入して 2 回記録しない（`bugReentrantDownstreamFinishRecord`） |
+| `actor_ref_source` | Splits `popMailbox` and `handleCurrent`, holding `current` as in-progress | `stopStage` discards `mailbox` and `current` and unregisters `refRegistered` (`stopReleasesRefAndQueuedWork`) | `reentrantPull` entering during a push (`pushInProgress`) does not emit the same element twice. `tryPush` dequeues before pushing; pushing before dequeuing causes duplicate emission on reentrancy (`bugPushBeforeDequeue` -> `bugDoublePushOnReentrantPullTest`) |
+| `actor_ref_backpressure_source` | Pending element `pending` and in-progress element `current` | Cancellation drops `pending` without sending an ack (`bugAckDroppedPendingOnCancel`) | Sender's next `tell` reenters via `reentrantTell` while an ack is in flight (`ackInFlight`). Clearing `pending` before sending the ack allows acceptance; clearing after the ack fails the reentrant element with Overrun (`bugAckBeforeClearingPending` -> `reentrantTell`) |
+| `actor_ref_sink` | Ack and `Terminated` queued in the stage actor's `stageQueue` (delayed notifications) | Abrupt stop discards `stageQueue` and the input buffer, and `postStop` sends failure once (`bugSilentAbruptStop`) | `completeStage` inside `finish()` calls `postStop` synchronously, so the completion flag is set first (`bugCompleteStageBeforeSignalFlag`) |
+| `ask_watch` | Pending reply slot (`PENDING`) and queued `Terminated` (`terminationQueued`) | Cancellation and failure discard slots and suppress late replies (`lateReply`, `bugEmitLateReplyAfterCancel`) | A reply callback never overtakes an incomplete head slot (`bugEmitCompletedReplyOutOfOrder`). Continuation after skipping a failure under `Resume` runs inside the same callback. While `continuing` is true, stage handler transitions (`reply`, `requestDemand`, `upstreamPush`, `upstreamFinish`, `handleTermination`, `cancelDownstream`) are disabled. External termination injection (`targetTerminates`) remains enabled, but handling it (`handleTermination`) waits until the continuation finishes |
+| `stage_actor_ref` | `current` popped by the drain loop and rechecking when returning to `IDLE` (`bugIdleWithoutRecheck`) | Stage stop discards the queue and `current`, and routes post-stop `tell` to dead letters (`bugHandleQueuedAfterStop`) | `getStageActor` inside a handler returns the same ref (`bugNewRefOnReentrantGetStageActor`), and self-`tell` is not processed in a nested call (`bugSynchronousSelfTell`) |
+| `stream_log` | Elements pulled from upstream are not logged until `onPush` | Cancellation does not log pulled elements, and nothing is logged after stop (`bugRecordAfterCancel`) | Completion inside `onUpstreamFinish` does not reenter `onDownstreamFinish` and log twice (`bugReentrantDownstreamFinishRecord`) |
 
 ---
 
-## 3. 既存資産の再利用と重複排除
+## 3. Reuse of existing assets and deduplication
 
-1. **`FunctionRef` の再利用**: `Source.actorRef` と `StageActor` の原典は `ActorCell.addFunctionRef` で登録した FunctionRef をステージの ActorRef にする（`ActorRefSource.scala:73-88`、`GraphStage.scala:255-271`）。fraktor には `fraktor-actor-kernel` の `kernel::actor::FunctionRef` があるので、stream 側で同じ役割の型を作らない。
-2. **ask の再利用**: `Flow.ask` の応答待ちは `pattern.ask`（`AskSupport.scala:615-625`）の Future に当たる。fraktor の `fraktor-actor-kernel` の `kernel::pattern::AskFuture` は応答の `Message` を変換せずに返し（`ask_future.rs:85-91`）、`StatusAskFuture` は応答を `StatusReply` としてだけ読み、それ以外を `StatusAskError::UnexpectedReply` にする（`status_ask_future.rs:22-26`）。どちらも classic の `Status.Success` と `Status.Failure` を取り出さない。そこで `Flow.ask` の実装は `AskFuture` の応答を受け、`Status.Success` の中身の取り出しと `Status.Failure` の失敗への変換を自分で行う（`AskSupport.scala:622-623`。§4 の `ask_reply` の判定）。ask のタイムアウトと遅れて届く応答は `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` が受け持つので、`ask_watch.qnt` は応答を `PENDING`・成功・失敗・タイムアウト・型違いの 5 値に抽象化した。
-3. **DeathWatch の再利用**: `watch` の Terminated の配送は actor 側の `crates/fraktor-actor/specs/death_watch.qnt` が受け持つ。段 9 の各 `.qnt` は、ステージアクターに届いた後の扱い（監視中だけ渡す、1 回だけ渡す、停止させる）だけを書いた。
-4. **mapAsync の再利用**: 段 6 の `async_callback_map.qnt` が `MapAsync` の並列度と順序を受け持つ。`ask_watch.qnt` は parallelism 2 の 2 枠に絞り、ask に固有の部分（Stop の監督での即時の失敗、型の確かめ、`ask()` への名前の付け替え）を書いた。
+1. **Reusing `FunctionRef`**: Upstream `Source.actorRef` and `StageActor` register a `FunctionRef` via `ActorCell.addFunctionRef` as the stage's `ActorRef` (`ActorRefSource.scala:73-88`, `GraphStage.scala:255-271`). Because `fraktor-actor-kernel` already provides `kernel::actor::FunctionRef`, the stream crate does not introduce a duplicate type.
+2. **Reusing `ask`**: Reply waiting in `Flow.ask` corresponds to the `Future` from `pattern.ask` (`AskSupport.scala:615-625`). In `fraktor-actor-kernel`, `kernel::pattern::AskFuture` returns the reply `Message` unchanged (`ask_future.rs:85-91`), while `StatusAskFuture` reads replies only as `StatusReply` and maps anything else to `StatusAskError::UnexpectedReply` (`status_ask_future.rs:22-26`). Neither unwraps classic `Status.Success` and `Status.Failure`. Therefore, `Flow.ask` consumes the `AskFuture` reply and performs `Status.Success` unwrapping and `Status.Failure` conversion itself (`AskSupport.scala:622-623`; `ask_reply` decision in §4). Because `crates/fraktor-actor/specs/ask_pipe_timeout.qnt` covers ask timeouts and late replies, `ask_watch.qnt` abstracts replies to five values: `PENDING`, success, failure, timeout, and type mismatch.
+3. **Reusing `DeathWatch`**: Delivery of `Terminated` for `watch` is covered by `crates/fraktor-actor/specs/death_watch.qnt` on the actor side. Stage 9 `.qnt` specs model only what happens after delivery to the stage actor (forwarding only while watching, delivering at most once, and stopping).
+4. **Reusing `mapAsync`**: Stage 6 `async_callback_map.qnt` covers `MapAsync` parallelism and ordering. `ask_watch.qnt` narrows to 2 slots (`parallelism = 2`) and models ask-specific behavior: immediate failure under `Stop` supervision, type checking, and renaming to `ask()`.
 
 ---
 
-## 4. `fraktor-stream-kernel-domain` と Lean 4（`sorry 0`）の引き継ぎ対象
+## 4. Handoff targets for `fraktor-stream-kernel-domain` and Lean 4 (`sorry 0`)
 
-段 9B 以降の実装 PR は、次の純粋な判定を `fraktor-stream-kernel-domain` に切り出し、同じ PR で Lean 4 の定理を証明する（追跡 `#1898`）。Issue `#1898` の本文は「Lean にかける判定（なし）」としているが、2026-12-08 のオーナーの方針（純粋な判定・値オブジェクト・状態遷移規則は Lean 4 にかける）に合わせ、本設計では次の 9 モジュールを Lean の対象として提案する。
+Stage 9B and later implementation PRs extract the pure decision logic below into `fraktor-stream-kernel-domain` and prove the corresponding Lean 4 theorems in the same PR (tracked under `#1898`). Although the body of issue `#1898` originally listed no Lean targets, under the 2026-12-08 owner policy (pure decisions, value objects, and state transition rules go into Lean 4), this design proposes the following 9 modules for Lean 4 verification.
 
-| モジュール（案） | 翻訳元 `.qnt` の判定 | 定理（案） |
+| Proposed module | Source `.qnt` decisions | Proposed theorems |
 |---|---|---|
-| `actor_ref_overflow` | `actor_ref_source.qnt` の `onElement`・`onOverflow`・`tryPush` | 判定後のバッファ長は `maxBuffer` 以下。バッファが満杯で要素が届いたとき、`Fail` と `Backpressure` はステージを失敗させ、新しい要素をバッファにも出力にも加えず、既存の要素も捨てない。`completing` の間は新しい要素を入れない。`maxBuffer = 0` は入れない |
-| `completion_matcher` | `actor_ref_source.qnt`・`actor_ref_backpressure_source.qnt` の `onMessage` | failureMatcher に合うメッセージは完了にならない。Draining はバッファ（保留）が空になるまで完了しない |
-| `ack_gate` | `actor_ref_backpressure_source.qnt` の `onMessage`・`tryPush` | 保留があるときの要素は Overrun の失敗になる。ack の数は放出の数と等しい |
-| `backpressure_sink_buffer` | `actor_ref_sink.qnt` の `isValidInputBuffer`・`onPush`・`onAck`・`onUpstreamFinish` | 入力バッファは 1 以上。送信数は ack の数以下。満杯のときの ack は引き直す。完了はバッファが空のときだけ |
-| `terminal_signal` | `actor_ref_sink.qnt` の `stopStage`・`finish` | 完了・失敗・突然の停止のどの経路でも終了の通知はちょうど 1 回 |
-| `ask_reply` | `ask_watch.qnt` の `isFailureReply`・`causeOf`・`pushHeadOnce` | `Status.Success` は中身、`Status.Failure` は失敗、型違いは ClassCastException に分類する。Stop は飛ばさない。先頭が未完了なら出さない |
-| `watched_terminated_name` | `ask_watch.qnt` の `handleTermination` | ask の中の Watch の失敗は `ask()` の名前になる |
-| `log_levels` | `stream_log.qnt` の `isEnabled`・`levelFor`・`failureForm`・`DEFAULT_LOG_LEVELS` | Off は記録しない。Error の水準だけが原因の例外を添える。extract は要素の記録が有効なときだけ評価する |
-| `stage_actor_dispatch` | `stage_actor_ref.qnt` の `enqueue`・`drainHandle`・`handle` | `STOPPED` は抜けない。キューが空でなければ IDLE にしない。Terminated は監視中のときだけ渡して監視を外す |
+| `actor_ref_overflow` | `onElement`, `onOverflow`, `tryPush` in `actor_ref_source.qnt` | Post-decision buffer length is at most `maxBuffer`. When an element arrives at a full buffer, `Fail` and `Backpressure` fail the stage without adding the new element to the buffer or output and without dropping existing elements. No new elements are accepted while `completing`. `maxBuffer = 0` accepts no elements |
+| `completion_matcher` | `onMessage` in `actor_ref_source.qnt` and `actor_ref_backpressure_source.qnt` | A message matching `failureMatcher` never triggers completion. `Draining` does not complete until the buffer (or pending slot) is empty |
+| `ack_gate` | `onMessage`, `tryPush` in `actor_ref_backpressure_source.qnt` | An element arriving while `pending` is occupied fails with Overrun. The ack count equals the emitted element count |
+| `backpressure_sink_buffer` | `isValidInputBuffer`, `onPush`, `onAck`, `onUpstreamFinish` in `actor_ref_sink.qnt` | Input buffer size is at least 1. Sent count is at most ack count. An ack when full triggers a pull. Completion occurs only when the buffer is empty |
+| `terminal_signal` | `stopStage`, `finish` in `actor_ref_sink.qnt` | Every path (completion, failure, abrupt stop) sends the terminal notification exactly once |
+| `ask_reply` | `isFailureReply`, `causeOf`, `pushHeadOnce` in `ask_watch.qnt` | Classifies `Status.Success` as payload, `Status.Failure` as failure, and wrong type as `ClassCastException`. `Stop` never skips. Does not emit while the head slot is incomplete |
+| `watched_terminated_name` | `handleTermination` in `ask_watch.qnt` | A watch failure inside `ask` reports the `ask()` stage name |
+| `log_levels` | `isEnabled`, `levelFor`, `failureForm`, `DEFAULT_LOG_LEVELS` in `stream_log.qnt` | `Off` never logs. Only the `Error` level attaches the cause exception. `extract` is evaluated only when element logging is enabled |
+| `stage_actor_dispatch` | `enqueue`, `drainHandle`, `handle` in `stage_actor_ref.qnt` | `STOPPED` is absorbing. Never transitions to `IDLE` while the queue is non-empty. `Terminated` is delivered only while watching and clears the watch |
 
-### 厳格 4 類による `Lean 対象外`
+### Out-of-Lean boundaries under the strict 4-category policy
 
-| 対象 | 類 | 代わりの検証 |
+| Target | Category | Alternative verification |
 |---|---|---|
-| FunctionRef の登録と外し、ActorCell への取り付け | ①（並行・アクターの実行時） | `actor_ref_source.qnt`・`stage_actor_ref.qnt` の停止の不変条件と、段 9B の MBT と Rust 試験 |
-| `LazyDispatch` の MPSC キューと IDLE・SCHEDULED の CAS の選出 | ①（並行） | `stage_actor_ref.qnt` の `idleOnlyWithEmptyQueue` と MBT。CAS の判定規則だけは `stage_actor_dispatch` として Lean にかける |
-| DeathWatch の配送、ask のタイムアウトのスケジュール | ①（スケジューラ・並行） | `death_watch.qnt`・`ask_pipe_timeout.qnt`（actor 側）と `ask_watch.qnt` |
-| `LoggingAdapter` への出力と記録の文言、ロガー名の文字列 | ②（I/O・外部環境） | `stream_log.qnt` の記録の型と段 9B の Rust 試験（`GAP-SLG-002`） |
-| ActorRef のパス名、監督者の起動の競合、StageActor の親とインタプリタの位置 | ①・②（実行時の配線） | 段 9B の Rust 試験（`GAP-SAS-002`・`GAP-SSA-002`） |
+| `FunctionRef` registration and removal, attachment to `ActorCell` | Category 1 (concurrency and actor runtime) | Stop invariants in `actor_ref_source.qnt` and `stage_actor_ref.qnt`, plus stage 9B MBT and Rust tests |
+| `LazyDispatch` MPSC queue and `IDLE`/`SCHEDULED` CAS election | Category 1 (concurrency) | `idleOnlyWithEmptyQueue` in `stage_actor_ref.qnt` and MBT. The pure CAS transition rule itself is proved in Lean as `stage_actor_dispatch` |
+| `DeathWatch` delivery and ask timeout scheduling | Category 1 (scheduler and concurrency) | `death_watch.qnt` and `ask_pipe_timeout.qnt` (actor side) plus `ask_watch.qnt` |
+| `LoggingAdapter` output, log message formatting, and logger name strings | Category 2 (I/O and external environment) | Log record types in `stream_log.qnt` and stage 9B Rust tests (`GAP-SLG-002`) |
+| `ActorRef` path names, supervisor startup races, and `StageActor` parent vs. interpreter placement | Categories 1 and 2 (runtime wiring) | Stage 9B Rust tests (`GAP-SAS-002`, `GAP-SSA-002`) |
 
 ---
 
-## 5. 段階 PR の引き継ぎ順（段 9A → 段 9B 以降）
+## 5. Phased PR handoff order (stage 9A -> stage 9B and later)
 
-各実装 PR は、`docs/design/stream-port-plan.md` §4.6 の規約に従い、その PR で足した MBT の再生が CI に選ばれるようになったら、同じ PR で対応する `mbt-replays/stream-*.json` の `selection_tracking_issue` を外す。負の対照の run（`negative_control_runs`）は、同じ PR で Rust の負の対照（壊した版を再生が退ける）に結ぶ。
+Following `docs/design/stream-port-plan.md` §4.6, once an implementation PR's MBT replay is selected by CI, the same PR removes `selection_tracking_issue` from the corresponding `mbt-replays/stream-*.json`. Negative control runs (`negative_control_runs`) are bound in the same PR to Rust negative controls that verify replay rejects mutated versions.
 
-1. **段 9A（本設計の対象）**: 6 ドメインの仕様鎖（`specs/requirements/<domain>/`）・6 `.qnt`・6 `quint-verify/*.json`・6 `mbt-replays/stream-*.json`（`selection_tracking_issue: 1898`）。製品コードなし。
-2. **段 9B**: StageActor の基盤（`getStageActor`・`become`・watch・LazyDispatch）と `SSA`、`domain::stage_actor_dispatch` の Lean 4 証明、`SSA` の MBT 再生と負の対照、`mbt-replays/stream-stage-actor-ref.json` の `selection_tracking_issue` の解除。
-3. **段 9C（9B の後）**: `Source.actorRef` と背圧つき版（`SAS`・`SAP`）、`domain::actor_ref_overflow`・`completion_matcher`・`ack_gate` の Lean 4 証明、MBT 再生と負の対照、2 件の `selection_tracking_issue` の解除。
-4. **段 9D（9B の後、9C と並列可）**: `Sink.actorRef` と背圧つき版（`SAK`）、`domain::backpressure_sink_buffer`・`terminal_signal` の Lean 4 証明、MBT 再生と負の対照、`selection_tracking_issue` の解除。
-5. **段 9E（9B の後、並列可）**: `watch` と `ask`（`SAW`）、`domain::ask_reply`・`watched_terminated_name` の Lean 4 証明、MBT 再生と負の対照、`selection_tracking_issue` の解除。
-6. **段 9F（並列可）**: `log` と `logWithMarker`（`SLG`）、`domain::log_levels` の Lean 4 証明、MBT 再生と負の対照、`selection_tracking_issue` の解除、残る `selection_tracking_issue` がゼロであることと `#1898` の完了の確認。
+1. **Stage 9A (scope of this design)**: 6-domain spec chain (`specs/requirements/<domain>/`), 6 `.qnt` files, 6 `quint-verify/*.json` files, and 6 `mbt-replays/stream-*.json` files (`selection_tracking_issue: 1898`). No production code.
+2. **Stage 9B**: `StageActor` foundation (`getStageActor`, `become`, watch, `LazyDispatch`) and `SSA`, Lean 4 proofs for `domain::stage_actor_dispatch`, `SSA` MBT replay and negative controls, and removal of `selection_tracking_issue` in `mbt-replays/stream-stage-actor-ref.json`.
+3. **Stage 9C (after 9B)**: `Source.actorRef` and its backpressured variant (`SAS`, `SAP`), Lean 4 proofs for `domain::actor_ref_overflow`, `completion_matcher`, and `ack_gate`, MBT replay and negative controls, and removal of both `selection_tracking_issue` entries.
+4. **Stage 9D (after 9B; can run in parallel with 9C)**: `Sink.actorRef` and its backpressured variant (`SAK`), Lean 4 proofs for `domain::backpressure_sink_buffer` and `terminal_signal`, MBT replay and negative controls, and removal of `selection_tracking_issue`.
+5. **Stage 9E (after 9B; can run in parallel)**: `watch` and `ask` (`SAW`), Lean 4 proofs for `domain::ask_reply` and `watched_terminated_name`, MBT replay and negative controls, and removal of `selection_tracking_issue`.
+6. **Stage 9F (can run in parallel)**: `log` and `logWithMarker` (`SLG`), Lean 4 proofs for `domain::log_levels`, MBT replay and negative controls, removal of `selection_tracking_issue`, and confirmation that zero `selection_tracking_issue` entries remain and `#1898` is complete.
 
 ---
 
-## 6. 段 9A の検証実測記録（Apalache 48 秒上限・負の対照ミュータント）
+## 6. Stage 9A measured verification record (Apalache 48 s ceiling and negative control mutants)
 
-全 6 仕様について、Spark の入口 `heavy-queue-quint-verify` で `quint verify --max-steps=6 --invariant=invariant` と `--step=mutantStep`、`check_pr.sh` の Phase 2 が使う `--max-steps=8` を実測した（PR #2388 のレビュー指摘を反映した版、quint 0.35.0）。秒数は Apalache の報告で、壁時計には Spark のコンテナの準備の約 15 秒が加わる。`quint test` の数は正の run と負の対照の run の合計で、負の対照の run はどれも対応する不変条件と `invariant` が破れることを確かめる。CI と同じ `quint run --invariant=invariant --max-steps=20 --max-samples=10000` も 6 仕様とも違反なしだった。
+All 6 specs were measured through the Spark entrypoint `heavy-queue-quint-verify` with `quint verify --max-steps=6 --invariant=invariant`, `--step=mutantStep`, and `--max-steps=8` used by Phase 2 of `check_pr.sh` (revision incorporating PR `#2388` review feedback, quint 0.35.0). Seconds are Apalache-reported times; wall-clock time adds roughly 15 seconds for Spark container startup. `quint test` counts include both positive runs and negative control runs, and each negative control run asserts that both its target invariant and `invariant` are violated. All 6 specs also passed `quint run --invariant=invariant --max-steps=20 --max-samples=10000` (matching CI) with zero violations.
 
-| `.qnt` 仕様 | `quint test` | Apalache `[ok]`（`max_steps=6`） | Apalache ミュータント（`--step=mutantStep`） | `max_steps=8`（`full_max_steps`） | 破れる不変条件（`quint test` の負の対照の run で確認）・反例のステップ（Apalache） |
+| `.qnt` spec | `quint test` | Apalache `[ok]` (`max_steps=6`) | Apalache mutant (`--step=mutantStep`) | `max_steps=8` (`full_max_steps`) | Violated invariant (checked in `quint test` negative control) and counterexample step (Apalache) |
 |---|---:|---|---|---|---|
-| `actor_ref_source.qnt` | 21 passing | `[ok]` 10.35s | `[violation]` 5.09s | `[ok]` 45.72s | `bugEnqueueBeyondMaxBuffer` → State 1 で `bufferWithinMaxBuffer` |
-| `actor_ref_backpressure_source.qnt` | 14 passing | `[ok]` 6.92s | `[violation]` 4.83s | `[ok]` 20.41s | `bugAckWithoutPush` → State 4 で `ackExactlyOncePerEmittedElement` |
-| `actor_ref_sink.qnt` | 18 passing | `[ok]` 8.67s | `[violation]` 5.07s | `[ok]` 21.89s | `bugCompleteStageBeforeSignalFlag` → State 1 で `atMostOneTerminalSignal` |
-| `ask_watch.qnt` | 19 passing | `[ok]` 32.34s（再測 35.84s） | `[violation]` 7.76s | 対象外（`full_max_steps: 6`） | `bugExceedParallelism` → State 3 で `inFlightWithinParallelism` |
-| `stage_actor_ref.qnt` | 21 passing | `[ok]` 7.52s | `[violation]` 6.20s | `[ok]` 10.44s | `bugPoisonPillStopsStage` → State 1 で `poisonPillAndKillNeverStopStage` |
-| `stream_log.qnt` | 16 passing | `[ok]` 8.03s | `[violation]` 4.96s | `[ok]` 14.88s | `bugReentrantDownstreamFinishRecord` → State 1 で `atMostOneTerminationRecord` |
+| `actor_ref_source.qnt` | 21 passing | `[ok]` 10.35s | `[violation]` 5.09s | `[ok]` 45.72s | `bugEnqueueBeyondMaxBuffer` violates `bufferWithinMaxBuffer` at State 1 |
+| `actor_ref_backpressure_source.qnt` | 14 passing | `[ok]` 6.92s | `[violation]` 4.83s | `[ok]` 20.41s | `bugAckWithoutPush` violates `ackExactlyOncePerEmittedElement` at State 4 |
+| `actor_ref_sink.qnt` | 18 passing | `[ok]` 8.67s | `[violation]` 5.07s | `[ok]` 21.89s | `bugCompleteStageBeforeSignalFlag` violates `atMostOneTerminalSignal` at State 1 |
+| `ask_watch.qnt` | 19 passing | `[ok]` 32.34s (remeasured 35.84s) | `[violation]` 7.76s | Excluded (`full_max_steps: 6`) | `bugExceedParallelism` violates `inFlightWithinParallelism` at State 3 |
+| `stage_actor_ref.qnt` | 21 passing | `[ok]` 7.52s | `[violation]` 6.20s | `[ok]` 10.44s | `bugPoisonPillStopsStage` violates `poisonPillAndKillNeverStopStage` at State 1 |
+| `stream_log.qnt` | 16 passing | `[ok]` 8.03s | `[violation]` 4.96s | `[ok]` 14.88s | `bugReentrantDownstreamFinishRecord` violates `atMostOneTerminationRecord` at State 1 |
 
-- `ask_watch.qnt` は、最初の版（応答待ちをレコードのリストで持ち、`pushNextIfPossible` の繰り返しを 1 遷移の中で 2 回入れ子に展開した形）が Apalache で 300 秒を超えた。応答待ちを固定 2 枠の値で持ち、繰り返しの続きを `pushReady` の遷移に分けた。レビュー指摘で `continuing`（繰り返しの間は外の遷移を選ばせない）を足した後は 52 秒になったので、上限の定数（`MAX_ELEM`・`MAX_REQUESTED` を 3、`MAX_LATE` を 1）と、失敗した応答の番号の集合を「成功でない応答を放出したか」の真偽値に替えて 32〜36 秒に収めた。
-- `ask_watch` は最初の版で `--max-steps=8` が 138.6s と `full_timeout_sec: 90` を超えたので、`quint-verify/ask_watch.json` の `full_max_steps` を 6 にしている。
+- The first draft of `ask_watch.qnt` (storing pending replies in a list of records and unrolling `pushNextIfPossible` twice inside a single transition) exceeded 300s in Apalache. Replacing the list with two fixed slots and splitting continuation into a `pushReady` transition brought runtime down. After adding `continuing` per review feedback (disabling external transitions during continuation), runtime rose to 52s; lowering bound constants (`MAX_ELEM` and `MAX_REQUESTED` to 3, `MAX_LATE` to 1) and replacing the set of failed reply IDs with a boolean indicating whether a non-success reply was emitted brought it back to 32 to 36s.
+- Because the initial version of `ask_watch` took 138.6s at `--max-steps=8` (exceeding `full_timeout_sec: 90`), `quint-verify/ask_watch.json` sets `full_max_steps` to 6.
 
 ---
 
-## 7. 段 9B の実装記録（StageActor 基盤・`Source.actorRef` 2 種・`Sink.actorRef` 2 種）
+## 7. Stage 9B implementation record (`StageActor` foundation, 2 `Source.actorRef` operators, 2 `Sink.actorRef` operators)
 
-§5 の 9B〜9D をまとめた縦切りとして、`SSA`・`SAS`・`SAP`・`SAK` の 4 ドメインを実装した（2026-12-11 のコーディネーター判断。`ask_watch`（`SAW`）と `stream_log`（`SLG`）は後段に残し、本段は `Refs #1898`）。
+As a combined vertical slice covering 9B through 9D from §5, the 4 domains `SSA`, `SAS`, `SAP`, and `SAK` were implemented together (coordinator decision on 2026-12-11; `ask_watch` (`SAW`) and `stream_log` (`SLG`) remain for later stages, so this slice uses `Refs #1898`).
 
-### 7.1 構成
+### 7.1 Structure
 
-| 層 | 置き場 | 中身 |
+| Layer | Location | Contents |
 |---|---|---|
-| actor-kernel | `fraktor-actor-kernel` の `WeakActorSystem` | `try_add_function_ref`・`remove_function_ref`・`function_ref_watch`・`function_ref_unwatch`・`function_ref_is_watching` の 5 つ。どれも親の参照が属する系の executor へ渡す（Pekko がステージのスレッドから `cell.addFunctionRef` と `functionRef.watch` を呼ぶのに合わせる。`GraphStage.scala:255-306`、`ActorRefSource.scala:73-88`）。登録は、親が終了を始めた後・どちらかの系が無い・親が生きたセルでないときに `None` を返す（7.3 節） |
-| domain | `fraktor-stream-kernel-domain::actor_interop` | `StageActorDispatch`（IDLE・SCHEDULED・STOPPED の選出）、`TerminatedRouting`、`ActorRefMessageClass`・`CompletionStrategyKind`・`DrainingCompletion`（§4 の `completion_matcher`）、`ActorRefElementDecision`（`actor_ref_overflow`）、`AckGate`（`ack_gate`）、`BackpressureSinkBuffer`（`backpressure_sink_buffer`）、`TerminalSignal`（`terminal_signal`）。Lean は `tools/lean/StreamStage9` |
-| kernel の基盤 | `kernel::stage`（`AsyncCallback<T>`・`StageAsync`・`AsyncInputQueue`）と `kernel::stage_actor`（`StreamSupervisor`・`StageActor`・`StageActorReceive`） | `getAsyncCallback`、`getStageActor`（`LazyDispatch`）、`getEagerStageActor`。ステージアクターは `StreamSupervisor`（`/system/StreamSupervisor-N` のアクター）のセルの FunctionRef |
-| 演算子 | `kernel::actor_interop` | `ActorRefSource`・`ActorRefBackpressureSource`・`ActorRefSink`・`ActorRefBackpressureSink` |
+| actor-kernel | `WeakActorSystem` in `fraktor-actor-kernel` | Five methods: `try_add_function_ref`, `remove_function_ref`, `function_ref_watch`, `function_ref_unwatch`, and `function_ref_is_watching`. Each dispatches to the executor of the system owning the parent ref (matching Pekko calling `cell.addFunctionRef` and `functionRef.watch` from the stage thread; `GraphStage.scala:255-306`, `ActorRefSource.scala:73-88`). Registration returns `None` when the parent has started terminating, either system is absent, or the parent is not a live cell (Section 7.3) |
+| domain | `fraktor-stream-kernel-domain::actor_interop` | `StageActorDispatch` (`IDLE`/`SCHEDULED`/`STOPPED` election), `TerminatedRouting`, `ActorRefMessageClass`, `CompletionStrategyKind`, `DrainingCompletion` (`completion_matcher` in §4), `ActorRefElementDecision` (`actor_ref_overflow`), `AckGate` (`ack_gate`), `BackpressureSinkBuffer` (`backpressure_sink_buffer`), and `TerminalSignal` (`terminal_signal`). Lean proofs live in `tools/lean/StreamStage9` |
+| kernel foundation | `kernel::stage` (`AsyncCallback<T>`, `StageAsync`, `AsyncInputQueue`) and `kernel::stage_actor` (`StreamSupervisor`, `StageActor`, `StageActorReceive`) | `getAsyncCallback`, `getStageActor` (`LazyDispatch`), and `getEagerStageActor`. Each stage actor is a `FunctionRef` on the cell of `StreamSupervisor` (`/system/StreamSupervisor-N`) |
+| operators | `kernel::actor_interop` | `ActorRefSource`, `ActorRefBackpressureSource`, `ActorRefSink`, and `ActorRefBackpressureSink` |
 
-### 7.2 ホスト駆動の制約
+### 7.2 Host-driven constraints
 
-fraktor の `GraphInterpreter` はアクターに載っていない（段 6B-1 のタイマーと同じ）。ステージアクターと非同期コールバックの入力は `GraphInterpreter` の `AsyncInputQueue` に積まれ、ホストが `run_async_inputs` で流す。eager の tell は `AsyncCallback<StageActorInput>` を呼び、開始前の tell は `beforePreStart` で FIFO に移る。lazy の tell は最初の 1 通がドレインを選出し、同じ FIFO にドレイン入力を積む。lazy のドレインは、設定された件数まで一つのイベント予算を共有する。保留中のポートイベントは次の tell の前に処理し、残りの配送はインタプリタが待機状態になってから FIFO 末尾に積む（`GraphStage.scala:222-249,394-475`）。試験の probe は actor system（`run_until_idle`）とインタプリタを駆動する。FunctionRef の関数は送り手のスレッドで走り、キューに積んで選出するだけで、ステージの状態には触れない。
+`GraphInterpreter` in fraktor is not hosted on an actor (same as timers in stage 6B-1). Inputs from stage actors and async callbacks are enqueued into `GraphInterpreter`'s `AsyncInputQueue` and drained by the host via `run_async_inputs`. An eager `tell` invokes `AsyncCallback<StageActorInput>`, and any `tell` arriving before startup moves into the FIFO during `beforePreStart`. For lazy dispatch, the first `tell` elects a drain and enqueues a drain input into the same FIFO. Lazy draining shares a single event budget up to the configured limit; pending port events are processed before the next `tell`, and remaining deliveries are appended to the tail of the FIFO once the interpreter becomes idle (`GraphStage.scala:222-249,394-475`). Test probes drive both the actor system (`run_until_idle`) and the interpreter. The `FunctionRef` closure runs on the sender's thread and only enqueues and elects without touching stage state.
 
-- 停止したステージ宛ての入力は、ステージの終了時に `AsyncInputQueue::discard_stage` でロックの外で捨てる（Rust 固有の異常遷移 ②）。
-- ステージの終了（`afterPostStop`）で、非同期コールバックを閉じて feedback の結果を保存し、ステージアクターの FunctionRef を外してから、キューの未処理のメッセージと振る舞いを捨てる。`stage_actor_lifecycle_test.rs` は `Drop` からの再入の tell と、`Drop` が panic する場合の登録解除と feedback を確かめる。
-- `StageActorRefSpec` の 2 件（run non-eager stage actor messages・keep eagerly materialized stage actors attached）は `stageActorParent == supervisor` を確かめる。インタプリタがアクターでないので `interpreter != supervisor` の照合には相手が無い（`GAP-SSA-002` に残す）。
+- Inputs addressed to a stopped stage are discarded outside locks by `AsyncInputQueue::discard_stage` on stage termination (Rust-specific abnormal transition aspect 2).
+- On stage termination (`afterPostStop`), the stage closes async callbacks, saves feedback results, unregisters the stage actor's `FunctionRef`, and then drops queued messages and behavior. `stage_actor_lifecycle_test.rs` verifies reentrant `tell` from `Drop` as well as unregistration and feedback when `Drop` panics.
+- Two cases in `StageActorRefSpec` (`run non-eager stage actor messages` and `keep eagerly materialized stage actors attached`) check `stageActorParent == supervisor`. Because the interpreter is not an actor, `interpreter != supervisor` has no counterpart to compare against (left under `GAP-SSA-002`).
 
-### 7.3 MBT（案 B）と Spec 移植
+### 7.3 MBT (Option B) and spec ports
 
-| `.qnt` | 再生（正） | 負の対照（変異 `.qnt` の fixture） | 退ける段と欄 |
+| `.qnt` | Positive replay | Negative control (mutated `.qnt` fixture) | Rejected step and field |
 |---|---|---|---|
-| `stage_actor_ref.qnt`（14 run） | `stage_actor_ref_mbt_test.rs` | `deliver_unwatched_terminated`（監視していない相手の Terminated を振る舞いへ渡す） | `unwatchedTargetTerminatedIsDroppedTest` step 6 `replies` |
-| `actor_ref_source.qnt`（13 run） | `actor_ref_source_mbt_test.rs` | `keep_head_after_push`（取り出さずに先頭を push） | `sequentialPullsPushEachElementOnceTest` step 8 `emitted`。実測 `[1, 2]` と変異の期待 `[1, 1]` |
-| `actor_ref_backpressure_source.qnt`（10 run） | `graph_interpreter_test.rs` | `push_without_ack`（push して ack しない）、`ack_before_push`（2件目だけ ack を先に送る） | `emitAndAckEachElementTest` step 5 `acks`、`reentrantTellAfterAckIsAcceptedTest` step 6 `dispatchOrder` |
-| `actor_ref_sink.qnt`（11 run） | `actor_ref_sink_mbt_test.rs` | `other_counts_as_ack`（ack でないメッセージを ack とみなす）、`require_same_ack_type`（異型でも値が一致する数値 ACK と、指定した利用者型の ACK を捨てる） | `otherMessagesIgnoredTest` step 4 `pulled`、`numericAcknowledgementComparesTheValueAcrossTypesTest` step 8 `sentData`、`selectedAckTypeMatchesConfiguredValueTest` step 11 `sentData` |
+| `stage_actor_ref.qnt` (14 runs) | `stage_actor_ref_mbt_test.rs` | `deliver_unwatched_terminated` (delivers `Terminated` from an unwatched target to behavior) | `unwatchedTargetTerminatedIsDroppedTest` step 6 `replies` |
+| `actor_ref_source.qnt` (13 runs) | `actor_ref_source_mbt_test.rs` | `keep_head_after_push` (pushes head without dequeuing) | `sequentialPullsPushEachElementOnceTest` step 8 `emitted`; observed `[1, 2]` vs. mutated expected `[1, 1]` |
+| `actor_ref_backpressure_source.qnt` (10 runs) | `graph_interpreter_test.rs` | `push_without_ack` (pushes without sending ack), `ack_before_push` (sends ack before push on the second element only) | `emitAndAckEachElementTest` step 5 `acks`, `reentrantTellAfterAckIsAcceptedTest` step 6 `dispatchOrder` |
+| `actor_ref_sink.qnt` (11 runs) | `actor_ref_sink_mbt_test.rs` | `other_counts_as_ack` (treats non-ack messages as ack), `require_same_ack_type` (drops numeric acks with matching value across types and configured user-type acks) | `otherMessagesIgnoredTest` step 4 `pulled`, `numericAcknowledgementComparesTheValueAcrossTypesTest` step 8 `sentData`, `selectedAckTypeMatchesConfiguredValueTest` step 11 `sentData` |
 
-`crates/fraktor-stream-kernel/tests/` の直接移植は `ActorRefSourceSpec` 18/18、`ActorRefBackpressureSourceSpec` 5/5、`ActorRefSinkSpec` 3/3、`ActorRefBackpressureSinkSpec` 9/10、`StageActorRefSpec` 9/11。オーナー承認の 3 件は `ledger/nodes.yaml` の `tests_not_counted` に記録した。代替試験は入力バッファが 0 の属性を生成時に拒否することと、eager・lazy の両方で StageActor の親が StreamSupervisor になることを確かめる。
+Direct ports in `crates/fraktor-stream-kernel/tests/` cover `ActorRefSourceSpec` 18/18, `ActorRefBackpressureSourceSpec` 5/5, `ActorRefSinkSpec` 3/3, `ActorRefBackpressureSinkSpec` 9/10, and `StageActorRefSpec` 9/11. Three owner-approved exclusions are recorded in `tests_not_counted` in `ledger/nodes.yaml`. Replacement tests verify that an input buffer attribute of 0 is rejected at creation time and that `StreamSupervisor` is the parent of `StageActor` in both eager and lazy modes.
