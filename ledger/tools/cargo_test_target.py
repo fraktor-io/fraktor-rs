@@ -6,9 +6,9 @@ of a consolidated harness such as `tests/integration.rs` instead of as its own
 `[[test]]` target. `resolve` finds that harness from the crate manifest, and
 `run_test_file` runs `--test <harness> <stem>::`. The filter is a substring
 match, so `scope_output` keeps only the module's results, strips the module
-prefix, and recounts the summary. Callers then read the output as if the file
-were its own binary. A file in no target keeps its stem, so Cargo reports
-`no test target named`.
+prefix, and replaces every summary with one recounted summary. Callers then
+read the output as if the file were its own binary. A file in no target keeps
+its stem, so Cargo reports `no test target named`.
 """
 
 import re
@@ -76,19 +76,24 @@ def scope_output(returncode: int, output: str, module: str | None) -> tuple[int,
     prefix = f"{module}::"
     counts = {"ok": 0, "FAILED": 0, "ignored": 0}
     lines = []
+    summary_at = None
     for line in output.split("\n"):
         result = RESULT_LINE.match(line)
-        if result is None:
+        if SUMMARY.match(line):
+            if summary_at is None:
+                summary_at = len(lines)
+                lines.append(line)
+        elif result is None:
             lines.append(line)
         elif result.group(1).startswith(prefix):
             counts[result.group(3)] += 1
             lines.append(f"test {result.group(1).removeprefix(prefix)}{result.group(2)}")
-    if not any(SUMMARY.match(line) for line in lines):
+    if summary_at is None:
         return returncode, output
     status = "FAILED" if counts["FAILED"] else "ok"
     summary = f"test result: {status}. {counts['ok']} passed; {counts['FAILED']} failed; {counts['ignored']} ignored;"
-    scoped = "\n".join(SUMMARY.sub(summary, line) for line in lines)
-    return (101 if counts["FAILED"] else 0), scoped
+    lines[summary_at] = SUMMARY.sub(summary, lines[summary_at])
+    return (101 if counts["FAILED"] else 0), "\n".join(lines)
 
 
 def run_test_file(crate: str, test_file: str, timeout: int = 540) -> tuple[int, str]:
