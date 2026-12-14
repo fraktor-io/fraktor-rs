@@ -1,0 +1,4 @@
+{
+"onStopCustomResumeStrategyTest":[{"action":"initConfig(\"on_stop\", \"auto\", -1, \"reply\", \"resume\")","supervisorAlive":true,"childAlive":true,"childGen":1,"restartCount":0,"lastReply":"none"},{"action":"childFailsRestart","supervisorAlive":true,"childAlive":false,"childGen":1,"restartCount":0,"lastReply":"none"},{"action":"sendUserMessage","supervisorAlive":true,"childAlive":false,"childGen":1,"restartCount":0,"lastReply":"stopped_reply"}],
+"onFailureCustomResumeStrategyTest":[{"action":"initConfig(\"on_failure\", \"manual\", 2, \"reply\", \"resume\")","supervisorAlive":true,"childAlive":true,"childGen":1,"restartCount":0,"lastReply":"none"},{"action":"childFailsRestart","supervisorAlive":true,"childAlive":false,"childGen":1,"restartCount":0,"lastReply":"none"},{"action":"sendUserMessage","supervisorAlive":true,"childAlive":false,"childGen":1,"restartCount":0,"lastReply":"stopped_reply"}]
+}

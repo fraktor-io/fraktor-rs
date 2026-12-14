@@ -128,13 +128,10 @@
       "crates/fraktor-actor/specs/backoff_supervisor.qnt#manualReset",
       "crates/fraktor-actor/specs/backoff_supervisor.qnt#sendFinalStop",
       "crates/fraktor-actor/specs/backoff_supervisor.qnt#sendUserMessage",
+      "crates/fraktor-actor/specs/backoff_supervisor.qnt#childSendsToParent",
       "crates/fraktor-actor/specs/backoff_supervisor.qnt#invariant"
     ],
-    "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限と手動リセット、停止中の返信、最終停止メッセージでの終了を、BackoffOpts で組んだ監督者の再生で照合する。"
-  },
-  "backoff-supervisor-unreplayed": {
-    "exclude": "pending-issue:#2450",
-    "reason": "自動リセット、停止中の転送先、監督戦略の差し替え、問い合わせメッセージの生成関数、乱数の種、ActorContext::parent は、BackoffSupervisor の再生が通らない。"
+    "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
   "calling-thread-lock": {
     "lean": [
