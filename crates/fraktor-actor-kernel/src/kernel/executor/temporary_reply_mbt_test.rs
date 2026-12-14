@@ -110,6 +110,7 @@ enum Layout {
   RemoteRoutee,
   RemoteDeadline,
   MultiRoutee,
+  Unqueryable,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -469,7 +470,8 @@ impl GatherFixture {
     let layout = match initial_routees {
       | InitialRoutees::Remote => Layout::RemoteRoutee,
       | InitialRoutees::RemoteDeadline => Layout::RemoteDeadline,
-      | _ => Layout::Local,
+      | InitialRoutees::Several | InitialRoutees::NoRoutee => Layout::Unqueryable,
+      | InitialRoutees::Pool => Layout::Local,
     };
     Ok(Self {
       layout,
@@ -845,7 +847,7 @@ fn temporary_reply_rejects_each_mutant() {
   assert_rejects_run_mutants(SPEC, SEED, &mutants(), ReplyDriver::default);
 }
 
-fn mutants() -> [Mutant; 22] {
+fn mutants() -> [Mutant; 23] {
   [
     // Watching an address that has ended gives no notice.
     Mutant {
@@ -1033,20 +1035,29 @@ fn mutants() -> [Mutant; 22] {
       at: "ReplyFrom",
       differs: |model, rust| model.gather_dead_letters != rust.gather_dead_letters,
     },
-    // A gather with no routee fails without telling the asker.
+    // A non-empty gather with only NoRoutee fails early instead of staying pending (#131).
     Mutant {
-      name: "no-routee-without-failure",
-      from: "outcome: NoRoutees, replies: 1 }",
-      to: "outcome: NoRoutees, replies: 0 }",
+      name: "no-routee-fails-early",
+      from: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: Pending, replies: 0",
+      to: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: NoRoutees, replies: 1",
       run: "onlyNoRouteeTest",
       at: "StartNoRoutee",
-      differs: |model, rust| model.replies != rust.replies,
+      differs: |model, rust| model.outcome != rust.outcome || model.replies != rust.replies,
+    },
+    // A non-empty gather with only Several fails early instead of staying pending (#131).
+    Mutant {
+      name: "several-routees-fail-early",
+      from: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: Pending, replies: 0",
+      to: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: NoRoutees, replies: 1",
+      run: "onlySeveralRouteesTest",
+      at: "StartSeveral",
+      differs: |model, rust| model.outcome != rust.outcome || model.replies != rust.replies,
     },
     // A gather whose routees cannot be asked still schedules its deadline.
     Mutant {
       name: "several-routees-keep-deadline",
-      from: "noRoutees = { ...gather, deadline: 0, timerKey: 0,",
-      to: "noRoutees = { ...gather,",
+      from: "layout: Unqueryable, deadline: 0, timerKey: 0,",
+      to: "layout: Unqueryable,",
       run: "onlySeveralRouteesTest",
       at: "StartSeveral",
       differs: |model, rust| (model.deadline, model.timer_key) != (rust.deadline, rust.timer_key),
