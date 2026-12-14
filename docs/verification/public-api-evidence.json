@@ -993,6 +993,16 @@
     ],
     "scope": "32 ビットの語をリトルエンディアンの 4 バイトで往復する。"
   },
+  "remote-failure-detector-runtime": {
+    "mbt": [
+      "remote-failure-detector"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt#historyUsesRecentHealthyIntervals",
+      "crates/fraktor-remote-kernel/specs/remote_failure_detector.qnt#exactAvailabilityBoundary"
+    ],
+    "scope": "Failure detector and registry availability, bounded FIFO heartbeat history, acceptable pause margin, minimum standard deviation floor, and outage recovery."
+  },
   "remote-framing-connection-header": {
     "pbt": [
       "crates/fraktor-remote-kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
