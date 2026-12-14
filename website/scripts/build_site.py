@@ -14,7 +14,13 @@ import time
 import tomllib
 from pathlib import Path
 
-WEBSITE_DIR = Path(__file__).resolve().parent.parent
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from markdown_links import normalize_rel_path, rewrite_markdown_links
+
+WEBSITE_DIR = SCRIPT_DIR.parent
 DEFAULT_DOCS_SRC = WEBSITE_DIR / "docs"
 DEFAULT_CONFIG = WEBSITE_DIR / "zensical.toml"
 DEFAULT_WORK_DIR = WEBSITE_DIR / ".build" / "work"
@@ -24,181 +30,18 @@ WHITELIST_DOC_LAYERS: tuple[str, ...] = ("common", "user", "dev")
 WHITELIST_STATIC_DIRS: tuple[str, ...] = ("assets",)
 JA_NAV_LABELS: dict[str, str] = {"Home": "ホーム"}
 
-INLINE_DEST_RE = re.compile(r'(\(<?)([^)\s>#]+?)(#[^)\s>]+)?(>?(?:\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?\))')
-REF_LINK_DEF_RE = re.compile(
-    r'^([ \t]{0,3}\[[^\]]+\]:[ \t]*<?)([^\s>#]+?)(#[^\s>]+)?(>?(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?[ \t]*)$',
-    re.MULTILINE,
-)
-FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
-INLINE_CODE_RE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1", re.DOTALL)
 SITE_URL_RE = re.compile(r'^(site_url\s*=\s*")([^"]+)(")$', re.MULTILINE)
 THEME_LANG_RE = re.compile(r'^(language\s*=\s*")en(")$', re.MULTILINE)
 
-
-def normalize_rel_path(rel_dir: Path, target: str) -> str:
-    """Resolve relative Markdown link segments against `rel_dir`."""
-    resolved = (rel_dir / target).as_posix()
-    parts: list[str] = []
-    for part in resolved.split("/"):
-        if part in ("", "."):
-            continue
-        if part == "..":
-            if parts:
-                parts.pop()
-        else:
-            parts.append(part)
-    return "/".join(parts)
-
-
-def _cross_locale_url(stem: str, locale_prefix: str) -> str:
-    parts = [part for part in stem.split("/") if part]
-    if parts and parts[-1] in ("index", "README"):
-        parts.pop()
-    if not parts:
-        return f"{locale_prefix}/"
-    return f"{locale_prefix}/{'/'.join(parts)}/"
-
-
-def _replace_filename(target: str, new_name: str) -> str:
-    slash = target.rfind("/")
-    return f"{target[: slash + 1]}{new_name}" if slash >= 0 else new_name
-
-
-def _rewrite_link_target(target: str, rel_dir: Path, lang: str) -> str | None:
-    """Return the rewritten link target for `lang`, or `None` if unchanged."""
-    if target.startswith(("http://", "https://", "//", "/", "mailto:")):
-        return None
-    if not target.endswith(".md"):
-        return None
-
-    norm = normalize_rel_path(rel_dir, target)
-    if lang == "en":
-        if norm.endswith(".ja.md"):
-            return _cross_locale_url(norm[:-6], "/ja")
-        if norm == "README.md" or norm.endswith("/README.md"):
-            return _replace_filename(target, "index.md")
-        return None
-
-    if norm.endswith(".ja.md"):
-        if norm == "README.ja.md" or norm.endswith("/README.ja.md"):
-            return _replace_filename(target, "index.md")
-        return f"{target[:-6]}.md"
-
-    return _cross_locale_url(norm[:-3], "")
-
-
-def _find_matching_bracket(text: str, open_idx: int) -> int | None:
-    depth = 0
-    idx = open_idx
-    length = len(text)
-    while idx < length:
-        ch = text[idx]
-        if ch == "\\" and idx + 1 < length:
-            idx += 2
-            continue
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if depth == 0:
-                return idx
-        idx += 1
-    return None
-
-
-def _rewrite_inline_links(segment: str, rel_dir: Path, lang: str) -> str:
-    out: list[str] = []
-    pos = 0
-    length = len(segment)
-    while pos < length:
-        if segment[pos] == "\\" and pos + 1 < length:
-            out.append(segment[pos : pos + 2])
-            pos += 2
-            continue
-        if segment[pos] == "[":
-            close_idx = _find_matching_bracket(segment, pos)
-            if close_idx is not None and close_idx + 1 < length and segment[close_idx + 1] == "(":
-                dest_match = INLINE_DEST_RE.match(segment, close_idx + 1)
-                if dest_match is not None:
-                    prefix, target, anchor, suffix = dest_match.groups()
-                    rewritten = _rewrite_link_target(target, rel_dir, lang)
-                    label = segment[pos : close_idx + 1]
-                    if rewritten is None:
-                        out.append(segment[pos : dest_match.end()])
-                    else:
-                        out.append(f"{label}{prefix}{rewritten}{anchor or ''}{suffix}")
-                    pos = dest_match.end()
-                    continue
-        out.append(segment[pos])
-        pos += 1
-    return "".join(out)
-
-
-def _rewrite_prose_segment(segment: str, rel_dir: Path, lang: str) -> str:
-    def replace_ref(match: re.Match[str]) -> str:
-        prefix, target, anchor, suffix = match.groups()
-        rewritten = _rewrite_link_target(target, rel_dir, lang)
-        if rewritten is None:
-            return match.group(0)
-        return f"{prefix}{rewritten}{anchor or ''}{suffix}"
-
-    updated = _rewrite_inline_links(segment, rel_dir, lang)
-    return REF_LINK_DEF_RE.sub(replace_ref, updated)
-
-
-def _rewrite_prose_block(block: str, rel_dir: Path, lang: str) -> str:
-    spans: list[str] = []
-
-    def mask_code(match: re.Match[str]) -> str:
-        token = f"\x00CODE{len(spans)}\x00"
-        spans.append(match.group(0))
-        return token
-
-    masked = INLINE_CODE_RE.sub(mask_code, block)
-    rewritten = _rewrite_prose_segment(masked, rel_dir, lang)
-    for idx, original in enumerate(spans):
-        rewritten = rewritten.replace(f"\x00CODE{idx}\x00", original)
-    return rewritten
-
-
-def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
-    """Rewrite GitHub-native relative `.md` and `.ja.md` links outside code blocks and inline code."""
-    if lang not in ("en", "ja"):
-        raise ValueError(f"Unsupported locale: {lang}")
-
-    out_chunks: list[str] = []
-    prose_lines: list[str] = []
-    fence_char: str | None = None
-    fence_len = 0
-
-    for line in text.splitlines(keepends=True):
-        fence_match = FENCE_RE.match(line)
-        if fence_char is None:
-            if fence_match is not None:
-                if prose_lines:
-                    out_chunks.append(_rewrite_prose_block("".join(prose_lines), rel_dir, lang))
-                    prose_lines.clear()
-                marker = fence_match.group(1)
-                fence_char = marker[0]
-                fence_len = len(marker)
-                out_chunks.append(line)
-            else:
-                prose_lines.append(line)
-        else:
-            out_chunks.append(line)
-            if (
-                fence_match is not None
-                and fence_match.group(1)[0] == fence_char
-                and len(fence_match.group(1)) >= fence_len
-                and line[fence_match.end() :].strip() == ""
-            ):
-                fence_char = None
-                fence_len = 0
-
-    if prose_lines:
-        out_chunks.append(_rewrite_prose_block("".join(prose_lines), rel_dir, lang))
-
-    return "".join(out_chunks)
+__all__ = [
+    "build_site",
+    "mount_api_docs",
+    "normalize_rel_path",
+    "render_locale_config",
+    "rewrite_markdown_links",
+    "run_zensical_build",
+    "stage_locale_docs",
+]
 
 
 def render_locale_config(base_config_text: str, lang: str) -> str:

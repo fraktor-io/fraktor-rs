@@ -173,6 +173,46 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
             '[Use [ActorRef]](guide.md#api "API")\n`example\n[Home](index.ja.md)\n`\nAfter [Next [Step]](next.md)\n',
         )
 
+    def test_rewrites_balanced_parentheses_and_spaced_angle_destinations(self) -> None:
+        text = (
+            "[API](api(v2).ja.md)\n"
+            '[API](api(v2).ja.md#sec "Title")\n'
+            "[Guide](<my guide.ja.md>)\n"
+            '[Guide](<my guide.ja.md#intro> "Spaced Guide")\n'
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(text, Path("user"), "ja"),
+            "[API](api(v2).md)\n"
+            '[API](api(v2).md#sec "Title")\n'
+            "[Guide](<my guide.md>)\n"
+            '[Guide](<my guide.md#intro> "Spaced Guide")\n',
+        )
+
+    def test_requires_exact_length_closing_backtick_run(self) -> None:
+        unmatched = "`unmatched\n[Home](index.ja.md)\n``literal``\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(unmatched, Path("."), "ja"), "`unmatched\n[Home](index.md)\n``literal``\n"
+        )
+
+        matched = "``a\n[Home](index.ja.md)\nb``\n"
+        self.assertEqual(build_site.rewrite_markdown_links(matched, Path("."), "ja"), matched)
+
+    def test_protects_indented_code_blocks_while_rewriting_prose_links(self) -> None:
+        text = "    [Home](index.ja.md)\n\n[Home](index.ja.md)\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(text, Path("."), "ja"), "    [Home](index.ja.md)\n\n[Home](index.md)\n"
+        )
+
+    def test_stops_inline_code_masking_at_paragraph_boundaries(self) -> None:
+        cross_paragraph = "`unmatched\n\n[Home](index.ja.md)\n\n`other`\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(cross_paragraph, Path("."), "ja"),
+            "`unmatched\n\n[Home](index.md)\n\n`other`\n",
+        )
+
+        same_paragraph = "`start\n[Home](index.ja.md)\nend`\n"
+        self.assertEqual(build_site.rewrite_markdown_links(same_paragraph, Path("."), "ja"), same_paragraph)
+
 
 class LocaleConfigTests(unittest.TestCase):
     def test_render_locale_config_sets_ja_url_language_and_nav(self) -> None:
