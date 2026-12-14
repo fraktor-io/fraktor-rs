@@ -17,12 +17,10 @@
 //! The extension that holds the system's poller actor of piped futures.
 
 use alloc::{format, string::String, sync::Arc};
-use core::{hint, sync::atomic::AtomicUsize};
+use core::sync::atomic::AtomicUsize;
 
 use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef,
-  actor_system::WeakActorSystem,
-  extension::{Extension, ExtensionError},
+  actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem, extension::Extension,
   ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
 };
 use spin::Mutex;
@@ -31,17 +29,6 @@ use crate::{
   context::PipeHandle,
   internal::adapter::{PipeHandles, PipeHandlesReleaseGuard, PipePollActor, PipeToSelfPollerId},
 };
-
-#[cfg(test)]
-#[path = "pipe_to_self_poller_test.rs"]
-mod tests;
-
-/// The cause of a request made while another thread creates the poller.
-const IN_PROGRESS: &str = "ExtensionInProgress";
-
-/// How many times a request made while another thread creates the poller is
-/// tried before the pipe goes without a poller.
-const IN_PROGRESS_RETRIES: u32 = 1 << 16;
 
 /// The mailbox of the poller actor, unbounded whatever the system's default
 /// mailbox: a hand-over a full mailbox refused would drop the run and release
@@ -70,32 +57,24 @@ pub(crate) struct PipeToSelfPoller {
 }
 
 impl PipeToSelfPoller {
-  /// Returns the poller of the system `context` runs in, which starts it
-  /// the first time, or `None` when the system cannot be reached now.
-  ///
-  /// While another caller creates the poller, as on a host that cannot
-  /// block, the request is retried a bounded number of times, and gives up
-  /// with `None` after the last, which loses the result of a pending future
-  /// (#2676 removes the wait).
-  pub(crate) fn of(context: &ClassicActorContext<'_>) -> Option<Arc<Self>> {
+  /// Returns the poller of the system `context` runs in immediately if it
+  /// already exists or if this caller creates it; otherwise attaches
+  /// `on_complete` to receive the poller once the in-progress creation
+  /// finishes, without blocking or spinning on any host.
+  pub(crate) fn of_or_then<S: Send + 'static>(
+    context: &ClassicActorContext<'_>,
+    state: S,
+    on_complete: impl FnOnce(S, Option<Arc<Self>>) + Send + 'static,
+  ) -> Option<(S, Option<Arc<Self>>)> {
     let system = context.system();
-    Self::retried_while_in_progress(|| {
-      system.register_extension_with(&PipeToSelfPollerId, |system| Ok(Self::start(system)))
-    })
-  }
-
-  /// Runs `request` until it does not answer that the extension is being
-  /// created, at most `IN_PROGRESS_RETRIES` times, and returns what it got,
-  /// or `None` when it failed or the retries ran out.
-  fn retried_while_in_progress<T>(mut request: impl FnMut() -> Result<T, ExtensionError>) -> Option<T> {
-    for _ in 0..IN_PROGRESS_RETRIES {
-      match request() {
-        | Ok(value) => return Some(value),
-        | Err(error) if error.cause_name() == IN_PROGRESS => hint::spin_loop(),
-        | Err(_) => return None,
-      }
-    }
-    None
+    system
+      .register_extension_then(
+        &PipeToSelfPollerId,
+        state,
+        |system| Ok(Self::start(system)),
+        move |state, result| on_complete(state, result.ok()),
+      )
+      .map(|(state, result)| (state, result.ok()))
   }
 
   /// Starts the poller actor of `system`, or holds none when the system no

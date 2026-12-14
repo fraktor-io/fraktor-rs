@@ -139,7 +139,8 @@ impl PipePoller {
     self.handing.load(Ordering::SeqCst) > 0
   }
 
-  fn hand_over(self: &Arc<Self>) {
+  /// Hands a run over to `schedule`, counted as handing over meanwhile.
+  pub(crate) fn hand_over(self: &Arc<Self>) {
     let marked = HandOverMark::new(&self.handing);
     (self.schedule)(PipedRun::new(Arc::clone(self)));
     drop(marked);

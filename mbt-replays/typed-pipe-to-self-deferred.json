@@ -1,0 +1,27 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
+  "source": "tools/no-std-reentry-verify/tests/pipe_to_self_poller_creation.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-pipe-to-self-deferred-drops-deferred-wakeup",
+    "typed-pipe-to-self-deferred-drops-deferred-on-restart"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/extension/pending_extension.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe_to_self_poller.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
+    "crates/fraktor-actor-typed/src/context/pipe_to_self_request.rs"
+  ],
+  "manifest": "tools/no-std-reentry-verify/Cargo.toml",
+  "target": "pipe_to_self_poller_creation",
+  "test": "typed_pipe_to_self_deferred_replays_the_runs",
+  "job": "no-std-reentry",
+  "step": "no-std reentry verify (#689)",
+  "fixture": "tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

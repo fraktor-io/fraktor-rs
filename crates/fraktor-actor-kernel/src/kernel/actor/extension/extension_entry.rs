@@ -67,9 +67,9 @@ impl ExtensionEntry {
     Some(mem::replace(self, Self::Failed(error)))
   }
 
-  pub(crate) fn notify_waiters(self) {
+  pub(crate) fn notify_waiters(self, outcome: &Self) {
     if let Self::Creating { pending: Some(pending), .. } = self {
-      pending.notify_waiters();
+      pending.notify_waiters(outcome);
     }
   }
 }

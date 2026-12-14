@@ -640,11 +640,10 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// `/system/pipe-to-self` first, the poller takes the name with a number
   /// after it. A system that no longer starts actors has no poller: there
   /// the future is polled once here and, if it is pending, released here.
-  /// While another caller creates the system's poller, as on a host that
-  /// cannot block, the pipe retries a bounded number of times, and then
-  /// releases a pending future the same way: its result is lost, which
-  /// Pekko never does (#2676). The same happens when the creation outlasts
-  /// the system's creation timeout.
+  /// While another caller creates the system's poller, the pipe is queued
+  /// without blocking or spinning and handed to the poller once creation
+  /// finishes, so its result is not lost on any host and survives actor
+  /// restarts.
   pub fn pipe_to_self<V: Send + 'static, E: Send + 'static>(
     &mut self,
     future: impl Future<Output = Result<V, E>> + Send + 'static,

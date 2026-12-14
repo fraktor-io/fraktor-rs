@@ -43,7 +43,10 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
   behavior::Behavior,
-  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  context::{
+    ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeHandle, PipeToSelfRequest, PipedRun,
+    ScheduleOncePayload,
+  },
   internal::{
     adapter::{
       ActorAdapterState, AdaptMessage, AdaptWithRegisteredMessageAdapter, AskSlot, AskTimeoutTask, CarriedMessage,
@@ -173,6 +176,59 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
         self.state.timers = Some(Arc::clone(&timers));
         timers
       },
+    }
+  }
+
+  /// Pipes `request` through the system's poller, polling it here first unless
+  /// `deferred`, which hands a kept future's first poll to the poller.
+  fn pipe_through(
+    request: PipeToSelfRequest<Box<dyn Any + Send>>,
+    self_classic: ClassicActorRef,
+    no_sender: ClassicActorRef,
+    pipe_poller: Option<Arc<PipeToSelfPoller>>,
+    deferred: bool,
+  ) {
+    let poll_actor = pipe_poller
+      .as_ref()
+      .and_then(|pipe_poller| pipe_poller.actor().map(|actor| (actor, pipe_poller.handles(), pipe_poller.handing())));
+    // The future is kept by the system's poller before its first poll, so
+    // that the poller releases it as it stops whenever that comes. A future
+    // the poller does not keep, as when the system has no poller or it has
+    // stopped, is released here after its first poll: a run a wake hands
+    // over meanwhile, from any thread, is parked rather than handed to the
+    // poller or dropped, so that no wake releases the future on its own
+    // stack; it is dropped here once the future is released.
+    let kept = Arc::new(AtomicBool::new(false));
+    let parked = Arc::new(ParkedRun::new());
+    let (handing, parking) = (Arc::clone(&kept), Arc::clone(&parked));
+    let schedule = move |run: PipedRun| match &poll_actor {
+      | Some((poll_actor, handles, poller_handing)) if handing.load(Ordering::Acquire) => {
+        PipePollActor::hand(poll_actor, handles, poller_handing, run);
+      },
+      | _ => {
+        let refused = parking.park(run);
+        drop(refused);
+      },
+    };
+    let deliver = move |adapt| self_classic.tell(AdaptMessage::new(adapt), no_sender);
+    let keep = |handle: &PipeHandle| {
+      let keeps = pipe_poller.as_ref().is_some_and(|pipe_poller| pipe_poller.keep(handle));
+      kept.store(keeps, Ordering::Release);
+      keeps
+    };
+    let unkept = if deferred { request.defer(schedule, deliver, keep) } else { request.pipe(schedule, deliver, keep) };
+    if let Some(handle) = unkept {
+      let mut releasing = Some(handle);
+      let caught = execution_host().catch(&mut || {
+        if let Some(handle) = releasing.take() {
+          handle.release();
+        }
+      });
+      let run = parked.close();
+      drop(run);
+      if let Err(payload) = caught {
+        execution_host().resume(payload);
+      }
     }
   }
 }
@@ -760,55 +816,19 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   }
 
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>) {
+    let mut piped = (request, self.classic.self_ref(), self.classic.dead_letters());
     if self.state.pipe_poller.is_none() {
-      self.state.pipe_poller = PipeToSelfPoller::of(self.classic);
+      let Some((immediate, poller)) =
+        PipeToSelfPoller::of_or_then(self.classic, piped, |(request, self_classic, no_sender), poller| {
+          Self::pipe_through(request, self_classic, no_sender, poller, true);
+        })
+      else {
+        return;
+      };
+      (piped, self.state.pipe_poller) = (immediate, poller);
     }
-    let pipe_poller = self.state.pipe_poller.clone();
-    let poll_actor = pipe_poller
-      .as_ref()
-      .and_then(|pipe_poller| pipe_poller.actor().map(|actor| (actor, pipe_poller.handles(), pipe_poller.handing())));
-    let self_classic = self.classic.self_ref();
-    let no_sender = self.classic.dead_letters();
-    // The future is kept by the system's poller before its first poll, so
-    // that the poller releases it as it stops whenever that comes. A future
-    // the poller does not keep, as when the system has no poller or it has
-    // stopped, is released here after its first poll: a run a wake hands
-    // over meanwhile, from any thread, is parked rather than handed to the
-    // poller or dropped, so that no wake releases the future on its own
-    // stack; it is dropped here once the future is released.
-    let kept = Arc::new(AtomicBool::new(false));
-    let parked = Arc::new(ParkedRun::new());
-    let (handing, parking) = (Arc::clone(&kept), Arc::clone(&parked));
-    let unkept = request.pipe(
-      move |run| match &poll_actor {
-        | Some((poll_actor, handles, poller_handing)) if handing.load(Ordering::Acquire) => {
-          PipePollActor::hand(poll_actor, handles, poller_handing, run);
-        },
-        | _ => {
-          let refused = parking.park(run);
-          drop(refused);
-        },
-      },
-      move |adapt| self_classic.tell(AdaptMessage::new(adapt), no_sender),
-      |handle| {
-        let keeps = pipe_poller.as_ref().is_some_and(|pipe_poller| pipe_poller.keep(handle));
-        kept.store(keeps, Ordering::Release);
-        keeps
-      },
-    );
-    if let Some(handle) = unkept {
-      let mut releasing = Some(handle);
-      let caught = execution_host().catch(&mut || {
-        if let Some(handle) = releasing.take() {
-          handle.release();
-        }
-      });
-      let run = parked.close();
-      drop(run);
-      if let Err(payload) = caught {
-        execution_host().resume(payload);
-      }
-    }
+    let (request, self_classic, no_sender) = piped;
+    Self::pipe_through(request, self_classic, no_sender, self.state.pipe_poller.clone(), false);
   }
 
   fn cancel_all_timers(&mut self) {
