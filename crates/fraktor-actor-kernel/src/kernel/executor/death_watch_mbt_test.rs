@@ -97,6 +97,7 @@ struct Traces {
   external_watcher_notified_on_stop_test: Vec<Step>,
   external_dwn_ignored_while_terminated_queued_test: Vec<Step>,
   restart_silent_until_retry_limit_test: Vec<Step>,
+  supervisor_restart_silent_until_retry_limit_test: Vec<Step>,
   recreated_child_terminates_test: Vec<Step>,
   queued_child_incarnations_both_deliver_test: Vec<Step>,
   queued_child_incarnations_unwatch_old_test: Vec<Step>,
@@ -110,6 +111,7 @@ struct Traces {
   deliver_external_dwn_while_terminated_queued_test: Vec<Step>,
   drop_terminated_on_deliver_dwn_test: Vec<Step>,
   restart_child_notifies_test: Vec<Step>,
+  supervisor_restart_limit_drop_terminated_test: Vec<Step>,
   receive_terminated_by_name_test: Vec<Step>,
   dead_letters_watch_answer_test: Vec<Step>,
 }
@@ -133,6 +135,7 @@ impl Traces {
       ("externalWatcherNotifiedOnStopTest", self.external_watcher_notified_on_stop_test),
       ("externalDwnIgnoredWhileTerminatedQueuedTest", self.external_dwn_ignored_while_terminated_queued_test),
       ("restartSilentUntilRetryLimitTest", self.restart_silent_until_retry_limit_test),
+      ("supervisorRestartSilentUntilRetryLimitTest", self.supervisor_restart_silent_until_retry_limit_test),
       ("recreatedChildTerminatesTest", self.recreated_child_terminates_test),
       ("queuedChildIncarnationsBothDeliverTest", self.queued_child_incarnations_both_deliver_test),
       ("queuedChildIncarnationsUnwatchOldTest", self.queued_child_incarnations_unwatch_old_test),
@@ -146,6 +149,7 @@ impl Traces {
       ("deliverExternalDwnWhileTerminatedQueuedTest", self.deliver_external_dwn_while_terminated_queued_test),
       ("dropTerminatedOnDeliverDwnTest", self.drop_terminated_on_deliver_dwn_test),
       ("restartChildNotifiesTest", self.restart_child_notifies_test),
+      ("supervisorRestartLimitDropTerminatedTest", self.supervisor_restart_limit_drop_terminated_test),
       ("receiveTerminatedByNameTest", self.receive_terminated_by_name_test),
       ("deadLettersWatchAnswerTest", self.dead_letters_watch_answer_test),
     ]
@@ -608,7 +612,7 @@ fn replay(run: &str, steps: &[Step]) -> Result<(), Box<Divergence>> {
 #[test]
 fn death_watch_runs_replay_on_the_executor() {
   let runs = Traces::load(include_str!("../../../../fraktor-actor/tests/death_watch_traces.json")).runs();
-  assert_eq!(runs.len(), 16, "every replayed run is in the fixture");
+  assert_eq!(runs.len(), 17, "every replayed run is in the fixture");
   for (run, steps) in runs {
     replay(run, &steps).unwrap_or_else(|divergence| panic!("{}", divergence.describe()));
   }
@@ -741,6 +745,26 @@ fn death_watch_replay_rejects_notice_on_restart() {
     at: r#"receiveTerminated("w")"#,
     differs: |model, executor| {
       executor.child_restarts == 1 && model.received("w", "c", 1) && !executor.received("w", "c", 1)
+    },
+  };
+  assert_all_rejected([control.verdict()]);
+}
+
+#[test]
+fn death_watch_replay_rejects_supervisor_restart_limit_drop_terminated() {
+  let control = Control {
+    name: "supervisor_restart_limit_drop_terminated",
+    traces: include_str!(
+      "../../../../fraktor-actor/tests/death_watch_supervisor_restart_limit_drop_terminated_traces.json"
+    ),
+    at: r#"deliverDwnDropTerminatedFault("p")"#,
+    differs: |model, executor| {
+      !model.child_held
+        && !executor.child_held
+        && model.child_restarts == 2
+        && executor.child_restarts == 2
+        && !model.received("p", "c", 1)
+        && executor.received("p", "c", 1)
     },
   };
   assert_all_rejected([control.verdict()]);

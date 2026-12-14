@@ -175,12 +175,13 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-120
   SCN-DW-017:
-    quint_runs: [restartSilentUntilRetryLimitTest]
-    quint_invariants: [noticeOnlyAfterStop, noDuplicateNotice, stoppedWatcherReceivesTerminated]
+    quint_runs: [restartSilentUntilRetryLimitTest, supervisorRestartSilentUntilRetryLimitTest]
+    quint_invariants: [noticeOnlyAfterStop, noDuplicateNotice, parentBeforeWatchers, stoppedWatcherReceivesTerminated]
     quint_actions: [watch, deliverWatchRequest, beginStop, finishStop, deliverDWN, receiveTerminatedWith]
     mbt_replays: [mbt-replays/death-watch.json]
     rust_tests:
       - crates/fraktor-actor/tests/death_watch_spec.rs::notify_with_a_terminated_message_once_when_an_actor_is_stopped_but_not_when_restarted
+      - crates/fraktor-actor/tests/supervisor_hierarchy_spec.rs::send_notification_to_supervisor_when_permanent_failure
     pekko_sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:194-213
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-303
@@ -301,6 +302,10 @@ negative_control_runs:
     ears_ids: [EARS-DW-018]
     breaks: [noticeOnlyAfterStop]
     mbt_replays: [mbt-replays/death-watch-restart-child-notifies.json]
+  supervisorRestartLimitDropTerminatedTest:
+    ears_ids: [EARS-DW-017]
+    breaks: [stoppedWatcherReceivesTerminated]
+    mbt_replays: [mbt-replays/death-watch-supervisor-restart-limit-drop-terminated.json]
   receiveTerminatedByNameTest:
     ears_ids: [EARS-DW-017]
     breaks: [stoppedWatcherReceivesTerminated]
