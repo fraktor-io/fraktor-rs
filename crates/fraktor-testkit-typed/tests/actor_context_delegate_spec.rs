@@ -22,7 +22,7 @@ use std::{error::Error, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome};
@@ -50,13 +50,13 @@ fn ping(monitor: ActorRef<Event>) -> Behavior<PingPongCommand> {
   Behaviors::receive_partial(move |ctx: &mut dyn ActorContext<PingPongCommand>, msg| match msg {
     | PingPongCommand::Ping => {
       monitor.tell(Event::ResponseFrom(BehaviorTag::PingTag, PingPongCommand::Ping));
-      Some(Behaviors::same())
+      PartialReceive::Handled(Behaviors::same())
     },
     | PingPongCommand::Pong => {
       monitor.tell(Event::ForwardTo(BehaviorTag::PongTag));
-      Some(ctx.delegate(pong(monitor.clone()), PingPongCommand::Pong))
+      PartialReceive::Handled(ctx.delegate(pong(monitor.clone()), PingPongCommand::Pong))
     },
-    | PingPongCommand::UnPingable => None,
+    | unpingable @ PingPongCommand::UnPingable => PartialReceive::Unhandled(unpingable),
   })
 }
 

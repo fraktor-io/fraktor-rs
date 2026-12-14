@@ -39,7 +39,7 @@ use fraktor_actor_port::execution_host;
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  behavior::{Behavior, Signal},
+  behavior::{Behavior, PartialReceive, Signal},
   context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
     context::{ErasedActorContext, TypedScheduleOncePayload},
@@ -435,10 +435,9 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// built with `Behaviors::try_receive` and its kin. Starts `delegator`,
   /// interprets `msg` against it (using [`Behavior::interpret_signal`] when
   /// `msg` is a [`Signal`], or [`Behavior::interpret_message`] otherwise),
-  /// and maps `Behaviors::same` to the started `delegator` and
-  /// `Behaviors::unhandled` to recording `msg` via
-  /// [`on_unhandled`](ActorContext::on_unhandled) and returning the started
-  /// `delegator`. Any other resulting behavior is returned as-is.
+  /// and maps `Behaviors::same` to the started `delegator` and an unhandled
+  /// `msg` to recording it via [`on_unhandled`](ActorContext::on_unhandled) and
+  /// returning the started `delegator`. Any other resulting behavior is returned as-is.
   ///
   /// # Errors
   ///
@@ -450,17 +449,21 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   {
     let started = delegator.start(self)?;
     let interpreted = if let Some(signal) = (&msg as &dyn Any).downcast_ref::<Signal>() {
-      started.interpret_signal(self, signal)
+      started.interpret_signal(self, signal).map(PartialReceive::Handled)
     } else {
       started.interpret_message(self, msg.clone())
     }?;
-    Ok(if interpreted.is_same() {
-      started
-    } else if interpreted.is_unhandled() {
-      self.on_unhandled(msg);
-      started
-    } else {
-      interpreted
+    Ok(match interpreted {
+      | PartialReceive::Unhandled(message) => {
+        self.on_unhandled(message);
+        started
+      },
+      | PartialReceive::Handled(next) if next.is_same() => started,
+      | PartialReceive::Handled(next) if next.is_unhandled() => {
+        self.on_unhandled(msg);
+        started
+      },
+      | PartialReceive::Handled(next) => next,
     })
   }
 

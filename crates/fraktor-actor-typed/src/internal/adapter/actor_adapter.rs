@@ -36,7 +36,7 @@ use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, Signal, Terminated},
+  behavior::{Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, Signal, Terminated},
   internal::{
     adapter::{
       ActorAdapterState, ActorContextAdapter, AdaptMessage, AdaptWithRegisteredMessageAdapter, CarriedMessage,
@@ -159,12 +159,17 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
-    let next = {
+    let interpreted = {
       let mut context =
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_message(&mut context, message)?
     };
-    self.next(classic, next, true)
+    match interpreted {
+      | PartialReceive::Handled(next) => self.next(classic, next, Some(CarriedMessage::empty())),
+      | PartialReceive::Unhandled(message) => {
+        self.next(classic, Behavior::unhandled(), Some(CarriedMessage::new(message)))
+      },
+    }
   }
 
   fn handle_any_message(
@@ -177,7 +182,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_any_message(&mut context, message)?
     };
-    self.next(classic, next, true)
+    self.next(classic, next, Some(CarriedMessage::empty()))
   }
 
   fn adapt_and_handle(
@@ -234,7 +239,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_signal(&mut context, signal)?
     };
-    self.next(classic, next, false)
+    self.next(classic, next, None)
   }
 
   fn handle_supervisor_signal(
@@ -247,12 +252,15 @@ impl<T: Send + 'static> ActorAdapter<T> {
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
       self.behavior.interpret_supervisor_signal(&mut context, signal)?
     };
-    self.next(classic, next, false)
+    self.next(classic, next, None)
   }
 
   /// Moves on to `next`, the behavior the current behavior returned for an
-  /// input, and reports a message the behavior left unhandled when
-  /// `report_unhandled` is set.
+  /// input, and publishes `unhandled`, the envelope of a message, when the
+  /// behavior left it unhandled.
+  ///
+  /// The envelope holds the message a behavior gave back, and is empty when
+  /// the behavior took the message by value. A signal has none.
   ///
   /// Mirrors `ActorAdapter.next` with `Behavior.canonicalize`: `same` and
   /// `unhandled` keep the current behavior as it is, without resolving it
@@ -261,14 +269,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
     &mut self,
     classic: &mut ClassicActorContext<'_>,
     next: Behavior<T>,
-    report_unhandled: bool,
+    unhandled: Option<CarriedMessage<T>>,
   ) -> Result<(), ActorError> {
     match NextBehaviorStep::of(next.tag()) {
       | NextBehaviorStep::KeepCurrent => {},
       | NextBehaviorStep::Unhandled => {
         self.clear_behavior_on_failure();
-        if report_unhandled {
-          classic.unhandled(CarriedMessage::<T>::empty().into_message());
+        if let Some(carried) = unhandled {
+          classic.unhandled(carried.into_message());
         }
         return Ok(());
       },
