@@ -91,6 +91,7 @@ pub struct StubbedActorContext<T: 'static> {
   current: Option<Behavior<T>>,
   unhandled: Vec<T>,
   erased_unhandled: Vec<Box<dyn Any + Send>>,
+  consumed_unhandled: usize,
   effects: EffectQueue<T>,
   /// The active timers every `TimerScheduler` of this actor shares.
   active_timers: ActiveTimers,
@@ -136,6 +137,7 @@ impl<T: Send + 'static> StubbedActorContext<T> {
       current: None,
       unhandled: Vec::new(),
       erased_unhandled: Vec::new(),
+      consumed_unhandled: 0,
       effects: EffectQueue::new(),
       active_timers: ActiveTimers::default(),
       children: BTreeMap::new(),
@@ -197,10 +199,18 @@ impl<T: Send + 'static> StubbedActorContext<T> {
     &self.unhandled
   }
 
+  /// Returns how many messages the behavior left unhandled after consuming
+  /// them by value, which [`unhandled_messages`](Self::unhandled_messages)
+  /// cannot hold.
+  pub fn consumed_unhandled_count(&self) -> usize {
+    self.consumed_unhandled
+  }
+
   /// Forgets the messages the behavior left unhandled.
   pub fn clear_unhandled(&mut self) {
     self.unhandled.clear();
     self.erased_unhandled.clear();
+    self.consumed_unhandled = 0;
   }
 
   /// Returns the log entries emitted through `context.log()`, oldest first,
@@ -438,6 +448,7 @@ impl StubbedActorContext<Box<dyn Any + Send>> {
       system: self.system,
       unhandled: self.unhandled.into_iter().map(&typed).collect(),
       erased_unhandled: self.erased_unhandled,
+      consumed_unhandled: self.consumed_unhandled,
       effects,
       active_timers: self.active_timers,
       self_inbox,
@@ -488,6 +499,10 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
 
   fn on_unhandled(&mut self, message: T) {
     self.unhandled.push(message);
+  }
+
+  fn on_unhandled_empty(&mut self) {
+    self.consumed_unhandled += 1;
   }
 
   fn send_to_dead_letters(&mut self, message: T) {
@@ -683,6 +698,10 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
       | Ok(typed) => ActorContext::on_unhandled(self, *typed),
       | Err(other) => self.erased_unhandled.push(other),
     }
+  }
+
+  fn on_unhandled_empty(&mut self) {
+    ActorContext::on_unhandled_empty(self);
   }
 
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {

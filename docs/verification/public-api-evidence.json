@@ -2283,6 +2283,10 @@
     ],
     "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same and publishing UnhandledMessage before switching on Behaviors::unhandled."
   },
+  "typed-delegate-unhandled-test-harness": {
+    "exclude": "test-harness",
+    "reason": "BehaviorTestKit counts delegated messages a behavior left unhandled after consuming them by value. behavior_test_kit_delegate_test checks the recording path, and typed-context-delegate checks the real-system publication."
+  },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
     "reason": "Dropped を TestProbe<Dropped> へ購読転送する試験キットの入口。Dropped の発行条件は typed-supervision、値そのものは stored-value・data-value で照合し、この入口は supervision_spec で確かめる。"

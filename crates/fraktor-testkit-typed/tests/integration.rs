@@ -37,6 +37,7 @@ mod adapter_spec;
 mod ask_reply_after_completion_test;
 mod behavior_spec;
 mod behavior_test_kit_adapter_ask_test;
+mod behavior_test_kit_delegate_test;
 mod behavior_test_kit_effect_test;
 mod behavior_test_kit_log_test;
 mod behavior_test_kit_pipe_to_self_test;

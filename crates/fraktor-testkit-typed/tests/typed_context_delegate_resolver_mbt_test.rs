@@ -177,7 +177,7 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         actor.tell(Command::UnPingable);
         events.expect_message(Event::ForwardTo(Tag::Ping));
         let fished = unhandled.fish_for_message(unhandled.remaining_or_default(), "unhandled UnPingable", |msg| {
-          if msg.with_message::<Command, _>(|cmd| *cmd == Command::UnPingable).unwrap_or(false) {
+          if msg.recipient().path() == *actor.path() {
             FishingOutcome::Complete
           } else {
             FishingOutcome::Fail(String::from("unexpected unhandled message"))

@@ -96,6 +96,19 @@ pub trait ActorContext<T: 'static> {
   /// Mirrors `ActorContextImpl.onUnhandled`.
   fn on_unhandled(&mut self, message: T);
 
+  /// Records that the behavior left a message unhandled after consuming it by
+  /// value, so only the fact that a message went unhandled remains.
+  ///
+  /// [`delegate`](#method.delegate) calls this when the delegator returns
+  /// `Behaviors::unhandled` for a message it took by value. The default
+  /// forwards to [`as_erased_context`](#method.as_erased_context); a context
+  /// that returns `None` there overrides this to record the event.
+  fn on_unhandled_empty(&mut self) {
+    if let Some(erased) = self.as_erased_context() {
+      erased.on_unhandled_empty();
+    }
+  }
+
   /// Sends `message`, which the actor will not handle, to the dead letters of
   /// its system.
   ///
@@ -410,30 +423,41 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// against it (using [`Behavior::interpret_signal`] when `msg` is a
   /// [`Signal`], or [`Behavior::interpret_message`] otherwise), and maps
   /// `Behaviors::same` to the started `delegator` and `Behaviors::unhandled`
-  /// to recording `msg` via [`on_unhandled`](ActorContext::on_unhandled) and
-  /// returning the started `delegator`. Any other resulting behavior is
-  /// returned as-is.
+  /// to publishing an unhandled message event and returning the started
+  /// `delegator`. When `msg` was not consumed by value (for a [`Signal`] or
+  /// `Behaviors::empty`), it is recorded via
+  /// [`on_unhandled`](ActorContext::on_unhandled); when the delegator consumed
+  /// `msg` by value before returning `Behaviors::unhandled`, the event is
+  /// recorded via [`on_unhandled_empty`](ActorContext::on_unhandled_empty),
+  /// which publishes an empty typed envelope as `ActorAdapter` does. Any other
+  /// resulting behavior is returned as-is.
   ///
   /// # Panics
   ///
   /// Panics when starting `delegator` or interpreting `msg` returns an
   /// error, matching Pekko's throwing `Behavior.start` and
   /// `Behavior.interpretMessage`.
-  pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>
-  where
-    T: Clone,
-  {
+  pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T> {
     let started = delegator.start(self).unwrap_or_else(|error| panic!("{error}"));
-    let interpreted = if let Some(signal) = (&msg as &dyn Any).downcast_ref::<Signal>() {
-      started.interpret_signal(self, signal)
-    } else {
-      started.interpret_message(self, msg.clone())
-    }
-    .unwrap_or_else(|error| panic!("{error}"));
+    let mut unconsumed = Some(msg);
+    let interpreted =
+      if let Some(signal) = unconsumed.as_ref().and_then(|m| (m as &dyn Any).downcast_ref::<Signal>()) {
+        started.interpret_signal(self, signal)
+      } else if started.is_empty() {
+        Ok(Behavior::unhandled())
+      } else {
+        let msg = unconsumed.take().expect("unconsumed message present");
+        started.interpret_message(self, msg)
+      }
+      .unwrap_or_else(|error| panic!("{error}"));
     if interpreted.is_same() {
       started
     } else if interpreted.is_unhandled() {
-      self.on_unhandled(msg);
+      if let Some(msg) = unconsumed.take() {
+        self.on_unhandled(msg);
+      } else {
+        self.on_unhandled_empty();
+      }
       started
     } else {
       interpreted

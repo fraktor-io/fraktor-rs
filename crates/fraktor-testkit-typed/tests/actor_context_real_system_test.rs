@@ -31,10 +31,11 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::Behaviors,
+  behavior::{Behavior, Behaviors},
+  context::ActorContext,
   props::{DispatcherSelector, Props},
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TimerMsg {
@@ -217,5 +218,97 @@ fn spawn_with_props_refuses_unknown_dispatcher_in_real_system() {
 
   parent.tell(probe.actor_ref().clone());
   assert!(probe.expect_message(true), "unknown dispatcher config path must be refused at spawn");
+  kit.shutdown_test_kit();
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NonCloneCommand {
+  Ping(u32),
+  Pong(u32),
+  Unhandled(u32),
+  EmptyUnhandled(u32),
+}
+
+fn non_clone_ping(monitor: ActorRef<String>) -> Behavior<NonCloneCommand> {
+  Behaviors::receive_partial(move |ctx: &mut dyn ActorContext<NonCloneCommand>, msg| match msg {
+    | NonCloneCommand::Ping(id) => {
+      monitor.tell(format!("ping:{id}"));
+      Some(Behaviors::same())
+    },
+    | NonCloneCommand::Pong(id) => {
+      monitor.tell(format!("forward-pong:{id}"));
+      Some(ctx.delegate(non_clone_pong(monitor.clone()), NonCloneCommand::Pong(id)))
+    },
+    | NonCloneCommand::EmptyUnhandled(id) => {
+      monitor.tell(format!("forward-empty:{id}"));
+      Some(ctx.delegate(Behaviors::empty(), NonCloneCommand::EmptyUnhandled(id)))
+    },
+    | NonCloneCommand::Unhandled(_) => None,
+  })
+}
+
+fn non_clone_pong(monitor: ActorRef<String>) -> Behavior<NonCloneCommand> {
+  Behaviors::receive(move |ctx: &mut dyn ActorContext<NonCloneCommand>, msg| match msg {
+    | NonCloneCommand::Ping(id) => {
+      monitor.tell(format!("forward-ping:{id}"));
+      ctx.delegate(non_clone_ping(monitor.clone()), NonCloneCommand::Ping(id))
+    },
+    | NonCloneCommand::Pong(id) => {
+      monitor.tell(format!("pong:{id}"));
+      Behaviors::same()
+    },
+    | NonCloneCommand::Unhandled(id) => {
+      monitor.tell(format!("forward-unhandled:{id}"));
+      ctx.delegate(non_clone_ping(monitor.clone()), NonCloneCommand::Unhandled(id))
+    },
+    | NonCloneCommand::EmptyUnhandled(id) => {
+      monitor.tell(format!("forward-empty:{id}"));
+      ctx.delegate(Behaviors::empty(), NonCloneCommand::EmptyUnhandled(id))
+    },
+  })
+}
+
+#[test]
+fn delegate_works_for_non_clone_message_protocol() {
+  let mut kit = ActorTestKit::new("ActorContextDelegateNonCloneRealSystem");
+  let unhandled_probe = kit.create_unhandled_message_probe();
+  let probe = kit.create_test_probe::<String>();
+  let monitor = probe.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::setup(move |_ctx| non_clone_ping(monitor.clone())));
+
+  actor.tell(NonCloneCommand::Pong(1));
+  probe.expect_message(String::from("forward-pong:1"));
+  probe.expect_message(String::from("pong:1"));
+
+  actor.tell(NonCloneCommand::Pong(2));
+  probe.expect_message(String::from("pong:2"));
+
+  actor.tell(NonCloneCommand::Unhandled(3));
+  probe.expect_message(String::from("forward-unhandled:3"));
+  unhandled_probe.fish_for_message(unhandled_probe.remaining_or_default(), "unhandled non-clone", |unhandled| {
+    if unhandled.recipient().path() == *actor.path() {
+      FishingOutcome::Complete
+    } else {
+      FishingOutcome::Fail(String::from("unexpected recipient"))
+    }
+  });
+
+  actor.tell(NonCloneCommand::Ping(4));
+  probe.expect_message(String::from("ping:4"));
+
+  actor.tell(NonCloneCommand::EmptyUnhandled(5));
+  probe.expect_message(String::from("forward-empty:5"));
+  unhandled_probe.fish_for_message(
+    unhandled_probe.remaining_or_default(),
+    "unhandled non-clone empty delegator",
+    |unhandled| {
+      if unhandled.with_message::<NonCloneCommand, _>(|cmd| *cmd == NonCloneCommand::EmptyUnhandled(5)).unwrap_or(false)
+      {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::Fail(String::from("unexpected empty delegator unhandled message"))
+      }
+    },
+  );
   kit.shutdown_test_kit();
 }

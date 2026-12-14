@@ -109,7 +109,7 @@ fn publish_unhandled_message_to_event_stream_and_switch_to_delegator_behavior() 
   probe.expect_message(Event::ForwardTo(BehaviorTag::PingTag));
 
   dead_letters.fish_for_message(dead_letters.remaining_or_default(), "unhandled UnPingable", |unhandled| {
-    if unhandled.with_message::<PingPongCommand, _>(|cmd| *cmd == PingPongCommand::UnPingable).unwrap_or(false) {
+    if unhandled.recipient().path() == *actor.path() {
       FishingOutcome::Complete
     } else {
       FishingOutcome::Fail(String::from("unexpected message"))

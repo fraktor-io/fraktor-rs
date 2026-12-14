@@ -133,8 +133,15 @@ impl<T: 'static> Behavior<T> {
   }
 
   /// Returns whether this is the `same` behavior.
+  ///
+  /// Mirrors `Behavior.isSame`.
   pub fn is_same(&self) -> bool {
     matches!(self.kind, Kind::Same)
+  }
+
+  /// Returns whether this is the `empty` behavior.
+  pub(crate) fn is_empty(&self) -> bool {
+    matches!(self.kind, Kind::Empty)
   }
 
   /// Returns the kind of this behavior.

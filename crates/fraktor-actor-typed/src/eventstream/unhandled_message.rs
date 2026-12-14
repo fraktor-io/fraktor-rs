@@ -58,10 +58,11 @@ impl UnhandledMessage {
   /// Borrows the payload as `&T` — whether stored directly as `T` or wrapped in
   /// a typed actor's envelope — and invokes `f` with no lock held.
   ///
-  /// When a regular typed actor returns `Behaviors::unhandled()`,
-  /// `ActorAdapter` has already moved the message into the behavior by value
-  /// and publishes an empty `CarriedMessage`, so this returns `None` even when
-  /// `T` matches. Unhandled messages published from `StashBuffer` still carry
+  /// When a regular typed actor or [`ActorContext::delegate`](crate::context::ActorContext::delegate)
+  /// delegates to a behavior that consumes the message by value and returns
+  /// `Behaviors::unhandled()`, an empty `CarriedMessage` is published, so this
+  /// returns `None` even when `T` matches. Unhandled messages published from
+  /// `StashBuffer`, `Behaviors::empty()`, or `Signal` delegation still carry
   /// the value and return `Some`.
   ///
   /// Every subscriber of the same event reads the message, as in Pekko, even
