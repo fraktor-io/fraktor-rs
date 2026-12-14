@@ -95,10 +95,16 @@ impl StageNode {
     &self,
     in_connections: Vec<usize>,
     out_connections: Vec<usize>,
+    inherited: &Attributes,
     env: &MaterializationEnv,
   ) -> Result<(StageLogic, AnyMat), StreamError> {
-    let merged = env.defaults().map(|defaults| defaults.and(&self.attributes));
-    let cx = CreateContext::new(merged.as_ref().unwrap_or(&self.attributes), env);
+    let effective = match (env.defaults(), inherited.attribute_list().is_empty()) {
+      | (Some(defaults), true) => Some(defaults.and(&self.attributes)),
+      | (Some(defaults), false) => Some(defaults.and(inherited).and(&self.attributes)),
+      | (None, false) => Some(inherited.and(&self.attributes)),
+      | (None, true) => None,
+    };
+    let cx = CreateContext::new(effective.as_ref().unwrap_or(&self.attributes), env);
     (self.factory)(in_connections, out_connections, &cx)
   }
 }

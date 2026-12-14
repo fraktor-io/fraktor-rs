@@ -604,13 +604,13 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_po
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::bottom(&self) -> &FlowShape<I2, O2>	stream-graph-fragment-composition
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::new(top: FlowShape<I1, O1>, bottom: FlowShape<I2, O2>) -> Self	stream-graph-fragment-composition
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::top(&self) -> &FlowShape<I1, O1>	stream-graph-fragment-composition
+pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::inlet(&self) -> Inlet<In>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::new(inlet: Inlet<In>, outlet: Outlet<Out>) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::outlet(&self) -> Outlet<Out>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-graph-fragment-composition
-pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(partial: PartialGraph<S, M>) -> Self	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletId	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::port(self) -> usize	gap-stream-runtime
@@ -3978,8 +3978,12 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::join_mat<N: Send + 's
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::reversed(self) -> BidiFlow<I2, O2, I1, O1, M>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::new(output_ports: usize, eager_cancel: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::with_non_eager_cancel_outputs(output_ports: usize, eager_cancel: bool, non_eager_cancel_outputs: &[usize]) -> Result<Self, JunctionConfigError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::async_boundary(self) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize(&self, env: &MaterializationEnv) -> Result<(GraphInterpreter, M), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::named(self, name: impl Into<String>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_count(&self) -> usize	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::Concat::new(input_ports: usize) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> G::Shape	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_mat<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> (G::Shape, Mat<G::Mat>)	stream-blueprint-reuse
@@ -4019,6 +4023,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_to(&self, bu
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_with_attributes(&self, builder: &mut GraphDsl, inherited: &Attributes) -> Result<(S, Mat<M>), GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::async_boundary(self) -> Self	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::create(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Result<Self, GraphWiringError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(mut partial: PartialGraph<S, M>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> GraphFragment<S, N>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name: impl Into<String>) -> Self	stream-graph-fragment-composition
