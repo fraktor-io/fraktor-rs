@@ -236,9 +236,8 @@ def discover_merge_group_prs(client: GitHubClient, req: VerifyRequest) -> list[P
 
 def _qualifying_runs(client: GitHubClient, req: VerifyRequest, pr: PullRequestInfo) -> list[dict[str, Any]]:
     wf_filename = posixpath.basename(req.workflow_file)
-    query = urllib.parse.urlencode(
-        {"event": "pull_request", "status": "completed", "head_sha": pr.head_sha, "per_page": 30}
-    )
+    # No server-side `status` filter: GitHub can omit completed runs from status-filtered queries (#328).
+    query = urllib.parse.urlencode({"event": "pull_request", "head_sha": pr.head_sha, "per_page": 30})
     data = client.get_json(f"/repos/{req.repo}/actions/workflows/{wf_filename}/runs?{query}")
     runs = data.get("workflow_runs") if isinstance(data, dict) else None
     if not isinstance(runs, list):
