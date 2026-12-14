@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Fail-First unit tests for scripts/check_crate_packaging.py (#242)."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_crate_packaging
+
+SAMPLE_LICENSE = b"Apache License\nVersion 2.0, January 2004\n"
+SAMPLE_NOTICE = b"fraktor-rs\nApache Pekko derived notice\n"
+VALID_CARGO_TOML = """[package]
+name = "fraktor-sample"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+exclude = ["**/*.qnt"]
+"""
+
+
+def _write_repo(root: Path, crate_rel: str = "crates/fraktor-sample", cargo_toml: str = VALID_CARGO_TOML) -> Path:
+    (root / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE)
+    (root / "NOTICE").write_bytes(SAMPLE_NOTICE)
+    crate_dir = root / crate_rel
+    crate_dir.mkdir(parents=True, exist_ok=True)
+    (crate_dir / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE)
+    (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE)
+    (crate_dir / "Cargo.toml").write_text(cargo_toml, encoding="utf-8")
+    return crate_dir
+
+
+class CheckCratePackagingTests(unittest.TestCase):
+    def test_valid_crate_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual(violations, [])
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 0)
+
+    def test_missing_license_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (crate_dir / "LICENSE-APACHE").unlink()
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].code, "missing-file")
+            self.assertIn("LICENSE-APACHE", violations[0].message)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+
+    def test_missing_notice_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (crate_dir / "NOTICE").unlink()
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].code, "missing-file")
+            self.assertIn("NOTICE", violations[0].message)
+
+    def test_symlink_license_and_notice_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            for name in ("LICENSE-APACHE", "NOTICE"):
+                target = crate_dir / name
+                target.unlink()
+                os.symlink(root / name, target)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["symlink-not-allowed", "symlink-not-allowed"])
+
+    def test_drifted_bytes_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (crate_dir / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE + b"\n")
+            (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE.replace(b"Pekko", b"Drift"))
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["drifted-file", "drifted-file"])
+
+    def test_missing_qnt_exclude_rejected(self) -> None:
+        cargo_without_exclude = """[package]
+name = "fraktor-sample"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, cargo_toml=cargo_without_exclude)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].code, "missing-qnt-exclude")
+
+    def test_exclude_without_qnt_pattern_rejected(self) -> None:
+        cargo_other_exclude = """[package]
+name = "fraktor-sample"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+exclude = ["*.tmp"]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, cargo_toml=cargo_other_exclude)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].code, "missing-qnt-exclude")
+            self.assertIn("**/*.qnt", violations[0].message)
+
+    def test_missing_crate_directory_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            violations = check_crate_packaging.check_all(root, ("crates/does-not-exist",))
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].code, "missing-crate")
+
+    def test_missing_root_license_returns_exit_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            (root / "LICENSE-APACHE").unlink()
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
