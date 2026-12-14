@@ -438,11 +438,8 @@ class WhitelistStagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             docs_src = root / "docs"
-            (docs_src / "wip").mkdir(parents=True)
-            (docs_src / "assets").mkdir(parents=True)
-            (docs_src / "index.md").write_text("# Home\n\nEnglish | [日本語](index.ja.md)\n", encoding="utf-8")
-            (docs_src / "index.ja.md").write_text("# ホーム\n\n[English](index.md) | 日本語\n", encoding="utf-8")
-            (docs_src / "assets" / "lang-switch.js").write_text("// ok\n", encoding="utf-8")
+            shutil.copytree(build_site.DEFAULT_DOCS_SRC, docs_src)
+            (docs_src / "wip").mkdir(parents=True, exist_ok=True)
             (docs_src / "wip" / "draft.md").write_text(f"# Draft\n\n{canary}\n", encoding="utf-8")
             (docs_src / "wip" / "draft.ja.md").write_text(f"# 下書き\n\n{canary}\n", encoding="utf-8")
             cfg = root / "zensical.toml"

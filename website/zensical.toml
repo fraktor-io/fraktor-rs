@@ -11,6 +11,12 @@ extra_javascript = ["assets/lang-switch.js"]
 
 nav = [
   { "Home" = "index.md" },
+  { "Common" = [
+    { "Overview" = "common/overview.md" },
+    { "Architecture" = "common/architecture.md" },
+    { "Pekko Differences" = "common/pekko-differences.md" },
+    { "Glossary" = "common/glossary.md" },
+  ] },
 ]
 
 [project.theme]

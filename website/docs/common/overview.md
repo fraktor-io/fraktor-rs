@@ -1,0 +1,78 @@
+# Overview
+
+English | [日本語](overview.ja.md)
+
+`fraktor-rs` is a clean-room Rust port of [Apache Pekko](https://pekko.apache.org/) v2.0.0. It provides a typed-first actor runtime, a reactive stream engine, and a sans-IO remote protocol kernel built on a `no_std` core.
+
+> **Status:** `fraktor-rs` is under active development. Workspace crates currently set `publish = false` and are not yet published to crates.io.
+
+## Core goals
+
+### `no_std`-first runtime
+
+The actor, stream, and remote kernels do not call the Rust standard library or an async runtime directly. They depend only on `core`, `alloc`, and trait boundaries in `*-port` crates. The same kernel code compiles for standard-library hosts and for embedded targets such as `thumbv7em-none-eabihf`.
+
+### Apache Pekko v2.0.0 compatibility
+
+Runtime semantics follow Apache Pekko v2.0.0 (derived from Akka). Upstream test specifications are ported before implementation so that observable behavior matches Pekko by default. Where Rust or `no_std` constraints require a different design, the difference is recorded explicitly. See [Pekko Differences](pekko-differences.md) for the compatibility policy and tracking model.
+
+### Formal verification
+
+`fraktor-rs` pairs its Rust implementation with three verification layers:
+
+- **Quint specifications (`.qnt`)** model actor lifecycles, supervision, stream backpressure, and remote handshakes as formal state machines.
+- **Model-based testing (MBT)** replays Quint traces directly against the Rust runtime, paired with negative controls to confirm that broken transitions are caught.
+- **Lean 4 proofs via Aeneas** verify pure domain models and decision functions extracted from zero-dependency `*-domain` crates.
+
+## Workspace crate map
+
+The workspace groups crates by subsystem and layer. See [Architecture](architecture.md) for how dependencies flow between layers.
+
+### Actor subsystem
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-actor-port` | Port traits for execution host, clock, spawner, and logging | `no_std` |
+| `fraktor-actor-kernel-domain` | Pure actor domain types and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-actor-kernel` | Classic actor execution kernel built against `fraktor-actor-port` | `no_std` + `alloc` |
+| `fraktor-actor-typed-domain` | Pure typed-actor decision logic for Lean 4 verification | `no_std` |
+| `fraktor-actor-typed` | Typed actor API (`Behavior<T>`, `Behaviors`, `ActorRef<T>`, `ActorContext`, timers, stash) | `no_std` + `alloc` |
+| `fraktor-actor-adaptor-std` | Standard-library implementations of `fraktor-actor-port` | `std` |
+| `fraktor-actor-adaptor-tokio` | Tokio implementations of `fraktor-actor-port` | `std` + Tokio |
+| `fraktor-actor` | Public bundle that links the execution host (`std` default, optional `tokio` and `tracing`) | Optional `std` |
+
+### Stream subsystem
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-stream-port` | Port traits separating the stream kernel from codecs and host I/O | `no_std` |
+| `fraktor-stream-kernel-domain` | Pure stream value objects and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-stream-kernel` | Reactive stream execution kernel (`Source`, `Flow`, `Sink`, `Graph`, materializer) | `no_std` + `alloc` |
+| `fraktor-stream-adaptor-std` | Standard-library implementations of `fraktor-stream-port` | `std` |
+| `fraktor-stream-adaptor-deflate` | Deflate and gzip codec adaptor backed by `miniz_oxide` | `no_std` + `alloc` |
+| `fraktor-stream-adaptor-zstd` | Zstandard codec adaptor backed by `zstd` | `std` |
+| `fraktor-stream` | Public bundle combining the stream kernel and adaptors | `std` |
+
+`fraktor-stream-typed` (typed actor integration for streams) is planned and is not yet a member of the workspace `Cargo.toml`.
+
+### Remote subsystem
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-remote-port` | Zero-dependency sans-IO boundary traits for remoting | `no_std` |
+| `fraktor-remote-kernel-domain` | Pure remote protocol models and decision logic for Lean 4 verification | `no_std` |
+| `fraktor-remote-kernel` | Artery-style remote protocol kernel | `no_std` + `alloc` |
+
+### Testkits
+
+| Crate | Role | Environment |
+|:---|:---|:---|
+| `fraktor-testkit` | Test actors and probes for the classic actor kernel | `std` |
+| `fraktor-testkit-typed` | `BehaviorTestKit`, `ActorTestKit`, `TestProbe`, and `LoggingTestKit` | `std` |
+| `fraktor-stream-testkit` | `TestSubscriber`, `TestPublisher`, and `TestSink` stream probes | `std` |
+
+## Related pages
+
+- [Architecture](architecture.md) — Layered crate design, dependency direction, and `no_std` boundaries.
+- [Pekko Differences](pekko-differences.md) — Compatibility policy, Rust adaptations, and difference tracking.
+- [Glossary](glossary.md) — Core terms used across actor, stream, and remote documentation.
