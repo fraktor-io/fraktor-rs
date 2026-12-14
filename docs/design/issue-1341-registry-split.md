@@ -37,7 +37,7 @@ A Git merge driver (such as `union`) was rejected. GitHub merges and merge queue
 
 Monolithic files in the working tree cause an error (#1417). Commit reads accept both monolithic files and directories because PRs branched before #1417 still have monolithic files at their `base` or `head`. Duplicate IDs across monolithic and directory sources in a commit fail, as do `quint-verify/` filenames that do not match their `spec` stem.
 
-The shared Quint verification action (`j5ik2o/ci/actions/quint-verify`) expects a single manifest file. `quint-verify.yml` therefore builds one via `python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"` before calling the action.
+The shared Quint verification action (`j5ik2o/ci/actions/quint-verify`) expects a single manifest file. In the initial #1341 design, `quint-verify.yml` assembled a full manifest via `python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"`. In the current PR workflow (#1709, #1936), `quint-verify.yml` generates one manifest per shard with a 120-second minimum cutoff via `python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"` before calling the action.
 
 Previously, changing `quint-verify.json` triggered verification of all `.qnt` files. Because the generated manifest lives outside the repository, it does not appear in the action's diff. The `changes` job therefore outputs `registry_changed` when `quint-verify.json`, `quint-verify/`, or `scripts/mbt_registry.py` changes, and passes an empty `base-ref` so the action checks all `.qnt` specs (`select_entries` logs "base-ref is empty; falling back to all specs").
 

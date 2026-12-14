@@ -37,7 +37,7 @@ git の merge driver（`union` など）で解く案は採らなかった。GitH
 
 作業ツリーにまとめたファイルがあれば、エラーにする（#1417）。コミットは、まとめたファイルとディレクトリの両方を読む。#1417 より前に分かれた PR の base と head は、まとめたファイルを持つからだ。同じ ID がコミットのまとめたファイルとディレクトリの両方にあれば、エラーにする。`quint-verify/` のファイル名が `spec` のファイル名と違う場合も、エラーにする。
 
-Quint の検査の共有 action（`j5ik2o/ci/actions/quint-verify`）は、マニフェストを1つだけ読む。そこで `quint-verify.yml` は、`python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"` でマニフェストを組み立ててから action に渡す。
+Quint の検査の共有 action（`j5ik2o/ci/actions/quint-verify`）は、マニフェストを1つだけ読む。#1341 の初版では `quint-verify.yml` が `python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"` で全体マニフェストを組み立てていたが、現在の PR ワークフロー（#1709・#1936）では `python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"` で 120 秒の最小打ち切り付きのシャード別マニフェストを組み立てて action に渡す。
 
 以前は、`quint-verify.json` が変わると action が全部の `.qnt` を検査した。組み立てたマニフェストはリポジトリの外にあるので、action の差分には出ない。そこで `changes` の job が、`quint-verify.json`・`quint-verify/`・`scripts/mbt_registry.py` の変更を `registry_changed` として出す。そのとき base-ref を空で渡し、action に全部の `.qnt` を検査させる（`select_entries` の「base-ref is empty; falling back to all specs」）。
 
