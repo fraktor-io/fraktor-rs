@@ -342,6 +342,7 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::ends_service_
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::holds_a_role(self) -> bool	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::merge(self, other: Self) -> Self	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(self, action: ReceptionistAction) -> bool	typed-receptionist-membership
+pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
@@ -1161,6 +1162,7 @@ pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
+pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
@@ -3008,6 +3010,7 @@ pub fn fraktor_actor_typed::behavior::ChildFailed::terminated(&self) -> &Termina
 pub fn fraktor_actor_typed::behavior::DeathPactException::new(target: ActorRef<Infallible>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::DeathPactException::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError> where T: Send + 'static	typed-group-router
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::IntoMessageTransformer::into_message_transformer(self) -> MessageTransformer<O, I>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::MessageTransformer::new<F>(matcher: F) -> Self where F: Fn(O) -> Option<I> + Send + Sync + 'static	gap-typed-runtime
@@ -3266,12 +3269,18 @@ pub fn fraktor_actor_typed::receptionist::ServiceKey::identity(&self) -> &Servic
 pub fn fraktor_actor_typed::receptionist::ServiceKey::new(id: impl AsRef<str>) -> Self	data-value
 pub fn fraktor_actor_typed::receptionist::ServiceKeyId::id(&self) -> &str	data-value
 pub fn fraktor_actor_typed::receptionist::ServiceKeyId::protocol_name(&self) -> &'static str	data-value
+pub fn fraktor_actor_typed::routing::GroupRouter::with_consistent_hashing_routing(self, virtual_nodes_factor: u32, mapping: impl Fn(&T) -> String + Send + Sync + 'static) -> Self	typed-consistent-hashing-routing
+pub fn fraktor_actor_typed::routing::GroupRouter::with_random_routing(self) -> Self	typed-random-routing
+pub fn fraktor_actor_typed::routing::GroupRouter::with_random_routing_prefer_local(self, prefer_local_routees: bool) -> Self	typed-group-router
+pub fn fraktor_actor_typed::routing::GroupRouter::with_round_robin_routing(self) -> Self	typed-group-router
+pub fn fraktor_actor_typed::routing::GroupRouter::with_round_robin_routing_prefer_local(self, prefer_local_routees: bool) -> Self	typed-group-router
 pub fn fraktor_actor_typed::routing::PoolRouter::with_broadcast_predicate(self, predicate: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self where T: Clone	typed-pool-router
 pub fn fraktor_actor_typed::routing::PoolRouter::with_consistent_hashing_routing(self, virtual_nodes_factor: u32, mapping: impl Fn(&T) -> String + Send + Sync + 'static) -> Self	typed-consistent-hashing-routing
 pub fn fraktor_actor_typed::routing::PoolRouter::with_pool_size(self, pool_size: usize) -> Self	typed-pool-router
 pub fn fraktor_actor_typed::routing::PoolRouter::with_random_routing(self) -> Self	typed-random-routing
 pub fn fraktor_actor_typed::routing::PoolRouter::with_round_robin_routing(self) -> Self	typed-pool-router
 pub fn fraktor_actor_typed::routing::PoolRouter::with_routee_props(self, routee_props: impl Into<Props>) -> Self	data-value
+pub fn fraktor_actor_typed::routing::Routers::group<T: Send + 'static>(key: ServiceKey<T>) -> GroupRouter<T>	typed-group-router
 pub fn fraktor_actor_typed::routing::Routers::pool<T: Send + 'static>(pool_size: usize, behavior: Behavior<T>) -> PoolRouter<T>	typed-pool-router
 pub fn fraktor_actor_typed::scheduler::Scheduler::schedule_at_fixed_rate(&self, initial_delay: Duration, interval: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
 pub fn fraktor_actor_typed::scheduler::Scheduler::schedule_once(&self, delay: Duration, task: Arc<dyn SchedulerTask>, executor: Arc<dyn TaskExecutor>) -> Result<Arc<dyn Cancellable>, ScheduleError>	gap-typed-runtime
@@ -5383,6 +5392,9 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistAction::Subscribe	data
 pub fraktor_actor_typed_domain::receptionist::ReceptionistAction::SubscriberTerminated	data-value
 pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::membership: Membership	data-value
 pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: bool	data-value
+pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
+pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
+pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
@@ -6474,6 +6486,7 @@ pub struct fraktor_actor_typed::receptionist::ReceptionistCommand	data-value
 pub struct fraktor_actor_typed::receptionist::Registered	data-value
 pub struct fraktor_actor_typed::receptionist::ServiceKey<T>	data-value
 pub struct fraktor_actor_typed::receptionist::ServiceKeyId	data-value
+pub struct fraktor_actor_typed::routing::GroupRouter<T: 'static>	typed-group-router
 pub struct fraktor_actor_typed::routing::PoolRouter<T: 'static>	typed-pool-router
 pub struct fraktor_actor_typed::routing::Routers	typed-pool-router
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime

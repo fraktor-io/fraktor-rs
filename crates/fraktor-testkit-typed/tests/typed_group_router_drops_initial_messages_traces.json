@@ -1,0 +1,3 @@
+{
+"initialStashAndUnstashTest":[{"action":"initWith(false)","phase":"initial","lastDelivered":-1,"deliveredCount":0,"droppedNoRoutees":0,"droppedStashFull":0},{"action":"send","phase":"initial","lastDelivered":-1,"deliveredCount":0,"droppedNoRoutees":1,"droppedStashFull":0},{"action":"send","phase":"initial","lastDelivered":-1,"deliveredCount":0,"droppedNoRoutees":2,"droppedStashFull":0},{"action":"receiveListing(Set(0, 1), Set(0, 1))","phase":"active","lastDelivered":-1,"deliveredCount":0,"droppedNoRoutees":2,"droppedStashFull":0}]
+}

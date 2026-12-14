@@ -17,10 +17,7 @@
 //! The behavior of a typed actor and its interpreter.
 
 use alloc::{boxed::Box, sync::Arc};
-use core::{
-  any::{Any, TypeId},
-  fmt,
-};
+use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
@@ -395,19 +392,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Stopped | Kind::Failed(_) => Ok(self.clone()),
       | Kind::Empty => Ok(Behavior::unhandled()),
       | Kind::Extensible(behavior) => {
-        let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
-          let wrapped: Box<dyn Any + Send> = Box::new(message);
-          *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
-        } else {
-          match message.downcast::<T>() {
-            | Ok(typed) => *typed,
-            | Err(_) => panic!(
-              "a typed behavior expecting {} received a message of an incompatible type",
-              core::any::type_name::<T>(),
-            ),
-          }
-        };
-        let next = behavior.receive(ctx, typed)?;
+        let next = behavior.receive_any(ctx, message)?;
         next.start(ctx)
       },
       | Kind::Intercepted(behavior) => {

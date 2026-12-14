@@ -19,8 +19,10 @@
 //! Mirrors Pekko's `org.apache.pekko.actor.typed.scaladsl.Routers` and the
 //! router behaviors it builds.
 
+mod group_router;
 mod pool_router;
 mod routers;
 
+pub use group_router::GroupRouter;
 pub use pool_router::PoolRouter;
 pub use routers::Routers;

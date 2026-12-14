@@ -2220,6 +2220,21 @@
     ],
     "scope": "typed の待ち手は生成の公開通知を待ち、classic の期限を適用しない。準備を選んだ系は、どのホストでもログフィルターの後、設定済みロガー、ライブラリ拡張と user guardian より前に拡張を一度準備し、失敗は作成元へ返し、panic はそのまま抜ける。classic 単独の系は準備しない。準備を重ねるときは先の準備を先に保ち、別の拡張の準備を残し、同じ拡張の準備は1回にする。"
   },
+  "typed-group-router": {
+    "lean": [
+      "tools/lean/GroupRouteeSource/Proofs.lean#select_refines",
+      "tools/lean/GroupRouteeSource/Proofs.lean#prefers_local_when_present",
+      "tools/lean/GroupRouteeSource/Proofs.lean#never_picks_unreachable_when_reachable_present",
+      "tools/lean/GroupRouteeSource/Proofs.lean#falls_back_to_all_instances_only_when_empty_and_allowed"
+    ],
+    "mbt": [
+      "typed-group-router"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_group_router.qnt#invariant"
+    ],
+    "scope": "Subscribe a typed group router to a receptionist service key, stash messages until the first listing, drop on empty routees or full stash, prefer local reachable routees when configured, and fall back to unreachable instances only when active and no reachable routees exist."
+  },
   "typed-log-from-classic-code": {
     "lean": [
       "tools/lean/TypedLogLevel/Proofs.lean#classic_code_round_trip",
