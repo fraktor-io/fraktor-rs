@@ -19,7 +19,12 @@
 
 extern crate fraktor_actor;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+  convert::Infallible,
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::{Arc, Mutex},
+  time::Duration,
+};
 
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
@@ -96,5 +101,56 @@ fn custom_guardian_create_custom_actor_level_materializer() {
 
   actor.tell("stop".to_owned());
   probe.expect_message_within(Duration::from_secs(3), true);
+  kit.shutdown_test_kit();
+}
+
+struct PanickingOnErrorSubscriber;
+
+impl Subscriber<String> for PanickingOnErrorSubscriber {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(1);
+  }
+
+  fn on_next(&self, _element: String) {}
+
+  fn on_error(&self, _error: StreamError) {
+    panic!("subscriber on_error panic during shutdown");
+  }
+
+  fn on_complete(&self) {}
+}
+
+// Regression for #387: `shutdown` enqueues `PoisonPill` to the lifecycle child before invoking
+// `StreamMaterializer::shutdown` callbacks, so a panicking `on_error` still stops the child.
+#[test]
+fn shutdown_stops_lifecycle_child_even_when_subscriber_on_error_panics() {
+  let mut kit = ActorTestKit::new("CustomGuardianShutdownPanicStopsChild");
+  let child_probe = kit.create_test_probe::<ActorRef<Infallible>>();
+  let child_ref = child_probe.actor_ref().clone();
+  let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
+  let mat_store = mat_slot.clone();
+
+  let _actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let mat = TypedMaterializer::from_context(context).expect("actor-level materializer");
+    let boundary = ActorOutputBoundary::<String>::new();
+    let subscriber = Arc::new(PanickingOnErrorSubscriber);
+    let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(subscriber), mat.stream_materializer());
+    *mat_store.lock().expect("mat_store lock") = Some(mat);
+    let mut children = context.children();
+    assert_eq!(children.len(), 1, "the lifecycle actor is the only child");
+    child_ref.tell(children.remove(0));
+    Behaviors::receive_message(|_msg: String| Behaviors::same())
+  }));
+
+  let lifecycle_child = child_probe.receive_message_within(Duration::from_secs(3));
+  let mat = mat_slot.lock().expect("mat_slot lock").clone().expect("bound materializer");
+
+  let panic_result = catch_unwind(AssertUnwindSafe(|| {
+    mat.shutdown();
+  }));
+  assert!(panic_result.is_err(), "panicking on_error must unwind out of shutdown");
+  assert!(mat.is_shutdown());
+  child_probe.expect_terminated_within(&lifecycle_child, Duration::from_secs(3));
+
   kit.shutdown_test_kit();
 }
