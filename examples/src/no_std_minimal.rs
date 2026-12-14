@@ -22,7 +22,6 @@ mod no_std_boundary;
 mod no_std_clock;
 mod no_std_transport;
 mod no_std_wake_signal;
-mod sync;
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::time::Duration;
@@ -31,6 +30,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
   executor::ShardBoundary,
   message::Message,
+  sync::Arc,
 };
 use fraktor_actor_port::Clock;
 use spin::Mutex;
@@ -39,8 +39,6 @@ pub use no_std_boundary::NoStdBoundary;
 pub use no_std_clock::NoStdClock;
 pub use no_std_transport::NoStdTransport;
 pub use no_std_wake_signal::NoStdWakeSignal;
-
-use sync::Arc;
 
 struct SensorActor {
   clock: NoStdClock,

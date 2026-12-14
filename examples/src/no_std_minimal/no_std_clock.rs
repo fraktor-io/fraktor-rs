@@ -2,10 +2,9 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_actor_port::Clock;
 use spin::Mutex;
-
-use super::sync::Arc;
 
 /// Monotonic virtual clock backed by a spin lock for `no_std` targets without 64-bit atomics.
 #[derive(Clone)]

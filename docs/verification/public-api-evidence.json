@@ -2032,6 +2032,10 @@
     ],
     "scope": "インタープリタ上で WireTap の観測側のキャンセル後も主経路が流れ続けることを照合する。"
   },
+  "target-portable-arc-alias": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Target-portable reference-counted pointer type alias selecting alloc::sync::Arc or portable_atomic_util::Arc by target_has_atomic; carries no runtime state or branching logic of its own."
+  },
   "termination-settle": {
     "lean": [
       "tools/lean/TerminationSettle/Proofs.lean#decide_refines"
