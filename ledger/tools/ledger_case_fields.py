@@ -16,8 +16,13 @@ NOT_COUNTED = "tests_not_counted"
 NOT_COUNTED_KINDS = ("auxiliary", "deferred", "split")
 DOCS_PATH = re.compile(r"docs/[A-Za-z0-9._/\-]+")
 IDENTIFIER = "[A-Za-z0-9_]"
-TEMPORARY_PREFIX = "一時的"
+TEMPORARY_CATEGORY = re.compile(r"^(?:一時的|temporary(?=$|[\s:(（]))", re.IGNORECASE)
 ISSUE_CELL = re.compile(r"#(\d+)")
+
+
+def is_temporary_category(category: str) -> bool:
+    """Return True when category is a temporary difference (`一時的...` or English `temporary...`)."""
+    return TEMPORARY_CATEGORY.match(category.strip()) is not None
 
 
 def _is_int(value):
@@ -107,7 +112,7 @@ def _open_difference_issues(repo_root):
         issue = doc.get("issue")
         if not (isinstance(category, str) and isinstance(status, str) and isinstance(issue, str)):
             continue
-        if not category.strip().startswith(TEMPORARY_PREFIX):
+        if not is_temporary_category(category):
             continue
         if not status.strip().startswith("open"):
             continue

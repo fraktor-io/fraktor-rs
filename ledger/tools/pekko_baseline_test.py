@@ -25,6 +25,7 @@ sys.path.insert(0, str(TOOLS))
 import pekko_baseline  # noqa: E402
 import pekko_reverse_coverage  # noqa: E402
 from ledger_case_check import NOT_COUNTED, OUTSIDE, check_node  # noqa: E402
+from ledger_case_fields import _open_difference_issues  # noqa: E402
 from ledger_lines import node_span  # noqa: E402
 from ledger_rust_cases import build_module_map, case_from_comments, parse_rust_tests, read_scala_cases  # noqa: E402
 
@@ -958,6 +959,64 @@ def test_open_difference_issues_reads_only_the_issue_column() -> None:
         assert any("deferred" in e for e in errors), errors
 
 
+def test_open_difference_issues_recognizes_english_temporary_category() -> None:
+    """Issue #276: recognize English temporary categories with word/delimiter boundary."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        pekko = root / "pekko"
+        pekko.mkdir()
+        entries = [
+            ("101-ja.yaml", "一時的（原典どおりに戻す）", "#101", "open"),
+            ("102-en-paren.yaml", "Temporary (to be aligned with upstream Pekko)", "#102", "open"),
+            ("103-en-lower.yaml", "temporary", "#103", "open"),
+            ("104-en-colon.yaml", "temporary: follow-up", "#104", "open"),
+            ("105-en-fullwidth-paren.yaml", "TEMPORARY（later）", "#105", "open"),
+            ("201-en-closed.yaml", "Temporary (resolved)", "#201", "closed"),
+            ("202-env.yaml", "Environment difference (JVM-specific)", "#202", "open"),
+            ("203-word-boundary.yaml", "temporarily deferred", "#203", "open"),
+            ("204-hyphen-boundary.yaml", "temporary-like", "#204", "open"),
+            ("205-not-prefix.yaml", "Not temporary", "#205", "open"),
+        ]
+        for filename, category, issue, status in entries:
+            doc = {
+                "category": category,
+                "topic": filename,
+                "pekko_source": "x",
+                "current_behavior": "y",
+                "issue": issue,
+                "resolution_plan": "plan",
+                "status": status,
+            }
+            _write(
+                root / "docs/pekko-differences" / filename,
+                yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
+            )
+
+        assert _open_difference_issues(root) == {101, 102, 103, 104, 105}
+
+        main = "crates/c/tests/s.rs"
+        _write(root / main, "#[test]\nfn rep_fn() {}\n#[test]\nfn deferred_fn() {}\n")
+
+        def run_reason(reason):
+            node = {
+                "id": "S.scala",
+                "status": "unported",
+                "rust": {
+                    "crate": "c",
+                    "test_file": main,
+                    NOT_COUNTED: [{"test": "deferred_fn", "kind": "deferred", "reason": reason}],
+                },
+                "cases": {"total": 1, "ported": 1, "passing": 1, "excluded": []},
+            }
+            return check_node(node, root, pekko, True)
+
+        assert run_reason("#102") == [], "open English Temporary entry must satisfy deferred reason"
+        assert run_reason("#103") == [], "open lowercase temporary entry must satisfy deferred reason"
+        for rejected in ("#201", "#202", "#203", "#204", "#205"):
+            errors = run_reason(rejected)
+            assert any("deferred" in e for e in errors), (rejected, errors)
+
+
 def test_check_node_rejects_headingless_original_with_outside() -> None:
     """Bugbot #558/A6c: a Scala original without heading blocks must be rejected."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1251,6 +1310,7 @@ def main() -> int:
         test_check_node_rejects_category_overlap_and_non_list_when_unported,
         test_check_node_rejects_outside_duplicate_after_canonicalization,
         test_open_difference_issues_reads_only_the_issue_column,
+        test_open_difference_issues_recognizes_english_temporary_category,
         test_check_node_rejects_headingless_original_with_outside,
         test_load_reads_current_and_historical,
         test_load_rejects_malformed_files,
