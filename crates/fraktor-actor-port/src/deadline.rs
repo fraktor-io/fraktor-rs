@@ -52,7 +52,12 @@ pub trait DeadlineTimer: Send + Sync {
   /// `decide` only decides: it calls no user code and does not wait long.
   /// When it hands back a delivery, the timer runs that outside its own
   /// context, where it may call user code, so a delivery that blocks does
-  /// not delay another deadline.
+  /// not delay another deadline. Under degraded OS thread-exhaustion
+  /// conditions where no delivery worker exists and spawning one fails, an
+  /// implementation may fall back to draining queued deliveries inline on
+  /// the timer thread so deliveries are not permanently stranded; while that
+  /// fallback runs, subsequent deadlines wait until the inline delivery
+  /// returns.
   ///
   /// Stopping and running exclude each other: a stop that comes first means
   /// neither `decide` nor a delivery runs, and a stop after `decide` ran does

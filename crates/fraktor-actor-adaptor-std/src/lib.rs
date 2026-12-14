@@ -34,6 +34,7 @@ mod condvar_queue_condition_factory;
 mod condvar_signal_factory;
 mod dead_letter;
 mod deadline;
+mod delivery_pool_decision;
 mod dispatch;
 pub mod dns;
 mod host;

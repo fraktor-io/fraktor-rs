@@ -267,6 +267,10 @@ fn replay(name: &str, negative: bool) -> Result<(), Diverged> {
 
 #[test]
 fn std_deadline_timer_replays_positive_runs() {
+  // `spawnFailureStillDeliversTest` and `spawnFailStallsViolatesInvariantTest` are
+  // replayed in an isolated subprocess with oversized `RUST_MIN_STACK` inside
+  // `src/deadline_test.rs` because `std::thread` caches `RUST_MIN_STACK` on the
+  // first spawn (`fraktor-ask-timer`) and production code carries no test hook.
   for run in [
     "dueDecisionDeliversTest",
     "stopBeforeDeadlineStopsTest",
