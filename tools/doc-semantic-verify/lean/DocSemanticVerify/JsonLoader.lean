@@ -110,12 +110,20 @@ instance : FromJson DropReason where
     | "OUT_OF_VOCABULARY" => .ok .OUT_OF_VOCABULARY
     | other => .error s!"unknown DropReason: '{other}'"
 
+private def isLowerHexChar (c : Char) : Bool :=
+  ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
+
+private def isValidSha256 (s : String) : Bool :=
+  s.length == 64 && s.toList.all isLowerHexChar
+
 instance : FromJson SourceDocument where
   fromJson? j := do
     checkAllowedKeys j ["path", "lang", "sha256"] "SourceDocument"
     let path ← requireNonEmptyString j "path"
     let lang ← j.getObjValAs? Lang "lang"
     let sha256 ← requireNonEmptyString j "sha256"
+    if !isValidSha256 sha256 then
+      throw s!"SourceDocument '{path}': 'sha256' must be 64 lowercase hexadecimal characters"
     .ok { path, lang, sha256 }
 
 instance : FromJson Evidence where
@@ -202,6 +210,11 @@ instance : FromJson DocumentPairIR where
         throw s!"DocumentPairIR: duplicate claim id '{c.id}'"
       seenClaimIds := c.id :: seenClaimIds
     let hierarchyEdges ← getOptionalList (α := HierarchyEdge) j "hierarchy_edges"
+    let mut seenEdgeIds : List String := []
+    for e in hierarchyEdges do
+      if seenEdgeIds.contains e.id then
+        throw s!"DocumentPairIR: duplicate hierarchy_edge id '{e.id}'"
+      seenEdgeIds := e.id :: seenEdgeIds
     let parityWarnings ← getOptionalList (α := ParityWarning) j "parity_warnings"
     let droppedDiagnostics ← getOptionalList (α := DroppedDiagnostic) j "dropped_diagnostics"
     .ok {

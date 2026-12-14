@@ -97,11 +97,19 @@ class ProofHygieneAndContractTests(unittest.TestCase):
                 "  sorry\n",
                 encoding="utf-8",
             )
+            (lean_dir / "RawStringQuote.lean").write_text(
+                'def raw1 : String := r#"a " b"#\n'
+                'def raw2 : String := r##"x "# y " z"##\n'
+                "theorem unchecked_raw : True := by\n"
+                "  sorry\n",
+                encoding="utf-8",
+            )
             errors = check_lean_proofs.check_sorry_and_omega(lean_dir)
-            self.assertEqual(len(errors), 3)
+            self.assertEqual(len(errors), 4)
             self.assertTrue(any("BadSorry.lean:3" in e and "`sorry`" in e for e in errors))
             self.assertTrue(any("BadOmega.lean:3" in e and "`omega`" in e for e in errors))
             self.assertTrue(any("CharLiteralQuote.lean:4" in e and "`sorry`" in e for e in errors))
+            self.assertTrue(any("RawStringQuote.lean:4" in e and "`sorry`" in e for e in errors))
 
     def test_detects_disallowed_axiom_in_print_axioms_output(self) -> None:
         good_output = (
@@ -126,17 +134,28 @@ class ProofHygieneAndContractTests(unittest.TestCase):
                 "theorem checked : True := by trivial\n"
                 "theorem checked' : True := by trivial\n"
                 "theorem checked'' : True := by trivial\n"
+                "theorem α : True := by trivial\n"
+                "lemma β' : True := by trivial\n"
                 "end DocSemanticVerify\n",
                 encoding="utf-8",
             )
             discovered = check_lean_proofs.discover_theorems(lean_dir)
             self.assertEqual(
-                discovered, ["DocSemanticVerify.checked", "DocSemanticVerify.checked'", "DocSemanticVerify.checked''"]
+                discovered,
+                [
+                    "DocSemanticVerify.checked",
+                    "DocSemanticVerify.checked'",
+                    "DocSemanticVerify.checked''",
+                    "DocSemanticVerify.α",
+                    "DocSemanticVerify.β'",
+                ],
             )
             good_output = (
                 "'DocSemanticVerify.checked' does not depend on any axioms\n"
                 "'DocSemanticVerify.checked'' does not depend on any axioms\n"
                 "'DocSemanticVerify.checked''' depends on axioms: [propext, Quot.sound]\n"
+                "'DocSemanticVerify.α' does not depend on any axioms\n"
+                "'DocSemanticVerify.β'' depends on axioms: [propext]\n"
             )
             self.assertEqual(check_lean_proofs.parse_print_axioms_output(good_output, discovered), [])
 
@@ -144,6 +163,8 @@ class ProofHygieneAndContractTests(unittest.TestCase):
                 "'DocSemanticVerify.checked' does not depend on any axioms\n"
                 "'DocSemanticVerify.checked'' depends on axioms: [propext, sorryAx]\n"
                 "'DocSemanticVerify.checked''' does not depend on any axioms\n"
+                "'DocSemanticVerify.α' does not depend on any axioms\n"
+                "'DocSemanticVerify.β'' does not depend on any axioms\n"
             )
             errors = check_lean_proofs.parse_print_axioms_output(bad_output, discovered)
             self.assertEqual(len(errors), 1)
@@ -806,6 +827,40 @@ class LeanKernelCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("FROMJSON_ERROR", proc.stderr)
         self.assertIn("dup_id", proc.stderr)
+
+    def test_invalid_source_sha256_returns_fromjson_error(self) -> None:
+        for bad_sha in ("x", "A" * 64, "0" * 63, "0" * 65, "g" * 64):
+            with self.subTest(bad_sha=bad_sha):
+                ir = _base_bilingual_ir([])
+                ir["sources"][0]["sha256"] = bad_sha
+                proc = self._run_kernel(ir)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("FROMJSON_ERROR", proc.stderr)
+                self.assertIn("sha256", proc.stderr)
+
+    def test_duplicate_hierarchy_edge_ids_return_fromjson_error(self) -> None:
+        e1 = {
+            "id": "dup_edge",
+            "relation": "is_a",
+            "source": "actor_kernel",
+            "target": "actor_system",
+            "lang": "en",
+            "provenance": "mechanical",
+            "evidence": {"file": "website/docs/common/architecture.md", "line": 10, "quote": "A is a B."},
+        }
+        e2 = {
+            "id": "dup_edge",
+            "relation": "part_of",
+            "source": "actor_adaptor",
+            "target": "actor_system",
+            "lang": "ja",
+            "provenance": "mechanical",
+            "evidence": {"file": "website/docs/common/architecture.ja.md", "line": 12, "quote": "C は B の一部。"},
+        }
+        proc = self._run_kernel(_base_bilingual_ir([], edges=[e1, e2]))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("FROMJSON_ERROR", proc.stderr)
+        self.assertIn("dup_edge", proc.stderr)
 
     def test_live_check_axioms_and_main_succeed(self) -> None:
         if shutil.which("lake") is None:

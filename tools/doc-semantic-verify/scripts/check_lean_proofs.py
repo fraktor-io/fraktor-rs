@@ -43,12 +43,13 @@ CONTRACT_ENUMS: tuple[str, ...] = (
 )
 
 SKIP_DIR_NAMES: frozenset[str] = frozenset({".lake", ".aeneas"})
-IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_']*(?![A-Za-z0-9_'])")
+IDENT_RE = re.compile(r"\b[^\W\d][\w']*(?![\w'])")
 CHAR_LITERAL_RE = re.compile(r"'(?:\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)|[^'\\\n])'")
+RAW_STRING_START_RE = re.compile(r'r(#+)"')
 ATTR_BLOCK_RE = re.compile(r"@\[[^\]]*\]")
 THEOREM_RE = re.compile(
     r"^[ \t]*((?:(?:@\[[^\]]*\]|(?:private|protected|noncomputable|unsafe|partial|scoped|local)\b)[ \t]*)*)"
-    r"(?:theorem|lemma)[ \t]+([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)(?![A-Za-z0-9_'])",
+    r"(?:theorem|lemma)[ \t]+([^\W\d][\w']*(?:\.[^\W\d][\w']*)*)(?![\w'])",
     re.MULTILINE,
 )
 AXIOMS_LIST_RE = re.compile(r"^'(.+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
@@ -111,6 +112,21 @@ def mask_lean_source(text: str, *, mask_strings: bool = True) -> str:
                 span = char_match.end() - idx
                 out.append(" " * span if mask_strings else char_match.group(0))
                 idx = char_match.end()
+            else:
+                out.append(ch)
+                idx += 1
+        elif ch == "r" and not (idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] in ("_", "'"))):
+            raw_match = RAW_STRING_START_RE.match(text, idx)
+            if raw_match:
+                closing = '"' + raw_match.group(1)
+                close_pos = text.find(closing, raw_match.end())
+                end_pos = length if close_pos == -1 else close_pos + len(closing)
+                segment = text[idx:end_pos]
+                if mask_strings:
+                    out.append("".join("\n" if c == "\n" else " " for c in segment))
+                else:
+                    out.append(segment)
+                idx = end_pos
             else:
                 out.append(ch)
                 idx += 1
