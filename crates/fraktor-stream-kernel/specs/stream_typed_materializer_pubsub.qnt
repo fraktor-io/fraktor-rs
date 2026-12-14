@@ -4,6 +4,7 @@
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:204-290
+//   - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448
 //   - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:29-74
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSource.scala:145-165
 //   - stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala:33-80
@@ -20,6 +21,7 @@ module stream_typed_materializer_pubsub {
   var boundMatActive: bool
   var boundRunningStreams: int     // 0..2
   var boundStreamsAbruptlyFailed: int
+  var boundLifecycleChildAlive: bool  // BoundMaterializerActor, the materializer's lifecycle child
 
   // PubSub.source & PubSub.sink state (single-source model: assumes no other subscribers on topic)
   var pubSubOverflowStrategy: str  // "dropHead" | "dropBuffer" | "fail"
@@ -50,6 +52,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = 0,
     pubSubPublished' = 0,
     pubSubDeadLetters' = 0,
+    boundLifecycleChildAlive' = true,
     reentrantDoubleAbrupt' = false,
   }
 
@@ -78,6 +81,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -99,14 +103,16 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = false,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
-  // Rust abnormal transition (3): re-entrant stop callback while already stopped is idempotent
+  // Rust abnormal transition (3): a re-entrant or repeated shutdown after the materializer stopped
+  // (by its owning actor or by an explicit shutdown) is idempotent
   action reentrantStopIdempotent: bool = all {
-    not(boundActorAlive),
+    not(boundMatActive),
     systemAlive' = systemAlive,
-    boundActorAlive' = false,
+    boundActorAlive' = boundActorAlive,
     boundMatActive' = false,
     boundRunningStreams' = 0,
     boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed,
@@ -119,7 +125,34 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = false,
+  }
+
+  // Materializer.shutdown on a context-bound materializer while its owning actor keeps running
+  // (PhasedFusingActorMaterializer.shutdown sends PoisonPill to its supervisor): active streams
+  // fail abruptly and the lifecycle child stops. The PoisonPill in flight (Rust abnormal
+  // transition (1)) is folded into this step: the shutdown flag is set before the PoisonPill is
+  // sent, so a re-entrant shutdown in that window is `reentrantStopIdempotent`.
+  action boundMaterializerShutdown: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = 0,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + boundRunningStreams,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = false,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
   // PubSub.scala:46-55 + Rust abnormal transition (1): materialize PubSub.source -> Topic.Subscribe in-flight
@@ -140,6 +173,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -161,6 +195,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -213,6 +248,7 @@ module stream_typed_materializer_pubsub {
         pubSubDeadLetters
       else
         pubSubDeadLetters + 1,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -234,6 +270,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -254,6 +291,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -274,6 +312,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -292,12 +331,14 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
   action step: bool = any {
     materializeOnBoundActor,
     boundActorStops,
+    boundMaterializerShutdown,
     reentrantStopIdempotent,
     pubSubSourceMaterialize,
     pubSubTopicConfirmSubscribe,
@@ -317,9 +358,11 @@ module stream_typed_materializer_pubsub {
   val pubSubConservation =
     pubSubDelivered + pubSubBuffered + pubSubDroppedOnCancel + pubSubDroppedOnOverflow + pubSubDeadLetters == pubSubPublished
   val noReentrantDoubleAbrupt = not(reentrantDoubleAbrupt)
+  val stoppedMaterializerReleasesLifecycleChild = not(boundMatActive) implies not(boundLifecycleChildAlive)
 
   val invariant = and {
     deadBoundActorStopsMaterializerAndStreams,
+    stoppedMaterializerReleasesLifecycleChild,
     pubSubBufferWithinBound,
     cancelledPubSubHasEmptyBuffer,
     pubSubConservation,
@@ -344,6 +387,28 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
+  }
+
+  action bugShutdownKeepsLifecycleChildAlive: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = 0,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + boundRunningStreams,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -364,6 +429,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -383,6 +449,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished + 1,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -402,6 +469,7 @@ module stream_typed_materializer_pubsub {
     pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
     reentrantDoubleAbrupt' = true,
   }
 
@@ -416,6 +484,19 @@ module stream_typed_materializer_pubsub {
       .expect(and {
         invariant,
         not(boundMatActive),
+        boundRunningStreams == 0,
+        boundStreamsAbruptlyFailed == 1,
+      })
+
+  run boundMaterializerExplicitShutdownTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(boundMaterializerShutdown)
+      .then(reentrantStopIdempotent)
+      .then(boundActorStops)
+      .expect(and {
+        invariant,
+        not(boundLifecycleChildAlive),
         boundRunningStreams == 0,
         boundStreamsAbruptlyFailed == 1,
       })
@@ -506,6 +587,12 @@ module stream_typed_materializer_pubsub {
       .then(materializeOnBoundActor)
       .then(bugKeepBoundStreamsAliveAfterActorStop)
       .expect(not(deadBoundActorStopsMaterializerAndStreams) and not(invariant))
+
+  run bugShutdownKeepsLifecycleChildAliveTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(bugShutdownKeepsLifecycleChildAlive)
+      .expect(not(stoppedMaterializerReleasesLifecycleChild) and not(invariant))
 
   run bugLeakBufferOnPubSubCancelTest =
     initWith("dropHead")

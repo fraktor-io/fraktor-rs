@@ -30,12 +30,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::TestSink;
 use fraktor_stream_typed::materializer::{SystemMaterializer, TypedMaterializer};
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-
-fn dilated_secs(secs: u64) -> Duration {
-  TestTimeFactor::from_env().dilated(Duration::from_secs(secs))
-}
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
   let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
@@ -100,6 +95,6 @@ fn custom_guardian_create_custom_actor_level_materializer() {
   }));
 
   actor.tell("stop".to_owned());
-  probe.expect_message_within(dilated_secs(3), true);
+  probe.expect_message_within(Duration::from_secs(3), true);
   kit.shutdown_test_kit();
 }

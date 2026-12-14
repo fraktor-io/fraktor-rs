@@ -38,6 +38,21 @@ scenarios:
     - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::should_kill_streams_with_bound_actor_context
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-290
+  SCN-TMP-003:
+    quint_runs:
+    - boundMaterializerExplicitShutdownTest
+    quint_invariants:
+    - stoppedMaterializerReleasesLifecycleChild
+    quint_actions:
+    - boundMaterializerShutdown
+    mbt_replays:
+    - mbt-replays/stream-typed-materializer.json
+    rust_tests:
+    - crates/fraktor-stream-typed/tests/stream_typed_materializer_mbt_test.rs::stream_typed_materializer_replays_bound_abrupt_termination
+    - crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs::shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:147-152
+    - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448
   SCN-TMP-002:
     quint_runs:
     - pubSubSourceAndSinkDeliveryTest
@@ -81,6 +96,13 @@ negative_control_runs:
     breaks:
     - pubSubConservation
     mbt_excluded_reason: Broken mode. Stage 12A verifies the invariant violation with quint test and Apalache negative controls; Rust negative-control replay will be wired in Stage 12B-4 (#260).
+  bugShutdownKeepsLifecycleChildAliveTest:
+    ears_ids:
+    - EARS-TMP-005
+    breaks:
+    - stoppedMaterializerReleasesLifecycleChild
+    mbt_replays:
+    - mbt-replays/stream-typed-materializer-shutdown-keeps-lifecycle-child-alive.json
   bugReentrantDoubleAbruptTest:
     ears_ids:
     - EARS-TMP-004

@@ -24,6 +24,7 @@ extern crate fraktor_actor;
 
 use std::{
   collections::BTreeMap,
+  convert::Infallible,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -43,13 +44,8 @@ use fraktor_stream_kernel::kernel::{
   error::{AbruptTerminationError, StreamError},
 };
 use fraktor_stream_typed::materializer::TypedMaterializer;
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use serde::Deserialize;
-
-fn dilated_secs(secs: u64) -> Duration {
-  TestTimeFactor::from_env().dilated(Duration::from_secs(secs))
-}
 
 #[derive(Debug, Deserialize)]
 struct BigIntField {
@@ -72,6 +68,7 @@ struct TraceRow {
   bound_mat_active: bool,
   bound_running_streams: BigIntField,
   bound_streams_abruptly_failed: BigIntField,
+  bound_lifecycle_child_alive: bool,
   reentrant_double_abrupt: bool,
 }
 
@@ -82,7 +79,17 @@ struct ObservedState {
   bound_mat_active: bool,
   bound_running_streams: usize,
   bound_streams_abruptly_failed: usize,
+  bound_lifecycle_child_alive: bool,
   reentrant_double_abrupt: bool,
+}
+
+#[derive(Debug)]
+struct Divergence {
+  run: String,
+  step: usize,
+  action: String,
+  actual: ObservedState,
+  expected: ObservedState,
 }
 
 impl TraceRow {
@@ -93,6 +100,7 @@ impl TraceRow {
       bound_mat_active: self.bound_mat_active,
       bound_running_streams: self.bound_running_streams.as_usize(),
       bound_streams_abruptly_failed: self.bound_streams_abruptly_failed.as_usize(),
+      bound_lifecycle_child_alive: self.bound_lifecycle_child_alive,
       reentrant_double_abrupt: self.reentrant_double_abrupt,
     }
   }
@@ -132,12 +140,14 @@ struct Harness {
   kit: ActorTestKit,
   actor: ActorRef<ActorCmd>,
   bound_mat: TypedMaterializer,
+  lifecycle_child: ActorRef<Infallible>,
   actor_alive: Arc<AtomicBool>,
   abrupt_count: Arc<AtomicUsize>,
   materialized_total: usize,
   ack_probe: TestProbe<()>,
   stopped_probe: TestProbe<()>,
   abrupt_probe: TestProbe<()>,
+  lifecycle_probe: TestProbe<()>,
 }
 
 impl Harness {
@@ -147,6 +157,7 @@ impl Harness {
     let ack_probe = kit.create_test_probe::<()>();
     let stopped_probe = kit.create_test_probe::<()>();
     let abrupt_probe = kit.create_test_probe::<()>();
+    let lifecycle_probe = kit.create_test_probe::<()>();
 
     let ready_ref = ready_probe.actor_ref().clone();
     let ack_ref = ack_probe.actor_ref().clone();
@@ -159,10 +170,13 @@ impl Harness {
     let abrupt_count_actor = abrupt_count.clone();
     let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
     let mat_store = mat_slot.clone();
+    let child_slot: Arc<Mutex<Option<ActorRef<Infallible>>>> = Arc::new(Mutex::new(None));
+    let child_store = child_slot.clone();
 
     let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<ActorCmd>| {
       let mat = TypedMaterializer::from_context(context).expect("context-bound materializer");
       *mat_store.lock().expect("mat_store lock") = Some(mat.clone());
+      *child_store.lock().expect("child_store lock") = context.children().into_iter().next();
       ready_ref.tell(());
 
       let ack = ack_ref.clone();
@@ -196,18 +210,21 @@ impl Harness {
       )
     }));
 
-    ready_probe.expect_message_within(dilated_secs(3), ());
+    ready_probe.expect_message_within(Duration::from_secs(3), ());
     let bound_mat = mat_slot.lock().expect("mat_slot lock").clone().expect("bound materializer");
+    let lifecycle_child = child_slot.lock().expect("child_slot lock").clone().expect("lifecycle child");
     Self {
       kit,
       actor,
       bound_mat,
+      lifecycle_child,
       actor_alive,
       abrupt_count,
       materialized_total: 0,
       ack_probe,
       stopped_probe,
       abrupt_probe,
+      lifecycle_probe,
     }
   }
 
@@ -219,6 +236,7 @@ impl Harness {
       bound_mat_active: !self.bound_mat.is_shutdown(),
       bound_running_streams: self.bound_mat.retained_count(),
       bound_streams_abruptly_failed: failed,
+      bound_lifecycle_child_alive: self.lifecycle_child.classic_ref().is_some_and(|child| !child.is_terminated()),
       reentrant_double_abrupt: failed > self.materialized_total,
     }
   }
@@ -230,16 +248,24 @@ impl Harness {
     match action {
       | "materializeOnBoundActor" => {
         self.actor.tell(ActorCmd::Materialize);
-        self.ack_probe.expect_message_within(dilated_secs(3), ());
+        self.ack_probe.expect_message_within(Duration::from_secs(3), ());
         self.materialized_total += 1;
       },
       | "boundActorStops" | "bugKeepBoundStreamsAliveAfterActorStop" => {
         let active_before = self.bound_mat.retained_count();
         self.actor.tell(ActorCmd::Stop);
-        self.stopped_probe.expect_message_within(dilated_secs(3), ());
+        self.stopped_probe.expect_message_within(Duration::from_secs(3), ());
         for _ in 0..active_before {
-          self.abrupt_probe.expect_message_within(dilated_secs(3), ());
+          self.abrupt_probe.expect_message_within(Duration::from_secs(3), ());
         }
+      },
+      | "boundMaterializerShutdown" | "bugShutdownKeepsLifecycleChildAlive" => {
+        let active_before = self.bound_mat.retained_count();
+        self.bound_mat.shutdown();
+        for _ in 0..active_before {
+          self.abrupt_probe.expect_message_within(Duration::from_secs(3), ());
+        }
+        self.lifecycle_probe.expect_terminated_within(&self.lifecycle_child, Duration::from_secs(3));
       },
       | "reentrantStopIdempotent" | "bugReentrantDoubleAbrupt" => {
         self.bound_mat.shutdown();
@@ -253,20 +279,17 @@ impl Harness {
   }
 }
 
-fn replay_fixture(fixture_json: &str, name: &str) -> Result<(), String> {
+fn replay_fixture(fixture_json: &str, name: &str) -> Result<(), Divergence> {
   let runs: BTreeMap<String, Vec<TraceRow>> = serde_json::from_str(fixture_json).expect("valid trace JSON");
   for (run_name, rows) in runs {
     let mut harness = Harness::new(&format!("{name}_{run_name}"));
-    for (idx, row) in rows.iter().enumerate() {
+    for (step, row) in rows.iter().enumerate() {
       harness.apply(&row.action);
       let actual = harness.observe();
       let expected = row.expected();
       if actual != expected {
         harness.shutdown();
-        return Err(format!(
-          "run {run_name} step {idx} ({}) diverged: actual={actual:?} expected={expected:?}",
-          row.action
-        ));
+        return Err(Divergence { run: run_name, step, action: row.action.clone(), actual, expected });
       }
     }
     harness.shutdown();
@@ -277,31 +300,48 @@ fn replay_fixture(fixture_json: &str, name: &str) -> Result<(), String> {
 #[test]
 fn stream_typed_materializer_replays_bound_abrupt_termination() {
   let fixture = include_str!("stream_typed_materializer_traces.json");
-  if let Err(err) = replay_fixture(fixture, "Positive") {
-    panic!("positive MBT replay failed: {err}");
+  if let Err(divergence) = replay_fixture(fixture, "Positive") {
+    panic!("positive MBT replay failed: {divergence:?}");
   }
 }
 
 #[test]
 fn stream_typed_materializer_rejects_keeping_bound_streams_alive() {
   let fixture = include_str!("stream_typed_materializer_keep_bound_streams_alive_traces.json");
-  let err = replay_fixture(fixture, "NegKeepAlive")
+  let divergence = replay_fixture(fixture, "NegKeepAlive")
     .expect_err("negative control trace must diverge from real TypedMaterializer");
-  assert!(
-    err.contains("bugKeepBoundStreamsAliveAfterActorStop"),
-    "expected divergence at bugKeepBoundStreamsAliveAfterActorStop, got: {err}"
+  assert_eq!(
+    (divergence.run.as_str(), divergence.step),
+    ("bugKeepBoundStreamsAliveAfterActorStopTest", 2),
+    "{divergence:?}"
   );
-  assert!(err.contains("bound_mat_active: false"), "expected real bound_mat_active=false, got: {err}");
+  assert_eq!(divergence.action, "bugKeepBoundStreamsAliveAfterActorStop", "{divergence:?}");
+  assert!(divergence.expected.bound_mat_active, "{divergence:?}");
+  assert!(!divergence.actual.bound_mat_active, "{divergence:?}");
 }
 
 #[test]
 fn stream_typed_materializer_rejects_reentrant_double_abrupt() {
   let fixture = include_str!("stream_typed_materializer_reentrant_double_abrupt_traces.json");
-  let err = replay_fixture(fixture, "NegDoubleAbrupt")
+  let divergence = replay_fixture(fixture, "NegDoubleAbrupt")
     .expect_err("negative control trace must diverge from real TypedMaterializer");
-  assert!(err.contains("bugReentrantDoubleAbrupt"), "expected divergence at bugReentrantDoubleAbrupt, got: {err}");
-  assert!(
-    err.contains("bound_streams_abruptly_failed: 1"),
-    "expected real bound_streams_abruptly_failed=1, got: {err}"
+  assert_eq!((divergence.run.as_str(), divergence.step), ("bugReentrantDoubleAbruptTest", 3), "{divergence:?}");
+  assert_eq!(divergence.action, "bugReentrantDoubleAbrupt", "{divergence:?}");
+  assert_eq!(divergence.expected.bound_streams_abruptly_failed, 2, "{divergence:?}");
+  assert_eq!(divergence.actual.bound_streams_abruptly_failed, 1, "{divergence:?}");
+}
+
+#[test]
+fn stream_typed_materializer_rejects_shutdown_keeping_lifecycle_child_alive() {
+  let fixture = include_str!("stream_typed_materializer_shutdown_keeps_lifecycle_child_alive_traces.json");
+  let divergence = replay_fixture(fixture, "NegKeepChild")
+    .expect_err("negative control trace must diverge from real TypedMaterializer");
+  assert_eq!(
+    (divergence.run.as_str(), divergence.step),
+    ("bugShutdownKeepsLifecycleChildAliveTest", 2),
+    "{divergence:?}"
   );
+  assert_eq!(divergence.action, "bugShutdownKeepsLifecycleChildAlive", "{divergence:?}");
+  assert!(divergence.expected.bound_lifecycle_child_alive, "{divergence:?}");
+  assert!(!divergence.actual.bound_lifecycle_child_alive, "{divergence:?}");
 }

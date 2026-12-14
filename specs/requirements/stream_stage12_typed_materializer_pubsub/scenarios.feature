@@ -14,3 +14,9 @@
     前提 PubSub.source が Topic への購読を開始している
     もし 購読確定前後の発行・下流配送・ソースキャンセル・トピック停止後発行を順に実行する
     ならば キャンセル時にバッファは 0 になり全発行メッセージが配送・破棄・dead letters に過不足なく計上される
+
+  @SCN-TMP-003 @EARS-TMP-005 @status:reverse-draft
+  シナリオ: 所有アクターの動作中に shutdown したアクター束縛 Materializer が寿命管理用の子アクターを停止する
+    前提 typed ActorContext に束縛された Materializer 上でストリームが実行中である
+    もし 所有アクターを動かしたまま Materializer の shutdown を呼び、続けて再び shutdown を呼ぶ
+    ならば 実行中ストリームは 1 回だけ強制終了され、寿命管理用の子アクターは停止し、所有アクターは動作を続ける

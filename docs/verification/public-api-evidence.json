@@ -2072,11 +2072,13 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#materializeOnBoundActor",
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#boundActorStops",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#boundMaterializerShutdown",
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#reentrantStopIdempotent",
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#deadBoundActorStopsMaterializerAndStreams",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#stoppedMaterializerReleasesLifecycleChild",
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#noReentrantDoubleAbrupt"
     ],
-    "scope": "Typed SystemMaterializer extension registration, additional system materializers, and actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257)."
+    "scope": "Typed SystemMaterializer extension registration, additional system materializers, actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257), and explicit shutdown stopping the lifecycle actor (#310)."
   },
   "stream-virtual-publisher": {
     "mbt": [

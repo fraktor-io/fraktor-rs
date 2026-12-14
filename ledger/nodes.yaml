@@ -38684,6 +38684,13 @@ nodes:
   rust:
     crate: fraktor-stream-typed
     test_file: crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs
+    tests_not_counted:
+    - test: shutdown_stops_lifecycle_child_while_owning_actor_stays_alive
+      kind: auxiliary
+      reason: "Regression test added in #310: an explicit shutdown stops the lifecycle child while the owning actor keeps running (Materializer.scala:200-231). Not an upstream case."
+    - test: from_system_after_termination_returns_error
+      kind: auxiliary
+      reason: "Regression test added in #310: the first SystemMaterializer lookup after termination returns an error instead of panicking (Materializer.scala:259-295). Not an upstream case."
   goal: null
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   name: stream-typed:PubSubSpec

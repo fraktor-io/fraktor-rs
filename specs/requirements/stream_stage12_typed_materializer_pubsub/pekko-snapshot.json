@@ -40,6 +40,9 @@
     },
     "stream/src/main/scala/org/apache/pekko/stream/Materializer.scala": {
       "lines": 306
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala": {
+      "lines": 1037
     }
   },
   "ref": "v2.0.0"
