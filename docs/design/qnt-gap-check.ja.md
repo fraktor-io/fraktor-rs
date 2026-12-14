@@ -129,7 +129,7 @@ bug PR は自分の CI の run の URL を本文や台帳に書けない。push 
 
 対象はデフォルトブランチに向けた PR のうち、`Closes` 相当で同一リポジトリの `bug` issue を閉じるもの。issue ごとに、PR 本文の `MBT #番号` に書かれた対象 ID、`run` またはテスト名と、対象一覧の該当行を照合する。その行が指す `.qnt`、Rust の再生、または登録済みの再生 fixture に内容の追加・変更を求める。新しい bug は、対象行を差分に含める。無関係な仕様や、ファイルの削除と移動だけの変更は照合に通らない。
 
-例外は、`MBT 対象外 #番号` に #877 の C 区分に当たる理由を本文で示した場合に認める。製品コードの変更がない試験設定だけの修正や、状態を持たない関数の修正など、当該 PR に当てはまる理由を書く。CI は記載と参照を検査し、レビューで理由と経路の対応を読む。同じモデルの別の `run` やコメントだけを編集した差分を、ファイル単位の照合で取り違えることがあるため、本文には比較する状態や出力まで書く。 [#877 の C 区分](https://github.com/fraktor-io/fraktor-rs/issues/877)
+例外は、`MBT Exempt #<num>` に #877 の C 区分に当たる理由を英語で本文に示した場合に認める。製品コードの変更がない試験設定だけの修正や、状態を持たない関数の修正など、当該 PR に当てはまる理由を書く。CI は記載と参照を検査し、レビューで理由と経路の対応を読む。同じモデルの別の `run` やコメントだけを編集した差分を、ファイル単位の照合で取り違えることがあるため、本文には比較する状態や出力まで書く。 [#877 の C 区分](https://github.com/fraktor-io/fraktor-rs/issues/877)
 
 専用の軽い workflow を `pull_request` の `opened`、`reopened`、`synchronize`、`edited` で動かす。現在の `Main PR CI` に本文編集のトリガーを足すと、既存の必須チェックの結果を隠す問題が再発する。issue のラベルだけが変わる場合はこのトリガーでは起動しないので、報告期間は手動でも再評価できるようにする。 [現行の `Main PR CI`](../../.github/workflows/main-pr-ci.yml)、[Actions のイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
 
@@ -141,10 +141,10 @@ GitHub の読み取り権限で PR の本文と head を取得する。GraphQL �
 
 ```text
 MBT #708：bug-708
-MBT 対象外 #1068：期限の計算の溢れの直しで、状態を持たない（#877 の C 区分）
+MBT Exempt #1068: stateless deadline overflow fix (category C of #877)
 ```
 
-`MBT #番号` の後には、対象一覧の対象 ID、`run` 名、再生のテスト名（完全名か `::` 区切りの末尾）を空白か読点で区切って並べる。行の残りはすべて名前として読むので、説明は別の行に書く。指した対象はすべて、その issue 番号の行でなければならない。番号のない `MBT 対象外：` は「issue の参照がない」と報告する。
+`MBT #番号` の後には、対象一覧の対象 ID、`run` 名、再生のテスト名（完全名か `::` 区切りの末尾）を空白か読点で区切って並べる。行の残りはすべて名前として読むので、説明は別の行に書く。指した対象はすべて、その issue 番号の行でなければならない。番号のない `MBT Exempt:` は「issue の参照がない」と報告する。
 
 宣言は行頭か空白 3 個以内の位置に書く。箇条書きにもできる。HTML コメントと本文直下のコードフェンスの中は読み飛ばす。フェンスの開始行と終了行は、行頭に空白を 3 個まで置ける。終了行は、開始と同じ記号を開始以上の個数だけ並べる。終了行の記号の後には、空白かタブを置ける。
 
@@ -158,7 +158,7 @@ MBT 対象外 #1068：期限の計算の溢れの直しで、状態を持たな�
 
 本文、close 先（`excludeUserLinked: true`）、ラベルは、判定の前後に 2 回 GraphQL で読む。close 先とラベルを全件読めない場合、GraphQL のエラー、2 回の読み取りの不一致、起動時と違う head は、判定不能として報告する。マージキューでは、`base_sha..head_sha` の first-parent のコミットごとに、`headCommit` が一致するキューの項目から PR を決め、Git でそのコミットの親が前のコミットか `base_sha` であることを確かめる。最後の PR は ref の `pr-<番号>` と一致しなければならない。対応しないコミットがあれば判定不能とする。合っている PR ごとに、そのコミットの差分だけで判定するので、前の PR の `.qnt` の変更が後ろの bug PR を通すことはない。
 
-PR の run は、全履歴を読む前に `bug_pr_mbt.py triage` で振り分ける。PR の `bug` ラベル（run の起動時ではなく今の値）、PR が閉じる issue の `bug` ラベル、本文の `MBT #` と `MBT 対象外` の行のどれも無ければ、「対象外」と書いて全履歴の checkout の前に終わる。読めないときと振り分けが落ちたときは判定する。ジョブの `if` では閉じる issue のラベルを読めないので、ジョブそのものは走る。`merge_group` の run は振り分けずに判定する（#1453）。job は報告をサマリーに書き、充足しなくても成功で終わる。判定の途中で例外が出たときも、判定不能として報告する。必須にするときは `--enforce` を付ける。未充足なら終了コード 1、判定不能なら 2 で落ちる。本文を編集したときと、issue のラベルだけを変えたときは、PR の `Bug PR MBT` の最新の実行を再実行すれば、本文とラベルを読み直す。base を変えたときは run ができない（#1411）。キューに入ると、`merge_group` の run が今の main の上で判定する。main に入る前のブランチや過去の PR は、`gh workflow run ci.yml --ref <ブランチ> -f jobs=bug-pr-mbt -f pr_numbers="820 1075"` で判定できる。`python3 scripts/bug_pr_mbt_test.py` は、一時リポジトリのコミットと GitHub の偽の応答で、別経路の変更、別の PR の変更、取得の欠けなどの対照を再現する。
+PR の run は、全履歴を読む前に `bug_pr_mbt.py triage` で振り分ける。PR の `bug` ラベル（run の起動時ではなく今の値）、PR が閉じる issue の `bug` ラベル、本文の `MBT #` と `MBT Exempt` の行のどれも無ければ、「対象外」と書いて全履歴の checkout の前に終わる。読めないときと振り分けが落ちたときは判定する。ジョブの `if` では閉じる issue のラベルを読めないので、ジョブそのものは走る。`merge_group` の run は振り分けずに判定する（#1453）。job は報告をサマリーに書き、充足しなくても成功で終わる。判定の途中で例外が出たときも、判定不能として報告する。必須にするときは `--enforce` を付ける。未充足なら終了コード 1、判定不能なら 2 で落ちる。本文を編集したときと、issue のラベルだけを変えたときは、PR の `Bug PR MBT` の最新の実行を再実行すれば、本文とラベルを読み直す。base を変えたときは run ができない（#1411）。キューに入ると、`merge_group` の run が今の main の上で判定する。main に入る前のブランチや過去の PR は、`gh workflow run ci.yml --ref <ブランチ> -f jobs=bug-pr-mbt -f pr_numbers="820 1075"` で判定できる。`python3 scripts/bug_pr_mbt_test.py` は、一時リポジトリのコミットと GitHub の偽の応答で、別経路の変更、別の PR の変更、取得の欠けなどの対照を再現する。
 
 初期は PR の報告だけに出す。必須にする前に `merge_group` でも issue ラベルと本文を取り直し、各 PR の差分に対して同じ判定をする。現行のキューは複数 PR をまとめられるため、グループ全体の一つの差分を入力にすると、前の PR の `.qnt` 変更が別の bug PR を通してしまう。`MergeQueueEntry` の base・head とイベントの SHA を突き合わせ、グループに含まれる PR を解決できるか CI で試してから必須にする。外部 fork での読み取り権限と、本文・ラベル更新後の再評価も確認する。 [既存のキュー検査](../../.github/workflows/review-thread-resolution.yml)、[GitHub の merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
 

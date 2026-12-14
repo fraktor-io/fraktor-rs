@@ -11,7 +11,7 @@ The following two specs are not registered under `quint-verify/` and are not run
 
 Under Option D, the integrated model stays intact and CI verifies it through the substitute checks listed below.
 
-`APALACHE_EXEMPT_QNT_SPECS` in `scripts/check_mbt_gate_scan.py` exempts these two files from `UNREGISTERED_QNT` for `quint-verify/`. That exemption applies only while this document exists and cites both paths.
+`APALACHE_EXEMPT_QNT_SPECS` in `scripts/check_mbt_gate_scan.py` exempts these two files from `UNREGISTERED_QNT` for `quint-verify/`. Each spec is exempt independently only while this document exists and cites that spec's path.
 
 ## Why Apalache is not used
 
