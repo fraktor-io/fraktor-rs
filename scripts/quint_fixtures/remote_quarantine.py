@@ -16,6 +16,8 @@ FIXTURE = Fixture(
         "idleStopPreservesMarkerUntilRemovalTest",
         "harmlessAndControlReplyRulesTest",
         "parkedFrameUsesRemovedAssociationTest",
+        "unknownOriginIsDeliveredTest",
+        "removedAssociationRejectsInboundTest",
     ),
     fields=("association",),
     mutants=(
@@ -30,6 +32,7 @@ FIXTURE = Fixture(
                 "bugHandshakeErasesOldMarkerTest",
                 "bugReplyToQuarantineNoticeTest",
                 "bugRemoveBeforeUnusedDeadlineTest",
+                "bugAcceptInboundOnRemovedAssociationTest",
                 "bugCheckParkedFrameAgainstReplacementTest",
             ),
         ),

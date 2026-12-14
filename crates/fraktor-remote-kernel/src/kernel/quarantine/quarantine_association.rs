@@ -251,9 +251,10 @@ impl QuarantineAssociation {
     QuarantineSendOutcome::ControlSent
   }
 
-  /// Parks an inbound packet on the current association before `InboundQuarantineCheck`.
+  /// Parks an inbound packet on the current association before `InboundQuarantineCheck`,
+  /// rejecting it once the association has been removed from the registry.
   pub fn defer_inbound(&mut self, packet: InboundPacket) -> bool {
-    if self.parked_frame.is_some() {
+    if self.streams == QuarantineStreamState::Removed || self.parked_frame.is_some() {
       return false;
     }
     self.parked_frame = Some(InboundQuarantineEnvelope::current(packet));

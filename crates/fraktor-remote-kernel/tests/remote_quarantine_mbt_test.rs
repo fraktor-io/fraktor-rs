@@ -127,7 +127,10 @@ impl Harness {
       },
       | "sendProbe" => self.outcome = send_outcome_json(self.association.send_probe()),
       | "sendControl" => self.outcome = send_outcome_json(self.association.send_control()),
-      | "deferInbound" => assert!(self.association.defer_inbound(parse_packet(args[0]))),
+      | "deferInbound" | "deferInboundWith" => {
+        let accepted = self.association.defer_inbound(parse_packet(args[0]));
+        assert_eq!(accepted, self.association.parked_frame().is_some());
+      },
       | "checkInbound" | "checkInboundWith" => {
         let d = self.association.check_inbound().expect("parked frame exists");
         self.outcome = json!({
@@ -228,6 +231,14 @@ fn remote_quarantine_rejects_each_mutant() {
     ("bugReplyToQuarantineNoticeTest", 6, "checkInboundWith(BypassReplyRules)", "/outcome/value/replied", &f, &tr),
     ("bugRemoveBeforeUnusedDeadlineTest", 5, "removeWith(false)", "/streams/tag", &json!("Active"), &json!("Removed")),
     (
+      "bugAcceptInboundOnRemovedAssociationTest",
+      8,
+      "deferInboundWith(parkedPacket, true)",
+      "/frame/tag",
+      &json!("NoFrame"),
+      &json!("PendingFrame"),
+    ),
+    (
       "bugCheckParkedFrameAgainstReplacementTest",
       9,
       "checkInboundWith(UseReplacement)",
@@ -274,4 +285,28 @@ fn inbound_quarantine_check_suppresses_heartbeat_and_quarantined_replies_and_dro
   assert!(assoc.defer_inbound(InboundPacket::new(202, StreamId::Large, InboundPacketKind::Payload, false)));
   let allowed = assoc.check_inbound().expect("new uid checked");
   assert!(allowed.delivered() && !allowed.replied());
+}
+
+fn removed_association() -> QuarantineAssociation {
+  let mut assoc = QuarantineAssociation::default();
+  assert!(assoc.handshake(1) && assoc.request_quarantine(1, false));
+  assert_eq!(assoc.begin_notice(), Some((1, false)));
+  assert!(assoc.finish_notice() && assoc.tick_unused() && assoc.tick_unused() && assoc.remove_unused());
+  assert_eq!(assoc.streams(), QuarantineStreamState::Removed);
+  assoc
+}
+
+#[test]
+fn removed_association_rejects_inbound_packets() {
+  let packet = InboundPacket::new(1, StreamId::Ordinary, InboundPacketKind::Payload, false);
+  let mut removed = removed_association();
+  let accepted = removed.defer_inbound(packet);
+  let decision = removed.check_inbound();
+  assert!(!accepted && decision.is_none(), "removed association accepted={accepted} decision={decision:?}");
+
+  let mut recreated = removed_association();
+  let accepted = recreated.defer_inbound(packet);
+  assert!(recreated.recreate() && recreated.handshake(1));
+  let decision = recreated.check_inbound();
+  assert!(!accepted && decision.is_none(), "recreated association accepted={accepted} decision={decision:?}");
 }
