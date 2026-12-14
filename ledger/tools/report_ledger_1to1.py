@@ -70,20 +70,23 @@ REPORTS = (
         ("id",),
         (
             r"^#\s.*?判定済み\s+([\d,]+)\s+ノードの\s+v[\d.]+\s+再照合",
-            r"^#\s.*?v[\d.]+\s+[Rr]everification\s+of\s+([\d,]+)\s+[Jj]udged\s+[Nn]odes",
+            r"^#[ \t]+.*?v[\d.]+[ \t]+[Rr]everification[ \t]+of[ \t]+(\d[\d,]*)[ \t]+[Jj]udged[ \t]+[Nn]odes\b",
         ),
     ),
     Report(
         "docs/baseline/v2.0.0-missing-unported.md",
         (("id",),),
         ("id",),
-        (r"^#\s.*?unported\s+([\d,]+)\s+ノード", r"^#\s(?:.*?\s)?(\d[\d,]*)\s+[Uu]nported\s+[Nn]odes"),
+        (r"^#\s.*?unported\s+([\d,]+)\s+ノード", r"^#[ \t]+(?:.*?[ \t])?(\d[\d,]*)[ \t]+[Uu]nported[ \t]+[Nn]odes\b"),
     ),
     Report(
         "docs/baseline/v2.0.0-new-docs-tests.md",
         ((f"パス（{TAG}）", f"Path ({TAG})"),),
         (f"パス（{TAG}）", f"Path ({TAG})"),
-        (r"^#\s.*?docs のテスト\s+([\d,]+)\s+件", r"^#\s(?:.*?\s)?(?i:(\d[\d,]*)\s+(?:new\s+)?docs\s+tests)"),
+        (
+            r"^#\s.*?docs のテスト\s+([\d,]+)\s+件",
+            r"^#[ \t]+(?:.*?[ \t])?(?i:(\d[\d,]*)[ \t]+(?:new[ \t]+)?docs[ \t]+tests\b)",
+        ),
     ),
 )
 

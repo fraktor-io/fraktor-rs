@@ -402,7 +402,7 @@ def test_rows_without_a_leading_pipe_are_read_and_line_numbers_are_exact():
         print("20. 先頭の | を省いた行も読み、行番号はその行を指す")
 
 
-def reverification_en(declared="3", rows=None):
+def reverification_en(declared="3", rows=None, heading=None):
     rows = (
         [
             row("docs/src/test/A1.scala"),
@@ -413,15 +413,14 @@ def reverification_en(declared="3", rows=None):
         else rows
     )
     table = "| id | status | verified_against | Upstream v2.0.0 Path | Line Diff |\n|:---|:---|:---|:---|:---|\n"
-    return f"# docs/baseline — v2.0.0 Reverification of {declared} Judged Nodes\n\n{table}{''.join(rows)}"
+    title = heading or f"# docs/baseline — v2.0.0 Reverification of {declared} Judged Nodes"
+    return f"{title}\n\n{table}{''.join(rows)}"
 
 
-def missing_unported_en(declared="1", rows=None):
+def missing_unported_en(declared="1", rows=None, heading=None):
     rows = ["| `stream-tests/src/test/M1.scala` | Deleted | Evidence | do_not_port |\n"] if rows is None else rows
-    return (
-        f"# docs/baseline — {declared} Unported Nodes Missing from Upstream v2.0.0\n\n"
-        "| id (ledger) | Category | Evidence | Ledger |\n|:---|:---|:---|:---|\n" + "".join(rows)
-    )
+    title = heading or f"# docs/baseline — {declared} Unported Nodes Missing from Upstream v2.0.0"
+    return f"{title}\n\n| id (ledger) | Category | Evidence | Ledger |\n|:---|:---|:---|:---|\n" + "".join(rows)
 
 
 def new_docs_tests_en(declared="1", rows=None, heading=None, path_col="Path (v2.0.0)"):
@@ -508,6 +507,51 @@ def test_english_reports_fail_on_mismatch_and_malformed_inputs():
     print("22. English reports fail closed on count mismatch, bad column header, and malformed H1")
 
 
+def test_english_reports_reject_keyword_suffix_and_multiline_h1():
+    cases = (
+        (
+            "reverification suffix",
+            {"reverification": reverification_en(heading="# docs/baseline — v2.0.0 Reverification of 3 Judged NodesUnexpected")},
+        ),
+        (
+            "unported suffix",
+            {"missing_unported": missing_unported_en(heading="# docs/baseline — 1 Unported NodesUnexpected")},
+        ),
+        (
+            "new_docs_tests suffix",
+            {"new_docs_tests": new_docs_tests_en(heading="# docs/baseline — 1 New docs TestsUnexpected")},
+        ),
+        (
+            "reverification multiline",
+            {"reverification": reverification_en(heading="# Unrelated Heading\nv2.0.0 Reverification of 3 Judged Nodes")},
+        ),
+        (
+            "unported multiline",
+            {"missing_unported": missing_unported_en(heading="# Unrelated Heading\n1 Unported Nodes")},
+        ),
+        (
+            "new_docs_tests multiline",
+            {"new_docs_tests": new_docs_tests_en(heading="# Unrelated Heading\n1 New docs Tests")},
+        ),
+    )
+    for label, override in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            reports = {
+                "reverification": reverification_en(),
+                "missing_unported": missing_unported_en(),
+                "new_docs_tests": new_docs_tests_en(),
+                **override,
+            }
+            paths = build(Path(tmp), **reports)
+            try:
+                tool.violations(paths["root"], paths["ledger"])
+            except tool.ReportUnreadable:
+                pass
+            else:
+                raise AssertionError(f"accepted invalid English H1 ({label})")
+    print("23. English reports reject malformed keyword suffixes and multiline H1 declarations")
+
+
 def _args(paths):
     return _Args(paths["root"], paths["ledger"])
 
@@ -539,6 +583,7 @@ def main() -> int:
         test_rows_without_a_leading_pipe_are_read_and_line_numbers_are_exact,
         test_english_reports_pass,
         test_english_reports_fail_on_mismatch_and_malformed_inputs,
+        test_english_reports_reject_keyword_suffix_and_multiline_h1,
     ]
     failures = 0
     for test in tests:

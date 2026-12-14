@@ -1552,6 +1552,20 @@ def test_english_goal_document_passes():
             assert result["exit_code"] == 0, (label, result)
             print(f"{label}: exit_code =", result["exit_code"])
 
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ids = ["a/A.scala"]
+        ledger = ledger_yaml([(ids[0], "green", "G0z")])
+        doc = (
+            "# Goal G0z: Test goal\n\n"
+            "```markdown\n## Target Nodes\n\n| id |\n|---|\n| `bogus/X.scala` |\n```\n\n"
+            "## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        )
+        response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+        result = run_gate(root, response)
+        assert result["exit_code"] == 0, ("49c. fenced heading skipped before real heading", result)
+        print("49c. fenced heading skipped before real heading: exit_code =", result["exit_code"])
+
 
 def test_ja_companion_goal_path_is_rejected_and_ignored_in_glob():
     with tempfile.TemporaryDirectory() as temporary:
@@ -1576,6 +1590,18 @@ def test_invalid_or_missing_english_headings_fail():
         ("51b. wrong English H2 heading", english_goal_doc("G0z", ids, section="## Target Node")),
         ("51c. missing English H2 section", "# Goal G0z: Test goal\n\n| id |\n|---|\n| `a/A.scala` |\n"),
         ("51d. English H2 missing boundary", english_goal_doc("G0z", ids, section="## Target NodesOops")),
+        (
+            "51e. English H2 only inside backtick fence",
+            "# Goal G0z: Test goal\n\n```markdown\n## Target Nodes\n\n| id |\n|---|\n| `a/A.scala` |\n```\n",
+        ),
+        (
+            "51f. English H2 only inside tilde fence",
+            "# Goal G0z: Test goal\n\n~~~\n## Target Nodes\n\n| id |\n|---|\n| `a/A.scala` |\n~~~\n",
+        ),
+        (
+            "51g. Japanese H2 only inside fence",
+            "# ゴール G0z：テスト\n\n```markdown\n## 対象ノード\n\n| id |\n|---|\n| `a/A.scala` |\n```\n",
+        ),
     )
     for label, doc in cases:
         with tempfile.TemporaryDirectory() as temporary:

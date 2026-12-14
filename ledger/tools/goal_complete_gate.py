@@ -35,6 +35,7 @@ GOAL_PATH = re.compile(r"(?<![\w.-])docs/goals/[A-Za-z0-9_-]+\.md(?![\w./-])")
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
 GOAL_ID = re.compile(r"^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]")
 TARGET_SECTION_HEADING = re.compile(r"^## (?:対象ノード|Target Nodes(?=$|[\s（(]))")
+FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 TABLE_ID = re.compile(r"`([^`]+)`")
 FAIL_EXIT = 2
 
@@ -95,6 +96,29 @@ def goal_id_from_document(text: str) -> tuple[str | None, str]:
     return m.group(1), ""
 
 
+def _blank_fenced_lines(lines: list[str]) -> list[str]:
+    """コードブロック（``` と ~~~）の行を空行へ置き換える。"""
+    result: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in lines:
+        if not fence_char:
+            m = FENCE_OPEN.match(line)
+            if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                fence_char = m.group(1)[0]
+                fence_len = len(m.group(1))
+                result.append("")
+                continue
+            result.append(line)
+        else:
+            stripped = line.lstrip(" \t")
+            if stripped.startswith(fence_char * fence_len) and not stripped.strip(fence_char).strip():
+                fence_char = ""
+                fence_len = 0
+            result.append("")
+    return result
+
+
 def table_ids_from_document(text: str) -> tuple[list[str] | None, str]:
     """`## 対象ノード` 節内の最初の表の `id` 列を読む。見出し行で列位置を決める。
 
@@ -105,7 +129,7 @@ def table_ids_from_document(text: str) -> tuple[list[str] | None, str]:
     （空行・本文・`### ` 小見出し）が来たら表の終端として走査を止める。節内に
     別の表が続いても、その見出し行を対象ノード表のヘッダとして上書きしない。
     """
-    lines = text.splitlines()
+    lines = _blank_fenced_lines(text.splitlines())
     start = next((i for i, l in enumerate(lines) if TARGET_SECTION_HEADING.match(l)), None)
     if start is None:
         return None, "対象ノードの節が無い"
