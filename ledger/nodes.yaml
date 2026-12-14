@@ -7388,6 +7388,13 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_context_delegate_spec.rs
+    tests_not_counted:
+    - test: delegate_preserves_the_typed_failure_of_the_delegator_for_the_outer_supervisor
+      kind: auxiliary
+      reason: "Added by #311: a delegator's typed failure reaches the outer on_failure::<E> supervisor unchanged, as Pekko's delegate throws the delegator's exception itself (ActorContextImpl.scala:217-228). Not an upstream case."
+    - test: try_delegate_returns_the_typed_failure_of_the_delegator_to_the_caller
+      kind: auxiliary
+      reason: "Added by #311: the fallible try_delegate returns the delegator's typed ActorError to the caller. A Rust extension with no upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala
@@ -7617,6 +7624,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_ref_resolver_spec.rs
+    tests_not_counted:
+    - test: actor_ref_resolver_resolves_a_uid_fragment_written_in_bmp_decimal_digits
+      kind: auxiliary
+      reason: "Added by #311: a uid fragment in BMP decimal digits resolves through ActorPathUid::parse, as Java's Integer.parseInt reads them. Not an upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorRefSerializationSpec.scala

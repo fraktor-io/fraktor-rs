@@ -17,9 +17,12 @@
 // Ported from Pekko v2.0.0,
 // actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextDelegateSpec.scala.
 
+use std::{error::Error, fmt};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome};
@@ -118,4 +121,83 @@ fn publish_unhandled_message_to_event_stream_and_switch_to_delegator_behavior() 
 
   actor.tell(PingPongCommand::Ping);
   probe.expect_message(Event::ResponseFrom(BehaviorTag::PingTag, PingPongCommand::Ping));
+}
+
+#[derive(Debug)]
+struct DelegatedFailure;
+
+impl fmt::Display for DelegatedFailure {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("delegated failure")
+  }
+}
+
+impl Error for DelegatedFailure {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FailingCommand {
+  FailWhileInterpreting,
+  FailWhileStarting,
+  Probe,
+}
+
+fn failing_while_interpreting() -> Behavior<FailingCommand> {
+  Behaviors::try_receive(|_ctx, _msg| Err(ActorError::from(DelegatedFailure)))
+}
+
+fn failing_while_starting() -> Behavior<FailingCommand> {
+  Behaviors::try_setup(|_ctx| Err(ActorError::from(DelegatedFailure)))
+}
+
+fn fail_twice_then_probe_under_resume(kit: &ActorTestKit, caller: Behavior<FailingCommand>) {
+  let actor = kit.spawn(Behaviors::supervise(caller).on_failure::<DelegatedFailure>(SupervisorStrategy::resume()));
+  actor.tell(FailingCommand::FailWhileInterpreting);
+  actor.tell(FailingCommand::FailWhileStarting);
+  actor.tell(FailingCommand::Probe);
+}
+
+#[test]
+fn delegate_preserves_the_typed_failure_of_the_delegator_for_the_outer_supervisor() {
+  let kit = ActorTestKit::new("ActorContextDelegateSpec-typed-failure");
+  let probe = kit.create_test_probe::<&'static str>();
+  let monitor = probe.actor_ref().clone();
+  let caller = Behaviors::receive(move |ctx: &mut dyn ActorContext<FailingCommand>, msg| match msg {
+    | FailingCommand::FailWhileInterpreting => ctx.delegate(failing_while_interpreting(), msg),
+    | FailingCommand::FailWhileStarting => ctx.delegate(failing_while_starting(), msg),
+    | FailingCommand::Probe => {
+      monitor.tell("resumed");
+      Behaviors::same()
+    },
+  });
+
+  fail_twice_then_probe_under_resume(&kit, caller);
+
+  probe.expect_message("resumed");
+}
+
+#[test]
+fn try_delegate_returns_the_typed_failure_of_the_delegator_to_the_caller() {
+  let kit = ActorTestKit::new("ActorContextDelegateSpec-try-delegate");
+  let probe = kit.create_test_probe::<&'static str>();
+  let monitor = probe.actor_ref().clone();
+  let caller = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<FailingCommand>, msg| match msg {
+    | FailingCommand::FailWhileInterpreting => {
+      let failure = ctx.try_delegate(failing_while_interpreting(), msg).expect_err("interpreting fails");
+      assert!(failure.is::<DelegatedFailure>());
+      Err(failure)
+    },
+    | FailingCommand::FailWhileStarting => {
+      let failure = ctx.try_delegate(failing_while_starting(), msg).expect_err("starting fails");
+      assert!(failure.is::<DelegatedFailure>());
+      Err(failure)
+    },
+    | FailingCommand::Probe => {
+      monitor.tell("resumed");
+      Ok(Behaviors::same())
+    },
+  });
+
+  fail_twice_then_probe_under_resume(&kit, caller);
+
+  probe.expect_message("resumed");
 }

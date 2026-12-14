@@ -19,19 +19,22 @@
 //! `ActorRefResolver` (#264).
 
 use std::{
+  error::Error,
+  fmt,
   panic::{self, AssertUnwindSafe},
   sync::Arc,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
   adapter::ClassicActorRefOps,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, FishingOutcome};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, FishingOutcome};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -63,7 +66,7 @@ struct Row {
   state: Observed,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct Diverged {
   step: String,
   model: Observed,
@@ -75,18 +78,37 @@ enum Command {
   Ping,
   Pong,
   UnPingable,
+  Fail,
+  Identify,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tag {
   Ping,
   Pong,
+  Failing,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Event {
   ResponseFrom(Tag, Command),
   ForwardTo(Tag),
+  Identified(Tag),
+}
+
+#[derive(Debug)]
+struct DelegatedFailure;
+
+impl fmt::Display for DelegatedFailure {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("delegated failure")
+  }
+}
+
+impl Error for DelegatedFailure {}
+
+fn failing() -> Behavior<Command> {
+  Behaviors::try_receive(|_ctx, _msg| Err(ActorError::from(DelegatedFailure)))
 }
 
 fn ping(monitor: ActorRef<Event>) -> Behavior<Command> {
@@ -100,6 +122,14 @@ fn ping(monitor: ActorRef<Event>) -> Behavior<Command> {
       Some(ctx.delegate(pong(monitor.clone()), Command::Pong))
     },
     | Command::UnPingable => None,
+    | Command::Fail => {
+      monitor.tell(Event::ForwardTo(Tag::Failing));
+      Some(ctx.delegate(failing(), Command::Fail))
+    },
+    | Command::Identify => {
+      monitor.tell(Event::Identified(Tag::Ping));
+      Some(Behaviors::same())
+    },
   })
 }
 
@@ -117,7 +147,45 @@ fn pong(monitor: ActorRef<Event>) -> Behavior<Command> {
       monitor.tell(Event::ForwardTo(Tag::Ping));
       ctx.delegate(ping(monitor.clone()), Command::UnPingable)
     },
+    | Command::Fail => {
+      monitor.tell(Event::ForwardTo(Tag::Failing));
+      ctx.delegate(failing(), Command::Fail)
+    },
+    | Command::Identify => {
+      monitor.tell(Event::Identified(Tag::Pong));
+      Behaviors::same()
+    },
   })
+}
+
+fn active_behavior(actor: &ActorRef<Command>, events: &TestProbe<Event>) -> String {
+  actor.tell(Command::Identify);
+  match panic::catch_unwind(AssertUnwindSafe(|| events.receive_message())) {
+    | Ok(Event::Identified(Tag::Ping)) => String::from("Ping"),
+    | Ok(Event::Identified(Tag::Pong)) => String::from("Pong"),
+    | Ok(other) => panic!("expected the active behavior to identify itself, got {other:?}"),
+    | Err(_) => String::from("Stopped"),
+  }
+}
+
+fn observed(
+  active_behavior: &str,
+  last_event: &str,
+  unhandled_count: i64,
+  last_serialized: &str,
+  last_resolved: &str,
+) -> Observed {
+  Observed {
+    active_behavior: String::from(active_behavior),
+    last_event: String::from(last_event),
+    unhandled_count: ItfInt::of(unhandled_count),
+    last_serialized: String::from(last_serialized),
+    last_resolved: String::from(last_resolved),
+  }
+}
+
+fn diverged(step: &str, model: Observed, actor: Observed) -> Result<(), Box<Diverged>> {
+  Err(Box::new(Diverged { step: String::from(step), model, actor }))
 }
 
 fn runs(json: &str) -> Vec<(String, Vec<Row>)> {
@@ -132,7 +200,15 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
   let events = kit.create_test_probe::<Event>();
   let unhandled = kit.create_unhandled_message_probe();
   let monitor = events.actor_ref().clone();
-  let actor = kit.spawn(Behaviors::setup(move |_ctx| ping(monitor.clone())));
+  let behavior = Behaviors::setup(move |_ctx| ping(monitor.clone()));
+  // A supervised actor publishes its unhandled messages in an erased envelope
+  // that `with_message::<Command>` cannot read, so only a run that fails a
+  // delegator runs under the supervisor that resumes on the delegator's error.
+  let actor = if rows.iter().any(|row| row.action == "delegateFailingFromPing") {
+    kit.spawn(Behaviors::supervise(behavior).on_failure::<DelegatedFailure>(SupervisorStrategy::resume()))
+  } else {
+    kit.spawn(behavior)
+  };
 
   let system1 = ActorSystem::new(Behaviors::empty::<String>(), "sys1", Arc::new(ChannelBoundary::new()));
   let system2 = ActorSystem::new(Behaviors::empty::<String>(), "sys2", Arc::new(ChannelBoundary::new()));
@@ -141,13 +217,7 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
   let mut saved_serialized = String::new();
 
   let mut unhandled_total: i64 = 0;
-  let mut state = Observed {
-    active_behavior: String::from("Ping"),
-    last_event: String::from("None"),
-    unhandled_count: ItfInt::of(0),
-    last_serialized: String::from("None"),
-    last_resolved: String::from("None"),
-  };
+  let mut state = observed(&active_behavior(&actor, &events), "None", 0, "None", "None");
 
   let mut result = Ok(());
   for row in &rows {
@@ -157,20 +227,20 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
         actor.tell(Command::Pong);
         events.expect_message(Event::ForwardTo(Tag::Pong));
         events.expect_message(Event::ResponseFrom(Tag::Pong, Command::Pong));
-        state.active_behavior = String::from("Pong");
+        state.active_behavior = active_behavior(&actor, &events);
         state.last_event = String::from("ResponseFromPong");
       },
       | "handlePongInPong" => {
         actor.tell(Command::Pong);
         events.expect_message(Event::ResponseFrom(Tag::Pong, Command::Pong));
-        state.active_behavior = String::from("Pong");
+        state.active_behavior = active_behavior(&actor, &events);
         state.last_event = String::from("ResponseFromPong");
       },
       | "delegatePingFromPong" => {
         actor.tell(Command::Ping);
         events.expect_message(Event::ForwardTo(Tag::Ping));
         events.expect_message(Event::ResponseFrom(Tag::Ping, Command::Ping));
-        state.active_behavior = String::from("Ping");
+        state.active_behavior = active_behavior(&actor, &events);
         state.last_event = String::from("ResponseFromPing");
       },
       | "delegateUnPingableFromPong" => {
@@ -184,14 +254,20 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Diverged>> {
           }
         });
         unhandled_total += i64::try_from(fished.len()).expect("fished count fits i64");
-        state.active_behavior = String::from("Ping");
+        state.active_behavior = active_behavior(&actor, &events);
         state.last_event = String::from("ForwardToPing");
         state.unhandled_count = ItfInt::of(unhandled_total);
+      },
+      | "delegateFailingFromPing" => {
+        actor.tell(Command::Fail);
+        events.expect_message(Event::ForwardTo(Tag::Failing));
+        state.active_behavior = active_behavior(&actor, &events);
+        state.last_event = String::from("ForwardToFailing");
       },
       | "handlePingInPing" => {
         actor.tell(Command::Ping);
         events.expect_message(Event::ResponseFrom(Tag::Ping, Command::Ping));
-        state.active_behavior = String::from("Ping");
+        state.active_behavior = active_behavior(&actor, &events);
         state.last_event = String::from("ResponseFromPing");
       },
       | "serializeSameSystemRef" => {
@@ -248,29 +324,73 @@ fn typed_context_delegate_resolver_replays_the_selected_runs() {
   }
 }
 
+fn only_run(json: &str) -> (String, Vec<Row>) {
+  let mut traces = runs(json);
+  assert_eq!(traces.len(), 1, "a mutant fixture holds the one run it breaks");
+  traces.remove(0)
+}
+
 #[test]
 fn typed_context_delegate_resolver_rejects_same_keeps_caller() {
-  let traces = runs(include_str!("typed_context_delegate_resolver_same_keeps_caller_traces.json"));
-  assert!(!traces.is_empty());
-  for (name, rows) in traces {
-    assert!(replay(&name, rows).is_err(), "mutant run {name} must diverge from real ActorContext::delegate");
-  }
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_same_keeps_caller_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "delegatePongFromPing",
+      observed("Ping", "ResponseFromPong", 0, "None", "None"),
+      observed("Pong", "ResponseFromPong", 0, "None", "None"),
+    ),
+  );
 }
 
 #[test]
 fn typed_context_delegate_resolver_rejects_unhandled_skips_event() {
-  let traces = runs(include_str!("typed_context_delegate_resolver_unhandled_skips_event_traces.json"));
-  assert!(!traces.is_empty());
-  for (name, rows) in traces {
-    assert!(replay(&name, rows).is_err(), "mutant run {name} must diverge from real ActorContext::delegate");
-  }
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_unhandled_skips_event_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "delegateUnPingableFromPong",
+      observed("Ping", "ForwardToPing", 0, "None", "None"),
+      observed("Ping", "ForwardToPing", 1, "None", "None"),
+    ),
+  );
+}
+
+#[test]
+fn typed_context_delegate_resolver_rejects_unhandled_keeps_caller() {
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_unhandled_keeps_caller_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "delegateUnPingableFromPong",
+      observed("Pong", "ForwardToPing", 1, "None", "None"),
+      observed("Ping", "ForwardToPing", 1, "None", "None"),
+    ),
+  );
+}
+
+#[test]
+fn typed_context_delegate_resolver_rejects_failure_loses_type() {
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_failure_loses_type_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "delegateFailingFromPing",
+      observed("Stopped", "ForwardToFailing", 0, "None", "None"),
+      observed("Ping", "ForwardToFailing", 0, "None", "None"),
+    ),
+  );
 }
 
 #[test]
 fn typed_context_delegate_resolver_rejects_allows_foreign_cell() {
-  let traces = runs(include_str!("typed_context_delegate_resolver_allows_foreign_cell_traces.json"));
-  assert!(!traces.is_empty());
-  for (name, rows) in traces {
-    assert!(replay(&name, rows).is_err(), "mutant run {name} must diverge from real ActorRefResolver");
-  }
+  let (name, rows) = only_run(include_str!("typed_context_delegate_resolver_allows_foreign_cell_traces.json"));
+  assert_eq!(
+    replay(&name, rows),
+    diverged(
+      "serializeForeignCellRef",
+      observed("Ping", "None", 0, "Sys2", "Ref1"),
+      observed("Ping", "None", 0, "Rejected", "Ref1"),
+    ),
+  );
 }

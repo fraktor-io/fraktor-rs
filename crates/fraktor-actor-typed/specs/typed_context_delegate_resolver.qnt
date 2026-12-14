@@ -2,17 +2,22 @@
 // (#264, mirroring Apache Pekko v2.0.0 `ActorContextDelegateSpec` and
 // `ActorRefResolverSpec`).
 //
-// Verifies three invariants:
+// Verifies four invariants:
 //   1. `delegateSameSwitchesToDelegator`: when `delegate` interprets a message
 //      and the delegator returns `Behaviors::same()`, the active behavior
 //      switches to the started delegator.
 //   2. `delegateUnhandledPublishesAndSwitches`: when `delegate` interprets a
 //      message and the delegator returns `Behaviors::unhandled()`, an
 //      `UnhandledMessage` event is published and the active behavior switches
-//      to the started delegator.
+//      to the started delegator, so the actor that forwarded to Ping is Ping.
 //   3. `foreignCellSerializationRejected`: `ActorRefResolver` rejects
 //      serializing an `ActorRef` backed by a foreign system's actor cell,
 //      while allowing a cell-less `MinimalActorRef`.
+//   4. `delegateFailureResumesTypedSupervisor`: when the delegator fails with
+//      a typed error, the failure reaches the outer supervisor as that type,
+//      so `on_failure::<E>(resume)` keeps the caller behavior running instead
+//      of stopping the actor (#311). Pekko throws the delegator's exception
+//      itself; the Rust path must not turn it into a panic of another type.
 module typed_context_delegate_resolver {
   var activeBehavior: str
   var lastEvent: str
@@ -76,14 +81,31 @@ module typed_context_delegate_resolver {
   action delegateUnPingableFromPong = all {
     activeBehavior == "Pong",
     val unhandledDelta = 1
+    val unhandledDestination = "Ping"
     all {
-      activeBehavior' = "Ping",
+      activeBehavior' = unhandledDestination,
       lastEvent' = "ForwardToPing",
       unhandledCount' = unhandledCount + unhandledDelta,
       lastSerialized' = lastSerialized,
       lastResolved' = lastResolved,
       delegateSameBroken' = delegateSameBroken,
       unhandledSkipped' = (unhandledDelta == 0),
+      foreignCellAccepted' = foreignCellAccepted,
+    },
+  }
+
+  action delegateFailingFromPing = all {
+    activeBehavior == "Ping",
+    val failurePayload = "DelegatedFailure"
+    val supervisorMatches = (failurePayload == "DelegatedFailure")
+    all {
+      activeBehavior' = if (supervisorMatches) activeBehavior else "Stopped",
+      lastEvent' = "ForwardToFailing",
+      unhandledCount' = unhandledCount,
+      lastSerialized' = lastSerialized,
+      lastResolved' = lastResolved,
+      delegateSameBroken' = delegateSameBroken,
+      unhandledSkipped' = unhandledSkipped,
       foreignCellAccepted' = foreignCellAccepted,
     },
   }
@@ -164,6 +186,7 @@ module typed_context_delegate_resolver {
     handlePongInPong,
     delegatePingFromPong,
     delegateUnPingableFromPong,
+    delegateFailingFromPing,
     handlePingInPing,
     serializeSameSystemRef,
     resolveSameSystemRef,
@@ -173,12 +196,17 @@ module typed_context_delegate_resolver {
   }
 
   val delegateSameSwitchesToDelegator = not(delegateSameBroken)
-  val delegateUnhandledPublishesAndSwitches = not(unhandledSkipped) and unhandledCount >= 0
+  val delegateUnhandledPublishesAndSwitches =
+    not(unhandledSkipped)
+      and unhandledCount >= 0
+      and (lastEvent == "ForwardToPing" implies activeBehavior == "Ping")
   val foreignCellSerializationRejected = not(foreignCellAccepted)
+  val delegateFailureResumesTypedSupervisor = activeBehavior != "Stopped"
   val invariant =
     delegateSameSwitchesToDelegator
       and delegateUnhandledPublishesAndSwitches
       and foreignCellSerializationRejected
+      and delegateFailureResumesTypedSupervisor
 
   run delegateSameImmediateTest =
     init
@@ -198,6 +226,12 @@ module typed_context_delegate_resolver {
       .then(delegateUnPingableFromPong)
       .then(handlePingInPing)
       .expect(activeBehavior == "Ping" and lastEvent == "ResponseFromPing" and unhandledCount == 1 and invariant)
+
+  run delegateFailureResumeTest =
+    init
+      .then(delegateFailingFromPing)
+      .then(delegatePongFromPing)
+      .expect(activeBehavior == "Pong" and lastEvent == "ResponseFromPong" and unhandledCount == 0 and invariant)
 
   run resolverOriginAndMinimalTest =
     init

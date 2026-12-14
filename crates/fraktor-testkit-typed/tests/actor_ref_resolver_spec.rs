@@ -58,3 +58,25 @@ fn actor_ref_resolver_should_not_allow_serialization_of_ref_originating_from_oth
   drop(system1.terminate());
   drop(system2.terminate());
 }
+
+#[test]
+fn actor_ref_resolver_resolves_a_uid_fragment_written_in_bmp_decimal_digits() {
+  let system = ActorSystem::new(Behaviors::empty::<String>(), "sys1", Arc::new(ChannelBoundary::new()));
+  let reference = system.system_actor_of(Behaviors::empty::<String>(), "ref1").expect("ref1 starts");
+  let resolver = ActorRefResolver::get(&system);
+  let serialized = resolver.to_serialization_format(&reference);
+  let (path, uid) = serialized.split_once('#').expect("a live ref carries a uid fragment");
+  let fullwidth_uid: String = uid
+    .chars()
+    .map(|ch| match ch.to_digit(10) {
+      | Some(digit) => char::from_u32(0xFF10 + digit).expect("fullwidth digit"),
+      | None => ch,
+    })
+    .collect();
+  assert_ne!(fullwidth_uid, uid);
+
+  let resolved = resolver.resolve_actor_ref::<String>(&format!("{path}#{fullwidth_uid}"));
+
+  assert_eq!(resolved, reference);
+  drop(system.terminate());
+}

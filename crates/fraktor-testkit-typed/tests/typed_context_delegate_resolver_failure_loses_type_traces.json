@@ -1,0 +1,3 @@
+{
+"delegateFailureResumeTest":[{"action":"init","activeBehavior":"Ping","lastEvent":"None","unhandledCount":{"#bigint":"0"},"lastSerialized":"None","lastResolved":"None"},{"action":"delegateFailingFromPing","activeBehavior":"Stopped","lastEvent":"ForwardToFailing","unhandledCount":{"#bigint":"0"},"lastSerialized":"None","lastResolved":"None"}]
+}
