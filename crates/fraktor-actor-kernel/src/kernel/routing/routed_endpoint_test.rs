@@ -15,3 +15,5 @@
 // This file has been modified from the Apache Pekko original.
 
 mod routed_endpoint_mbt_test;
+#[cfg(feature = "blocking-api")]
+mod router_delivery_paths_mbt_test;

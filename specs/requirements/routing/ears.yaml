@@ -234,3 +234,19 @@ requirements:
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:172-183
+  - id: EARS-ROU-028
+    parent: SRS-ROU-009
+    pattern: event_driven
+    text: 停止済み routee と生存 routee を含む ScatterGatherFirstCompleted グループが Broadcast を ask で受け取ったとき、システムは生存 routee からの応答を ask の呼び出し元へ返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
+  - id: EARS-ROU-029
+    parent: SRS-ROU-009
+    pattern: event_driven
+    text: NoRouter.props で生成したアクターへメッセージを連続送信したとき、システムは各メッセージを送信した順に routee アクターへ配送しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94-112
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:222-235

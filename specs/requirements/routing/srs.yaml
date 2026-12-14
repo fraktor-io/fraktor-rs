@@ -100,3 +100,13 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:147-183
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-317
+  - id: SRS-ROU-009
+    parent: SRS-ROU-000
+    title: ScatterGather グループの Broadcast ask と NoRouter 接続の配送
+    description: 停止済み routee を含む ScatterGatherFirstCompleted グループへの Broadcast ask で生存 routee の応答を受け、NoRouter.props で生成したアクターへの送信を送信順に配送すること。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
+      - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94-112
+      - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
+      - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:222-235

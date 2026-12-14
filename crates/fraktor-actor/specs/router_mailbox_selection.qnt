@@ -159,4 +159,47 @@ module router_mailbox_selection {
 
   run refusedRouteeLeavesNoPoolTest =
     init.then(cases.length().reps(_ => step.expect(invariant and refusedRouteeLeavesNoPool))).expect(complete)
+
+  // --- Negative control tests (each mutant violates invariant) ---
+
+  run bugDropHeadMailboxTest =
+    init
+      .then(withoutHeadMailbox)
+      .expect(not(invariant))
+
+  run bugSkipHeadCheckTest =
+    init
+      .then(5.reps(_ => step))
+      .then(withoutHeadCheck)
+      .expect(not(invariant))
+
+  run bugSkipRouteeDispatcherCheckTest =
+    init
+      .then(6.reps(_ => step))
+      .then(withoutRouteeDispatcherCheck)
+      .expect(not(invariant))
+
+  run bugSkipRouteeActorCheckTest =
+    init
+      .then(7.reps(_ => step))
+      .then(withoutRouteeActorCheck)
+      .expect(not(invariant))
+
+  run bugDropRefusedRouteeTest =
+    init
+      .then(10.reps(_ => step))
+      .then(withRefusedRouteeDropped)
+      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
+
+  run bugIgnoreGrowthRefusalTest =
+    init
+      .then(12.reps(_ => step))
+      .then(withGrowthRefusalIgnored)
+      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
+
+  run bugUnwindRefusedRouteeQueueTest =
+    init
+      .then(13.reps(_ => step))
+      .then(withRefusedRouteeQueueUnwound)
+      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
 }

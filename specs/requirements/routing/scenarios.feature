@@ -153,3 +153,15 @@
     もし 先頭 routee に Kill を送る
     ならば 試験アクターがその routee の ActorKilledException を戦略から1回受け取る
     かつ ヘッドの親がヘッドを発生元とする ActorKilledException を1件記録する
+
+  @SCN-ROU-020 @EARS-ROU-028 @status:reverse-draft
+  シナリオ: 停止済み routee を含む ScatterGather グループへの Broadcast ask は生存 routee の応答を返す
+    前提 routee 1 と routee 14 を持つ ScatterGatherFirstCompleted グループが稼働している
+    もし Broadcast で routee 1 を停止したあとに Broadcast を ask で送る
+    ならば routee 1 は停止し、生存している routee 14 からの応答 14 が返る
+
+  @SCN-ROU-021 @EARS-ROU-029 @status:reverse-draft
+  シナリオ: NoRouter 接続へ送ったメッセージは送信順に routee アクターへ届く
+    前提 NoRouter.props で生成したアクターがある
+    もし hello と end をこの順に送る
+    ならば routee アクターへ hello・end がこの順に届く
