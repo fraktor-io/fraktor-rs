@@ -6980,6 +6980,8 @@ pub type fraktor_actor_kernel::kernel::actor::extension::ExtensionId::Ext	gap-ac
 pub type fraktor_actor_kernel::kernel::actor::logging::Mdc = BTreeMap<String, MdcValue>	gap-actor-event
 pub type fraktor_actor_kernel::kernel::actor::test_support::FsmDataCloner<D> = Arc<dyn Fn(&D) -> Arc<dyn Any + Send + Sync> + Send + Sync>	gap-actor-executor
 pub type fraktor_actor_kernel::kernel::collections::index::ConcurrentMultiMap<K, V> = Index<K, V>	gap-collections
+pub type fraktor_actor_kernel::kernel::sync::Arc<T> = portable_atomic_util::Arc<T>	target-portable-arc-alias
+pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portable-arc-alias
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports
 pub type fraktor_actor_port::DeadlineDecision = Box<dyn FnOnce() -> Option<DeadlineJob> + Send>	gap-ports
 pub type fraktor_actor_port::DeadlineJob = Box<dyn FnOnce() + Send>	gap-ports

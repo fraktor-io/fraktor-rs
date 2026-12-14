@@ -21,9 +21,6 @@ fraktor-actor-typed = { path = "../crates/fraktor-actor-typed", optional = true 
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
 
-[target.'cfg(not(target_has_atomic = "ptr"))'.dependencies]
-portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"] }
-
 [dev-dependencies]
 fraktor-actor = { path = "../crates/fraktor-actor" }
 fraktor-actor-adaptor-std = { path = "../crates/fraktor-actor-adaptor-std" }
