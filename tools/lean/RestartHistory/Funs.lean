@@ -6766,6 +6766,17 @@ def routing.consistent_hash_ring.ConsistentHashRing.clockwise_index
     then ok (some search_pos)
     else ok (some 0#usize)
 
+/-- [fraktor_actor_kernel_domain::routing::effective_pool_size_change::effective_pool_size_change]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs', lines 34:0-38:1
+    Visibility: public -/
+def routing.effective_pool_size_change.effective_pool_size_change
+  (current_size : Std.I32) (change : Std.I32) : Result Std.I32 := do
+  let requested ← lift (core.num.I32.wrapping_add current_size change)
+  let target ← if requested < 1#i32
+                 then ok 1#i32
+                 else ok requested
+  ok (core.num.I32.wrapping_sub target current_size)
+
 /-- [fraktor_actor_kernel_domain::routing::mailbox_depth::UNCOUNTED_SCORE]
     Source: 'crates/fraktor-actor-kernel-domain/src/routing/mailbox_depth.rs', lines 25:0-25:42 -/
 @[global_simps, irreducible]

@@ -1242,6 +1242,20 @@
     ],
     "scope": "router の種類の組ごとに、withFallback が下を取る・上を保つ・未設定を補う・hash mapping を取る・拒否するのどれになるかを証明する。"
   },
+  "router-pool-size-change": {
+    "lean": [
+      "tools/lean/RouterManagement/Proofs.lean#effective_pool_size_change_refines",
+      "tools/lean/RouterManagement/Proofs.lean#effective_pool_size_change_keeps_one_routee",
+      "tools/lean/RouterManagement/Proofs.lean#empty_pool_gains_one_routee"
+    ],
+    "mbt": [
+      "router-management"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/router_management.qnt#invariant"
+    ],
+    "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
+  },
   "selection-anchor": {
     "lean": [
       "tools/lean/SelectionAnchor/Proofs.lean#for_relative_refines",

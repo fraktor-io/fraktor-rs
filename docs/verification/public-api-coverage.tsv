@@ -268,6 +268,7 @@ pub const fn fraktor_actor_kernel_domain::routing::TailChoppingSchedule::routee_
 pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::highest_utilization(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::new(start_nanos: u64, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_kernel_domain::routing::UnderutilizationSnapshot::start_nanos(&self) -> u64	data-value
+pub const fn fraktor_actor_kernel_domain::routing::effective_pool_size_change(current_size: i32, change: i32) -> i32	router-pool-size-change
 pub const fn fraktor_actor_kernel_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::is_failed(self) -> bool	hook-failed
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome

@@ -9,10 +9,14 @@ FIXTURE = actor_fixture(
         "singleDuplicatedChildShrinkTest",
         "duplicateExternalShrinkTest",
         "shrinkClampToOneTest",
+        "emptyPoolZeroChangeTest",
+        "emptyPoolNegativeChangeTest",
     ),
     fields=("pool",),
     mutants=(
         Mutant("positional_keep_prefix", (), ("positionalKeepPrefixTest",)),
         Mutant("stop_external_routee", (), ("stopExternalRouteeTest",)),
+        Mutant("skip_empty_pool_growth", (), ("skipEmptyPoolGrowthTest",)),
+        Mutant("immediate_stop", (), ("immediateStopTest",)),
     ),
 )

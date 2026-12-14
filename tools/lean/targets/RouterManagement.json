@@ -1,0 +1,14 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/routing/effective_pool_size_change.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/RouterManagement.lean",
+    "tools/lean/RouterManagement/*"
+  ],
+  "axioms_file": "RouterManagement/Axioms.lean",
+  "extract": null
+}

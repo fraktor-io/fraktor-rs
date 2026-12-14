@@ -21,6 +21,7 @@
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -31,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, ActorCreationError, DeadLetter, GroupRouterConfig, PoisonPill, PoolKind, Props, RouterConfig,
-  Terminated, UnhandledMessage,
+  SchedulerSettings, SuppressedDeadLetter, Terminated, UnhandledMessage,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
@@ -39,8 +40,82 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Routee, Routees};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::Clock;
 fn new_system(name: &str) -> ActorSystem {
   ActorSystem::new(name, Arc::new(ChannelBoundary::new()))
+}
+
+const TICK: Duration = Duration::from_millis(10);
+
+/// The delay of `RoutedActorCell.stopIfChild` before a removed child's
+/// `PoisonPill` (`routing/RoutedActorCell.scala:108`).
+const ROUTEE_STOP_DELAY: Duration = Duration::from_millis(100);
+
+struct ManualClock {
+  nanos: AtomicU64,
+}
+
+impl Clock for ManualClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.nanos.load(Ordering::Acquire))
+  }
+}
+
+/// A system whose scheduler runs on a clock only the test moves.
+fn new_manual_clock_system(name: &str) -> (ActorSystem, Arc<ManualClock>) {
+  let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(64));
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  let clock = Arc::new(ManualClock { nanos: AtomicU64::new(0) });
+  system.set_clock(Arc::clone(&clock) as Arc<dyn Clock>);
+  (system, clock)
+}
+
+/// Moves the manual clock on by `total`, firing the scheduler's due work and
+/// delivering what it sends. Work scheduled between two ticks fires up to one
+/// tick after its delay, as on Pekko's tick wheel.
+fn advance(system: &mut ActorSystem, clock: &ManualClock, total: Duration) {
+  let mut remaining = total;
+  system.run_until_idle();
+  while !remaining.is_zero() {
+    let delta = remaining.min(TICK);
+    clock.nanos.fetch_add(delta.as_nanos() as u64, Ordering::AcqRel);
+    remaining -= delta;
+    while matches!(system.advance_scheduler_tick(), TickOutcome::Advanced) {}
+    system.run_until_idle();
+  }
+}
+
+fn routees_of(system: &mut ActorSystem, router: &ActorRef) -> Vec<Routee> {
+  let ask = router.ask(GetRoutees);
+  system.run_until_idle();
+  ask
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .routees()
+    .to_vec()
+}
+
+fn recording_pool(
+  counts: &Arc<Mutex<BTreeMap<String, usize>>>,
+  stopped: &Arc<Mutex<Vec<String>>>,
+  routees: usize,
+) -> Props {
+  Props::new({
+    let counts = Arc::clone(counts);
+    let stopped = Arc::clone(stopped);
+    move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
+  })
+  .with_router(RouterConfig::new(PoolKind::RoundRobin, routees))
+}
+
+fn path_of(routee: &Routee) -> String {
+  match routee {
+    | Routee::ActorRef(actor) => actor.path().to_string(),
+    | other => panic!("a pool routee is an actor ref: {other:?}"),
+  }
 }
 
 struct RecordingActor {
@@ -101,6 +176,19 @@ struct DeadLetterCollector {
 impl Actor for DeadLetterCollector {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<DeadLetter>() {
+      *self.count.lock().unwrap() += 1;
+    };
+    Ok(())
+  }
+}
+
+struct SuppressedPoisonPillCollector {
+  count: Arc<Mutex<usize>>,
+}
+
+impl Actor for SuppressedPoisonPillCollector {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<SuppressedDeadLetter>().is_some_and(|letter| letter.message().is::<PoisonPill>()) {
       *self.count.lock().unwrap() += 1;
     };
     Ok(())
@@ -263,7 +351,7 @@ fn group_router_rejects_balancing_head_dispatcher() {
 
 #[test]
 fn remove_routee_stops_pool_child_but_not_external_actor_ref() {
-  let mut system = new_system("RemoveChildVsExternal");
+  let (mut system, clock) = new_manual_clock_system("RemoveChildVsExternal");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
 
@@ -278,48 +366,27 @@ fn remove_routee_stops_pool_child_but_not_external_actor_ref() {
     )
     .expect("external spawns");
 
-  let router = system.actor_of(
-    Props::new({
-      let counts = Arc::clone(&counts);
-      let stopped = Arc::clone(&stopped);
-      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
-    })
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 2)),
-  );
+  let router = system.actor_of(recording_pool(&counts, &stopped, 2));
   let dead_letters = system.dead_letters();
 
   let ext_routee = Routee::ActorRef(external.clone());
   router.tell(AddRoutee::new(ext_routee.clone()), dead_letters.clone());
   router.tell(AddRoutee::new(ext_routee.clone()), dead_letters.clone());
-  let ask1 = router.ask(GetRoutees);
-  system.run_until_idle();
-  let r1 = ask1
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
   // AddRoutee appends without deduplication: 2 children + 2 duplicates of external = 4.
-  assert_eq!(r1.routees().len(), 4);
+  assert_eq!(routees_of(&mut system, &router).len(), 4);
 
   // RemoveRoutee removes all matching entries and does NOT stop external ActorRef.
   router.tell(RemoveRoutee::new(ext_routee), dead_letters.clone());
-  let ask2 = router.ask(GetRoutees);
-  system.run_until_idle();
-  let r2 = ask2
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(r2.routees().len(), 2);
+  let remaining = routees_of(&mut system, &router);
+  assert_eq!(remaining.len(), 2);
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY);
   assert!(stopped.lock().unwrap().is_empty(), "external routee must not be stopped");
 
-  // Removing a pool child routee DOES send PoisonPill and stop that child.
-  let first_child = r2.routees()[0].clone();
-  router.tell(RemoveRoutee::new(first_child), dead_letters);
-  system.run_until_idle();
-  assert_eq!(stopped.lock().unwrap().len(), 1);
+  // Removing a pool child routee stops that child once its delayed PoisonPill arrives.
+  let first_child = remaining[0].clone();
+  router.tell(RemoveRoutee::new(first_child.clone()), dead_letters);
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
+  assert_eq!(*stopped.lock().unwrap(), vec![path_of(&first_child)]);
 }
 
 #[test]
@@ -530,213 +597,91 @@ fn undefined_head_dispatcher_names_default_for_empty_routee_dispatcher() {
   }
 }
 
+// `effectiveChange = max(1, currentSize + change) - currentSize`
+// (`routing/RoutedActorCell.scala:208`): an empty pool gains one routee even
+// for a zero or negative change, and a shrink stops at one routee (#145).
 #[test]
-fn empty_pool_adjust_pool_size_zero_and_negative_do_not_spawn_routees() {
+fn empty_pool_gains_one_routee_for_zero_and_negative_adjust_pool_size() {
   let mut system = new_system("EmptyPoolAdjustZeroNeg");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
-
-  let router = system.actor_of(
-    Props::new({
-      let counts = Arc::clone(&counts);
-      let stopped = Arc::clone(&stopped);
-      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
-    })
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 0)),
-  );
   let dead_letters = system.dead_letters();
 
-  router.tell(AdjustPoolSize::new(0), dead_letters.clone());
-  let ask0 = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask0
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    0
-  );
+  let zero = system.actor_of(recording_pool(&counts, &stopped, 0));
+  assert_eq!(routees_of(&mut system, &zero).len(), 0);
+  zero.tell(AdjustPoolSize::new(0), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &zero).len(), 1);
 
-  router.tell(AdjustPoolSize::new(-1), dead_letters.clone());
-  let ask_neg = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask_neg
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    0
-  );
+  let negative = system.actor_of(recording_pool(&counts, &stopped, 0));
+  negative.tell(AdjustPoolSize::new(-1), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &negative).len(), 1);
 
-  router.tell(AdjustPoolSize::new(i32::MIN), dead_letters.clone());
-  let ask_min = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask_min
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    0
-  );
+  let minimum = system.actor_of(recording_pool(&counts, &stopped, 0));
+  minimum.tell(AdjustPoolSize::new(i32::MIN), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &minimum).len(), 1);
+  minimum.tell(AdjustPoolSize::new(i32::MIN), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &minimum).len(), 1);
 
-  router.tell(AdjustPoolSize::new(2), dead_letters);
-  let ask_grow = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask_grow
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    2
-  );
+  minimum.tell(AdjustPoolSize::new(2), dead_letters);
+  assert_eq!(routees_of(&mut system, &minimum).len(), 3);
+  assert!(stopped.lock().unwrap().is_empty(), "no routee is abandoned");
 }
 
+// `removeRoutees` drops every routee equal to an abandoned one
+// (`routing/RoutedActorCell.scala:82-89`), and `stopIfChild` stops each
+// abandoned child.
 #[test]
-fn adjust_pool_size_shrink_removes_all_matching_duplicates_and_stops_abandoned_child() {
-  let mut system = new_system("ShrinkDuplicatesStopsChild");
+fn adjust_pool_size_shrink_removes_every_copy_of_an_abandoned_routee() {
+  let (mut system, clock) = new_manual_clock_system("ShrinkDuplicates");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
-
-  let router = system.actor_of(
-    Props::new({
-      let counts = Arc::clone(&counts);
-      let stopped = Arc::clone(&stopped);
-      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
-    })
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 2)),
-  );
+  let router = system.actor_of(recording_pool(&counts, &stopped, 2));
   let dead_letters = system.dead_letters();
 
-  let ask_init = router.ask(GetRoutees);
-  system.run_until_idle();
-  let initial = ask_init
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(initial.routees().len(), 2);
-  let first = initial.routees()[0].clone();
-  let second = initial.routees()[1].clone();
-  let first_path = match &first {
-    | Routee::ActorRef(actor) => actor.path().to_string(),
-    | other => panic!("expected ActorRef routee, got {other:?}"),
-  };
-  let second_path = match &second {
-    | Routee::ActorRef(actor) => actor.path().to_string(),
-    | other => panic!("expected ActorRef routee, got {other:?}"),
-  };
+  let initial = routees_of(&mut system, &router);
+  let (a, b) = (initial[0].clone(), initial[1].clone());
+  router.tell(AddRoutee::new(a.clone()), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &router), vec![a.clone(), b.clone(), a.clone()]);
 
-  // [A, B] -> [A, B, A]
-  router.tell(AddRoutee::new(first.clone()), dead_letters.clone());
-  let ask_dup = router.ask(GetRoutees);
-  system.run_until_idle();
-  let duplicated = ask_dup
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(duplicated.routees(), &[first.clone(), second.clone(), first]);
-
-  // Pekko RoutedActorCell.scala:82-89, 206-214:
-  // AdjustPoolSize(-1) abandons the trailing [A], removeRoutees filters out
-  // every entry equal to A leaving [B], and stopIfChild stops A.
   router.tell(AdjustPoolSize::new(-1), dead_letters.clone());
-  let ask_after = router.ask(GetRoutees);
-  system.run_until_idle();
-  let after = ask_after
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(after.routees(), &[second]);
-  let stopped_paths = stopped.lock().unwrap().clone();
-  assert!(stopped_paths.contains(&first_path), "abandoned duplicate child A must stop: {stopped_paths:?}");
-  assert!(!stopped_paths.contains(&second_path), "remaining child B must stay alive: {stopped_paths:?}");
+  assert_eq!(routees_of(&mut system, &router), vec![b.clone()]);
+
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
+  assert_eq!(*stopped.lock().unwrap(), vec![path_of(&a)]);
 
   router.tell(42u32, dead_letters);
   system.run_until_idle();
-  assert_eq!(counts.lock().unwrap().get(&second_path).copied(), Some(1));
+  assert_eq!(*counts.lock().unwrap(), BTreeMap::from([(path_of(&b), 1)]));
 }
 
 #[test]
 fn adjust_pool_size_shrink_removes_all_copies_of_single_duplicated_child_and_keeps_head_alive() {
-  let mut system = new_system("ShrinkSingleDuplicatedChild");
+  let (mut system, clock) = new_manual_clock_system("ShrinkSingleDuplicatedChild");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
-
-  let router = system.actor_of(
-    Props::new({
-      let counts = Arc::clone(&counts);
-      let stopped = Arc::clone(&stopped);
-      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
-    })
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 1)),
-  );
+  let router = system.actor_of(recording_pool(&counts, &stopped, 1));
   let dead_letters = system.dead_letters();
 
-  let ask_init = router.ask(GetRoutees);
-  system.run_until_idle();
-  let initial = ask_init
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(initial.routees().len(), 1);
-  let child = initial.routees()[0].clone();
-  let child_path = match &child {
-    | Routee::ActorRef(actor) => actor.path().to_string(),
-    | other => panic!("expected ActorRef routee, got {other:?}"),
-  };
+  let initial = routees_of(&mut system, &router);
+  assert_eq!(initial.len(), 1);
+  let child = initial[0].clone();
+  let child_path = path_of(&child);
 
   router.tell(AddRoutee::new(child.clone()), dead_letters.clone());
   router.tell(AddRoutee::new(child), dead_letters.clone());
-  let ask_dup = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask_dup
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    3
-  );
+  assert_eq!(routees_of(&mut system, &router).len(), 3);
 
-  // [A, A, A] shrunk by -1 abandons [A], removes every A leaving [], stops A,
-  // and does not stop the router head itself (removeRoutees unwatches A first).
+  // [A, A, A] shrunk by -1 abandons [A], removes every A leaving [], stops A
+  // after the grace period, and does not stop the router head itself.
   router.tell(AdjustPoolSize::new(-1), dead_letters);
-  let ask_after = router.ask(GetRoutees);
-  system.run_until_idle();
-  let after = ask_after
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert!(after.routees().is_empty(), "all copies of A must be removed: {:?}", after.routees());
+  assert!(routees_of(&mut system, &router).is_empty(), "all copies of A must be removed");
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
   assert!(stopped.lock().unwrap().contains(&child_path), "abandoned child A must stop");
 }
 
 #[test]
 fn adjust_pool_size_shrink_removes_duplicate_external_routee_without_stopping_it() {
-  let mut system = new_system("ShrinkDuplicateExternalRoutee");
+  let (mut system, clock) = new_manual_clock_system("ShrinkDuplicateExternalRoutee");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
 
@@ -748,40 +693,99 @@ fn adjust_pool_size_shrink_removes_duplicate_external_routee_without_stopping_it
   let external_path = external.path().to_string();
   let external_routee = Routee::ActorRef(external);
 
-  let router = system.actor_of(
-    Props::new({
-      let counts = Arc::clone(&counts);
-      let stopped = Arc::clone(&stopped);
-      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
-    })
-    .with_router(RouterConfig::new(PoolKind::RoundRobin, 1)),
-  );
+  let router = system.actor_of(recording_pool(&counts, &stopped, 1));
   let dead_letters = system.dead_letters();
 
-  let ask_init = router.ask(GetRoutees);
-  system.run_until_idle();
-  let child = ask_init
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .routees()[0]
-    .clone();
+  let child = routees_of(&mut system, &router)[0].clone();
 
   // [A] -> [A, E, E]
   router.tell(AddRoutee::new(external_routee.clone()), dead_letters.clone());
   router.tell(AddRoutee::new(external_routee), dead_letters.clone());
   router.tell(AdjustPoolSize::new(-1), dead_letters);
-  let ask_after = router.ask(GetRoutees);
-  system.run_until_idle();
-  let after = ask_after
-    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-    .unwrap()
-    .downcast_ref::<Routees>()
-    .unwrap()
-    .clone();
-  assert_eq!(after.routees(), &[child]);
+  assert_eq!(routees_of(&mut system, &router), vec![child]);
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
   assert!(!stopped.lock().unwrap().contains(&external_path), "external routee must not be stopped by stopIfChild");
+}
+
+// `stopIfChild` schedules the `PoisonPill` of a removed child 100 ms later,
+// so a message sent to it before the removal, or meanwhile, reaches it first
+// (`routing/RoutedActorCell.scala:101-108`, #147).
+#[test]
+fn removed_child_keeps_receiving_until_its_delayed_poison_pill() {
+  let (mut system, clock) = new_manual_clock_system("GraceBeforePoison");
+  let counts = Arc::new(Mutex::new(BTreeMap::new()));
+  let stopped = Arc::new(Mutex::new(Vec::new()));
+  let router = system.actor_of(recording_pool(&counts, &stopped, 3));
+  let dead_letters = system.dead_letters();
+
+  let initial = routees_of(&mut system, &router);
+  let (shrunk, removed) = (initial[2].clone(), initial[0].clone());
+  for routee in [&shrunk, &removed] {
+    routee.send(Message::new(7u32), dead_letters.clone());
+  }
+  router.tell(AdjustPoolSize::new(-1), dead_letters.clone());
+  router.tell(RemoveRoutee::new(removed.clone()), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &router), vec![initial[1].clone()]);
+
+  for routee in [&shrunk, &removed] {
+    routee.send(Message::new(7u32), dead_letters.clone());
+  }
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY - TICK);
+  assert!(stopped.lock().unwrap().is_empty(), "the PoisonPill waits for the delay");
+  for routee in [&shrunk, &removed] {
+    routee.send(Message::new(7u32), dead_letters.clone());
+  }
+  system.run_until_idle();
+  assert_eq!(*counts.lock().unwrap(), BTreeMap::from([(path_of(&shrunk), 3), (path_of(&removed), 3)]));
+
+  advance(&mut system, &clock, TICK * 2);
+  let mut stopped_paths = stopped.lock().unwrap().clone();
+  stopped_paths.sort();
+  let mut expected = vec![path_of(&shrunk), path_of(&removed)];
+  expected.sort();
+  assert_eq!(stopped_paths, expected);
+}
+
+// The `PoisonPill` that `stopIfChild` scheduled is not cancelled: one that
+// reaches a child already stopped, by an earlier copy of the pill or with
+// its router, stops nothing twice and is a suppressed dead letter, as
+// `PoisonPill` is a `DeadLetterSuppression` (`actor/Actor.scala:47`).
+#[test]
+fn delayed_poison_pill_reaching_a_stopped_child_is_a_suppressed_dead_letter() {
+  let (mut system, clock) = new_manual_clock_system("LatePoison");
+  let counts = Arc::new(Mutex::new(BTreeMap::new()));
+  let stopped = Arc::new(Mutex::new(Vec::new()));
+  let dead_letter_count = Arc::new(Mutex::new(0usize));
+  let collector = system.actor_of(Props::new({
+    let dead_letter_count = Arc::clone(&dead_letter_count);
+    move || SuppressedPoisonPillCollector { count: Arc::clone(&dead_letter_count) }
+  }));
+  assert!(system.event_stream().subscribe(Some(collector), EventClass::of::<SuppressedDeadLetter>()));
+  let router = system.actor_of(recording_pool(&counts, &stopped, 3));
+  let dead_letters = system.dead_letters();
+
+  let initial = routees_of(&mut system, &router);
+  let (first, second, third) = (initial[0].clone(), initial[1].clone(), initial[2].clone());
+  router.tell(AddRoutee::new(third.clone()), dead_letters.clone());
+  router.tell(AdjustPoolSize::new(-2), dead_letters.clone());
+  assert_eq!(routees_of(&mut system, &router), vec![first.clone(), second.clone()]);
+  let before = *dead_letter_count.lock().unwrap();
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
+  assert_eq!(*stopped.lock().unwrap(), vec![path_of(&third)]);
+  assert_eq!(*dead_letter_count.lock().unwrap() - before, 1, "the second pill for the same child");
+
+  router.tell(RemoveRoutee::new(first.clone()), dead_letters.clone());
+  router.tell(PoisonPill, dead_letters);
+  system.run_until_idle();
+  let mut with_router = stopped.lock().unwrap().clone();
+  with_router.sort();
+  let mut expected = vec![path_of(&first), path_of(&second), path_of(&third)];
+  expected.sort();
+  assert_eq!(with_router, expected, "the children stop with their router");
+  let before = *dead_letter_count.lock().unwrap();
+  advance(&mut system, &clock, ROUTEE_STOP_DELAY + TICK);
+  assert_eq!(stopped.lock().unwrap().len(), 3, "no child stops twice");
+  assert_eq!(*dead_letter_count.lock().unwrap() - before, 1, "the pill for the removed child");
 }
 
 // The first routees of a top-level pool are created in the user guardian's
