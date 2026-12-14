@@ -141,7 +141,7 @@ Fetch PR body and `head` with read-only GitHub permissions, paginating GraphQL `
 
 ```text
 MBT #708：bug-708
-MBT 対象外 #1068：期限の計算の溢れの直しで、状態を持たない（#877 の C 区分）
+MBT Exempt #1068: stateless deadline overflow fix (category C of #877)
 ```
 
 After `MBT #<num>`, list target IDs, `run` names, or replay test names (full name or `::`-separated suffix) separated by spaces or commas. The rest of the line is parsed as names, so put explanations on separate lines. Every referenced target must belong to that issue number. `MBT 対象外：` without an issue number reports a missing issue reference.
@@ -196,4 +196,4 @@ Bug PR inputs were also tested against #820: GraphQL returned #708 with the `bug
 2. **(2) Bug PR reporting.** Connect GitHub inputs once the mapping table and target IDs exist. Test unrelated `.qnt` edits, multiple bugs, body-only edits, and label edits in report mode, then enforce after confirming merge-queue re-evaluation.
 3. **(3) Expand ledger-backed targets.** Start from upstream stopping and termination-hook cases, then expand to stash, FSM, supervision, and dead letters. Transitions hard to tie to a single ledger case enter via bug IDs in the separate table.
 
-Determine initial required cases against the target-list rationale. Randomized reach criteria and negative-control scope are defined in (1). CI test-list verification landed in #922; per-PR merge-queue resolution is verified in (2).
+Determine initial required cases against the target-list rationale. Randomized reach criteria and negative-control scope are defined in (1). CI test-list verification landed in #922; whether per-PR merge-queue information is available will be verified in (2).

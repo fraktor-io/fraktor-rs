@@ -4,7 +4,7 @@ English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
 
 - Target issue: [#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545) (asynchronous forwarding and `sender` preservation in `PipeToSpec` and `ForwardActorSpec`)
 - Authoring family and model: `antigravity / gemini-4-neon-medium`
-- Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`, `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`). Modeled strictly from upstream without reading fraktor Rust code.
+- Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`, `git -C <pekko-checkout> show v2.0.0:<path>`). Modeled strictly from upstream without reading fraktor Rust code.
 - Quint specification: `crates/fraktor-actor/specs/pipe_to_and_forward.qnt`
 - Quint verification registration: `quint-verify/pipe_to_and_forward.json` (one file per entry, following `#1341`)
 

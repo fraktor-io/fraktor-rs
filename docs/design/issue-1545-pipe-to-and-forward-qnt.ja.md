@@ -4,7 +4,7 @@
 
 - 対象 issue：[#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545)（`PipeToSpec`・`ForwardActorSpec` の非同期転送と `sender` 保持）
 - 作成系統・モデル：`antigravity / gemini-4-neon-medium`
-- 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
+- 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C <pekko-checkout> show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
 - Quint 仕様：`crates/fraktor-actor/specs/pipe_to_and_forward.qnt`
 - Quint 検証登録：`quint-verify/pipe_to_and_forward.json`（1 件 1 ファイル、`#1341` 規約準拠）
 
