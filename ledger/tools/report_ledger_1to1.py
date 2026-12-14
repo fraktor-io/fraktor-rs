@@ -58,24 +58,35 @@ class Report:
     """報告書 1 件の読み方。`header_columns` がそろった表だけを報告書の表として読む。"""
 
     path: str
-    header_columns: tuple[str, ...]  # 見出しに、この接頭辞で始まる列が「すべて」あること
-    id_column: str  # id が入っている列の見出し接頭辞
-    declared: str  # 宣言件数を取り出す正規表現（group 1 が件数）
+    header_columns: tuple[tuple[str, ...], ...]  # 見出しに、各組のいずれかの接頭辞で始まる列が「すべて」あること
+    id_column: tuple[str, ...]  # id が入っている列の見出し接頭辞候補
+    declared: tuple[str, ...]  # 宣言件数を取り出す正規表現群（各正規表現の group 1 が件数）
 
 
 REPORTS = (
     Report(
         "docs/baseline/v2.0.0-reverification.md",
-        ("id", TAG_FIELD),
-        "id",
-        r"^#\s.*?判定済み\s+([\d,]+)\s+ノードの\s+v[\d.]+\s+再照合",
+        (("id",), (TAG_FIELD,)),
+        ("id",),
+        (
+            r"^#\s.*?判定済み\s+([\d,]+)\s+ノードの\s+v[\d.]+\s+再照合",
+            r"^#[ \t]+.*?v[\d.]+[ \t]+[Rr]everification[ \t]+of[ \t]+(\d[\d,]*)[ \t]+[Jj]udged[ \t]+[Nn]odes\b",
+        ),
     ),
-    Report("docs/baseline/v2.0.0-missing-unported.md", ("id",), "id", r"^#\s.*?unported\s+([\d,]+)\s+ノード"),
+    Report(
+        "docs/baseline/v2.0.0-missing-unported.md",
+        (("id",),),
+        ("id",),
+        (r"^#\s.*?unported\s+([\d,]+)\s+ノード", r"^#[ \t]+(?:.*?[ \t])?(\d[\d,]*)[ \t]+[Uu]nported[ \t]+[Nn]odes\b"),
+    ),
     Report(
         "docs/baseline/v2.0.0-new-docs-tests.md",
-        (f"パス（{TAG}）",),
-        f"パス（{TAG}）",
-        r"^#\s.*?docs のテスト\s+([\d,]+)\s+件",
+        ((f"パス（{TAG}）", f"Path ({TAG})"),),
+        (f"パス（{TAG}）", f"Path ({TAG})"),
+        (
+            r"^#\s.*?docs のテスト\s+([\d,]+)\s+件",
+            r"^#[ \t]+(?:.*?[ \t])?(?i:(\d[\d,]*)[ \t]+(?:new[ \t]+)?docs[ \t]+tests\b)",
+        ),
     ),
 )
 
@@ -179,14 +190,14 @@ def parse_report(report: Report, root: Path) -> list[Row]:
     rows: list[Row] = []
     matched = 0
     for header_line, header, data in _tables(text, report.path):
-        if not all(any(cell.startswith(prefix) for cell in header) for prefix in report.header_columns):
+        if not all(any(cell.startswith(prefixes) for cell in header) for prefixes in report.header_columns):
             continue
         matched += 1
         id_columns = [k for k, cell in enumerate(header) if cell.startswith(report.id_column)]
         if len(id_columns) != 1:
             raise ReportUnreadable(f"{report.path}:{header_line}: id の列が 1 つに決まらない")
         tag_column = None
-        if TAG_FIELD in report.header_columns:
+        if any(TAG_FIELD in prefixes for prefixes in report.header_columns):
             tag_columns = [k for k, cell in enumerate(header) if cell.startswith(TAG_FIELD)]
             if len(tag_columns) != 1:
                 raise ReportUnreadable(f"{report.path}:{header_line}: {TAG_FIELD} の列が 1 つに決まらない")
@@ -212,7 +223,9 @@ def parse_report(report: Report, root: Path) -> list[Row]:
 
 def declared_count(report: Report, root: Path) -> int:
     body = "\n".join(line for _, line in _unfenced(_read_text(root, report.path)))
-    hits = [m.group(1) for m in re.finditer(report.declared, body, re.MULTILINE)]
+    hits: list[str] = []
+    for pattern in report.declared:
+        hits.extend(m.group(1) for m in re.finditer(pattern, body, re.MULTILINE))
     if len(hits) != 1:
         raise ReportUnreadable(f"{report.path}: 宣言件数の行が 1 つに決まらない（{len(hits)} 行）")
     return int(hits[0].replace(",", ""))

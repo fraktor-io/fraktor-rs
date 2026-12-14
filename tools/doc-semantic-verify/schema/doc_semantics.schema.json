@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fraktor.io/schema/doc-semantics",
+  "title": "DocumentPairIR",
+  "description": "Closed JSON Schema generated 1-to-1 from tools/doc-semantic-verify/schema/doc_semantics.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sources",
+    "claims"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/SourceDocument"
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SemanticClaim"
+      }
+    },
+    "hierarchy_edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HierarchyEdge"
+      }
+    },
+    "parity_warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ParityWarning"
+      }
+    },
+    "dropped_diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DroppedDiagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "Lang": {
+      "title": "Lang",
+      "description": "Supported documentation languages for bilingual verification",
+      "type": "string",
+      "enum": [
+        "en",
+        "ja"
+      ]
+    },
+    "Provenance": {
+      "title": "Provenance",
+      "description": "3-tier evidence provenance separation",
+      "type": "string",
+      "enum": [
+        "proved",
+        "mechanical",
+        "ledger"
+      ]
+    },
+    "Polarity": {
+      "title": "Polarity",
+      "description": "Logical polarity of a semantic claim",
+      "type": "string",
+      "enum": [
+        "AFF",
+        "NEG"
+      ]
+    },
+    "DeonticModality": {
+      "title": "DeonticModality",
+      "description": "Hard UNSAT applies to MUST, MUST_NOT, MAY, and MUST vs NOT_DUTY; SHOULD is excluded",
+      "type": "string",
+      "enum": [
+        "ASSERT",
+        "MUST",
+        "MUST_NOT",
+        "NOT_DUTY",
+        "MAY",
+        "SHOULD"
+      ]
+    },
+    "AllowedPredicate": {
+      "title": "AllowedPredicate",
+      "description": "Closed whitelist of predicates enforced across LinkML, JSON Schema, and Lean FromJson",
+      "type": "string",
+      "enum": [
+        "depends_on",
+        "uses",
+        "enforces",
+        "preserves",
+        "resets",
+        "drops",
+        "holds_lock",
+        "executes",
+        "produces",
+        "contains",
+        "supports",
+        "requires",
+        "permits",
+        "forbids",
+        "is_a",
+        "equiv",
+        "part_of",
+        "disjoint"
+      ]
+    },
+    "HierarchyRelation": {
+      "title": "HierarchyRelation",
+      "description": "Closed set of structural relations for hierarchy edges",
+      "type": "string",
+      "enum": [
+        "is_a",
+        "equiv",
+        "part_of",
+        "disjoint"
+      ]
+    },
+    "DropReason": {
+      "title": "DropReason",
+      "description": "Diagnostic reason why a candidate sentence was dropped during extraction",
+      "type": "string",
+      "enum": [
+        "EXAMPLE_SINGLE_SENTENCE",
+        "EXAMPLE_PARAGRAPH_CARRYOVER",
+        "CONTEXT_DEPENDENT_RESERVED",
+        "UNMATCHED_PATTERN",
+        "OUT_OF_VOCABULARY"
+      ]
+    },
+    "SourceDocument": {
+      "title": "SourceDocument",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "lang",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "Evidence": {
+      "title": "Evidence",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "line",
+        "quote"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "SemanticClaim": {
+      "title": "SemanticClaim",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "lang",
+        "subject",
+        "predicate",
+        "object",
+        "polarity",
+        "modality",
+        "provenance",
+        "is_proved",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "predicate": {
+          "$ref": "#/$defs/AllowedPredicate"
+        },
+        "object": {
+          "type": "string",
+          "minLength": 1
+        },
+        "polarity": {
+          "$ref": "#/$defs/Polarity"
+        },
+        "modality": {
+          "$ref": "#/$defs/DeonticModality"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "is_proved": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      }
+    },
+    "HierarchyEdge": {
+      "title": "HierarchyEdge",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "relation",
+        "source",
+        "target",
+        "lang",
+        "provenance",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "relation": {
+          "$ref": "#/$defs/HierarchyRelation"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      }
+    },
+    "ParityWarning": {
+      "title": "ParityWarning",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "present_lang",
+        "missing_lang",
+        "claim_id",
+        "message",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "present_lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "missing_lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "claim_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      }
+    },
+    "DroppedDiagnostic": {
+      "title": "DroppedDiagnostic",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "lang",
+        "reason",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lang": {
+          "$ref": "#/$defs/Lang"
+        },
+        "reason": {
+          "$ref": "#/$defs/DropReason"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        }
+      }
+    }
+  }
+}

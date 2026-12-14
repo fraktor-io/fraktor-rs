@@ -33,7 +33,9 @@ LEDGER = os.path.join("ledger", "nodes.yaml")
 ROLLUP = os.path.join("ledger", "tools", "rollup.py")
 GOAL_PATH = re.compile(r"(?<![\w.-])docs/goals/[A-Za-z0-9_-]+\.md(?![\w./-])")
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
-GOAL_ID = re.compile(r"^# ゴール (G0[a-zA-Z0-9]+)：")
+GOAL_ID = re.compile(r"^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]")
+TARGET_SECTION_HEADING = re.compile(r"^## (?:対象ノード|Target Nodes(?=$|[\s（(]))")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 TABLE_ID = re.compile(r"`([^`]+)`")
 FAIL_EXIT = 2
 
@@ -94,6 +96,26 @@ def goal_id_from_document(text: str) -> tuple[str | None, str]:
     return m.group(1), ""
 
 
+def _blank_fenced_lines(lines: list[str]) -> list[str]:
+    """コードブロック（``` と ~~~）の行を空行へ置き換える。"""
+    result: list[str] = []
+    fence_close: re.Pattern[str] | None = None
+    for line in lines:
+        if fence_close is None:
+            m = FENCE_OPEN.match(line)
+            if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                fence = m.group(1)
+                fence_close = re.compile(rf"^ {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$")
+                result.append("")
+                continue
+            result.append(line)
+        else:
+            if fence_close.match(line):
+                fence_close = None
+            result.append("")
+    return result
+
+
 def table_ids_from_document(text: str) -> tuple[list[str] | None, str]:
     """`## 対象ノード` 節内の最初の表の `id` 列を読む。見出し行で列位置を決める。
 
@@ -104,8 +126,8 @@ def table_ids_from_document(text: str) -> tuple[list[str] | None, str]:
     （空行・本文・`### ` 小見出し）が来たら表の終端として走査を止める。節内に
     別の表が続いても、その見出し行を対象ノード表のヘッダとして上書きしない。
     """
-    lines = text.splitlines()
-    start = next((i for i, l in enumerate(lines) if l.startswith("## 対象ノード")), None)
+    lines = _blank_fenced_lines(text.splitlines())
+    start = next((i for i, l in enumerate(lines) if TARGET_SECTION_HEADING.match(l)), None)
     if start is None:
         return None, "対象ノードの節が無い"
     section = lines[start:]
