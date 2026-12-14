@@ -152,7 +152,7 @@ class CheckPekkoDifferencesTest(unittest.TestCase):
         self.assertIn("単一ファイル", stderr)
 
     def test_stray_file_and_bad_filename_are_rejected(self) -> None:
-        for bad_name in ("notes.md", "311.yml", "Upper.yaml"):
+        for bad_name in ("notes.md", "foo.ja.md", "README.en.md", "notes.txt", "311.yml", "Upper.yaml"):
             with self.subTest(bad_name=bad_name), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 diffs = root / "pekko-differences"
@@ -300,6 +300,22 @@ class CheckPekkoDifferencesTest(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("食い違い: 0 件", stdout)
+
+    def test_readme_ja_companion_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diffs = root / "pekko-differences"
+            diffs.mkdir()
+            (diffs / "README.md").write_text("# rules\n", encoding="utf-8")
+            (diffs / "README.ja.md").write_text("# ルール\n", encoding="utf-8")
+            write_entry(diffs, "311.yaml", issue="#311", topic="sender", status="open")
+            ledger = root / "nodes.yaml"
+            ledger.write_text("nodes: []\n", encoding="utf-8")
+
+            code, stdout, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("の一時的なずれ: 1 件", stdout)
 
     def test_temporary_count_excludes_non_temporary_entries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

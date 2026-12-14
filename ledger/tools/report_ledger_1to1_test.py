@@ -402,6 +402,94 @@ def test_rows_without_a_leading_pipe_are_read_and_line_numbers_are_exact():
         print("20. 先頭の | を省いた行も読み、行番号はその行を指す")
 
 
+def reverification_en(declared="3", rows=None):
+    rows = (
+        [
+            row("docs/src/test/A1.scala"),
+            row("docs/src/test/A2.scala"),
+            row("actor-tests/src/test/B1.scala", status="not_built"),
+        ]
+        if rows is None
+        else rows
+    )
+    table = "| id | status | verified_against | Upstream v2.0.0 Path | Line Diff |\n|:---|:---|:---|:---|:---|\n"
+    return f"# docs/baseline — v2.0.0 Reverification of {declared} Judged Nodes\n\n{table}{''.join(rows)}"
+
+
+def missing_unported_en(declared="1", rows=None):
+    rows = ["| `stream-tests/src/test/M1.scala` | Deleted | Evidence | do_not_port |\n"] if rows is None else rows
+    return (
+        f"# docs/baseline — {declared} Unported Nodes Missing from Upstream v2.0.0\n\n"
+        "| id (ledger) | Category | Evidence | Ledger |\n|:---|:---|:---|:---|\n" + "".join(rows)
+    )
+
+
+def new_docs_tests_en(declared="1", rows=None, heading=None, path_col="Path (v2.0.0)"):
+    rows = ["| 1 | A | `docs/src/test/D1.scala` | — | 0 |\n"] if rows is None else rows
+    title = heading or f"# docs/baseline — {declared} New docs Tests Added in Upstream v2.0.0"
+    return f"{title}\n\n| # | Status | {path_col} | Old Path | Cases |\n|--:|:---|:---|:---|--:|\n" + "".join(rows)
+
+
+def test_english_reports_pass():
+    for label, heading in (
+        ("21a. English reports (new docs tests)", None),
+        ("21b. English reports (docs tests without new)", "# docs/baseline — 1 docs tests in v2.0.0"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = build(
+                Path(tmp),
+                reverification=reverification_en(),
+                missing_unported=missing_unported_en(),
+                new_docs_tests=new_docs_tests_en(heading=heading),
+            )
+            found, summary = tool.violations(paths["root"], paths["ledger"])
+            assert found == [], (label, found)
+            assert summary["rows"] == 5, (label, summary)
+            assert check_exit(paths) == 0, label
+            print(f"{label}: OK")
+
+
+def test_english_reports_fail_on_mismatch_and_malformed_inputs():
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = build(
+            Path(tmp),
+            reverification=reverification_en(declared="4"),
+            missing_unported=missing_unported_en(),
+            new_docs_tests=new_docs_tests_en(),
+        )
+        assert rules(paths) == {3}, rules(paths)
+        assert check_exit(paths) == 1
+
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = build(
+            Path(tmp),
+            reverification=reverification_en(),
+            missing_unported=missing_unported_en(),
+            new_docs_tests=new_docs_tests_en(path_col="File (v2.0.0)"),
+        )
+        try:
+            tool.violations(paths["root"], paths["ledger"])
+        except tool.ReportUnreadable:
+            pass
+        else:
+            raise AssertionError("accepted invalid English column header")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = build(
+            Path(tmp),
+            reverification=reverification_en(),
+            missing_unported=missing_unported_en(),
+            new_docs_tests=new_docs_tests_en(heading="# docs/baseline — Unrelated Heading"),
+        )
+        try:
+            tool.violations(paths["root"], paths["ledger"])
+        except tool.ReportUnreadable:
+            pass
+        else:
+            raise AssertionError("accepted missing English H1 count")
+    print("22. English reports fail closed on count mismatch, bad column header, and malformed H1")
+
+
 def _args(paths):
     return _Args(paths["root"], paths["ledger"])
 
@@ -431,6 +519,8 @@ def main() -> int:
         test_the_ledger_rejects_a_duplicate_id,
         test_an_empty_tag_cell_is_compared_with_the_ledger,
         test_rows_without_a_leading_pipe_are_read_and_line_numbers_are_exact,
+        test_english_reports_pass,
+        test_english_reports_fail_on_mismatch_and_malformed_inputs,
     ]
     failures = 0
     for test in tests:

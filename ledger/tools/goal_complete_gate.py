@@ -33,7 +33,8 @@ LEDGER = os.path.join("ledger", "nodes.yaml")
 ROLLUP = os.path.join("ledger", "tools", "rollup.py")
 GOAL_PATH = re.compile(r"(?<![\w.-])docs/goals/[A-Za-z0-9_-]+\.md(?![\w./-])")
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
-GOAL_ID = re.compile(r"^# ゴール (G0[a-zA-Z0-9]+)：")
+GOAL_ID = re.compile(r"^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]")
+TARGET_SECTION_HEADINGS = ("## 対象ノード", "## Target Nodes")
 TABLE_ID = re.compile(r"`([^`]+)`")
 FAIL_EXIT = 2
 
@@ -105,7 +106,7 @@ def table_ids_from_document(text: str) -> tuple[list[str] | None, str]:
     別の表が続いても、その見出し行を対象ノード表のヘッダとして上書きしない。
     """
     lines = text.splitlines()
-    start = next((i for i, l in enumerate(lines) if l.startswith("## 対象ノード")), None)
+    start = next((i for i, l in enumerate(lines) if l.startswith(TARGET_SECTION_HEADINGS)), None)
     if start is None:
         return None, "対象ノードの節が無い"
     section = lines[start:]
