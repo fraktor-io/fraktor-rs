@@ -62,7 +62,7 @@ A domain service is a pure function that belongs to no VO or entity, or an opera
 ### 2.5 Lean 4 proofs are mandatory (#2164)
 
 - Every file moved to `kernel-domain` must include Lean 4 proofs in the same PR. Proofs must not use `sorry`.
-- Proofs must target the Lean code extracted from domain Rust via Charon and Aeneas (`extract.crate_dir = crates/fraktor-actor-kernel-domain` in `tools/lean/targets.json`). Proofs against a hand-written model alone are insufficient.
+- Proofs must target the Lean code extracted from domain Rust via Charon and Aeneas (`extract.crate_dir = crates/fraktor-actor-kernel-domain` in `tools/lean/targets/<Name>.json`). Proofs against a hand-written model alone are insufficient.
 - Do not move types that have no decision logic just to write vacuous theorems (Section 2.7).
 - Add one `Lean #<issue>: <theorem-name>` line per added theorem in the commit message (Section 2 of `lean-lines-howto.md`).
 
@@ -143,7 +143,7 @@ Each Wave is a single PR. No Wave changes the public kernel API. Common steps fo
   - For core extractions where the original kernel file remains, keep its existing manifest row untouched.
   - For core extractions, the new domain file is an added file rather than a git rename. Copy every copyright and attribution notice from the source kernel file's header verbatim into the extracted domain file's header (`docs/design/issue-206-license-policy.md:104-106`, Apache-2.0 Section 4(c)). For example, when extracting from `push_timeout.rs` in W1, copy the ASF notice, `This file is part of the Apache Pekko project, which was derived from Akka.`, `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>`, and `This file has been modified from the Apache Pekko original.` in their original order. If the source file carries third-party copyright notices (listed in the manifest's third-party notice column), copy those verbatim as well.
 - Move tests (`*_test.rs`) into `kernel-domain` alongside the type. Update kernel call sites to import from the defining path.
-- Point `rust_paths` and `extract` (`crate_dir`, `start_from`, `cargo_args`) for the target in `tools/lean/targets.json` at `kernel-domain`, and regenerate Charon and Aeneas outputs. Wrap local Lean runs with `heavy-queue run --kind lean`.
+- Point `rust_paths` and `extract` (`crate_dir`, `start_from`, `cargo_args`) for the target in `tools/lean/targets/<Name>.json` at `kernel-domain`, and regenerate Charon and Aeneas outputs. Wrap local Lean runs with `heavy-queue run --kind lean`.
 - The RestartHistory target has no `start_from` and extracts the entire `kernel-domain` crate (`rust_paths: crates/fraktor-actor-kernel-domain/*`). Adding any file to `kernel-domain` changes generated files such as `tools/lean/RestartHistory/Types.lean` and `Funs.lean`. Merge Waves strictly one at a time rather than opening them in parallel.
 - Because behavior does not change, existing `.qnt` specs and MBT tests should pass after updating Rust paths. If any fail, fix them in the same Wave.
 

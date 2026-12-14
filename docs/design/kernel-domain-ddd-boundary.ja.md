@@ -62,7 +62,7 @@
 ### 2.5 Lean 4 の証明は必須（#2164）
 
 - domain へ移すファイルには、同じ PR で Lean 4 の証明を付ける。証明は `sorry` を使わない。
-- 証明は、Charon と Aeneas で domain の Rust から作った Lean（`tools/lean/targets.json` の `extract.crate_dir = crates/fraktor-actor-kernel-domain`）に対して書く。手で書いた模型だけの証明では足りない。
+- 証明は、Charon と Aeneas で domain の Rust から作った Lean（`tools/lean/targets/<Name>.json` の `extract.crate_dir = crates/fraktor-actor-kernel-domain`）に対して書く。手で書いた模型だけの証明では足りない。
 - 判定を持たない型を移して、中身の無い定理を作らない（2.7 節）。
 - コミットメッセージに、足した定理ごとに `Lean #<issue>：<定理名>` の行を書く（`lean-lines-howto.md` の 2 節）。
 
@@ -143,7 +143,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
   - 核の切り出しで kernel の元のファイルを残すときは、その既存の行も変えずに残す。
   - 核の切り出しでは、domain のファイルは git の移動ではなく新しいファイルになる。そのため、切り出し元の kernel のファイルのヘッダにある著作権・帰属の表示を、切り出し先の domain のファイルのヘッダへ原文どおり写す（`docs/design/issue-206-license-policy.md:104-106`、Apache-2.0 第 4 条 (c)）。たとえば W1 の `push_timeout.rs` から切り出すなら、ASF の表示、`This file is part of the Apache Pekko project, which was derived from Akka.`、`Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>`、`This file has been modified from the Apache Pekko original.` の各行を、元の順のまま写す。切り出し元に第三者の著作権表示（一覧の `第三者の表示` の列に出ているもの）があれば、それも原文どおり写す。
 - 試験（`*_test.rs`）を型と一緒に domain へ移す。kernel の呼び出し側は定義の元のパスで import する。
-- `tools/lean/targets.json` の該当ターゲットの `rust_paths` と `extract`（`crate_dir`・`start_from`・`cargo_args`）を domain に向け、Charon と Aeneas で生成物を作り直す。手元の Lean は `heavy-queue run --kind lean` で包む。
+- `tools/lean/targets/<Name>.json` の該当ターゲットの `rust_paths` と `extract`（`crate_dir`・`start_from`・`cargo_args`）を domain に向け、Charon と Aeneas で生成物を作り直す。手元の Lean は `heavy-queue run --kind lean` で包む。
 - RestartHistory のターゲットは `start_from` を持たず、kernel-domain の crate 全体（`rust_paths: crates/fraktor-actor-kernel-domain/*`）を抽出する。domain にファイルを足すと、どの Wave でも `tools/lean/RestartHistory/Types.lean`・`Funs.lean` などの生成物が変わる。そのため Wave は1本ずつ順にマージし、並べて開かない。
 - 振る舞いは変えないので、既存の `.qnt` と MBT は、Rust のパスの書き換えだけで通るはずである。通らなければ、その Wave で直す。
 
