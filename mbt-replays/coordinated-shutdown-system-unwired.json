@@ -1,11 +1,15 @@
 {
+  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
   "source": "crates/fraktor-actor/tests/coordinated_shutdown_system_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "coordinated_shutdown_system_mbt_test",
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/coordinated_shutdown_system.qnt",
+  "role": "negative",
   "test": "coordinated_shutdown_system_rejects_a_run_that_leaves_the_system_running",
   "fixture": "crates/fraktor-actor/tests/coordinated_shutdown_system_unwired_traces.json"
 }

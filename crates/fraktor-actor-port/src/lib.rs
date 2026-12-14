@@ -42,6 +42,7 @@ mod queue_condition;
 mod queue_condition_factory;
 mod rejected_execution;
 pub mod scheduler;
+pub mod shutdown_hook;
 pub mod supervision;
 pub mod sync;
 mod task_spawner;

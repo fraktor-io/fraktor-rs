@@ -2836,10 +2836,10 @@ nodes:
     module: actor-tests
     class: CoordinatedShutdownSpec
     test_cases_approx: 31
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 原典31件のうち、phase のグラフと型付き設定の7件（ケース1〜3・15〜17・21、#719）と、タスクの登録と phase の実行の11件（ケース4〜14、#727）と、系との結線の3件と actor の終了を待つタスクの5件（ケース18〜20・27〜31、#1261）を移植した。残り5件は OS の終了のフック（JVM hook の4件と access extension after system termination）で、フックの port が無いので #1439 で移す
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'event-filter', 'receive-n']
     premise_flags: ['thread-sleep', 'current-time-millis']
@@ -2848,13 +2848,14 @@ nodes:
     coverage: approx
   cases:
     total: 31
-    ported: 26
-    passing: 26
+    ported: 31
+    passing: 31
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/coordinated_shutdown_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/DeadLetterListenerShutdownSpec.scala
   name: actor-tests:DeadLetterListenerShutdownSpec
   # v2.0.0 追加（#414）。終了中の dead letter ログ 4 ケース（#271 は closed、CoordinatedShutdown 未移植）。

@@ -38,6 +38,9 @@ pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::FatalErrorSettings::defaults() -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::FatalErrorSettings::exit_on_fatal_error(&self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::FatalErrorSettings::new(exit_on_fatal_error: bool) -> Self	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::ShutdownHooksSettings::defaults() -> Self	coordinated-shutdown-hooks
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::ShutdownHooksSettings::jvm_shutdown_hooks(&self) -> bool	coordinated-shutdown-hooks
+pub const fn fraktor_actor_kernel::kernel::actor::actor_system::ShutdownHooksSettings::new(jvm_shutdown_hooks: bool) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings::phases(&self) -> &BTreeMap<String, ShutdownPhase>	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::depends_on(&self) -> &BTreeSet<String>	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase::enabled(&self) -> bool	gap-actor-executor
@@ -274,6 +277,8 @@ pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::is
 pub const fn fraktor_actor_kernel_domain::supervision::HookOutcomeResolution::resolve(caught_panic: bool, returned_error: bool, has_death_pact: bool) -> Self	hook-outcome
 pub const fn fraktor_actor_port::ConditionTicket::new(value: u64) -> Self	gap-ports
 pub const fn fraktor_actor_port::ConditionTicket::value(self) -> u64	gap-ports
+pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
+pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
 pub const fn fraktor_actor_typed::actor_system::Settings::with_restart_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::critical_log_level(&self) -> LogLevel	gap-typed-runtime
@@ -1191,6 +1196,7 @@ pub enum fraktor_actor_port::dns::ResolvConfParseError	gap-ports
 pub enum fraktor_actor_port::id::IdGenerationError	gap-ports
 pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
+pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
@@ -1774,7 +1780,9 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::uid(&
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::unwatch(&self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::watch(&self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_actor_termination_task(&self, phase: &str, task_name: &str, actor: &ActorRef, stop_message: Option<Message>) -> Result<(), CoordinatedShutdownError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_cancellable_jvm_shutdown_hook<F>(&self, hook: F) -> Arc<dyn Cancellable> where F: FnOnce() + Send + 'static	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_cancellable_task<F, T>(&self, phase: &str, task_name: &str, task: F) -> Result<Arc<dyn Cancellable>, CoordinatedShutdownError> where F: FnOnce() -> T + Send + 'static, T: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_jvm_shutdown_hook<F>(&self, hook: F) where F: FnOnce() + Send + 'static	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_task<F, T>(&self, phase: &str, task_name: &str, task: F) -> Result<(), CoordinatedShutdownError> where F: FnOnce() -> T + Send + 'static, T: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::run<R: Reason>(&self, reason: R) -> CoordinatedShutdownFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::run_from<R: Reason>(&self, reason: R, from_phase: Option<&str>) -> CoordinatedShutdownFuture	gap-actor-executor
@@ -2491,6 +2499,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll(&self) -> Opt
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self, max: Duration) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelope: Envelope)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>>	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::wake_signal(&self) -> Option<Arc<dyn WakeSignal>>	gap-actor-executor
@@ -2941,6 +2950,8 @@ pub fn fraktor_actor_port::id::IdGenerator::next_id(&self) -> Result<i16, IdGene
 pub fn fraktor_actor_port::scheduler::SchedulerTick::close(&self)	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::is_closed(&self) -> bool	gap-ports
 pub fn fraktor_actor_port::scheduler::SchedulerTick::next_tick(&self) -> TickOutcome	gap-ports
+pub fn fraktor_actor_port::shutdown_hook::ShutdownHooks::add_hook(&self, name: &str, hook: Box<dyn FnOnce() + Send + 'static>) -> Result<ShutdownHookId, ShutdownHookError>	coordinated-shutdown-hooks
+pub fn fraktor_actor_port::shutdown_hook::ShutdownHooks::remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError>	coordinated-shutdown-hooks
 pub fn fraktor_actor_port::supervision::FailureCatcher::run(&self, body: &mut dyn FnMut()) -> RunOutcome	gap-ports
 pub fn fraktor_actor_port::sync::LockFactory::new_lock(&self) -> Box<dyn RawLock>	gap-ports
 pub fn fraktor_actor_port::sync::RawLock::lock(&self, section: &mut dyn FnMut())	gap-ports
@@ -5454,6 +5465,7 @@ pub fraktor_actor_port::id::IdGeneratorPolicy::ThreadLocalRandom	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Advanced	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Sleep(Duration)	gap-ports
 pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports
+pub fraktor_actor_port::shutdown_hook::ShutdownHookError::ShutdownInProgress	coordinated-shutdown-hooks
 pub fraktor_actor_port::supervision::RunOutcome::Completed	gap-ports
 pub fraktor_actor_port::supervision::RunOutcome::Failed { message: Option<String>, cause_type: &'static str, payload: Option<Box<dyn Any + Send>> }	gap-ports
 pub fraktor_actor_typed::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
@@ -6156,6 +6168,7 @@ pub mod fraktor_actor_kernel_domain::supervision	namespace
 pub mod fraktor_actor_port::dns	namespace
 pub mod fraktor_actor_port::id	namespace
 pub mod fraktor_actor_port::scheduler	namespace
+pub mod fraktor_actor_port::shutdown_hook	namespace
 pub mod fraktor_actor_port::supervision	namespace
 pub mod fraktor_actor_port::sync	namespace
 pub mod fraktor_actor_typed::actor_ref	namespace
@@ -6345,6 +6358,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::FatalErrorSettings
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::Settings	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::ShutdownHooksSettings	coordinated-shutdown-hooks
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::TerminationFailure	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::TerminationFuture	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem	gap-actor-executor
@@ -6356,6 +6370,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdo
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownFuture	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::JvmExitReason	coordinated-shutdown-hooks
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride	gap-actor-executor
@@ -6594,6 +6609,7 @@ pub struct fraktor_actor_port::ConditionTicket	gap-ports
 pub struct fraktor_actor_port::RejectedExecution	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConf	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConfParser	gap-ports
+pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
@@ -7098,6 +7114,7 @@ pub trait fraktor_actor_port::WakeSignalFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::dns::HostDnsConfiguration	gap-ports
 pub trait fraktor_actor_port::id::IdGenerator: Send + Sync	gap-ports
 pub trait fraktor_actor_port::scheduler::SchedulerTick: Send + Sync	gap-ports
+pub trait fraktor_actor_port::shutdown_hook::ShutdownHooks: Send + Sync	coordinated-shutdown-hooks
 pub trait fraktor_actor_port::supervision::FailureCatcher: Send + Sync	gap-ports
 pub trait fraktor_actor_port::sync::LockFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_typed::actor_system::ActorSystemView	typed-system-view

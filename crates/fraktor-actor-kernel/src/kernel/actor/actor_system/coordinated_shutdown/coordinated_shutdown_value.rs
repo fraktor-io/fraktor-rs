@@ -25,36 +25,55 @@ use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
 use core::future::{ready, Future};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::mem;
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_future::RunOutcome;
+use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_hook_handle::{
+  ActiveHookGuard, ShutdownHookHandle,
+};
 use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_task::{TaskFactory, TaskFuture};
 use crate::kernel::actor::actor_system::coordinated_shutdown::task_registry::TaskRegistry;
 use crate::kernel::actor::actor_system::coordinated_shutdown::termination_watcher::TerminationWatcher;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
-  CoordinatedShutdownError, CoordinatedShutdownFuture, CoordinatedShutdownSettings, Reason, ShutdownPhase,
+  CoordinatedShutdownError, CoordinatedShutdownFuture, CoordinatedShutdownSettings, JvmExitReason, Reason,
+  ShutdownPhase,
 };
-use crate::kernel::actor::actor_system::{TerminationFuture, WeakActorSystem};
+use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture, WeakActorSystem};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError, Scheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{
+  AlreadyCancelled, Cancellable, FnSchedulerTask, ScheduleError, Scheduler, TaskExecutor,
+};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
+use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::PanicPayload;
 
 #[cfg(test)]
 #[path = "coordinated_shutdown_value_test.rs"]
 mod tests;
 
 /// Where the coordinated shutdown publishes its log lines.
-use core::mem;
-use fraktor_actor_port::PanicPayload;
 pub(crate) type ShutdownLog = Arc<dyn Fn(LogLevel, String) + Send + Sync>;
+
+/// Process-wide flag mirroring Pekko's `@volatile private var runningJvmHook`
+/// (`CoordinatedShutdown.scala:188`). Set when a system shutdown hook starts
+/// running coordinated shutdown so cleanup does not cancel the active hook and
+/// `exit-jvm` (#144) does not exit recursively.
+static RUNNING_JVM_HOOK: AtomicBool = AtomicBool::new(false);
+
+/// Returns whether a process shutdown hook is currently running coordinated
+/// shutdown.
+pub(crate) fn is_running_jvm_hook() -> bool {
+  RUNNING_JVM_HOOK.load(Ordering::Acquire)
+}
 
 /// The phase whose task terminates the actor system
 /// (`PhaseActorSystemTerminate`, `CoordinatedShutdown.scala:96`).
@@ -95,6 +114,7 @@ impl CoordinatedShutdown {
     executor: Arc<dyn TaskExecutor>,
     log: ShutdownLog,
     system: WeakActorSystem,
+    shutdown_hooks: Option<(String, Arc<dyn ShutdownHooks>)>,
     locks: &'static dyn LockFactory,
   ) -> Self {
     let shared = Arc::new_cyclic(|this| Shared {
@@ -111,6 +131,10 @@ impl CoordinatedShutdown {
       termination_panic: LockCell::new(locks.new_lock(), "CoordinatedShutdown::termination_panic", None),
       system,
       termination_watcher: Arc::new(TerminationWatcher::new(locks)),
+      shutdown_hooks,
+      actor_system_jvm_hook: LockCell::new(locks.new_lock(), "CoordinatedShutdown::actor_system_jvm_hook", None),
+      hook_seq: AtomicUsize::new(0),
+      active_hooks: Arc::new(AtomicUsize::new(0)),
     });
     Self { shared }
   }
@@ -142,7 +166,27 @@ impl CoordinatedShutdown {
   /// as usual, and the call that drove the run resumes the unwind once the
   /// run has taken its inputs, as the call that terminated the system did
   /// before the shutdown ran it.
-  pub(crate) fn init(&self, when_terminated: TerminationFuture) {
+  pub(crate) fn init(&self, system: &ActorSystem) {
+    let when_terminated = system.when_terminated();
+    self.init_phase_actor_system_terminate(when_terminated.clone());
+    let jvm_shutdown_hooks =
+      system.setup().get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
+    if self.init_jvm_hook(jvm_shutdown_hooks, when_terminated) {
+      let this = self.shared.this.clone();
+      if system
+        .register_on_termination(move || {
+          if let Some(shared) = this.upgrade() {
+            shared.cleanup_actor_system_jvm_hook();
+          }
+        })
+        .is_err()
+      {
+        self.shared.cleanup_actor_system_jvm_hook();
+      }
+    }
+  }
+
+  fn init_phase_actor_system_terminate(&self, when_terminated: TerminationFuture) {
     let system = self.shared.system.clone();
     let shared = self.shared.this.clone();
     let added = self.add_task(PHASE_ACTOR_SYSTEM_TERMINATE, "terminate-system", move || {
@@ -167,6 +211,32 @@ impl CoordinatedShutdown {
       }
     });
     self.shared.terminates_system.store(added.is_ok(), Ordering::Release);
+  }
+
+  /// Registers the system's process shutdown hook when both
+  /// `pekko.jvm-shutdown-hooks` and `run-by-jvm-shutdown-hook` are enabled
+  /// (`initJvmHook`, `CoordinatedShutdown.scala:278-296`). Returns `true` when
+  /// a live hook was registered and needs termination cleanup.
+  fn init_jvm_hook(&self, jvm_shutdown_hooks: bool, when_terminated: TerminationFuture) -> bool {
+    if jvm_shutdown_hooks && self.shared.settings.run_by_shutdown_hook() {
+      let this = self.shared.this.clone();
+      let handle = self.add_cancellable_jvm_shutdown_hook(move || {
+        RUNNING_JVM_HOOK.store(true, Ordering::Release);
+        if !when_terminated.is_completed() {
+          if let Some(shared) = this.upgrade() {
+            shared.log(LogLevel::Debug, String::from("Starting coordinated shutdown from JVM shutdown hook"));
+            let (future, _started) = shared.run_from_reporting_start(JvmExitReason, None);
+            drop(future);
+          }
+        }
+      });
+      if !handle.is_cancelled() {
+        let replaced = self.shared.actor_system_jvm_hook.with(|slot| slot.replace(handle));
+        drop(replaced);
+        return true;
+      }
+    }
+    false
   }
 
   /// Returns whether a run of this shutdown terminates its system, which
@@ -297,26 +367,63 @@ impl CoordinatedShutdown {
     reason: R,
     from_phase: Option<&str>,
   ) -> (CoordinatedShutdownFuture, bool) {
-    let reason: Arc<dyn Reason> = Arc::new(reason);
-    let (first, replaced) = self.shared.reason.with(|started| {
-      if started.is_none() {
-        (true, started.replace(Arc::clone(&reason)))
-      } else {
-        (false, None)
-      }
-    });
-    drop(replaced);
-    if first {
-      self.shared.log(LogLevel::Info, format!("Running CoordinatedShutdown with reason [{reason:?}]"));
-      let ordered = self.shared.settings.ordered_phases();
-      let remaining: VecDeque<String> = match from_phase {
-        | None => ordered.iter().cloned().collect(),
-        | Some(from) => ordered.iter().skip_while(|phase| *phase != from).cloned().collect(),
-      };
-      self.shared.driver.with(|driver| driver.remaining = remaining);
-      self.shared.submit(Input::Open);
+    self.shared.run_from_reporting_start(reason, from_phase)
+  }
+
+  /// Adds a process shutdown hook that runs when the host process begins
+  /// shutting down, returning a [`Cancellable`] handle that deregisters it.
+  ///
+  /// Mirrors `CoordinatedShutdown.addCancellableJvmShutdownHook`
+  /// (`CoordinatedShutdown.scala:829-874`). When a shutdown run has already
+  /// started, when the system's boundary supplies no [`ShutdownHooks`]
+  /// registry, or when process shutdown is already in progress, this returns
+  /// an already-cancelled handle.
+  pub fn add_cancellable_jvm_shutdown_hook<F>(&self, hook: F) -> Arc<dyn Cancellable>
+  where
+    F: FnOnce() + Send + 'static,
+  {
+    let already_started = self.shared.reason.with(|started| started.is_some());
+    if already_started {
+      return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
     }
-    (self.shared.completion.clone(), first)
+    let Some((system_name, hooks)) = self.shared.shutdown_hooks.as_ref() else {
+      return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
+    };
+    let seq = self.shared.hook_seq.fetch_add(1, Ordering::AcqRel) + 1;
+    let name = format!("{system_name}-shutdown-hook-{seq}");
+    let settled = Arc::new(AtomicBool::new(false));
+    let active_hooks = Arc::clone(&self.shared.active_hooks);
+    active_hooks.fetch_add(1, Ordering::AcqRel);
+    let guard = ActiveHookGuard::new(Arc::clone(&settled), Arc::clone(&active_hooks));
+    let boxed: Box<dyn FnOnce() + Send + 'static> = Box::new(move || {
+      let guard = guard;
+      hook();
+      drop(guard);
+    });
+    match hooks.add_hook(&name, boxed) {
+      | Ok(id) => Arc::from(
+        Box::new(ShutdownHookHandle::new(Arc::clone(hooks), id, settled, active_hooks)) as Box<dyn Cancellable>
+      ),
+      | Err(error) => {
+        self.shared.log(LogLevel::Warning, format!("Could not addJvmShutdownHook, due to: {error}"));
+        if !settled.swap(true, Ordering::AcqRel) {
+          active_hooks.fetch_sub(1, Ordering::AcqRel);
+        }
+        Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>)
+      },
+    }
+  }
+
+  /// Adds a process shutdown hook that runs when the host process begins
+  /// shutting down.
+  ///
+  /// Mirrors `CoordinatedShutdown.addJvmShutdownHook`
+  /// (`CoordinatedShutdown.scala:815`).
+  pub fn add_jvm_shutdown_hook<F>(&self, hook: F)
+  where
+    F: FnOnce() + Send + 'static,
+  {
+    drop(self.add_cancellable_jvm_shutdown_hook(hook));
   }
 
   /// Returns the timeout of `phase`.
@@ -514,11 +621,60 @@ struct Shared {
   termination_panic: LockCell<Option<PanicPayload>>,
   system: WeakActorSystem,
   termination_watcher: Arc<TerminationWatcher>,
+  shutdown_hooks: Option<(String, Arc<dyn ShutdownHooks>)>,
+  actor_system_jvm_hook: LockCell<Option<Arc<dyn Cancellable>>>,
+  hook_seq: AtomicUsize,
+  active_hooks: Arc<AtomicUsize>,
 }
 
 impl Shared {
   fn log(&self, level: LogLevel, message: String) {
     (self.log)(level, message);
+  }
+
+  fn run_from_reporting_start<R: Reason>(
+    &self,
+    reason: R,
+    from_phase: Option<&str>,
+  ) -> (CoordinatedShutdownFuture, bool) {
+    let reason: Arc<dyn Reason> = Arc::new(reason);
+    let (first, replaced) =
+      self.reason.with(
+        |started| {
+          if started.is_none() {
+            (true, started.replace(Arc::clone(&reason)))
+          } else {
+            (false, None)
+          }
+        },
+      );
+    drop(replaced);
+    if first {
+      self.log(LogLevel::Info, format!("Running CoordinatedShutdown with reason [{reason:?}]"));
+      let ordered = self.settings.ordered_phases();
+      let remaining: VecDeque<String> = match from_phase {
+        | None => ordered.iter().cloned().collect(),
+        | Some(from) => ordered.iter().skip_while(|phase| *phase != from).cloned().collect(),
+      };
+      self.driver.with(|driver| driver.remaining = remaining);
+      self.submit(Input::Open);
+    }
+    (self.completion.clone(), first)
+  }
+
+  /// Removes the system's process shutdown hook when the actor system
+  /// terminates, unless a process shutdown hook is currently running
+  /// (`cleanupActorSystemJvmHook`, `CoordinatedShutdown.scala:224-231`).
+  fn cleanup_actor_system_jvm_hook(&self) {
+    if is_running_jvm_hook() {
+      return;
+    }
+    let hook = self.actor_system_jvm_hook.with(Option::take);
+    if let Some(cancellable) = hook {
+      if !cancellable.is_cancelled() {
+        cancellable.cancel();
+      }
+    }
   }
 
   /// Queues `input` and, unless a drive is already queued or running,

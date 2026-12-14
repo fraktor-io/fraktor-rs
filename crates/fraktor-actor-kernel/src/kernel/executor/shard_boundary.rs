@@ -21,6 +21,7 @@ use core::time::Duration;
 
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
+use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::{DispatcherExecutorFactory, ThreadFactory, WakeSignal};
 
@@ -121,6 +122,18 @@ pub trait ShardBoundary: Send + Sync {
   ///
   /// [`FatalErrorSettings`]: crate::kernel::actor::actor_system::FatalErrorSettings
   fn exit_on_fatal_error(&self) {}
+
+  /// Returns the process shutdown hook registry, when the platform supplies one.
+  ///
+  /// Mirrors Pekko's `JVMShutdownHooks` (`CoordinatedShutdown.scala:371-383`).
+  /// A boundary without process shutdown hooks returns `None`, in which case
+  /// [`CoordinatedShutdown::add_cancellable_jvm_shutdown_hook`] returns an
+  /// already-cancelled handle.
+  ///
+  /// [`CoordinatedShutdown::add_cancellable_jvm_shutdown_hook`]: crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_cancellable_jvm_shutdown_hook
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    None
+  }
 
   /// Names the execution context the caller runs on, so that a `no_std`
   /// system can tell a call back from the context that drives it, as an

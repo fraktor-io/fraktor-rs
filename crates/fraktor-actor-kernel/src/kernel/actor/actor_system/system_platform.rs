@@ -20,6 +20,7 @@ use core::time::Duration;
 
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, Weak};
+use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::ThreadFactory;
 
 /// What an actor system takes from its shard boundary when it starts: the
@@ -33,16 +34,18 @@ use fraktor_actor_port::ThreadFactory;
 pub(crate) struct SystemPlatform {
   started_at: Option<Duration>,
   thread_factory: Option<Arc<dyn ThreadFactory>>,
+  shutdown_hooks: Option<Arc<dyn ShutdownHooks>>,
 }
 
 impl SystemPlatform {
-  /// Reads the start time and the thread factory of the system named `name`
-  /// from `boundary`.
+  /// Reads the start time, thread factory, and shutdown hook registry of the
+  /// system named `name` from `boundary`.
   pub(crate) fn read(boundary: &Weak<dyn ShardBoundary>, name: &str) -> Self {
     let boundary = boundary.upgrade();
     Self {
       started_at: boundary.as_ref().and_then(|boundary| boundary.monotonic_time()),
-      thread_factory: boundary.and_then(|boundary| boundary.thread_factory(name)),
+      thread_factory: boundary.as_ref().and_then(|boundary| boundary.thread_factory(name)),
+      shutdown_hooks: boundary.and_then(|boundary| boundary.shutdown_hooks()),
     }
   }
 
@@ -64,5 +67,10 @@ impl SystemPlatform {
   /// Returns whether the platform supplies a monotonic clock.
   pub(crate) fn has_clock(&self) -> bool {
     self.started_at.is_some()
+  }
+
+  /// Returns the process shutdown hook registry, when its platform supplies one.
+  pub(crate) fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    self.shutdown_hooks.clone()
   }
 }

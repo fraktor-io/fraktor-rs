@@ -1,4 +1,4 @@
-"""The fixture of crates/fraktor-actor/specs/coordinated_shutdown_system.qnt (#1261)."""
+"""The fixture of crates/fraktor-actor/specs/coordinated_shutdown_system.qnt (#1261, #47)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,24 @@ FIXTURE = actor_fixture(
         "terminateOffRunLeavesSystemAliveTest",
         "terminateOffWaitsForActorAndLeavesSystemAliveTest",
         "conflictingConfigIsRejectedTest",
+        "userHookWithRunByHookOffTerminateOffTest",
+        "userHookWithRunByHookOnTerminateOffTest",
+        "userHookWithRunByHookOnTerminateOnTest",
+        "userHookWithRunByHookOnJvmHooksOffTest",
+        "accessExtensionAfterTerminationTest",
     ),
     fields=("system",),
-    # Before #1261 a run of the shutdown never ended its system.
-    mutants=(Mutant("unwired", (), ("unwiredTest",)),),
+    mutants=(
+        # Before #1261 a run of the shutdown never ended its system; plus #47 hook negative controls.
+        Mutant(
+            "unwired",
+            (),
+            (
+                "unwiredTest",
+                "bugRegistersSystemHookWhenJvmHooksOffTest",
+                "bugLeaksSystemHookOnTerminationTest",
+                "bugPostTerminationExtensionLeaksHookTest",
+            ),
+        ),
+    ),
 )

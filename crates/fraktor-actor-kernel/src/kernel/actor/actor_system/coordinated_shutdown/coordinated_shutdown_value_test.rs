@@ -38,11 +38,12 @@ use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::sync::{Arc, SpinLockFactory};
+use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings};
 use crate::kernel::actor::scheduler::FnSchedulerTask;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -53,6 +54,7 @@ use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use alloc::collections::VecDeque;
 use core::future;
+use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use std::panic;
 use std::thread;
 type TaskResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -204,7 +206,7 @@ fn shutdown_with_executor(
   let log: ShutdownLog = Arc::new(move |level, message| recorded.lock().unwrap().push((level, message)));
   let scheduler: Arc<dyn Scheduler> = Arc::clone(scheduler) as Arc<dyn Scheduler>;
   let system = ActorSystem::new("test", Arc::new(NoOpBoundary)).downgrade();
-  (CoordinatedShutdown::new(settings, scheduler, executor, log, system, &SpinLockFactory), lines)
+  (CoordinatedShutdown::new(settings, scheduler, executor, log, system, None, &SpinLockFactory), lines)
 }
 
 fn shutdown_with(
@@ -481,6 +483,7 @@ fn a_panic_while_driving_leaves_the_run_drivable() {
     Arc::new(InlineTaskExecutor::new()),
     log,
     system,
+    None,
     &SpinLockFactory,
   );
   let held = Completion::default();
@@ -655,4 +658,184 @@ fn termination_watcher_wake_runs_next_phase_outside_executor_permit() {
   assert!(permit_was_free.load(Ordering::SeqCst), "actor-system-terminate ran while the system permit was released");
   assert!(matches!(result.result(), Some(Ok(()))), "the run completed cleanly: {result:?}");
   assert!(system.when_terminated().is_completed(), "the system terminated cleanly");
+}
+
+type HookFn = Box<dyn FnOnce() + Send + 'static>;
+
+struct RecordingShutdownHooks {
+  next_id: AtomicUsize,
+  in_progress: AtomicBool,
+  reenter_target: Mutex<Option<Weak<CoordinatedShutdown>>>,
+  reentered: AtomicUsize,
+  hooks: Mutex<BTreeMap<ShutdownHookId, HookFn>>,
+}
+
+impl RecordingShutdownHooks {
+  fn new() -> Self {
+    Self {
+      next_id: AtomicUsize::new(1),
+      in_progress: AtomicBool::new(false),
+      reenter_target: Mutex::new(None),
+      reentered: AtomicUsize::new(0),
+      hooks: Mutex::new(BTreeMap::new()),
+    }
+  }
+
+  fn count(&self) -> usize {
+    self.hooks.lock().unwrap().len()
+  }
+
+  fn maybe_reenter(&self) {
+    if let Some(co) = self.reenter_target.lock().unwrap().as_ref().and_then(Weak::upgrade) {
+      drop(co.shutdown_reason());
+      self.reentered.fetch_add(1, Ordering::AcqRel);
+    }
+  }
+}
+
+impl ShutdownHooks for RecordingShutdownHooks {
+  fn add_hook(&self, _name: &str, hook: HookFn) -> Result<ShutdownHookId, ShutdownHookError> {
+    if self.in_progress.load(Ordering::Acquire) {
+      return Err(ShutdownHookError::ShutdownInProgress);
+    }
+    let id = ShutdownHookId::new(self.next_id.fetch_add(1, Ordering::AcqRel) as u64);
+    self.hooks.lock().unwrap().insert(id, hook);
+    self.maybe_reenter();
+    Ok(id)
+  }
+
+  fn remove_hook(&self, id: ShutdownHookId) -> Result<bool, ShutdownHookError> {
+    if self.in_progress.load(Ordering::Acquire) {
+      return Err(ShutdownHookError::ShutdownInProgress);
+    }
+    let removed = self.hooks.lock().unwrap().remove(&id).is_some();
+    self.maybe_reenter();
+    Ok(removed)
+  }
+}
+
+struct HooksBoundary(Arc<dyn ShutdownHooks>);
+
+impl ShardBoundary for HooksBoundary {
+  fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    Some(Arc::clone(&self.0))
+  }
+
+  fn post(&self, _envelope: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {}
+}
+
+#[test]
+fn add_cancellable_jvm_shutdown_hook_handles_missing_registry_started_run_and_shutdown_in_progress() {
+  let scheduler = Arc::new(TestScheduler::default());
+  let (no_hooks, _lines) = shutdown_with(settings(true, true, Duration::from_secs(1)), &scheduler);
+  let missing = no_hooks.add_cancellable_jvm_shutdown_hook(|| {});
+  assert!(missing.is_cancelled());
+  assert!(!missing.cancel());
+
+  let hooks = Arc::new(RecordingShutdownHooks::new());
+  let lines: LogLines = Arc::new(Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&lines);
+  let log: ShutdownLog = Arc::new(move |level, message| recorded.lock().unwrap().push((level, message)));
+  let system = ActorSystem::new("hook-test", Arc::new(NoOpBoundary)).downgrade();
+  let shutdown = CoordinatedShutdown::new(
+    settings(true, true, Duration::from_secs(1)),
+    Arc::clone(&scheduler) as Arc<dyn Scheduler>,
+    Arc::new(InlineTaskExecutor::new()),
+    log,
+    system,
+    Some((String::from("hook-test"), Arc::clone(&hooks) as Arc<dyn ShutdownHooks>)),
+    &SpinLockFactory,
+  );
+
+  let handle = shutdown.add_cancellable_jvm_shutdown_hook(|| {});
+  assert_eq!(hooks.count(), 1);
+  assert!(!handle.is_cancelled());
+
+  hooks.in_progress.store(true, Ordering::Release);
+  assert!(!handle.cancel(), "remove_hook returning ShutdownInProgress yields false");
+  assert!(!handle.is_cancelled());
+  let rejected = shutdown.add_cancellable_jvm_shutdown_hook(|| {});
+  assert!(rejected.is_cancelled());
+  assert!(lines
+    .lock()
+    .unwrap()
+    .iter()
+    .any(|(level, msg)| *level == LogLevel::Warning && msg.contains("Could not addJvmShutdownHook")));
+
+  hooks.in_progress.store(false, Ordering::Release);
+  assert!(handle.cancel());
+  assert!(handle.is_cancelled());
+  assert!(!handle.cancel(), "second cancel returns false");
+  assert_eq!(hooks.count(), 0);
+
+  let run_future = shutdown.run(UnknownReason);
+  assert!(run_future.is_completed());
+  let after_run = shutdown.add_cancellable_jvm_shutdown_hook(|| {});
+  assert!(after_run.is_cancelled());
+  assert_eq!(hooks.count(), 0);
+}
+
+#[test]
+fn first_extension_access_after_termination_cleans_up_system_hook_immediately() {
+  let hooks = Arc::new(RecordingShutdownHooks::new());
+  let config = CoordinatedShutdownConfig {
+    run_by_shutdown_hook: true,
+    run_by_actor_system_terminate: false,
+    ..CoordinatedShutdownConfig::default()
+  };
+  let setup = ActorSystemSetup::empty()
+    .with_setup(CoordinatedShutdownSettings::try_from(config).unwrap())
+    .with_setup(ShutdownHooksSettings::new(true));
+  let mut system = ActorSystem::with_setup(
+    "post-term-first-access",
+    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>)),
+    setup,
+  );
+  system.terminate();
+  system.run_until_idle();
+  assert!(system.when_terminated().is_completed());
+  assert_eq!(hooks.count(), 0);
+
+  let co = system.register_extension(&CoordinatedShutdownId).expect("extension created after termination");
+  assert_eq!(hooks.count(), 0, "system hook must be removed via RejectedExecutionException fallback");
+  assert!(co.shutdown_reason().is_none());
+}
+
+#[test]
+fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
+  let reentrant = Arc::new(RecordingShutdownHooks::new());
+  let mut system =
+    ActorSystem::new("reentrant-hooks", Arc::new(HooksBoundary(Arc::clone(&reentrant) as Arc<dyn ShutdownHooks>)));
+  let co = system.register_extension(&CoordinatedShutdownId).expect("extension created");
+  *reentrant.reenter_target.lock().unwrap() = Some(Arc::downgrade(&co));
+  let handle = co.add_cancellable_jvm_shutdown_hook(|| {});
+  assert!(handle.cancel());
+  assert_eq!(reentrant.reentered.load(Ordering::Acquire), 2);
+
+  // Unexecuted drop of a registered hook leaves no Arc cycle.
+  let recording = Arc::new(RecordingShutdownHooks::new());
+  let weak_co = {
+    let mut sys2 =
+      ActorSystem::new("drop-hooks", Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>)));
+    let co2 = sys2.register_extension(&CoordinatedShutdownId).expect("extension created");
+    co2.add_jvm_shutdown_hook(|| {});
+    assert_eq!(recording.count(), 2);
+    recording.hooks.lock().unwrap().clear();
+    Arc::downgrade(&co2)
+  };
+  assert!(weak_co.upgrade().is_none(), "CoordinatedShutdown must not leak via Arc cycle");
 }
