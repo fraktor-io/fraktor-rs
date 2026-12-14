@@ -160,6 +160,19 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
             "[`ActorRef` ガイド](guide.md#intro) and [Home](<../index.md>)\n",
         )
 
+    def test_rewrites_nested_brackets_in_link_labels_and_preserves_multiline_inline_code(self) -> None:
+        text = (
+            '[Use [ActorRef]](guide.ja.md#api "API")\n'
+            "`example\n"
+            "[Home](index.ja.md)\n"
+            "`\n"
+            "After [Next [Step]](next.ja.md)\n"
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(text, Path("user"), "ja"),
+            '[Use [ActorRef]](guide.md#api "API")\n`example\n[Home](index.ja.md)\n`\nAfter [Next [Step]](next.md)\n',
+        )
+
 
 class LocaleConfigTests(unittest.TestCase):
     def test_render_locale_config_sets_ja_url_language_and_nav(self) -> None:
