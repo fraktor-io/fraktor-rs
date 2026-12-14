@@ -41,6 +41,7 @@ PUB_FN_DECL = re.compile(r"\bpub\s+(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*
 SELF_CALL = re.compile(r"\bself\s*\.\s*([A-Za-z_]\w*)\s*(?:::<|\()")
 TEST_ENTRY_PATH = re.compile(r'^\s*path\s*=\s*"([^"]+)"\s*$')
 AUTOTESTS_FALSE = re.compile(r"^\s*autotests\s*=\s*false\s*(?:#.*)?$")
+OUT_OF_LINE_MOD = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;")
 ATTR_TEST = re.compile(r"#\[\s*(?:core::prelude::v\d::|std::prelude::v\d::)?test\s*\]")
 FN_START = re.compile(r"\b(?:async\s+)?fn\s+[A-Za-z_]\w*\s*(?:<|\()")
 FN_NAMED = re.compile(r"\b(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*(?:<|\()")
@@ -137,6 +138,32 @@ def extract_surface(source: str) -> ActorContextSurface:
     )
 
 
+def _resolve_child_module(parent: Path, is_crate_root: bool, mod_name: str) -> Path | None:
+    """Resolve an out-of-line `mod <mod_name>;` declaration relative to `parent`."""
+    base_dir = parent.parent if (is_crate_root or parent.name == "mod.rs") else parent.parent / parent.stem
+    for candidate in (base_dir / f"{mod_name}.rs", base_dir / mod_name / "mod.rs"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _expand_test_modules(root_files: list[Path]) -> list[Path]:
+    """Expand registered integration test roots to include out-of-line `mod <name>;` children."""
+    visited: set[Path] = set()
+    queue: list[tuple[Path, bool]] = [(path, True) for path in root_files]
+    while queue:
+        current, is_crate_root = queue.pop(0)
+        if current in visited or not current.is_file():
+            continue
+        visited.add(current)
+        masked = mask(current.read_text(encoding="utf-8"))
+        for match in OUT_OF_LINE_MOD.finditer(masked):
+            child = _resolve_child_module(current, is_crate_root, match.group(1))
+            if child is not None and child not in visited:
+                queue.append((child, False))
+    return sorted(visited)
+
+
 def registered_test_files(root: Path) -> list[Path]:
     """Return Rust integration test files Cargo discovers under crates/fraktor-testkit-typed/tests/."""
     cargo_toml = root / TESTKIT_CARGO_REL
@@ -165,7 +192,7 @@ def registered_test_files(root: Path) -> list[Path]:
     if autotests and tests_dir.is_dir():
         files.extend(path for path in tests_dir.glob("*.rs") if path.is_file())
         files.extend(path for path in tests_dir.glob("*/main.rs") if path.is_file())
-    return sorted(set(files))
+    return _expand_test_modules(sorted(set(files)))
 
 
 @dataclass(frozen=True)

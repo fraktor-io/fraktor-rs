@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Consolidated integration test harness for `fraktor-testkit-typed`.
+
+mod support {
+  mod promise;
+
+  pub(crate) use promise::Promise;
+}
+
+mod actor_context_ask_spec;
+mod actor_context_log_real_system_test;
+mod actor_context_pipe_to_self_spec;
+mod actor_context_pipe_to_self_test;
+mod actor_context_real_system_test;
+mod actor_context_spec;
+mod actor_system_spec;
+mod actor_system_test;
+mod actor_test_kit_java_test;
+mod actor_test_kit_spec;
+mod actor_test_kit_test;
+mod adapter_spec;
+mod ask_reply_after_completion_test;
+mod behavior_spec;
+mod behavior_test_kit_adapter_ask_test;
+mod behavior_test_kit_effect_test;
+mod behavior_test_kit_log_test;
+mod behavior_test_kit_pipe_to_self_test;
+mod behavior_test_kit_receive_timeout_test;
+mod behavior_test_kit_spec;
+mod behavior_test_kit_timer_test;
+mod cancel_receive_timeout_spec;
+mod classic_actor_system_provider_test;
+mod deferred_spec;
+mod event_stream_concurrent_reading_test;
+mod execution_context_test;
+mod group_router_test;
+mod interaction_patterns_spec;
+mod interaction_patterns_test;
+mod intercept_spec;
+mod local_receptionist_dual_role_spec;
+mod local_receptionist_ordering_spec;
+mod local_receptionist_spec;
+mod logging_event_missing_message_test;
+mod logging_test_kit_spec;
+mod logging_test_kit_test;
+mod message_adapter_spec;
+mod on_signal_spec;
+mod or_else_spec;
+mod pool_router_spec;
+mod pool_router_test;
+mod props_spec;
+mod receive_partial_spec;
+mod routers_spec;
+mod routing_logic_spec;
+mod stash_buffer_lock_test;
+mod stash_buffer_spec;
+mod stash_doc_spec;
+mod stash_spec;
+mod supervision_regression_test;
+mod supervision_spec;
+mod terminated_spec;
+mod test_appender_spec;
+mod test_probe_spec;
+mod test_probe_test;
+mod timer_spec;
+mod transform_messages_spec;
+mod try_receive_spec;
+mod typed_actor_context_classic_test;
+mod typed_actor_system_spec;
+mod typed_children_sweep_test;
+mod typed_classic_adapter_test;
+mod typed_pipe_to_self_scheduling_test;
+mod watch_spec;

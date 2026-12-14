@@ -6,6 +6,167 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 exclude = ["**/*.qnt"]
+autotests = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "actor_context_adapter_ask_mbt_test"
+path = "tests/actor_context_adapter_ask_mbt_test.rs"
+
+[[test]]
+name = "actor_context_adapter_real_system_mbt_test"
+path = "tests/actor_context_adapter_real_system_mbt_test.rs"
+
+[[test]]
+name = "actor_context_log_real_system_mbt_test"
+path = "tests/actor_context_log_real_system_mbt_test.rs"
+
+[[test]]
+name = "actor_context_system_stub_mbt_test"
+path = "tests/actor_context_system_stub_mbt_test.rs"
+
+[[test]]
+name = "actor_context_timers_mbt_test"
+path = "tests/actor_context_timers_mbt_test.rs"
+
+[[test]]
+name = "actor_timers_real_system_mbt_test"
+path = "tests/actor_timers_real_system_mbt_test.rs"
+
+[[test]]
+name = "behavior_or_else_mbt_test"
+path = "tests/behavior_or_else_mbt_test.rs"
+
+[[test]]
+name = "classic_actor_system_provider_mbt_test"
+path = "tests/classic_actor_system_provider_mbt_test.rs"
+
+[[test]]
+name = "classic_actor_system_to_typed_mbt_test"
+path = "tests/classic_actor_system_to_typed_mbt_test.rs"
+
+[[test]]
+name = "failure_description_mbt_test"
+path = "tests/failure_description_mbt_test.rs"
+
+[[test]]
+name = "local_receptionist_mbt_test"
+path = "tests/local_receptionist_mbt_test.rs"
+
+[[test]]
+name = "logging_event_message_mbt_test"
+path = "tests/logging_event_message_mbt_test.rs"
+
+[[test]]
+name = "logging_test_kit_mbt_test"
+path = "tests/logging_test_kit_mbt_test.rs"
+
+[[test]]
+name = "message_adaption_failure_mbt_test"
+path = "tests/message_adaption_failure_mbt_test.rs"
+
+[[test]]
+name = "stash_buffer_lending_mbt_test"
+path = "tests/stash_buffer_lending_mbt_test.rs"
+
+[[test]]
+name = "stash_buffer_mbt_test"
+path = "tests/stash_buffer_mbt_test.rs"
+
+[[test]]
+name = "stash_unstash_failure_mbt_test"
+path = "tests/stash_unstash_failure_mbt_test.rs"
+
+[[test]]
+name = "system_actor_supervision_mbt_test"
+path = "tests/system_actor_supervision_mbt_test.rs"
+
+[[test]]
+name = "typed_actor_adapter_receive_mbt_test"
+path = "tests/typed_actor_adapter_receive_mbt_test.rs"
+
+[[test]]
+name = "typed_behavior_interceptor_mbt_test"
+path = "tests/typed_behavior_interceptor_mbt_test.rs"
+
+[[test]]
+name = "typed_behavior_lifecycle_mbt_test"
+path = "tests/typed_behavior_lifecycle_mbt_test.rs"
+
+[[test]]
+name = "typed_children_sweep_mbt_test"
+path = "tests/typed_children_sweep_mbt_test.rs"
+
+[[test]]
+name = "typed_classic_adapter_mbt_test"
+path = "tests/typed_classic_adapter_mbt_test.rs"
+
+[[test]]
+name = "typed_group_router_mbt_test"
+path = "tests/typed_group_router_mbt_test.rs"
+
+[[test]]
+name = "typed_pipe_to_self_mbt_test"
+path = "tests/typed_pipe_to_self_mbt_test.rs"
+
+[[test]]
+name = "typed_pool_router_mbt_test"
+path = "tests/typed_pool_router_mbt_test.rs"
+
+[[test]]
+name = "typed_props_spawn_mbt_test"
+path = "tests/typed_props_spawn_mbt_test.rs"
+
+[[test]]
+name = "typed_receive_timeout_mbt_test"
+path = "tests/typed_receive_timeout_mbt_test.rs"
+
+[[test]]
+name = "typed_scheduler_adapter_mbt_test"
+path = "tests/typed_scheduler_adapter_mbt_test.rs"
+
+[[test]]
+name = "typed_supervision_mbt_test"
+path = "tests/typed_supervision_mbt_test.rs"
+
+[[test]]
+name = "typed_test_probe_fishing_mbt_test"
+path = "tests/typed_test_probe_fishing_mbt_test.rs"
+
+[[test]]
+name = "typed_try_receive_result_mbt_test"
+path = "tests/typed_try_receive_result_mbt_test.rs"
+
+[[test]]
+name = "typed_watch_lifecycle_mbt_test"
+path = "tests/typed_watch_lifecycle_mbt_test.rs"
+
+[[test]]
+name = "watch_with_failure_text_mbt_test"
+path = "tests/watch_with_failure_text_mbt_test.rs"
+
+[[test]]
+name = "actor_context_delegate_spec"
+path = "tests/actor_context_delegate_spec.rs"
+
+[[test]]
+name = "actor_ref_ignore_spec"
+path = "tests/actor_ref_ignore_spec.rs"
+
+[[test]]
+name = "actor_ref_resolver_spec"
+path = "tests/actor_ref_resolver_spec.rs"
+
+[[test]]
+name = "typed_actor_ref_ignore_mbt_test"
+path = "tests/typed_actor_ref_ignore_mbt_test.rs"
+
+[[test]]
+name = "typed_context_delegate_resolver_mbt_test"
+path = "tests/typed_context_delegate_resolver_mbt_test.rs"
 
 [lints]
 workspace = true
