@@ -20,6 +20,7 @@
 extern crate fraktor_actor;
 
 use std::{
+  convert::Infallible,
   sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
@@ -27,7 +28,8 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext};
+use fraktor_actor_kernel::kernel::actor::IllegalStateException;
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{ActorOutputBoundary, Subscriber, Subscription},
@@ -37,12 +39,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_testkit::testkit::TestSink;
 use fraktor_stream_typed::materializer::{SystemMaterializer, TypedMaterializer};
-use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-
-fn dilated_secs(secs: u64) -> Duration {
-  TestTimeFactor::from_env().dilated(Duration::from_secs(secs))
-}
 
 fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
   let probe = Source::single(value.to_owned()).run_with(&TestSink::probe(), mat);
@@ -142,7 +139,7 @@ fn allow_for_actor_context_bound_instances() {
   }));
 
   actor.tell("run".to_owned());
-  let received = probe.expect_message_within(dilated_secs(3), "hello".to_owned());
+  let received = probe.expect_message_within(Duration::from_secs(3), "hello".to_owned());
   assert_eq!(received, "hello");
   kit.shutdown_test_kit();
 }
@@ -178,16 +175,67 @@ fn should_kill_streams_with_bound_actor_context() {
     Behaviors::receive_message(|_msg: String| Behaviors::stopped())
   }));
 
-  ready_probe.expect_message_within(dilated_secs(3), ());
+  ready_probe.expect_message_within(Duration::from_secs(3), ());
   let bound_mat = bound_mat_slot.lock().expect("bound_mat_slot lock").clone().expect("bound materializer");
   assert_eq!(bound_mat.retained_count(), 1);
 
   actor.tell("kill".to_owned());
-  err_probe.expect_message_within(dilated_secs(3), true);
+  err_probe.expect_message_within(Duration::from_secs(3), true);
   assert!(bound_mat.is_shutdown());
   assert_eq!(bound_mat.retained_count(), 0);
   // Idempotent / re-entrant shutdown must never double-fail active streams.
   bound_mat.shutdown();
   assert_eq!(error_count.load(Ordering::Acquire), 1);
   kit.shutdown_test_kit();
+}
+
+// Regression for #310: `shutdown` stops the lifecycle child, as `PhasedFusingActorMaterializer.shutdown`
+// sends `PoisonPill` to its supervisor, while the owning actor keeps running.
+#[test]
+fn shutdown_stops_lifecycle_child_while_owning_actor_stays_alive() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecShutdownStopsChild");
+  let child_probe = kit.create_test_probe::<ActorRef<Infallible>>();
+  let child_ref = child_probe.actor_ref().clone();
+  let echo_probe = kit.create_test_probe::<String>();
+  let echo_ref = echo_probe.actor_ref().clone();
+  let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
+  let mat_store = mat_slot.clone();
+
+  let actor = kit.spawn(Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
+    let mat = TypedMaterializer::from_context(context).expect("context-bound materializer");
+    *mat_store.lock().expect("mat_store lock") = Some(mat);
+    let mut children = context.children();
+    assert_eq!(children.len(), 1, "the lifecycle actor is the only child");
+    child_ref.tell(children.remove(0));
+    let echo = echo_ref.clone();
+    Behaviors::receive_message(move |msg: String| {
+      echo.tell(msg);
+      Behaviors::same()
+    })
+  }));
+
+  let lifecycle_child = child_probe.receive_message_within(Duration::from_secs(3));
+  let mat = mat_slot.lock().expect("mat_slot lock").clone().expect("bound materializer");
+  mat.shutdown();
+  assert!(mat.is_shutdown());
+  child_probe.expect_terminated_within(&lifecycle_child, Duration::from_secs(3));
+
+  actor.tell("still alive".to_owned());
+  echo_probe.expect_message_within(Duration::from_secs(3), "still alive".to_owned());
+  kit.shutdown_test_kit();
+}
+
+// Regression for #310: the first `SystemMaterializer` lookup after termination is refused with an
+// error, as `systemActorOf` throws `IllegalStateException` on a terminated system.
+#[test]
+fn from_system_after_termination_returns_error() {
+  let mut kit = ActorTestKit::new("MaterializerForTypedSpecAfterTermination");
+  kit.shutdown_test_kit();
+
+  let error = TypedMaterializer::from_system(kit.system()).err().expect("lookup after termination fails");
+  assert!(error.is::<IllegalStateException>(), "unexpected error: {error:?}");
+  let error = TypedMaterializer::from_system_with_attributes(kit.system(), Attributes::name("late"))
+    .err()
+    .expect("lookup after termination fails");
+  assert!(error.is::<IllegalStateException>(), "unexpected error: {error:?}");
 }

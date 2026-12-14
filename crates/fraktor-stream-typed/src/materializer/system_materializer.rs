@@ -73,13 +73,16 @@ impl SystemMaterializer {
     let stopped = Arc::new(AtomicBool::new(false));
     let actor_mat = materializer.clone();
     let actor_stopped = stopped.clone();
-    let _actor = system
+    let actor = system
       .system_actor_of(
         Props::new(move || BoundMaterializerActor::new(actor_mat.clone(), actor_stopped.clone())),
         "SystemMaterializer",
       )
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self { system: system.clone(), default_materializer: TypedMaterializer::from_parts(materializer, stopped) })
+    Ok(Self {
+      system: system.clone(),
+      default_materializer: TypedMaterializer::from_parts(materializer, stopped, actor.downgrade()),
+    })
   }
 
   /// Returns the default system-wide [`StreamMaterializer`]
@@ -121,10 +124,10 @@ impl SystemMaterializer {
     let actor_stopped = stopped.clone();
     let id = ADDITIONAL_MATERIALIZER_COUNTER.fetch_add(1, Ordering::Relaxed);
     let name = format!("StreamMaterializer-{id}");
-    let _actor = self.system.system_actor_of(
+    let actor = self.system.system_actor_of(
       Props::new(move || BoundMaterializerActor::new(actor_mat.clone(), actor_stopped.clone())),
       &name,
     )?;
-    Ok(TypedMaterializer::from_parts(materializer, stopped))
+    Ok(TypedMaterializer::from_parts(materializer, stopped, actor.downgrade()))
   }
 }

@@ -30,3 +30,11 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:200-231
+- id: EARS-TMP-005
+  parent: SRS-TMP-001
+  pattern: event_driven
+  text: 所有 typed アクターの動作中にアクター束縛 Materializer の shutdown が呼ばれたとき、Materializer は束縛された実行中ストリームを強制終了し、寿命管理用の子アクターを停止しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/Materializer.scala:147-152
+  - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:447-448

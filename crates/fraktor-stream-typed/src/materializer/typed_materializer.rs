@@ -17,10 +17,12 @@
 //! Typed `Materializer` factories bound to a typed `ActorSystem` or `ActorContext`
 //! (`Materializer.scala:200-290`).
 
-use alloc::{format, sync::Arc};
+use alloc::{format, string::ToString, sync::Arc};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use fraktor_actor_kernel::kernel::actor::{ActorCreationError, ClassicActorSystemProvider, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::WeakActorRef, ActorCreationError, ClassicActorSystemProvider, IllegalStateException, PoisonPill, Props,
+};
 use fraktor_actor_typed::{adapter::TypedActorContextOps, context::ActorContext};
 use fraktor_stream_kernel::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer};
 
@@ -33,15 +35,22 @@ static CONTEXT_MATERIALIZER_COUNTER: AtomicUsize = AtomicUsize::new(1);
 ///
 /// Stopping the owning actor (for context-bound instances) or calling [`Self::shutdown`] shuts
 /// down the underlying materializer idempotently at most once, aborting all active streams.
+/// [`Self::shutdown`] also stops the lifecycle actor, as `PhasedFusingActorMaterializer.shutdown`
+/// stops its supervisor.
 #[derive(Clone)]
 pub struct TypedMaterializer {
   materializer: Arc<StreamMaterializer>,
   stopped: Arc<AtomicBool>,
+  lifecycle_actor: WeakActorRef,
 }
 
 impl TypedMaterializer {
-  pub(super) const fn from_parts(materializer: Arc<StreamMaterializer>, stopped: Arc<AtomicBool>) -> Self {
-    Self { materializer, stopped }
+  pub(super) const fn from_parts(
+    materializer: Arc<StreamMaterializer>,
+    stopped: Arc<AtomicBool>,
+    lifecycle_actor: WeakActorRef,
+  ) -> Self {
+    Self { materializer, stopped, lifecycle_actor }
   }
 
   /// Creates an additional system-level materializer for `system`
@@ -50,9 +59,10 @@ impl TypedMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] if the actor system refuses the `/system` lifecycle actor.
+  /// Returns [`ActorCreationError`] if the actor system refuses the `/system` lifecycle actor, for
+  /// example because it has terminated.
   pub fn from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, ActorCreationError> {
-    SystemMaterializer::get(system).create_additional_system_materializer()
+    system_materializer(system)?.create_additional_system_materializer()
   }
 
   /// Creates an additional system-level materializer for `system` with `default_attributes`
@@ -60,12 +70,13 @@ impl TypedMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] if the actor system refuses the `/system` lifecycle actor.
+  /// Returns [`ActorCreationError`] if the actor system refuses the `/system` lifecycle actor, for
+  /// example because it has terminated.
   pub fn from_system_with_attributes(
     system: &(impl ClassicActorSystemProvider + ?Sized),
     default_attributes: Attributes,
   ) -> Result<Self, ActorCreationError> {
-    SystemMaterializer::get(system).create_additional_system_materializer_with_attributes(default_attributes)
+    system_materializer(system)?.create_additional_system_materializer_with_attributes(default_attributes)
   }
 
   /// Creates a materializer whose lifecycle is tied to the typed actor of `context`
@@ -104,15 +115,19 @@ impl TypedMaterializer {
     let spawn_result = context.actor_of_named(props, &name).ok_or_else(|| {
       StreamError::from_message("UnsupportedOperationException: typed ActorContext has no classic backing actor")
     })?;
-    let _child = spawn_result.map_err(StreamError::from_error)?;
-    Ok(Self { materializer, stopped })
+    let child = spawn_result.map_err(StreamError::from_error)?;
+    Ok(Self::from_parts(materializer, stopped, child.downgrade()))
   }
 
   /// Returns a derived materializer overriding default attributes with `attributes` while sharing
   /// this materializer's shutdown lifecycle (`Materializer.withAttributes`).
   #[must_use]
   pub fn with_attributes(&self, attributes: Attributes) -> Self {
-    Self { materializer: Arc::new(self.materializer.with_attributes(attributes)), stopped: self.stopped.clone() }
+    Self::from_parts(
+      Arc::new(self.materializer.with_attributes(attributes)),
+      self.stopped.clone(),
+      self.lifecycle_actor.clone(),
+    )
   }
 
   /// Returns the underlying [`StreamMaterializer`] for running `Source` / `Sink` / `RunnableGraph`.
@@ -121,12 +136,17 @@ impl TypedMaterializer {
     &self.materializer
   }
 
-  /// Shuts down this materializer idempotently, aborting all active streams at most once.
+  /// Shuts down this materializer idempotently, aborting all active streams at most once, and
+  /// stops its lifecycle actor (`PhasedFusingActorMaterializer.shutdown` sends `PoisonPill` to its
+  /// supervisor).
   ///
   /// Re-entrant or repeated calls after the first shutdown are no-ops.
   pub fn shutdown(&self) {
     if !self.stopped.swap(true, Ordering::AcqRel) {
       self.materializer.shutdown();
+      if let Some(lifecycle_actor) = self.lifecycle_actor.upgrade() {
+        lifecycle_actor.tell(PoisonPill, lifecycle_actor.no_sender());
+      }
     }
   }
 
@@ -142,4 +162,12 @@ impl TypedMaterializer {
   pub fn retained_count(&self) -> usize {
     self.materializer.retained_count()
   }
+}
+
+/// Looks up the [`SystemMaterializer`] extension, refusing a terminated system with an error as
+/// `systemActorOf` throws `IllegalStateException`.
+fn system_materializer(
+  system: &(impl ClassicActorSystemProvider + ?Sized),
+) -> Result<Arc<SystemMaterializer>, ActorCreationError> {
+  SystemMaterializer::try_get(system).map_err(|error| IllegalStateException::new(error.message().to_string()).into())
 }

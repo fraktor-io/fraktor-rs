@@ -14,6 +14,7 @@
   "mode": "fixture",
   "negative_controls": [
     "stream-typed-materializer-keep-bound-streams-alive",
-    "stream-typed-materializer-reentrant-double-abrupt"
+    "stream-typed-materializer-reentrant-double-abrupt",
+    "stream-typed-materializer-shutdown-keeps-lifecycle-child-alive"
   ]
 }
