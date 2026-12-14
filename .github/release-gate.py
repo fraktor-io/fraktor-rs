@@ -25,6 +25,7 @@ from release_gate_manifest import (
     parse,
     set_version,
     verify_lockfile_delta,
+    verify_lockfile_versions,
     verify_workspace_metadata,
 )
 
@@ -149,6 +150,8 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
         raise GateError(f"commit must change only the version in {VERSION_FILE}")
     if LOCK_FILE in candidate.changed_files:
         verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after)
+    if candidate.current_lock is not None:
+        verify_lockfile_versions(candidate.current_lock, after)
     before_key = parse(before, release_only=False)
     if before_key is None or ver <= before_key:
         raise GateError(f"{after} must be greater than previous version {before}")
@@ -336,7 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--metadata")
     gate.add_argument("--allow-cargo-lock", action="store_true")
     gate.add_argument("--parent-lock")
-    gate.add_argument("--lock-file")
+    gate.add_argument("--lock-file", default=LOCK_FILE)
     return parser
 
 

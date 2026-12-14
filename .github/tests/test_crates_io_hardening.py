@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -265,18 +266,79 @@ class HardeningRegressionTest(unittest.TestCase):
         self.assertIn("--manifest-path", cmds[1])
         self.assertIn(str(mpath), cmds[1])
 
+    def test_cargo_commands_pin_verified_lockfile_over_env_override(self):
+        target_dir = self.dir / "target"
+        (target_dir / "package").mkdir(parents=True)
+        mpath = self.dir / "Cargo.toml"
+        workspace_lock = (self.dir / "Cargo.lock").resolve()
+        data = b"crate-bytes"
+        sha = hashlib.sha256(data).hexdigest()
+        calls: list[tuple[list[str], dict | None]] = []
+
+        def ok_run(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("env")))
+            if cmd[:2] == ["cargo", "package"]:
+                (target_dir / "package" / "fraktor-actor-port-0.1.1.crate").write_bytes(data)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        alternate = str(self.dir / "alternate" / "Cargo.lock")
+        with (
+            mock.patch.dict(os.environ, {"CARGO_RESOLVER_LOCKFILE_PATH": alternate}),
+            mock.patch.object(subprocess, "run", ok_run),
+        ):
+            crates.cargo_publish("fraktor-actor-port", "0.1.1", sha, crates.Deadline(10.0), target_dir, mpath)
+        self.assertEqual([c[:2] for c, _ in calls], [["cargo", "package"], ["cargo", "publish"]])
+        pinned = f"resolver.lockfile-path={json.dumps(str(workspace_lock))}"
+        for cmd, env in calls:
+            with self.subTest(cmd[1]):
+                self.assertEqual(cmd[cmd.index("--config") + 1], pinned)
+                self.assertIsNotNone(env)
+                self.assertNotIn("CARGO_RESOLVER_LOCKFILE_PATH", env)
+
+    def test_confirm_stops_immediately_on_terminal_registry_status(self):
+        for label, prefix in (("checksum api", "/api/v1/crates/"), ("sparse index", "/index/")):
+            with self.subTest(label):
+                self.stub.crates.clear()
+                self.stub.visible.clear()
+                self.stub.fail.clear()
+                self.stub.add("fraktor-actor-port", "0.1.1", sha=SHA, checksum="c" * 64)
+                self.stub.fail[prefix] = 403
+                clock = [0.0]
+                slept: list[float] = []
+
+                def fake_sleep(sec: float, log: list[float] = slept, now: list[float] = clock) -> None:
+                    log.append(sec)
+                    now[0] += sec
+
+                with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop) as ctx:
+                    crates.confirm_crate(
+                        "fraktor-actor-port",
+                        "0.1.1",
+                        "c" * 64,
+                        interval=20.0,
+                        deadline=crates.Deadline(1000.0, lambda now=clock: now[0]),
+                        sleep=fake_sleep,
+                    )
+                self.assertIn("403", str(ctx.exception))
+                self.assertNotIn("timeout", str(ctx.exception))
+                self.assertEqual(slept, [])
+
     def test_mismatched_tag_commit_and_untrusted_fresh_upload_rejected(self):
         _, _, _, manifest = self._make_manifest("0.1.1")
         wrong_tags = f"{'9' * 40}\trefs/tags/v0.1.1\n"
-        with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop):
+        publisher = mock.Mock()
+        with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop) as ctx:
             crates.publish_loop(
                 manifest,
                 SHA,
                 "origin",
                 0.1,
                 crates.Deadline(30),
-                crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: wrong_tags, publisher=lambda _c: None),
+                crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: wrong_tags, publisher=publisher),
             )
+        self.assertEqual(publisher.call_count, 0)
+        self.assertIn(f"v0.1.1 at {SHA} does not match latest release tag", str(ctx.exception))
+        self.assertNotIn("timeout", str(ctx.exception))
 
         # Annotated tag whose peeled SHA matches SHA is accepted, but untrusted post-upload record is rejected!
         annotated_tags = f"{'9' * 40}\trefs/tags/v0.1.1\n{SHA}\trefs/tags/v0.1.1^{{}}\n"

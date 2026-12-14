@@ -163,7 +163,6 @@ class CheckCandidateTest(unittest.TestCase):
             "edition change": make_candidate(
                 current=workspace_cargo_toml("0.1.1").replace('edition = "2021"', 'edition = "2024"')
             ),
-            "lower version": make_candidate(current=workspace_cargo_toml("0.0.9")),
             "not on main": make_candidate(on_main=False),
             "merge commit": make_candidate(parents=2),
             "no pull request": make_candidate(pulls=[]),
@@ -199,6 +198,49 @@ class CheckCandidateTest(unittest.TestCase):
             gate.check_candidate("release", make_candidate(tags={"v0.1.1": SHA}), "v0.1.2")
         with self.assertRaises(gate.GateError):
             gate.check_candidate("release", make_candidate(), "v0.1.1")
+
+    def test_downgrade_reaches_monotonicity_check(self):
+        for label, tags in (("no tags", {}), ("older tag at parent version", {"v0.1.0": "b" * 40})):
+            with self.subTest(label):
+                cand = make_candidate(
+                    current=workspace_cargo_toml("0.0.9"),
+                    pulls=[pull(SHA, version="0.0.9")],
+                    tags=tags,
+                    metadata=workspace_metadata("0.0.9"),
+                )
+                with self.assertRaises(gate.GateError) as ctx:
+                    gate.check_candidate("tag", cand)
+                self.assertIn("0.0.9 must be greater than previous version 0.1.0", str(ctx.exception))
+
+    def test_stale_lockfile_rejected_when_only_cargo_toml_changed(self):
+        stale = gate.Candidate(
+            **{
+                **make_candidate().__dict__,
+                "parent_lock": workspace_cargo_lock("0.1.0"),
+                "current_lock": workspace_cargo_lock("0.1.0"),
+            }
+        )
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.check_candidate("tag", stale)
+        self.assertIn("fraktor-actor-port", str(ctx.exception))
+
+        fresh = gate.Candidate(**{**stale.__dict__, "current_lock": workspace_cargo_lock("0.1.1")})
+        self.assertEqual(gate.check_candidate("tag", fresh), "v0.1.1")
+
+    def test_non_integer_lockfile_format_version_rejected(self):
+        b_lock = workspace_cargo_lock("0.1.0")
+        a_lock = workspace_cargo_lock("0.1.1")
+        for label, fmt in (("float", "version = 4.0"), ("bool", "version = true")):
+            with self.subTest(label):
+                bad_after = a_lock.replace("version = 4\n", fmt + "\n", 1)
+                with self.assertRaises(gate.GateError) as ctx:
+                    gate.verify_lockfile_delta(b_lock, bad_after, "0.1.0", "0.1.1")
+                self.assertIn("format version", str(ctx.exception))
+                bad_both = b_lock.replace("version = 4\n", fmt + "\n", 1)
+                with self.assertRaises(gate.GateError):
+                    gate.verify_lockfile_delta(bad_both, bad_after, "0.1.0", "0.1.1")
+                with self.assertRaises(gate.GateError):
+                    gate.verify_lockfile_versions(bad_after, "0.1.1")
 
     def test_requires_workspace_metadata_before_approval(self):
         cand = gate.Candidate(
@@ -303,9 +345,10 @@ class CheckCandidateTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    def run_gate(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+    def run_gate(self, *args: str, stdin: str = "", cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(GITHUB / "release-gate.py"), *args],
+            cwd=cwd,
             input=stdin,
             capture_output=True,
             text=True,
@@ -350,8 +393,13 @@ class CommandLineTest(unittest.TestCase):
                 "--metadata",
                 str(d / "meta.json"),
             ]
-            result = self.run_gate(*args)
+            result = self.run_gate(*args, cwd=d)
             self.assertEqual((result.returncode, result.stdout), (0, "v0.1.1\n"), result.stderr)
+
+            (d / "Cargo.lock").write_text(workspace_cargo_lock("0.1.0"), encoding="utf-8")
+            stale = self.run_gate(*args, cwd=d)
+            self.assertNotEqual(stale.returncode, 0, stale.stdout)
+            self.assertIn("Cargo.lock", stale.stderr)
 
             verify_ok = self.run_gate("verify-workspace", "--version", "0.1.1", "--metadata", str(d / "meta.json"))
             self.assertEqual(verify_ok.returncode, 0, verify_ok.stderr)

@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 EXPECTED_CRATE_COUNT = 21
 EXPECTED_LAYER_COUNT = 5
 EXCLUDED_CRATES = frozenset({"fraktor-examples"})
+RETRYABLE = frozenset({429, 500, 502, 503, 504})
 
 RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 SEMVER = re.compile(
@@ -229,6 +230,13 @@ def _read_api_json(resp: Response, what: str) -> dict | None:
     return body
 
 
+def registry_ok(resp: Response, what: str) -> bool:
+    """True on 200; False on 404, retryable codes, and transport errors; Stop on any other (terminal) status."""
+    if resp.code is not None and resp.code not in (200, 404) and resp.code not in RETRYABLE:
+        raise Stop(f"{what} failed with terminal status {resp.code}")
+    return resp.code == 200
+
+
 def read_version(resp: Response) -> dict | None:
     if (body := _read_api_json(resp, "version")) is None:
         return None
@@ -251,7 +259,7 @@ def read_max_version(resp: Response) -> str | None:
 
 
 def parse_index_versions(resp: Response) -> dict[str, str | None] | None:
-    if resp.code != 200:
+    if not registry_ok(resp, "sparse index lookup"):
         return None
     found: dict[str, str | None] = {}
     for line in resp.body.decode("utf-8", errors="replace").splitlines():

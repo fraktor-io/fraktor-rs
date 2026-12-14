@@ -21,6 +21,7 @@ from pathlib import Path
 
 from crates_io_decide import (
     RELEASE,
+    RETRYABLE,
     Manifest,
     Response,
     Stop,
@@ -31,6 +32,7 @@ from crates_io_decide import (
     parse_retry_after,
     read_max_version,
     read_version,
+    registry_ok,
     validate_sha256,
     verify_published_record,
     version_key,
@@ -49,7 +51,6 @@ from crates_io_files import (
 
 USER_AGENT = "fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)"
 BODY_CHUNK = 64 * 1024
-RETRYABLE = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -229,7 +230,7 @@ def confirm_crate(
             api = http_with_backoff(_api(f"/api/v1/crates/{crate}/{version}"), deadline, sleep=sleep)
             if api.retry_after is not None:
                 wait = max(wait, api.retry_after)
-            if api.code == 200:
+            if registry_ok(api, f"crates.io checksum lookup for {crate} {version}"):
                 info = read_version(api)
                 if sha is not None:
                     verify_published_record(crate, version, sha, os.environ["GITHUB_REPOSITORY"], info)
@@ -260,7 +261,9 @@ def publish_loop(
     latest_tag = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline))
     skipped, published_now = [], []
     pub_fn = rt.publisher or (
-        lambda c: cargo_publish(c, manifest.version, manifest.crates[c], deadline, manifest_path=rt.manifest_path)
+        lambda c: cargo_publish(
+            c, manifest.version, manifest.crates[c], deadline, manifest_path=rt.manifest_path, lockfile=rt.lockfile
+        )
     )
     for crate in manifest.ordered:
         if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":

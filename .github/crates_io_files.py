@@ -21,6 +21,8 @@ from crates_io_decide import (
     verify_metadata_versions,
 )
 
+LOCKFILE_PATH_ENV = "CARGO_RESOLVER_LOCKFILE_PATH"
+
 
 def read_regular(path: Path, label: str) -> bytes:
     if os.path.islink(path):
@@ -152,6 +154,13 @@ def ls_remote_tags(remote: str, deadline: object) -> str:
     return proc.stdout
 
 
+def _pinned_lockfile_args(manifest_path: Path | None, lockfile: Path | None) -> list[str]:
+    """Bind Cargo to the Cargo.lock that publish-loop hashed, overriding any inherited lockfile path."""
+    if lockfile is None:
+        lockfile = (manifest_path.resolve().parent if manifest_path is not None else Path.cwd()) / "Cargo.lock"
+    return ["--config", f"resolver.lockfile-path={json.dumps(str(lockfile.resolve()))}"]
+
+
 def cargo_publish(
     crate: str,
     version: str,
@@ -159,9 +168,12 @@ def cargo_publish(
     deadline: object,
     target_dir: Path | None = None,
     manifest_path: Path | None = None,
+    lockfile: Path | None = None,
 ) -> None:
     validate_sha256(expected_sha256, "expected_sha256")
     m_args = ["--manifest-path", str(manifest_path)] if manifest_path is not None else []
+    m_args += _pinned_lockfile_args(manifest_path, lockfile)
+    env = {k: v for k, v in os.environ.items() if k != LOCKFILE_PATH_ENV}
     with tempfile.TemporaryDirectory(prefix="fraktor-pkg-") as tmp_dir:
         out_dir = target_dir if target_dir is not None else Path(tmp_dir)
         left = deadline.remaining()  # type: ignore[attr-defined]
@@ -169,7 +181,7 @@ def cargo_publish(
             raise Stop(f"deadline passed before packaging {crate}")
         pkg_cmd = ["cargo", "package", "--no-verify", "--locked", "--target-dir", str(out_dir), *m_args, "-p", crate]
         try:
-            pkg = subprocess.run(pkg_cmd, capture_output=True, text=True, timeout=left, check=False)
+            pkg = subprocess.run(pkg_cmd, capture_output=True, text=True, timeout=left, check=False, env=env)
         except subprocess.TimeoutExpired as err:
             raise Stop(f"cargo package timed out for {crate}") from err
         if pkg.returncode != 0:
@@ -183,7 +195,7 @@ def cargo_publish(
         raise Stop(f"deadline passed before publishing {crate}")
     cmd = ["cargo", "publish", "--no-verify", "--locked", "--registry", "crates-io", *m_args, "-p", crate]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False, env=env)
     except subprocess.TimeoutExpired as err:
         raise Stop(f"cargo publish timed out for {crate}; upload may have succeeded, re-run to confirm") from err
     if proc.returncode != 0:

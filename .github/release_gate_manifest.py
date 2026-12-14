@@ -146,15 +146,38 @@ def set_version(text: str, version: str) -> str:
     return updated
 
 
+def _load_lock(text: str) -> dict:
+    try:
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as err:
+        raise GateError(f"{LOCK_FILE} invalid TOML: {err}") from err
+    # Exact type check: 4.0 == 4 and isinstance(True, int) would both slip past a looser comparison.
+    if type(doc.get("version")) is not int:
+        raise GateError(f"{LOCK_FILE} format version must be an integer, got {doc.get('version')!r}")
+    return doc
+
+
+def verify_lockfile_versions(lock_text: str, version: str) -> None:
+    """Require every local workspace package in the lockfile to be locked at the release version."""
+    pkgs = _load_lock(lock_text).get("package")
+    if not isinstance(pkgs, list):
+        raise GateError(f"{LOCK_FILE} has no package list")
+    local = [
+        p for p in pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") not in EXCLUDED_CRATES
+    ]
+    if not local:
+        raise GateError(f"{LOCK_FILE} has no local workspace packages")
+    stale = sorted(f"{p.get('name')}={p.get('version')!r}" for p in local if p.get("version") != version)
+    if stale:
+        raise GateError(f"{LOCK_FILE} is stale for release {version}: {', '.join(stale)}")
+
+
 def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, before_ver: str, after_ver: str) -> None:
     """Permit only lockstep version updates on local workspace packages (no source)."""
     if before_lock is None or after_lock is None:
         raise GateError(f"{LOCK_FILE} changed but lockfile contents were not supplied")
-    try:
-        b_doc, a_doc = tomllib.loads(before_lock), tomllib.loads(after_lock)
-    except tomllib.TOMLDecodeError as err:
-        raise GateError(f"{LOCK_FILE} invalid TOML: {err}") from err
-    if b_doc.get("version") != a_doc.get("version"):
+    b_doc, a_doc = _load_lock(before_lock), _load_lock(after_lock)
+    if b_doc["version"] != a_doc["version"]:
         raise GateError(f"{LOCK_FILE} format version changed")
     b_pkgs, a_pkgs = b_doc.get("package"), a_doc.get("package")
     if not isinstance(b_pkgs, list) or not isinstance(a_pkgs, list) or len(b_pkgs) != len(a_pkgs):
