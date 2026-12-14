@@ -1,59 +1,61 @@
-# ゴール G0issue180：testkit の CoronerSpec・AbstractSpec と、TestLatch・receiveWhile
+# Goal G0issue180: testkit CoronerSpec, AbstractSpec, TestLatch, and receiveWhile
 
-状態：**green**（2 ノード）。CoronerSpec は 4 件のうち 2 件を移植し、2 件はオーナーの承認で除外した。AbstractSpec は fixture として green にした。PekkoSpecSpec は [#210](https://github.com/fraktor-io/fraktor-rs/issues/210) に分けたので、この PR には入っていない。
+English | [日本語](issue-180-testkit-latch-and-coroner.ja.md)
 
-[Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180)（親 [#179](https://github.com/fraktor-io/fraktor-rs/issues/179)）。原典は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）。TAKT は使っていない。
+Status: **green** (2 nodes). For `CoronerSpec`, 2 of 4 cases were ported and 2 were excluded with owner approval. `AbstractSpec` is marked green as a fixture. `PekkoSpecSpec` was split out to [#210](https://github.com/fraktor-io/fraktor-rs/issues/210) and is not part of this PR.
 
-この文書は、実装がほぼ終わった時点の設計を書いたものである（2026-11-25 の決まりの変更で、設計の独立レビューは実装の後に受けることになった）。設計の独立レビュー（`95719005` に対して）の指摘 12 件と、Devin の指摘 5 件を受けて直した。直した点と、指摘ごとの扱いは、末尾の「レビューの指摘の扱い（修正 1）」にある。
+[Issue #180](https://github.com/fraktor-io/fraktor-rs/issues/180) (parent [#179](https://github.com/fraktor-io/fraktor-rs/issues/179)). Upstream is Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`). Implemented without TAKT.
 
-## 対象ノード
+This document records the design as of near-completion of the implementation (following the 2026-11-25 process change under which independent design review runs after implementation). Fixes were applied for 12 findings from the independent design review (against `95719005`) and 5 findings from Devin. Changes and per-finding dispositions are in "Review finding dispositions (Fix 1)" below.
 
-| id | Rust | 原典のケース数 | 状態 |
+## Target Nodes
+
+| id | Rust | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/fraktor-testkit/tests/coroner_spec.rs` | 4 | green（4/2/2、除外 2） |
-| `testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala` | なし | 0 | green（fixture、0/0/0） |
+| `testkit/src/test/scala/org/apache/pekko/testkit/CoronerSpec.scala` | `crates/fraktor-testkit/tests/coroner_spec.rs` | 4 | green (4/2/2, 2 excluded) |
+| `testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala` | none | 0 | green (fixture, 0/0/0) |
 
-ケースの数は v2.0.0 の原典で数えた。台帳の近似値は使っていない。
+Case counts were counted directly from the v2.0.0 upstream sources rather than using ledger approximations.
 
-- CoronerSpec（154 行）：`"A Coroner" must {` の下に `in` が 4 つある（L37、L47、L56、L68）。
-- AbstractSpec（21 行）：本体は `abstract class AbstractSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterEach` の 1 行だけで、ケースは 0 件。コメントは「we could migrate PekkoSpec to extend this」。v2.0.0 の中で継承しているのは `actor-tests/.../actor/ProviderSelectionSpec.scala` だけで、その spec は `beforeEach` も `afterEach` も使っていない（`git grep -n AbstractSpec v2.0.0` の結果は、この 2 ファイルだけ）。ほかのテストが継承するだけの土台である。
-- PekkoSpecSpec（115 行、4 件）は数えたが、この PR の対象ではない。
+- `CoronerSpec` (154 lines): 4 `in` blocks under `"A Coroner" must {` (L37, L47, L56, L68).
+- `AbstractSpec` (21 lines): body is a single line `abstract class AbstractSpec extends AnyWordSpecLike with Matchers with BeforeAndAfterEach` with 0 cases. Its comment reads "we could migrate PekkoSpec to extend this". In v2.0.0, only `actor-tests/.../actor/ProviderSelectionSpec.scala` extends it, and that spec uses neither `beforeEach` nor `afterEach` (`git grep -n AbstractSpec v2.0.0` matches only those 2 files). It is purely a base trait for other tests.
+- `PekkoSpecSpec` (115 lines, 4 cases) was counted, but is outside this PR's scope.
 
-## 判断の記録
+## Decision record
 
-- **範囲**：PekkoSpecSpec の 4 件のうち 3 件は、kernel にない機能（unhandled の通知、root guardian とシステムの終了フック、DeadLetter イベント）を使う。起動元（run_8737572861cb）が範囲を分けると決め、#207・#208・#209・#210 を起票した。#180 に残したのは、CoronerSpec、AbstractSpec、TestKit の能力（TestLatch、receiveWhile、「terminate all actors」が使う awaitCond）である。
-- **CoronerSpec の除外 2 件**：JVM にしかない仕組みに頼る 2 件（スレッド数の報告、デッドロックの報告）は、オーナー本人（j5ik2o）が除外として承認した。出所はオーナー承認の回答「除外として承認し、代わりのテストを足す」で、台帳の `cases.excluded` の `approved_by: j5ik2o`、`approved_at: 2026-11-25` はその転記である。OS ごとにスレッドを数える方法や、所有者を追跡するロックで作り直す案は、起動元が採らないと決めた。
-- **AbstractSpec の fixture 化**：オーナー本人（j5ik2o）が方針として承認した。出所はオーナー承認の方針（回答「i：fixture にして green（分母から外す）」）で、承認日は 2026-11-25。ノードの書き方は、前例の `testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpec.scala`（kind: fixture、green、0/0/0）と同じにした。台帳のスキーマには fixture の承認を書く欄がないので、承認はこの文書に記録した（PekkoSpec の前例も、承認は `docs/goals/g0b-testkit-seed.md` にある）。AbstractSpec の役目（WordSpec、Matchers、BeforeAndAfterEach）は Rust の `#[test]` と `assert!` が果たすので、`rust.crate` と `rust.test_file` は null である。
+- **Scope**: 3 of the 4 cases in `PekkoSpecSpec` depend on features not yet in `kernel` (unhandled message notifications, root guardian and system termination hooks, and `DeadLetter` events). Scope was split into #207, #208, #209, and #210. Remaining in #180 are `CoronerSpec`, `AbstractSpec`, and TestKit capabilities (`TestLatch`, `receiveWhile`, and `awaitCond` used by "terminate all actors").
+- **2 excluded cases in `CoronerSpec`**: The 2 cases relying on JVM-only mechanisms (thread count reporting and deadlock reporting) were approved for exclusion by the owner (`j5ik2o`), with the instruction to approve as excluded and add replacement tests. The ledger's `cases.excluded` fields `approved_by: j5ik2o` and `approved_at: 2026-11-25` record this approval. OS-specific thread counting and custom owner-tracking locks were not adopted.
+- **Marking `AbstractSpec` as a fixture**: Approved as policy by the owner (`j5ik2o`) on 2026-11-25 (classify as fixture and green, excluded from the denominator). The ledger entry follows the precedent of `testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpec.scala` (`kind: fixture`, `green`, `0/0/0`). Because the ledger schema has no approval field for fixtures, approval is recorded here (matching the `PekkoSpec` precedent in `docs/goals/g0b-testkit-seed.md`). Rust's `#[test]` and `assert!` fulfill `AbstractSpec`'s role (`WordSpec`, `Matchers`, `BeforeAndAfterEach`), so `rust.crate` and `rust.test_file` are `null`.
 
-## 何を変えるか、何を変えないか
+## What changes and what does not
 
-変えるもの（すべて `crates/fraktor-testkit`。std を使う test 用クレートで、kernel ではない）：
+Changed (all in `crates/fraktor-testkit`, a `std` test crate, not `kernel`):
 
-- `test_kit::TestLatch`（新規）：数え下げのラッチ。`new(count, settings)`、`count_down`、`is_open`、`open`、`reset`、`ready(&ActorSystem, max)`、`DEFAULT_TIMEOUT`。複製は、数と「数が 0 になった時刻」を共有する（同じロックの下に置く）。`Send + Sync` なので、`Props::new` の工場に渡せる。
-- `test_kit::ReceiveWhile`（新規）：`receive_while` の上限（`max`、`idle`、`messages`）。既定値は Pekko と同じ（`max` なし＝within の残り時間か、伸ばした single-expect の既定値。`idle` なし＝無制限。`messages` なし＝無制限）。
-- `receive_while(limits, pick)` を `TestKit`、`TestProbe`、`FraktorSpec` に追加した。`pick` は `FnMut(&Message) -> Option<T>` で、Pekko の部分関数を表す（`None` が「定義されていない」）。
-- `await_cond(condition, max)` を `TestKit` と `FraktorSpec` に追加した（これまでは `TestProbe` だけにあった）。
-- `coroner` モジュール（新規）：`watch(duration, title, out)`、`print_report(title, out)`、`WatchHandle`（`cancel`、`ready`、`result`）、`DEFAULT_START_AND_STOP_DURATION`。
-- 内部：`TestKitBase::receive_while` と `remaining_or_default`、`TestActor::put_back`（拒んだメッセージをキューの先頭に戻す）。
+- `test_kit::TestLatch` (new): countdown latch with `new(count, settings)`, `count_down`, `is_open`, `open`, `reset`, `ready(&ActorSystem, max)`, and `DEFAULT_TIMEOUT`. Clones share the count and the timestamp when the count reached 0 under the same lock. Implements `Send + Sync` so it can be moved into `Props::new` factories.
+- `test_kit::ReceiveWhile` (new): limits for `receive_while` (`max`, `idle`, `messages`). Defaults match Pekko (no `max` uses remaining `within` time or dilated single-expect default; no `idle` is unbounded; no `messages` is unbounded).
+- Added `receive_while(limits, pick)` to `TestKit`, `TestProbe`, and `FraktorSpec`. `pick` is `FnMut(&Message) -> Option<T>`, representing Pekko's partial function (`None` means undefined).
+- Added `await_cond(condition, max)` to `TestKit` and `FraktorSpec` (previously only on `TestProbe`).
+- `coroner` module (new): `watch(duration, title, out)`, `print_report(title, out)`, `WatchHandle` (`cancel`, `ready`, `result`), and `DEFAULT_START_AND_STOP_DURATION`.
+- Internal: `TestKitBase::receive_while`, `remaining_or_default`, and `TestActor::put_back` (pushes a rejected message back to the front of the queue).
 
-変えないもの：
+Unchanged:
 
-- `fraktor-actor`（kernel と adaptor）には手を入れていない。kernel の no_std はそのままである。
-- 既存の公開 API のシグネチャと振る舞い。足したのは新しい型とメソッドだけである。
-- PekkoSpecSpec のテストファイル（#210 で置く）。
+- `fraktor-actor` (`kernel` and `adaptor`) is untouched; `kernel` remains `no_std`.
+- Existing public API signatures and behavior; only new types and methods were added.
+- `PekkoSpecSpec` test file (deferred to #210).
 
-範囲の外：
+Out of scope:
 
-- `watch` の `displayThreadCounts` と `startAndStopDuration` の引数（スレッド数は除外したケースの機能で、時間の引数を使うテストはない）。
-- Pekko の報告にある「All threads:」と「Deadlocks found for ...」の節、VM の起動時刻、ヒープの使用量。標準ライブラリでは得られない。
+- `displayThreadCounts` and `startAndStopDuration` parameters on `watch` (thread counts belong to an excluded case, and no test uses the duration parameter).
+- The "All threads:" and "Deadlocks found for ..." sections, VM start time, and heap usage in Pekko's report, which are unavailable in the Rust standard library.
 
-## 公開 API への影響
+## Public API impact
 
-足しただけで、壊したものはない。既存のテスト（`cargo test --workspace`）はすべて通る。後続の 7 件（#197〜#204）と #210 は、**テストのスレッドから待つ場合は**、次の形で使える。
+Additive only; nothing was broken and `cargo test --workspace` passes. Follow-up issues (#197 through #204 and #210) can use these APIs **when waiting from the test thread**:
 
 ```rust
 let latch = TestLatch::new(1, spec.test_kit_settings());
-let opener = latch.clone(); // アクターやスレッドに渡す
+let opener = latch.clone(); // pass to an actor or thread
 latch.ready(spec.system(), Duration::from_secs(2));
 
 let got = probe.receive_while(ReceiveWhile::new().max(Duration::from_secs(3)).messages(3), |m| {
@@ -65,187 +67,187 @@ spec.terminate();
 spec.await_cond(|| refs.iter().all(|r| system.is_actor_terminated(r)), Duration::from_secs(2));
 ```
 
-`ledger/capabilities.yaml` の `test-latch` と `receive-while` の `provided_by` を `G0issue180` にした。G0issue180 は green なので、`check_needs.py` はこの 2 つを満たすものとして扱う。`await-cond` は前から G0issue121 が持っている。
+In `ledger/capabilities.yaml`, `provided_by` for `test-latch` and `receive-while` was set to `G0issue180`. Because `G0issue180` is green, `check_needs.py` treats both capabilities as satisfied. `await-cond` was already provided by `G0issue121`.
 
-G0issue180 のノード（CoronerSpec、AbstractSpec）は、この 2 つの能力を使っていない。このため、`check_needs.py --goal G0issue180` は 2 つの能力を検査しない。能力があるという根拠は、次の単体テストである。
+Neither node in `G0issue180` (`CoronerSpec`, `AbstractSpec`) uses these two capabilities, so `check_needs.py --goal G0issue180` does not exercise them. Evidence that the capabilities work comes from unit tests:
 
-- `test-latch`：`crates/fraktor-testkit/src/test_kit/test_latch_test.rs` の全件（性質 P1、アクターやほかのスレッドが開く場合、期限、time factor、期限の後に開く場合、終了したシステム）
-- `receive-while`：`crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` の `receive_while_*`（性質 P2 を含む）、`test_probe_test.rs` の `receive_while_takes_the_messages_of_the_probe`、`fraktor_spec_test.rs` の `receive_while_reads_the_test_actor_of_the_spec`
+- `test-latch`: all tests in `crates/fraktor-testkit/src/test_kit/test_latch_test.rs` (property P1, opening from an actor or another thread, deadlines, time factor, opening after deadline, terminated systems).
+- `receive-while`: `receive_while_*` in `crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` (including property P2), `receive_while_takes_the_messages_of_the_probe` in `test_probe_test.rs`, and `receive_while_reads_the_test_actor_of_the_spec` in `fraktor_spec_test.rs`.
 
-能力の範囲には制約が 2 つある。どちらも、後続の issue で扱う（起動元が #197・#200・#201 に送る）。
+Two constraints apply to these capabilities and are tracked in follow-up issues (#197, #200, #201):
 
-- `ready` は、テストのスレッドから呼ぶ。アクターの中や監督の判断の中では待てない。システムはテストのスレッドが動かしていて、待つ側がそのシステムの中にいるからである（原典では SupervisorHierarchySpec L839、ActorSystemSpec L110、BalancingSpec L46 がこの使い方をする）。
-- `ready` の時間切れは panic で知らせる。時間切れを確かめてテストを続けるには、`catch_unwind` で受ける（`ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed` がその形）。原典の ReceiveTimeoutSpec L139・L176 の `intercept[TimeoutException]` がこれに当たる。`Result` を返す版は足していない。
+- `ready` must be called from the test thread. It cannot wait inside an actor or supervision decision because the test thread drives the system (upstream `SupervisorHierarchySpec` L839, `ActorSystemSpec` L110, and `BalancingSpec` L46 use it that way).
+- `ready` signals timeouts via panic. To assert a timeout and continue, wrap it in `catch_unwind` (as in `ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed`), which corresponds to upstream `intercept[TimeoutException]` in `ReceiveTimeoutSpec` L139 and L176. A `Result`-returning variant was not added.
 
-## 守る不変条件
+## Invariants preserved
 
-TestLatch：
+`TestLatch`:
 
-- 数は 0 以上、`count` 以下に収まる。`count_down` は 0 で止まり、`open` は 0 にし、`reset` は `count` に戻す。
-- `is_open` は、数が 0 のときだけ真である。
-- 数が 0 である ⇔ 「開いた時刻」が記録されている。`reset` は時刻を消す。0 のまま `count_down` や `open` をしても、時刻は最初に開いたときのまま変わらない。
-- `ready` が戻るのは、ラッチが期限（伸ばした `max`）までに開いたときだけである。期限までに開かなかったときと、期限の後に開いたとき（配送の処理が期限をまたいで、その最後に開けた場合）は、`Timeout of <max> with time factor of <factor>` で失敗する。
-- `ready` は最初にラッチを見るので、開いていればすぐ戻る。終了したシステムでも同じである。
+- Count stays in `0..=count`. `count_down` saturates at 0, `open` sets 0, and `reset` restores `count`.
+- `is_open` is true if and only if count is 0.
+- Count is 0 if and only if an "opened at" timestamp is recorded. `reset` clears the timestamp. Calling `count_down` or `open` while already at 0 preserves the original timestamp.
+- `ready` returns normally only if the latch opened on or before the deadline (dilated `max`). If it did not open in time, or opened only after the deadline (for instance, at the end of a dispatch that crossed the deadline), it fails with `Timeout of <max> with time factor of <factor>`.
+- `ready` checks the latch first and returns immediately if already open, including on a terminated system.
 
-receive_while：
+`receive_while`:
 
-- メッセージは失われず、順序も変わらない。拾ったもの、続けてキューに残ったものを並べると、届いた順になる。
-- 拾うのは `pick` が受け入れたものだけで、数は `messages` を超えない。
-- 拒んだメッセージは、キューの先頭に戻る。
-- 終わった後の `last_message` は、最後に拾ったメッセージで、拾っていなければ空である。`messages(0)` のときは、待つ前に終わるので、呼ぶ前の値が残る（Pekko と同じ）。
-- 終わった後は、no-message の待ちとして扱う（Pekko の `lastWasNoMsg = true`）。
+- Messages are never lost or reordered. Concatenating the collected messages with those remaining in the queue equals the arrival order.
+- Only messages accepted by `pick` are collected, and never more than `messages`.
+- A rejected message is pushed back to the front of the queue.
+- After completion, `last_message` holds the last collected message, or is empty if none were collected. With `messages(0)`, it returns before waiting and preserves the previous `last_message` (matching Pekko).
+- After completion, the wait is recorded as a no-message wait (matching Pekko's `lastWasNoMsg = true`).
 
-Coroner の WatchHandle：
+Coroner `WatchHandle`:
 
-- 結果は、cancel と期限切れのうち先に起きた方で決まり、その後は変わらない。
-- 報告を書くのは、期限切れになったときだけである。cancel された watch は何も書かない。
-- watch のスレッドが終わった時点では、期限切れなら報告の書き込みを試し終えている。出力が途中で失敗したときは、残りを書かずに終わる（試し終えたことは変わらない）。
-- `cancel` は何度でも、どのスレッドからでも呼べる。結果を決めた後、スレッドが終わるまで待つ。start-and-stop の時間が先に過ぎたら、終わる前に戻る。終わったのを見て戻ったときは、スレッドは必ず終わっている。
+- The outcome is decided by whichever of `cancel` or expiration occurs first, and never changes afterward.
+- A report is written only on expiration. A cancelled watch writes nothing.
+- By the time the watch thread exits, if expired, it has finished attempting to write the report. If writing fails mid-report, it stops writing the rest and exits (still counted as attempted).
+- `cancel` can be called any number of times from any thread. After deciding the outcome, it waits for the watch thread to finish unless the start-and-stop duration elapses first. When it returns after observing completion, the thread has definitely finished.
 
-## 状態遷移と Quint
+## State transitions and Quint
 
-TestLatch、receive_while、WatchHandle は、どれも状態遷移を持つ。WatchHandle には、2 本のスレッドの競合もある。そこで、それぞれを Quint で書き、上の不変条件を検査した。仕様は `crates/fraktor-testkit/specs/` にある。
+`TestLatch`, `receive_while`, and `WatchHandle` all have state transitions, and `WatchHandle` also has a two-thread race. Each was modeled in Quint under `crates/fraktor-testkit/specs/` and checked against the invariants above.
 
-| 仕様 | モデルにしたもの | 不変条件（`invariant` にまとめた） |
+| Spec | Modeled elements | Invariants (combined into `invariant`) |
 |:---|:---|:---|
-| `test_latch.qnt` | 数（`count` は 0〜3）、開いた時刻、`countDown`・`openLatch`・`reset`（待っている間にも起きる）、待つ側（Idle・Waiting・Returned・TimedOut）、期限、時刻（配送が期限をまたぐ場合を含む） | `counterInRange`、`countDownSaturates`、`openMeansZero`、`resetRestoresCount`、`openedAtMatchesCounter`、`returnedOnlyWhenOpenedInTime`、`timedOutOnlyWhenNotOpenedInTime` |
-| `receive_while.qnt` | キュー、到着、上限（なし・0〜3）、呼ぶ前の `last`、受け入れたものを拾う、上限に達する、拒んだものを戻す、時間切れ | `nothingLostOrReordered`、`pickedOnlyAccepted`、`withinLimit`、`lastIsLastPicked` |
-| `watch_handle.qnt` | 結果（Pending・Cancelled・Expired）、start、cancel の要求と戻り（終わったのを見て戻る・時間切れで戻る、最大 3 回）、expire、報告（試していない・書けた・失敗した）、finish | `outcomeNeverChanges`、`reportOnlyWhenExpired`、`cancelledWritesNothing`、`finishedConsistent`、`cancelDecides`、`cancelWaitsForFinish` |
+| `test_latch.qnt` | Count (`0..=3`), opened timestamp, `countDown`/`openLatch`/`reset` (including while waiting), waiter (`Idle`, `Waiting`, `Returned`, `TimedOut`), deadline, clock (including dispatch crossing the deadline) | `counterInRange`, `countDownSaturates`, `openMeansZero`, `resetRestoresCount`, `openedAtMatchesCounter`, `returnedOnlyWhenOpenedInTime`, `timedOutOnlyWhenNotOpenedInTime` |
+| `receive_while.qnt` | Queue, arrivals, limit (none or `0..=3`), prior `last`, accepting items, hitting limit, putting back rejected items, timeout | `nothingLostOrReordered`, `pickedOnlyAccepted`, `withinLimit`, `lastIsLastPicked` |
+| `watch_handle.qnt` | Outcome (`Pending`, `Cancelled`, `Expired`), start, cancel request and return (observed finish or timeout, up to 3 calls), expire, report (not tried, succeeded, failed), finish | `outcomeNeverChanges`, `reportOnlyWhenExpired`, `cancelledWritesNothing`, `finishedConsistent`, `cancelDecides`, `cancelWaitsForFinish` |
 
-`test_latch.qnt` の待つ側は、実装のループと同じ順に、時計を読み（`readClock`）、続けてロックの下で開いた時刻を読んで決める（`readLatchAndDecide`）。2 つの読みの間には、ほかの操作と時間の経過が入りうる。修正 2 で、不変条件 `noTimeoutWhenOpenedInTime`（決めた時点で本当に期限までに開いていたら時間切れにしない）と `noWaitingAfterLateOpening`（遅れて開いたのを見たら待ち続けない）を足した。不変条件は、決めた結果と、読んだ時刻・期限・現在の時刻の関係を、決め方とは別の式で書いている。
+The waiter in `test_latch.qnt` matches the implementation loop order: read the clock (`readClock`), then read the opened timestamp under the lock and decide (`readLatchAndDecide`). Other operations and time passage can interleave between the two reads. Fix 2 added `noTimeoutWhenOpenedInTime` (never time out if actually opened by the deadline at decision time) and `noWaitingAfterLateOpening` (do not keep waiting after observing a late opening). The invariants express the relationship between decision, read time, deadline, and current time independently from the decision logic.
 
-検査の結果（quint 0.32.0）：
+Check results (quint 0.32.0):
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `quint test test_latch.qnt` | 6 件 pass（修正 2 の後） |
-| `quint test receive_while.qnt` | 4 件 pass |
-| `quint test watch_handle.qnt` | 6 件 pass |
-| `quint run <各仕様> --invariant=invariant --max-steps=30 --max-samples=20000` | 3 本とも `[ok] No violation found` |
+| `quint test test_latch.qnt` | 6 passed (after Fix 2) |
+| `quint test receive_while.qnt` | 4 passed |
+| `quint test watch_handle.qnt` | 6 passed |
+| `quint run <each spec> --invariant=invariant --max-steps=30 --max-samples=20000` | `[ok] No violation found` for all 3 |
 
-不変条件が実際に違反を捕まえることも確かめた。わざと壊した写しを 11 本作り、同じ `quint run` を流した。11 本とも `[violation]` になった。修正 2 では、test_latch の写しをさらに 2 本作り（下の表の最後の 2 つ）、どちらも `[violation]` になった。
+Negative controls confirmed that the invariants catch real bugs: 11 intentionally broken copies were run with the same `quint run` command and all 11 produced `[violation]`. In Fix 2, 2 more broken copies of `test_latch` were tested (the last two entries below), and both produced `[violation]`.
 
-| 仕様 | 壊し方 |
+| Spec | Mutation |
 |:---|:---|
-| test_latch | `reset` でラッチを開ける（設計レビューの M3）。`countDown` を 0 で止めない。開いた時刻を見ずに数だけで戻る。`reset` で開いた時刻を消さない。遅れて開いたのを見ても待ち続ける（再レビューの N3）。開いた時刻を先に、時計を後に読む（`5c6f69b` の実装の順） |
-| receive_while | 拒んだメッセージを戻さずに捨てる。上限 0 で `last` を消す。上限を見ない |
-| watch_handle | cancel が期限切れの結果を上書きする。cancel が終わりを待たずに「終わった」として戻る。報告を試さずに終わる。expire が Pending かを見ない |
+| `test_latch` | `reset` opens the latch (design review M3); `countDown` does not saturate at 0; returns based on count alone without checking opened timestamp; `reset` does not clear opened timestamp; keeps waiting after observing late opening (re-review N3); reads opened timestamp before clock (order in `5c6f69b`) |
+| `receive_while` | Drops rejected message instead of putting it back; clears `last` on limit 0; ignores limit |
+| `watch_handle` | `cancel` overwrites expired outcome; `cancel` returns as finished without waiting; exits without attempting report; `expire` does not check `Pending` |
 
-Quint の検査は CI に入れていない（CI に quint がない）。仕様を変えたら、上のコマンドを手で流す。
+Quint checks were not yet wired into CI (CI lacked quint at the time) and were run manually when specs changed.
 
-## PBT の性質
+## PBT properties
 
-性質は、範囲を区切った入力をすべて試す形で確かめる（乱数で抜き出すのではなく、全件を流す）。新しい依存は足していない。除外はない。
+Properties are checked exhaustively over bounded input domains (enumerating every input rather than random sampling) with no new dependencies and no exclusions.
 
-| 性質 | 入力の全域 | テスト |
+| Property | Exhaustive input domain | Test |
 |:---|:---|:---|
-| P1：`is_open` は、数のモデル（0 で止まる数え下げ、`open` で 0、`reset` で `count`）が 0 のときに限り真 | `count` は 0〜4、操作の列は長さ 0〜5（3 種類の操作のすべての並び） | `test_latch_test.rs` の `is_open_follows_the_counter_model_for_every_bounded_sequence` |
-| P2：`receive_while` は、受け入れたものが続く先頭の部分を上限で切って返し、残りは順に残り、`last_message` は最後に拾ったもの（上限 0 なら呼ぶ前の値） | キューは長さ 0〜4、値は 0〜3（偶数を受け入れる）、上限はなし・0〜4 | `test_kit_value_test.rs` の `receive_while_takes_the_accepted_prefix_and_keeps_the_rest_for_every_bounded_queue` |
-| P3：cancel と期限切れのどちらが先でも、結果が `true` なら出力は空、`false` なら報告が最後まである（通知の行で始まり、題名とスタックの見出しを含み、Coroner のスレッドが最後の flush を済ませている） | watch の時間 0〜6 ms と、cancel までの遅れ 0〜6 ms のすべての組 | `coroner_test.rs` の `the_outcome_and_the_output_agree_whichever_of_cancel_and_expiry_comes_first` |
+| P1: `is_open` is true if and only if the counter model (saturating `count_down`, `open` -> 0, `reset` -> `count`) is 0 | `count` in `0..=4`, all sequences of length `0..=5` over the 3 operations | `is_open_follows_the_counter_model_for_every_bounded_sequence` in `test_latch_test.rs` |
+| P2: `receive_while` returns the accepted prefix up to the limit, leaves the rest in order, and sets `last_message` to the last collected item (or prior value for limit 0) | Queue length `0..=4`, values `0..=3` (accepting even values), limit none or `0..=4` | `receive_while_takes_the_accepted_prefix_and_keeps_the_rest_for_every_bounded_queue` in `test_kit_value_test.rs` |
+| P3: Whichever of cancel or expiry occurs first, result `true` produces empty output, and `false` produces a complete report (starts with notice line, includes title and stack header, and Coroner thread finishes final flush) | All pairs of watch duration `0..=6 ms` and cancel delay `0..=6 ms` | `the_outcome_and_the_output_agree_whichever_of_cancel_and_expiry_comes_first` in `coroner_test.rs` |
 
-P3 は時刻の競合なので、どちらが先になるかは実行ごとに変わりうる。そこで、両方の側を数え、全組を流した後に、どちらの側も 1 回以上通ったことを assert する。時間 6 ms・遅れ 0 ms の組は cancel が先に、時間 0 ms・遅れ 6 ms の組は期限切れが先になるので、ふつうはどちらの側も通る。
+Because P3 involves a timing race, which side wins can vary per run. The test counts both outcomes across all pairs and asserts that both sides occurred at least once (`6 ms` watch with `0 ms` delay cancels first; `0 ms` watch with `6 ms` delay expires first).
 
-## 壊しうる入力の一覧
+## Edge inputs
 
-| 入力 | 扱い | 確かめたテスト |
+| Input | Handling | Test |
 |:---|:---|:---|
-| `TestLatch::new(0, ..)` | はじめから開いている | P1（count 0） |
-| 開いたラッチへの `count_down` | 0 のまま | `counting_down_an_open_latch_keeps_it_open` |
-| `ready` の `max` が 0 | 開いていれば戻り、閉じていれば失敗する | P1 の範囲外。最初にラッチを見る作りで保証している |
-| 時間の倍率（time factor）が 3 | 待ちが 3 倍になる | `ready_waits_for_the_dilated_max`、`receive_while_dilates_max` |
-| 期限をまたぐ配送の最後にラッチが開く | 時間切れで失敗する | `ready_fails_when_the_latch_opens_only_after_the_deadline` |
-| アクターの中・監督の判断の中からの `ready` | 扱えない（テストのスレッドから呼ぶ）。後続の issue で扱う | なし（公開 API への影響の節） |
-| 時間切れを確かめてテストを続ける | `catch_unwind` で受ける | `ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed` |
-| 待っている間の `reset` | 数を共有するので、待つ側にも効く（原典との差異） | `test_latch.qnt` の `resetDuringWaitClosesAgainTest` |
-| ほかのスレッドからの `count_down` | `ready` が 10 ms 以内に気づく | `ready_returns_when_another_thread_opens_the_latch` |
-| アクターの中での `count_down` | `ready` がシステムを動かすので開く | `ready_runs_the_system_so_an_actor_can_open_the_latch` |
-| 終了したシステムでの `ready` | 開いていればすぐ戻る | `ready_returns_on_a_terminated_system_when_the_latch_is_open` |
-| `messages(0)` | 何も取らずに戻り、`last_message` は呼ぶ前のまま | P2、`receive_while_with_a_limit_of_zero_keeps_the_previous_last_message` |
-| `pick` が遅く、期限を過ぎる | キューにあるものは取り続ける（Pekko と同じ） | なし（Pekko の `receiveOne` と同じ作り） |
-| 空のキュー、最初から拒むメッセージ | 空を返し、メッセージは残る | P2、`receive_while_with_no_match_returns_nothing_and_leaves_the_message_queued` |
-| `idle` が `max` より短い | 間が空いたところで終わる | `receive_while_stops_when_idle_passes_between_messages` |
-| `max` なしで within の中 | within の残り時間を使う | `receive_while_without_max_uses_the_remaining_time_of_within` |
-| 期限 0 ms の watch、すぐの cancel | P3 の通り | P3 |
-| 期限切れの後の cancel | 結果は `false` のまま | `cancelling_an_expired_watch_keeps_it_expired` |
-| 何度も・複数のスレッドからの cancel | 最初に決まった結果のまま | `watch_handle.qnt` の `repeatedCancelKeepsTheOutcomeTest` |
-| 書き込みに失敗する出力 | `print_report` は最初のエラーを返す | `print_report_returns_the_error_of_a_failing_output` |
-| `max` が短い `result` | 決まっていなければ `false` | `result_of_a_running_watch_is_false_when_max_passes_first` |
+| `TestLatch::new(0, ..)` | Initially open | P1 (`count` 0) |
+| `count_down` on an open latch | Remains 0 | `counting_down_an_open_latch_keeps_it_open` |
+| `ready` with `max` of 0 | Returns if open, fails if closed | Outside P1; guaranteed by checking latch first |
+| Time factor of 3 | Wait duration scales by 3x | `ready_waits_for_the_dilated_max`, `receive_while_dilates_max` |
+| Latch opens at the end of a dispatch crossing the deadline | Fails with timeout | `ready_fails_when_the_latch_opens_only_after_the_deadline` |
+| `ready` called from inside an actor or supervision decision | Unsupported (call from test thread); tracked in follow-up issues | None (see "Public API impact") |
+| Asserting timeout and continuing the test | Catch with `catch_unwind` | `ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed` |
+| `reset` while waiting | Affects the waiter because count is shared (difference from upstream) | `resetDuringWaitClosesAgainTest` in `test_latch.qnt` |
+| `count_down` from another thread | `ready` observes it within 10 ms | `ready_returns_when_another_thread_opens_the_latch` |
+| `count_down` from inside an actor | `ready` drives the system so the actor can open the latch | `ready_runs_the_system_so_an_actor_can_open_the_latch` |
+| `ready` on a terminated system | Returns immediately if open | `ready_returns_on_a_terminated_system_when_the_latch_is_open` |
+| `messages(0)` | Collects nothing and preserves previous `last_message` | P2, `receive_while_with_a_limit_of_zero_keeps_the_previous_last_message` |
+| Slow `pick` exceeding deadline | Continues draining queued messages (same as Pekko) | None (same mechanism as Pekko `receiveOne`) |
+| Empty queue or first message rejected | Returns empty and leaves message queued | P2, `receive_while_with_no_match_returns_nothing_and_leaves_the_message_queued` |
+| `idle` shorter than `max` | Stops when an idle gap exceeds `idle` | `receive_while_stops_when_idle_passes_between_messages` |
+| No `max` inside `within` | Uses remaining `within` duration | `receive_while_without_max_uses_the_remaining_time_of_within` |
+| 0 ms watch or immediate cancel | Per P3 | P3 |
+| `cancel` after expiry | Outcome stays `false` | `cancelling_an_expired_watch_keeps_it_expired` |
+| Repeated or multi-threaded `cancel` | Preserves first decided outcome | `repeatedCancelKeepsTheOutcomeTest` in `watch_handle.qnt` |
+| Failing writer | `print_report` returns the first error | `print_report_returns_the_error_of_a_failing_output` |
+| `result` with short `max` | Returns `false` if undecided | `result_of_a_running_watch_is_false_when_max_passes_first` |
 
-## 原典との差異
+## Differences from upstream
 
-- `TestLatch` は、Pekko では暗黙のシステムから time factor を読む。port は `TestKitSettings` を受け取る。time factor を持つのは、システムではなく spec の設定だからである。待つときにシステムを動かす必要があるので、`ready` はシステムを引数に取る（Pekko では `Await.ready(latch, max)` で、アクターはディスパッチャーの上で勝手に動く）。
-- `ready` は、テストのスレッドから呼ぶ。Pekko では、アクターや監督者の中からも `Await.ready` で待てる。
-- `TestLatch::reset` は、数を共有したまま `count` に戻す。Pekko は中の `CountDownLatch` を新しいものに差し替えるので、`reset` の前から待っている側は古いラッチを待ち続ける。このため、次の 2 点が違う。(a) ほかのスレッドが一度 0 にした直後に `reset` すると、port の待つ側は、それを見逃して時間切れになることがある（Pekko は戻る）。(b) `reset` の後の `count_down` で 0 になると、port の待つ側は戻る（Pekko は戻らない）。
-- `TestLatch::ready` は、期限の後に開いたラッチを時間切れとして扱う。Pekko の `CountDownLatch.await` と同じ結果になるように、開いた時刻を記録して比べる。
-- `receive_while` の中の `receive_one` は、within の期限で待ちを短くする。Pekko の `receiveOne` は短くしない。このため、within より長い `max` を渡したときは、Pekko より早く、within の終わりで戻る。期限を過ぎてもキューにあるメッセージを取り続ける点は、Pekko と同じである（`receiveOne` は残り時間が 0 以下でも `pollFirst` でキューから取る。TestKit.scala L788-796、L844-852）。
-- `receive_while` の `messages(0)` は、Pekko と同じく、呼ぶ前の `last_message` を残す（最初は消していたので、合わせた）。
-- Coroner の cancel と期限切れが競ったとき、port は報告を書かない。Pekko は、期限切れを確かめてから `expired()`（`trySuccess(false)`。失敗は無視する）を呼ぶまでの間に cancel が勝つと、結果は `true` なのに報告を書く。port は、結果を決めることと報告を書くかどうかの判断を、1 つのロックの中で行う。このため、P3 の「`true` なら出力は空」は port だけの性質である。
-- Coroner の報告を書いている途中で出力が失敗したとき、Pekko は `NonFatal` を受けて「Error displaying Coroner's Report」とスタックを書こうとする。port は、`print_report` の失敗なら `Error displaying Coroner's Report: <error>` を書こうとし、それも失敗したら残りを書かずに終わる。どちらでも、スレッドは flush を試してから終わる。
-- Coroner の報告にあるのは、題名、アーキテクチャ、OS、使える並列度、報告したスレッドの名前とスタック（`Backtrace::force_capture`）である。Pekko の報告にある JVM の情報、全スレッドのダンプ、デッドロックの節はない。
+- In Pekko, `TestLatch` reads the time factor from an implicit `ActorSystem`. The port takes `TestKitSettings` because settings own the time factor, and `ready` takes `&ActorSystem` so it can drive actors while waiting (in Pekko, `Await.ready(latch, max)` runs while actors execute on dispatchers).
+- `ready` is called from the test thread. In Pekko, actors and supervisors can also call `Await.ready`.
+- `TestLatch::reset` resets the shared count in place. Pekko replaces the underlying `CountDownLatch`, so existing waiters continue waiting on the old latch. This causes two differences: (a) if another thread drops the count to 0 and immediately calls `reset`, a waiter in the port can miss it and time out (Pekko returns); (b) a subsequent `count_down` to 0 after `reset` unblocks an existing waiter in the port (Pekko does not).
+- `TestLatch::ready` treats a latch opened after the deadline as timed out, recording and comparing the opening timestamp to match Pekko's `CountDownLatch.await`.
+- `receive_one` inside `receive_while` caps the wait at the `within` deadline, whereas Pekko's `receiveOne` does not. When `max` exceeds `within`, the port returns earlier at the end of `within`. Draining already-queued messages even after the deadline matches Pekko (`receiveOne` calls `queue.pollFirst` even when remaining time is `<= 0`; `TestKit.scala` L788-796, L844-852).
+- `receive_while` with `messages(0)` preserves the prior `last_message`, matching Pekko (initially it cleared it, then aligned).
+- When Coroner `cancel` races with expiration, the port never writes a report if `cancel` wins. Pekko can write a report while still returning `true` if `cancel` wins between detecting expiry and calling `expired()` (`trySuccess(false)`). The port decides the outcome and whether to write under a single lock, making P3's "`true` implies empty output" a port-specific property.
+- On write failure during a Coroner report, Pekko catches `NonFatal` and attempts to write "Error displaying Coroner's Report" plus stack trace. The port attempts to write `Error displaying Coroner's Report: <error>` on `print_report` failure and stops if that also fails. In both cases the thread attempts to flush before exiting.
+- The Coroner report includes title, architecture, OS, available parallelism, and the reporting thread's name and backtrace (`Backtrace::force_capture`). JVM metadata, all-thread dumps, and deadlock sections are absent.
 
-## 先行テストと red の証拠
+## Test-first and red evidence
 
-テストは製品より先に置いた（`62e41bd`、製品は未変更）。
+Tests were placed before production code (`62e41bd`, production code unchanged):
 
-| コマンド | 終了値 | 結果 |
+| Command | Exit code | Result |
 |:---|---:|:---|
-| `cargo test -p fraktor-testkit --test coroner_spec` | 101 | E0432（`fraktor_testkit::coroner` が無い） |
-| `cargo test -p fraktor-testkit --lib` | 101 | E0432（`ReceiveWhile`）と E0599（`receive_while`、`await_cond`）。コンパイルエラー 16 件 |
-| `verify_red.py`（CoronerSpec。原典は v2.0.0 の clean な clone） | 0 | `expected_compile_error`。台帳の status を red にした |
+| `cargo test -p fraktor-testkit --test coroner_spec` | 101 | E0432 (`fraktor_testkit::coroner` does not exist) |
+| `cargo test -p fraktor-testkit --lib` | 101 | E0432 (`ReceiveWhile`) and E0599 (`receive_while`, `await_cond`), 16 compile errors |
+| `verify_red.py` (`CoronerSpec` against a clean v2.0.0 clone) | 0 | `expected_compile_error`; ledger status set to `red` |
 
-`verify_red.py` の `original_cases` は null だった。WordSpec の `must {` は、この道具が全件を数えきれる書式ではないためである。件数は上のとおり手で数えた。
+`verify_red.py` reported `original_cases` as `null` because it cannot reliably count WordSpec `must {` suites; cases were counted manually as above.
 
-## 検証（ローカル）
+## Verification (local)
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
 | `cargo test -p fraktor-testkit --test coroner_spec` | 2 passed |
-| `cargo test -p fraktor-testkit --lib` | 84 passed（修正 1 の後） |
-| `cargo test --workspace` | 77 スイート、941 passed / 0 failed（修正 1 の後） |
-| `cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --check` | 成功 |
-| syn-check（`crates/fraktor-testkit`） | 違反 0、抑制 0 |
-| `npm run check:aislop` | 既知の指摘と一致 |
+| `cargo test -p fraktor-testkit --lib` | 84 passed (after Fix 1) |
+| `cargo test --workspace` | 77 suites, 941 passed / 0 failed (after Fix 1) |
+| `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | Passed |
+| syn-check (`crates/fraktor-testkit`) | 0 violations, 0 suppressions |
+| `npm run check:aislop` | Matches accepted baseline |
 | `verify_green.py --crate fraktor-testkit` | `all_pass: true` |
-| `pekko_baseline.py check-ledger`、`check-refs`、`relocate_nodes.py check` | 成功 |
-| `report_ledger_1to1.py check` | 成功（未記載の一覧に 2 ノードを `no-report` で足した） |
-| `check_needs.py --goal G0issue180`、`rollup.py --goal G0issue180` | needs 閉性 OK、`{'green': 2}`、完了 |
+| `pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check` | Passed |
+| `report_ledger_1to1.py check` | Passed (added 2 nodes as `no-report` to undocumented list) |
+| `check_needs.py --goal G0issue180`, `rollup.py --goal G0issue180` | needs closure OK, `{'green': 2}`, complete |
 
-## レビューの指摘の扱い（修正 1）
+## Review finding dispositions (Fix 1)
 
-設計の独立レビュー（実装に関わっていない claude-opus-5-5、`95719005` を対象。全文は独立設計レビュー記録 `pr211-95719005/review.md`）と、Devin のレビュー（`95719005`、5 スレッド）を受けた。直す・別件・採らないを、1 件ずつ決めた。
+Received an independent design review (by an independent `claude-opus-5-5` reviewer against `95719005`) and a Devin review (against `95719005`, 5 threads). Each finding was classified as fix, follow-up, or decline.
 
-### 設計の独立レビュー（12 件）
+### Independent design review (12 findings)
 
-| 指摘 | 扱い | 根拠と、したこと |
+| Finding | Disposition | Rationale and action |
 |:---|:---|:---|
-| 1. アクターの中・監督の判断の中では `ready` を呼べない | 別件（起動元が #197・#201 に送る）。この文書は直した | 公開 API への影響の節を「テストのスレッドから待つ場合は」に絞り、制約として書いた。原典との差異と、壊しうる入力にも足した。`TestLatch` の rustdoc にも書いた |
-| 2. `ready` の時間切れは panic しかない | 別件（起動元が #200 に送る）。この文書は直した | `catch_unwind` で受ける形を、能力の範囲として書いた。その形のテストはある（`ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed`）。`Result` を返す版は、後続で要るとわかってから足す |
-| 3. `test_latch.qnt` に待ちと時間切れがなく、`readyOnlyWhenOpen` が定義から成り立つ | 直す | 待つ側（Idle・Waiting・Returned・TimedOut）、期限、時刻、開いた時刻を足した。`count` は 0〜3 で選ぶ。`reset`・`countDown` は待っている間にも起きる。不変条件に `resetRestoresCount`、`countDownSaturates`、`openMeansZero` を足した。M3（`reset` が開ける）を捕まえる。(a)(b) は原典との差異に書いた |
-| 4. `watch_handle.qnt` の cancel が finish を待たない | 直す | cancel を要求と戻り（終わったのを見て戻る・時間切れで戻る）に分け、最大 3 回まで繰り返せるようにした。不変条件 `cancelWaitsForFinish` を足した。待たずに戻る写しを捕まえる |
-| 5. cancel と期限切れの競合の扱いが原典より厳しい | 直す（差異として書いた） | 原典との差異の節 |
-| 6. 出力が失敗すると「報告をすべて書き終えている」が成り立たない | 直す | 不変条件を「書き込みを試し終えている」に直した。仕様に、書けた・失敗したの 2 つの経路を足した（`failedOutputStillFinishesTest`）。差異の節にも書いた |
-| 7. `messages(0)` の `last_message` が原典と違う | 直す（Pekko に合わせた） | 上限 0 のときは `last_message` を変えない。先にテストを足して red を確かめた（`receive_while_with_a_limit_of_zero_keeps_the_previous_last_message`、left `None` / right `Some(5)`）。P2 と `receive_while.qnt`（呼ぶ前の `last`、上限なし・0〜3）も合わせた |
-| 8. P3 が競合の両方の側を通ったか確かめていない | 直す | 両方の側を数え、どちらも 1 回以上あることを assert する |
-| 9. `provided_by` の能力を、ゴールのどのノードも使っていない | 直す（文書） | 能力を裏づけるテストの名前と、能力の範囲（指摘 1・2）を、公開 API への影響の節に書いた。`provided_by` は `G0issue180` のままにする。能力を作って確かめたのはこのゴールで、後続の issue は red を確かめる段階でこの能力が足りるかを見る |
-| 10. 承認の一次情報 | 確認済み | 出所は「オーナー承認」「オーナー承認」と書いてある（判断の記録の節、台帳の `reason`）。起動元の指示どおりで、足すものはない |
-| 11. 状態遷移なのに Quint が無いところ | 直す（3 と 4 で）。`await_cond` は採らない | TestLatch の待ちと時間切れ、cancel の待ちは、3 と 4 で仕様に入れた。`await_cond` は、前からある `TestKitBase::await_cond` に委ねるだけで、新しい遷移を足していないので、仕様は作らない。`receive_one` が within で待ちを短くすることは、`timeOut` がいつでも起きる形で含んでいる |
-| 12. 設計が実装の後に書かれた | 採らない（記録だけ） | 経緯は冒頭に書いてある。2026-11-25 の決まりの変更のときに、実装はほぼ終わっていた |
+| 1. `ready` cannot be called from inside an actor or supervision decision | Follow-up (#197, #201); doc updated | Scoped "Public API impact" to waiting from the test thread and documented the constraint there, in "Differences from upstream", in "Edge inputs", and in `TestLatch` rustdoc |
+| 2. `ready` timeout only panics | Follow-up (#200); doc updated | Documented `catch_unwind` usage as the capability scope (tested by `ready_fails_with_the_max_and_the_time_factor_when_the_latch_stays_closed`). A `Result` variant will be added if follow-ups require it |
+| 3. `test_latch.qnt` lacks waiting/timeout and `readyOnlyWhenOpen` holds tautologically | Fix | Added waiter (`Idle`, `Waiting`, `Returned`, `TimedOut`), deadline, clock, and opened timestamp; `count` in `0..=3`; `reset` and `countDown` allowed while waiting. Added `resetRestoresCount`, `countDownSaturates`, and `openMeansZero`. Catches M3 (`reset` opening latch). Documented (a) and (b) in "Differences from upstream" |
+| 4. `cancel` in `watch_handle.qnt` does not wait for `finish` | Fix | Split `cancel` into request and return (observed finish or timeout, up to 3 calls) and added `cancelWaitsForFinish`. Catches mutation returning without waiting |
+| 5. Cancel/expiry race handling is stricter than upstream | Fix (documented as difference) | Recorded in "Differences from upstream" |
+| 6. Write failure breaks "report fully written" invariant | Fix | Updated invariant to "finished attempting to write", added succeeded/failed report paths (`failedOutputStillFinishesTest`), and noted in "Differences from upstream" |
+| 7. `messages(0)` `last_message` differs from upstream | Fix (aligned to Pekko) | Preserved `last_message` on limit 0. Added failing test first (`receive_while_with_a_limit_of_zero_keeps_the_previous_last_message`, left `None` / right `Some(5)`). Updated P2 and `receive_while.qnt` (prior `last`, limit none or `0..=3`) |
+| 8. P3 did not verify both race outcomes occurred | Fix | Counted both outcomes and asserted each occurred at least once |
+| 9. No node in the goal uses the `provided_by` capabilities | Fix (doc) | Listed the unit tests backing each capability and the two scope constraints under "Public API impact". Kept `provided_by: G0issue180` because this goal built and verified them; follow-up issues validate sufficiency at red |
+| 10. Primary source of approvals | Confirmed | Owner approvals are recorded in "Decision record" and ledger `reason` fields as instructed |
+| 11. State transitions missing Quint specs | Fix (via 3 and 4); declined for `await_cond` | Added TestLatch waiting/timeout and cancel waiting in 3 and 4. `await_cond` delegates to existing `TestKitBase::await_cond` without new transitions. `receive_one` shortening waits under `within` is covered by `timeOut` firing at any time |
+| 12. Design written after implementation | Declined (recorded only) | Context is noted at the top; implementation was nearly complete when the 2026-11-25 process change took effect |
 
-### Devin のレビュー（5 件）
+### Devin review (5 findings)
 
-| スレッド | 扱い | 根拠と、したこと |
+| Thread | Disposition | Rationale and action |
 |:---|:---|:---|
-| `test_kit_base.rs:237` 期限を過ぎても `receive_while` が取り続ける | 採らない | Pekko も同じである。`receiveWhile` は `receiveOne((stop - now) min idle)` を呼び（TestKit.scala L795）、`receiveOne` は残り時間が 0 以下でも `queue.pollFirst` でキューにあるメッセージを取る（L844-852）。期限の後に取ったメッセージも結果に入る。rustdoc に、Pekko と同じであることを書いた |
-| `test_latch.rs:98` 期限の後に開いたラッチで `ready` が成功する | 直す | ラッチが、数と同じロックの下で、数が 0 になった時刻を記録する。`ready` は、その時刻が期限以前のときだけ戻る。`reset` は時刻を消す。先にテストを足して red を確かめた（`ready_fails_when_the_latch_opens_only_after_the_deadline`）。`test_latch.qnt` にも同じ判断を入れた |
-| `test_latch.rs:74` `reset` の後の `count_down` が待っている側にも効く | 直す（契約として書いた） | `TestLatch` の rustdoc と、原典との差異の節に、(a)(b) として書いた |
-| `test_kit_base.rs:251` 上限 0 でも直前のメッセージを忘れる | 直す | 設計の独立レビューの指摘 7 と同じ |
-| `coroner_test.rs:154` P3 が報告の完了を見ていない | 直す | テストの出力先が flush を記録する。Coroner のスレッドは、書き終えてから flush する。P3 は、期限切れの側で flush が済んでいることと、通知の行、題名、スタックの見出しがあることを確かめる |
+| `test_kit_base.rs:237`: `receive_while` continues taking messages after deadline | Declined | Matches Pekko: `receiveWhile` calls `receiveOne((stop - now) min idle)` (`TestKit.scala` L795), and `receiveOne` calls `queue.pollFirst` even when remaining time is `<= 0` (L844-852). Documented in rustdoc |
+| `test_latch.rs:98`: `ready` succeeds when latch opens after deadline | Fix | Recorded opened timestamp under the same lock as count; `ready` returns only if timestamp `<= deadline`; `reset` clears timestamp. Added failing test first (`ready_fails_when_the_latch_opens_only_after_the_deadline`) and added the same rule to `test_latch.qnt` |
+| `test_latch.rs:74`: `count_down` after `reset` affects existing waiters | Fix (documented as contract) | Documented as (a) and (b) in `TestLatch` rustdoc and "Differences from upstream" |
+| `test_kit_base.rs:251`: Limit 0 clears previous `last_message` | Fix | Same as independent design review finding 7 |
+| `coroner_test.rs:154`: P3 does not verify report completion | Fix | Test writer records flushes; Coroner thread flushes after writing; P3 asserts flush completion, notice line, title, and stack header on expiration |
 
-## 再レビューの指摘の扱い（修正 2）
+## Re-review finding dispositions (Fix 2)
 
-設計の再レビュー（`5c6f69b` を対象。全文は独立設計再レビュー記録 `pr211-5c6f69b5/review.md`）で、指摘 3・4・6・7・8 は塞がったと判定された。採らないとした 2 件（`await_cond` の Quint、Devin の `test_kit_base.rs:237`）も、それでよいと判定された。軽い 2 件が残ったので、どちらも直した。
+The design re-review (against `5c6f69b`) confirmed findings 3, 4, 6, 7, and 8 were resolved, and accepted the two declined items (Quint for `await_cond` and Devin's `test_kit_base.rs:237`). Two minor items remained and both were fixed:
 
-| 指摘 | 扱い | 根拠と、したこと |
+| Finding | Disposition | Rationale and action |
 |:---|:---|:---|
-| A. 遅れて開いたのに待ち続ける写し（N3）を、不変条件が捕まえない | 直す | `test_latch.qnt` に `noWaitingAfterLateOpening`（`waiter == Waiting implies not(observed > deadline)`）を足した。N3 の写しで、`invariant` でも、この不変条件だけでも `[violation]` になることを確かめた |
-| B. `ready` が開いた時刻を読んでから時計を読むので、期限の直前に開いても時間切れになる窓がある | 直す | 先に red を確かめた。仕様の待つ側を「時計を読む」と「開いた時刻を読んで決める」の 2 段に分け、`noTimeoutWhenOpenedInTime` を足した。`5c6f69b` の実装と同じ順（開いた時刻が先）の写しは、この不変条件で `[violation]` になった。実装を「`now` を先に取り、続けて `opened_at` を読む」順に直し、仕様もその順にした。直した順では `quint run` が違反なし、`quint test` に `openedBetweenTheReadsJustBeforeTheDeadlineReturnsTest`（2 つの読みの間に、期限の前に開く）を足して pass。Rust の単体テストでは、この窓はナノ秒の幅しかなく、時計を差し込む口もないので、決まった形で再現できない。そのため red の証拠は Quint の写しで取った |
+| A. Invariant does not catch mutation N3 (continuing to wait after observing late opening) | Fix | Added `noWaitingAfterLateOpening` (`waiter == Waiting implies not(observed > deadline)`) to `test_latch.qnt`. Verified `[violation]` on mutation N3 under both `invariant` and this invariant alone |
+| B. `ready` reads `opened_at` before reading the clock, leaving a window where opening just before the deadline times out | Fix | Confirmed red first by splitting the waiter into reading the clock and reading `opened_at` to decide, and adding `noTimeoutWhenOpenedInTime`. A copy matching `5c6f69b`'s order (`opened_at` first) hit `[violation]`. Reordered implementation and spec to read `now` first, then `opened_at`. With the fixed order, `quint run` finds no violations and `openedBetweenTheReadsJustBeforeTheDeadlineReturnsTest` passes in `quint test`. Because the window is nanoseconds wide in Rust with no clock injection hook, red evidence was captured via the Quint mutation |

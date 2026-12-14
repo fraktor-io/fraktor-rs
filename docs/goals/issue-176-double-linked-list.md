@@ -1,141 +1,143 @@
-# ゴール G0issue176：classic DoubleLinkedListSpec
+# Goal G0issue176: classic DoubleLinkedListSpec
 
-状態：**green**。原典 12 件を移植し、12 件とも pass。除外 0 件、作らない 0 件。
+English | [日本語](issue-176-double-linked-list.ja.md)
 
-[Issue #176](https://github.com/fraktor-io/fraktor-rs/issues/176)の対象は、Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）の classic `DoubleLinkedListSpec`。原典は「DoubleLinkedList must」の下に 12 ケースを持ち、空のリスト、前後への追加、削除、前後への移動、先頭・末尾・隣の値を確かめてから無ければ挿入する操作、条件に合う間だけ進んでから挿入する操作を確かめる。 [原典のテスト](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala) [原典の実装](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/util/DoubleLinkedList.scala)
+Status: **green**. All 12 upstream cases were ported and pass, with 0 exclusions and 0 `do_not_port` items.
 
-同じ系統の [#124 RecencyList](issue-124-recency-list.md)、[#126 SegmentedRecencyList](issue-126-segmented-recency-list.md)、[#128 FrequencyList](issue-128-frequency-list.md) の続き。当初は [#177 FrequencySketchSpec](https://github.com/fraktor-io/fraktor-rs/issues/177) と同じ PR の予定だったが、2026-11-25 に分担を変え、#177 は別の担当が単独の PR で扱う。
+[Issue #176](https://github.com/fraktor-io/fraktor-rs/issues/176) targets classic `DoubleLinkedListSpec` in Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`). The upstream spec contains 12 cases under `"DoubleLinkedList" must` covering empty lists, prepending and appending, removing, moving to front or back, checking the first/last/adjacent value before inserting when absent, and scanning while a condition holds before inserting. [Upstream test](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala), [Upstream implementation](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/util/DoubleLinkedList.scala).
 
-設計（不変条件、PBT の性質、Quint の仕様と検査の結果、壊しうる入力、影響）は [docs/design/issue-176-double-linked-list.md](../design/issue-176-double-linked-list.md)、Quint の仕様は `docs/design/specs/double_linked_list.qnt` にある。
+This continues the series with [#124 RecencyList](issue-124-recency-list.md), [#126 SegmentedRecencyList](issue-126-segmented-recency-list.md), and [#128 FrequencyList](issue-128-frequency-list.md). It was originally planned for the same PR as [#177 FrequencySketchSpec](https://github.com/fraktor-io/fraktor-rs/issues/177), but the split changed on 2026-11-25 so #177 is handled in a separate PR.
 
-## 対象ノード
+The design (invariants, PBT properties, Quint specification and check results, edge inputs, and impact) is in [docs/design/issue-176-double-linked-list.md](../design/issue-176-double-linked-list.md), and the Quint specification is in `docs/design/specs/double_linked_list.qnt`.
 
-| id | Rust の統合テスト | 原典のケース数 | 状態 |
+## Target Nodes
+
+| id | Rust integration test | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/fraktor-actor/tests/double_linked_list_spec.rs` | 12 | green（12/12/12） |
+| `actor-tests/src/test/scala/org/apache/pekko/util/DoubleLinkedListSpec.scala` | `crates/fraktor-actor/tests/double_linked_list_spec.rs` | 12 | green (12/12/12) |
 
-台帳は原典 12 件、移植 12 件、成功 12 件、除外 0 件、作らない 0 件、`verified_against: v2.0.0`。`needs` は空のままで、TestKit の機能は使わない。
+The ledger records 12 upstream cases, 12 ported, 12 passing, 0 excluded, 0 `do_not_port`, and `verified_against: v2.0.0`. `needs` remains empty because no TestKit features are used.
 
-件数は原典のファイルで数え直した。`"..." in {` の行が 12 本で、文字列で始まる行はこの 12 本と `"DoubleLinkedList" must {` の 13 本。`verify_red.py` の `count_original_cases` は `must {` を含むファイルを数えない作りなので None を返す（RecencyList などと同じ）。v1.7.1 から v2.0.0 までの原典の変更は、テストが `870d4499cc` #2235（import の並び）と `9dfca01566` #3348（import の書き方）、実装が `4749eda97f` #3072（`private[this]` の置き換え）だけで、ケースと契約は変わらない。
+Case counts were recounted directly from the upstream file. There are 12 lines matching `"..." in {` (13 lines starting with a string literal, including `"DoubleLinkedList" must {`). `count_original_cases` in `verify_red.py` does not count files containing `must {` and returns `None` (same as `RecencyList` and peers). Upstream changes between v1.7.1 and v2.0.0 are limited to `870d4499cc` (#2235, import ordering) and `9dfca01566` (#3348, import style) in tests, and `4749eda97f` (#3072, replacing `private[this]`) in the implementation; cases and contracts are unchanged.
 
-## 既存の公開面との照合
+## Comparison with the existing public API
 
-起点は `origin/main` の `3dc4bcb`。`crates/` に汎用の双方向連結リストは無い。`FrequencyList` は内部に `FrequencyBuckets`（バケット id で引く双方向連結リスト）を持つが、非公開で、値の型もバケットに固定している。このため新しい公開面 `kernel::double_linked_list` を足した。既存の API は変えていない。kernel の追加は `alloc` と `core` だけを使う。
+The baseline commit is `3dc4bcb` on `origin/main`. `crates/` had no general-purpose doubly linked list. `FrequencyList` contains an internal `FrequencyBuckets` (a bucket-ID-indexed doubly linked list), but it is private and hard-coded to bucket values. Therefore, a new public module `kernel::double_linked_list` was added. Existing APIs are unchanged, and kernel additions use only `alloc` and `core`.
 
-## 公開面の決定（2026-11-25、run 経由で承認）
+## Public API decision (2026-11-25, approved)
 
-原典の `DoubleLinkedList[Node]` は侵入型である。利用者のノード型が自分の前後のリンクを持ち、リストはそのリンクを読み書きする 4 つの関数で作る。Rust にはこれと一対一の形が無い。候補を 2 つ挙げ、案 A で承認を得た（追加だけで既存の公開契約を変えず、RecencyList と FrequencyList の id で引く作りと揃うため、照会なしの通常の移植として扱う）。
+Upstream `DoubleLinkedList[Node]` is intrusive: the caller's node type holds its own previous/next links, and the list takes four accessor functions to read and write those links. Rust has no 1:1 equivalent. Two candidates were evaluated and Plan A was approved (additive only, preserves existing public contracts, and matches the ID-indexed design of `RecencyList` and `FrequencyList`, so it proceeds as a standard port).
 
-- **案 A（採用）**：`DoubleLinkedList<A>` が値を所有し、リンクを自分で持つ。挿入は値のノードの `NodeId` を返し、原典でノードを受け取る操作は `NodeId` を受け取る。
-- 案 B（不採用）：`Rc<RefCell<Node>>` とリンクのアクセサ関数を渡す、原典どおりの侵入型。参照の循環と借用の実行時検査が要り、kernel の他の型の作りと揃わない。
+- **Plan A (adopted)**: `DoubleLinkedList<A>` owns the values and stores the links itself. Insertions return a `NodeId` for the node, and operations that take a node upstream take a `NodeId`.
+- Plan B (rejected): an intrusive list taking `Rc<RefCell<Node>>` and link accessors, mirroring upstream. It requires reference cycles and runtime borrow checks, and does not fit the rest of `kernel`.
 
-承認の条件は、(a) 侵入型をハンドル型に置き換えたことと「同じノード」をハンドルの等価で確かめることを、PR 本文とこの文書に原典との差として書くこと、(b) 件数を v2.0.0 で記録し、除外と作らないにはケースごとの根拠を残すこと（今回はどちらも 0 件）。
+Approval conditions were: (a) document replacing the intrusive representation with handle IDs and verifying node identity via handle equality as differences from upstream in both the PR description and this document, and (b) record v2.0.0 case counts with per-case rationales for any excluded or `do_not_port` items (both are 0 here).
 
-### 原典との対応
+### Mapping to upstream
 
-| 原典 | 移植 |
+| Upstream | Port |
 |:---|:---|
-| `new DoubleLinkedList[Node](getPrevious, getNext, setPrevious, setNext)` | `DoubleLinkedList::<A>::new()`（リンクはリストが持つ） |
+| `new DoubleLinkedList[Node](getPrevious, getNext, setPrevious, setNext)` | `DoubleLinkedList::<A>::new()` (links are stored by the list) |
 | `isEmpty` | `is_empty()` |
-| `getFirst`、`getLast`（`OptionVal[Node]`） | `get_first()`、`get_last()`（`Option<NodeId>`） |
-| ノードの値を読む | `list[id]`、`get(id)`、`get_mut(id)` |
-| コンストラクタに渡す `getPrevious`、`getNext` | `get_previous(id)`、`get_next(id)` |
-| `prepend(node)`、`append(node)` | `prepend(value)`、`append(value)`。値のノードの `NodeId` を返す |
-| `remove(node)` | `remove(id)`。リストから外して値を返す |
-| `moveToFront(node)`、`moveToBack(node)` | `move_to_front(id)`、`move_to_back(id)` |
-| `getFirstOrElsePrepend(check, newNode)` ほか、`OrElse` の 6 つ | 同名の snake_case。`check` と `isBefore`／`isAfter` は値を受け取るクロージャ、名前渡しの `newNode: => Node` は値を作る `FnOnce() -> A` |
-| `forwardIterator`、`backwardIterator` | `forward_iter()`、`backward_iter()`（`NodeId` を順に返す） |
+| `getFirst`, `getLast` (`OptionVal[Node]`) | `get_first()`, `get_last()` (`Option<NodeId>`) |
+| Reading a node's value | `list[id]`, `get(id)`, `get_mut(id)` |
+| Constructor accessors `getPrevious`, `getNext` | `get_previous(id)`, `get_next(id)` |
+| `prepend(node)`, `append(node)` | `prepend(value)`, `append(value)`, returning `NodeId` |
+| `remove(node)` | `remove(id)`, unlinking and returning the value |
+| `moveToFront(node)`, `moveToBack(node)` | `move_to_front(id)`, `move_to_back(id)` |
+| `getFirstOrElsePrepend(check, newNode)` and the other 5 `OrElse` methods | Same names in `snake_case`. `check` and `isBefore`/`isAfter` are closures receiving `&A`; by-name `newNode: => Node` is `FnOnce() -> A` |
+| `forwardIterator`, `backwardIterator` | `forward_iter()`, `backward_iter()` (yielding `NodeId` in order) |
 
-### 原典と違う点
+### Differences from upstream
 
-| 項目 | Pekko | 移植 |
+| Item | Pekko | Port |
 |:---|:---|:---|
-| ノードの持ち方 | 侵入型。利用者のノードがリンクを持つ | リストが値とリンクを持ち、`NodeId` で引く |
-| 「同じノードが返った」の確かめ方 | ノードの値の等価（テストの `shouldBe b`） | `NodeId` の等価。テストは既存のノードの id と返った id を比べる |
-| まだリストに無いノードを新しいノードとして渡す | 作っておいたノード（`a` など）を渡し、返ったノードと比べる | 値を作るクロージャを渡し、返った id の値とリストの並びを確かめる |
-| `remove` の後 | 外したノードは残り、利用者がまた挿入できる | 値を返す。また挿入すると新しい id になる。外した id は再利用しない |
-| リストに無いノードを渡す | 古いリンクをたどり、リストが壊れうる | panic（`the node is in this list`）。`NodeId` はリストごとの番号を持つので、別のリストの id もここに当たる |
-| 計算量 | ノードを直接たどるので定数時間 | ノードを順序付きの map で引くので対数時間 |
+| Node ownership | Intrusive; caller nodes hold links | List owns values and links, indexed by `NodeId` |
+| Verifying "the same node was returned" | Node value equality (`shouldBe b` in tests) | `NodeId` equality; tests compare the existing node ID with the returned ID |
+| Passing a new node not yet in the list | Passes a pre-constructed node (such as `a`) and compares the returned node | Passes a value-constructing closure and verifies the returned ID's value and list order |
+| After `remove` | The removed node still exists and can be re-inserted | Returns the value. Re-inserting produces a new ID; removed IDs are never reused |
+| Passing a node not in the list | Follows stale links and can corrupt the list | Panics (`the node is in this list`). Each `NodeId` carries a list ID, so IDs from other lists also panic |
+| Complexity | Constant time via direct node pointers | Logarithmic time via an ordered map lookup |
 
-## 先行テストと red の証拠
+## Test-first and red evidence
 
-テストは承認した案 A の API で書き、製品より先に置いた（commit `62523b2`、製品は未変更）。原典の 12 ケースを 1 ケース 1 テストにし、名前はケース名の snake_case、原典の名前をコメントに残した。操作と `check` の位置は原典どおり。原典の `Node(value)` は値そのもの（`&'static str`）にした。
+Tests were written against the approved Plan A API and committed before production code (commit `62523b2`, production code unchanged). Each of the 12 upstream cases became one test function named in `snake_case`, with the upstream case name in a comment. Operations and `check` positions match upstream. Upstream `Node(value)` became the value itself (`&'static str`).
 
-| コマンド | 終了値 | 結果 |
+| Command | Exit code | Result |
 |:---|---:|:---|
-| `cargo test -p fraktor-actor --test double_linked_list_spec` | 101 | compile-red。`E0432 unresolved import fraktor_actor::kernel::double_linked_list`（`tests/double_linked_list_spec.rs:29`）の 1 件。実行 0 件 |
+| `cargo test -p fraktor-actor --test double_linked_list_spec` | 101 | compile-red. One `E0432 unresolved import fraktor_actor::kernel::double_linked_list` (`tests/double_linked_list_spec.rs:29`). 0 tests run |
 
-これはコンパイル失敗であり、already_green ではない。台帳はこの commit で `status: red`、`rust` の 2 欄、`goal: G0issue176` にした。
+This is a compile failure, not `already_green`. The ledger was updated in this commit to `status: red`, the two `rust` fields, and `goal: G0issue176`.
 
-## 実装
+## Implementation
 
-| ファイル | 内容 |
+| File | Description |
 |:---|:---|
-| `crates/fraktor-actor/src/kernel/double_linked_list.rs` | モジュールの宣言と再エクスポート |
-| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`。原典の `insertBefore`、`insertAfter`、`link`、`unlink`、`shiftWhile` を同じ手順で持つ |
-| `crates/fraktor-actor/src/kernel/double_linked_list/node_id.rs` | `NodeId`。`Copy`、`Eq`、`Ord`、`Hash` |
+| `crates/fraktor-actor/src/kernel/double_linked_list.rs` | Module declarations and re-exports |
+| `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value.rs` | `DoubleLinkedList<A>`. Follows the upstream steps for `insertBefore`, `insertAfter`, `link`, `unlink`, and `shiftWhile` |
+| `crates/fraktor-actor/src/kernel/double_linked_list/node_id.rs` | `NodeId` (`Copy`, `Eq`, `Ord`, `Hash`) |
 
-## 回帰のテスト（原典外、台帳の件数に含めない）
+## Regression tests (non-upstream, excluded from ledger counts)
 
-`crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs` の 9 件。
+9 tests in `crates/fraktor-actor/src/kernel/double_linked_list/double_linked_list_value_test.rs`:
 
-| テスト | 確かめること |
+| Test | What it verifies |
 |:---|:---|
-| `remove_returns_the_value_and_a_removed_node_is_no_longer_in_the_list` | `remove` が値を返し、外した id は引けず、隣のリンクも外れる |
-| `a_removed_id_is_not_reused_by_a_later_insert` | 外した id を後の挿入が再利用しない |
-| `moving_a_removed_node_panics` | リストに無い id を渡すと panic |
-| `previous_and_next_follow_the_links` | `get_previous` と `get_next` が移動の後もリンクをたどる |
-| `the_new_value_is_made_only_when_a_node_is_inserted` | 既存のノードを返す 4 つの `OrElse` は、新しい値のクロージャを呼ばない（名前渡しの意味） |
-| `find_stops_at_the_end_of_the_list_and_inserts_there` | `find_*` がリストの端で止まり、そこに挿入する |
-| `index_mut_changes_the_value_in_place` | `list[id] = ..` と `get_mut` が値を書き換える |
-| `an_id_from_another_list_does_not_name_a_node_here` | 別のリストの id は、番号が同じでもこのリストのノードを指さない（`get`、`get_mut` が `None`） |
-| `removing_an_id_from_another_list_panics` | 別のリストの id で `remove` すると panic する（panic の後もリストが変わらないことは、`tests/double_linked_list_model_test.rs` の同名のテストと PBT が `catch_unwind` で確かめる） |
+| `remove_returns_the_value_and_a_removed_node_is_no_longer_in_the_list` | `remove` returns the value, the removed ID can no longer be looked up, and neighbor links are cleared |
+| `a_removed_id_is_not_reused_by_a_later_insert` | Subsequent insertions do not reuse a removed ID |
+| `moving_a_removed_node_panics` | Passing an ID not in the list panics |
+| `previous_and_next_follow_the_links` | `get_previous` and `get_next` follow links after moves |
+| `the_new_value_is_made_only_when_a_node_is_inserted` | The four `OrElse` methods that return an existing node do not invoke the new-value closure (by-name semantics) |
+| `find_stops_at_the_end_of_the_list_and_inserts_there` | `find_*` stops at the list boundary and inserts there |
+| `index_mut_changes_the_value_in_place` | `list[id] = ..` and `get_mut` update values in place |
+| `an_id_from_another_list_does_not_name_a_node_here` | An ID from another list does not refer to a node in this list even with the same numeric index (`get` and `get_mut` return `None`) |
+| `removing_an_id_from_another_list_panics` | Calling `remove` with an ID from another list panics (the same-named test and PBT in `tests/double_linked_list_model_test.rs` verify via `catch_unwind` that the list is unchanged after panic) |
 
-## 最終の検証
+## Final verification
 
-| コマンド | 終了値 | 結果 |
+| Command | Exit code | Result |
 |:---|---:|:---|
-| `cargo test -p fraktor-actor --test double_linked_list_spec` | 0 | 12 passed、0 failed（原典 12 件） |
-| `cargo test -p fraktor-actor --lib double_linked_list` | 0 | 9 passed、0 failed（レビュー対応後。対応前は 7 件） |
-| `cargo test --workspace` | 0 | 77 結果、922 passed、0 failed、0 ignored |
-| `cargo clippy --workspace --all-targets -- -D warnings` | 0 | 警告なし |
-| `cargo fmt --check` | 0 | 差分なし |
-| syn-check（CI と同じく `crates/*` ごと、Release/locked） | 0 | fraktor-actor 270 ファイル、fraktor-testkit 46 ファイル、violations 0、parse failures 0 |
-| `npm run check:aislop` | 0 | accepted と一致 |
-| `cargo check -p fraktor-actor --lib` と `git diff --check` | 0 | 成功、指摘なし |
-| CI の python テスト 12 本と Pekko baseline の検査 4 本（`report_ledger_1to1.py check` を含む） | 0 | すべて成功 |
+| `cargo test -p fraktor-actor --test double_linked_list_spec` | 0 | 12 passed, 0 failed (12 upstream cases) |
+| `cargo test -p fraktor-actor --lib double_linked_list` | 0 | 9 passed, 0 failed (after review fixes; 7 before) |
+| `cargo test --workspace` | 0 | 77 test results, 922 passed, 0 failed, 0 ignored |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 0 | No warnings |
+| `cargo fmt --check` | 0 | No diff |
+| syn-check (per `crates/*`, Release/locked, matching CI) | 0 | fraktor-actor 270 files, fraktor-testkit 46 files, 0 violations, 0 parse failures |
+| `npm run check:aislop` | 0 | Matches accepted baseline |
+| `cargo check -p fraktor-actor --lib` and `git diff --check` | 0 | Passed, no issues |
+| 12 CI Python tests and 4 Pekko baseline checks (including `report_ledger_1to1.py check`) | 0 | All passed |
 
-`report_ledger_1to1.py check` の検査 5 は、`verified_against: v2.0.0` を付けて報告書に載っていないノードを `docs/baseline/v2.0.0-undocumented-nodes.tsv` に求める。`list-undocumented` で一覧を作り直し、このノードの 1 行（`no-report`）が増えた。
+Check 5 of `report_ledger_1to1.py check` requires nodes marked `verified_against: v2.0.0` that are absent from migration reports to be listed in `docs/baseline/v2.0.0-undocumented-nodes.tsv`. Regenerating with `list-undocumented` added 1 row (`no-report`) for this node.
 
-負の対照（1 つずつ一時的に入れ、毎回元に戻した。最終の差分には含めない）：
+Negative controls (introduced temporarily one by one and reverted each time; excluded from the final diff):
 
-| 変異 | 結果 |
+| Mutation | Result |
 |:---|:---|
-| `shift_while` が進まない | `find_next_element_or_else_insert_new_element`、`find_previous_element_or_else_insert_new_element` が失敗 |
-| `insert_before` が前のノードを無視する | `get_previous_element_or_else_insert_new_element`、`find_previous_element_or_else_insert_new_element` が失敗 |
-| `move_to_front` が動かさない | `move_elements_to_front` が失敗 |
-| `unlink` が末尾を更新しない | `remove_elements`、`move_elements_to_front` が失敗 |
-| `backward_iter` が 1 件で止まる | 11 件が失敗 |
+| `shift_while` does not advance | `find_next_element_or_else_insert_new_element` and `find_previous_element_or_else_insert_new_element` failed |
+| `insert_before` ignores the previous node | `get_previous_element_or_else_insert_new_element` and `find_previous_element_or_else_insert_new_element` failed |
+| `move_to_front` does not move | `move_elements_to_front` failed |
+| `unlink` does not update the tail | `remove_elements` and `move_elements_to_front` failed |
+| `backward_iter` stops after 1 item | 11 tests failed |
 
-## G0 と対象ゴールの確認
+## Verification of G0 and target goal
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `rollup.py --goal G0issue176` | 1 件で `{'green': 1}`、「完了: 全ノードが green か do_not_port か not_built」 |
-| `check_needs.py --goal G0issue176` | needs 閉性 OK |
-| `rollup.py --goal G0a`〜`G0f` | 各ゴール「完了: 全ノードが green か do_not_port か not_built」 |
-| `check_needs.py --goal G0a`〜`G0f` | 各ゴール「needs 閉性 OK」 |
+| `rollup.py --goal G0issue176` | 1 node, `{'green': 1}`, complete (all nodes green, `do_not_port`, or `not_built`) |
+| `check_needs.py --goal G0issue176` | needs closure OK |
+| `rollup.py --goal G0a` through `G0f` | Each goal complete (all nodes green, `do_not_port`, or `not_built`) |
+| `check_needs.py --goal G0a` through `G0f` | Each goal needs closure OK |
 
-## PR #178 のレビュー対応
+## PR #178 review responses
 
-基準 HEAD は `1ffe0b73d1a6fb627ed537c590009947b4c7a58a`。
+Base HEAD: `1ffe0b73d1a6fb627ed537c590009947b4c7a58a`.
 
-| 指摘 | 分類 | 対応 |
+| Finding | Classification | Resolution |
 |:---|:---|:---|
-| 別のリストの id で無関係な要素を誤削除する（Devin、`double_linked_list_value.rs:279`） | 直す | 各リストが 0 から採番し、`NodeId` の等価が番号だけで決まっていたため、別のリストの id が一致して通っていた。リストに全体で一意の番号（`static` の `AtomicU64`、executor の採番と同じ形）を持たせ、`NodeId` にリストの番号を含めた。別のリストの id は map で引けず、`get` は `None`、他の操作は panic する。先に足した回帰 2 件は修正前に失敗した（`assert_ne!` が成り立たず、`remove` が panic しない）。`DoubleLinkedList::new` は atomic を使うため `const fn` でなくなった（この PR で足した API で、利用者はまだいない） |
-| Devin のレビュー本文（上の 1 件の要約） | 直す | 上と同じ |
-| CodeRabbit の利用上限の通知、Codex のレビュー失敗と利用上限の通知 | 採らない | 指摘を含まない通知で、対応する変更は無い |
+| An ID from another list can remove an unrelated element (Devin, `double_linked_list_value.rs:279`) | Fix | Because each list numbered IDs from 0 and `NodeId` equality checked only that index, an ID from another list matched. Added a globally unique list ID (`static AtomicU64`, matching executor numbering) and included it in `NodeId`. IDs from another list miss the map (`get` returns `None`, other operations panic). Two regression tests added first failed before the fix (`assert_ne!` failed and `remove` did not panic). `DoubleLinkedList::new` is no longer `const fn` due to the atomic counter (new API in this PR with no callers yet) |
+| Devin review summary (recap of the item above) | Fix | Same as above |
+| CodeRabbit usage-limit notice, Codex review failure and usage-limit notices | Ignore | Notices without actionable findings; no code changes required |
 
-## 設計の独立レビューへの対応（2026-11-26）
+## Independent design review responses (2026-11-26)
 
-設計は [docs/design/issue-176-double-linked-list.md](../design/issue-176-double-linked-list.md)。`81d2e00` に対する設計レビューの指摘 F1〜F8 の処理は、その §8 にある。PBT（`tests/double_linked_list_model_test.rs`、P1〜P5、原典外）を足し、`next_id` と `NEXT_LIST` のあふれを panic にそろえ、Quint の仕様のゴーストに値と独立の判定を持たせた。別件は [#212](https://github.com/fraktor-io/fraktor-rs/issues/212)（proptest）と [#213](https://github.com/fraktor-io/fraktor-rs/issues/213)（Quint を CI で流す）。
+The design is in [docs/design/issue-176-double-linked-list.md](../design/issue-176-double-linked-list.md). Handling of design review findings F1 through F8 against `81d2e00` is recorded in section 8 of that document. Added PBT (`tests/double_linked_list_model_test.rs`, P1 through P5, non-upstream), aligned `next_id` and `NEXT_LIST` overflow to panic, and gave the Quint spec ghost state a value-independent predicate. Follow-up issues: [#212](https://github.com/fraktor-io/fraktor-rs/issues/212) (proptest) and [#213](https://github.com/fraktor-io/fraktor-rs/issues/213) (run Quint in CI).
