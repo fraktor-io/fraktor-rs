@@ -16,46 +16,47 @@
 
 //! A handle that addresses one actor.
 
-use core::any::Any;
-use core::fmt;
-use core::hash::{Hash, Hasher};
+use core::{
+  any::Any,
+  fmt,
+  hash::{Hash, Hasher},
+};
 
+use fraktor_actor_kernel_domain::actor::Address;
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
 use portable_atomic::{AtomicI32, Ordering};
-
-use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::actor_ref::{
-  ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RoutedBoundary, SystemRoute,
-};
-#[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
-use crate::kernel::actor::ActorContext;
-use crate::kernel::dispatch::{Mailbox, SystemMessage};
-#[cfg(feature = "blocking-api")]
-use crate::kernel::executor::ActorTree;
-use crate::kernel::executor::BoundaryGate;
-use crate::kernel::executor::ExecutorId;
-use crate::kernel::executor::NoOpBoundary;
-use crate::kernel::executor::ShardBoundary;
-use crate::kernel::executor::{ActorCell, SharedTables, WatchKey};
-#[cfg(not(target_has_atomic = "64"))]
-use crate::kernel::id_allocator::IdAllocator;
-use crate::kernel::message::Envelope;
-use crate::kernel::message::Message;
-use crate::kernel::routing::RoutedEndpoint;
-use crate::kernel::sync::{Arc, Weak};
+use spin::Once;
 
 use super::weak_actor_ref::WeakActorRef;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::WaitDrivers;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::executor::ActorTree;
+#[cfg(not(target_has_atomic = "64"))]
+use crate::kernel::id_allocator::IdAllocator;
+use crate::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::{ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RoutedBoundary, SystemRoute},
+    ActorContext,
+  },
+  dispatch::{Mailbox, SystemMessage},
+  executor::{ActorCell, BoundaryGate, ExecutorId, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
+  message::{Envelope, Message},
+  routing::RoutedEndpoint,
+  sync::{Arc, Weak},
+};
 
 #[cfg(test)]
 #[path = "actor_ref_value_test.rs"]
 mod tests;
 
-use crate::kernel::executor;
 /// The kind of actor a handle was created for.
 use alloc::vec::Vec;
 use core::cmp;
+
+use crate::kernel::executor;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ActorRefKind {
   DeadLetters,
@@ -135,6 +136,23 @@ impl ActorRef {
       detached: false,
       kind: ActorRefKind::Unclassified,
     }
+  }
+
+  /// Returns the singleton reference that ignores all incoming messages and
+  /// system messages.
+  ///
+  /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`): its path is
+  /// `pekko://local/ignore`, its `uid` is [`UNDEFINED_UID`], `is_terminated()`
+  /// is `false`, `tell` silently discards messages without forwarding to dead
+  /// letters, and `send_system_message` (including `Watch` and `Unwatch`) is a
+  /// no-op.
+  pub fn ignore() -> Self {
+    IGNORE_REF
+      .call_once(|| {
+        let path = RootActorPath::new(Address::new("pekko", "local")).with_child("ignore");
+        next_actor_ref(path, Arc::new(NoOpBoundary)).minimal()
+      })
+      .clone()
   }
 
   /// Returns a handle that names this actor without keeping where its
@@ -859,6 +877,9 @@ pub(crate) fn next_actor_uid() -> i32 {
     }
   }
 }
+
+/// The singleton ignore reference (`pekko://local/ignore`).
+static IGNORE_REF: Once<ActorRef> = Once::new();
 
 /// Creates one handle with a fresh identifier and generation zero.
 pub(crate) fn next_actor_ref(path: ActorPath, boundary: Arc<dyn ShardBoundary>) -> ActorRef {

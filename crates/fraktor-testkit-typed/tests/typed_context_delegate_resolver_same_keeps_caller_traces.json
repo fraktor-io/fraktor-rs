@@ -1,0 +1,3 @@
+{
+"delegateSameImmediateTest":[{"action":"init","activeBehavior":"Ping","lastEvent":"None","unhandledCount":{"#bigint":"0"},"lastSerialized":"None","lastResolved":"None"},{"action":"delegatePongFromPing","activeBehavior":"Ping","lastEvent":"ResponseFromPong","unhandledCount":{"#bigint":"0"},"lastSerialized":"None","lastResolved":"None"}]
+}

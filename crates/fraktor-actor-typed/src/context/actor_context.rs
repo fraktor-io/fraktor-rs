@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
 use crate::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  behavior::Behavior,
+  behavior::{Behavior, Signal},
   context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
     context::{ErasedActorContext, TypedScheduleOncePayload},
@@ -400,6 +400,44 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
     props: impl Into<Props>,
   ) -> ActorRef<U> {
     self.spawn_child(ChildBehavior::new(behavior), None, props.into()).typed_child()
+  }
+
+  /// Delegates handling of `msg` to `delegator` and returns the resulting
+  /// behavior.
+  ///
+  /// Mirrors `ActorContext.delegate` (`scaladsl/ActorContext.scala:152`,
+  /// `ActorContextImpl.scala:217-228`). Starts `delegator`, interprets `msg`
+  /// against it (using [`Behavior::interpret_signal`] when `msg` is a
+  /// [`Signal`], or [`Behavior::interpret_message`] otherwise), and maps
+  /// `Behaviors::same` to the started `delegator` and `Behaviors::unhandled`
+  /// to recording `msg` via [`on_unhandled`](ActorContext::on_unhandled) and
+  /// returning the started `delegator`. Any other resulting behavior is
+  /// returned as-is.
+  ///
+  /// # Panics
+  ///
+  /// Panics when starting `delegator` or interpreting `msg` returns an
+  /// error, matching Pekko's throwing `Behavior.start` and
+  /// `Behavior.interpretMessage`.
+  pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>
+  where
+    T: Clone,
+  {
+    let started = delegator.start(self).unwrap_or_else(|error| panic!("{error}"));
+    let interpreted = if let Some(signal) = (&msg as &dyn Any).downcast_ref::<Signal>() {
+      started.interpret_signal(self, signal)
+    } else {
+      started.interpret_message(self, msg.clone())
+    }
+    .unwrap_or_else(|error| panic!("{error}"));
+    if interpreted.is_same() {
+      started
+    } else if interpreted.is_unhandled() {
+      self.on_unhandled(msg);
+      started
+    } else {
+      interpreted
+    }
   }
 
   /// Stops `child`, a child of this actor.

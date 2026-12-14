@@ -21,11 +21,13 @@
 use alloc::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
-  actor::actor_path::ActorPath,
-  actor::actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture},
-  actor::scheduler::TaskExecutor,
-  actor::setup::ActorSystemSetup,
-  actor::{ActorCreationError, ClassicActorSystemProvider, InvalidMessageException},
+  actor::{
+    actor_path::ActorPath,
+    actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture},
+    scheduler::TaskExecutor,
+    setup::ActorSystemSetup,
+    ActorCreationError, ClassicActorSystemProvider, InvalidMessageException,
+  },
   executor::ShardBoundary,
 };
 use fraktor_actor_kernel_domain::actor::Address;
@@ -305,6 +307,16 @@ impl<T: Send + 'static> ActorSystem<T> {
   pub fn dead_letters<U: Send + 'static>(&self) -> ActorRef<U> {
     let dead = self.classic.dead_letters();
     ActorRef::new(Arc::new(ClassicRef::new(dead.clone(), dead)))
+  }
+
+  /// Returns an actor reference that ignores all incoming messages.
+  ///
+  /// Mirrors `ActorSystem.ignoreRef` (`ActorSystem.scala:179`,
+  /// `ActorSystemAdapter.scala:93-94`). Every call returns a reference backed
+  /// by the same singleton ignore reference regardless of the message type `U`.
+  #[must_use]
+  pub fn ignore_ref<U: 'static>(&self) -> ActorRef<U> {
+    ActorRef::ignore()
   }
 
   /// Returns the kernel system behind this one.

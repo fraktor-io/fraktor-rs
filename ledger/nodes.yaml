@@ -7369,10 +7369,10 @@ nodes:
     module: actor-typed-tests
     class: ActorContextDelegateSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Both Pekko v2.0.0 cases are ported and passing in actor_context_delegate_spec.rs against ActorContext::delegate (#264).'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'fish-for-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -7380,14 +7380,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_context_delegate_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala
   name: actor-typed-tests:ActorContextPipeToSelfSpec
   kind: test
@@ -7570,7 +7571,7 @@ nodes:
     module: actor-typed-tests
     class: ActorRefIgnoreSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -7581,14 +7582,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_ref_ignore_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/ActorRefResolverSpec.scala
   name: actor-typed-tests:ActorRefResolverSpec
   kind: test
@@ -7596,10 +7598,10 @@ nodes:
     module: actor-typed-tests
     class: ActorRefResolverSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'The Pekko v2.0.0 case is ported and passing in actor_ref_resolver_spec.rs against ActorRefResolver (#264).'
   needs:
     testkit: []
     premise_flags: []
@@ -7607,14 +7609,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/actor_ref_resolver_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorRefSerializationSpec.scala
   name: actor-typed-tests:ActorRefSerializationSpec
   kind: test

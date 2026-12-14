@@ -44,6 +44,7 @@ use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
+use fraktor_actor_kernel_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::supervision::RunOutcome;
 
@@ -379,6 +380,26 @@ impl WeakActorSystem {
   /// boundary.
   pub fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
     Executor::lend(&self.upgrade(), |executor| executor.resolve_actor_ref(path))
+  }
+
+  /// Returns the default address of the system that owns `reference` when
+  /// `reference` has an actor cell belonging to a different actor system.
+  ///
+  /// Mirrors the `ActorRefWithCell` origin-system check in Pekko's
+  /// `ActorRefResolverImpl.toSerializationFormat` (`ActorRefResolver.scala:67-76`).
+  /// Returns `None` when `reference` belongs to this system or has no actor
+  /// cell (such as a `MinimalActorRef`, dead-letter reference, or empty
+  /// reference).
+  pub fn foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address> {
+    if !reference.has_cell() {
+      return None;
+    }
+    let this_executor = self.upgrade();
+    match Executor::actor_owner(reference) {
+      | Some(origin) if Arc::ptr_eq(&origin, &this_executor) => None,
+      | Some(origin) => Some(origin.root_address()),
+      | None => Some(reference.path().root().address().clone()),
+    }
   }
 
   /// Returns the handle that absorbs messages which no actor takes,

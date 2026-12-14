@@ -20,10 +20,12 @@
 
 mod actor_ref_impl;
 mod any_actor_ref;
+mod ignore_ref;
 mod nothing_ref;
 mod upcast_ref;
 
 pub use actor_ref_impl::ActorRefImpl;
 pub(crate) use any_actor_ref::AnyActorRef;
+pub(crate) use ignore_ref::IgnoreRef;
 pub(crate) use nothing_ref::NothingRef;
 pub(crate) use upcast_ref::UpcastRef;

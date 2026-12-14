@@ -31,7 +31,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::{
-  actor::SelectionAnchor,
+  actor::{Address, SelectionAnchor},
   dispatch::{ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{
     CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
@@ -2812,6 +2812,11 @@ impl SharedTables {
 
   pub(crate) fn event_sink(&self) -> Option<Arc<dyn EventSink>> {
     self.event_sink.with(|sink| sink.clone())
+  }
+
+  /// Returns the default address of this executor's root path.
+  pub(crate) fn root_address(&self) -> Address {
+    self.root.root().address().clone()
   }
 
   /// Resolves `path` to a handle, as `ActorRefProvider.resolveActorRef` does.

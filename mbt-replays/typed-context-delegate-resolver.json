@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_context_delegate_resolver_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_context_delegate_resolver_mbt_test",
+  "test": "typed_context_delegate_resolver_replays_the_selected_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_context_delegate_resolver_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "typed-context-delegate-resolver-same-keeps-caller",
+    "typed-context-delegate-resolver-unhandled-skips-event",
+    "typed-context-delegate-resolver-allows-foreign-cell"
+  ]
+}

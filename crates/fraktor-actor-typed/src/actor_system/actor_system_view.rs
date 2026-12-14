@@ -16,6 +16,8 @@
 
 //! Object-safe view of a typed actor system.
 
+use core::convert::Infallible;
+
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -56,4 +58,13 @@ pub trait ActorSystemView {
   /// panics on a concurrent first access on an execution host that cannot
   /// wait, and selecting the preparation avoids it.
   fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
+
+  /// Returns an actor reference that ignores all incoming messages.
+  ///
+  /// Mirrors `ActorSystem.ignoreRef` (`ActorSystem.scala:179`). Callers that
+  /// need a specific message type `U` can call [`ActorRef::unsafe_upcast`] or
+  /// [`ActorRef::ignore`].
+  fn ignore_ref(&self) -> ActorRef<Infallible> {
+    ActorRef::ignore()
+  }
 }
