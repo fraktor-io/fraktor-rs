@@ -38,3 +38,7 @@ import DispatcherResolution.Proofs
 #print axioms DispatcherResolution.Proofs.observer_unregister_during_register_defers_to_finish
 #print axioms DispatcherResolution.Proofs.observer_done_never_unregisters_again
 #print axioms DispatcherResolution.Proofs.observer_failed_spawn_never_unregisters
+#print axioms DispatcherResolution.Proofs.resolve_fallback_throughput_refines
+#print axioms DispatcherResolution.Proofs.own_throughput_precedes_default
+#print axioms DispatcherResolution.Proofs.builtin_throughput_precedes_default
+#print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_own_throughput

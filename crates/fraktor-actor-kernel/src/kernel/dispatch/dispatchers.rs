@@ -24,7 +24,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy;
-use fraktor_actor_port::DispatcherExecutorFactory;
+use fraktor_actor_port::{DispatcherExecutorFactory, ExecutorSettings};
 
 use crate::kernel::{
   actor::{check_max_delay, setup::Setup, ConfigurationException},
@@ -66,6 +66,7 @@ pub struct Dispatchers {
   configs: Vec<DispatcherConfig>,
   default_id: String,
   executors: Vec<DispatcherExecutorRegistration>,
+  executor_settings: Vec<(String, ExecutorSettings)>,
   shutdown_timeouts: Vec<(String, Duration)>,
   /// The ids given an interceptor without a thread pool executor to attach it
   /// to, which the system refuses at startup.
@@ -79,6 +80,7 @@ impl Dispatchers {
       configs,
       default_id: DEFAULT_DISPATCHER_ID.to_string(),
       executors: Vec::new(),
+      executor_settings: Vec::new(),
       shutdown_timeouts: Vec::new(),
       unintercepted: Vec::new(),
     }
@@ -183,6 +185,48 @@ impl Dispatchers {
     self.executors.retain(|existing| existing.id != registration.id);
     self.executors.push(registration);
     self
+  }
+
+  /// Sets executor kind, parallelism parameters, and `throughput` for the
+  /// config-only dispatcher `id` (`Dispatchers.scala:218-232`).
+  ///
+  /// When `id` has no explicit executor registered via
+  /// [`with_executor`](Self::with_executor), the inherited fallback pool
+  /// merges these settings ahead of `default-dispatcher`. Ensures `id` is
+  /// known in this table (preserving its [`DispatcherKind`] if already
+  /// listed in [`Dispatchers::new`]).
+  ///
+  /// # Panics
+  ///
+  /// Panics when `id` is empty.
+  #[must_use]
+  pub fn with_executor_settings(mut self, id: &str, settings: ExecutorSettings) -> Self {
+    assert!(!id.is_empty(), "a dispatcher's executor settings need a non-empty dispatcher id");
+    if !self.configs.iter().any(|config| config.id == id) {
+      let kind = if id == self.default_id { DispatcherKind::Default } else { DispatcherKind::ForkJoin };
+      self.configs.push(DispatcherConfig { id: id.to_string(), kind });
+    }
+    self.executor_settings.retain(|(existing, _)| existing != id);
+    self.executor_settings.push((id.to_string(), settings));
+    self
+  }
+
+  /// Returns the [`ExecutorSettings`] configured on `id`, when present.
+  pub(crate) fn executor_settings_of(&self, id: &str) -> Option<ExecutorSettings> {
+    self.executor_settings.iter().find(|(existing, _)| existing == id).map(|(_, settings)| *settings)
+  }
+
+  /// Dynamically registers a balancing dispatcher if `id` is not already
+  /// known, optionally storing its [`ExecutorSettings`] (`Balancing.scala:126-141`).
+  pub(crate) fn register_balancing_dispatcher(&mut self, id: String, settings: Option<ExecutorSettings>) {
+    if self.has_dispatcher(&id) {
+      return;
+    }
+    self.configs.push(DispatcherConfig { id: id.clone(), kind: DispatcherKind::Balancing });
+    if let Some(settings) = settings {
+      self.executor_settings.retain(|(existing, _)| existing != &id);
+      self.executor_settings.push((id, settings));
+    }
   }
 
   /// Sets how long the thread pool dispatcher `id` waits without actors or tasks before

@@ -26,7 +26,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_host, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal,
+  execution_host, DispatcherExecutor, DispatcherExecutorFactory, ExecutorSettings, RejectedExecution, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -115,6 +115,7 @@ pub(crate) struct LazyDispatcherExecutor {
   name: String,
   factory: Arc<dyn DispatcherExecutorFactory>,
   pinned: bool,
+  executor_settings: Option<ExecutorSettings>,
   shutdown_timeout: Duration,
   scheduler: WeakScheduler,
   interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
@@ -133,7 +134,7 @@ impl LazyDispatcherExecutor {
     shutdown_timeout: Duration,
     scheduler: WeakScheduler,
   ) -> Arc<Self> {
-    Self::intercepted(name, factory, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, false, None, shutdown_timeout, scheduler, None)
   }
 
   /// A pinned dispatcher whose single-thread executors `factory.create_pinned`
@@ -145,7 +146,7 @@ impl LazyDispatcherExecutor {
     shutdown_timeout: Duration,
     scheduler: WeakScheduler,
   ) -> Arc<Self> {
-    Self::build(name, factory, true, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, true, None, shutdown_timeout, scheduler, None)
   }
 
   /// A dispatcher as [`new`](Self::new) makes it, which reports what it does
@@ -157,13 +158,27 @@ impl LazyDispatcherExecutor {
     scheduler: WeakScheduler,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
-    Self::build(name, factory, false, shutdown_timeout, scheduler, interceptor)
+    Self::build(name, factory, false, None, shutdown_timeout, scheduler, interceptor)
+  }
+
+  /// A dispatcher whose executors `factory` makes with optional
+  /// `executor_settings` overrides (#88) and optional `interceptor`.
+  pub(crate) fn with_settings(
+    name: String,
+    factory: Arc<dyn DispatcherExecutorFactory>,
+    executor_settings: Option<ExecutorSettings>,
+    shutdown_timeout: Duration,
+    scheduler: WeakScheduler,
+    interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
+  ) -> Arc<Self> {
+    Self::build(name, factory, false, executor_settings, shutdown_timeout, scheduler, interceptor)
   }
 
   fn build(
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     pinned: bool,
+    executor_settings: Option<ExecutorSettings>,
     shutdown_timeout: Duration,
     scheduler: WeakScheduler,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
@@ -172,6 +187,7 @@ impl LazyDispatcherExecutor {
       name,
       factory,
       pinned,
+      executor_settings,
       shutdown_timeout,
       scheduler,
       interceptor,
@@ -272,6 +288,8 @@ impl LazyDispatcherExecutor {
   fn create_from_factory(&self) -> Arc<dyn DispatcherExecutor> {
     if self.pinned {
       Arc::from(self.factory.create_pinned(&self.name))
+    } else if let Some(settings) = &self.executor_settings {
+      Arc::from(self.factory.create_with_settings(&self.name, settings))
     } else {
       Arc::from(self.factory.create(&self.name))
     }
