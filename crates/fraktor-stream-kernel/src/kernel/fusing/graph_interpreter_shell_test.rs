@@ -14,11 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{boxed::Box, string::String, vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::time::Duration;
+use std::sync::Mutex;
 
-use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
-use portable_atomic::{AtomicUsize, Ordering};
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, scheduler::ScheduleError};
+use fraktor_actor_port::Clock;
+use portable_atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::GraphInterpreterShell;
 use crate::{
@@ -28,11 +30,14 @@ use crate::{
     interpreter::{Connection, GraphInterpreter},
     shape::{InletId, OutletId},
     stage::{AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage_actor::{StageActorReceive, StreamSupervisor},
     sync::Arc,
+    tests::QueueBoundary,
   },
 };
 
 const BUDGET: usize = 4;
+const MAX_CLOCK_READS: u64 = 10_000;
 
 struct Endless;
 impl OutHandler for Endless {
@@ -121,6 +126,69 @@ fn drive_step_runs_a_live_input_queued_behind_inputs_of_a_stopped_stage() {
   shell.drive_step(2, false);
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the live input must not be stranded behind dropped inputs");
   assert!(!shell.has_pending_work());
+}
+
+#[test]
+fn drive_step_charges_each_lazy_stage_actor_message_to_the_budget() {
+  let system = ActorSystem::new("ShellLazyBudget", Arc::new(QueueBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let mut idle = StageLogic::new(vec![], vec![]);
+  idle.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  let interpreter = GraphInterpreter::new(vec![idle], vec![]).with_supervisor(supervisor);
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "lazy", interpreter);
+  shell.init();
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let log = received.clone();
+  let receive = StageActorReceive::new(move |_, _, message| {
+    log.lock().expect("log").push(*message.downcast_ref::<i32>().expect("i32 message"));
+    Ok(())
+  });
+  let interp = shell.interpreter.as_mut().expect("interpreter");
+  let actor = interp.with_stage_context(0, |cx| cx.get_stage_actor(receive)).expect("live stage").expect("stage actor");
+  for value in 1..=3 {
+    actor.tell(value, actor.no_sender());
+  }
+  let spent = shell.drive_step(2, false);
+  assert_eq!((spent, received.lock().expect("log").clone()), (2, vec![1, 2]), "two handlers fit a budget of two");
+  assert!(shell.has_pending_work(), "the third message waits for the next turn");
+  assert_eq!(shell.drive_step(2, false), 1);
+  assert_eq!(*received.lock().expect("log"), [1, 2, 3]);
+}
+
+/// A clock that advances one nanosecond on every read, so a 1ns repeat is always due again.
+struct Ticking(AtomicU64);
+impl Clock for Ticking {
+  fn monotonic(&self) -> Duration {
+    let reads = self.0.fetch_add(1, Ordering::SeqCst);
+    assert!(reads < MAX_CLOCK_READS, "drive_step kept dequeuing a timer it cannot deliver");
+    Duration::from_nanos(reads)
+  }
+}
+
+#[test]
+fn drive_step_drops_a_repeat_scheduled_through_the_handle_of_a_detached_stage() {
+  let timers = StageTimerRegistry::new(SharedClock::new(Arc::new(Ticking(AtomicU64::new(0)))));
+  let mut detached = StageLogic::new(vec![], vec![]);
+  timers.install(&mut detached, 0, Box::new(Idle));
+  detached.set_pre_start(|cx| {
+    cx.complete_stage();
+    Ok(())
+  });
+  let mut live = StageLogic::new(vec![], vec![]);
+  live.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  let interpreter = GraphInterpreter::new(vec![detached, live], vec![]);
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "detached", interpreter).with_timers(timers.clone());
+  shell.init();
+  assert!(!timers.has_handler(0), "the stopped stage detached its timer handler");
+  timers.stage_timers(0).schedule_with_fixed_delay(TimerKey::new(1), Duration::ZERO, Duration::from_nanos(1));
+  assert_eq!(shell.drive_step(BUDGET, true), 0, "an undeliverable timer runs no handler");
+  assert_eq!(timers.queued(), 0, "the repeat of a detached stage must not stay queued");
 }
 
 #[test]

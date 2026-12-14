@@ -87,6 +87,10 @@ impl StageNode {
     }
   }
 
+  pub(crate) const fn attributes(&self) -> &Attributes {
+    &self.attributes
+  }
+
   pub(crate) fn prepend_attributes(&mut self, inherited: &Attributes) {
     self.attributes = inherited.and(&self.attributes);
   }

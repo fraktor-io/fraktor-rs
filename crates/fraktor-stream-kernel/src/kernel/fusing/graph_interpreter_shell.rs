@@ -187,8 +187,10 @@ impl GraphInterpreterShell {
   }
 
   /// Runs due timers, queued async inputs and pending events within `budget` and returns what it
-  /// spent: each timer or input that runs costs one plus the events it runs (`AsyncInput.execute`,
-  /// `runBatch`). An input of a stopped stage is dropped free, so it never strands live inputs.
+  /// spent: each timer, input or lazy stage-actor message that runs costs one plus the events it
+  /// runs (`AsyncInput.execute`, `runBatch`). An input of a stopped stage is dropped free, so it
+  /// never strands live inputs. At most `budget` due timers are dequeued per step, delivered or
+  /// not, so the actor regains control within its turn.
   pub(crate) fn drive_step(&mut self, budget: usize, fire_timers: bool) -> usize {
     let Some(interp) = self.interpreter.as_mut() else {
       return 0;
@@ -198,10 +200,12 @@ impl GraphInterpreterShell {
     let mut handlers = 0;
     let spent = |interp: &GraphInterpreter, handlers: usize| handlers + interp.executed_events().wrapping_sub(start);
     if let Some(timers) = self.timers.as_ref().filter(|_| fire_timers) {
-      while spent(interp, handlers) < budget {
+      let mut dequeued = 0;
+      while dequeued < budget && spent(interp, handlers) < budget {
         let Some(firing) = timers.take_next_due() else {
           break;
         };
+        dequeued += 1;
         let rem = budget - spent(interp, handlers);
         handlers += usize::from(timers.deliver(firing, interp, rem - 1));
       }
@@ -222,7 +226,7 @@ impl GraphInterpreterShell {
     }
     while spent(interp, handlers) < budget && !interp.async_inputs().is_empty() {
       let rem = budget - spent(interp, handlers);
-      handlers += interp.run_async_inputs(1, rem - 1);
+      handlers += interp.run_next_async_input(rem - 1).unwrap_or(0);
     }
     let rem = budget.saturating_sub(spent(interp, handlers));
     if rem > 0 {

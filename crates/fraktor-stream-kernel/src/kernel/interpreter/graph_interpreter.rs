@@ -139,13 +139,16 @@ impl GraphInterpreter {
     }
   }
 
-  // GraphStage.scala:425-475 — LazyDispatch.drain.
-  fn drain_stage_actor(&mut self, stage: usize, event_limit: usize) {
+  /// Runs up to one drain batch of `stage`'s actor messages and returns how many ran
+  /// (`LazyDispatch.drain`, `GraphStage.scala:425-475`). The first message is the input itself;
+  /// each later one costs one of `event_limit`, like the events the messages cause, and the
+  /// messages that do not fit wait for the next drain.
+  fn drain_stage_actor(&mut self, stage: usize, event_limit: usize) -> usize {
     let Some(actor) = self.stages[stage].stage_actor() else {
-      return;
+      return 0;
     };
     let Some(mailbox) = actor.mailbox() else {
-      return;
+      return 0;
     };
     let batch = actor.drain_batch();
     let mut remaining = event_limit;
@@ -153,13 +156,19 @@ impl GraphInterpreter {
       remaining -= self.execute(remaining);
       if self.is_suspended() {
         self.deferred_stage_drains.push(stage);
-        return;
+        return 0;
       }
     }
     let mut processed = 0;
-    while processed < batch && (processed == 0 || remaining > 0) {
+    while processed < batch {
+      if processed > 0 {
+        let Some(left) = remaining.checked_sub(1) else {
+          break;
+        };
+        remaining = left;
+      }
       if self.stages[stage].is_finalized() {
-        return;
+        return processed;
       }
       let Some((sender, message)) = mailbox.poll() else {
         break;
@@ -171,10 +180,11 @@ impl GraphInterpreter {
       processed += 1;
       if self.is_suspended() && !self.stages[stage].is_finalized() {
         self.deferred_stage_drains.push(stage);
-        return;
+        return processed;
       }
     }
     mailbox.finish_batch();
+    processed
   }
 
   /// Overrides the `ChaseLimit` (e.g. `0` to disable event chasing for `PortTestSetup(false)`).
@@ -249,40 +259,46 @@ impl GraphInterpreter {
   /// (`ActorGraphInterpreter`'s `AsyncInput`, `GraphInterpreter.runAsyncInput`). An input of a stage
   /// that has stopped is dropped without running and is not counted.
   pub fn run_async_inputs(&mut self, input_limit: usize, event_limit: usize) -> usize {
-    let mut taken = 0;
     let mut ran = 0;
-    while taken < input_limit {
-      let Some(input) = self.async_inputs.pop() else {
+    for _ in 0..input_limit {
+      let Some(handlers) = self.run_next_async_input(event_limit) else {
         break;
       };
-      taken += 1;
-      match input {
-        | AsyncInput::Callback { stage, action } => {
-          if !self.initialized || self.finished || self.stages[stage].is_finalized() {
-            drop(action);
-            continue;
-          }
-          ran += 1;
-          self.invoke_stage_callback(stage, action);
-          self.execute(event_limit);
-        },
-        | AsyncInput::StageActorDrain { stage } => {
-          if !self.initialized || self.finished || self.stages[stage].is_finalized() {
-            continue;
-          }
-          ran += 1;
-          self.drain_stage_actor(stage, event_limit);
-        },
-        | AsyncInput::Abort { error } => {
-          if self.finished || self.is_completed() {
-            continue;
-          }
-          ran += 1;
-          self.try_abort(error);
-        },
-      }
+      ran += usize::from(handlers > 0);
     }
     ran
+  }
+
+  /// Runs the next queued async input with up to `event_limit` units of work beyond its own and
+  /// returns the handlers it ran: one per input, one per lazy stage-actor message, and none for a
+  /// dropped input. Returns `None` when no input is queued.
+  pub(crate) fn run_next_async_input(&mut self, event_limit: usize) -> Option<usize> {
+    let input = self.async_inputs.pop()?;
+    let handlers = match input {
+      | AsyncInput::Callback { stage, action } => {
+        if !self.initialized || self.finished || self.stages[stage].is_finalized() {
+          drop(action);
+          return Some(0);
+        }
+        self.invoke_stage_callback(stage, action);
+        self.execute(event_limit);
+        1
+      },
+      | AsyncInput::StageActorDrain { stage } => {
+        if !self.initialized || self.finished || self.stages[stage].is_finalized() {
+          return Some(0);
+        }
+        self.drain_stage_actor(stage, event_limit).max(1)
+      },
+      | AsyncInput::Abort { error } => {
+        if self.finished || self.is_completed() {
+          return Some(0);
+        }
+        self.try_abort(error);
+        1
+      },
+    };
+    Some(handlers)
   }
 
   fn discard_async_inputs(&self, stage: usize) {
@@ -488,6 +504,11 @@ impl GraphInterpreter {
   /// Returns the `AfterDelay` delay of the stage at `stage_id`, if its strategy defers cancellation.
   pub(crate) fn cancellation_delay(&self, stage_id: usize) -> Option<Duration> {
     self.stages[stage_id].cancellation_strategy().delay()
+  }
+
+  /// Returns whether a stage defers its cancellations by `AfterDelay`, which only a clock can fire.
+  pub(crate) fn defers_cancellation(&self) -> bool {
+    self.stages.iter().any(|stage| stage.cancellation_strategy().delay().is_some())
   }
 
   /// Returns `(stage_id, inlet)` for every `AfterDelay` cancellation waiting for its timer.
