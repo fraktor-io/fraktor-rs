@@ -16,7 +16,10 @@
 
 //! Phi accrual failure detector (`PhiAccrualFailureDetector.scala:68-228`).
 
-use core::f64::consts::{LN_10, LN_2, SQRT_2};
+use core::{
+  f64::consts::{LN_10, LN_2, SQRT_2},
+  time::Duration,
+};
 
 use fraktor_remote_port::RemoteClockPort;
 
@@ -26,7 +29,7 @@ use super::{FailureDetector, FailureDetectorError, HeartbeatHistory, PhiAccrualS
 /// Apache Pekko's `PhiAccrualFailureDetector` (`PhiAccrualFailureDetector.scala:68-228`).
 pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
   threshold: f64,
-  acceptable_heartbeat_pause_ms: u64,
+  acceptable_heartbeat_pause_ms: f64,
   min_std_deviation_ms: f64,
   first_heartbeat: HeartbeatHistory,
   history: HeartbeatHistory,
@@ -37,15 +40,15 @@ pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
 impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
   /// Creates a `PhiAccrualFailureDetector` with validated settings and an injectable clock.
   pub fn new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError> {
-    let mean = u64::try_from(settings.first_heartbeat_estimate.as_millis()).unwrap_or(u64::MAX);
+    let mean = u64::try_from(settings.first_heartbeat_estimate.as_millis()).unwrap_or(u64::MAX).max(1);
     let std_deviation = mean / 4;
     let mut first_heartbeat = HeartbeatHistory::new(settings.max_sample_size)?;
     first_heartbeat.push(mean.saturating_sub(std_deviation));
     first_heartbeat.push(mean.saturating_add(std_deviation));
     Ok(Self {
       threshold: settings.threshold,
-      acceptable_heartbeat_pause_ms: u64::try_from(settings.acceptable_heartbeat_pause.as_millis()).unwrap_or(u64::MAX),
-      min_std_deviation_ms: settings.min_std_deviation.as_millis() as f64,
+      acceptable_heartbeat_pause_ms: duration_to_ms_f64(settings.acceptable_heartbeat_pause),
+      min_std_deviation_ms: duration_to_ms_f64(settings.min_std_deviation),
       history: first_heartbeat.clone(),
       first_heartbeat,
       last_timestamp_ms: None,
@@ -96,7 +99,7 @@ impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
     };
     let time_diff = i64::try_from(timestamp_ms.saturating_sub(old_timestamp_ms)).unwrap_or(i64::MAX);
     let std_deviation = self.history.std_deviation().max(self.min_std_deviation_ms);
-    Self::phi_for(time_diff, self.history.mean() + self.acceptable_heartbeat_pause_ms as f64, std_deviation)
+    Self::phi_for(time_diff, self.history.mean() + self.acceptable_heartbeat_pause_ms, std_deviation)
   }
 
   fn is_available_at(&self, timestamp_ms: u64) -> bool {
@@ -177,4 +180,8 @@ fn log10_f64(value: f64) -> f64 {
     sum += term / (3.0 + 2.0 * step as f64);
   }
   ((k as f64) * LN_2 + 2.0 * sum) / LN_10
+}
+
+fn duration_to_ms_f64(duration: Duration) -> f64 {
+  (duration.as_secs() as f64) * 1_000.0 + f64::from(duration.subsec_nanos()) / 1_000_000.0
 }
