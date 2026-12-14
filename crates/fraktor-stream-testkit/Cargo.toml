@@ -6,6 +6,7 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 exclude = ["**/*.qnt"]
+autotests = false
 
 [lints]
 workspace = true
@@ -13,3 +14,7 @@ workspace = true
 [dependencies]
 fraktor-actor = { path = "../fraktor-actor" }
 fraktor-stream-kernel = { path = "../fraktor-stream-kernel" }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
