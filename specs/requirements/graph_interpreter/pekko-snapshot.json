@@ -36,6 +36,10 @@
           "name": "invoke lifecycle hooks in the right order"
         },
         {
+          "line": 243,
+          "name": "not double-terminate a single stage"
+        },
+        {
           "line": 301,
           "name": "not allow push from constructor"
         },
@@ -88,7 +92,40 @@
       "lines": 133
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 25,
+          "name": "handle failure on onPull"
+        },
+        {
+          "line": 36,
+          "name": "handle failure on onPush"
+        },
+        {
+          "line": 50,
+          "name": "handle failure on onPull while cancel is pending"
+        },
+        {
+          "line": 61,
+          "name": "handle failure on onPush while complete is pending"
+        },
+        {
+          "line": 75,
+          "name": "handle failure on onUpstreamFinish"
+        },
+        {
+          "line": 85,
+          "name": "handle failure on onUpstreamFailure"
+        },
+        {
+          "line": 95,
+          "name": "handle failure on onDownstreamFinish"
+        },
+        {
+          "line": 112,
+          "name": "handle failure in postStop"
+        }
+      ],
       "lines": 128
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterPortsSpec.scala": {
@@ -96,7 +133,64 @@
       "lines": 1205
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 33,
+          "name": "implement identity"
+        },
+        {
+          "line": 48,
+          "name": "implement chained identity"
+        },
+        {
+          "line": 66,
+          "name": "implement detacher stage"
+        },
+        {
+          "line": 97,
+          "name": "implement Zip"
+        },
+        {
+          "line": 116,
+          "name": "implement Broadcast"
+        },
+        {
+          "line": 136,
+          "name": "implement broadcast-zip"
+        },
+        {
+          "line": 162,
+          "name": "implement zip-broadcast"
+        },
+        {
+          "line": 194,
+          "name": "implement merge"
+        },
+        {
+          "line": 229,
+          "name": "implement balance"
+        },
+        {
+          "line": 251,
+          "name": "implement non-divergent cycle"
+        },
+        {
+          "line": 280,
+          "name": "implement divergent cycle"
+        },
+        {
+          "line": 318,
+          "name": "release all stage references when finishing an active interpreter"
+        },
+        {
+          "line": 370,
+          "name": "snapshot connections whose stage ids cannot be resolved"
+        },
+        {
+          "line": 387,
+          "name": "release references after cascading stage completion"
+        }
+      ],
       "lines": 433
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala": {
@@ -126,7 +220,12 @@
       "lines": 197
     },
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 93,
+          "name": "call preStart before postStop for zero-port stages"
+        }
+      ],
       "lines": 266
     },
     "stream/src/main/scala/org/apache/pekko/stream/Supervision.scala": {

@@ -183,8 +183,40 @@
           "name": "pass elements from the second input if the first completes with no elements emitted"
         },
         {
+          "line": 45,
+          "name": "pass elements from input one through and cancel input 2"
+        },
+        {
+          "line": 55,
+          "name": "pass elements from input two when input 1 has completed without elements"
+        },
+        {
           "line": 65,
           "name": "pass elements from input two when input 1 has completed without elements (lazyEmpty)"
+        },
+        {
+          "line": 83,
+          "name": "pass all available requested elements from input two when input 1 has completed without elements"
+        },
+        {
+          "line": 103,
+          "name": "complete when both inputs completes without emitting elements"
+        },
+        {
+          "line": 110,
+          "name": "complete when both inputs completes without emitting elements, regardless of order"
+        },
+        {
+          "line": 118,
+          "name": "continue passing primary through when secondary completes"
+        },
+        {
+          "line": 131,
+          "name": "fail when input 1 fails"
+        },
+        {
+          "line": 138,
+          "name": "fail when input 2 fails"
         },
         {
           "line": 145,

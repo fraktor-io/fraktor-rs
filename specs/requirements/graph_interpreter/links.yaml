@@ -162,6 +162,9 @@ source_cases:
     case: invoke lifecycle hooks in the right order
     scenarios: [SCN-SGI-005]
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
+    case: not double-terminate a single stage
+    scenarios: [SCN-SGI-005]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/GraphStageLogicSpec.scala
     case: emit all things before completing
     other_domain:
       domain: stage_lifecycle
@@ -212,6 +215,75 @@ source_cases:
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InstrumentationPointsSpec.scala
     case: include GraphInterpreter.processPush(Connection)
     gaps: [GAP-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onPull
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onPush
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onPull while cancel is pending
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onPush while complete is pending
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onUpstreamFinish
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onUpstreamFailure
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure on onDownstreamFinish
+    scenarios: [SCN-SGI-003]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala
+    case: handle failure in postStop
+    scenarios: [SCN-SGI-006]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement identity
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement chained identity
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement detacher stage
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement Zip
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement Broadcast
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement broadcast-zip
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement zip-broadcast
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement merge
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement balance
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement non-divergent cycle
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: implement divergent cycle
+    scenarios: [SCN-SGI-001]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: release all stage references when finishing an active interpreter
+    scenarios: [SCN-SGI-006]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: snapshot connections whose stage ids cannot be resolved
+    scenarios: [SCN-SGI-006]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterSpec.scala
+    case: release references after cascading stage completion
+    scenarios: [SCN-SGI-006]
+  - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala
+    case: call preStart before postStop for zero-port stages
+    scenarios: [SCN-SGI-005]
 
 gaps:
   - id: GAP-SGI-001

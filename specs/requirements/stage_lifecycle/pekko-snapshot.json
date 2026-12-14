@@ -36,6 +36,10 @@
           "name": "invoke lifecycle hooks in the right order"
         },
         {
+          "line": 243,
+          "name": "not double-terminate a single stage"
+        },
+        {
           "line": 301,
           "name": "not allow push from constructor"
         },

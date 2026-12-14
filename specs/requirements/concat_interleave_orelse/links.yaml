@@ -270,7 +270,41 @@ source_cases:
   scenarios:
   - SCN-CIO-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: pass elements from input one through and cancel input 2
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: pass elements from input two when input 1 has completed without elements
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: pass elements from input two when input 1 has completed without elements (lazyEmpty)
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: pass all available requested elements from input two when input 1 has completed
+    without elements
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: complete when both inputs completes without emitting elements
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: complete when both inputs completes without emitting elements, regardless of
+    order
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: continue passing primary through when secondary completes
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: fail when input 1 fails
+  scenarios:
+  - SCN-CIO-002
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
+  case: fail when input 2 fails
   scenarios:
   - SCN-CIO-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala

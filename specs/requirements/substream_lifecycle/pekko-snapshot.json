@@ -4,6 +4,22 @@
     "stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala": {
       "cases": [
         {
+          "line": 112,
+          "name": "complete automatically when parent stage completes"
+        },
+        {
+          "line": 122,
+          "name": "complete automatically when parent stage cancels"
+        },
+        {
+          "line": 132,
+          "name": "fail automatically when parent stage fails"
+        },
+        {
+          "line": 142,
+          "name": "complete automatically when all parent ins and outs are closed"
+        },
+        {
           "line": 194,
           "name": "complete automatically when parent stage completes"
         },

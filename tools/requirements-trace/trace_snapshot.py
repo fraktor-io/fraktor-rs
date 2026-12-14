@@ -20,7 +20,7 @@ from trace_rules import PEKKO_REF, Context
 
 CASE = re.compile(
     r'^[ \t]*s?"((?:[^"\\\n]|\\.)*)"[ \t]+(?:taggedAs\b[^{};]*?\s)?in'
-    r"(?:[ \t]+(?:EventFilter\b[^{\n]*?\.intercept|within\([^\n)]*\)))?[ \t]*\{",
+    r"(?:\s+new\s+\w+\s*\{|(?:[ \t]+(?:EventFilter\b[^{\n]*?\.intercept|within\([^\n)]*\)))?[ \t]*\{)",
     re.M,
 )
 ABSTRACT_CLASS = re.compile(r"^\s*abstract\s+class\s+(\w+)\b")

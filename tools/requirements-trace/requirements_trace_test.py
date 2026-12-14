@@ -718,6 +718,30 @@ class SnapshotTests(unittest.TestCase):
             trace_snapshot.spec_cases(three_lines), [{"line": 2, "name": "split case"}, {"line": 6, "name": "next"}]
         )
 
+    def test_fixture_cases_inline_and_multiline_are_read(self):
+        spec = (
+            "class S {\n"
+            '  "inline fixture case" in new CustomFixture {\n'
+            "  }\n"
+            '  "multiline fixture case" in\n'
+            "    new AnotherFixture {\n"
+            "  }\n"
+            '  "tagged fixture case" taggedAs SlowTest in new SomeFixture {\n'
+            "  }\n"
+            '  "plain case" in {\n'
+            "  }\n"
+            "}\n"
+        )
+        self.assertEqual(
+            trace_snapshot.spec_cases(spec),
+            [
+                {"line": 2, "name": "inline fixture case"},
+                {"line": 4, "name": "multiline fixture case"},
+                {"line": 7, "name": "tagged fixture case"},
+                {"line": 9, "name": "plain case"},
+            ],
+        )
+
 
 class ChangedTests(unittest.TestCase):
     """PR ごとの検査は base と head の差だけで落とす。"""

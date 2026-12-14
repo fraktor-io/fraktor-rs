@@ -133,6 +133,13 @@ source_cases:
   gaps:
   - GAP-SSU-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
+  case: complete automatically when all parent ins and outs are closed
+  scenarios:
+  - SCN-SSU-002
+  - SCN-SSU-003
+  gaps:
+  - GAP-SSU-001
+- node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/SubInletOutletSpec.scala
   case: cancel automatically when all parent ins and outs are closed
   scenarios:
   - SCN-SSU-002
