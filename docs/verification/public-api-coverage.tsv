@@ -5331,7 +5331,7 @@ pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::finish_ready:
 pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::is_terminating: bool	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::manual_empty: bool	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleInput::reserved: bool	gap-actor-domain
-pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Classic	extension-reentry
+pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Classic(Option<usize>)	extension-reentry
 pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Weak(Option<usize>)	extension-reentry
 pub fraktor_actor_kernel_domain::fsm::FsmMachineState::alive: bool	fsm-transition
 pub fraktor_actor_kernel_domain::fsm::FsmMachineState::data: u32	fsm-transition

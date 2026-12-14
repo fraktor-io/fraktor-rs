@@ -155,6 +155,11 @@ struct Traces {
   classic_unwind_test: Vec<Step>,
   classic_against_weak_test: Vec<Step>,
   weak_against_classic_test: Vec<Step>,
+  typed_against_classic_test: Vec<Step>,
+  classic_reentry_test: Vec<Step>,
+  classic_reentry_failure_wakes_waiter_test: Vec<Step>,
+  classic_concurrent_lookup_test: Vec<Step>,
+  classic_concurrent_membership_test: Vec<Step>,
   no_wait_signal_test: Vec<Step>,
   local_coordinator_registration_test: Vec<Step>,
   foreign_coordinator_registration_test: Vec<Step>,
@@ -181,7 +186,7 @@ struct Traces {
 }
 
 impl Traces {
-  fn runs(self) -> [(&'static str, Vec<Step>); 37] {
+  fn runs(self) -> [(&'static str, Vec<Step>); 42] {
     [
       ("concurrentRegistrationTest", self.concurrent_registration_test),
       ("failedRegistrationTest", self.failed_registration_test),
@@ -197,6 +202,11 @@ impl Traces {
       ("classicUnwindTest", self.classic_unwind_test),
       ("classicAgainstWeakTest", self.classic_against_weak_test),
       ("weakAgainstClassicTest", self.weak_against_classic_test),
+      ("typedAgainstClassicTest", self.typed_against_classic_test),
+      ("classicReentryTest", self.classic_reentry_test),
+      ("classicReentryFailureWakesWaiterTest", self.classic_reentry_failure_wakes_waiter_test),
+      ("classicConcurrentLookupTest", self.classic_concurrent_lookup_test),
+      ("classicConcurrentMembershipTest", self.classic_concurrent_membership_test),
       ("noWaitSignalTest", self.no_wait_signal_test),
       ("localCoordinatorRegistrationTest", self.local_coordinator_registration_test),
       ("foreignCoordinatorRegistrationTest", self.foreign_coordinator_registration_test),
@@ -625,6 +635,16 @@ fn reject_broken_waiters() {
     "concurrentRegistrationTest",
     "queue(\"other\")",
   );
+  reject_waiter(
+    include_str!("extension_registry_reject_classic_waiter_traces.json"),
+    "weakAgainstClassicTest",
+    "queue(\"other\")",
+  );
+  reject_waiter(
+    include_str!("extension_registry_reject_concurrent_lookup_waiter_traces.json"),
+    "classicConcurrentLookupTest",
+    "queue(\"lookup\")",
+  );
 
   let steps =
     single_run(include_str!("extension_registry_keep_unwound_reservation_traces.json"), "unwoundRegistrationTest");
@@ -639,6 +659,13 @@ fn reject_broken_waiters() {
   assert_eq!(diff.runtime.registry.entry, Entry::Failed(0));
   diff.runtime.registry.entry = Entry::Creating(Creator::Classic);
   assert_eq!(diff.model, diff.runtime, "the panicking classic creation left its reservation");
+
+  let steps =
+    single_run(include_str!("extension_registry_skip_classic_unwind_notification_traces.json"), "classicUnwindTest");
+  let mut diff = reject(steps, "unwind");
+  assert_eq!(diff.runtime.registry.queued, Wait::Notified);
+  diff.runtime.registry.queued = Wait::Waiting;
+  assert_eq!(diff.model, diff.runtime, "the waiter on classic creation missed the unwind notification");
 
   let steps =
     single_run(include_str!("extension_registry_skip_unwind_notification_traces.json"), "unwoundRegistrationTest");

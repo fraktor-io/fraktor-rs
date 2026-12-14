@@ -292,7 +292,7 @@ structure executor.termination_settle_input.TerminationSettleInput where
     Visibility: public -/
 @[discriminant isize]
 inductive extension.extension_caller.ExtensionCaller where
-| Classic : extension.extension_caller.ExtensionCaller
+| Classic : Option Std.Usize → extension.extension_caller.ExtensionCaller
 | Weak : Option Std.Usize → extension.extension_caller.ExtensionCaller
 
 /-- [fraktor_actor_kernel_domain::extension::preparation_order::PreparationOrder]

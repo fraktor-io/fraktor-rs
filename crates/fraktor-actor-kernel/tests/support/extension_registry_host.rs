@@ -68,6 +68,18 @@ pub(crate) fn observe_next_wait(events: Sender<WaitEvent>) {
   NEXT_WAIT.with(|slot| *slot.borrow_mut() = Some(events));
 }
 
+pub(crate) fn with_host_mode<T>(mode: HostMode, body: impl FnOnce() -> T) -> T {
+  let previous = MODE.replace(mode);
+  struct Restore(HostMode);
+  impl Drop for Restore {
+    fn drop(&mut self) {
+      MODE.set(self.0);
+    }
+  }
+  let _restore = Restore(previous);
+  body()
+}
+
 struct Signal {
   raised: SyncSender<()>,
   listen: Mutex<Receiver<()>>,

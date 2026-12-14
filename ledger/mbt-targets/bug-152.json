@@ -1,0 +1,17 @@
+{
+  "issue": 152,
+  "behavior": "Requests from another execution context arriving during classic extension creation (register_extension_with, register_typed_extension_with, register_extension, extension, has_extension) wait on the in-progress latch and receive the created instance or kept failure (including on creator panic unwind). Same-context re-entry returns ExtensionInProgress or the configured fail_on_creation_access error immediately without deadlocking.",
+  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "module": "extension_registry",
+  "run": "weakAgainstClassicTest",
+  "replay": "extension-registry",
+  "evidence": {
+    "operation": "Hold classic register_extension in creation, send a concurrent request from another execution context (weak register, typed register, classic lookup/has_extension, or classic unwind), and also test same-context re-entry inside create_extension.",
+    "observation": "Cross-context callers wait until creation completes, fails, or unwinds and then receive the shared instance or kept failure. Same-context re-entry returns immediately without blocking.",
+    "pending": {
+      "before_fix": "Before #152, ExtensionEntry::creating set pending: None for classic creation, so weakAgainstClassicTest and classicConcurrentLookupTest returned ExtensionInProgress immediately without waiting. CI run not yet recorded.",
+      "quint": "Verifies that reject_classic_waiter and reject_concurrent_lookup_waiter violate distinctCallersWait at queue, and skip_classic_unwind_notification violates completionNotifiesWaiter at unwind. CI run not yet recorded.",
+      "rust": "The live replay rejects reject_classic_waiter (weakAgainstClassicTest at queue(\"other\")), reject_concurrent_lookup_waiter (classicConcurrentLookupTest at queue(\"lookup\")), and skip_classic_unwind_notification (classicUnwindTest at unwind). CI run not yet recorded."
+    }
+  }
+}

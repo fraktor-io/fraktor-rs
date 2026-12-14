@@ -28,17 +28,18 @@ use crate::kernel::sync::Arc;
 ///
 /// The four states mirror the life of Pekko's `ConcurrentHashMap` entry
 /// and its kept failure: not yet created (no entry), being created,
-/// created, and failed with the failure kept. Weak registrations keep a
-/// latch for their waiters. A configured re-entry failure becomes the kept
-/// failure when the requesting caller is known to own the reservation.
+/// created, and failed with the failure kept. Every in-progress creation
+/// keeps a latch for its waiters. A configured re-entry failure becomes
+/// the kept failure when the requesting caller is known to own the
+/// reservation.
 #[derive(Clone)]
 pub(crate) enum ExtensionEntry {
-  /// A factory is running. Classic registration uses exclusive system access.
+  /// A factory is running and holds a wait queue for concurrent callers.
   Creating {
     /// The failure a re-entering request keeps instead of an in-progress error.
     reentry: Option<ExtensionError>,
-    /// The latch of a weak registration. Classic has no waiting callers.
-    pending: Option<Arc<PendingExtension>>,
+    /// The latch for callers waiting on this creation.
+    pending: Arc<PendingExtension>,
   },
   /// Creation succeeded; the value is shared by every later request.
   Created(Arc<dyn Any + Send + Sync>),
@@ -48,19 +49,14 @@ pub(crate) enum ExtensionEntry {
 
 impl ExtensionEntry {
   pub(crate) fn creating(caller: ExtensionCaller, reentry: Option<ExtensionError>) -> Self {
-    let pending = match caller {
-      | ExtensionCaller::Classic => None,
-      | ExtensionCaller::Weak(context) => Some(Arc::new(PendingExtension::new(context))),
-    };
-    Self::Creating { reentry, pending }
+    Self::Creating { reentry, pending: Arc::new(PendingExtension::new(caller)) }
   }
 
   pub(crate) fn fail_reentry(&mut self, caller: ExtensionCaller) -> Option<Self> {
     let Self::Creating { reentry, pending } = self else {
       return None;
     };
-    let owner = pending.as_ref().map_or(ExtensionCaller::Classic, |active| active.owner());
-    if !caller.reenters(owner) {
+    if !caller.reenters(pending.owner()) {
       return None;
     }
     let error = reentry.take()?;
@@ -68,7 +64,7 @@ impl ExtensionEntry {
   }
 
   pub(crate) fn notify_waiters(self, outcome: &Self) {
-    if let Self::Creating { pending: Some(pending), .. } = self {
+    if let Self::Creating { pending, .. } = self {
       pending.notify_waiters(outcome);
     }
   }

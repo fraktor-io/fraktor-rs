@@ -382,6 +382,7 @@ fn overlap_classic_and_weak(classic_creates: bool, fail_reentry: bool) -> (Regis
   let weak = system.downgrade();
   let (pause, factory_entered, release) = pause();
   let (before_reserve, contender_entered) = mpsc::channel();
+  let (report, events) = mpsc::channel();
   let (classic_pause, weak_pause) = if classic_creates { (Some(pause), None) } else { (None, Some(pause)) };
   let classic_id = Id {
     before_reserve: (!classic_creates).then(|| before_reserve.clone()),
@@ -389,11 +390,19 @@ fn overlap_classic_and_weak(classic_creates: bool, fail_reentry: bool) -> (Regis
     fail_reentry,
   };
   let weak_id = Id { before_reserve: classic_creates.then_some(before_reserve), fail_reentry, ..Id::default() };
+  let classic_report = (!classic_creates).then(|| report.clone());
+  let weak_report = classic_creates.then_some(report);
   let classic = move || {
+    if let Some(report) = classic_report {
+      observe_next_wait(report);
+    }
     let result = system.register_extension(&classic_id);
     (system, result)
   };
   let shared = move || {
+    if let Some(report) = weak_report {
+      observe_next_wait(report);
+    }
     weak.register_extension_with(&weak_id, |_| {
       weak_pause.expect("only the first factory runs").hold();
       Ok(Marker)
@@ -410,17 +419,11 @@ fn overlap_classic_and_weak(classic_creates: bool, fail_reentry: bool) -> (Regis
     (spawn(mode, classic), shared_done)
   };
   receive(&contender_entered, "the other registration API reached the registry");
-  let (system, classic, shared) = if classic_creates {
-    let shared = receive(&shared_done, "weak registration refused while the classic factory runs").unwrap();
-    release.send(()).unwrap();
-    let (system, classic) = receive(&classic_done, "classic registration").unwrap();
-    (system, classic, shared)
-  } else {
-    let (system, classic) = receive(&classic_done, "classic registration refused while the weak factory runs").unwrap();
-    release.send(()).unwrap();
-    let shared = receive(&shared_done, "weak registration").unwrap();
-    (system, classic, shared)
-  };
+  assert_eq!(receive(&events, "contender waits for the running factory"), WaitEvent::Waiting);
+  release.send(()).unwrap();
+  assert_eq!(receive(&events, "contender was notified"), WaitEvent::Notified);
+  let (system, classic) = receive(&classic_done, "classic registration").unwrap();
+  let shared = receive(&shared_done, "weak registration").unwrap();
   let cached = system.extension(&Id::default());
   if classic_creates {
     (classic, shared, cached)
@@ -433,8 +436,9 @@ fn overlap_classic_and_weak(classic_creates: bool, fail_reentry: bool) -> (Regis
 fn extension_prereview_mixed_registration_runs_only_one_factory_without_reentry_policy() {
   for classic_creates in [true, false] {
     let (owner, contender, cached) = overlap_classic_and_weak(classic_creates, false);
-    assert_eq!(contender.unwrap_err().cause_name(), "ExtensionInProgress");
-    assert!(Arc::ptr_eq(&owner.unwrap(), &cached.unwrap()));
+    let owner = owner.unwrap();
+    assert!(Arc::ptr_eq(&owner, &contender.unwrap()));
+    assert!(Arc::ptr_eq(&owner, &cached.unwrap()));
   }
 }
 
@@ -442,8 +446,9 @@ fn extension_prereview_mixed_registration_runs_only_one_factory_without_reentry_
 fn extension_prereview_mixed_registration_does_not_discard_successful_factory() {
   for classic_creates in [true, false] {
     let (owner, contender, cached) = overlap_classic_and_weak(classic_creates, true);
-    assert_eq!(contender.unwrap_err().cause_name(), "ExtensionInProgress");
-    assert!(Arc::ptr_eq(&owner.unwrap(), &cached.unwrap()));
+    let owner = owner.unwrap();
+    assert!(Arc::ptr_eq(&owner, &contender.unwrap()));
+    assert!(Arc::ptr_eq(&owner, &cached.unwrap()));
   }
 }
 
