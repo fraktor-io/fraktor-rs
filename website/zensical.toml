@@ -1,0 +1,60 @@
+[project]
+site_name = "fraktor-rs"
+site_url = "https://docs.fraktor.io/"
+docs_dir = "docs"
+site_dir = "site"
+exclude_docs = "wip/**"
+repo_url = "https://github.com/fraktor-io/fraktor-rs"
+repo_name = "fraktor-io/fraktor-rs"
+extra_javascript = ["assets/lang-switch.js"]
+
+nav = [
+  { "Home" = "index.md" },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.sections",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.top",
+  "navigation.footer",
+  "search.highlight",
+  "content.code.copy",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.alternate]]
+name = "English"
+link = "/"
+lang = "en"
+
+[[project.extra.alternate]]
+name = "日本語"
+link = "/ja/"
+lang = "ja"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
