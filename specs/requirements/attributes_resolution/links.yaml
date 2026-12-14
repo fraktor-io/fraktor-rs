@@ -325,27 +325,27 @@ source_cases:
   - GAP-SAR-004
 gaps:
 - id: GAP-SAR-001
-  issue: '#179'
+  issue: '#1'
   ears_ids:
   - EARS-SAR-006
   description: >-
     AttributesSpec.scala:379-398 は Pekko v2.0.0 で pendingUntilFixed。
     Rust の Source::from_publisher は渡された属性を使わず、周囲の InputBuffer が反映されるかは未検証。
 - id: GAP-SAR-002
-  issue: '#179'
+  issue: '#1'
   description: >-
     FlowSectionSpec.scala:69-76 は Pekko v2.0.0 で pending。
     nested_sections_isolate_dispatcher_and_name_scopes は属性の名前を検証する。合成した Flow の文字列表現は未検証。
 - id: GAP-SAR-003
-  issue: '#179'
+  issue: '#1'
   description: >-
     RunnableGraphSpec.scala:37-45 は Scala DSL と Java DSL の相互変換後に実体化できることを確認する。
     Rust は単一 DSL。台帳の RunnableGraphTest.java の条件付き除外に対応する実体化の代替試験が残っている。
 - id: GAP-SAR-004
-  issue: '#256'
+  issue: '#17'
   description: 'StreamDispatcherSpec.scala および FlowDispatcherSpec.scala のカスタム／blocking-io dispatcher 検証は #256（dispatcher 基盤）依存'
 - id: GAP-SAR-005
-  issue: '#179'
+  issue: '#1'
   description: >-
     from_materialization_spec.rs は Source・Flow・Sink のファクトリのエラーを検証する。
     FromMaterializationSpec.scala:104-124,204-224,302-318 が確認する元のエラーの伝播と、

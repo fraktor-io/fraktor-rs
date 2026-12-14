@@ -537,79 +537,79 @@ source_cases:
 gaps:
   - id: GAP-MBX-001
     kind: missing-in-quint
-    issue: "#1547"
+    issue: "#55"
     note: ActorMailboxSpec.scala:440-459 が確かめるキューの種類（multiple-consumer）の選択は mailbox_selection.qnt が書く。その列を BalancingDispatcher の複数のアクターが分けて取り出す振る舞い（二重の取り出しも取りこぼしも無い）はどの .qnt にも無い
   - id: GAP-MBX-006
     ears_ids: [EARS-MBX-001]
     kind: negative-control-gap
-    issue: "#2550"
+    issue: "#119"
     note: mailbox_selection.qnt に壊したモードが invariant を破ることを示す負の対照の run が無い。壊したモードは action（withoutFallback ほか 9 つ）として書かれ、scripts/mailbox_selection_fixtures.py の反例を mbt-replays/mailbox-selection-mutants.json が Rust で退ける
   - id: GAP-MBX-002
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: PriorityDispatcherSpec / StablePriorityDispatcherSpec のコンパレータ優先順序および同優先度 FIFO 安定順序はどの .qnt にも無い
   - id: GAP-MBX-003
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: MailboxConfigSpec の UnboundedMailbox / BoundedMailbox の numberOfMessages とキュー長の一貫性はどの .qnt にも無い
   - id: GAP-MBX-004
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: MailboxConfigSpec のカスタム MailboxType プラグイン解決は mailbox_selection.qnt に無い
   - id: GAP-MBX-005
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: BoundedBlockingQueueSpec.scala の構築時の検証（:49-80）・remainingCapacity（:82-90）・null の拒否（:93、:247）・contains（:493-510。:494・:499 は remove の :468・:473 と同じケース名なので、source_cases に line を書いて remove の側と分けた）・drainTo の引数の検証（:537-556）・containsAll（:576-598）・removeAll（:600-620）・retainAll（:622-644）・空の反復子（:647-650）は bounded_blocking_queue.qnt にも bounded_blocking_queue_iterator.qnt にも無い。反復子の remove の前置条件（:652-674）は iteratorRemoveWith の `returned.object >= 0` で呼び出しを止めるだけで、IllegalStateException を返すことは書かれていない
   - id: GAP-MBX-007
     ears_ids: [EARS-MBX-002]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: ActorRef.scala:717-723 の DeadLetterActorRef は、監視される側か監視する側が dead letters 自身なら終了通知を返さない。closed_mailbox_routing.qnt は監視する側を親、監視される側を子に決めて書くので、この分岐が無い
   - id: GAP-MBX-008
     ears_ids: [EARS-MBX-014]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: Dispatcher.scala:161-166 は、実行の登録を 2 回続けて拒まれると予約を外し、拒否を Error として報告したうえで、拒否の例外（RejectedExecutionException）を呼び出し側へ投げる。予約を外すことと報告の件数は mailbox_scheduling.qnt（ghost の rejected、:233-235・:274-276、run aRefusedReservationClearsTheBitTest・theRunsOwnReservationIsRefusedTest）と Rust の再生が見る。例外を呼び出し側へ投げることはどの .qnt にも無い
   - id: GAP-MBX-009
     ears_ids: [EARS-MBX-007, EARS-MBX-008, EARS-MBX-011]
     kind: negative-control-gap
-    issue: "#2550"
+    issue: "#119"
     note: mailbox_send_admission.qnt に、壊した版が invariant を破ることを示す負の対照の run が無い。壊した版は Rust の mbt-replays/mailbox-send-admission-mutants.json が退ける
   - id: GAP-MBX-010
     ears_ids: [EARS-MBX-005]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: Mailboxes.scala:69-72 は、dead letters のメールボックスに届いたメッセージが DeadLetter そのものなら捨てる（購読者への DeadLetter を作らない）。mailbox_dead_letter_routing.qnt の送るメッセージは通常と DeadLetterSuppression だけで、この分岐が無い
   - id: GAP-MBX-011
     ears_ids: [EARS-MBX-008]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: Mailbox.scala:277-292 は、throughput-deadline-time が定義されていればその時間を過ぎたところで実行を譲る。mailbox_scheduling.qnt は件数の throughput だけを書き、時間の上限が無い
   - id: GAP-MBX-012
     ears_ids: [EARS-MBX-017]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: Mailbox.scala:1024-1057 の有界の ControlAware メールボックスは、満杯のとき pushTimeOut まで空きを待ち、空きが出れば入れる。control_aware_mailbox.qnt は満杯の送信をすぐ DeadLetter にし、待つことが無い
   - id: GAP-MBX-013
     ears_ids: [EARS-MBX-024]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: BoundedBlockingQueue.scala:261-277 の反復子の remove は、取り除いたあと notFull を signal して空きを待つ putter を起こし、next の前か続けての remove には IllegalStateException を投げる。bounded_blocking_queue_iterator.qnt は putter を持たず、remove は guard（returned.object >= 0）で止めるだけ
   - id: GAP-MBX-014
     ears_ids: [EARS-MBX-027]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: BoundedBlockingQueue.scala:191-209 の drainTo は backing.poll() を繰り返す。Mailbox.scala:791-795 の BoundedPriorityMailbox では比較器の優先順になる。bounded_blocking_queue.qnt は FIFO の先頭から取り出す場合を扱う
   - id: GAP-MBX-015
     ears_ids: [EARS-MBX-006]
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: Mailbox.scala:542-550・559-562・764-769 では、終了時の cleanUp が優先度付きキューを poll し、残った通常メッセージを比較器の順で dead letters へ送る。mailbox_close_drain.qnt が扱う通常キューは FIFO
   - id: GAP-MBX-016
     kind: missing-in-quint
-    issue: "#2550"
+    issue: "#119"
     note: MailboxConfigSpec.scala:78-92・143-151・179-191 の 4 ケースは、取得の重複がなく、取得したすべてのメッセージが投入済みであることを照合する。この 4 ケースの同一性を照合する Quint の run が無い。pushTimeout が 0 のケースは 20 件を投入して 10 件を取得し、SCN-MBX-003 はその満杯時の DeadLetter を扱う
   - id: GAP-MBX-017
     kind: missing-in-quint
-    issue: "#1749"
+    issue: "#60"
     note: MailboxConfigSpec.scala:299-329 の連続送受信で、両方のアクターが終了することを照合する。SingleConsumerOnlyUnboundedMailbox と NonBlockingBoundedMailbox は未移植で、対応する Quint の run が無い。

@@ -338,7 +338,7 @@ source_cases:
   - SCN-RFR-001
 gaps:
 - id: GAP-RFR-001
-  issue: '#179'
+  issue: '#1'
   reason: TcpFramingSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-framing*.json に登録した。設定済み magic の受理（EARS-RFR-001）を破る Quint の負の対照 run は段 1A の仕様に無く、追加を #179 で追跡する。
   ears_ids:
   - EARS-RFR-001

@@ -185,7 +185,7 @@ source_cases:
   - SCN-SCL-001
 gaps:
 - id: GAP-SCL-001
-  issue: '#1896'
+  issue: '#77'
   ears_ids:
   - EARS-SCL-002
   reason: SharedKillSwitch を用いる CancellationStrategySpec ケース（:145）は段 8（#1896）で解決する

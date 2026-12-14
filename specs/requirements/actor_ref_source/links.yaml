@@ -340,7 +340,7 @@ source_cases:
 gaps:
 - id: GAP-SAS-002
   kind: runtime-wiring
-  issue: '#1898'
+  issue: '#78'
   ears_ids:
   - EARS-SAS-010
   note: ActorRef のパス名と監督者の起動競合（#26714 の再現を含む）は実行時の配線で、Quint の状態遷移に落とさない。段 9B の Rust 試験（actor_ref_source_spec.rs の set_actor_name_equal_to_stage_name・be_possible_to_run_immediately_reproducer_of_26714・materialize_even_when_the_stream_supervisor_is_not_yet_started）で確かめる

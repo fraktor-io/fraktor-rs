@@ -958,13 +958,13 @@ source_cases:
 gaps:
   - id: GAP-ES-004
     kind: partial-in-quint
-    issue: "#2506"
+    issue: "#109"
     note: >-
       部分解除後の残りの購読への配信と Debug ログは Rust 試験で確認済み。
       ActorClassificationUnsubscriber.scala:55-61 の Unregister 処理時の Debug 発行を Quint と MBT に追加する。
   - id: GAP-ES-005
     kind: negative-control-gap
-    issue: "#2507"
+    issue: "#110"
     ears_ids: [EARS-ES-032, EARS-ES-033]
     note: >-
       scripts/quint_fixtures/event_bus_classification.py が購読の戻り値と解除後の配信を壊すトレースを生成し、

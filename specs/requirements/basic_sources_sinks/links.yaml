@@ -780,15 +780,15 @@ source_cases:
   - GAP-SBS-004
 gaps:
 - id: GAP-SBS-001
-  issue: '#1896'
+  issue: '#77'
   reason: Source.queue を用いる SourceSpec ケースは段 8（#1896）で解決する
 - id: GAP-SBS-002
-  issue: '#1893'
+  issue: '#75'
   reason: Source.future 等を用いる SourceSpec ケースは段 6（#1893）で解決する
 - id: GAP-SBS-003
-  issue: '#1891'
+  issue: '#74'
   reason: Source.combine/Merge/ZipN を用いる SourceSpec ケースは段 5（#1891）で解決する
 - id: GAP-SBS-004
-  issue: '#1889'
+  issue: '#73'
   reason: LastSink・SeqSink・CollectionSink・SinkFold・FlowForeach・NeverSource の詳細振る舞いは段
     4F 実装時に専用モデル・MBT へ接続する

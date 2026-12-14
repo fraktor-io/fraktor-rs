@@ -7,6 +7,7 @@ uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,10 +19,17 @@ import trace_daily  # noqa: E402
 from requirements_trace_test import Fixture  # noqa: E402
 
 
+NOT_FOUND_STDERR = {
+    "issue": "GraphQL: Could not resolve to an issue or pull request with the number of {}. (repository.issue)\n",
+    "pr": "GraphQL: Could not resolve to a PullRequest with the number of {}. (repository.pullRequest)\n",
+}
+
+
 class FakeGh:
-    def __init__(self, issues=(), states=None):
+    def __init__(self, issues=(), states=None, failures=None):
         self.issues = list(issues)
         self.states = states or {}
+        self.failures = failures or {}
         self.calls = []
 
     def __call__(self, *args):
@@ -29,6 +37,9 @@ class FakeGh:
         if args[:2] == ("issue", "list"):
             return json.dumps(self.issues)
         if args[0] in ("issue", "pr") and args[1] == "view":
+            stderr = self.failures.get((args[0], args[2]))
+            if stderr is not None:
+                raise subprocess.CalledProcessError(1, ["gh", *args], output="", stderr=stderr)
             return json.dumps({"state": self.states.get((args[0], args[2]), "OPEN")})
         if args[:2] == ("issue", "create"):
             return "https://github.com/o/r/issues/9\n"
@@ -78,6 +89,26 @@ class ClosedReferenceTests(unittest.TestCase):
     def test_open_references_are_quiet(self):
         self.fx.write("specs/requirements/trace-exclusions.yaml", "exclusions:\n  - pr: 42\n    reason: r\n")
         self.assertEqual(trace_daily.closed_references(self.fx.root, FakeGh()), [])
+
+    def test_a_gap_issue_missing_from_the_repository_is_reported(self):
+        gh = FakeGh(failures={("issue", "1"): NOT_FOUND_STDERR["issue"].format(1)})
+        problems = trace_daily.closed_references(self.fx.root, gh)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("#1", problems[0])
+        self.assertIn("存在しない", problems[0])
+
+    def test_an_exclusion_pr_missing_from_the_repository_is_reported(self):
+        self.fx.write("specs/requirements/trace-exclusions.yaml", "exclusions:\n  - pr: 42\n    reason: r\n")
+        gh = FakeGh(failures={("pr", "42"): NOT_FOUND_STDERR["pr"].format(42)})
+        problems = trace_daily.closed_references(self.fx.root, gh)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("#42", problems[0])
+        self.assertIn("存在しない", problems[0])
+
+    def test_a_gh_failure_other_than_not_found_still_stops_the_check(self):
+        gh = FakeGh(failures={("issue", "1"): "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            trace_daily.closed_references(self.fx.root, gh)
 
     def test_collect_reports_a_hand_edited_snapshot(self):
         path = self.fx.root / "specs/requirements/mini/pekko-snapshot.json"
