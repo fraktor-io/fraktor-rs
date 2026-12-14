@@ -1,40 +1,42 @@
-# MBT 定義基準（案 B）・`mbt-replays` 拡張スキーマ・構造品質厳守ゲート設計
+# MBT definition criteria (Option B), extended `mbt-replays` schema, and strict structural gate design
 
-- 関連 Issue: 親 `#2173`、段 1 `#2174`、段 2 `#2175`、段 3 `#2176`、合流先 `#2163`・`#2164`
-- 位置づけ: 本リポジトリにおける Model-Based Testing（MBT）の定義基準、拡張スキーマ、および構造品質厳守ゲート `scripts/check_mbt_gate.py` の正本。
+English | [日本語](./mbt-definition-and-gate.ja.md)
 
-## 1. 案 B：Lean 4 と MBT のレイヤ別住み分け
+- Related issues: parent `#2173`, stage 1 `#2174`, stage 2 `#2175`, stage 3 `#2176`, merge targets `#2163`, `#2164`
+- Role: authoritative specification for Model-Based Testing (MBT) criteria, the extended `mbt-replays` schema, and the strict structural gate `scripts/check_mbt_gate.py`.
 
-形式検証と MBT の責務をアーキテクチャ層ごとに明確に分離する。
+## 1. Option B: layer separation between Lean 4 and MBT
 
-| `layer` 値 | 対象クレート | Lean 4 定理証明 | Quint `.qnt` ＋ MBT | 備考 |
+Responsibilities for formal verification and MBT are separated by architectural layer.
+
+| `layer` value | Target crates | Lean 4 theorem proving | Quint `.qnt` + MBT | Notes |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須**（`#2163`・`#2164`） | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
-| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
-| `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
+| `domain` | `fraktor-actor-kernel-domain` (and future `*-domain`) | **Required** (`#2163`, `#2164`) | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
+| `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
+| `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | Pure calculations only | **Required** (all files with state or concurrency primitives) | Determined mechanically from source structure with no free-form exclusion list (Section 4) |
 
-後方互換シム、恒久例外リスト、`docs/migration.md`、および `syn-check: allow` はすべて禁止する。
+Backward-compatibility shims, permanent exclusion lists, `docs/migration.md`, and `syn-check: allow` are all forbidden.
 
-## 2. 本物の MBT の成立条件（5 原則）
+## 2. Five principles for real MBT
 
-本リポジトリで「MBT」として認めるテストは、以下の 5 原則をすべて満たさなければならない。
+A test qualifies as MBT in this repository only if it satisfies all five principles.
 
-1. **本番実装の直接駆動**:
-   - テストファイルは `target_crate`（または自クレートの `crate::`）の本番型・公開 API を直接 import して駆動する。テスト内偽実装だけで完結するモデルは MBT とみなさない（違反コード: `NO_PRODUCTION_CRATE_IMPORT`）。
-2. **毎ステップの状態照合**:
-   - トレースの各ステップ（`quint_connect::Driver` 実装、または `for` / `while` によるステップ反復）で、実装の観察状態とモデル状態を照合する。最終状態のみを比較する単発テストは禁止する（違反コード: `MISSING_STEP_VERIFICATION`）。
-3. **全アクション網羅と握り潰し禁止**:
-   - `.qnt` のアクション分岐で未知アクションを `_ => {}` / `_ => Ok(())` / `_ => continue` で握り潰さない。未対応アクションは必ず `panic!` / `unreachable!` / `Err(...)` で落とす（違反コード: `SWALLOWED_ACTION_WILDCARD`）。
-4. **負の対照の必須化**:
-   - すべての正の再生（`role: "positive"`）は、壊した実装または変異モデルを退ける負の対照再生（`role: "negative"`）を 1 件以上 `negative_controls` に紐付け、同一 `spec` 上で CI に選択されること（違反コード: `MISSING_NEGATIVE_CONTROL`、`INVALID_NEGATIVE_CONTROL_REF`）。
-5. **1:1 接続とゴミ禁止**:
-   - 実行可能な `.qnt` はすべて `crates/*/specs/*.qnt` または `tools/*/specs/*.qnt` に配置し（`docs/` 配下への散在は禁止: `STRAY_QNT_LOCATION`）、`mbt-replays/*.json` および `quint-verify/*.json` に登録する（`UNREGISTERED_QNT`）。
-   - すべての実 MBT / 再生テストファイル（`*_mbt_test.rs` / `*_replay_test.rs` 等）は `mbt-replays/*.json` に登録する（`UNREGISTERED_MBT_FILE`）。
-   - 死んだ登録（存在しない `.qnt`・`source`・`fixture`・`generator`・テスト関数名・`ledger/mbt-targets/*.json` の `run`）と同一テスト関数の重複登録を禁止する（`DEAD_REGISTRATION`、`DUPLICATE_REPLAY_TEST`）。
+1. **Direct driving of production code.**
+   - The test file directly imports and drives production types and public APIs from `target_crate` (or `crate::` in the same crate). Models backed only by test-local fakes do not qualify as MBT (violation: `NO_PRODUCTION_CRATE_IMPORT`).
+2. **Per-step state verification.**
+   - At every step of a trace (`quint_connect::Driver` implementation or a `for`/`while` step loop), the test compares observed implementation state against model state. One-shot tests that check only the final state are forbidden (violation: `MISSING_STEP_VERIFICATION`).
+3. **Exhaustive action coverage with no swallowed wildcards.**
+   - Action dispatch for `.qnt` steps must never swallow unknown actions with `_ => {}`, `_ => Ok(())`, or `_ => continue`. Unhandled actions must fail via `panic!`, `unreachable!`, or `Err(...)` (violation: `SWALLOWED_ACTION_WILDCARD`).
+4. **Mandatory negative controls.**
+   - Every positive replay (`role: "positive"`) must link at least one negative-control replay (`role: "negative"`) in `negative_controls` that rejects a broken implementation or mutant model, registered against the same `spec` and selected by CI (violations: `MISSING_NEGATIVE_CONTROL`, `INVALID_NEGATIVE_CONTROL_REF`).
+5. **1:1 linkage and zero dead entries.**
+   - Every executable `.qnt` lives under `crates/*/specs/*.qnt` or `tools/*/specs/*.qnt` (stray files under `docs/` are forbidden: `STRAY_QNT_LOCATION`) and is registered in both `mbt-replays/*.json` and `quint-verify/*.json` (`UNREGISTERED_QNT`).
+   - Every real MBT or replay test file (`*_mbt_test.rs`, `*_replay_test.rs`, and similar) is registered in `mbt-replays/*.json` (`UNREGISTERED_MBT_FILE`).
+   - Dead registrations (missing `.qnt`, `source`, `fixture`, `generator`, test function name, or `run` in `ledger/mbt-targets/*.json`) and duplicate registrations of the same test function are forbidden (`DEAD_REGISTRATION`, `DUPLICATE_REPLAY_TEST`).
 
-## 3. `mbt-replays/*.json` 拡張スキーマ
+## 3. Extended `mbt-replays/*.json` schema
 
-旧スキーマを許容する互換シムは置かない。各ファイル `mbt-replays/<id>.json` は以下のスキーマに従う。
+No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` file follows this schema:
 
 ```json
 {
@@ -55,110 +57,110 @@
 }
 ```
 
-| フィールド | 型 | 必須条件 | 検証規則 |
+| Field | Type | Requirement | Validation rule |
 |---|---|---|---|
-| `spec` | `string` | 必須 | 実在する `crates/*/specs/*.qnt` または `tools/*/specs/*.qnt`（`docs/` 配下は禁止） |
-| `source` | `string` | 必須 | 実在する `.rs` ファイル |
-| `layer` | `string` | 必須 | `"runtime"` / `"io-adaptor"` / `"domain"` のみ許可（違反: `INVALID_LAYER`） |
-| `target_crate` | `string` | 必須 | ワークスペースクレート名または `tools/*` パッケージ名と一致し、`layer` と整合する（違反: `LAYER_CRATE_MISMATCH`） |
-| `role` | `string` | 必須 | `"positive"` または `"negative"` |
-| `mode` | `string` | 必須 | `"fixture"` または `"quint-connect"` |
-| `negative_controls` | `string[]` | `role == "positive"` 時に必須（非空） | 各要素が `mbt-replays/<id>.json` に実在し、`role == "negative"` かつ同一 `spec` であること（違反: `MISSING_NEGATIVE_CONTROL` / `INVALID_NEGATIVE_CONTROL_REF`） |
-| `package` / `manifest` | `string` | どちらか一方必須 | 既存 `scripts/mbt_test_selection.py` と同一 |
-| `target`, `test`, `job`, `step` | `string` | 必須 | `(package\|manifest, target, test)` の組は全 `mbt-replays/*.json` で一意（違反: `DUPLICATE_REPLAY_TEST`）。`test` 関数名は `source` 内に実在すること（違反: `DEAD_REGISTRATION`） |
-| `fixture` / `fixtures` | `string` / `string[]` | `mode == "fixture"` 時に必須 | 指定パスがすべて実在すること（単一なら `fixture`、複数なら非空配列 `fixtures`） |
-| `generator` | `string` | `mode == "fixture"` 時に必須 | 実在する生成スクリプトパス |
-| `target_files` | `string[]` | 任意 | この再生がカバーする本番ソースファイルの明示一覧（主に `io-adaptor` 層で対象ファイルとの紐付けを明示する際に使用。全パスが実在すること） |
-| `excluded_runs` | `object` | 任意 | 値は空でない理由文字列 |
+| `spec` | `string` | Required | Existing `crates/*/specs/*.qnt` or `tools/*/specs/*.qnt` (`docs/` forbidden) |
+| `source` | `string` | Required | Existing `.rs` file |
+| `layer` | `string` | Required | Only `"runtime"`, `"io-adaptor"`, or `"domain"` allowed (violation: `INVALID_LAYER`) |
+| `target_crate` | `string` | Required | Matches a workspace crate name or `tools/*` package name and aligns with `layer` (violation: `LAYER_CRATE_MISMATCH`) |
+| `role` | `string` | Required | `"positive"` or `"negative"` |
+| `mode` | `string` | Required | `"fixture"` or `"quint-connect"` |
+| `negative_controls` | `string[]` | Required (non-empty) when `role == "positive"` | Each ID exists under `mbt-replays/<id>.json`, has `role == "negative"`, and shares the same `spec` (violations: `MISSING_NEGATIVE_CONTROL`, `INVALID_NEGATIVE_CONTROL_REF`) |
+| `package` / `manifest` | `string` | Exactly one required | Matches existing `scripts/mbt_test_selection.py` |
+| `target`, `test`, `job`, `step` | `string` | Required | `(package\|manifest, target, test)` is unique across all `mbt-replays/*.json` (violation: `DUPLICATE_REPLAY_TEST`). Function `test` exists in `source` (violation: `DEAD_REGISTRATION`) |
+| `fixture` / `fixtures` | `string` / `string[]` | Required when `mode == "fixture"` | All referenced paths exist (`fixture` for a single file, non-empty `fixtures` array for multiple) |
+| `generator` | `string` | Required when `mode == "fixture"` | Existing generator script path |
+| `target_files` | `string[]` | Optional | Explicit list of production source files covered by this replay (primarily used in `io-adaptor` to declare coverage; all paths must exist) |
+| `excluded_runs` | `object` | Optional | Every value is a non-empty reason string |
 
-### `layer` と `target_crate` の整合規則
+### `layer` and `target_crate` consistency rules
 
-- `layer == "domain"`: `target_crate` は `fraktor-actor-*-domain`（例: `fraktor-actor-kernel-domain`）でなければならない。
-- `layer == "io-adaptor"`: `target_crate` は `fraktor-actor-adaptor-*`（例: `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`）でなければならない。
-- `layer == "runtime"`: `target_crate` は上記 `domain`・`io-adaptor` に該当しない実在クレートまたは `tools/*` パッケージでなければならない。
+- `layer == "domain"`: `target_crate` must match `fraktor-actor-*-domain` (for example, `fraktor-actor-kernel-domain`).
+- `layer == "io-adaptor"`: `target_crate` must match `fraktor-actor-adaptor-*` (for example, `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`).
+- `layer == "runtime"`: `target_crate` must be an existing crate or `tools/*` package outside `domain` and `io-adaptor`.
 
-## 4. 除外許容の厳格条件（構造検証・機械判定）
+## 4. Strict exclusion rules (mechanical structural checks)
 
-### 4.1 `io-adaptor` 層の構造検証（自由記述の除外表を禁止）
+### 4.1 Structural check for `io-adaptor` (no free-form exclusion list)
 
-`crates/fraktor-actor-adaptor-std/src/` および `crates/fraktor-actor-adaptor-tokio/src/` 配下の非テスト本番 `.rs` ファイルについて、自由記述の除外リストは設けない。ゲートはコメントおよび `#[cfg(test)]` ブロックを除いたコード本体を走査し、以下の状態・並行プリミティブのいずれかを含むファイルを **MBT 必須ファイル** として機械判定する。
+Non-test production `.rs` files under `crates/fraktor-actor-adaptor-std/src/` and `crates/fraktor-actor-adaptor-tokio/src/` have no free-form exclusion list. The gate strips comments and `#[cfg(test)]` blocks, scans the code body, and mechanically marks any file containing any of the following state or concurrency primitives as **MBT-required**:
 
-- 同期・待機・通知: `Mutex`, `Condvar`, `Notify`, `Waker`, `thread::park`, `park_timeout`
-- アトミック操作: `Atomic*`（`AtomicBool`, `AtomicU8`, `AtomicU64`, `AtomicUsize` 等）
-- スレッド・並行タスク・チャネル: `thread::spawn`, `spawn_blocking`, `mpsc`
-- 可変キュー・ヒープ・スレッドローカル状態: `BinaryHeap`, `VecDeque`, `thread_local!`
-- リソース解放ライフサイクル: `impl Drop`（`core::ops::Drop`、`std::ops::Drop`、ジェネリック引数付きの実装も含む）
+- Synchronization, waiting, and notification: `Mutex`, `Condvar`, `Notify`, `Waker`, `thread::park`, `park_timeout`
+- Atomic operations: `Atomic*` (`AtomicBool`, `AtomicU8`, `AtomicU64`, `AtomicUsize`, and other atomic types)
+- Threads, concurrent tasks, and channels: `thread::spawn`, `spawn_blocking`, `mpsc`
+- Mutable queues, heaps, and thread-local state: `BinaryHeap`, `VecDeque`, `thread_local!`
+- Resource-release lifecycle: `impl Drop` (including `core::ops::Drop`, `std::ops::Drop`, and generic implementations)
 
-これらのプリミティブを含むファイルが、登録済み `layer: "io-adaptor"`（`role: "positive"`）の MBT 再生によってカバーされていない場合、構造逸脱（`IO_ADAPTOR_UNCOVERED_STATEFUL_FILE`）として落とす。
+If a file containing any of these primitives is not covered by a registered `layer: "io-adaptor"` (`role: "positive"`) MBT replay, the gate fails with `IO_ADAPTOR_UNCOVERED_STATEFUL_FILE`.
 
-カバーの成立は、該当 `target_crate` の登録済み `layer: "io-adaptor"` 正の再生エントリのいずれかが次のいずれかを満たすことで機械判定する。
+Coverage is satisfied mechanically when at least one registered positive `layer: "io-adaptor"` replay for the same `target_crate` meets any of these conditions:
 
-1. `target_files` に該当本番ファイルパスを明示している。
-2. 再生テスト `source` のファイル名ステムが `<本番ファイルステム>_mbt_test` または `<本番ファイルステム>_replay_test` に一致する。
-3. 再生テスト `source` が、該当本番ファイルで定義された `pub` / `pub(crate)` 型または関数を参照している。
+1. Lists the production file path explicitly in `target_files`.
+2. Has a replay test `source` filename stem matching `<production_stem>_mbt_test` or `<production_stem>_replay_test`.
+3. References a `pub` or `pub(crate)` type or function defined in that production file from the replay test `source`.
 
-`--io-adaptor` では、同一クレートの複数ファイルに同じステムや公開識別子がある場合、その名前だけではカバーと判定しない。曖昧な名前のファイルは `target_files` で明示できる。
+Under `--io-adaptor`, when multiple files in the same crate share a stem or public identifier, name matching alone does not establish coverage; use `target_files` to disambiguate.
 
-逆に、上記プリミティブを一切持たないファイル（モジュール宣言・re-export のみ、エラー型定義のみ、ステートレスな薄いファクトリ・純粋計算・OS FFI のみ）は自動的に MBT 対象外となる。
+Files containing none of the listed primitives (module wiring and re-exports, error types, stateless thin factories, pure functions, or OS FFI wrappers) are automatically exempt from MBT.
 
-### 4.2 ライブラリ `.qnt` およびツール入力 `.qnt` の機械判定
+### 4.2 Mechanical classification of library `.qnt` and tool-input `.qnt`
 
-- **ライブラリ `.qnt`**:
-  - 雑なファイル名除外リストではなく、次の 2 条件を **両方** 満たす `.qnt` だけをライブラリ `.qnt` と機械判定する。
-    1. 他の `.qnt` ファイルから `import ... from "..."` で参照されている。
-    2. 自身のファイル内に `run` 定義も `action` 定義も持たない（純粋な型・関数・定数ライブラリである）。
-  - 逆に、他から `import` されていても自身に `action` や `run` を持つ `.qnt`（例: `mailbox_selection.qnt`）は実行可能仕様として扱い、登録を必須とする。
-- **ツール入力 `.qnt`**:
-  - `mbt-replays` ではなく `scripts/` の専用検証スクリプトが直接入力として読み込む `.qnt`（例: `crates/fraktor-actor/specs/condition_one_clones.qnt`、`scripts/condition_one_clones_sections.py` および `scripts/condition_one_coverage.py` が参照）は、ツール入力としての非実行根拠（参照先スクリプトの実在）を確認したうえで `mbt-replays` 未登録対象から区別する。
+- **Library `.qnt`.**
+  - Instead of a filename exclusion list, a `.qnt` file is classified as a library only when **both** conditions hold:
+    1. Another `.qnt` file references it via `import ... from "..."`.
+    2. The file itself defines neither `run` nor `action` (pure types, functions, and constants).
+  - Conversely, a `.qnt` file that is imported elsewhere but also defines `action` or `run` (for example, `mailbox_selection.qnt`) is treated as an executable spec and requires registration.
+- **Tool-input `.qnt`.**
+  - Specs read directly by dedicated verification scripts under `scripts/` rather than `mbt-replays` (for example, `crates/fraktor-actor/specs/condition_one_clones.qnt`, read by `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py`) are distinguished from unregistered specs only after verifying that the referencing scripts exist.
 
-## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
+## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
 
-ゲート本体は `scripts/check_mbt_gate.py` に実装し、以下の違反コードを検出する（第 7 節の規則は同節に挙げる）。違反が 1 件でもあれば標準エラーへ `[<CODE>] <path>: <detail>` 形式で出力し、終了コード `1` で終了する。
+The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation codes below (Section 7 lists the trace-loading rules). On any violation, it prints `[<CODE>] <path>: <detail>` to stderr and exits with code `1`.
 
-| # | 違反コード | 検出内容 |
+| # | Violation code | Condition detected |
 |---|---|---|
-| 1 | `INVALID_LAYER` | `layer` が欠落、または `runtime` / `io-adaptor` / `domain` 以外の値 |
-| 2 | `LAYER_CRATE_MISMATCH` | `target_crate` が実在クレートでない、または `layer` と不整合 |
-| 3 | `MISSING_NEGATIVE_CONTROL` | `role: "positive"` なのに `negative_controls` が欠落または空 |
-| 4 | `INVALID_NEGATIVE_CONTROL_REF` | `negative_controls` の参照先が未存在、`role != "negative"`、または `spec` 不一致 |
-| 5 | `DEAD_REGISTRATION` | `mbt-replays` の `spec`/`source`/`fixture`/`fixtures`/`generator`/`test` 関数、`quint-verify` の `spec`、`ledger/mbt-targets` の `spec`/`replay`/`run` が実在しない |
-| 6 | `DUPLICATE_REPLAY_TEST` | `(package\|manifest, target, test)` の組が複数の `mbt-replays/*.json` で重複 |
-| 7 | `UNREGISTERED_MBT_FILE` | テスト関数を持つ `*mbt*.rs` / `*_replay_test.rs` が `mbt-replays/*.json` に未登録 |
-| 8 | `UNREGISTERED_QNT` | 実行可能 `.qnt`（ライブラリ `.qnt`・根拠付きツール入力 `.qnt` 除く）が `mbt-replays` または `quint-verify` に未登録 |
-| 9 | `STRAY_QNT_LOCATION` | `docs/` 配下など `crates/*/specs/`・`tools/*/specs/` 外に配置された `.qnt` |
-| 10 | `NO_PRODUCTION_CRATE_IMPORT` | 登録済み MBT テスト `source` が `crate::` または `fraktor_*` 本番クレートを一切 import しない |
-| 11 | `SWALLOWED_ACTION_WILDCARD` | 登録済み MBT テスト `source` 内に未知アクションを握り潰す `_ => {}` / `_ => Ok(())` / `_ => continue` がある |
-| 12 | `MISSING_STEP_VERIFICATION` | 登録済み MBT テスト `source` に `Driver` 実装もステップ反復（`for` / `while`）も存在しない |
-| 13 | `IO_ADAPTOR_UNCOVERED_STATEFUL_FILE` | `adaptor-std` / `adaptor-tokio` 配下で状態・並行プリミティブを持つ本番 `.rs` が `io-adaptor` MBT に未登録 |
-| 14 | `INVALID_SCHEMA` | `role` / `mode` の欠落・未知値、`package` と `manifest` の排他違反、または必須文字列フィールド（`spec`/`source`/`target`/`test`/`job`/`step`）の欠落・空文字 |
-| 15 | `SPEC_WITHOUT_POSITIVE_REPLAY` | 既定モードでは全再生登録で、対象の仕様に負の対照しかないと違反。`--io-adaptor` では対象の再生登録を調べ、負の対照がある仕様の正の再生に `layer: "io-adaptor"` を求める。共有仕様の runtime の正の再生は、このモードの正の再生に数えない |
-| 16 | `TARGET_REPLAY_SPEC_MISMATCH` | `--io-adaptor` の対象になった `ledger/mbt-targets` の `spec` と、指定された再生の `spec` が一致しない |
+| 1 | `INVALID_LAYER` | Missing `layer` or value other than `runtime`, `io-adaptor`, or `domain` |
+| 2 | `LAYER_CRATE_MISMATCH` | `target_crate` is not an existing crate or does not match `layer` |
+| 3 | `MISSING_NEGATIVE_CONTROL` | `role: "positive"` with missing or empty `negative_controls` |
+| 4 | `INVALID_NEGATIVE_CONTROL_REF` | Entry in `negative_controls` does not exist, has `role != "negative"`, or targets a different `spec` |
+| 5 | `DEAD_REGISTRATION` | Missing `spec`, `source`, `fixture`, `fixtures`, `generator`, or `test` function in `mbt-replays`; missing `spec` in `quint-verify`; or missing `spec`, `replay`, or `run` in `ledger/mbt-targets` |
+| 6 | `DUPLICATE_REPLAY_TEST` | Duplicate `(package\|manifest, target, test)` tuple across `mbt-replays/*.json` |
+| 7 | `UNREGISTERED_MBT_FILE` | `*mbt*.rs` or `*_replay_test.rs` containing test functions is not registered in `mbt-replays/*.json` |
+| 8 | `UNREGISTERED_QNT` | Executable `.qnt` (excluding library `.qnt` and verified tool-input `.qnt`) is missing from `mbt-replays` or `quint-verify` |
+| 9 | `STRAY_QNT_LOCATION` | `.qnt` placed outside `crates/*/specs/` or `tools/*/specs/` (such as under `docs/`) |
+| 10 | `NO_PRODUCTION_CRATE_IMPORT` | Registered MBT test `source` imports neither `crate::` nor any `fraktor_*` production crate |
+| 11 | `SWALLOWED_ACTION_WILDCARD` | Registered MBT test `source` swallows unknown actions via `_ => {}`, `_ => Ok(())`, or `_ => continue` |
+| 12 | `MISSING_STEP_VERIFICATION` | Registered MBT test `source` has neither a `Driver` implementation nor a step loop (`for`/`while`) |
+| 13 | `IO_ADAPTOR_UNCOVERED_STATEFUL_FILE` | Production `.rs` file under `adaptor-std` or `adaptor-tokio` with state or concurrency primitives lacks `io-adaptor` MBT coverage |
+| 14 | `INVALID_SCHEMA` | Missing or unknown `role`/`mode`, violation of `package` vs. `manifest` mutual exclusion, or missing/empty required string field (`spec`, `source`, `target`, `test`, `job`, `step`) |
+| 15 | `SPEC_WITHOUT_POSITIVE_REPLAY` | In default mode, a spec has only negative-control replays across all registrations. In `--io-adaptor`, a spec with negative controls must have a `layer: "io-adaptor"` positive replay; a `runtime` positive replay on a shared spec does not count |
+| 16 | `TARGET_REPLAY_SPEC_MISMATCH` | `spec` in a `ledger/mbt-targets` entry selected by `--io-adaptor` does not match the `spec` of its referenced replay |
 
-## 6. 段階適用（段 1 → 段 2 → 段 3）
+## 6. Phased rollout (Stage 1 -> Stage 2 -> Stage 3)
 
-- **段 1（`#2174`）**: 本定義文書・`scripts/check_mbt_gate.py`・Fail-First 負の対照単体テスト `scripts/check_mbt_gate_test.py` を導入し、`scripts/select_fast_gates.py` 経由で `check_fast_gates.sh` における単体テスト実行を必須化する。
-- **段 2（`#2175`）**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
-- **段 3（`#2176`）**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
+- **Stage 1 (`#2174`).** Introduce this specification, `scripts/check_mbt_gate.py`, and fail-first negative-control unit tests in `scripts/check_mbt_gate_test.py`, requiring unit-test execution in `check_fast_gates.sh` via `scripts/select_fast_gates.py`.
+- **Stage 2 (`#2175`).** Clean up existing registry debris (dead registrations, duplicates, `.qnt` files under `docs/design`, 30 unregistered files), migrate all `mbt-replays/*.json` to the extended schema in one wave, and enable unconditional `scripts/check_mbt_gate.py` in `scripts/check_fast_gates.sh`.
+- **Stage 3 (`#2176`).** Add `layer: "io-adaptor"` Quint specs, MBT replays, and negative controls for all stateful/concurrent files in `adaptor-tokio` and `adaptor-std`. Run `scripts/check_mbt_gate.py --io-adaptor` unconditionally in `scripts/check_fast_gates.sh` and drive `io-adaptor` violations to zero.
 
-`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。#2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
+`--io-adaptor` checks replays in that layer, their referenced negative controls, `.qnt`/MBT/stateful files under both adaptors, and `quint-verify/` and `ledger/mbt-targets/` entries pointing to them. The 6 Tokio specs in `crates/fraktor-actor/specs/` scheduled for relocation in #2574 are included regardless of replay registration.
 
-登録 3 ディレクトリの JSON 構文と、各ファイルの最上位がオブジェクトであることは両モードで調べる。台帳の参照先の実在と、対象層の再生が使う試験の重複は、全再生登録に照らして確認する。共有仕様に対する runtime の再生も、台帳が指定した仕様を再生するなら有効とする。
+Both modes validate JSON syntax and top-level object structure across all three registry directories. Ledger target existence and duplicate-test checks for targeted replays are evaluated against all replay registrations. A `runtime` replay for a shared spec counts as valid if it replays the spec named by the ledger.
 
-## 7. トレース読み込みと負の対照の規則（`#2306`）
+## 7. Trace-loading and negative-control rules (`#2306`)
 
-第 2 節の原則 2・4 を、登録の宣言ではなく MBT ソースの中身で確かめる規則を `scripts/check_mbt_gate_traces.py` に置く。既定の `python3 scripts/check_mbt_gate.py` に含まれ、`--trace-rules` を付けるとこの規則だけを流す。
+Rules that verify Principles 2 and 4 against MBT source code rather than registry metadata live in `scripts/check_mbt_gate_traces.py`. They run as part of default `python3 scripts/check_mbt_gate.py`, or standalone with `--trace-rules`.
 
-| 違反コード | 検出内容 |
+| Violation code | Condition detected |
 |---|---|
-| `TRACE_NOT_LOADED` | `mbt-replays/*.json` の再生について、`source` が無い、または登録の `test` が source の関数として解決できない（マクロの本体の中など。ファイル全体では代えない）、または登録の `test` から呼ぶ関数と定数のどこでも、登録の `fixture`/`fixtures` を `include_str!`・`read_to_string`・`fs::read`・`File::open` の引数として読んでいない。引数は Rust のリテラルを復号し、定数と `use ... as` の別名をたどり、パスを解決して登録のパスと比べる（ファイル名だけでは比べない。負の対照の `NEGATIVE_CONTROL_MISSING_TRACE` と同じ読み方）。`mode: quint-connect` の再生（fixture を持たない）は、`.json` の読み込みでは代えられず、登録の test から quint-connect の runner（`run_test`・`run_mbt` などの補助）を呼ばず、登録の test 自身に `#[quint_run]`/`#[quint_test]`（`use ... as` の別名を解決した名前で見る）も無い。文字列や未使用の import の `quint_connect` は数えない |
-| `MBT_FILE_WITHOUT_TRACE` | テスト関数を持つ `*mbt*.rs` / `*_replay_test.rs` が、関数か定数のどこにも `.json` を引数にした `include_str!`・ファイル読み込みを持たず、quint-connect の runner の呼び出しも `#[quint_run]`/`#[quint_test]` も無い（登録の有無を問わない。引数の読み方は `TRACE_NOT_LOADED` と同じ） |
-| `SPEC_WITHOUT_NEGATIVE_CONTROL` | 負でない再生を持つ `spec` に、`role: "negative"` の再生が無い。`negative_controls` に名指されるだけでは数えない（正の再生が自分や別の正の再生を名指して通るのを防ぐ） |
-| `INVALID_TRACE_BASELINE` | ベースラインの行に既知の `code`・`path`・`#N` 形式の `issue` が無い、導入時に無かった issue を書いた、行数が上限（`BASELINE_CEILING`）を超えた、または base のコミットのベースラインに無い `(code, path)` の行を足した |
+| `TRACE_NOT_LOADED` | For a replay in `mbt-replays/*.json`: `source` is missing, registered `test` cannot be resolved as a function in `source` (for example, hidden inside a macro body; scanning the whole file does not substitute), or neither `test` nor any helper function or constant it calls loads the registered `fixture`/`fixtures` via `include_str!`, `read_to_string`, `fs::read`, or `File::open`. Arguments decode Rust string literals, follow constants and `use ... as` aliases, and resolve full paths to compare against the registered path (matching filenames alone is insufficient, matching `NEGATIVE_CONTROL_MISSING_TRACE`). For `mode: quint-connect` (no fixtures), loading `.json` does not substitute; the registered `test` must call a `quint-connect` runner (such as `run_test` or `run_mbt`) or carry `#[quint_run]`/`#[quint_test]` (resolved through `use ... as` aliases). String literals and unused `quint_connect` imports do not count |
+| `MBT_FILE_WITHOUT_TRACE` | Any `*mbt*.rs` or `*_replay_test.rs` with test functions (registered or not) has neither an `include_str!`/file read taking a `.json` argument in any function or constant nor a `quint-connect` runner call or `#[quint_run]`/`#[quint_test]` attribute (uses the same argument resolution as `TRACE_NOT_LOADED`) |
+| `SPEC_WITHOUT_NEGATIVE_CONTROL` | A `spec` with a non-negative replay has no `role: "negative"` replay. Merely appearing in `negative_controls` does not count (prevents a positive replay from citing itself or another positive replay) |
+| `INVALID_TRACE_BASELINE` | A baseline row lacks a known `code`, `path`, or `#N` `issue`; names an issue not allowed at introduction; exceeds `BASELINE_CEILING`; or adds a `(code, path)` row absent from the base commit's baseline |
 
-既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue（段 4〜11 の `#1889`・`#1891`・`#1893`・`#1895`・`#1896`・`#1898`・`#1900`・`#1901`、旧スキーマの `#2175`）を書く。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
+Known violations live one per line in `scripts/mbt-trace-gate-baseline.json`, each citing its remediation issue (stages 4-11: `#1889`, `#1891`, `#1893`, `#1895`, `#1896`, `#1898`, `#1900`, `#1901`; legacy schema `#2175`). Any violation outside the baseline fails the gate. Resolved baseline entries are reported as `[STALE_TRACE_BASELINE]` without failing, so earlier PRs fixing known violations do not break `main`. The baseline can only shrink: adding a row absent from the base commit fails (including swapping one removed row for one new violation). `BASELINE_CEILING` and allowed `BASELINE_ISSUES` are pinned in `scripts/check_mbt_gate_traces.py`; raising the ceiling or adding issues counts as adding an exclusion and requires human judgment.
 
-負の対照が正の再生と同じ fixture を読むことは違反にしない。壊した実装で正のトレースを再生して食い違いを確かめる形（例：`tokio-*-controls`）は正当な負の対照である。
+A negative control reading the same fixture as a positive replay is valid. Replaying positive traces against a broken implementation to verify divergence (for example, `tokio-*-controls`) is a legitimate negative control.
 
-`scripts/check_mbt_gate_traces_test.py` が合成リポジトリでの Fail-First（トレースを読まない MBT の追加、fixture の読み込みの削除、コメントだけの言及、負の対照の削除・正への付け替え、ベースラインの扱い）と、実リポジトリでベースライン外の違反が 0 件であることを確かめる。後者は fast gates の python ゲートで毎回流れる。
+`scripts/check_mbt_gate_traces_test.py` verifies fail-first behavior on synthetic repositories (adding a trace-less MBT, removing fixture loads, comment-only mentions, removing or flipping negative controls, baseline handling) and confirms zero non-baseline violations on the real repository. The latter runs in every fast-gates Python check.
 
-`--io-adaptor` はこの節の診断を対象の再生・仕様・アダプタ配下のファイルに絞る。ベースライン自体の検査と全層のトレース検査は `scripts/check_mbt_gate_traces_test.py` と `--trace-rules` が担う。
+`--io-adaptor` scopes Section 7 diagnostics to the targeted replays, specs, and adaptor files. Baseline integrity and full-layer trace checks are handled by `scripts/check_mbt_gate_traces_test.py` and `--trace-rules`.

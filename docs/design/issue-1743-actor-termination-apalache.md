@@ -1,124 +1,126 @@
-# 設計：actor_termination.qnt を Apalache の登録の対象外にする（#1743）
+# Design: exempting `actor_termination.qnt` from Apalache registration (#1743)
 
-[Issue #1743](https://github.com/fraktor-io/fraktor-rs/issues/1743) の結論の記録である。
+English | [日本語](./issue-1743-actor-termination-apalache.ja.md)
 
-次の 2 本は `quint-verify/` に登録せず、Apalache の有界モデル検査にはかけない。
+This document records the decision for [Issue #1743](https://github.com/fraktor-io/fraktor-rs/issues/1743).
 
-- `crates/fraktor-actor/specs/actor_termination.qnt`（モデル、約 88KB）
-- `crates/fraktor-actor/specs/actor_termination_tests.qnt`（`quint test` の 113 本の run）
+The following two specs are not registered under `quint-verify/` and are not run through Apalache bounded model checking:
 
-案 D では、統合モデルを残し、下の「代わりに受け持つ検証」で CI がこの仕様を検査する。
+- `crates/fraktor-actor/specs/actor_termination.qnt` (model, about 88KB)
+- `crates/fraktor-actor/specs/actor_termination_tests.qnt` (113 `quint test` runs)
 
-`scripts/check_mbt_gate_scan.py` の `APALACHE_EXEMPT_QNT_SPECS` は、この 2 本の `quint-verify/` の未登録を `UNREGISTERED_QNT` から外す。外れるのは、この文書が実在してそれぞれのパスを書いている間だけである。
+Under Option D, the integrated model stays intact and CI verifies it through the substitute checks listed below.
 
-## なぜ Apalache にかけないか
+`APALACHE_EXEMPT_QNT_SPECS` in `scripts/check_mbt_gate_scan.py` exempts these two files from `UNREGISTERED_QNT` for `quint-verify/`. Each spec is exempt independently only while this document exists and cites that spec's path.
 
-1 仕様の目安は 60 秒で、48 秒（目安の 80%）を超えると警告が出る。この仕様は、どう分けても、どう表し直しても、どの状態から始めても、48 秒に収まらなかった。
+## Why Apalache is not used
 
-実測の条件は次のとおり。
+The target budget per spec is 60 seconds, with a warning at 48 seconds (80% of the budget). Regardless of how this spec was split, rewritten, or initialized, it did not fit within 48 seconds.
 
-- Apalache 0.62.4、Quint 0.35.0
-- DGX Spark のコンテナ（メモリの上限 8GiB）
-- `--invariant=invariant`（45 個の検証条件）
-- 実測日は 2026-12-11
-- メモリはコンテナの cgroup の `memory.peak` で測った
+Measurement setup:
 
-### 1 本のまま
+- Apalache 0.62.4, Quint 0.35.0
+- DGX Spark container (8GiB memory limit)
+- `--invariant=invariant` (45 invariant conditions)
+- Measured on 2026-12-11
+- Memory measured from container cgroup `memory.peak`
 
-| 構成 | 深さ | 時間 | 内訳 |
+### Unmodified single spec
+
+| Configuration | Depth | Time | Breakdown |
 |:---|:---|:---|:---|
-| `actor_termination` の `init`・`step` | 1 | 106.9 秒 | 型検査（Snowcat）約 30 秒、`runSys` の遷移 1 本の符号化 48.6 秒 |
-| 同じ `step` の `mode` を literal の `Fixed` にしたもの | 1 | 79.8 秒 | `runSys` の遷移 23.4 秒 |
-| `actor_termination` の `init`・`step` | 5 | 300 秒の打ち切り | — |
+| `init` and `step` of `actor_termination` | 1 | 106.9 s | Type checking (Snowcat) ~30 s, encoding one `runSys` transition 48.6 s |
+| Same `step` with `mode` fixed to literal `Fixed` | 1 | 79.8 s | `runSys` transition 23.4 s |
+| `init` and `step` of `actor_termination` | 5 | 300 s timeout | n/a |
 
-費用の中心は 2 つある。1 つ目は、型検査に渡る式の量である。2 つ目は、4 アクター × 約 30 欄のレコードの map を `updA` のたびに書き換える遷移の符号化で、深さに応じて膨らむ。`step` から届かない演算子は Apalache に渡らない。spawn・send・stop・tellRest だけを持つ `step` は、深さ 1 で 21.5 秒だった。
+Two costs dominate. First is the expression volume passed to type checking. Second is encoding transitions that rewrite a map of 4 actors by about 30 record fields on every `updA`, which grows with depth. Operators unreachable from `step` are not passed to Apalache; a `step` containing only `spawn`, `send`, `stop`, and `tellRest` took 21.5 seconds at depth 1.
 
-### 案 A：責務ごとに分ける
+### Option A: split by responsibility
 
-モデルを import し、`step` が呼ぶメッセージ種別を絞った仕様を作った。
+Created specs that import the model and narrow the message types invoked by `step`:
 
-- life：Create・Terminate・ChildTerm。失敗は起きない
-- decide：Create・Failed・Suspend・Resume と receive の失敗
-- restart：Recreate・Terminate・ChildTerm・SupervisorStop・SelfStopAfterRestart と receive の失敗
+- `life`: `Create`, `Terminate`, `ChildTerm` (no failures)
+- `decide`: `Create`, `Failed`, `Suspend`, `Resume`, and `receive` failures
+- `restart`: `Recreate`, `Terminate`, `ChildTerm`, `SupervisorStop`, `SelfStopAfterRestart`, and `receive` failures
 
-初期状態は 2 通り試した。1 つはモデルの `init`、もう 1 つは p・c1・c2・g が Alive の木を組み終えた状態である。
+Tested two initial states: the model's `init`, and a prebuilt tree where `p`, `c1`, `c2`, and `g` are already `Alive`.
 
-| 分割 | 初期状態 | 深さ 2 | 深さ 3 |
+| Split | Initial state | Depth 2 | Depth 3 |
 |:---|:---|:---|:---|
-| life | init | 58.5 秒・2.12GiB | 217 秒・3.05GiB |
-| life | 組み終えた木 | 48.8 秒・2.04GiB | 376 秒・2.62GiB |
-| decide | init | 141 秒・4.34GiB | 未測定 |
-| decide | 組み終えた木 | 81 秒・2.98GiB | 528 秒・4.72GiB |
-| restart | init | 156 秒・7.94GiB | 未測定 |
-| restart | 組み終えた木 | 151 秒・5.07GiB | 8GiB を超えて OOM |
+| `life` | `init` | 58.5 s, 2.12GiB | 217 s, 3.05GiB |
+| `life` | Prebuilt tree | 48.8 s, 2.04GiB | 376 s, 2.62GiB |
+| `decide` | `init` | 141 s, 4.34GiB | Not measured |
+| `decide` | Prebuilt tree | 81 s, 2.98GiB | 528 s, 4.72GiB |
+| `restart` | `init` | 156 s, 7.94GiB | Not measured |
+| `restart` | Prebuilt tree | 151 s, 5.07GiB | OOM over 8GiB |
 
-深さ 2 でも 48 秒に収まる分割は無かった。メッセージ種別をすべて持つ分割は、qualified import の下で Quint の flattening が内部エラー（QNT404）になり、測れなかった。
+No split fit within 48 seconds even at depth 2. A split keeping all message types hit an internal Quint flattening error (`QNT404`) under qualified imports and could not be measured.
 
-深さ 3 までに SupervisorStop・SelfStopAfterRestart・unwind はどの分割にも届かない。1 本のままの仕様の深さ 5 でも届かない（`quint run`、10 万本）。
+`SupervisorStop`, `SelfStopAfterRestart`, and `unwind` are not reached by depth 3 in any split, nor by depth 5 in the full spec (`quint run`, 100,000 traces).
 
-### 案 B：actors の map を表し直す
+### Option B: rewrite the `actors` map
 
-`actor_termination.qnt` が `actors` に触れるのは、`act`・`updA`・`init` の 3 か所だけである。そこで写しを 2 つ作った。
+`actor_termination.qnt` accesses `actors` in only 3 places (`act`, `updA`, `init`). Built two alternative representations:
 
-- R1：アクターごとの Actor のレコード
-- R2：アクター × 欄ごとの 4 × 28 本の欄
+- `R1`: one `Actor` record per actor
+- `R2`: 4 x 28 flat fields (actor by field)
 
-どちらの写しでも `quint test` の 109 本は通った。測ったのは、spawn と Create の処理だけの分割の深さ 3 である。
+Both copies passed 109 `quint test` runs. Measured depth 3 on a split containing only `spawn` and `Create`:
 
-| 表し方 | 時間 | メモリのピーク |
+| Representation | Time | Peak memory |
 |:---|:---|:---|
-| 今の map | 162.2 秒 | 2.71GiB |
-| R1 | 156.5 秒 | 3.36GiB |
-| R2 | 状態 2 で OOM | 8GiB 超 |
+| Current map | 162.2 s | 2.71GiB |
+| `R1` | 156.5 s | 3.36GiB |
+| `R2` | OOM at state 2 | Over 8GiB |
 
-R1 は 4% しか縮まず、半分には届かなかった。
+`R1` saved only 4%, nowhere near half.
 
-### 案 C：quint test が固定した状態から 1 歩
+### Option C: one step from a concrete `quint test` state
 
-`quint test` の run が通る具体的な状態を literal の初期状態にし、モデルの `step` を 1 歩だけ検査した。親の postRestart が失敗して SupervisorStop(ROOT) が積まれた状態（P2）の深さ 1 は、245.9 秒・8.00GiB（コンテナの上限）で `[ok]` になった。目安の約 5 倍である。
+Set a concrete state reached by a passing `quint test` run as a literal initial state and checked one step of `step`. Starting from state `P2` (parent `postRestart` failed and `SupervisorStop(ROOT)` is queued), depth 1 returned `[ok]` in 245.9 seconds and 8.00GiB (the container limit), roughly 5x the budget.
 
-## 代わりに受け持つ検証
+## Substitute verification
 
-どれも CI の必須の経路で流れる。
+All substitute checks run on required CI paths.
 
-| 検証 | 中身 | CI で流れる所 |
+| Verification | Contents | Where CI runs it |
 |:---|:---|:---|
-| `quint test` | `actor_termination.qnt` の smoke run 1 本と、`actor_termination_tests.qnt` の 113 本。後者にはフックの中と外で同名の子を作る別々の run（#1733）や、壊したモードで不変条件が破れることを確かめる run がある | `ci.yml` の `quint` ジョブの specs の段（`scripts/quint-check-specs.sh`）。件数が run の数と違えば落ちる |
-| `quint run` の正の対照 | 2 仕様をそれぞれ `--invariant=invariant --max-steps=20` で検査する。1 仕様あたり 10000 サンプルを分割間で分ける | 同じ段（`scripts/quint-check-specs.sh`） |
-| `quint run` の負の対照 | `scripts/quint_actor_termination_evidence.py` の壊した写しのうち、不変条件を破るべき 9 本。seed を固定し、それぞれ `[violation]` を求める。反例（`--mbt` の ITF）に、仕様から外れる最初の歩み、つまり写しが変えた action（`runSysMode`・`receiveMode`・`stopMode`）でその写しの差が出る歩み（例：子の終了を待ち始めた actor の suspend が増えない、閉じたメールボックスにシステムメッセージが積まれる）があることも照合し、無ければ退けたと数えない。同じ組（action と差）を、元の仕様の `quint run` 100 本が 1 歩も取らないことも確かめる | 同じジョブの mutants の段の `quint mutants of actor_termination.qnt`（`scripts/quint_actor_termination_mutants.py`） |
-| fixture と仕様の一致 | `scripts/quint_fixtures/actor_termination.py` の run と 25 個の Mutant から、正の fixture 1 本と負の fixture 25 本を作り直す | 同じジョブの fixtures の段（`scripts/quint_run_fixtures.py --check`） |
-| 1:1 の Rust の MBT | `mbt-replays/actor-termination.json`（正）、`mbt-replays/actor-termination-mutants.json` と `mbt-replays/actor-termination-release-name-after-hook.json`（負）。kernel の実系で再生し、名前をフックの後で解放する変異はフックのステップで退ける | `kernel-no-std` ジョブ。今回と同様に `crates/fraktor-actor/tests/*` の fixture を変えた PR と main への push で流れ、`MBT replays are selected` が試験の選択を確かめる |
+| `quint test` | 1 smoke run in `actor_termination.qnt` and 113 runs in `actor_termination_tests.qnt`, including separate runs creating same-named children inside and outside hooks (#1733) and runs verifying invariant violations in broken modes | `specs` stage of the `quint` job in `ci.yml` (`scripts/quint-check-specs.sh`); fails if the count differs from the number of runs |
+| `quint run` positive control | Checks both specs with `--invariant=invariant --max-steps=20`, dividing 10,000 samples per spec across shards | Same stage (`scripts/quint-check-specs.sh`) |
+| `quint run` negative controls | 9 broken copies from `scripts/quint_actor_termination_evidence.py` that must break the invariant. Fixes the seed and requires `[violation]` for each. Also verifies that the counterexample (`--mbt` ITF) contains the first diverging step where the mutated action (`runSysMode`, `receiveMode`, `stopMode`) produces the expected delta (for example, `suspend` does not increment when an actor starts awaiting child termination, or a system message is queued into a closed mailbox), and confirms 100 `quint run` traces of the unmodified spec never take that `(action, delta)` pair | `quint mutants of actor_termination.qnt` in the `mutants` stage of the same job (`scripts/quint_actor_termination_mutants.py`) |
+| Fixture and spec parity | Regenerates 1 positive fixture and 25 negative fixtures from the runs and 25 mutants in `scripts/quint_fixtures/actor_termination.py` | `fixtures` stage of the same job (`scripts/quint_run_fixtures.py --check`) |
+| 1:1 Rust MBT | `mbt-replays/actor-termination.json` (positive), `mbt-replays/actor-termination-mutants.json` and `mbt-replays/actor-termination-release-name-after-hook.json` (negative). Replays on the real kernel and rejects the delayed-name-release mutant at the hook step | `kernel-no-std` job; runs on PRs changing `crates/fraktor-actor/tests/*` fixtures and pushes to `main`, with `MBT replays are selected` confirming test selection |
 
-`quint` ジョブの specs・fixtures・mutants の段は、仕様の入力（`.qnt`・fixture・登録・`scripts/quint*`）を変えた PR とマージグループで流れる（`scripts/ci_quint_parts.py`）。main への push では、すべての段が流れる。mutants の段（上限 5 分）は、specs の段が上限 20 分に近いので（2026-12-11 の main への push の ubuntu-latest で 18.4 分と、20 分での時間切れ 2 回。2026-12-10 のマージグループでも時間切れ 2 回、#2333）、この検査と `quint_condition_one_mutants.py` のために分けた。
+The `specs`, `fixtures`, and `mutants` stages of the `quint` job run on PRs and merge groups that modify spec inputs (`.qnt`, fixtures, registries, `scripts/quint*`) per `scripts/ci_quint_parts.py`, and all stages run on pushes to `main`. The `mutants` stage (5-minute limit) was split out for this check and `quint_condition_one_mutants.py` because the `specs` stage approached its 20-minute limit (18.4 minutes on `ubuntu-latest` for a 2026-12-11 `main` push, two 20-minute timeouts, and two timeouts in the 2026-12-10 merge group, #2333).
 
-## 個々の要素を Apalache で受け持つ登録済みの仕様
+## Registered focused specs covering individual components in Apalache
 
-`actor_termination.qnt` は、停止・監督・watch を 1 つの木にまとめた統合の仕様である。その要素のそれぞれは、次の焦点の仕様が `quint-verify/` に登録され、Apalache で検査されている。
+`actor_termination.qnt` combines stopping, supervision, and watch in a single actor tree. Each component is individually registered in `quint-verify/` and checked by Apalache in the following focused specs:
 
-| 仕様 | 受け持つ要素 | max_steps／full |
+| Spec | Covered behavior | `max_steps` / `full` |
 |:---|:---|:---|
-| `system_termination` | 個々の停止と系の終了が共有する finish、ガーディアンの失敗による終了 | 6／8 |
-| `termination_callback_end` | 終了の callback が始める系の終了と、その callback を待つこと | 5／6 |
-| `termination_drive_handoff` | pool の上の系の通常の終了を、どの文脈が進めるか | 12／14 |
-| `death_watch` | Watch・Unwatch・DeathWatchNotification、停止の T1 の unwatch、T4 の親を先にする通知 | 5／6 |
-| `bounded_death_watch` | 満杯のメールボックスが Terminated を断るとき | 5／8 |
-| `child_terminated_siblings` | 親の child-terminated のフックが受け取る子 | 5／8 |
-| `constructor_children` | 名前の予約、再作成と停止が子の終わりを待つこと | 5／8 |
-| `child_order` | 2 人の子への親の判断の順 | 2／2 |
-| `supervisor_strategy` | OneForOne・AllForOne、一時的な停止、再起動のフックの順、入れ子の一括の再起動 | 4／5 |
-| `post_restart_supervision` | postRestart の失敗、G2 の待ちと Suspend・Recreate の組、systemInvoke の中の replay | 5／8 |
-| `escalate_supervision` | 監督者が判断を公開すること、エスカレートの原因、/user の戦略が最上位の終わりを知ること | 3／5 |
-| `death_pact_supervision` | 扱われない Terminated（DeathPactException と既定の Stop） | 5／8 |
-| `actor_error_supervision` | ActorError と panic の失敗の経路の合流 | 6／8 |
-| `stash_unstash_failure` | unstash 中の失敗で PostStop・PreRestart を送る相手 | 8／10 |
-| `monitor_watch_termination` | stream の Flow.monitor と watchTermination の終わり | 6／8 |
+| `system_termination` | Shared `finish` across individual stop and system termination, termination on guardian failure | 6 / 8 |
+| `termination_callback_end` | System termination initiated by a termination callback and awaiting that callback | 5 / 6 |
+| `termination_drive_handoff` | Which context drives normal termination of a system running on a pool | 12 / 14 |
+| `death_watch` | `Watch`, `Unwatch`, `DeathWatchNotification`, T1 unwatch on stop, T4 parent-first notification | 5 / 6 |
+| `bounded_death_watch` | Bounded mailbox rejecting `Terminated` when full | 5 / 8 |
+| `child_terminated_siblings` | Which child the parent's `child-terminated` hook receives | 5 / 8 |
+| `constructor_children` | Name reservation, recreate and stop awaiting child completion | 5 / 8 |
+| `child_order` | Parent decision ordering across two children | 2 / 2 |
+| `supervisor_strategy` | `OneForOne`, `AllForOne`, temporary suspension, restart hook order, nested bulk restart | 4 / 5 |
+| `post_restart_supervision` | `postRestart` failure, G2 wait with `Suspend`/`Recreate` pair, replay inside `systemInvoke` | 5 / 8 |
+| `escalate_supervision` | Supervisor publishing decisions, escalation causes, `/user` strategy observing top-level termination | 3 / 5 |
+| `death_pact_supervision` | Unhandled `Terminated` (`DeathPactException` and default `Stop`) | 5 / 8 |
+| `actor_error_supervision` | Convergence of `ActorError` and panic failure paths | 6 / 8 |
+| `stash_unstash_failure` | Recipients of `PostStop` and `PreRestart` on failure during unstash | 8 / 10 |
+| `monitor_watch_termination` | Stream `Flow.monitor` and `watchTermination` completion | 6 / 8 |
 
-## 範囲と限界
+## Scope and limitations
 
-- Apalache の網羅は、上の焦点の仕様のそれぞれの中に限られる。この 2 本の状態空間（4 アクターの木で停止・監督・watch が交わるところ）を、有界の深さまで網羅する検査は無い。
-- `quint test` は smoke run 1 本と 113 本の名前付き run で、選んだ経路を固定する。`quint run` は各仕様で 20 歩・1 万本を乱数で選ぶ。
-- 1:1 の MBT は、正の fixture の 26 run と負の fixture の経路を実系で確かめる。同名の子の再生成では、`handleChildTerminated` で新しい参照が得られたことと、名前の解放を遅らせた変異が最初に異なるステップを照合する。`runChildTermWithRespawn`（フックの中での同名の子の生成）は通常の `step` からは選ばれず、`quint run` の乱数の経路には現れない。この手は名前付きの run と、その fixture の MBT が受け持つ。
+- Apalache exhaustive checking is limited to each focused spec above. No bounded exhaustive check covers the combined state space of these two files (where stopping, supervision, and watch intersect in a 4-actor tree).
+- `quint test` fixes selected paths through 1 smoke run and 113 named runs. `quint run` samples 10,000 random traces of 20 steps per spec.
+- 1:1 MBT verifies the 26 positive fixture runs and the negative fixture paths on the real system. For respawning a child with the same name, it checks that `handleChildTerminated` yields a new reference and that the delayed-name-release mutant diverges at the first expected step. `runChildTermWithRespawn` (creating a same-named child inside the hook) is not picked by the normal `step`, so it does not appear in random `quint run` traces; it is covered by named runs and their fixture MBT.
 
-## 再評価の条件
+## Conditions for re-evaluation
 
-Quint・Apalache か Veil のバックエンドが速くなって予算に収まる場合、または個々の仕様では拾えない横断の不変条件が出た場合は、`actor_termination.qnt` を縮めずに、専用の焦点の仕様を足す。
+If Quint, Apalache, or a Veil backend becomes fast enough to fit within budget, or if a cross-cutting invariant emerges that focused specs cannot capture, add a dedicated focused spec rather than shrinking `actor_termination.qnt`.

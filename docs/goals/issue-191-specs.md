@@ -1,108 +1,110 @@
-# ゴール G0issue191：DeadLetterSuspensionSpec と DeadLetterSupressionSpec
+# Goal G0issue191: DeadLetterSuspensionSpec and DeadLetterSupressionSpec
 
-状態：**green**（2 ノード）。DeadLetterSuspensionSpec は 1 件、DeadLetterSupressionSpec は 2 件を移植し、全件が通っている。除外はない。
+English | [日本語](issue-191-specs.ja.md)
 
-[Issue #191](https://github.com/fraktor-io/fraktor-rs/issues/191)。原典は Pekko v2.0.0（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）。TAKT は使っていない。設計は [docs/design/issue-191-specs.md](../design/issue-191-specs.md) にあり、設計の独立レビュー（高 3・中 8・低 8）と再レビュー（低 7）の指摘の扱いは、設計の §9 と §10 に記録した。
+Status: **green** (2 nodes). 1 case in `DeadLetterSuspensionSpec` and 2 cases in `DeadLetterSupressionSpec` were ported and all pass, with 0 exclusions.
 
-## 対象ノード
+[Issue #191](https://github.com/fraktor-io/fraktor-rs/issues/191). Upstream is Pekko v2.0.0 (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`). Implemented without TAKT. The design is in [docs/design/issue-191-specs.md](../design/issue-191-specs.md), with independent design review findings (3 high, 8 medium, 8 low) and re-review findings (7 low) recorded in sections 9 and 10 of that document.
 
-| id | Rust | 原典のケース数 | 状態 |
+## Target Nodes
+
+| id | Rust | Upstream cases | Status |
 |:---|:---|---:|:---|
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs` | 1 | green（1/1/1） |
-| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_supression_spec.rs` | 2 | green（2/2/2） |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSuspensionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_suspension_spec.rs` | 1 | green (1/1/1) |
+| `actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala` | `crates/fraktor-actor/tests/dead_letter_supression_spec.rs` | 2 | green (2/2/2) |
 
-ケースの数は v2.0.0 の原典で数えた。台帳の近似値（SupressionSpec は 0 と誤っていた）は使っていない。
+Case counts were counted directly from the v2.0.0 upstream files rather than using ledger approximations (`SupressionSpec` was erroneously listed as 0).
 
-ConsistencySpec は、このゴールには含めていない。fraktor の `ActorSystem` は `!Send` で、1 つのシステムを複数のスレッドで回せないため、「アクターが 2 つ以上のスレッドで同時に動く」という green の条件を満たせない。オーナー判断で #191 から外して未移植のまま後回しにし、[Issue #235](https://github.com/fraktor-io/fraktor-rs/issues/235) に分け、複数スレッドの実行器の設計（[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)）の後に置いた。台帳の ConsistencySpec ノードは `unported` のまま変えていない。理由の詳細は設計の §1 にある。
+`ConsistencySpec` is excluded from this goal. Because fraktor's `ActorSystem` is `!Send` and cannot drive one system across multiple threads, it cannot satisfy the green condition of actors executing concurrently on two or more threads. By owner decision, it was removed from #191, left unported, split into [Issue #235](https://github.com/fraktor-io/fraktor-rs/issues/235), and sequenced after multi-threaded executor design ([Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)). The `ConsistencySpec` ledger node remains `unported`. Full rationale is in design section 1.
 
-## 何を変えたか
+## What changed
 
-すべて `crates/fraktor-actor` と `crates/fraktor-testkit` である。設計の §3 の不変条件（配送 D1〜D7、リスナー L1〜L7）に沿って実装した。
+All changes are in `crates/fraktor-actor` and `crates/fraktor-testkit`, following the invariants in design section 3 (delivery D1 through D7, listener L1 through L7):
 
-- dead letter の型（新規）：`DeadLetter`、`SuppressedDeadLetter`、`Dropped`、`AllDeadLetters`（チャンネルの目印と `AnyDeadLetter` のビュー）、抑制の目印トレイト `DeadLetterSuppression`、`DeadLetterSettings` と `DeadLetterLogLimit`。
-- 振り分け（新規）：`DeadLettersShared` が抑制の集合（`BTreeSet<TypeId>`、no_std）とバスへの弱い参照を持ち、配送できない封筒、deadLetters 宛ての配送、解決できない宛先を、設計の規則どおりに振り分ける。停止したアクター宛ての `DeadLetter` は D7 により捨て、バスへ流さない（原典 `Mailboxes.scala` の 69〜71 行）。
-- リスナー（新規）：`DeadLetterListener` が、原典 `DeadLetterListener.scala` の文面（`PrettyDuration` の書式、再開の文面、期限の厳密な比較を含む）でログを出し、上限で止め、期限の後に再開して数え直す。状態は `Arc<spin::Mutex<…>>` で持ち、`Send + Sync` の境界を通る。
-- `ActorSelection`（新規）：封筒で送り、配送のときにセルと関数参照の両方へ解決する。生成時点で共有境界と宛先の参照を取り、`tell` では executor を借りない。
-- executor と `ActorSystem`：deadLetters のハンドラが共有状態経由でバスへ出し、セルが無い封筒と stash／queue の残りを `DeadLetter` に包んで deadLetters へ送る。`ActorSystem` は 4 つの dead letter クラスを `AllDeadLetters` の子として宣言し、`register_dead_letter_suppression`、`start_dead_letter_listener`、`actor_selection` を足した。
-- testkit：`EventFilter::info()` と `.start(prefix)` を足した（Info レベルの接頭辞一致）。
+- Dead letter types (new): `DeadLetter`, `SuppressedDeadLetter`, `Dropped`, `AllDeadLetters` (channel marker and `AnyDeadLetter` view), suppression marker trait `DeadLetterSuppression`, `DeadLetterSettings`, and `DeadLetterLogLimit`.
+- Routing (new): `DeadLettersShared` holds the suppression set (`BTreeSet<TypeId>`, `no_std`) and a weak reference to the event bus, routing undeliverable envelopes, messages sent directly to `deadLetters`, and unresolved selections according to design rules. Under D7, `DeadLetter` envelopes addressed to a stopped actor are dropped rather than published to the bus (matching upstream `Mailboxes.scala` lines 69-71).
+- Listener (new): `DeadLetterListener` logs messages matching upstream `DeadLetterListener.scala` wording (including `PrettyDuration` formatting, resume wording, and strict deadline comparison), suspends at the limit, and resumes with reset counters after the suspension period. State is held in `Arc<spin::Mutex<...>>` to cross `Send + Sync` boundaries.
+- `ActorSelection` (new): sends envelopes and resolves to both actor cells and function refs at delivery time. Captures the shared boundary and target path at creation so `tell` does not borrow the executor.
+- Executor and `ActorSystem`: the `deadLetters` handler publishes to the bus through shared state; envelopes with no cell and leftover stash/queue entries are wrapped in `DeadLetter` and sent to `deadLetters`. `ActorSystem` declares the 4 dead letter classes as subtypes of `AllDeadLetters` and adds `register_dead_letter_suppression`, `start_dead_letter_listener`, and `actor_selection`.
+- Testkit: added `EventFilter::info()` and `.start(prefix)` (Info-level prefix matching).
 
-変えていないもの：
+Unchanged:
 
-- 既存の公開 API のシグネチャ。足したのは新しい型とメソッドだけである。
-- ConsistencySpec ノードと、そのテストファイル（作っていない）。
+- Existing public API signatures; only new types and methods were added.
+- `ConsistencySpec` ledger node and test file (not created).
 
-範囲の外（設計 §6 に記録）：
+Out of scope (recorded in design section 6):
 
-- `Unlimited` かつ Info の購読者が停止していると、D7 の外側で dead letter が巡る経路が残る。
-- シャットダウン時の抑制は移植していない（原典の `DeadLetterSupressionSpec` の範囲外）。
+- When configured with `Unlimited` and a stopped Info subscriber, a dead letter cycle path remains outside D7.
+- Suppression during shutdown is not ported (outside upstream `DeadLetterSupressionSpec`).
 
 ## Quint
 
-`DeadLetterListener` の数え上げは状態遷移なので、Quint で書いて検査した。
+Because `DeadLetterListener` counting involves state transitions, it was specified and checked in Quint:
 
-| 仕様 | モデルにしたもの | 不変条件 |
+| Spec | Modeled elements | Invariants |
 |:---|:---|:---|
-| `crates/fraktor-actor/specs/dead_letter_listener.qnt` | モード（Logging／Suspended）、数、時刻、期限、上限と止める期間（状態変数として `initWith` で入れる。`const` にすると CI が QNT500 で落ちる） | `countIsUnsuppressedSeen`（L1）、`noLogWhileSuspended`（L2）、`suspendAtLimit`（L3）、`resumeResetsCount`（L4）、`deadlineIsStrict`（L5） |
+| `crates/fraktor-actor/specs/dead_letter_listener.qnt` | Mode (`Logging`/`Suspended`), count, time, deadline, limit, and suspension duration (initialized as state variables via `initWith` because `const` triggers QNT500 in CI) | `countIsUnsuppressedSeen` (L1), `noLogWhileSuspended` (L2), `suspendAtLimit` (L3), `resumeResetsCount` (L4), `deadlineIsStrict` (L5) |
 
-検査の結果（quint 0.32.0、CI の `scripts/quint-check-specs.sh` 経由）：
+Check results (quint 0.32.0 via `scripts/quint-check-specs.sh`):
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `quint typecheck crates/fraktor-actor/specs/dead_letter_listener.qnt` | 成功 |
-| `quint test`（`limit4Test`、`limit1Test`、`limit2shortTest`、`unlimitedTest`） | 4 件 pass |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | 違反なし |
+| `quint typecheck crates/fraktor-actor/specs/dead_letter_listener.qnt` | Passed |
+| `quint test` (`limit4Test`, `limit1Test`, `limit2shortTest`, `unlimitedTest`) | 4 passed |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | No violation found |
 
-不変条件が違反を捕まえることも確かめた。`docs/design/specs/dead_letter_listener_test.qnt` に壊したモジュールを 5 本置き、各 run が `.expect(not(<不変条件>))` で通ることを確かめた（`quint verify` は Apalache が要るので使っていない）。
+Negative controls confirmed the invariants catch violations: 5 broken modules in `docs/design/specs/dead_letter_listener_test.qnt` each pass `.expect(not(<invariant>))` (`quint verify` was not used because it requires Apalache):
 
-| モジュール | 壊し方 | 捕まえる不変条件 |
+| Module | Mutation | Caught invariant |
 |:---|:---|:---|
-| `bugNoReset` | 再開で数を 0 に戻さない | `resumeResetsCount` |
-| `bugCountsSuppressed` | 抑制した到着も数える | `countIsUnsuppressedSeen` |
-| `bugLogsWhileSuspended` | 止めている間もログを出す | `noLogWhileSuspended` |
-| `bugResumeAtDeadline` | 期限ちょうどで再開する（`>=`） | `deadlineIsStrict` |
-| `bugOffByOneNotLogged` | 「記録しなかった件数」が 1 件多い | 再開の文面の件数の式 |
+| `bugNoReset` | Does not reset count to 0 on resume | `resumeResetsCount` |
+| `bugCountsSuppressed` | Counts suppressed arrivals | `countIsUnsuppressedSeen` |
+| `bugLogsWhileSuspended` | Logs while suspended | `noLogWhileSuspended` |
+| `bugResumeAtDeadline` | Resumes at exact deadline (`>=`) | `deadlineIsStrict` |
+| `bugOffByOneNotLogged` | Off-by-one in suppressed log count | Resume message count expression |
 
-## PBT の性質
+## PBT properties
 
-`crates/fraktor-actor/tests/dead_letter_routing_property_test.rs`。新しい依存は足していない。乱数は SplitMix64 で、種は固定の 24 個、各 40 手順である。
+In `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` with no new dependencies (SplitMix64, 24 fixed seeds, 40 steps each):
 
-| 性質 | 内容 |
+| Property | Description |
 |:---|:---|
-| 配送のモデル | セルの有無、宛先の種類（通常・deadLetters・選択）、抑制の有無を混ぜた手順列で、バスへ出た dead letter の種類と数がモデルと一致する |
-| リスナーの中核のモデル | 上限・期間・到着の列で、ログの有無、再開、数え直しがモデルと一致する |
+| Routing model | Sequences mixing cell presence, target kind (normal, `deadLetters`, selection), and suppression produce dead letter kinds and counts on the bus matching the model |
+| Listener core model | Sequences of limits, durations, and arrivals produce logging, resume, and counter reset behavior matching the model |
 
-## 先行テストと red の証拠
+## Test-first and red evidence
 
-テストは製品より先に置いた（`675361e`、製品は未変更）。
+Tests were placed before production code (`675361e`, production code unchanged):
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `cargo test -p fraktor-actor --test dead_letter_supression_spec` | コンパイルエラー（`DeadLetter` などの型が無い）で red |
-| `cargo test -p fraktor-actor --test dead_letter_suspension_spec` | コンパイルエラー（`EventFilter::info` が無い）で red |
+| `cargo test -p fraktor-actor --test dead_letter_supression_spec` | Compile-red (`DeadLetter` and related types missing) |
+| `cargo test -p fraktor-actor --test dead_letter_suspension_spec` | Compile-red (`EventFilter::info` missing) |
 
-## 検証（ローカル）
+## Verification (local)
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
 | `cargo test -p fraktor-actor --test dead_letter_supression_spec` | 2 passed |
 | `cargo test -p fraktor-actor --test dead_letter_suspension_spec` | 1 passed |
-| `cargo test -p fraktor-actor --test dead_letter_routing_property_test` | 9 passed（モデル 2 件と、レビュー対応の回帰 7 件） |
-| `cargo test -p fraktor-actor --lib` | 542 passed / 0 failed（レビュー対応の回帰 3 件を含む） |
-| `cargo test --workspace` | 全スイートで失敗なし |
-| `cargo clippy --workspace --all-targets -- -D warnings` | 成功 |
-| `cargo fmt --check` | 成功（stable。nightly の rustfmt は既存ファイルの書式と違うので使っていない） |
-| `scripts/quint-check-specs.sh` | 全 6 仕様 pass（この仕様を含む） |
-| syn checker（`crates/fraktor-actor`、`crates/fraktor-testkit`） | 違反 0、抑制 0 |
-| `npm run check:aislop` | 既知の指摘と一致 |
-| 台帳の検査（`pekko_baseline.py check-ledger`、`check-refs`、`relocate_nodes.py check`、`report_ledger_1to1.py check`） | 成功 |
-| ライセンスヘッダー検査（`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`） | 成功（903 件、missing 0、errors 0）。線引き一覧の再生成とも一致 |
+| `cargo test -p fraktor-actor --test dead_letter_routing_property_test` | 9 passed (2 model tests and 7 review regression tests) |
+| `cargo test -p fraktor-actor --lib` | 542 passed / 0 failed (including 3 review regression tests) |
+| `cargo test --workspace` | All suites passed with 0 failures |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Passed |
+| `cargo fmt --check` | Passed (stable; nightly rustfmt differs on existing files and was not used) |
+| `scripts/quint-check-specs.sh` | All 6 specs passed (including this spec) |
+| syn checker (`crates/fraktor-actor`, `crates/fraktor-testkit`) | 0 violations, 0 suppressions |
+| `npm run check:aislop` | Matches accepted baseline |
+| Ledger checks (`pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check`, `report_ledger_1to1.py check`) | Passed |
+| License header check (`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`) | Passed (903 files, 0 missing, 0 errors); matches regenerated origin manifest |
 
-## main の取り込みとライセンスヘッダー（2026-11-26）
+## Merging main and license headers (2026-11-26)
 
-PR #215（ライセンスヘッダー、ab8a616）を含む main を取り込んだ。競合は自動で解け、両方の変更が残っている。CI に入ったヘッダー検査に合わせ、新規ファイル 13 件に `Apache-2.0` のヘッダーを原典を指定して付けた（`tools/license-headers/license_headers.py --apply --kind pekko --source <原典>`）。`DeadLetterListener` は、main 側で入った #186 の `PrettyDurationInput` を使うように変え、自前の書式関数を消した。
+Merged `main` including PR #215 (license headers, `ab8a616`); conflicts resolved cleanly while preserving both sets of changes. Applied `Apache-2.0` headers with upstream sources to 13 new files to match the new CI header check (`tools/license-headers/license_headers.py --apply --kind pekko --source <upstream>`). Updated `DeadLetterListener` to reuse `PrettyDurationInput` landed on `main` in #186 and removed the custom formatter.
 
-- `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` は自作である。当初は線引き一覧で「自分で書いた／保留」になり、ヘッダーを付けていなかったが、運用規則（2026-11-26）で、新しく足すファイルは自作も含めてまず `Apache-2.0` と決まった。`保留` は既存のファイルで出どころが決まらないものの区分であり、新しいファイルをヘッダー無しにしてよいという意味ではない。このファイルに `Apache-2.0` のヘッダーを付け、一覧では「要確認／Apache-2.0」（決定 2 の一括）になった。自作であることは、PR 本文にパスと理由を書いて宣言している。
-- 線引き一覧を作る `tools/license-headers/classify_file_origin.py` が、新しいファイルを `保留` と出していたので、あわせて直した。前の一覧に無い crates のファイルには「要確認」の印を付け、決定 2 の一括で `Apache-2.0` と出す。印は次回以降の作り直しでも引き継ぐ。テスト 4 件を足した。CodeRabbit の指摘で、引き継ぎの条件（一括の決定で `Apache-2.0` になっていた行は、途中で別の理由の印が付いて消えても扱いを続ける）と、履歴の読み元（出力先ではなく決まった場所の一覧）も直し、テストを 1 件足した。
-- PR #229 がマージされて main が進んだため、main を取り込み直した（`a1761c6`）。線引き一覧は競合したので、両方の親の一覧の和集合を前の状態として作り直し、差分が上の PBT の 1 行だけであることを確かめた。
-- main 側で #188 の新規ファイル 10 件（`ImmutableIntMap` と `TokenBucket` の実装とテスト）にヘッダーが無く、取り込んだ時点で検査が落ちる状態だった。この PR で原典を指定してヘッダーを付けた（判断が要る変更ではなく、検査を通すための機械的な付与）。
-- `actor_system_value.rs` は、取り込みで `Mirrors` の言及が増えて帰属する原典が広がったため、ヘッダーの表示を作り直した。
+- `crates/fraktor-actor/tests/dead_letter_routing_property_test.rs` is original work. It was initially classified as self-authored/pending with no header, but per the 2026-11-26 policy, all newly added files (including original ones) carry `Apache-2.0`; `pending` applies only to existing files with undetermined origin. Added the `Apache-2.0` header and declared original authorship in the PR body.
+- Fixed `tools/license-headers/classify_file_origin.py`, which was marking new crate files as `pending` instead of `needs-review` / `Apache-2.0` (batch decision 2), preserving markers across regenerations, and added 4 tests. Addressed CodeRabbit feedback on preservation conditions and history lookup path, adding 1 more test.
+- Re-merged `main` (`a1761c6`) after PR #229 landed, regenerating the origin manifest from the union of both parents and confirming the diff was only the 1 PBT row.
+- Added missing headers to 10 new files from #188 (`ImmutableIntMap` and `TokenBucket` implementation and tests) that landed on `main` without headers so the check passes.
+- Regenerated the header on `actor_system_value.rs` after merged `Mirrors` references expanded its upstream attribution.

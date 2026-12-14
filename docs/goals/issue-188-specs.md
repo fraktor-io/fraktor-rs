@@ -1,43 +1,45 @@
-# ゴール G0issue188：util の ImmutableIntMapSpec／TokenBucketSpec の移植
+# Goal G0issue188: Porting util ImmutableIntMapSpec and TokenBucketSpec
 
-## 目的
+English | [日本語](issue-188-specs.ja.md)
 
-Pekko v2.0.0 の `actor-tests` の util の2つの Spec（ImmutableIntMapSpec、TokenBucketSpec）を Rust へ移植し、対応する本体（ImmutableIntMap、TokenBucket）を `fraktor-actor` の kernel に新しく足して、台帳の対象2ノードを green にする。
+## Objective
 
-設計は [docs/design/issue-188-specs.md](../design/issue-188-specs.md) にあり、独立レビュー（要修正、高1件・中4件・低4件）と再レビュー（承認、中1件・低3件）を通った。レビューの指摘はすべて設計へ反映し、実装もその形にした：到着分の加算の `saturating_add`（F1）、`last_update` と時刻の算術はすべて wrapping（F2）、Quint は `crates/fraktor-actor/specs/token_bucket.qnt` の1モジュールで CI の対象（F3）、不変条件 `delayIsEarliest` と負の対照 `bugExtraPeriod`（F4）、時刻は既存の `kernel::Clock` を使う（F5）、性質2の PBT は private のフィールドを読むため単体テストへ置く（N1）、テストの時計は複製できる `ManualClock(Arc<AtomicU64>)`（N2）。
+Port two `util` specs (`ImmutableIntMapSpec` and `TokenBucketSpec`) from Pekko v2.0.0 `actor-tests` to Rust, add the corresponding implementations (`ImmutableIntMap` and `TokenBucket`) to `fraktor-actor` `kernel`, and mark both target ledger nodes green.
 
-## 対象ノード
+The design is in [docs/design/issue-188-specs.md](../design/issue-188-specs.md). It passed independent review (changes requested: 1 high, 4 medium, 4 low) and re-review (approved: 1 medium, 3 low). All review findings were applied to both design and implementation: `saturating_add` for arriving tokens (F1), wrapping arithmetic for `last_update` and time calculations (F2), a single Quint module `crates/fraktor-actor/specs/token_bucket.qnt` covered by CI (F3), invariant `delayIsEarliest` and negative control `bugExtraPeriod` (F4), reusing existing `kernel::Clock` for time (F5), placing property 2 PBT in unit tests because it reads private fields (N1), and using cloneable `ManualClock(Arc<AtomicU64>)` for test clocks (N2).
 
-| id | Rust の統合テスト | 原典のケース数 |
+## Target Nodes
+
+| id | Rust integration test | Upstream cases |
 |:---|:---|---:|
 | `actor-tests/src/test/scala/org/apache/pekko/util/ImmutableIntMapSpec.scala` | `crates/fraktor-actor/tests/immutable_int_map_spec.rs` | 10 |
 | `actor-tests/src/test/scala/org/apache/pekko/util/TokenBucketSpec.scala` | `crates/fraktor-actor/tests/token_bucket_spec.rs` | 12 |
 
-2ノードとも green である。除くケースは無い。TokenBucketSpec のケース12は、432通りの組み合わせを1件のテストで確かめる。
+Both nodes are green with 0 exclusions. Case 12 of `TokenBucketSpec` checks all 432 combinations in a single test.
 
-## 成果物
+## Deliverables
 
-- 本体：`crates/fraktor-actor/src/kernel/immutable_int_map/`（`ImmutableIntMap`、`Vec<[i32; 2]>` の組の列と二分探索）、`crates/fraktor-actor/src/kernel/token_bucket/`（`TokenBucket<C: Clock>` と `TokenBucketError`、単体テスト `token_bucket_value_test.rs`）
-- 移植テスト：`crates/fraktor-actor/tests/immutable_int_map_spec.rs`（10件）、`token_bucket_spec.rs`（12件）
-- 原典の外のテスト：`immutable_int_map_property_test.rs`（BTreeMap のモデルとの照合）、`token_bucket_property_test.rs`（性質1、理想のバケットとの照合）、`token_bucket_value_test.rs`（性質2の T1、T2、T3、T9 と、構築とコストのエラー、F1 のあふれ）
-- Quint：`crates/fraktor-actor/specs/token_bucket.qnt`
-- 台帳：対象2ノードを green にした。あわせて `docs/baseline/v2.0.0-undocumented-nodes.tsv` を作り直し、対象2ノードを未記載（no-report）として載せた（`report_ledger_1to1.py list-undocumented`）
+- Implementation: `crates/fraktor-actor/src/kernel/immutable_int_map/` (`ImmutableIntMap`, sorted `Vec<[i32; 2]>` pairs with binary search), `crates/fraktor-actor/src/kernel/token_bucket/` (`TokenBucket<C: Clock>`, `TokenBucketError`, and unit test `token_bucket_value_test.rs`)
+- Ported tests: `crates/fraktor-actor/tests/immutable_int_map_spec.rs` (10 cases), `token_bucket_spec.rs` (12 cases)
+- Non-upstream tests: `immutable_int_map_property_test.rs` (comparison against `BTreeMap` model), `token_bucket_property_test.rs` (property 1, comparison against ideal bucket), `token_bucket_value_test.rs` (property 2 T1, T2, T3, T9, construction and cost errors, and F1 overflow)
+- Quint: `crates/fraktor-actor/specs/token_bucket.qnt`
+- Ledger: marked both target nodes green, and regenerated `docs/baseline/v2.0.0-undocumented-nodes.tsv` via `report_ledger_1to1.py list-undocumented` to list both nodes as undocumented (`no-report`)
 
-## 進め方
+## Process
 
-red（失敗するテスト、`E0432` で本体が無いことによる失敗）→ green の順に進めた。
+Followed test-first red (`E0432` compile failure with no production code) to green.
 
-## 検証
+## Verification
 
-Mac mini（`~/muse-work/fraktor-rs-188`）で実行した。
+Executed locally.
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `cargo fmt --check` | 通過 |
-| `cargo clippy --workspace --all-targets -- -D warnings` | 通過 |
-| `cargo test --workspace` | 1057件、失敗0 |
-| `bash scripts/quint-check-specs.sh` | token_bucket は 5 passing、`No violation found` |
-| syn-check（`crates/*/`） | 違反0 |
-| `npm run check:aislop` | 受理済みの指摘と一致 |
-| `uv run --with pytest --with pyyaml python -m pytest ledger/tools` | 全件通過 |
-| `uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check` | 検査1から5がすべて OK |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Passed |
+| `cargo test --workspace` | 1,057 passed, 0 failed |
+| `bash scripts/quint-check-specs.sh` | `token_bucket` 5 passing, `No violation found` |
+| syn-check (`crates/*/`) | 0 violations |
+| `npm run check:aislop` | Matches accepted baseline |
+| `uv run --with pytest --with pyyaml python -m pytest ledger/tools` | All passed |
+| `uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check` | Checks 1 through 5 all OK |
