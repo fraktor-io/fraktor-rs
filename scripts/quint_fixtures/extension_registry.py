@@ -18,6 +18,7 @@ FIXTURE = Fixture(
         "reenteredRegistrationTest",
         "reentryFailureWakesWaiterTest",
         "reentryFailureSurvivesUnwindTest",
+        "classicUnwindTest",
         "classicAgainstWeakTest",
         "weakAgainstClassicTest",
         "noWaitSignalTest",
@@ -205,6 +206,18 @@ FIXTURE = Fixture(
             (("finish(Failed(0), Unwound)", "finish(state.registry.entry, Unwound)"),),
             ("unwoundRegistrationTest",),
             (("unwoundRegistrationTest", ('call("register")',)),),
+            ("unpublishedWhileCreating", "unwind"),
+        ),
+        Mutant(
+            "keep_classic_unwound_reservation",
+            (
+                (
+                    "finish(Failed(0), Unwound)",
+                    'finish(if (state.registry.entry == Creating("classic")) state.registry.entry else Failed(0), Unwound)',
+                ),
+            ),
+            ("classicUnwindTest",),
+            (("classicUnwindTest", ('call("register")',)),),
             ("unpublishedWhileCreating", "unwind"),
         ),
         Mutant(

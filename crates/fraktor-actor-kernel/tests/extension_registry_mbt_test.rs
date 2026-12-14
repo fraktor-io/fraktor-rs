@@ -152,6 +152,7 @@ struct Traces {
   reentered_registration_test: Vec<Step>,
   reentry_failure_wakes_waiter_test: Vec<Step>,
   reentry_failure_survives_unwind_test: Vec<Step>,
+  classic_unwind_test: Vec<Step>,
   classic_against_weak_test: Vec<Step>,
   weak_against_classic_test: Vec<Step>,
   no_wait_signal_test: Vec<Step>,
@@ -180,7 +181,7 @@ struct Traces {
 }
 
 impl Traces {
-  fn runs(self) -> [(&'static str, Vec<Step>); 36] {
+  fn runs(self) -> [(&'static str, Vec<Step>); 37] {
     [
       ("concurrentRegistrationTest", self.concurrent_registration_test),
       ("failedRegistrationTest", self.failed_registration_test),
@@ -193,6 +194,7 @@ impl Traces {
       ("reenteredRegistrationTest", self.reentered_registration_test),
       ("reentryFailureWakesWaiterTest", self.reentry_failure_wakes_waiter_test),
       ("reentryFailureSurvivesUnwindTest", self.reentry_failure_survives_unwind_test),
+      ("classicUnwindTest", self.classic_unwind_test),
       ("classicAgainstWeakTest", self.classic_against_weak_test),
       ("weakAgainstClassicTest", self.weak_against_classic_test),
       ("noWaitSignalTest", self.no_wait_signal_test),
@@ -630,6 +632,13 @@ fn reject_broken_waiters() {
   assert_eq!(diff.runtime.registry.entry, Entry::Failed(0));
   diff.runtime.registry.entry = Entry::Creating(Creator::Anonymous);
   assert_eq!(diff.model, diff.runtime, "the unwound reservation survived its owner");
+
+  let steps =
+    single_run(include_str!("extension_registry_keep_classic_unwound_reservation_traces.json"), "classicUnwindTest");
+  let mut diff = reject(steps, "unwind");
+  assert_eq!(diff.runtime.registry.entry, Entry::Failed(0));
+  diff.runtime.registry.entry = Entry::Creating(Creator::Classic);
+  assert_eq!(diff.model, diff.runtime, "the panicking classic creation left its reservation");
 
   let steps =
     single_run(include_str!("extension_registry_skip_unwind_notification_traces.json"), "unwoundRegistrationTest");

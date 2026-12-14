@@ -154,11 +154,9 @@ module extension_registry {
     finish(entry, reply(entry, "register")),
   }
 
-  // Zero denotes the error recorded by unwinding the reservation.
-  action unwind = all {
-    state.registry.entry != Creating("classic"),
-    finish(Failed(0), Unwound),
-  }
+  // Zero denotes the error recorded by unwinding the reservation. A classic
+  // creation keeps the failure as well (ActorSystem.scala:1240-1245).
+  action unwind = finish(Failed(0), Unwound)
 
   action resolve = all {
     state.registry.queued == "notified",
@@ -499,6 +497,15 @@ module extension_registry {
     .expect(state.registry.owner == Unwound and invariant)
     .then(resolve).expect(state.registry.contender == InitError(reentryError))
     .then(call("lookup")).expect(state.registry.observed == InitError(reentryError) and invariant)
+
+  // Classic has no waiters: the weak caller returns at once, and every later
+  // request gets the kept failure (#151).
+  run classicUnwindTest = init
+    .then(open).then(begin("classic")).then(queue("other")).expect(state.registry.contender == InProgress)
+    .then(unwind).expect(state.registry.owner == Unwound and state.registry.entry == Failed(0) and invariant)
+    .then(call("register")).expect(state.registry.observed == InitError(0) and invariant)
+    .then(call("lookup")).expect(state.registry.observed == InitError(0))
+    .then(call("has")).expect(state.registry.observed == InitError(0) and invariant)
 
   run classicAgainstWeakTest = init
     .then(open).then(begin("named")).then(queue("classic")).expect(state.registry.contender == InProgress)

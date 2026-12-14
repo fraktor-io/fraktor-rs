@@ -363,6 +363,105 @@ class CheckPekkoDifferencesTest(unittest.TestCase):
         self.assertIn("open", stderr)
         self.assertIn("削除", stderr)
 
+    def test_english_temporary_category_is_validated_and_checked_against_ledger(self) -> None:
+        for category in (
+            "temporary",
+            "Temporary",
+            "Temporary (to be aligned with upstream Pekko)",
+            "temporary: follow-up",
+        ):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                diffs = root / "pekko-differences"
+                write_entry(
+                    diffs,
+                    "152-classic-creation-does-not-wait.yaml",
+                    category=category,
+                    issue="#152",
+                    topic="classic creation wait",
+                    status="open",
+                )
+                write_entry(
+                    diffs,
+                    "340-env.yaml",
+                    category="Environment difference (JVM-only)",
+                    issue="#340",
+                    topic="rlimit",
+                    status="—",
+                )
+                ledger = root / "nodes.yaml"
+                ledger.write_text(
+                    "\n".join(
+                        [
+                            "nodes:",
+                            node("classic-ext-node", "green", "tracked in #152"),
+                            node("env-node", "green", "tracked in #340"),
+                        ]
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+
+                code, stdout, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+            self.assertEqual(code, 1, stderr)
+            self.assertIn("の一時的なずれ: 1 件", stdout)
+            self.assertIn("食い違い: 1 件", stdout)
+            self.assertIn("issue #152（classic creation wait）: classic-ext-node", stdout)
+            self.assertNotIn("env-node", stdout)
+
+    def test_english_temporary_category_rejects_invalid_status_issue_and_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diffs = root / "pekko-differences"
+            write_entry(
+                diffs,
+                "152.yaml",
+                category="Temporary (to be aligned with upstream Pekko)",
+                issue="#152",
+                topic="wait",
+                status="resolved",
+            )
+            ledger = root / "nodes.yaml"
+            ledger.write_text("nodes: []\n", encoding="utf-8")
+
+            code, _, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+        self.assertEqual(code, 2)
+        self.assertIn("open", stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diffs = root / "pekko-differences"
+            write_entry(
+                diffs,
+                "152.yaml",
+                category="temporary",
+                issue="152",
+                topic="wait",
+                status="open",
+            )
+            ledger = root / "nodes.yaml"
+            ledger.write_text("nodes: []\n", encoding="utf-8")
+
+            code, _, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+        self.assertEqual(code, 2)
+        self.assertIn("#N", stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diffs = root / "pekko-differences"
+            write_entry(diffs, "152-ja.yaml", category="一時的（原典どおりに戻す）", issue="#152", topic="wait")
+            write_entry(diffs, "152-en.yaml", category="Temporary (to be aligned)", issue="#152", topic="wait")
+            ledger = root / "nodes.yaml"
+            ledger.write_text("nodes: []\n", encoding="utf-8")
+
+            code, _, stderr = run_quietly(["--differences", str(diffs), "--ledger", str(ledger)])
+
+        self.assertEqual(code, 2)
+        self.assertIn("#152", stderr)
+
     def test_conflict_output_includes_actionable_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,0 +1,17 @@
+{
+  "issue": 151,
+  "behavior": "When classic extension creation panics, the panic propagates to the caller and the in-progress marker is replaced with a kept creation failure. Subsequent registration and lookup requests return the kept failure (ExtensionCreationPanicked) without retrying creation. A weak caller arriving while classic creation is in progress receives ExtensionInProgress without waiting.",
+  "spec": "crates/fraktor-actor/specs/extension_registry.qnt",
+  "module": "extension_registry",
+  "run": "classicUnwindTest",
+  "replay": "extension-registry",
+  "evidence": {
+    "operation": "Hold classic register_extension in creation, send a concurrent weak caller from another thread while creation is in progress, then panic inside creation. Afterwards invoke register, lookup, and has_extension.",
+    "observation": "The weak caller returns ExtensionInProgress immediately. The panic propagates to the classic caller and the marker is replaced with the kept failure. Subsequent register and lookup calls receive the same failure, has_extension returns false, and creation runs only once.",
+    "pending": {
+      "before_fix": "Verified locally that replaying classicUnwindTest before the fix fails at the unwind step because entry remains Creating(Classic) instead of the model's Failed(0). CI run not yet recorded.",
+      "quint": "Verifies that the keep_classic_unwound_reservation mutant leaving the marker on classic unwind violates unpublishedWhileCreating after unwind. CI run not yet recorded.",
+      "rust": "The live replay rejects the keep_classic_unwound_reservation mutant from extension-registry-mutants at the unwind step. CI run not yet recorded."
+    }
+  }
+}
