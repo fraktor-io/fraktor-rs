@@ -139,7 +139,7 @@ Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行
 宣言行の再取得には、原典パスごとに以下を使う。
 
 ```sh
-git -C ~/Sources/github.com/j5ik2o/pekko show "v2.0.0:$spec_path" |
+git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 	rg -n '"[^"\n]+" in (new Setup )?\{'
 ```
 

@@ -221,7 +221,7 @@ Scope is the 6 nodes listed in #1756 directly under `actor-tests/src/test/scala/
 The Wave column gives the first wave that verifies each behavior; real-socket parity is checked in W4 and W5 contract suites. Line numbers point to case declarations. Reproduce the count with:
 
 ~~~bash
-pekko_checkout="$HOME/Sources/github.com/j5ik2o/pekko"
+pekko_checkout="${pekko_checkout:-./pekko}"
 for spec in CapacityLimitSpec InetSocketOptionSpec TcpConnectionSpec TcpIntegrationSpec TcpListenerSpec ByteBufferCleanerSpec; do
   git -C "$pekko_checkout" show "v2.0.0:actor-tests/src/test/scala/org/apache/pekko/io/$spec.scala" |
     rg -n '^[[:space:]]*"[^"]+" (in|ignore)([[:space:]]|$)'

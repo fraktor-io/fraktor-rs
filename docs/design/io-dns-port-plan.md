@@ -139,7 +139,7 @@ In each wave that adds proofs, register target definitions and extraction depend
 To regenerate declaration lines for any upstream spec path:
 
 ```sh
-git -C ~/Sources/github.com/j5ik2o/pekko show "v2.0.0:$spec_path" |
+git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 	rg -n '"[^"\n]+" in (new Setup )?\{'
 ```
 

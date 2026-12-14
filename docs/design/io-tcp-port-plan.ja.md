@@ -221,7 +221,7 @@ Pekko 相当の action はタグの実装と Spec から書き、各 action に�
 表の W は最初に振る舞いを検証する Wave。実ソケットでの対応は W4 と W5 の共通契約試験で照合する。行番号はケースの宣言位置。計数は原典を一時ディレクトリに取り出して再現できる。
 
 ~~~bash
-pekko_checkout="$HOME/Sources/github.com/j5ik2o/pekko"
+pekko_checkout="${pekko_checkout:-./pekko}"
 for spec in CapacityLimitSpec InetSocketOptionSpec TcpConnectionSpec TcpIntegrationSpec TcpListenerSpec ByteBufferCleanerSpec; do
   git -C "$pekko_checkout" show "v2.0.0:actor-tests/src/test/scala/org/apache/pekko/io/$spec.scala" |
     rg -n '^[[:space:]]*"[^"]+" (in|ignore)([[:space:]]|$)'
