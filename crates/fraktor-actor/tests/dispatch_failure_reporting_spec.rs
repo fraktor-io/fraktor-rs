@@ -77,6 +77,14 @@ fn unsubscribe(stream: &EventStream, subscriber: &ActorRef) {
   assert!(stream.unsubscribe(Some(subscriber.clone()), EventClass::of::<Error>()), "the subscription is removed");
 }
 
+fn exact_test_name(fn_name: &str) -> String {
+  let module = module_path!();
+  match module.split_once("::") {
+    | Some((_, rest)) => format!("{rest}::{fn_name}"),
+    | None => fn_name.to_string(),
+  }
+}
+
 /// Runs `case` in a child process of this binary and returns the child's
 /// standard output; in the child itself it runs `body` and returns `None`.
 fn standard_out_of(case: &str, body: impl FnOnce()) -> Option<String> {
@@ -84,8 +92,9 @@ fn standard_out_of(case: &str, body: impl FnOnce()) -> Option<String> {
     body();
     return None;
   }
+  let target = exact_test_name(case);
   let child = Command::new(env::current_exe().expect("the path of this test binary"))
-    .args(["--exact", case, "--test-threads=1", "--nocapture"])
+    .args(["--exact", &target, "--test-threads=1", "--nocapture"])
     .env(CHILD_ENV, "1")
     .output()
     .expect("the test binary runs again");

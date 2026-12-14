@@ -19,20 +19,14 @@
 // `BaseSerializer.identifierFromConfig` (Serializer.scala:289-295) reads by a
 // serializer's class name or by a key such as `primitive-long`.
 
-mod serialization_support {
-  mod fixture;
-
-  pub(super) use fixture::{serializer, start, startup_failure};
-}
-
 use std::sync::Arc;
 
+use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{Serialization, SerializationExtension, SerializationSettings, SerializationSetup, SerializerId},
 };
-use serialization_support::{serializer, start, startup_failure};
 
 const BYTE_ARRAY: &str = "org.apache.pekko.serialization.ByteArraySerializer";
 const CONFIGURED: &str = "example.ConfiguredSerializer";
