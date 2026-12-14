@@ -23,7 +23,7 @@ use crate::kernel::actor::{ActorKilledException, DeadLetter, IllegalStateExcepti
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, TemporaryReply};
+use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
 use crate::kernel::routing::{AskTimeoutException, ScatterGatherRequest};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
@@ -38,15 +38,21 @@ struct GatherSink {
 }
 
 impl ReplySink for GatherSink {
-  fn deliver(&self, outcome: ReplyOutcome, notify: &mut dyn FnMut()) {
+  fn deliver(&self, outcome: ReplyOutcome, watchers: ReplyWatchers) {
     let message = match outcome {
       | ReplyOutcome::Reply(message) => message,
       | ReplyOutcome::TimedOut(cause) => Message::new(Status::failure(cause)),
       | ReplyOutcome::Stopped => Message::new(Status::failure(ActorKilledException::new("Stopped"))),
     };
     let request = self.request.with(Option::take);
+    let mut watchers = Some(watchers);
+    let mut notify = || {
+      if let Some(watchers) = watchers.take() {
+        TemporaryReply::<Self>::notify_watchers(watchers, |notice| self.guard(notice));
+      }
+    };
     match request {
-      | Some(request) => request.complete_with(message, notify),
+      | Some(request) => request.complete_with(message, &mut notify),
       | None => notify(),
     }
   }

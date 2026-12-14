@@ -21,15 +21,23 @@
 mod ask_awaiter_lock_test;
 
 use crate::kernel::tests::dilated;
+use core::task::Poll;
 use core::time::Duration;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::vec::Vec;
+
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, WakeSignal, WakeSignalFactory,
+};
 
 use super::{AskDeadline, AskFailure, AskTimer, TimerCancel, TimerDecision};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::Status;
-use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
@@ -426,4 +434,206 @@ fn the_time_an_expiry_takes_at_the_termination_does_not_expire_a_later_pending_a
   advance_manual_clock(TIMEOUT * 2);
   run_due_decisions();
   assert!(!later.is_completed(), "its deadline was discarded");
+}
+
+type QueuedTask = Box<dyn FnOnce() + Send>;
+type TaskQueue = Arc<Mutex<VecDeque<QueuedTask>>>;
+
+#[derive(Clone, Default)]
+struct QueuedDispatcher {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl QueuedDispatcher {
+  fn hold(&self) {
+    self.holding.store(true, Ordering::SeqCst);
+  }
+
+  fn drain(&self) -> usize {
+    let mut ran = 0;
+    loop {
+      let next = self.tasks.lock().unwrap_or_else(|p| p.into_inner()).pop_front();
+      let Some(task) = next else {
+        break;
+      };
+      task();
+      ran += 1;
+    }
+    ran
+  }
+
+  fn pending(&self) -> usize {
+    self.tasks.lock().unwrap_or_else(|p| p.into_inner()).len()
+  }
+}
+
+struct QueuedExecutor {
+  tasks: TaskQueue,
+  holding: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for QueuedExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    if self.holding.load(Ordering::SeqCst) {
+      self.tasks.lock().unwrap_or_else(|p| p.into_inner()).push_back(task);
+    } else {
+      task();
+    }
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for QueuedDispatcher {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(QueuedExecutor { tasks: self.tasks.clone(), holding: self.holding.clone() })
+  }
+}
+
+struct NoOpSignal;
+
+impl WakeSignal for NoOpSignal {
+  fn wait(&self, _max: Duration) -> bool {
+    false
+  }
+
+  fn notify(&self) {}
+}
+
+struct NoOpSignalFactory;
+
+impl WakeSignalFactory for NoOpSignalFactory {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(NoOpSignal)
+  }
+}
+
+fn system_with_dispatcher(dispatcher: QueuedDispatcher) -> ActorSystem {
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(dispatcher), Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(NoOpSignalFactory)))
+    .with_setup(dispatchers);
+  ActorSystem::with_setup("AskProtocolDispatcherSpec", Arc::new(ChannelBoundary::new()), setup)
+}
+
+#[test]
+fn observer_timeout_dispatches_pipe_to_and_watcher_on_dispatcher_instead_of_observer_thread() {
+  let dispatcher = QueuedDispatcher::default();
+  let mut system = system_with_dispatcher(dispatcher.clone());
+  dispatcher.hold();
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+
+  // Case 1: poll_result
+  let future_poll = ask_held(&responder);
+  let replier_poll = ask_sender.take();
+  let (piped_poll, received_poll) = recorder(&mut system, &future_poll.slot);
+  let (watcher_poll, watched_poll) = recorder(&mut system, &future_poll.slot);
+  future_poll.pipe_to(piped_poll);
+  drop(replier_poll.send_system_message(SystemMessage::Watch { watchee: replier_poll.clone(), watcher: watcher_poll }));
+
+  // Case 2: is_completed
+  let future_completed = ask_held(&responder);
+  let _replier_completed = ask_sender.take();
+  let (piped_completed, received_completed) = recorder(&mut system, &future_completed.slot);
+  future_completed.pipe_to(piped_completed);
+
+  // Case 3: try_await_result
+  let future_await = ask_held(&responder);
+  let _replier_await = ask_sender.take();
+  let (piped_await, received_await) = recorder(&mut system, &future_await.slot);
+  future_await.pipe_to(piped_await);
+
+  advance_manual_clock(TIMEOUT);
+
+  assert!(
+    matches!(future_poll.poll_result(task::Waker::noop()), Poll::Ready(Err(AskFailure::AskTimedOut(_)))),
+    "poll_result returns AskTimedOut without waiting for piped/watcher handlers"
+  );
+  assert!(
+    received_poll.lock().unwrap().is_empty(),
+    "poll_result must not run pipe_to recipient synchronously on observer thread"
+  );
+  assert!(watched_poll.lock().unwrap().is_empty(), "poll_result must not run watcher synchronously on observer thread");
+
+  assert!(future_completed.is_completed(), "is_completed returns true after deadline");
+  assert!(
+    received_completed.lock().unwrap().is_empty(),
+    "is_completed must not run pipe_to recipient synchronously on observer thread"
+  );
+
+  assert!(
+    matches!(future_await.try_await_result(dilated(Duration::from_secs(60))), Err(AskFailure::AskTimedOut(_))),
+    "try_await_result returns AskTimedOut after deadline"
+  );
+  assert!(
+    received_await.lock().unwrap().is_empty(),
+    "try_await_result must not run pipe_to recipient synchronously on observer thread"
+  );
+
+  let (piped_after, received_after) = recorder(&mut system, &future_await.slot);
+  future_await.pipe_to(piped_after);
+  assert!(
+    received_after.lock().unwrap().is_empty(),
+    "pipe_to after timeout must also dispatch asynchronously on the dispatcher"
+  );
+
+  assert!(dispatcher.pending() >= 5, "all timeout deliveries must be queued on the dispatcher");
+  dispatcher.drain();
+
+  assert_eq!(received_poll.lock().unwrap().len(), 1);
+  assert!(is_timed_out_failure(&received_poll.lock().unwrap()[0].0));
+  assert_eq!(watched_poll.lock().unwrap().len(), 1);
+  assert_eq!(received_completed.lock().unwrap().len(), 1);
+  assert!(is_timed_out_failure(&received_completed.lock().unwrap()[0].0));
+  assert_eq!(received_await.lock().unwrap().len(), 1);
+  assert!(is_timed_out_failure(&received_await.lock().unwrap()[0].0));
+  assert_eq!(received_after.lock().unwrap().len(), 1);
+  assert!(is_timed_out_failure(&received_after.lock().unwrap()[0].0));
+}
+
+#[test]
+fn timeout_watcher_receives_terminated_after_replier_is_dropped_before_dispatch() {
+  let dispatcher = QueuedDispatcher::default();
+  let mut system = system_with_dispatcher(dispatcher.clone());
+  dispatcher.hold();
+  let ask_sender = AskSender::default();
+  let captured = ask_sender.clone();
+  let responder =
+    system.function_ref("responder", move |sender: Option<&ActorRef>, _message: Message| captured.set(sender));
+
+  let future = ask_held(&responder);
+  let replier = ask_sender.take();
+  let (watcher, watched) = recorder(&mut system, &future.slot);
+  drop(replier.send_system_message(SystemMessage::Watch { watchee: replier.clone(), watcher }));
+  // Drop all external references to the temporary reply address before timeout
+  // and async dispatcher drain so the queued notice must hold its own strong
+  // reference to the watched address.
+  drop(replier);
+
+  advance_manual_clock(TIMEOUT);
+  assert!(
+    matches!(future.poll_result(task::Waker::noop()), Poll::Ready(Err(AskFailure::AskTimedOut(_)))),
+    "poll_result settles the ask as AskTimedOut"
+  );
+  assert!(watched.lock().unwrap().is_empty(), "watcher notice must be queued asynchronously on timeout");
+
+  // Drop the AskHandle as well so no external handle retains future.address
+  // before the queued watcher notification runs.
+  drop(future);
+  dispatcher.drain();
+  assert_eq!(
+    watched.lock().unwrap().len(),
+    1,
+    "watcher must still receive Terminated even when the replier was dropped before dispatch"
+  );
 }

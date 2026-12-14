@@ -98,8 +98,8 @@ MUTANTS = {
     # Spec mutant: expire ignores systemTerminated.
     "spec-expire-ignores-terminated": (
         SPEC,
-        "  if s.systemTerminated then s else complete s .timedOut",
-        "  complete s .timedOut",
+        "def expire (s : PipeState) : PipeState :=\n  if s.systemTerminated then s else complete s .timedOut",
+        "def expire (s : PipeState) : PipeState :=\n  complete s .timedOut",
     ),
     # Spec mutant: complete overwrites Replied with TimedOut.
     "spec-complete-overwrites": (SPEC, "  if r.outcome != .pending then r", "  if r.outcome == .timedOut then r"),
