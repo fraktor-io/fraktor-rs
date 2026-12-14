@@ -30295,6 +30295,13 @@ nodes:
   rust:
     crate: fraktor-stream-kernel
     test_file: crates/fraktor-stream-kernel/tests/flow_ask_spec.rs
+    tests_not_counted:
+    - test: preserve_failure_cause_and_source_chain
+      kind: auxiliary
+      reason: "Regression test added in #395 verifying AskError::Failed preserves original failure type via StreamError::downcast_ref and Error::source."
+    - test: typed_supervision_matches_original_ask_failure_type
+      kind: auxiliary
+      reason: "Regression test added in #395 verifying typed SupervisionDecider matches the original failure type returned by Flow::ask."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala
