@@ -1,53 +1,55 @@
-# ゴール G0issue105：classic StatusReplySpec
+# Goal G0issue105: classic StatusReplySpec
 
-[GitHub #105](https://github.com/fraktor-io/fraktor-rs/issues/105) の対象は、Pekko v1.7.1 の [Scala classic StatusReplySpec](https://raw.githubusercontent.com/apache/pekko/v1.7.1/actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala) の9件。台帳ノードは `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala`。Rust 側は `crates/fraktor-actor/tests/status_reply_spec.rs` の9件で、除外は0件。基点は `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7`。
+English | [日本語](issue-105-status-reply.ja.md)
 
-## 対象ノード
+[GitHub #105](https://github.com/fraktor-io/fraktor-rs/issues/105) targets the 9 cases of Pekko v1.7.1's [Scala classic StatusReplySpec](https://raw.githubusercontent.com/apache/pekko/v1.7.1/actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala). The ledger node is `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala`. On the Rust side, `crates/fraktor-actor/tests/status_reply_spec.rs` has 9 cases with 0 exclusions. Base commit: `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7`.
 
-| id | Rust の統合テスト | 原典のケース数 |
+## Target Nodes
+
+| id | Rust integration test | Upstream case count |
 | --- | --- | --- |
 | `actor-tests/src/test/scala/org/apache/pekko/pattern/StatusReplySpec.scala` | `crates/fraktor-actor/tests/status_reply_spec.rs` | 9 |
 
-## 原典のケース対応
+## Upstream Case Mapping
 
-| Scala 原典 | Rust | 観測する結果 |
+| Scala upstream | Rust | Observed result |
 | --- | --- | --- |
-| `pattern match success` | `success_payload_downcasts_to_the_stored_string_type_and_rejects_int` | 成功値の型消去、`i32` downcast が失敗し、`&'static str` downcast と値 `"woho!"` が一致 |
-| `pattern match success (Ack)` | `ack_success_payload_downcasts_to_the_ack_unit_struct` | `StatusReply::ack()` の成功ペイロードが公開 `StatusReplyAck` に downcast し単位値と一致 |
-| `not throw exception if null` | `null_reply_is_neither_success_nor_error` | `StatusReply::match_reply(None)` が成功・失敗のどちらにも一致しない |
-| `pattern match error with text` | `text_error_reply_carries_a_concrete_error_message` | 失敗状態、具象 `ErrorMessage` と本文 `"boho!"` |
-| `pattern match error with exception` | `typed_error_reply_carries_the_original_exception` | 失敗状態、元の `TestException` と本文 `"boho!"` |
-| `flatten a Future[StatusReply]` | `flatten_status_future_unwraps_value_ack_and_both_error_kinds` | 1テスト内で原典の成功値・Ack・文字列エラー・型付きエラーの4分岐を検査。受信前の失敗も同じエラーを返す |
-| `askWithStatus unwrap success` | `ask_with_status_unwraps_success_value` | 実配送、保存された送信元への返信、展開された成功値 |
-| `askWithStatus unwrap Error with message` | `ask_with_status_unwraps_text_error` | 同じ配送と返信経路、`StatusAskError::Reply` 内の `ErrorMessage` と本文 |
-| `askWithStatus unwrap Error with exception` | `ask_with_status_unwraps_original_exception` | 同じ配送と返信経路、`StatusAskError::Reply` 内の元の `TestException` と本文 |
+| `pattern match success` | `success_payload_downcasts_to_the_stored_string_type_and_rejects_int` | Type-erased success value: `i32` downcast fails, `&'static str` downcast succeeds and matches `"woho!"` |
+| `pattern match success (Ack)` | `ack_success_payload_downcasts_to_the_ack_unit_struct` | Success payload of `StatusReply::ack()` downcasts to public `StatusReplyAck` and equals the unit value |
+| `not throw exception if null` | `null_reply_is_neither_success_nor_error` | `StatusReply::match_reply(None)` matches neither success nor error |
+| `pattern match error with text` | `text_error_reply_carries_a_concrete_error_message` | Failure state, concrete `ErrorMessage` with text `"boho!"` |
+| `pattern match error with exception` | `typed_error_reply_carries_the_original_exception` | Failure state, original `TestException` with text `"boho!"` |
+| `flatten a Future[StatusReply]` | `flatten_status_future_unwraps_value_ack_and_both_error_kinds` | Checks all 4 upstream branches (success value, Ack, text error, typed error) in 1 test; pre-reply failures return the same error |
+| `askWithStatus unwrap success` | `ask_with_status_unwraps_success_value` | Real delivery, reply to the saved sender, and unwrapped success value |
+| `askWithStatus unwrap Error with message` | `ask_with_status_unwraps_text_error` | Same delivery and reply path, `ErrorMessage` and text inside `StatusAskError::Reply` |
+| `askWithStatus unwrap Error with exception` | `ask_with_status_unwraps_original_exception` | Same delivery and reply path, original `TestException` and text inside `StatusAskError::Reply` |
 
-Scala の null は Rust の `Option<&StatusReply>` の `None` に対応する。`StatusReply::match_reply` に空入力、成功、文字列エラー、型付きエラーを渡し、抽出結果の型と値を検査する。平坦化テストは完了済み Future を `poll_ready` で直接 poll する。返信前に Future が失敗する場合は、入力と出力の `Arc` が同じエラーを指すことを確認する。ask の3件は `FraktorSpec` の実 ActorSystem に `TestProbe` を登録する。3秒の期限付き ask の要求を `expect_msg` で受信し、保存された送信元に返信して `try_await_result` で結果を取得する。
+Scala's `null` maps to `None` of `Option<&StatusReply>` in Rust. `StatusReply::match_reply` is tested with empty input, success, text error, and typed error, checking extracted types and values. The flatten test directly polls a ready `Future` via `poll_ready`. When the `Future` fails before a reply arrives, it verifies that the input and output `Arc` point to the same error. The 3 `ask` cases register a `TestProbe` in a real `FraktorSpec` `ActorSystem`, receive the 3-second deadline-bounded ask request via `expect_msg`, reply to the saved sender, and retrieve the result with `try_await_result`.
 
-## 本番変更前の採証
+## Evidence Before Production Changes
 
-基点 `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7` の本番コードを変更せず、9件のテストを追加し、追加指示2の整形を反映した状態で再実行した。`git diff HEAD -- crates/fraktor-actor/src` は空。
+Without modifying production code at base `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7`, the 9 tests were added, formatted per additional instruction 2, and re-run. `git diff HEAD -- crates/fraktor-actor/src` was empty.
 
-### 実行コマンドと結果
+### Command and Result
 
-| 項目 | 値 |
+| Item | Value |
 | --- | --- |
-| 実行コマンド | `cargo test -p fraktor-actor --test status_reply_spec` |
-| 基点SHA | `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7` |
-| 終了コード | 101（compile-red） |
-| 宣言件数 | 9 |
-| 実行件数 | 0（コンパイル失敗のため未実行） |
-| red 根拠 | 本番 API 不在による診断7件。テストの誤記・fixture 欠陥・環境障害は含まない |
+| Command | `cargo test -p fraktor-actor --test status_reply_spec` |
+| Base SHA | `cbfb4a118fa81ea0eb2dac4ec7fa5c07f35679a7` |
+| Exit code | 101 (compile-red) |
+| Declared cases | 9 |
+| Executed cases | 0 (not executed due to compile failure) |
+| Red rationale | 7 diagnostics from missing production APIs; no test typos, fixture defects, or environment failures |
 
-診断7件はすべて、当時の `adaptor` に後続工程で実装予定の本番 API が存在しなかったことによる。
+All 7 diagnostics were caused by production APIs planned for the next stage not yet existing in `adaptor`:
 
-- E0432 `unresolved import fraktor_actor::adaptor::StatusReplyAck`（`status_reply_spec.rs:18`）
-- E0599 `ack` not found（`status_reply_spec.rs:51`、`status_reply_spec.rs:97`）
-- E0599 `flatten_status_future` not found（`status_reply_spec.rs:92`、`status_reply_spec.rs:97`、`status_reply_spec.rs:101`、`status_reply_spec.rs:106`）
+- E0432 `unresolved import fraktor_actor::adaptor::StatusReplyAck` (`status_reply_spec.rs:18`)
+- E0599 `ack` not found (`status_reply_spec.rs:51`, `status_reply_spec.rs:97`)
+- E0599 `flatten_status_future` not found (`status_reply_spec.rs:92`, `status_reply_spec.rs:97`, `status_reply_spec.rs:101`, `status_reply_spec.rs:106`)
 
-### 生出力（stdout/stderr）
+### Raw Output (stdout/stderr)
 
-整形後の新ログは当時の実行ディレクトリ配下 `runs/20261122-173751-github-105-orca-73-1-no-ha-rus-rdr2n3/reports/.../status_reply_spec.formatted.out`（旧ワークフロー解体前の履歴記録、git 管理外；解体前コミット `20d5607d3744`）。stdout/stderr を同じファイルへ保存し、その全文を以下へ無加工で挿入した。7418 bytes・144行、SHA-256 は `cfcc30fe162e11bef457fc8993dd8d2750df05c2c57824dca2cf2e9c9001ccb8`。コードフェンス内を抽出して保存ログとのバイト一致を確認した。終了コード101は同ディレクトリの `status_reply_spec.formatted.exit-code` に別途記録した。
+The combined stdout/stderr from the formatted run is embedded below with the local worktree path redacted to `<worktree>`. The embedded block is 7,312 bytes and 144 lines, with SHA-256 `ea3fdb5d6b1ee35c3265520db09a110fe6171f866c6e48866d0b52dad057df89` (including the trailing newline). The run exited with code 101.
 
 ```text
    Compiling fraktor-actor v0.0.0 (<worktree>/crates/fraktor-actor)
@@ -196,71 +198,71 @@ For more information about an error, try `rustc --explain E0432`.
 error: could not compile `fraktor-actor` (test "status_reply_spec") due to 7 previous errors
 ```
 
-## 期待される red の説明
+## Explanation of Expected Red
 
-第1工程では、後続工程で実装する本番 API（`StatusReply::ack()`、公開 `StatusReplyAck`、`StatusReply::flatten_status_future`）を対象にテストを作成した。基点時点の本番にはこれらが存在しなかったため、テストにローカル定義を置かず、本番 API の不在によるコンパイル失敗を期待成果として採証した。不足は `StatusReplyAck` の未解決 import 1件と、`ack` および `flatten_status_future` の未実装メソッド呼び出し6件で、合計7件だった。当時の実行件数は0で、9件の実行時合否は未確認だった。第1工程はテスト追加と採証のみを対象とし、本番実装は後述の工程で行った。
+In stage 1, tests were written against the production APIs planned for the subsequent stage (`StatusReply::ack()`, public `StatusReplyAck`, `StatusReply::flatten_status_future`). Because none of these existed at the base commit, no local definitions were added in the test; the compile failure from missing production APIs was recorded as the expected outcome. The 7 missing items were 1 unresolved import for `StatusReplyAck` and 6 unimplemented method calls to `ack` and `flatten_status_future`. 0 tests ran, so runtime pass/fail of the 9 cases was unverified at that time. Stage 1 covered only test addition and red evidence; production implementation happened in the subsequent stage below.
 
-通常 Future の直接 poll への修正版（整形前）の採証前に、`flatten_status_future` を ask 専用 `.try_await_result` から通常 Future の直接 poll へ変更する前の初期版の生出力も保全している。初期版も同じ本番未変更・同じ基点で、終了コード101、診断7件（`StatusReplyAck` E0432 1件、`ack` E0599 2件、`flatten_status_future` E0599 4件）だった。診断の種類と件数は修正版と同じで、位置だけが編集前の行番号（`status_reply_spec.rs:20`、`:53`、`:94`、`:99`、`:99`、`:104`、`:109`）である。整形前の修正版は同じ未変更本番で再採証し、当時の編集後の行番号（`:18`、`:51`、`:92`、`:96`、`:96`、`:100`、`:105`）で同じ7診断を得た。
+Prior to capturing the unformatted revision that switched `flatten_status_future` from ask-specific `.try_await_result` to direct polling of a standard `Future`, raw output of the initial revision was also preserved. That initial revision had the same untouched production code and base commit, exiting 101 with the same 7 diagnostics (1 `StatusReplyAck` E0432, 2 `ack` E0599, 4 `flatten_status_future` E0599), differing only in pre-edit line numbers (`status_reply_spec.rs:20`, `:53`, `:94`, `:99`, `:99`, `:104`, `:109`). The unformatted revised version was re-captured against the same untouched production code, yielding the same 7 diagnostics at post-edit line numbers (`:18`, `:51`, `:92`, `:96`, `:96`, `:100`, `:105`).
 
-第1工程の整形後の再採証では、診断位置は `:18`、`:51`、`:92`、`:97`、`:97`、`:101`、`:106` となった。不足APIによる7診断・終了101・宣言9件・実行0件は変わらなかった。上記の生出力は本番変更前の最終実行を示す。当時の `rustfmt --check crates/fraktor-actor/tests/status_reply_spec.rs` と `cargo fmt --check` はともに終了0で整形差分なし（既存設定のnightly専用項目についてstableから警告あり）だった。旧ログ `status_reply_spec.v1.out`、`status_reply_spec.rev2.out`、`status_reply_spec.verify.out` は同じ保存ディレクトリで上書きせず保持した。
+In the post-formatting re-capture of stage 1, diagnostic positions became `:18`, `:51`, `:92`, `:97`, `:97`, `:101`, and `:106`. The 7 missing-API diagnostics, exit code 101, 9 declared cases, and 0 executed cases remained unchanged. The raw output above shows that final pre-implementation run. Both `rustfmt --check crates/fraktor-actor/tests/status_reply_spec.rs` and `cargo fmt --check` exited 0 with no formatting diffs (emitting only stable warnings about existing nightly-only config options). Previous logs `status_reply_spec.v1.out`, `status_reply_spec.rev2.out`, and `status_reply_spec.verify.out` were retained without overwriting in the same archive directory.
 
-## 第1工程での未確認範囲
+## Scope Left Unverified in Stage 1
 
-- 9件の各 assertion の実行時合否は、当時は本番 API 不在のため未確認（実行0件）だった。API 実装後の再実行で9件が green になることの確認は、後続工程に残していた。
-- 台帳更新、既存 #103 テスト・文書の変更、PR 作成、外部公開、canonical main checkout の変更は第1工程の対象外であり、当時は実施しなかった。
+- Runtime pass/fail of the 9 assertions was unverified in stage 1 (0 executed) due to missing production APIs. Confirming all 9 cases pass after API implementation was deferred to the next stage.
+- Ledger updates, changes to existing #103 tests/docs, PR creation, external publication, and modifying the canonical `main` checkout were out of scope for stage 1 and not performed there.
 
-第1工程で未確認だった実行時合否と、後続工程で実施した台帳更新の結果は以下に記録する。既存 #103 テスト・文書、PR、外部公開、canonical main checkout は変更していない。
+The runtime pass/fail results left unverified in stage 1 and the ledger update performed in the next stage are recorded below. Existing #103 tests/docs, PRs, external publication, and the canonical `main` checkout were not modified.
 
-## 実装と検証（本番変更後）
+## Implementation and Verification (After Production Changes)
 
-最小実装を行い、対象テスト9件と既存テスト6件の成功を確認した。その後に actor・testkit の全体テストと品質チェックを実行し、台帳更新、needs 閉性と7ゴールの rollup の検証、本ゴール文書への結果記録の順で進めた。
+A minimal implementation was added, and all 9 target tests plus the 6 existing tests passed. Afterward, full `actor` and `testkit` test suites and quality checks were run, followed by the ledger update, `needs` closure and 7-goal `rollup` verification, and recording results in this goal document.
 
-### 最小実装
+### Minimal Implementation
 
-- `crates/fraktor-actor/src/adaptor/status_reply_ack.rs`（新規）: 公開単位構造体 `StatusReplyAck` を定義（`Clone, Copy, Debug, PartialEq, Eq`）。
-- `crates/fraktor-actor/src/adaptor.rs`: 非公開モジュール `status_reply_ack` を宣言し `pub use` で再公開。
+- `crates/fraktor-actor/src/adaptor/status_reply_ack.rs` (new): defines public unit struct `StatusReplyAck` (`Clone, Copy, Debug, PartialEq, Eq`).
+- `crates/fraktor-actor/src/adaptor.rs`: declares private module `status_reply_ack` and re-exports via `pub use`.
 - `crates/fraktor-actor/src/adaptor/status_reply.rs`:
-  - `StatusReply::ack()` を `Self::success(StatusReplyAck)` として追加。
-  - `StatusReply::match_reply` は、返信があれば値か具象エラーへの参照を返す。空入力には `None` を返す。
-  - `StatusReply::flatten_status_future` は `Result<StatusReply, Arc<dyn Error + Send + Sync>>` を出力する Future を受け取る。返信が届けば内側の結果を取り出し、Future 自体が失敗すれば元のエラーを返す。
-- 既存の `success`/`error_message`/`error`、`get_value`/`get_error`、`ask_with_status`、`StatusAskFuture`、期限付き ask、`result(&self)` は変更していない。
+  - Added `StatusReply::ack()` as `Self::success(StatusReplyAck)`.
+  - `StatusReply::match_reply` returns a reference to the value or concrete error when a reply is present, and `None` for empty input.
+  - `StatusReply::flatten_status_future` accepts a `Future` outputting `Result<StatusReply, Arc<dyn Error + Send + Sync>>`, unwrapping the inner result when a reply arrives and returning the original error if the `Future` itself fails.
+- Existing `success`/`error_message`/`error`, `get_value`/`get_error`, `ask_with_status`, `StatusAskFuture`, deadline-bounded ask, and `result(&self)` were not modified.
 
-### 実測結果
+### Measured Results
 
-| コマンド | 成功（passed） | 失敗（failed） | 除外（ignored） | 結果 |
+| Command | Passed | Failed | Ignored | Result |
 | --- | --- | --- | --- | --- |
-| `cargo test -p fraktor-actor --test status_reply_spec --test status_reply_test` | 15（spec 9、test 6） | 0 | 0 | 終了0 |
-| `cargo test -p fraktor-actor` | 267 | 0 | 0 | 終了0 |
-| `cargo test -p fraktor-testkit` | 61 | 0 | 0 | 終了0 |
-| `cargo fmt --check` | — | — | — | 終了0（nightly専用設定の警告のみ） |
-| `cargo clippy --workspace --all-targets -- -D warnings` | — | — | — | 終了0 |
+| `cargo test -p fraktor-actor --test status_reply_spec --test status_reply_test` | 15 (spec 9, test 6) | 0 | 0 | Exit 0 |
+| `cargo test -p fraktor-actor` | 267 | 0 | 0 | Exit 0 |
+| `cargo test -p fraktor-testkit` | 61 | 0 | 0 | Exit 0 |
+| `cargo fmt --check` | — | — | — | Exit 0 (nightly-only config warnings only) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | — | — | — | Exit 0 |
 
-全体テストの件数は、各コマンドの全 `test result` 行（doc-test を含め actor 30行、testkit 7行）の passed・failed・ignored をそれぞれ合計した。対象テスト15件による代用ではない。
+Full-suite test counts sum passed, failed, and ignored across every `test result` line for each command (including doc-tests: 30 lines for `actor`, 7 lines for `testkit`), rather than substituting the 15 target tests.
 
-Ack の rustdoc 英語化後に `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` を実行し、終了0、`clean: true`、109ファイル、違反0件、parse failure 0件を確認した。実行された規則には `rustdoc` が含まれる。
+After translating `Ack`'s rustdoc to English, `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` exited 0 with `clean: true`, 109 files, 0 violations, and 0 parse failures (including the `rustdoc` rule).
 
-台帳コマンド:
+Ledger commands:
 
-- `check_needs.py --goal G0issue105`: ノード1件、needs 閉性 OK、終了0。
+- `check_needs.py --goal G0issue105`: 1 node, `needs` closure OK, exit 0.
 
-`uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal <goal>` を次の7ゴールに個別実行した。green 件数は全体集計ではなく、各出力の「ゴール <goal>」行の status 内訳から記録した。
+`uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal <goal>` was executed individually for the following 7 goals. Green counts are taken from each goal's status breakdown line rather than the global total.
 
-| ゴール | ノード数 | green 件数 | 判定 | 終了コード |
+| Goal | Nodes | Green | Verdict | Exit code |
 | --- | --- | --- | --- | --- |
-| `G0issue105` | 1 | 1 | 完了：全ノードが green か do_not_port | 0 |
-| `G0a` | 2 | 2 | 完了：全ノードが green か do_not_port | 0 |
-| `G0b` | 4 | 4 | 完了：全ノードが green か do_not_port | 0 |
-| `G0c` | 2 | 2 | 完了：全ノードが green か do_not_port | 0 |
-| `G0d` | 2 | 2 | 完了：全ノードが green か do_not_port | 0 |
-| `G0e` | 2 | 2 | 完了：全ノードが green か do_not_port | 0 |
-| `G0f` | 2 | 2 | 完了：全ノードが green か do_not_port | 0 |
+| `G0issue105` | 1 | 1 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0a` | 2 | 2 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0b` | 4 | 4 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0c` | 2 | 2 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0d` | 2 | 2 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0e` | 2 | 2 | Complete: all nodes green or `do_not_port` | 0 |
+| `G0f` | 2 | 2 | Complete: all nodes green or `do_not_port` | 0 |
 
-### 台帳更新
+### Ledger Update
 
-発行時に TAKT ゴール `68f64af2-9718-4e70-b4ce-dd80fe805e50` へ対象の Scala ノードを記録した。ゴールタグを発行時に台帳へ付ける手順は、`fraktor-porting-ng` が移植対象を選ぶためのもの。今回は本番変更前の採証を独立したタスクに分けるため `simple` を使用し、第2工程で移植と回帰の結果を確認してからタグと実測を台帳に記録した。
+At issuance, the target Scala node was recorded under the goal. Tagging the goal in the ledger at issuance is used to select porting targets. Here, pre-implementation red evidence was split into an independent task, and the tag and actual measurements were recorded in the ledger after verifying the port and regressions in stage 2.
 
-`ledger/nodes.yaml` の Scala `StatusReplySpec.scala` 1ノードのみを `status: green`、`cases: total/ported/passing 各9, excluded []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/status_reply_spec.rs`、`goal: G0issue105` に更新した。Java 側ノード・既存ゴール・capabilities は変更していない。除外は0件。
+Only the single Scala `StatusReplySpec.scala` node in `ledger/nodes.yaml` was updated to `status: green`, `cases: total/ported/passing = 9 each, excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/status_reply_spec.rs`, and `goal: G0issue105`. Java nodes, existing goals, and capabilities were not modified. Exclusions: 0.
 
-### 変更前生出力の位置づけ
+### Status of Pre-Change Raw Output
 
-採証欄の生出力は第1工程のテストを本番変更前に実行した記録。PR レビュー後は同じ9件の中で、本番の照合 API を通した空入力と、平坦化の返信前失敗も検証した。
+The raw output in the evidence section records running the stage 1 tests before production changes. After PR review, empty input via the production matching API and pre-reply failure in flattening were also verified within the same 9 cases.

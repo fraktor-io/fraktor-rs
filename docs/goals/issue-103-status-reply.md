@@ -1,42 +1,44 @@
-# ゴール G0issue103：classic StatusReplyTest
+# Goal G0issue103: classic StatusReplyTest
 
-[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) の対象は、Pekko v1.7.1 の [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java) の6件。台帳ノードは `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`。Rust 側は `crates/fraktor-actor/tests/status_reply_test.rs` の6件で、除外は0件。
+English | [日本語](issue-103-status-reply.ja.md)
 
-## 対象ノード
+[GitHub #103](https://github.com/fraktor-io/fraktor-rs/issues/103) targets the 6 cases of Pekko v1.7.1's [Java classic StatusReplyTest](https://github.com/apache/pekko/blob/v1.7.1/actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java). The ledger node is `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java`. On the Rust side, `crates/fraktor-actor/tests/status_reply_test.rs` has 6 cases with 0 exclusions.
 
-| id | Rust の統合テスト | 原典のケース数 |
+## Target Nodes
+
+| id | Rust integration test | Upstream case count |
 | --- | --- | --- |
 | `actor-tests/src/test/java/org/apache/pekko/pattern/StatusReplyTest.java` | `crates/fraktor-actor/tests/status_reply_test.rs` | 6 |
 
-## 原典のケース対応
+## Upstream Case Mapping
 
-| Java 原典 | Rust | 観測する結果 |
+| Java upstream | Rust | Observed result |
 | --- | --- | --- |
-| `successReplyThrowsExceptionWhenGetErrorIsCalled` | `success_reply_returns_value_and_rejects_error_access` | 成功状態、値、エラー側に値がないこと |
-| `failedReplyThrowsExceptionWhenGetValueIsCalled` | `text_error_reply_returns_error_message_on_value_access` | 失敗状態、エラー本文、値の取得で返る具体的な `ErrorMessage` とその本文 |
-| `failedReplyThrowsOriginalExceptionWhenGetValueIsCalled` | `typed_error_reply_returns_original_error_on_value_access` | 失敗状態、エラー本文、値の取得で返る元の `TestException` とその本文 |
-| `askWithStatusSuccessReturnsValue` | `ask_with_status_success_returns_value` | 実配送、保存された送信元への返信、展開された成功値 |
-| `askWithStatusErrorReturnsErrorMessageExceptionForText` | `ask_with_status_returns_text_error_message` | 同じ配送と返信経路、具体的な `ErrorMessage` とその本文 |
-| `askWithStatusErrorReturnsOriginalException` | `ask_with_status_returns_original_error` | 同じ配送と返信経路、元の `TestException` とその本文 |
+| `successReplyThrowsExceptionWhenGetErrorIsCalled` | `success_reply_returns_value_and_rejects_error_access` | Success state, value, and no value on the error side |
+| `failedReplyThrowsExceptionWhenGetValueIsCalled` | `text_error_reply_returns_error_message_on_value_access` | Failure state, error text, and concrete `ErrorMessage` with its text returned when reading the value |
+| `failedReplyThrowsOriginalExceptionWhenGetValueIsCalled` | `typed_error_reply_returns_original_error_on_value_access` | Failure state, error text, and original `TestException` with its text returned when reading the value |
+| `askWithStatusSuccessReturnsValue` | `ask_with_status_success_returns_value` | Real delivery, reply to the saved sender, and unwrapped success value |
+| `askWithStatusErrorReturnsErrorMessageExceptionForText` | `ask_with_status_returns_text_error_message` | Same delivery and reply path, concrete `ErrorMessage` and its text |
+| `askWithStatusErrorReturnsOriginalException` | `ask_with_status_returns_original_error` | Same delivery and reply path, original `TestException` and its text |
 
-Java の誤ったエラー側アクセスは Rust の `Option::None` に、値の取得時の例外は `Result::Err` に対応する。classic の成功値は既存の型消去された `Message` として扱う。ask の3件は `FraktorSpec` の実システムに `TestProbe` を登録し、3秒の期限付き ask で送った `request` を `expect_msg` で確認する。probe が保存した送信元に返信し、返信側の送信元には原典の `noSender` に対応する dead letters を指定する。
+Java's invalid error-side access maps to Rust's `Option::None`, and the exception on value access maps to `Result::Err`. Classic success values are handled as existing type-erased `Message` values. The 3 `ask` cases register a `TestProbe` in a real `FraktorSpec` system and verify the `request` sent by a 3-second deadline-bounded ask via `expect_msg`. The probe replies to the saved sender, passing dead letters as the reply's sender to match upstream's `noSender`.
 
-## 本番変更前の採証
+## Evidence Before Production Changes
 
-ベース `a02fc0c98e3627927881ffa5140c144babd27d97` の本番コードを使い、6件のテストを追加した状態で `cargo test -p fraktor-actor --test status_reply_test` を実行した。終了コード101。公開入口 `ErrorMessage`、`StatusAskError`、`StatusReply` の未解決 import 3件と `ActorRef::ask_with_status` の未実装1件で compile-red となった。テストの実行件数は0。
+Using production code at base `a02fc0c98e3627927881ffa5140c144babd27d97` with the 6 tests added, `cargo test -p fraktor-actor --test status_reply_test` exited with code 101. It produced compile-red due to 3 unresolved imports for public entry points (`ErrorMessage`, `StatusAskError`, `StatusReply`) and 1 unimplemented method (`ActorRef::ask_with_status`). 0 tests executed.
 
-TAKT ゴール `bf2902f1-b46e-57c5-a901-732b76667792` の第1工程 `issue-103/01-source-red` は、指定範囲外の本番試作を繰り返したため停止した。ベースから実装差分を含まない状態で、GPT-6.2 Sol の既存 Orca 担当が上記の6件と compile-red を採証し直した。TAKT の停止済みタスクは再投入していない。
+The initial stage 1 attempt was stopped because it repeatedly prototyped production code outside the allowed scope. Starting from the base without implementation diffs, the 6 tests and compile-red evidence above were re-captured cleanly. The stopped task was not re-queued.
 
-## 実装と回帰確認
+## Implementation and Regression Verification
 
-採証を確定した後、同じ担当が実装と台帳更新を別工程で行った。`ActorRef::ask_with_status` は既存の `ask_with_timeout` に配送と期限を委ねる。待機結果の `StatusReply` から成功値を取り出し、エラーなら元のエラーを保持した `StatusAskError::Reply` を返す。既存の ask の戻り値と期限処理を変更していない。
+After finalizing the red evidence, the implementation and ledger update were carried out in a separate step. `ActorRef::ask_with_status` delegates delivery and deadline handling to the existing `ask_with_timeout`. It unwraps the success value from the awaited `StatusReply`, or returns `StatusAskError::Reply` preserving the original error on failure. Existing `ask` return values and deadline handling were not changed.
 
-| コマンド | 実測結果 |
+| Command | Measured result |
 | --- | --- |
-| `cargo test -p fraktor-actor --test status_reply_test` | 6 passed、0 failed、0 ignored |
-| `cargo test -p fraktor-actor` | 258 passed、0 failed、0 ignored。上記6件と #101 の期限付き ask を含む |
-| `cargo test -p fraktor-testkit` | 61 passed、0 failed、0 ignored |
-| `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue103` | 1ノード、needs 閉性 OK |
-| `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal <goal>` | G0issue103 は1ノードが green。G0a〜G0f は順に2、4、2、2、2、2件がすべて green |
+| `cargo test -p fraktor-actor --test status_reply_test` | 6 passed, 0 failed, 0 ignored |
+| `cargo test -p fraktor-actor` | 258 passed, 0 failed, 0 ignored (includes the 6 cases above and #101's deadline-bounded ask) |
+| `cargo test -p fraktor-testkit` | 61 passed, 0 failed, 0 ignored |
+| `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue103` | 1 node, `needs` closure OK |
+| `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal <goal>` | `G0issue103` has 1 node green; G0a–G0f have 2, 4, 2, 2, 2, 2 nodes respectively, all green |
 
-actor の合計に対象の6件を含む。台帳は対象ノードだけを更新し、原典6件に対して実測6件、除外0件を記録した。
+The `actor` total includes the 6 target cases. The ledger was updated only for the target node, recording 6 measured cases against 6 upstream cases with 0 exclusions.
