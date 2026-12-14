@@ -30,9 +30,11 @@ scenarios:
     - requestQuarantine
     - beginNotice
     - finishNotice
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    - crates/fraktor-remote-kernel/tests/harmless_quarantine_spec.rs::eliminate_quarantined_association_when_not_used_echo_test
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:211-220
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-619
@@ -47,9 +49,10 @@ scenarios:
     - sendControl
     - handshake
     - offerOrdinary
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-341
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
@@ -66,9 +69,11 @@ scenarios:
     - offerOrdinary
     - deferInbound
     - checkInbound
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::inbound_quarantine_check_suppresses_heartbeat_and_quarantined_replies_and_drops_all_lanes
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-219
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
@@ -91,9 +96,10 @@ scenarios:
     - beginNotice
     - reentrantSend
     - finishNotice
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:554-594
@@ -113,9 +119,11 @@ scenarios:
     - sendControl
     - offerOrdinary
     - recreate
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    - crates/fraktor-remote-kernel/tests/actor_ref_resolve_cache_quarantine_spec.rs::not_use_cached_quarantined_association
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:356-369
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-678
@@ -135,9 +143,11 @@ scenarios:
     - finishNotice
     - deferInbound
     - checkInbound
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    - crates/fraktor-remote-kernel/tests/harmless_quarantine_spec.rs::eliminate_quarantined_association_when_not_used_echo_test_harmless
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:563-594
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-83
@@ -157,9 +167,10 @@ scenarios:
     - removeUnused
     - recreate
     - checkInbound
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:511-522
@@ -172,7 +183,8 @@ negative_control_runs:
     - EARS-RQU-001
     breaks:
     - markerInstalledBeforeNotice
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:559-594
   bugForwardParkedFrameAfterQuarantineTest:
@@ -180,7 +192,8 @@ negative_control_runs:
     - EARS-RQU-006
     breaks:
     - deliveryRespectsOrigin
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-991
@@ -189,7 +202,8 @@ negative_control_runs:
     - EARS-RQU-003
     breaks:
     - ordinarySendRespectsGate
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:559-594
@@ -198,7 +212,8 @@ negative_control_runs:
     - EARS-RQU-008
     breaks:
     - markerLifetime
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:653-678
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
@@ -208,7 +223,8 @@ negative_control_runs:
     - EARS-RQU-005
     breaks:
     - markerLifetime
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-219
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
@@ -217,7 +233,8 @@ negative_control_runs:
     - EARS-RQU-007
     breaks:
     - replyRespectsKind
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:47-83
   bugRemoveBeforeUnusedDeadlineTest:
@@ -225,7 +242,8 @@ negative_control_runs:
     - EARS-RQU-009
     breaks:
     - removalRequiresExpiry
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:471-477
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
@@ -234,7 +252,8 @@ negative_control_runs:
     - EARS-RQU-006
     breaks:
     - deliveryRespectsOrigin
-    mbt_excluded_reason: GAP-RQU-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:511-522
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
@@ -264,18 +283,22 @@ source_cases:
   - SCN-RQU-005
   gaps:
   - GAP-RQU-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala
+  case: eliminate quarantined association when not used - echo test
+  scenarios:
+  - SCN-RQU-001
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala
+  case: eliminate quarantined association when not used - echo test (harmless=true)
+  scenarios:
+  - SCN-RQU-006
 gaps:
 - id: GAP-RQU-001
   issue: '#179'
-  reason: '段 2 の #179 で Artery の原典 Spec を移植し、実経路 MBT、負の対照、UID 照合の Lean 証明を揃える。 HarmlessQuarantineSpec と OutboundIdleShutdownSpec
-    の in withAssociation ケースは、スナップショットのケース抽出器が拾わないため、該当シナリオの pekko_sources に原典行を記録した。'
+  reason: 'HarmlessQuarantineSpec, state-machine quarantine lifecycle, and 1:1 real-path MBT replays with negative controls were implemented in Stage 2a (#265). Multi-node transport integration, ActorRefResolveCache reuse, and resource-owning send-queue/timer cleanup (EARS-RQU-009) remain tracked under #179.'
   ears_ids:
-  - EARS-RQU-001
   - EARS-RQU-002
   - EARS-RQU-003
   - EARS-RQU-004
   - EARS-RQU-005
   - EARS-RQU-006
-  - EARS-RQU-007
-  - EARS-RQU-008
   - EARS-RQU-009

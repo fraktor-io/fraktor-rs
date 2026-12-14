@@ -56,7 +56,16 @@
       "lines": 69
     },
     "remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala": {
-      "cases": [],
+      "cases": [
+        {
+          "line": 69,
+          "name": "eliminate quarantined association when not used - echo test"
+        },
+        {
+          "line": 99,
+          "name": "eliminate quarantined association when not used - echo test (harmless=true)"
+        }
+      ],
       "lines": 159
     },
     "remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala": {

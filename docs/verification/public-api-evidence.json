@@ -857,6 +857,21 @@
     ],
     "scope": "ピア UID ごとに受信表を広告して版を選ぶ。送信は設置を終えた版と辞書を使い、ピア交代で表を初期化する。"
   },
+  "remote-quarantine-runtime": {
+    "mbt": [
+      "remote-quarantine"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#markerLifetime",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#markerInstalledBeforeNotice",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#ordinarySendRespectsGate",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#deliveryRespectsOrigin",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#replyRespectsKind",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removalRequiresExpiry",
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removedInstanceCannotSend"
+    ],
+    "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
+  },
   "remote-compression-version-cycle": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#next_version_cyclic"

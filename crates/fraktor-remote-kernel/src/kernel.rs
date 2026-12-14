@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Remote kernel modules: framing, envelope, control, handshake, compression, connection, failure detector.
+//! Remote kernel modules: framing, envelope, control, handshake, quarantine, compression,
+//! connection, failure detector.
 
 pub mod compression;
 pub mod connection;
@@ -23,3 +24,4 @@ pub mod envelope;
 pub mod failure_detector;
 pub mod framing;
 pub mod handshake;
+pub mod quarantine;
