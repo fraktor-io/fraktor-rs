@@ -63,7 +63,7 @@ pub fn report_metrics(&self) -> std::io::Result<()>;
 
 出力前のスナップショットでは FD の種類と一度読んだ値またはエラーを保持する。種類は失敗時の見出しにも必要になる。値を集める段階でエラーを返すと、すでに出るはずの見出しとキーを欠く。既存のセクション順・UTF-16 キー順で書き、該当キーの行を書き終えた直後に取得結果を取り出す。そこで失敗なら値の行と後続行は書かず、最後の flush にも進まない。writer がそれ以前に失敗すれば、その書き込み失敗が先に報告を止める。出力済みのバイトは残り、再試行では同じ行が二度出ることがある。Pekko はキーの出力後に getter を呼び、Rust は出力前に読む。原典と照合するのは、固定入力での出力済みバイトと失敗を返す位置である。[Pekko の出力順](https://github.com/apache/pekko/blob/v2.0.0/testkit/src/test/scala/org/apache/pekko/testkit/metrics/reporter/PekkoConsoleReporter.scala#L62-L87)
 
-clear は、原因を手動報告向けの Ok/Err に変換する前の成否を使う。失敗時は既存の restore_metrics が、報告中に同じキーで登録された新しい値を優先して元の計測を戻す。定期報告にも内部の結果を渡し、1回の失敗でスレッドを終了させない。#528 はロックを取る順序、停止・join の手順、並行登録の扱いを変えなかった。その後 #534 で成功時の消去範囲が変わった。[MetricsKit の設計](issue-183-metrics-kit.md#報告の失敗の扱い)を参照。[Dropwizard の定期実行](https://github.com/dropwizard/metrics/blob/v4.2.40/metrics-core/src/main/java/com/codahale/metrics/ScheduledReporter.java#L203-L210)
+clear は、原因を手動報告向けの Ok/Err に変換する前の成否を使う。失敗時は既存の restore_metrics が、報告中に同じキーで登録された新しい値を優先して元の計測を戻す。定期報告にも内部の結果を渡し、1回の失敗でスレッドを終了させない。#528 はロックを取る順序、停止・join の手順、並行登録の扱いを変えなかった。その後 #534 で成功時の消去範囲が変わった。[MetricsKit の設計](issue-183-metrics-kit.ja.md#報告の失敗の扱い)を参照。[Dropwizard の定期実行](https://github.com/dropwizard/metrics/blob/v4.2.40/metrics-core/src/main/java/com/codahale/metrics/ScheduledReporter.java#L203-L210)
 
 ## 既存の呼び手と移行注記
 
@@ -73,7 +73,7 @@ clear は、原因を手動報告向けの Ok/Err に変換する前の成否を
 
 ## PR #528 の回帰条件
 
-報告成功時の消去範囲は、その後の PR #534 で変更した。現在の条件は [MetricsKit の設計](issue-183-metrics-kit.md#報告の失敗の扱い)を参照。
+報告成功時の消去範囲は、その後の PR #534 で変更した。現在の条件は [MetricsKit の設計](issue-183-metrics-kit.ja.md#報告の失敗の扱い)を参照。
 
 | 独立に与える入力 | 外から確認する結果 |
 |---|---|

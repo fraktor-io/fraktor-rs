@@ -820,8 +820,8 @@ The other two match the full conflict message for timer and gauge requests, and 
 
 ## 11. Commands run and results in stage 1
 
-- Cloned `git@github.com:fraktor-io/fraktor-rs.git` into dedicated Mac mini folder `~/muse-work/fraktor-rs-183` and branched from main (`b591452`).
-- Read `MetricsKitSpec.scala` and all files in the metrics package from the local Pekko v2.0.0 checkout (`~/muse-work/pekko-v2.0.0`) on the same Mac mini.
+- Cloned `git@github.com:fraktor-io/fraktor-rs.git` into a dedicated local workspace and branched from main (`b591452`).
+- Read `MetricsKitSpec.scala` and all files in the metrics package from a local Pekko v2.0.0 checkout.
 - Rust build and tests were not executed during stage 1 (design only).
 
 ## 12. Design review response table

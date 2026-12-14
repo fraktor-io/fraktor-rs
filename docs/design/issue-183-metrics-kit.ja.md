@@ -819,8 +819,8 @@ quint-modeling の見直しの手順で読み、次の4つを確かめた。quin
 
 ## 11. 第1段で動かしたコマンドと結果
 
-- Mac mini の専用フォルダ `~/muse-work/fraktor-rs-183` に `git@github.com:fraktor-io/fraktor-rs.git` を clone し、main（`b591452`）から作業ブランチを切った。
-- 原典は、同じ Mac mini にある Pekko v2.0.0 の取得済みコピー（`~/muse-work/pekko-v2.0.0`）で `MetricsKitSpec.scala` と metrics パッケージの全ファイルを読んだ。
+- `git@github.com:fraktor-io/fraktor-rs.git` を専用のローカル作業ディレクトリへ clone し、main（`b591452`）から作業ブランチを切った。
+- 原典は、ローカルの Pekko v2.0.0 取得済みコピーで `MetricsKitSpec.scala` と metrics パッケージの全ファイルを読んだ。
 - Rust のビルドとテストは、第1段（設計のみ）では実行していない。
 
 ## 12. 設計レビューへの回答表
