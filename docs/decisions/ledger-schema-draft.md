@@ -78,9 +78,9 @@ Status: **draft (revised 2026-11-11)**. Node granularity, IDs, node kinds, and p
 
 - `total` is counted directly from Pekko source during porting (including `taggedAs` cases), distinct from `pekko.test_cases_approx`.
 - `ported` and `passing` come from Rust test execution results.
-- `excluded` entries require `name`, `reason`, non-blank `approved_by`, and calendar-date `approved_at` (`YYYY-MM-DD`, no timestamp). Missing or incomplete approval records fail closed (`verify_red.py`'s `count_excluded` rejects unapproved entries and blocks `already_green`).
+- `excluded` entries require `name`, `reason`, non-blank `approved_by`, and calendar-date `approved_at` (`YYYY-MM-DD`, no timestamp). Only humans may author and record approvals in `excluded`; runs may only propose candidates with reasons and must never infer, fabricate, or record `approved_by` / `approved_at` on a human's behalf. Missing or incomplete approval records fail closed (`verify_red.py`'s `count_excluded` rejects unapproved entries and blocks `already_green`).
 - `count_excluded` inspects only the target node's `cases.excluded` and lazily imports PyYAML so `record_already_green.py` runs without PyYAML when no exclusions exist.
-- `not_built` entries require `name`, `reason`, `alternative` (Rust code example achieving the same behavior), `approved_by`, and `approved_at`, governed by the same human-approval rules.
+- `not_built` entries require `name`, `reason`, `alternative` (Rust code example achieving the same behavior), `approved_by`, and `approved_at`, governed by the same human-only authorship and approval rules as `excluded`.
 - `green` requires `passing == ported` and `ported + approved excluded + approved not_built == total`.
 
 ### Not-Built Classification (`not_built`)
@@ -185,7 +185,7 @@ For `green`, `passing == ported` and `total == ported + approved excluded + appr
 
 Handles upstream test files removed in a baseline upgrade whose cases moved into another file (first precedent: `ActorSystemScala213PlusSpec` moved into `ActorSystemSpec` in v2.0.0):
 
-- Move the retired node from `nodes` to top-level `retired`, adding `at` (valid calendar date), `reason`, and `successor` (active node ID). Retired nodes are excluded from rollup counts and `check-ledger`, while keeping `goal` so closed goal tables stay valid.
+- Move the retired node from `nodes` to top-level `retired`, adding `at` (valid calendar date), `reason`, and `successor` (active node ID). Retired nodes are excluded from rollup counts and ordinary active-node baseline checks in `pekko_baseline.py check-ledger`, while `check-ledger` still validates retired lineage records (failing non-zero on invalid `retired` / `cases.carried` entries such as an invalid `retired.at` date). Keep `goal` so closed goal tables stay valid.
 - Record carried cases on the successor under `cases.carried` (`name`, `from`, `source`, `rust_test`, `verified_against`, `evidence`). Do not set top-level `verified_against` on partially ported successors (`unported` or `red`).
 - Partial successors set `ported = passing = carried count` (`total > ported`) and stay non-`green` so cases are never double-counted.
 - `rollup.py`'s `lineage_problems` validates retired/carried consistency, prevents double-counting across successors or with `cases.excluded`, rejects carried entries on `do_not_port`/`not_built`, and ensures goals whose nodes all retired do not pass completion (PR #169, PR #170).

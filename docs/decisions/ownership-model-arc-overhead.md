@@ -118,7 +118,7 @@ Allocations: Full `Arc` performed `N+1` `Arc` allocations (one per spawned cell)
 | A4 Per-cell + cap 1024 (sender backpressure) | ~4.1 ms | ~0.82 MB (bounded) |
 
 - Pre-reservation gave no speed advantage (all strategies ran in 4–5 ms); the difference is bounded memory.
-- **Default direction**: per-cell bounded mailbox (configurable cap) with backpressure, matching Pekko semantics and bounding retained memory. Exact defaults and overflow semantics follow Pekko mailbox tests. A4's fastest runtime is attributed to batch-drain locality rather than the cap itself; do not conclude that bounded mailboxes are inherently faster.
+- **Default direction**: per-cell bounded mailbox (configurable cap) with backpressure, matching Pekko semantics and bounding retained memory; do not use bulk pre-reservation by default. Exact defaults and overflow semantics follow Pekko mailbox tests. A4's fastest runtime is attributed to batch-drain locality rather than the cap itself; do not conclude that bounded mailboxes are inherently faster.
 
 ### Experiment B: Shard-Boundary Cost (1M total, `std::sync::mpsc` across shards)
 
@@ -166,4 +166,4 @@ Conditions 2–4 are correctness gates (halt and escalate to the owner if violat
 
 - Stage 1 control-plane `Rc -> Arc` conversions (`ActorSystem`, `WeakActorSystem`, `EventStream` config, `ActorEventBus` subscription table) stay outside the per-message hot path, with two noted points:
   - `WeakActorSystem::upgrade` runs per message only in testkit driving and `attach_wait_driver` ask waits (currently testkit-only); production loops (`run_until_idle`, `run_one`, `ManualExecutor`, thread pool) hold strong references (§2.4, §7.2, measured in §7.5 S3).
-  - `ActorEventBus` removes locks from `publish` in Stage 1: the bus owns the subscription table directly (`&mut self`), sharing only the watched-subscriber set, pending-removal list, and an `AtomicBool` flag via `Arc<spin::Mutex<...>>`. Normal `publish` performs a single `Acquire` load with zero locks and zero `Arc` ops (§2.4).
+  - `ActorEventBus` removes locks from the steady-state `publish` path in Stage 1: the bus owns the subscription table directly (`&mut self`), sharing only the watched-subscriber set, a pending-removal list, and an `AtomicBool` flag via `Arc<spin::Mutex<...>>`. Termination notifications remove the subscriber from the watched set, emit the debug event at the same timing as before, enqueue the removal into the pending-removal list, and set the flag. `publish`, `subscribe`, and `unsubscribe` first read the flag with `Acquire` ordering and acquire the lock to drain the pending-removal list only when the flag is set; steady-state `publish` performs a single `Acquire` load with zero locks and zero `Arc` ops (§2.4).
