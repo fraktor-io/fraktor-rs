@@ -1,127 +1,129 @@
-# ゴール G0issue96：SupervisorTreeSpec
+# Goal G0issue96: SupervisorTreeSpec
 
-状態: 定義済み・未発行（2026-11-22 の準備時点）。この文書は、GitHub issue #96（https://github.com/fraktor-io/fraktor-rs/issues/96）の単一ノードのゴール定義である。`goal_complete_gate.py` の完了関門が先頭行から ID を取るため、ゴール ID は専用の `G0issue96` とする。CI の実文書検証が小文字の ID を要求するため、準備時の `G0Issue96` から台帳とこの文書を合わせて改めた。
+English | [日本語](issue-96-supervisor-tree.ja.md)
 
-この準備タスク自体は、ゴール文書の作成と台帳への `goal: G0issue96` のタグ付けだけを行い、そこでは止まる（Rust テスト作成、本番編集、`status` の `green` 化、CI・workflow 変更、後続タスクの登録・開始、PR 公開、merge はしない）。一方、この文書が定義するゴールそのものの完了は、後続の `fraktor-porting-ng` run が `status` を `unported` から green へ遷移させ、単一の merge-ready な PR として提出するところまでを指す。以下の完了条件と必須ゲートは、そのゴール完了（単一の merge-ready PR）に対する要求である。
+Status: Defined, not yet issued (as of preparation on 2026-11-22). This document defines the single-node goal for GitHub issue #96 (https://github.com/fraktor-io/fraktor-rs/issues/96). Because the `goal_complete_gate.py` completion gate extracts the ID from the first line, the goal uses the dedicated ID `G0issue96`. Because CI's real-document validation requires a lowercase ID, both the ledger and this document were updated from the initial `G0Issue96`.
 
-kind: single（ノード 1 件の移植。基盤ゴールの G0a〜G0f とは別系統の単発ゴール）
-requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入って green 済みであること。2026-11-22 に `rollup.py --goal G0a` から `--goal G0f` を実行し、すべて exit 0 であることを確認した）
+This preparation task itself only creates the goal document and tags `goal: G0issue96` in the ledger, then stops (no Rust test creation, no production edits, no `status` transition to `green`, no CI/workflow changes, no registration or start of follow-up tasks, no PR publication, and no merge). By contrast, completion of the goal defined by this document means that a subsequent `fraktor-porting-ng` run transitions `status` from `unported` to `green` and submits a single merge-ready PR. The acceptance criteria and required gates below apply to that goal completion (a single merge-ready PR).
 
-## 依拠した原典
+kind: single (porting 1 node; a standalone goal separate from the foundational goals G0a–G0f)
+requires: none (the required test infrastructure is that G0a–G0f are merged into `main` and green; on 2026-11-22, `rollup.py --goal G0a` through `--goal G0f` were executed and all confirmed to exit 0)
 
-- Pekko v1.7.1。ローカルの検証済みチェックアウトは `git rev-parse HEAD` と `git rev-parse 'v1.7.1^{commit}'` がいずれも `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` であり、`git status --short` の出力は空だった。`tools/pekko-source/prepare_pekko_source.sh` は同じ commit を cwd の `pekko/` に用意する（スクリプト内の `expected` と一致）。
-- 原典ファイル: `actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala`（全 51 行。2026-11-22 に全文を読んで確認した）。
+## Upstream Reference
 
-## 原典の実ケースと契約（原典 :23–51）
+- Pekko v1.7.1. In the verified local checkout, both `git rev-parse HEAD` and `git rev-parse 'v1.7.1^{commit}'` returned `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`, and `git status --short` produced empty output. `tools/pekko-source/prepare_pekko_source.sh` prepares the same commit under `pekko/` in the current working directory (matching `expected` in the script).
+- Upstream file: `actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala` (51 lines total; read in full and verified on 2026-11-22).
 
-原典は PekkoSpec を継承し、`ImplicitSender` と `DefaultTimeout` を混ぜる（`:23`）。`"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }` ブロックの中に、ケースが 1 件だけある（`:25–50`）。
+## Upstream Test Cases and Contract (Upstream :23–51)
 
-実ケース名は次の 1 件である。
+Upstream extends `PekkoSpec` and mixes in `ImplicitSender` and `DefaultTimeout` (`:23`). Inside `"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }`, there is exactly 1 test case (`:25–50`).
+
+The actual test case name is:
 
 `be able to kill the middle actor and see itself and its child restarted`
 
-契約と時間条件を、原典の行に対応づけて記録する。
+The contract and timing constraints are recorded below with upstream line references:
 
-1. 全体を `EventFilter[ActorKilledException](occurrences = 1).intercept { ... }` で囲む（`:28`）。ブロック終了時に、`ActorKilledException` のログがちょうど 1 件だったことを検査する。
-2. その内側を `within(5.seconds) { ... }` で囲む（`:29`）。ブロック内の処理が 5 秒を超えてはならない。
-3. 3 階層を、head・middle への `Props` 要求と ActorRef 応答で構成する（`:30–40`）。各アクターは `receive` で `case p: Props => sender() ! context.actorOf(p)` を行う。`headActor = system.actorOf(p)`、`middleActor = Await.result((headActor ? p).mapTo[ActorRef], timeout.duration)`、`lastActor = Await.result((middleActor ? p).mapTo[ActorRef], timeout.duration)` の順で作る。
-4. 全アクターが `OneForOneStrategy(maxNrOfRetries = 3, withinTimeRange = 1.second)(List(classOf[Exception]))` を持つ（`:31–32`）。したがって、`ActorKilledException` を含む `Exception` の再起動判断が 3 回まで許される。
-5. `preRestart(cause, msg)` は自身の `self.path` を `testActor` へ送り、既定の `preRestart` を呼ばない（`:36`）。既定実装を呼ばないため、子は停止されない。
-6. middle へ `Kill` を送る（`:42`）。
-7. `expectMsg(middleActor.path)`（`:43`）、続けて `expectMsg(lastActor.path)`（`:44`）で、通知の順序を確かめる。すなわち、再起動する middle が先に `preRestart` を呼び、その後に、生存した子 last が middle の再生成で restart されて `preRestart` を呼ぶ。
-8. `expectNoMessage(2.seconds)`（`:45`）で、その後 2 秒間に追加の通知が無いことを確かめる。head は再起動しないこと、通知が重複しないことを含む。
-9. `system.stop(headActor)`（`:46`）で head を止め、3 階層全体が止まる。
+1. Wrap the whole test in `EventFilter[ActorKilledException](occurrences = 1).intercept { ... }` (`:28`). At the end of the block, assert that `ActorKilledException` was logged exactly once.
+2. Wrap the inner body in `within(5.seconds) { ... }` (`:29`). Execution inside the block must not exceed 5 seconds.
+3. Construct the 3 levels via `Props` requests to `head` and `middle` returning `ActorRef` (`:30–40`). Each actor handles `case p: Props => sender() ! context.actorOf(p)` in `receive`. Actors are created in order: `headActor = system.actorOf(p)`, `middleActor = Await.result((headActor ? p).mapTo[ActorRef], timeout.duration)`, and `lastActor = Await.result((middleActor ? p).mapTo[ActorRef], timeout.duration)`.
+4. Every actor uses `OneForOneStrategy(maxNrOfRetries = 3, withinTimeRange = 1.second)(List(classOf[Exception]))` (`:31–32`). Thus up to 3 restarts are permitted for `Exception`, including `ActorKilledException`.
+5. `preRestart(cause, msg)` sends its own `self.path` to `testActor` and does not call the default `preRestart` (`:36`). Because the default implementation is not called, children are not stopped.
+6. Send `Kill` to `middle` (`:42`).
+7. Verify notification order with `expectMsg(middleActor.path)` (`:43`) followed by `expectMsg(lastActor.path)` (`:44`). That is, the restarting `middle` calls `preRestart` first, and then the surviving child `last` is restarted when `middle` is recreated and calls `preRestart`.
+8. Call `expectNoMessage(2.seconds)` (`:45`) to verify no further notifications arrive within 2 seconds. This verifies that `head` does not restart and notifications are not duplicated.
+9. Call `system.stop(headActor)` (`:46`) to stop `head`, stopping the entire 3-level tree.
 
-子の restart ではなく子の停止・再生成にならない理由は、原典の本番実装が説明している。`actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278` では、親を再生成した後、生存している子へ restart を送る。middle の `preRestart` が既定実装（`postStop` と子の停止）を呼ばないため、last は生存したまま restart される。この契約を後続の移植で再現する。
+Upstream production code explains why the child is restarted rather than stopped and recreated: `actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278` sends restart to surviving children after recreating the parent. Because `middle`'s `preRestart` does not call the default implementation (`postStop` and stopping children), `last` stays alive and is restarted. The subsequent port must reproduce this contract.
 
-## 原典の前提プロトコール（needs.testkit）
+## Upstream Prerequisite Protocol (`needs.testkit`)
 
-台帳の対象ノードの needs は次の 9 能力である（`ledger/nodes.yaml:4659`。G0a〜G0f で実装済み）。
+The target node in the ledger requires the following 9 capabilities (`ledger/nodes.yaml:4659`, all implemented in G0a–G0f):
 
-| 提供元 | 能力 |
+| Provider | Capabilities |
 |---|---|
 | G0b | `extends-pekko-spec`, `pekko-spec`, `test-actor`, `implicit-sender`, `default-timeout`, `expect-msg` |
 | G0c | `expect-no-message` |
 | G0d | `event-filter` |
 | G0f | `within` |
 
-`needs.premise_flags` は空である（`ledger/nodes.yaml:4660`）。能力台帳 `ledger/capabilities.yaml` の変更は要らない。
+`needs.premise_flags` is empty (`ledger/nodes.yaml:4660`). No changes to the capability ledger `ledger/capabilities.yaml` are needed.
 
-## 仕事は 1 段
+## Single Stage of Work
 
-1. **移植**：対象 1 ノードを Pekko v1.7.1 から移植して green にする（ワークフロー `fraktor-port-node`。親は `fraktor-porting-ng`）
+1. **Port**: Port the 1 target node from Pekko v1.7.1 and make it green (workflow `fraktor-port-node`; parent `fraktor-porting-ng`).
 
-## 対象ノード（明示列挙、1 件）
+## Target Nodes (explicit list, 1)
 
-`goal_complete_gate.py` は、この節の最初の表の `id` 列を読み、`goal` の列が `G0issue96` の台帳ノードの集合と一致することを確かめる。したがって、表はこの位置に置き、`id` 列に完全なノード ID をバッククォートで 1 件だけ記載する。このタグはこの準備タスクで適用済みである。
+`goal_complete_gate.py` reads the `id` column of the first table in this section and verifies that it matches the set of ledger nodes whose `goal` field is `G0issue96`. Keep the table at this position with the single full node ID in backticks in the `id` column. This tag was applied in this preparation task.
 
-| id | kind | ケース数（概数） | needs.testkit |
+| id | kind | Case count (approx.) | needs.testkit |
 |:---|:---|:---|:---|
 | `actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala` | test | 1 | extends-pekko-spec, pekko-spec, test-actor, implicit-sender, default-timeout, expect-msg, expect-no-message, event-filter, within |
 
-ノードの増減は人間だけが行う。ケース数は台帳の概数であり、実数は run が数えて台帳へ記録する（G0d 以降のゴールと同じ進め方）。
+Only humans may add or remove nodes. The case count is an approximate ledger figure; the run counts the actual number and records it in the ledger (same procedure as G0d and later goals).
 
-## 置き場所
+## Placement
 
-- 本番の actor 処理は `crates/fraktor-actor/src` に置く（gap が実証された場合だけ）
-- 統合テストは `crates/fraktor-actor/tests/supervisor_tree_spec.rs` に置く（1 ノード 1 ファイル。actor を検証するテストを actor crate の `tests/` に置く既存の規則に従う。同じ crate には監督の既存例 `crates/fraktor-actor/tests/supervisor_misc_spec.rs` と `crates/fraktor-actor/tests/actor_life_cycle_spec.rs` がある）
-- testkit 側の補助が要る場合は `crates/fraktor-testkit/src` に置く。ただし、このゴールに必要な 9 能力は実装済みであり、testkit の追加を前提にしない
+- Production actor logic goes under `crates/fraktor-actor/src` (only if a gap is proven by red).
+- The integration test goes in `crates/fraktor-actor/tests/supervisor_tree_spec.rs` (1 file per node, following the existing convention of placing actor verification tests in the actor crate's `tests/`; the same crate already contains supervision examples `crates/fraktor-actor/tests/supervisor_misc_spec.rs` and `crates/fraktor-actor/tests/actor_life_cycle_spec.rs`).
+- Any required testkit helpers go under `crates/fraktor-testkit/src`. However, all 9 capabilities required by this goal are already implemented, so no testkit additions are assumed.
 
 ## write_scope
 
-- `crates/fraktor-actor/tests/supervisor_tree_spec.rs`（新規、統合テスト）
-- `crates/fraktor-actor/src/**`（本番の gap が後述の red で実証された場合だけ）
-- `crates/fraktor-testkit/**`（必要な場合だけ。上の 9 能力の既存実装で足りないと red で判明した場合に限る）
-- ワークスペース直下の `Cargo.toml` と `Cargo.lock`
-- `ledger/nodes.yaml`。対象ノードの `cases` と `status`、`rust.crate`、`rust.test_file` の欄だけ
+- `crates/fraktor-actor/tests/supervisor_tree_spec.rs` (new integration test)
+- `crates/fraktor-actor/src/**` (only if a production gap is proven by the red run described below)
+- `crates/fraktor-testkit/**` (only if needed, strictly when red proves that existing implementations of the 9 capabilities above are insufficient)
+- Workspace root `Cargo.toml` and `Cargo.lock`
+- `ledger/nodes.yaml`: only the `cases`, `status`, `rust.crate`, and `rust.test_file` fields of the target node
 
-範囲外の変更が要るときは、止めて報告する。
+If changes outside this scope are required, stop and report.
 
-## 本番コードの gap は「実証された red」でのみ埋める
+## Fill Production Code Gaps Only on Proven Red
 
-このゴールは、`actor-tests` の actor を検証するテストを 1 件だけ移植する。本番の失敗経路は、既存の G0a〜G0f の基盤に依存する。2026-11-22 の事前確認では、`crates/fraktor-actor/src` の既存テストコード（`crates/fraktor-actor/src/kernel/actor_system/actor_system_value_test.rs:1912` の「既定の `pre_restart` が子を停めてから親の `post_stop` を呼ぶ」や `:1935` の `Kill` による restart の例）から、既定の `pre_restart` が子を停めること、`Kill` が `ActorKilledException` として restart に至ること、`Actor` トレイトの `pre_restart` を上書きできることが実装済みと分かる。ただし、対象ファイルの主たる経路（middle の `preRestart` 上書きで子を残した 3 階層 + 通知順 + 2 秒の無通知 + 停止）が green になるかは、実際の統合テストを書いて red を実証するまで確定しない。
+This goal ports 1 test verifying actor behavior from `actor-tests`. Production failure paths depend on the existing G0a–G0f foundation. Pre-check on 2026-11-22 showed from existing tests in `crates/fraktor-actor/src` (`crates/fraktor-actor/src/kernel/actor_system/actor_system_value_test.rs:1912`, confirming that default `pre_restart` stops children before calling the parent's `post_stop`, and `:1935`, showing `Kill` triggering restart) that default `pre_restart` stopping children, `Kill` leading to restart as `ActorKilledException`, and overriding `Actor::pre_restart` are already implemented. However, whether the target file's primary path (3-level tree where `middle`'s `preRestart` override keeps the child alive + notification order + 2-second silence + stop) passes cannot be confirmed until the actual integration test is written and red is tested.
 
-- このゴール完了のための移植 run では、まず `crates/fraktor-actor/tests/supervisor_tree_spec.rs` に原典どおりのケースを移植し、`cargo test -p fraktor-actor --test supervisor_tree_spec` を実行する。
-- red（コンパイルエラーまたはアサーション失敗）が出た場合だけ、その失敗が原典の契約に直結する本番の actor 処理を `crates/fraktor-actor/src` に追加する。実証されない本番変更は行わない。
-- 最初から成功した場合（`already_green`）は下記「already_green の扱い」に従う。`already_green` と判定できない `unexpected_pass` のときは red を捏造せず停止して報告する（このゴールは green へ遷移させず終えない）
+- In the porting run for completing this goal, first port the upstream case faithfully into `crates/fraktor-actor/tests/supervisor_tree_spec.rs` and run `cargo test -p fraktor-actor --test supervisor_tree_spec`.
+- Only if red (compile error or assertion failure) occurs, add the production actor logic in `crates/fraktor-actor/src` directly tied to the upstream contract that failed. Do not make unproven production changes.
+- If it passes on the first run (`already_green`), follow "Handling `already_green`" below. If it is classified as `unexpected_pass` and cannot be proven `already_green`, do not fabricate a red; stop and report (do not transition this goal to `green` or close it).
 
-## already_green の扱い（committed origin/main の経路）
+## Handling `already_green` (Committed `origin/main` Path)
 
-原典のこのノードは、単一の名前付きブロックの下にケース 1 件を持つ。`ledger/tools/verify_red.py:94` と `:98` の `count_original_cases` は、Scala のケース書式と名前付きブロックの数え方を突き合わせ、**全件を説明できないと `None` を返す**。対象原典は `"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }` という外側の名前付きブロックがあり、ケース書式の一致は 1 件、名前付きブロックの一致は 2 件になる（2026-11-22 に、`verify_red.py` の `SCALA_CASE` と `SCALA_NAMED_PREFIX` と同じ正規表現を原典へ当てて確認した）。よって `count_original_cases` は `None` を返し、初回から成功した場合は `already_green` ではなく `unexpected_pass` に分類される（`verify_red.py` の docstring のとおり。unexpected_pass は `port-test` へ差し戻す）。
+This upstream node has 1 case under a single named block. `count_original_cases` in `ledger/tools/verify_red.py:94` and `:98` cross-checks Scala case patterns against named-block counts and **returns `None` if it cannot account for every match**. Because the target file has an outer named block `"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }`, the case pattern matches once while the named-block pattern matches twice (verified on 2026-11-22 by applying the same `SCALA_CASE` and `SCALA_NAMED_PREFIX` regexes from `verify_red.py` to the upstream file). Therefore `count_original_cases` returns `None`, and an initial pass is classified as `unexpected_pass` rather than `already_green` (per `verify_red.py`'s docstring; `unexpected_pass` sends the run back to `port-test`).
 
-このため、このゴールの文書は、当時の `fraktor-port-node` ワークフロー（解体前コミット `20d5607d3744` に保存、コミット `35d4f952acb7` で解体済み）の経路を基準にしていた。当時の確認内容は次のとおりである。
+Accordingly, this goal document was based on the path of the `fraktor-port-node` workflow at the time (preserved at pre-decommission commit `20d5607d3744`, decommissioned in commit `35d4f952acb7`). What was confirmed at the time is:
 
-- `verify_red` の分類遷移に `already_green → verify_green` がある（`:186–187`）。`already_green` のときは `verify_green` と `equivalence-review` を通過した後にだけ `record-already-green` が台帳へ green を永続化する（`:252–305`。`record_already_green.py` は `classification == already_green` のときだけ `status`/`cases`/`triage.reason` を書く）。
-- 最初から通ってしまい、`unexpected_pass` に分類された場合は、`port-test` へ戻る。真の `already_green` と判定できないので、green を台帳へ書かない。
+- `verify_red` includes the transition `already_green → verify_green` (`:186–187`). When `already_green`, `record-already-green` persists `green` to the ledger only after passing `verify_green` and `equivalence-review` (`:252–305`; `record_already_green.py` writes `status`/`cases`/`triage.reason` only when `classification == already_green`).
+- If it passes immediately and is classified as `unexpected_pass`, it returns to `port-test`. Because it cannot be confirmed as genuine `already_green`, `green` is not written to the ledger.
 
-したがって、このゴールの run は、初回成功をそのまま green の証拠にしない。次のように扱う。
+Therefore, a run for this goal must not treat an initial pass directly as proof of `green`. Handle it as follows:
 
-1. `verify_red` が `already_green` を返した場合（含まれる原典ケース数と承認済み除外数の和が通過数に一致し、対象テストが全件成功する場合だけ）、committed origin/main の経路に従い `verify_green` → `equivalence-review` → `record-already-green` で green を永続化する。失敗を加工して red を作らない。
-2. `unexpected_pass` に分類された場合（このファイルでは、上記の数え方の制約で `already_green` に上がらない）、失敗の加工をせず、`port-test` からの差し戻しを、原典との等価性、実ケース数、`count_original_cases` が `None` を返したこと、`cargo test` の生の結果を添えて報告する。green を書かない。扱えない場合は、台帳を書き換えずに停止して報告する。
+1. If `verify_red` returns `already_green` (only when the sum of included upstream cases and approved exclusions equals the passing count and all target tests pass), follow the committed `origin/main` path `verify_green` → `equivalence-review` → `record-already-green` to persist `green`. Do not fabricate a failure to produce a red.
+2. If classified as `unexpected_pass` (for this file, the counting constraint above prevents promotion to `already_green`), do not fabricate a failure; report the bounce-back from `port-test` along with upstream equivalence, the actual case count, the fact that `count_original_cases` returned `None`, and the raw `cargo test` output. Do not write `green`. If it cannot be handled, stop and report without editing the ledger.
 
-**条件付きのツール制約として報告する事項**: 実装時に、`already_green` 経路とは別に「保守的な must-block ケース数カウンタ」がある場合、それは別のツール側の制約であり、この文書では前提の成果を発明しない。実際に run でその制約に当たったら、`ledger/tools/` を変更せず、制約の内容と発生箇所を報告する。
+**Conditional tool constraint to report**: If a separate "conservative must-block case counter" exists alongside the `already_green` path during implementation, that is a separate tool-side constraint; this document does not invent outcomes for it. If the run actually hits that constraint, do not modify `ledger/tools/`; report the constraint and where it occurred.
 
-`legacy-workflow/workflows/fraktor-port-node.yaml` のうち作業ツリーに見えている TAKT ランタイムのオーバーレイ（dirty な canonical から複製されたもの）は、この判断の根拠にしない。判断の根拠は committed origin/main の `git show HEAD:` の内容である。
+Do not rely on the TAKT runtime overlay visible in the working tree under `legacy-workflow/workflows/fraktor-port-node.yaml` (copied from a dirty canonical checkout). Base decisions on committed `origin/main` (`git show HEAD:`).
 
-## 完了条件（機械判定できる形）
+## Acceptance Criteria (Machine-Verifiable)
 
-- AC1: `cargo test -p fraktor-actor --test supervisor_tree_spec` が通る（移植した 1 ケースが green）
-- AC2: `cargo test -p fraktor-actor` が通る（同 crate の既存テストに退行がない）
-- AC3: `cargo test -p fraktor-testkit` が通る（G0a〜G0f の testkit に退行がない）
-- AC4: `cargo clippy --workspace --all-targets -- -D warnings` が通る
-- AC5: `cargo fmt --check` が通る
-- AC6: `node scripts/aislop-check-bootstrap.mjs check`（`npm run check:aislop` と同じ）が通る
-- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` が違反 0 で終わる
-- AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96` が 0 を返す（対象ノードが green）
-- AC9: 同じ rollup を `--goal G0a` から `--goal G0f` で実行し、すべて 0 を返す（G0a〜G0f の退行なし）
-- AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96` が 0 を返す
-- AC11: 台帳の差分が、対象ノードの `cases`/`status`/`rust.crate`/`rust.test_file` の欄に限られ、`cases.total` が実数で記録されている
-- AC12: 成果物は単一の merge-ready な PR（ドラフトではなく、レビュー可能な完成状態）として提出し、次の必須の GitHub コンテキストがすべて green であること
-  - `Fraktor CI Gate`（`.github/workflows/main-pr-ci.yml` の `gate` ジョブ。`ci.yml` を `needs` し、CI の成否と check-result を必須にする）
-  - `Check unresolved comments`（`.github/workflows/review-thread-resolution.yml` が公開する review-thread の解決状態。`required_context: Check unresolved comments`）
-- AC13: このゴールは 1 ノードの移植を 1 つの PR にまとめる。後続タスクの登録・開始、`G1a` への着手、CI と `legacy-workflow` workflow の変更は、その PR に含めない
+- AC1: `cargo test -p fraktor-actor --test supervisor_tree_spec` passes (the 1 ported case is green).
+- AC2: `cargo test -p fraktor-actor` passes (no regressions in existing tests of the crate).
+- AC3: `cargo test -p fraktor-testkit` passes (no regressions in the G0a–G0f testkit).
+- AC4: `cargo clippy --workspace --all-targets -- -D warnings` passes.
+- AC5: `cargo fmt --check` passes.
+- AC6: `node scripts/aislop-check-bootstrap.mjs check` (same as `npm run check:aislop`) passes.
+- AC7: `cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json crates/fraktor-actor` finishes with 0 violations.
+- AC8: `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0issue96` exits 0 (target node is green).
+- AC9: Running the same rollup for `--goal G0a` through `--goal G0f` exits 0 for all 6 (no G0a–G0f regressions).
+- AC10: `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96` exits 0.
+- AC11: Ledger diff is limited to the target node's `cases`/`status`/`rust.crate`/`rust.test_file` fields, and `cases.total` is recorded as the actual count.
+- AC12: Deliverable is submitted as a single merge-ready PR (not a draft; ready for review) with all required GitHub contexts green:
+  - `Fraktor CI Gate` (the `gate` job of `.github/workflows/main-pr-ci.yml`, which `needs` `ci.yml` and requires CI success and check-result)
+  - `Check unresolved comments` (review-thread resolution status published by `.github/workflows/review-thread-resolution.yml`; `required_context: Check unresolved comments`)
+- AC13: This goal packages porting 1 node into 1 PR. Do not include registration or start of follow-up tasks, starting `G1a`, or changes to CI or `legacy-workflow` workflows in that PR.
 
-## 必須ゲート（run 後の人間の確認コマンド）
+## Required Gates (Human Verification Commands After Run)
 
 ```sh
 cargo test -p fraktor-actor --test supervisor_tree_spec
@@ -136,42 +138,42 @@ for g in G0a G0b G0c G0d G0e G0f; do uv run --with pyyaml python3 ledger/tools/r
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0issue96
 ```
 
-`verify_green.py` の機械ゲート（`cargo test -p <crate>`、`clippy`、`fmt`、syn-checker、aislop）と、上の AC は同じ対象を判定する（`ledger/tools/verify_green.py:238` 以降）。
+The machine gates in `verify_green.py` (`cargo test -p <crate>`, `clippy`, `fmt`, syn-checker, aislop) check the same targets as the ACs above (`ledger/tools/verify_green.py:238` onward).
 
-## 完了関門（committed origin/main の `goal_complete_gate.py`）との整合
+## Alignment with the Completion Gate (Committed `origin/main` `goal_complete_gate.py`)
 
-committed origin/main の親ワークフロー `fraktor-porting-ng` は、`ledger/tools/goal_complete_gate.py` でゴール完了を機械判定する。判定条件は次の 3 つであり、この文書はそれに合わせた形にしてある。
+The committed `origin/main` parent workflow `fraktor-porting-ng` mechanically checks goal completion with `ledger/tools/goal_complete_gate.py`. Its 3 criteria are listed below, and this document is structured to satisfy them:
 
-- ゴール文書の**先頭行だけ**が `^# ゴール (G0[a-zA-Z0-9]+)：` に一致すること（`goal_complete_gate.py:34`、`:84`）。先頭行は `# ゴール G0issue96：SupervisorTreeSpec` である。
-- `## 対象ノード` 節の**最初の表**の `id` 列から、バッククォート区切りの完全なノード ID を読むこと（`:95`、`:106`、`:135`）。表はこの節の先頭に置き、`id` 列にバッククォートで 1 件だけ記載する。
-- その ID 集合が、台帳で `goal == G0issue96` のノード集合と一致すること（`:146`、`:197`）。その後に `rollup.py --goal G0issue96` の終了コードを返す（`:202`）。
+- Only the **first line** of the goal document matches `^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]` (`goal_complete_gate.py:34`, `:84`). The first line is `# Goal G0issue96: SupervisorTreeSpec`.
+- Read full backtick-delimited node IDs from the `id` column of the **first table** in the `## Target Nodes` section (`:95`, `:106`, `:135`). Place the table at the top of this section with only the 1 backtick-delimited ID in the `id` column.
+- That ID set matches the set of ledger nodes with `goal == G0issue96` (`:146`, `:197`), after which the exit code of `rollup.py --goal G0issue96` is returned (`:202`).
 
-CI の `goal_complete_gate_test.py` は実物のゴール文書を読み、`G0[a-z0-9]+` の ID と台帳の所属ノードを照合する。この文書と台帳を `G0issue96` にそろえることで、既存の完了関門で対象1件の完了を判定できる。
+CI's `goal_complete_gate_test.py` reads the actual goal documents and cross-checks the `G0[a-z0-9]+` ID against the ledger's assigned nodes. Aligning this document and the ledger on `G0issue96` allows the existing completion gate to verify completion of this single target.
 
-## G0a〜G0f の回帰
+## G0a–G0f Regression
 
-このゴールは基盤ゴールではないが、対象テストは G0a〜G0f の基盤（testkit の `within`、`expect-no-message`、`event-filter`、`implicit-sender`、`default-timeout`、`expect-msg` と、actor の監督・`Kill`・`pre_restart`）に依存する。したがって、AC9 として `rollup.py --goal G0a` から `--goal G0f` がすべて 0 を返すことを確認する。2026-11-22 の事前確認では、6 ゴールとも exit 0 だった。加えて、`cargo test -p fraktor-testkit` と `cargo test -p fraktor-actor` で testkit と actor の退行を確認する。
+Although this goal is not a foundational goal, the target test depends on the G0a–G0f foundation (testkit `within`, `expect-no-message`, `event-filter`, `implicit-sender`, `default-timeout`, `expect-msg`, and actor supervision, `Kill`, and `pre_restart`). Therefore AC9 verifies that `rollup.py --goal G0a` through `--goal G0f` all exit 0. Pre-check on 2026-11-22 confirmed all 6 goals exited 0. In addition, `cargo test -p fraktor-testkit` and `cargo test -p fraktor-actor` check for regressions in testkit and actor.
 
-## やらないこと（このゴールの PR に含めない）
+## Out of Scope (Do Not Include in This Goal's PR)
 
-- 台帳の他ノードの変更、ノードの追加・削除、`kind` の変更、`do_not_port` への変更、ケースの除外
-- `ledger/tools/` の変更、`already_green` やケース数カウンタのツール修正
-- CI と `legacy-workflow` workflow の変更、`G1a` への着手
-- 後続タスクの登録・開始
+- Modifying other ledger nodes, adding/removing nodes, changing `kind`, changing to `do_not_port`, or excluding cases
+- Modifying `ledger/tools/`, or changing `already_green` or case-counting tools
+- Modifying CI or `legacy-workflow` workflows, or starting `G1a`
+- Registering or starting follow-up tasks
 
-## この準備タスクの境界（完了を止める位置）
+## Boundary of This Preparation Task (Where to Stop)
 
-この準備タスクは、上の「対象ノード」と台帳の `goal: G0issue96` のタグだけを行って止まる。Rust テスト作成、本番コードの編集、`status` の `green` 化、CI・workflow 変更、後続タスクの登録・開始、PR 公開、merge、git add・commit・push は、この準備タスクでは行わない（git のステージング・コミット・プッシュは TAKT のタスク後処理に委ねる）。これらの作業は、この文書が定義するゴール完了（上記「完了条件」と「必須ゲート」を満たす単一の merge-ready PR）を担う後続 run が行う。
+This preparation task stops after creating the target node entry above and tagging `goal: G0issue96` in the ledger. It does not create Rust tests, edit production code, mark `status` as `green`, modify CI/workflows, register or start follow-up tasks, publish PRs, merge, or run `git add`/`commit`/`push` (git staging, commit, and push are left to TAKT task post-processing). All of that work belongs to the subsequent run responsible for completing the goal (producing a single merge-ready PR that satisfies the Acceptance Criteria and Required Gates above).
 
-## 前提と残るリスク
+## Assumptions and Remaining Risks
 
-- 対象は 1 ケースの小さなテストだが、100% の原典等価性（通知順、2 秒の無通知、`EventFilter` の発生数 1）を満たす必要がある。テストの動作は単線（テストスレッドで 1 シャードを進める）であり、`expect_no_message(2.seconds)` は原典と同様、実時間の待ちを含む。
-- 3 階層の真ん中を `Kill` して、自身と子を restart し、head を再起動しない挙動は、既定の `pre_restart` が子を停める実装（`actor_system_value_test.rs:1912` が固定している）と、middle が `pre_restart` を上書きして既定実装を呼ばないことの組み合わせで成立する。この組み合わせが統合テストで通るかは red で確認する。
-- 原典のケース数の数え方（外側の名前付きブロックがあるため `count_original_cases` が `None` を返す）は、初回成功時に `already_green` でなく `unexpected_pass` になる制約を生む。この制約は上記「already_green の扱い」で明記した。ツールは変更しない。
-- 作業ツリー内の `legacy-workflow/` は TAKT ランタイムのオーバーレイであり、committed origin/main の workflow と一致しないことがある。この文書の判断は committed origin/main（`git show HEAD:`）の内容に基づく。
+- Although the target is a small 1-case test, it must satisfy 100% upstream equivalence (notification order, 2-second silence, `EventFilter` occurrence count of 1). The test runs single-threaded (advancing 1 shard on the test thread), and `expect_no_message(2.seconds)` includes real-time waiting just like upstream.
+- Killing the middle actor in a 3-level tree so that it and its child restart while `head` does not restart relies on combining the default `pre_restart` stopping children (pinned by `actor_system_value_test.rs:1912`) with `middle` overriding `pre_restart` without calling the default implementation. Whether this combination passes in the integration test will be checked via red.
+- The upstream case-counting behavior (`count_original_cases` returning `None` due to the outer named block) creates a constraint where an initial pass is classified as `unexpected_pass` rather than `already_green`. This constraint is documented under "Handling `already_green`" above. Do not modify the tools.
+- `legacy-workflow/` in the working tree is a TAKT runtime overlay and may not match the committed `origin/main` workflow. Decisions in this document are based on committed `origin/main` (`git show HEAD:`).
 
-## 台帳のタグ付け（この準備タスクで適用済み）
+## Ledger Tagging (Applied in This Preparation Task)
 
-1. 対象ノードの `goal: null` を `goal: G0issue96` に書き換える（台帳の差分は 1 行だけ。`ledger/nodes.yaml:4672`）。この準備タスクで適用済みである。
-2. `status: unported` は変更しない（`:4654`）。
-3. 2026-11-22 の事前確認では、台帳のコピーで前処理を行うと `rollup.py --goal G0issue96` は「対象 1 件、unported 1」で exit 1 になり（未完了なので期待どおり）、`rollup.py --goal G0a`〜`G0f` はすべて exit 0、`check_needs.py --goal G0issue96` は exit 0 になる見込みである。前処理を実際に適用した後に、上のコマンドで確定させる
+1. Change `goal: null` to `goal: G0issue96` on the target node (a 1-line ledger diff at `ledger/nodes.yaml:4672`). Applied in this preparation task.
+2. Leave `status: unported` unchanged (`:4654`).
+3. Pre-check on 2026-11-22 on a copy of the ledger showed that after preprocessing, `rollup.py --goal G0issue96` exits 1 with "1 target, 1 unported" (expected since it is incomplete), `rollup.py --goal G0a`–`G0f` all exit 0, and `check_needs.py --goal G0issue96` exits 0. Confirm with the commands above after actually applying the preprocessing.
