@@ -178,7 +178,7 @@ class StubHttpTest(unittest.TestCase):
             "no_proxy": LOOPBACK,
             "NO_PROXY": LOOPBACK,
         }
-        self.remote_tags = f"{'1' * 40}\trefs/tags/v0.1.0\n{'2' * 40}\trefs/tags/v0.1.1\n"
+        self.remote_tags = f"{'1' * 40}\trefs/tags/v0.1.0\n{SHA}\trefs/tags/v0.1.1\n"
 
     def test_precheck_published_vs_pending_and_user_agent(self):
         self.stub.add("fraktor-actor-port", "0.1.1", sha=SHA)

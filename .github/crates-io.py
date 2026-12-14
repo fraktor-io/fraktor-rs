@@ -24,24 +24,27 @@ from crates_io_decide import (
     Manifest,
     Response,
     Stop,
-    cargo_publish,
     compute_publish_order,
-    copy_lock,
     index_path,
-    latest_release_tag,
-    load_cargo_metadata,
-    load_manifest,
-    ls_remote_tags,
+    latest_release_tag_with_sha,
     parse_index_versions,
     parse_retry_after,
     read_max_version,
-    read_regular,
     read_version,
+    validate_sha256,
+    verify_published_record,
+    version_key,
+)
+from crates_io_files import (
+    cargo_publish,
+    copy_lock,
+    load_cargo_metadata,
+    load_manifest,
+    ls_remote_tags,
+    read_regular,
     record_manifest,
     validate_manifest_against_workspace,
-    validate_sha256,
     verify_crates,
-    version_key,
 )
 
 USER_AGENT = "fraktor-rs-release (+https://github.com/fraktor-io/fraktor-rs)"
@@ -58,6 +61,7 @@ class Runtime:
     metadata: dict | None = None
     lockfile: Path | None = None
     crates_dir: Path | None = None
+    manifest_path: Path | None = None
 
 
 class Deadline:
@@ -69,8 +73,7 @@ class Deadline:
 
 
 def _read_body(resp: object, deadline: Deadline, timeout: float) -> bytes:
-    raw = getattr(getattr(resp, "fp", None), "raw", None)
-    sock = getattr(raw, "_sock", None)
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
     sock = sock if isinstance(sock, socket.socket) else None
     read_fn = getattr(resp, "read1", None) or resp.read  # type: ignore[attr-defined]
     shut_err: list[OSError] = []
@@ -89,19 +92,16 @@ def _read_body(resp: object, deadline: Deadline, timeout: float) -> bytes:
     try:
         chunks: list[bytes] = []
         while True:
-            left = deadline.remaining()
-            if left <= 0:
+            if (left := deadline.remaining()) <= 0:
                 raise TimeoutError("deadline passed while reading body")
             if sock is not None and sock.fileno() >= 0:
                 sock.settimeout(min(timeout, left))
-            chunk = read_fn(BODY_CHUNK)
-            if not chunk:
+            if not (chunk := read_fn(BODY_CHUNK)):
                 break
             chunks.append(chunk)
-        rem = getattr(resp, "length", None)
         if deadline.remaining() <= 0:
             raise TimeoutError("deadline passed while reading body")
-        if isinstance(rem, int) and rem > 0:
+        if isinstance((rem := getattr(resp, "length", None)), int) and rem > 0:
             raise http_client.IncompleteRead(b"".join(chunks), rem)
         return b"".join(chunks)
     finally:
@@ -128,8 +128,12 @@ def http(url: str, deadline: Deadline, timeout: float = 60.0, headers: dict[str,
                     outcome.append(Response(r.status, body, parse_retry_after(r.headers)))
             except urllib.error.HTTPError as err:
                 with err:
-                    body = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
-                    outcome.append(Response(err.code, body, parse_retry_after(err.headers)))
+                    ra = parse_retry_after(err.headers)
+                    try:
+                        body = _read_body(getattr(err, "fp", None) or err, deadline, step_t)
+                        outcome.append(Response(err.code, body, ra))
+                    except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
+                        outcome.append(Response(err.code if err.code in RETRYABLE else None, b"", ra))
         except (urllib.error.URLError, http_client.HTTPException, TimeoutError, OSError, ValueError):
             outcome.append(Response(None))
         except BaseException as err:  # noqa: BLE001
@@ -154,11 +158,13 @@ def http_with_backoff(
     resp = Response(None)
     for attempt in range(max_retries + 1):
         resp = http(url, deadline, headers=headers)
-        done = resp.code is not None and resp.code not in RETRYABLE
-        if done or attempt == max_retries or deadline.remaining() <= 0:
+        if (
+            (resp.code is not None and resp.code not in RETRYABLE)
+            or attempt == max_retries
+            or deadline.remaining() <= 0
+        ):
             return resp
-        delay = max(float(2**attempt), resp.retry_after or 0.0)
-        sleep(min(delay, deadline.remaining()))
+        sleep(min(max(float(2**attempt), resp.retry_after or 0.0), deadline.remaining()))
     return resp
 
 
@@ -175,7 +181,7 @@ def precheck_crate(
     version: str,
     sha: str,
     deadline: Deadline,
-    latest_tag: str | None,
+    latest_tag: tuple[str, str] | None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     if not RELEASE.fullmatch(version):
@@ -183,18 +189,15 @@ def precheck_crate(
     repo = os.environ["GITHUB_REPOSITORY"]
     existing = read_version(http_with_backoff(_api(f"/api/v1/crates/{crate}/{version}"), deadline, sleep=sleep))
     if existing is not None:
-        t = existing.get("trustpub_data")
-        ok = isinstance(t, dict) and (t.get("provider"), t.get("repository"), t.get("sha")) == ("github", repo, sha)
-        if existing.get("num") != version or existing.get("yanked") is not False or not ok:
-            raise Stop(f"{crate} {version} on crates.io failed trust/yank check")
+        verify_published_record(crate, version, sha, repo, existing)
         return "published"
     max_v = read_max_version(
         http_with_backoff(_api(f"/api/v1/crates/{crate}/versions?per_page=1&sort=semver"), deadline, sleep=sleep)
     )
     if max_v is not None and (mk := version_key(max_v)) and (vk := version_key(version)) and mk >= vk:
         raise Stop(f"crates.io already has {crate} {max_v} >= {version}")
-    if latest_tag != f"v{version}":
-        raise Stop(f"v{version} is not latest release tag ({latest_tag})")
+    if latest_tag is None or latest_tag[0] != f"v{version}" or latest_tag[1] != sha:
+        raise Stop(f"v{version} at {sha} does not match latest release tag ({latest_tag})")
     return "pending"
 
 
@@ -205,6 +208,7 @@ def confirm_crate(
     interval: float,
     deadline: Deadline,
     sleep: Callable[[float], None] = time.sleep,
+    sha: str | None = None,
 ) -> None:
     if not interval > 0:
         raise Stop(f"--interval must be > 0, got {interval}")
@@ -219,7 +223,7 @@ def confirm_crate(
             wait = max(wait, idx_resp.retry_after)
         found = parse_index_versions(idx_resp)
         if found is not None and version in found:
-            if sha256 is None:
+            if sha256 is None and sha is None:
                 print(f"sparse index serves {crate} {version} (attempt {attempt})")
                 return
             api = http_with_backoff(_api(f"/api/v1/crates/{crate}/{version}"), deadline, sleep=sleep)
@@ -227,8 +231,10 @@ def confirm_crate(
                 wait = max(wait, api.retry_after)
             if api.code == 200:
                 info = read_version(api)
+                if sha is not None:
+                    verify_published_record(crate, version, sha, os.environ["GITHUB_REPOSITORY"], info)
                 api_ck = info.get("checksum") if info else None
-                if found[version] != sha256 or api_ck != sha256:
+                if sha256 is not None and (found[version] != sha256 or api_ck != sha256):
                     raise Stop(f"checksum mismatch for {crate} {version}: index={found[version]!r} api={api_ck!r}")
                 print(f"confirmed {crate} {version} with verified checksum (attempt {attempt})")
                 return
@@ -243,26 +249,33 @@ def publish_loop(
     if not interval > 0:
         raise Stop(f"--interval must be > 0, got {interval}")
     rt = runtime or Runtime()
+    if rt.manifest_path is not None and rt.lockfile is not None:
+        expected_lock = (rt.manifest_path.resolve().parent / "Cargo.lock").resolve()
+        if rt.lockfile.resolve() != expected_lock:
+            raise Stop(f"--lockfile ({rt.lockfile}) does not match workspace Cargo.lock ({expected_lock})")
     if rt.metadata is not None:
         validate_manifest_against_workspace(manifest, rt.metadata, rt.lockfile)
     if rt.crates_dir is not None:
         verify_crates(manifest, rt.crates_dir)
-    latest_tag = latest_release_tag((rt.git or ls_remote_tags)(remote, deadline))
+    latest_tag = latest_release_tag_with_sha((rt.git or ls_remote_tags)(remote, deadline))
     skipped, published_now = [], []
-    pub_fn = rt.publisher or (lambda c: cargo_publish(c, manifest.version, manifest.crates[c], deadline))
+    pub_fn = rt.publisher or (
+        lambda c: cargo_publish(c, manifest.version, manifest.crates[c], deadline, manifest_path=rt.manifest_path)
+    )
     for crate in manifest.ordered:
         if precheck_crate(crate, manifest.version, sha, deadline, latest_tag, sleep=rt.sleep) == "published":
             print(f"skipping upload for {crate} {manifest.version}: already published; confirming checksum")
-            confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, sleep=rt.sleep)
+            confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
             skipped.append(crate)
             continue
-        if rt.crates_dir is not None:
-            arc = rt.crates_dir / f"{crate}-{manifest.version}.crate"
-            if hashlib.sha256(read_regular(arc, f"{crate} archive")).hexdigest() != manifest.crates[crate]:
-                raise Stop(f"{arc} changed before upload; aborting")
+        if rt.crates_dir is not None and (
+            hashlib.sha256(read_regular(rt.crates_dir / f"{crate}-{manifest.version}.crate", crate)).hexdigest()
+            != manifest.crates[crate]
+        ):
+            raise Stop(f"{crate} staged archive changed before upload; aborting")
         print(f"publishing {crate} {manifest.version}")
         pub_fn(crate)
-        confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, sleep=rt.sleep)
+        confirm_crate(crate, manifest.version, manifest.crates[crate], interval, deadline, rt.sleep, sha=sha)
         published_now.append(crate)
     return {"skipped": skipped, "published": published_now}
 
@@ -273,40 +286,44 @@ def _write_out(**values: str | int) -> None:
             handle.writelines(f"{k}={v}\n" for k, v in values.items())
 
 
-def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
-    def _precheck(a: argparse.Namespace) -> None:
-        dl = Deadline(a.deadline, rt.clock)
-        lt = latest_release_tag((rt.git or ls_remote_tags)(a.remote, dl))
-        if a.manifest:
-            m = load_manifest(Path(a.manifest))
-            pub, pend = [], []
-            for c in m.ordered:
-                (pub if precheck_crate(c, m.version, a.sha, dl, lt, rt.sleep) == "published" else pend).append(c)
-            print(json.dumps({"published": pub, "pending": pend}))
-            _write_out(published_count=len(pub), pending_count=len(pend))
-            return
-        if not a.crate or not a.version:
-            raise Stop("precheck requires --manifest or both --crate and --version")
-        st = precheck_crate(a.crate, a.version, a.sha, dl, lt, rt.sleep)
-        print(f"{a.crate} {a.version}: {st}")
-        _write_out(action=st)
+def _precheck_cmd(a: argparse.Namespace, rt: Runtime) -> None:
+    dl = Deadline(a.deadline, rt.clock)
+    lt = latest_release_tag_with_sha((rt.git or ls_remote_tags)(a.remote, dl))
+    if a.manifest:
+        m = load_manifest(Path(a.manifest))
+        pub, pend = [], []
+        for c in m.ordered:
+            (pub if precheck_crate(c, m.version, a.sha, dl, lt, rt.sleep) == "published" else pend).append(c)
+        print(json.dumps({"published": pub, "pending": pend}))
+        _write_out(published_count=len(pub), pending_count=len(pend))
+        return
+    if not a.crate or not a.version:
+        raise Stop("precheck requires --manifest or both --crate and --version")
+    st = precheck_crate(a.crate, a.version, a.sha, dl, lt, rt.sleep)
+    print(f"{a.crate} {a.version}: {st}")
+    _write_out(action=st)
 
+
+def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
     def _check_crate(a: argparse.Namespace) -> None:
         validate_sha256(a.sha256, "--sha256")
-        dg = hashlib.sha256(read_regular(Path(a.crate), "crate archive")).hexdigest()
-        if dg != a.sha256:
+        if (dg := hashlib.sha256(read_regular(Path(a.crate), "crate archive")).hexdigest()) != a.sha256:
             raise Stop(f"{a.crate} SHA-256 {dg} != {a.sha256}")
         print(f"{a.crate} matches verified crate ({dg})")
 
     def _pub_loop(a: argparse.Namespace) -> None:
-        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, a.manifest_path)
-        lock = rt.lockfile if rt.lockfile is not None else Path(a.lockfile)
-        cdir = rt.crates_dir if rt.crates_dir is not None else (Path(a.crates_dir) if a.crates_dir else None)
-        eff_rt = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir)
-        res = publish_loop(
-            load_manifest(Path(a.manifest)), a.sha, a.remote, a.interval, Deadline(a.deadline, rt.clock), eff_rt
+        mpath = rt.manifest_path or Path(a.manifest_path).resolve()
+        meta = rt.metadata if rt.metadata is not None else load_cargo_metadata(a.metadata, str(mpath))
+        lock = rt.lockfile or (Path(a.lockfile) if a.lockfile else mpath.parent / "Cargo.lock")
+        cdir = rt.crates_dir or (Path(a.crates_dir) if a.crates_dir else None)
+        eff = Runtime(rt.sleep, rt.clock, rt.git, rt.publisher, meta, lock, cdir, mpath)
+        print(
+            json.dumps(
+                publish_loop(
+                    load_manifest(Path(a.manifest)), a.sha, a.remote, a.interval, Deadline(a.deadline, rt.clock), eff
+                )
+            )
         )
-        print(json.dumps(res))
 
     handlers = {
         "plan": lambda a: (
@@ -331,7 +348,7 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
         "verify-crates": lambda a: verify_crates(
             load_manifest(Path(a.manifest)), Path(a.crates_dir), load_cargo_metadata(a.metadata, a.manifest_path)
         ),
-        "precheck": _precheck,
+        "precheck": lambda a: _precheck_cmd(a, rt),
         "confirm": lambda a: confirm_crate(
             a.crate, a.version, a.sha256, a.interval, Deadline(a.deadline, rt.clock), rt.sleep
         ),
@@ -343,72 +360,56 @@ def _dispatch(args: argparse.Namespace, rt: Runtime) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="crates-io.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, opts in (
-        (
-            "plan",
-            (
-                ("--metadata", {}),
-                ("--manifest-path", {"default": "Cargo.toml"}),
-                ("--format", {"choices": ("json", "lines"), "default": "json"}),
-            ),
-        ),
-        (
-            "record-manifest",
-            (
-                ("--version", {"required": True}),
-                ("--lockfile", {"default": "Cargo.lock"}),
-                ("--crates-dir", {"required": True}),
-                ("--output", {"required": True}),
-                ("--metadata", {}),
-                ("--manifest-path", {"default": "Cargo.toml"}),
-            ),
-        ),
-        ("check-crate", (("--crate", {"required": True}), ("--sha256", {"required": True}))),
-        (
-            "verify-crates",
-            (
-                ("--manifest", {"required": True}),
-                ("--crates-dir", {"required": True}),
-                ("--metadata", {}),
-                ("--manifest-path", {"default": "Cargo.toml"}),
-            ),
-        ),
-        (
-            "precheck",
-            (
-                ("--sha", {"required": True}),
-                ("--remote", {"default": "origin"}),
-                ("--deadline", {"type": float, "default": 600}),
-                ("--crate", {}),
-                ("--version", {}),
-                ("--manifest", {}),
-            ),
-        ),
-        (
-            "confirm",
-            (
-                ("--crate", {"required": True}),
-                ("--version", {"required": True}),
-                ("--sha256", {}),
-                ("--interval", {"type": float, "default": 20}),
-                ("--deadline", {"type": float, "default": 1800}),
-            ),
-        ),
-        (
-            "publish-loop",
-            (
-                ("--manifest", {"required": True}),
-                ("--sha", {"required": True}),
-                ("--remote", {"default": "origin"}),
-                ("--interval", {"type": float, "default": 20}),
-                ("--deadline", {"type": float, "default": 3600}),
-                ("--metadata", {}),
-                ("--manifest-path", {"default": "Cargo.toml"}),
-                ("--lockfile", {"default": "Cargo.lock"}),
-                ("--crates-dir", {}),
-            ),
-        ),
-    ):
+    req, flt = {"required": True}, lambda d: {"type": float, "default": d}
+    specs = {
+        "plan": [
+            ("--metadata", {}),
+            ("--manifest-path", {"default": "Cargo.toml"}),
+            ("--format", {"choices": ("json", "lines"), "default": "json"}),
+        ],
+        "record-manifest": [
+            ("--version", req),
+            ("--lockfile", {"default": "Cargo.lock"}),
+            ("--crates-dir", req),
+            ("--output", req),
+            ("--metadata", {}),
+            ("--manifest-path", {"default": "Cargo.toml"}),
+        ],
+        "check-crate": [("--crate", req), ("--sha256", req)],
+        "verify-crates": [
+            ("--manifest", req),
+            ("--crates-dir", req),
+            ("--metadata", {}),
+            ("--manifest-path", {"default": "Cargo.toml"}),
+        ],
+        "precheck": [
+            ("--sha", req),
+            ("--remote", {"default": "origin"}),
+            ("--deadline", flt(600)),
+            ("--crate", {}),
+            ("--version", {}),
+            ("--manifest", {}),
+        ],
+        "confirm": [
+            ("--crate", req),
+            ("--version", req),
+            ("--sha256", {}),
+            ("--interval", flt(20)),
+            ("--deadline", flt(1800)),
+        ],
+        "publish-loop": [
+            ("--manifest", req),
+            ("--sha", req),
+            ("--remote", {"default": "origin"}),
+            ("--interval", flt(20)),
+            ("--deadline", flt(3600)),
+            ("--metadata", {}),
+            ("--manifest-path", {"default": "Cargo.toml"}),
+            ("--lockfile", {}),
+            ("--crates-dir", {}),
+        ],
+    }
+    for name, opts in specs.items():
         cmd = sub.add_parser(name)
         for flag, kw in opts:
             cmd.add_argument(flag, **kw)
@@ -416,8 +417,8 @@ def build_parser() -> argparse.ArgumentParser:
     lk.add_argument("--from", dest="source", required=True)
     lk.add_argument("--to", required=True)
     grp = lk.add_mutually_exclusive_group(required=True)
-    grp.add_argument("--sha256")
-    grp.add_argument("--manifest")
+    for flag in ("--sha256", "--manifest"):
+        grp.add_argument(flag)
     return parser
 
 

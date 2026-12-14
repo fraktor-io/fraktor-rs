@@ -41,7 +41,7 @@ class HardeningRegressionTest(unittest.TestCase):
             "no_proxy": LOOPBACK,
             "NO_PROXY": LOOPBACK,
         }
-        self.remote_tags = f"{'1' * 40}\trefs/tags/v0.1.0\n{'2' * 40}\trefs/tags/v0.1.1\n"
+        self.remote_tags = f"{'1' * 40}\trefs/tags/v0.1.0\n{SHA}\trefs/tags/v0.1.1\n"
 
     def _make_manifest(self, version: str = "0.1.1"):
         lock = self.dir / "Cargo.lock"
@@ -154,7 +154,7 @@ class HardeningRegressionTest(unittest.TestCase):
         os.mkfifo(fifo)
         code = (
             f"import sys; from pathlib import Path; sys.path.insert(0, {str(GITHUB)!r}); "
-            f"from crates_io_decide import Stop, read_regular\n"
+            f"from crates_io_decide import Stop; from crates_io_files import read_regular\n"
             f"try:\n"
             f"    read_regular(Path({str(fifo)!r}), 'Cargo.lock')\n"
             f"except Stop as err:\n"
@@ -241,6 +241,96 @@ class HardeningRegressionTest(unittest.TestCase):
         self.assertIn("crates-io", pub_cmd)
         self.assertEqual(pub_timeout, 3.5)
         self.assertIn("upload may have succeeded", str(ctx.exception))
+
+    def test_cargo_publish_passes_explicit_target_dir_and_manifest_path(self):
+        target_dir = self.dir / "custom-target"
+        (target_dir / "package").mkdir(parents=True)
+        mpath = self.dir / "other-checkout" / "Cargo.toml"
+        data = b"verified-bytes"
+        sha = hashlib.sha256(data).hexdigest()
+        cmds: list[list[str]] = []
+
+        def ok_run(cmd, **_kwargs):
+            cmds.append(cmd)
+            if cmd[:2] == ["cargo", "package"]:
+                (target_dir / "package" / "fraktor-actor-port-0.1.1.crate").write_bytes(data)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(subprocess, "run", ok_run):
+            crates.cargo_publish("fraktor-actor-port", "0.1.1", sha, crates.Deadline(10.0), target_dir, mpath)
+        self.assertIn("--target-dir", cmds[0])
+        self.assertIn(str(target_dir), cmds[0])
+        self.assertIn("--manifest-path", cmds[0])
+        self.assertIn(str(mpath), cmds[0])
+        self.assertIn("--manifest-path", cmds[1])
+        self.assertIn(str(mpath), cmds[1])
+
+    def test_mismatched_tag_commit_and_untrusted_fresh_upload_rejected(self):
+        _, _, _, manifest = self._make_manifest("0.1.1")
+        wrong_tags = f"{'9' * 40}\trefs/tags/v0.1.1\n"
+        with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop):
+            crates.publish_loop(
+                manifest,
+                SHA,
+                "origin",
+                0.1,
+                crates.Deadline(30),
+                crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: wrong_tags, publisher=lambda _c: None),
+            )
+
+        # Annotated tag whose peeled SHA matches SHA is accepted, but untrusted post-upload record is rejected!
+        annotated_tags = f"{'9' * 40}\trefs/tags/v0.1.1\n{SHA}\trefs/tags/v0.1.1^{{}}\n"
+
+        def untrusted_pub(name: str) -> None:
+            self.stub.add(name, "0.1.1", sha=SHA, checksum=manifest.crates[name], trust=False)
+
+        with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop) as ctx:
+            crates.publish_loop(
+                manifest,
+                SHA,
+                "origin",
+                0.1,
+                crates.Deadline(30),
+                crates.Runtime(sleep=lambda _: None, git=lambda _r, _d: annotated_tags, publisher=untrusted_pub),
+            )
+        self.assertIn("trust/yank", str(ctx.exception))
+
+    def test_truncated_429_preserves_retry_after_and_mismatched_lockfile_rejected(self):
+        class Truncated429(crates.urllib.error.HTTPError):
+            def __init__(self):
+                super().__init__("http://127.0.0.1/x", 429, "Too Many Requests", {"Retry-After": "120"}, None)
+
+            def read(self, _n=-1):
+                raise crates.http_client.IncompleteRead(b"ab", 3)
+
+            def close(self):
+                pass
+
+        with mock.patch.object(crates.urllib.request, "urlopen", side_effect=Truncated429()):
+            resp = crates.http("http://127.0.0.1/x", crates.Deadline(10.0))
+        self.assertEqual(resp.code, 429)
+        self.assertEqual(resp.retry_after, 120.0)
+
+        lock, _, meta, manifest = self._make_manifest("0.1.1")
+        other_manifest = self.dir / "other" / "Cargo.toml"
+        other_manifest.parent.mkdir()
+        other_manifest.write_text("", encoding="utf-8")
+        with mock.patch.dict(os.environ, self.env), self.assertRaises(crates.Stop) as ctx:
+            crates.publish_loop(
+                manifest,
+                SHA,
+                "origin",
+                0.1,
+                crates.Deadline(30),
+                crates.Runtime(
+                    sleep=lambda _: None,
+                    git=lambda _r, _d: self.remote_tags,
+                    metadata=meta,
+                    lockfile=lock,
+                    manifest_path=other_manifest,
+                ),
+            )
+        self.assertIn("does not match workspace Cargo.lock", str(ctx.exception))
 
 
 if __name__ == "__main__":

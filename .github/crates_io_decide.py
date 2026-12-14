@@ -3,17 +3,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
-import stat
-import subprocess
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 
 EXPECTED_CRATE_COUNT = 21
 EXPECTED_LAYER_COUNT = 5
@@ -79,17 +73,36 @@ def version_key(version: str | None) -> tuple | None:
     return (*core, 0, ids)
 
 
-def latest_release_tag(ls_remote: str) -> str | None:
-    best: tuple[tuple, str] | None = None
+def latest_release_tag_with_sha(ls_remote: str) -> tuple[str, str] | None:
+    resolved: dict[str, str] = {}
     for line in ls_remote.splitlines():
         if "\t" not in line:
             continue
-        name = line.split("\t", 1)[1].removeprefix("refs/tags/").removesuffix("^{}")
-        if name.startswith("v") and RELEASE.fullmatch(name[1:]):
-            key = version_key(name[1:])
-            if key is not None and (best is None or key > best[0]):
-                best = (key, name)
-    return best[1] if best else None
+        sha, ref = line.split("\t", 1)
+        name = ref.removeprefix("refs/tags/")
+        if name.endswith("^{}"):
+            resolved[name[:-3]] = sha
+        else:
+            resolved.setdefault(name, sha)
+    best: tuple[tuple, str, str] | None = None
+    for name, sha in resolved.items():
+        if (
+            name.startswith("v")
+            and RELEASE.fullmatch(name[1:])
+            and (key := version_key(name[1:])) is not None
+            and (best is None or key > best[0])
+        ):
+            best = (key, name, sha)
+    return (best[1], best[2]) if best else None
+
+
+def verify_published_record(crate: str, version: str, sha: str, repo: str, record: dict | None) -> None:
+    if not isinstance(record, dict):
+        raise Stop(f"{crate} {version} missing version record on crates.io")
+    t = record.get("trustpub_data")
+    ok = isinstance(t, dict) and (t.get("provider"), t.get("repository"), t.get("sha")) == ("github", repo, sha)
+    if record.get("num") != version or record.get("yanked") is not False or not ok:
+        raise Stop(f"{crate} {version} on crates.io failed trust/yank check")
 
 
 def _parse_http_date(text: str, now: datetime | None) -> float | None:
@@ -177,17 +190,6 @@ def verify_metadata_versions(metadata: dict, version: str, plan: PublishPlan) ->
         raise Stop(f"workspace version skew (expected {version}): {', '.join(skewed)}")
 
 
-def validate_manifest_against_workspace(manifest: Manifest, metadata: dict, lockfile: Path | None = None) -> None:
-    plan = compute_publish_order(metadata)
-    if manifest.layers != plan.layers or set(manifest.crates) != set(plan.ordered):
-        raise Stop("manifest layers or crates do not match independently computed workspace plan")
-    verify_metadata_versions(metadata, manifest.version, plan)
-    if lockfile is not None:
-        digest = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
-        if digest != manifest.cargo_lock_sha256:
-            raise Stop(f"worktree {lockfile} SHA-256 {digest} != manifest {manifest.cargo_lock_sha256}")
-
-
 def parse_manifest(raw: object) -> Manifest:
     if not isinstance(raw, dict):
         raise Stop("manifest must be a JSON object")
@@ -228,21 +230,17 @@ def _read_api_json(resp: Response, what: str) -> dict | None:
 
 
 def read_version(resp: Response) -> dict | None:
-    body = _read_api_json(resp, "version")
-    if body is None:
+    if (body := _read_api_json(resp, "version")) is None:
         return None
-    ver = body.get("version")
-    if not isinstance(ver, dict) or not isinstance(ver.get("num"), str):
+    if not isinstance((ver := body.get("version")), dict) or not isinstance(ver.get("num"), str):
         raise Stop("crates.io version response missing 'version.num'")
     return ver
 
 
 def read_max_version(resp: Response) -> str | None:
-    body = _read_api_json(resp, "versions")
-    if body is None:
+    if (body := _read_api_json(resp, "versions")) is None:
         return None
-    versions = body.get("versions")
-    if not isinstance(versions, list):
+    if not isinstance((versions := body.get("versions")), list):
         raise Stop("crates.io versions response missing 'versions'")
     if not versions:
         return None
@@ -268,155 +266,8 @@ def parse_index_versions(resp: Response) -> dict[str, str | None] | None:
 
 def index_path(crate: str) -> str:
     low = crate.lower()
-    if len(low) <= 2:
-        return f"{len(low)}/{low}"
-    return f"3/{low[0]}/{low}" if len(low) == 3 else f"{low[0:2]}/{low[2:4]}/{low}"
-
-
-def read_regular(path: Path, label: str) -> bytes:
-    if os.path.islink(path):
-        raise Stop(f"{label} ({path}) is a symbolic link; only regular files allowed")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        fd = os.open(str(path), flags)
-    except OSError as err:
-        raise Stop(f"could not open regular {label} at {path}: {err}") from err
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd)
-        raise Stop(f"{label} ({path}) is not a regular file")
-    with os.fdopen(fd, "rb") as handle:
-        return handle.read()
-
-
-def atomic_write_bytes(destination: Path, data: bytes, prefix: str = ".tmp-") -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(destination.parent), prefix=prefix)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        os.replace(tmp, destination)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
-def load_manifest(path: Path) -> Manifest:
-    try:
-        raw = json.loads(read_regular(path, "manifest").decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as err:
-        raise Stop(f"invalid manifest JSON at {path}: {err}") from err
-    return parse_manifest(raw)
-
-
-def record_manifest(version: str, lockfile: Path, crates_dir: Path, output_path: Path, metadata: dict) -> Manifest:
-    if not RELEASE.fullmatch(version):
-        raise Stop(f"{version!r} is not a release version (X.Y.Z)")
-    plan = compute_publish_order(metadata)
-    verify_metadata_versions(metadata, version, plan)
-    lock_sha = hashlib.sha256(read_regular(lockfile, "Cargo.lock")).hexdigest()
-    if os.path.islink(crates_dir) or not crates_dir.is_dir():
-        raise Stop(f"crates dir {crates_dir} is missing or a symbolic link")
-    hashes = {c: hashlib.sha256(read_regular(crates_dir / f"{c}-{version}.crate", c)).hexdigest() for c in plan.ordered}
-    payload = {
-        "version": version,
-        "cargo_lock_sha256": lock_sha,
-        "layers": [list(x) for x in plan.layers],
-        "crates": hashes,
-    }
-    atomic_write_bytes(output_path, (json.dumps(payload, indent=2) + "\n").encode("utf-8"), ".manifest-")
-    return Manifest(version, lock_sha, plan.layers, hashes)
-
-
-def copy_lock(source_dir: str, destination: str, expected_sha256: str) -> None:
-    validate_sha256(expected_sha256, "--sha256")
-    if ".." in Path(source_dir).parts or ".." in Path(destination).parts:
-        raise Stop("path traversal ('..') is not allowed in copy-lock paths")
-    source = os.path.join(source_dir, "Cargo.lock")
-    if os.path.islink(source_dir) or os.path.islink(source):
-        raise Stop("symbolic link rejected in copy-lock source")
-    data = read_regular(Path(source), "Cargo.lock")
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != expected_sha256:
-        raise Stop(f"{source} SHA-256 {digest} != pre-build {expected_sha256}")
-    if os.path.lexists(destination) and (os.path.islink(destination) or not os.path.isfile(destination)):
-        raise Stop(f"{destination} exists and is not a regular file")
-    atomic_write_bytes(Path(destination), data, ".cargo-lock-")
-    print(f"copied Cargo.lock ({digest}) to {destination}")
-
-
-def verify_crates(manifest: Manifest, crates_dir: Path, metadata: dict | None = None) -> None:
-    if metadata is not None:
-        validate_manifest_against_workspace(manifest, metadata)
-    if os.path.islink(crates_dir) or not crates_dir.is_dir():
-        raise Stop(f"crates dir {crates_dir} is missing or a symbolic link")
-    for crate in manifest.ordered:
-        archive = crates_dir / f"{crate}-{manifest.version}.crate"
-        digest = hashlib.sha256(read_regular(archive, f"{crate} archive")).hexdigest()
-        if digest != manifest.crates[crate]:
-            raise Stop(f"{archive} SHA-256 {digest} != {manifest.crates[crate]}")
-    print(f"verified {len(manifest.ordered)} .crate archives against manifest")
-
-
-def load_cargo_metadata(metadata_path: str | None, manifest_path: str = "Cargo.toml") -> dict:
-    if metadata_path is not None:
-        raw = read_regular(Path(metadata_path), "metadata").decode("utf-8")
-    else:
-        cmd = ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest_path]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            raise Stop(f"cargo metadata failed: {proc.stderr.strip()}")
-        raw = proc.stdout
-    try:
-        return json.loads(raw)
-    except ValueError as err:
-        raise Stop(f"cargo metadata invalid JSON: {err}") from err
-
-
-def ls_remote_tags(remote: str, deadline: object) -> str:
-    left = deadline.remaining()  # type: ignore[attr-defined]
-    if left <= 0:
-        raise Stop("deadline passed before reading remote tags")
-    try:
-        proc = subprocess.run(
-            ["git", "ls-remote", "--tags", remote], capture_output=True, text=True, timeout=left, check=False
-        )
-    except subprocess.TimeoutExpired as err:
-        raise Stop("reading remote tags timed out") from err
-    if proc.returncode != 0:
-        raise Stop(f"git ls-remote failed: {proc.stderr.strip()}")
-    return proc.stdout
-
-
-def cargo_publish(
-    crate: str, version: str, expected_sha256: str, deadline: object, target_dir: Path | None = None
-) -> None:
-    validate_sha256(expected_sha256, "expected_sha256")
-    left = deadline.remaining()  # type: ignore[attr-defined]
-    if left <= 0:
-        raise Stop(f"deadline passed before packaging {crate}")
-    pkg_cmd = ["cargo", "package", "--no-verify", "--locked", "-p", crate]
-    try:
-        pkg = subprocess.run(pkg_cmd, capture_output=True, text=True, timeout=left, check=False)
-    except subprocess.TimeoutExpired as err:
-        raise Stop(f"cargo package timed out for {crate}") from err
-    if pkg.returncode != 0:
-        raise Stop(f"cargo package failed for {crate}: {pkg.stderr.strip() or pkg.stdout.strip()}")
-    base = target_dir if target_dir is not None else Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-    archive = base / "package" / f"{crate}-{version}.crate"
-    digest = hashlib.sha256(read_regular(archive, f"{crate} archive")).hexdigest()
-    if digest != expected_sha256:
-        raise Stop(f"{archive} SHA-256 {digest} != manifest {expected_sha256}; aborting before upload")
-    left = deadline.remaining()  # type: ignore[attr-defined]
-    if left <= 0:
-        raise Stop(f"deadline passed before publishing {crate}")
-    cmd = ["cargo", "publish", "--no-verify", "--locked", "--registry", "crates-io", "-p", crate]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=left, check=False)
-    except subprocess.TimeoutExpired as err:
-        raise Stop(
-            f"cargo publish timed out for {crate}; upload may have succeeded, "
-            "re-run for fresh precheck and checksum confirmation"
-        ) from err
-    if proc.returncode != 0:
-        raise Stop(f"cargo publish failed for {crate}: {proc.stderr.strip() or proc.stdout.strip()}")
+    return (
+        f"{len(low)}/{low}"
+        if len(low) <= 2
+        else (f"3/{low[0]}/{low}" if len(low) == 3 else f"{low[:2]}/{low[2:4]}/{low}")
+    )

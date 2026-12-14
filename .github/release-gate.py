@@ -262,6 +262,9 @@ def load_verified_checkout_metadata(expected_sha: str, manifest_path: str = VERS
             f"--metadata omitted and checkout HEAD ({proc.stdout.strip() or 'unknown'}) "
             f"does not match candidate --sha {expected_sha}"
         )
+    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=False)
+    if dirty.returncode != 0 or dirty.stdout.strip():
+        raise GateError("--metadata omitted and checkout worktree is not clean; pass --metadata from candidate commit")
     return load_cargo_metadata(None, manifest_path)
 
 

@@ -159,11 +159,15 @@ def verify_lockfile_delta(before_lock: str | None, after_lock: str | None, befor
     b_pkgs, a_pkgs = b_doc.get("package"), a_doc.get("package")
     if not isinstance(b_pkgs, list) or not isinstance(a_pkgs, list) or len(b_pkgs) != len(a_pkgs):
         raise GateError(f"{LOCK_FILE} package set changed")
-    local_names = {p.get("name") for p in b_pkgs if isinstance(p, dict) and p.get("source") is None}
+    local_names = {
+        p.get("name")
+        for p in b_pkgs
+        if isinstance(p, dict) and p.get("source") is None and p.get("name") not in EXCLUDED_CRATES
+    }
 
     def _norm(pkg: dict) -> dict:
         out = dict(pkg)
-        if out.get("source") is None and out.get("version") == before_ver:
+        if out.get("source") is None and out.get("name") in local_names and out.get("version") == before_ver:
             out["version"] = after_ver
         if isinstance(out.get("dependencies"), list):
             out["dependencies"] = [
@@ -190,14 +194,22 @@ def verify_workspace_metadata(
         raise GateError("cargo metadata must contain a 'packages' list")
     raw_members = metadata.get("workspace_members")
     members = set(raw_members) if isinstance(raw_members, list) else None
-    libs = [
-        pkg
-        for pkg in metadata["packages"]
-        if isinstance(pkg, dict)
-        and (members is None or pkg.get("id") in members)
-        and isinstance(pkg.get("name"), str)
-        and pkg["name"] not in excluded
-    ]
+    libs, seen_ids, seen_names = [], set(), set()
+    for pkg in metadata["packages"]:
+        if not isinstance(pkg, dict) or (members is not None and pkg.get("id") not in members):
+            continue
+        name = pkg.get("name")
+        if not isinstance(name, str) or name in excluded:
+            continue
+        pkg_id = pkg.get("id")
+        if pkg_id is not None and pkg_id in seen_ids:
+            raise GateError(f"duplicate package id {pkg_id!r} in cargo metadata")
+        if name in seen_names:
+            raise GateError(f"duplicate crate name {name!r} in cargo metadata")
+        if pkg_id is not None:
+            seen_ids.add(pkg_id)
+        seen_names.add(name)
+        libs.append(pkg)
     if len(libs) != expected_count:
         raise GateError(f"expected {expected_count} library crates, found {len(libs)}")
     skewed = sorted(f"{p['name']}={p.get('version')!r}" for p in libs if p.get("version") != expected_version)

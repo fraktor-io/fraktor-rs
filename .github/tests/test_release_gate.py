@@ -128,6 +128,14 @@ class WorkspaceMetadataTest(unittest.TestCase):
             gate.verify_workspace_metadata(missing_one, "0.1.1")
         self.assertIn("expected 21", str(ctx.exception))
 
+    def test_rejects_duplicate_crate_rows_in_metadata(self):
+        meta = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})
+        dup = dict(meta["packages"][0])
+        meta["packages"].append(dup)
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.verify_workspace_metadata(meta, "0.1.1")
+        self.assertIn("duplicate", str(ctx.exception))
+
 
 class CheckCandidateTest(unittest.TestCase):
     def test_squash_release_pr_passes_tag_release_and_publish_modes(self):
@@ -253,6 +261,9 @@ class CheckCandidateTest(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.check_candidate("tag", cand_extra_table)
 
+        ex_entry = '\n[[package]]\nname = "fraktor-examples"\nversion = "0.1.0"\n'
+        gate.verify_lockfile_delta(b_lock + ex_entry, a_lock + ex_entry, "0.1.0", "0.1.1")
+
     def test_annotated_and_lightweight_tag_resolution_in_release_mode(self):
         annotated_ok = gate.remote_tags(f"{'9' * 40}\trefs/tags/v0.1.1\n{SHA}\trefs/tags/v0.1.1^{{}}\n")
         self.assertEqual(gate.check_candidate("release", make_candidate(tags=annotated_ok), "v0.1.1"), "v0.1.1")
@@ -272,6 +283,17 @@ class CheckCandidateTest(unittest.TestCase):
         with self.assertRaises(gate.GateError) as ctx:
             gate.load_verified_checkout_metadata("0" * 40)
         self.assertIn("does not match candidate --sha", str(ctx.exception))
+
+        from unittest import mock
+
+        def fake_git(cmd, **_kwargs):
+            if cmd[:2] == ["git", "rev-parse"]:
+                return subprocess.CompletedProcess(cmd, 0, SHA + "\n", "")
+            return subprocess.CompletedProcess(cmd, 0, " M Cargo.toml\n", "")
+
+        with mock.patch.object(subprocess, "run", fake_git), self.assertRaises(gate.GateError) as ctx:
+            gate.load_verified_checkout_metadata(SHA)
+        self.assertIn("not clean", str(ctx.exception))
 
     def test_check_next(self):
         self.assertEqual(gate.check_next(workspace_cargo_toml("0.1.0"), "0.1.1"), "0.1.1")
