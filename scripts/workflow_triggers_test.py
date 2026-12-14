@@ -1064,20 +1064,21 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertEqual(fast_gates[key], check[key])
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
-        # Negative control (#2477): without `!cancelled()` the job is skipped
-        # with pr-ci-jobs in every merge group and push to main. ci.result
-        # counts it as a pass, so only the gate's FAST_GATES_RESULT would see it.
+        # Negative control (#2477, #249): without `!cancelled()` the job is skipped
+        # whenever pr-ci-jobs is skipped (workflow_dispatch and non-main push).
         jobs = self.ci["jobs"]
         stripped = {
             **jobs,
             "fast-gates": {**jobs["fast-gates"], "if": jobs["fast-gates"]["if"].replace("!cancelled() && ", "")},
         }
         self.assertNotEqual(stripped["fast-gates"]["if"], jobs["fast-gates"]["if"])
-        for event_name in ("merge_group", "push"):
+        for event_name in ("workflow_dispatch", "push"):
             with self.subTest(event=event_name):
                 self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name))
                 self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name))
-        self.assertTrue(ci_job_runs(stripped, "fast-gates", "pull_request", "main"))
+        for event_name, base_ref in (("pull_request", "main"), ("merge_group", "")):
+            with self.subTest(event=event_name):
+                self.assertTrue(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
         job = self.ci["jobs"]["fast-gates"]
@@ -2105,6 +2106,33 @@ class ExecutionHostLinkCheckRunners(unittest.TestCase):
 
     def test_before_the_row_took_the_arm64_pool(self):
         self.assertNotIn("macos-15", load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"])
+
+
+class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
+    """ci.yml push paths-ignore keeps *.qnt included and docs-ci.yml runs docs-hygiene fail-closed (#249)."""
+
+    def test_ci_push_paths_ignore_keeps_quint_specs_and_pr_has_no_path_filter(self):
+        on = load("ci.yml")["on"]
+        self.assertNotIn("paths", on["pull_request"] or {})
+        self.assertNotIn("paths-ignore", on["pull_request"] or {})
+        ignored = (on["push"] or {}).get("paths-ignore") or []
+        self.assertIn("!**/*.qnt", ignored)
+        self.assertEqual(ignored[-1], "!**/*.qnt")
+
+    def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
+        workflow = load("docs-ci.yml")
+        jobs = workflow["jobs"]
+        self.assertIn("run_docs_hygiene", jobs["detect-doc-changes"]["outputs"])
+        hygiene = jobs["docs-hygiene"]
+        self.assertEqual(hygiene["runs-on"], "ubuntu-latest")
+        self.assertEqual(hygiene["needs"], "detect-doc-changes")
+        self.assertIn("needs.detect-doc-changes.outputs.run_docs_hygiene == 'true'", hygiene["if"])
+        self.assertTrue(any("scripts/check_public_hygiene.py" in str(step.get("run", "")) for step in hygiene["steps"]))
+        gate = jobs["gate"]
+        self.assertIn("docs-hygiene", gate["needs"])
+        env = gate["steps"][0]["env"]
+        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
+        self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
 
 
 if __name__ == "__main__":

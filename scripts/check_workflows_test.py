@@ -428,8 +428,9 @@ class CheckPrTest(unittest.TestCase):
             "      - name: Fast gates (python, ledger, license, hygiene)\n", "      - name: Fast gates\n"
         )
         messages = self.messages(ci=moved)
-        self.assertEqual(len(messages), 2, messages)
-        self.assertIn("`Fast gates (python, ledger, license, hygiene)` に当たる step", messages[1])
+        self.assertEqual(len(messages), 3, messages)
+        self.assertIn("job `docs-check` の step `Fast gates` が", messages[1])
+        self.assertIn("`Fast gates (python, ledger, license, hygiene)` に当たる step", messages[2])
 
     def test_an_entry_left_after_its_step_is_gone_does_not_pass(self):
         ci = self.ci.replace("      - name: Run time against the limit\n", "      - name: Run time\n")

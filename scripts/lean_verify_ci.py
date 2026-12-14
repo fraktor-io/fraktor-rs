@@ -37,6 +37,7 @@ WORKFLOW_SHARED_PATHS = (
     "scripts/lean_verify_ci.py",
     "scripts/check_merge_group_precondition.py",
     "scripts/merge_group_precondition_hash.py",
+    "scripts/merge_group_precondition_lean.py",
 )
 TARGET_KEYS = frozenset(
     {"rust_paths", "lean_paths", "axioms_file", "depends_on", "extract", "src_dir", "roots", "default_target"}
