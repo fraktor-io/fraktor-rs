@@ -16,6 +16,18 @@
 
 //! Stream testkit probes (`TestSubscriber`, `TestPublisher`, `TestSink`, `TestSource`, #1884).
 
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown,
+  clippy::empty_docs,
+  clippy::doc_lazy_continuation,
+  clippy::suspicious_doc_comments,
+  clippy::needless_doctest_main
+)]
+
 extern crate fraktor_actor;
 
 pub mod testkit;
