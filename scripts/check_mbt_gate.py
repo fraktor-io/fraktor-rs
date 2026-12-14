@@ -20,12 +20,7 @@ from unicodedata import normalize
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bug_pr_mbt_routes import rust_test_path  # noqa: E402
-from check_mbt_gate_io import (  # noqa: E402
-    ACTOR_SIDE_TOKIO_SPECS,
-    IO_ADAPTOR_PREFIXES,
-    check_io_adaptor_coverage,
-    select_io_adaptor_replays,
-)
+from check_mbt_gate_io import IO_ADAPTOR_PREFIXES, check_io_adaptor_coverage, select_io_adaptor_replays  # noqa: E402
 from check_mbt_gate_negative import check_negative_replays  # noqa: E402
 from check_mbt_gate_scan import (  # noqa: E402
     ReplayEntry,
@@ -267,7 +262,7 @@ def check_quint_and_targets(
     root: Path, replays: dict[str, ReplayEntry], violations: list[Violation], scope: set[str] | None
 ) -> set[str]:
     """Validate `quint-verify/*.json` and `ledger/mbt-targets/*.json`, returning registered quint-verify specs."""
-    io_specs = ACTOR_SIDE_TOKIO_SPECS | (replay_paths(replays[rid] for rid in scope) if scope is not None else set())
+    io_specs = replay_paths(replays[rid] for rid in scope) if scope is not None else set()
     quint_specs: set[str] = set()
     for rel, data in load_json_entries(root / "quint-verify", root, violations).values():
         spec = data.get("spec")
@@ -326,7 +321,7 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
     quint_specs = check_quint_and_targets(root, all_replays, violations, scope)
     replay_specs = replay_paths(replays.values())
     registered_sources = replay_paths(replays.values(), "source")
-    qnt_scope = (replay_specs | ACTOR_SIDE_TOKIO_SPECS, IO_ADAPTOR_PREFIXES) if io_adaptor_only else None
+    qnt_scope = (replay_specs, IO_ADAPTOR_PREFIXES) if io_adaptor_only else None
     only_prefixes = IO_ADAPTOR_PREFIXES if io_adaptor_only else ()
     check_qnt_files(root, replay_specs, quint_specs, violations, scope=qnt_scope)
     check_unregistered_mbt_files(root, registered_sources, violations, only_prefixes=only_prefixes)

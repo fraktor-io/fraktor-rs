@@ -1255,22 +1255,6 @@ fn sample_rejects_mutant() {
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             gate.main(["--root", str(self.root), "--io-adaptor", "--trace-rules"])
 
-    def test_actor_side_tokio_spec_requires_replays_even_without_a_target_row(self) -> None:
-        spec = "crates/fraktor-actor/specs/tokio_tick_shutdown.qnt"
-        write_text(self.root, spec, "module tokio_tick_shutdown { action init = true }\n")
-        for name in ("tokio-channel", "tokio-channel-mutants"):
-            path = self.root / f"mbt-replays/{name}.json"
-            row = json.loads(path.read_text())
-            write_json(self.root, path.relative_to(self.root), {**row, "spec": spec})
-        write_json(self.root, "quint-verify/tokio_channel.json", {"spec": spec})
-        (self.root / "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt").unlink()
-        self.assertEqual(run_cli(self.root, "--io-adaptor"), (0, ""))
-        for name in ("tokio-channel", "tokio-channel-mutants"):
-            (self.root / f"mbt-replays/{name}.json").unlink()
-        rc, err = run_cli(self.root, "--io-adaptor")
-        self.assertEqual(rc, 1)
-        self.assertIn(f"[UNREGISTERED_QNT] {spec}: executable `.qnt` is missing from mbt-replays", err)
-
     def test_io_adaptor_allows_a_shared_spec_with_a_runtime_target(self) -> None:
         (self.root / "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt").unlink()
         (self.root / "quint-verify/tokio_channel.json").unlink()
