@@ -118,14 +118,14 @@ Allocations: Full `Arc` performed `N+1` `Arc` allocations (one per spawned cell)
 | A4 Per-cell + cap 1024 (sender backpressure) | ~4.1 ms | ~0.82 MB (bounded) |
 
 - Pre-reservation gave no speed advantage (all strategies ran in 4–5 ms); the difference is bounded memory.
-- **Default direction**: per-cell bounded mailbox (configurable cap) with backpressure, matching Pekko semantics and bounding retained memory. Exact defaults and overflow semantics follow Pekko mailbox tests.
+- **Default direction**: per-cell bounded mailbox (configurable cap) with backpressure, matching Pekko semantics and bounding retained memory. Exact defaults and overflow semantics follow Pekko mailbox tests. A4's fastest runtime is attributed to batch-drain locality rather than the cap itself; do not conclude that bounded mailboxes are inherently faster.
 
 ### Experiment B: Shard-Boundary Cost (1M total, `std::sync::mpsc` across shards)
 
 Throughput degraded monotonically from 0% to 100% cross-shard traffic (~9–14x at `S=2`, ~28–30x at `S=4`), yielding ~40–80 ns per cross-shard send (same order as `Arc + Mutex`). Even at 50% cross-shard traffic, throughput (37–52M msg/s) stayed above full `Arc` (12–22M msg/s).
 
-- **Conclusion 1**: Placement matters more than shard count—co-locate children with parents and chatty actors together.
-- **Conclusion 2**: Supports a custom sharded executor with local queues and boundary channels over spawning one Tokio task per actor.
+- **Conclusion 1**: Placement matters more than shard count—as a principle, co-locate children on the same shard as their parent and place frequently communicating actors together.
+- **Conclusion 2**: Supports a custom sharded executor with local queues and swappable boundary channels over spawning one Tokio task per actor, though the execution-platform decision itself remains open here.
 - **Caveats**: Measurements ran on a shared ~1.5-core VM (read trends rather than absolute numbers) with separated send and receive phases unlike real runtime interleaving. Boundary batching is expected to reduce the ~40–80 ns/msg cost, but remains unverified.
 
 ### Remaining Reservations
