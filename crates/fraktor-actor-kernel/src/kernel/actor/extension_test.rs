@@ -116,8 +116,11 @@ fn weak_extension_registration_releases_factories_and_does_not_retain_the_system
   assert!(retained.upgrade().is_none());
 }
 
-/// An id whose creation always panics.
-struct PanickingId;
+/// An id whose creation always panics, counting its attempts.
+#[derive(Default)]
+struct PanickingId {
+  calls: AtomicUsize,
+}
 
 #[derive(Debug)]
 struct PanickingExtension;
@@ -128,24 +131,54 @@ impl ExtensionId for PanickingId {
   type Ext = PanickingExtension;
 
   fn create_extension(&self, _system: &mut ActorSystem) -> Result<PanickingExtension, ExtensionError> {
+    self.calls.fetch_add(1, Ordering::SeqCst);
     panic!("creation panics");
   }
 }
 
 #[test]
-fn panicked_creation_propagates_and_later_requests_get_in_progress() {
+fn panicked_creation_propagates_and_later_requests_get_the_kept_failure() {
   let mut system = new_system();
-  let id = PanickingId;
+  let id = PanickingId::default();
 
   let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| system.register_extension(&id)));
   assert!(outcome.is_err(), "the panic propagates out of register_extension");
 
-  // The marker stays: later requests return the in-progress error, whose
-  // content is not the panic's, and creation is not retried.
-  let error = system.register_extension(&id).expect_err("the marker stays");
-  assert_eq!(error.cause_name(), "ExtensionInProgress");
-  assert!(system.extension(&id).is_err());
+  let error = system.register_extension(&id).expect_err("the creation failure is kept");
+  assert_eq!(error.cause_name(), "ExtensionCreationPanicked");
+  let looked_up = system.extension(&id).expect_err("the lookup returns the kept failure");
+  assert_eq!(looked_up, error);
   assert!(!system.has_extension(&id));
+  assert_eq!(id.calls.load(Ordering::SeqCst), 1, "a kept failure is not retried");
+}
+
+/// An id whose creation re-enters its own registration, keeps the re-entry
+/// failure, and then panics.
+struct ReenteringPanicId;
+
+impl ExtensionId for ReenteringPanicId {
+  type Ext = PanickingExtension;
+
+  fn fail_on_creation_access(&self) -> Option<ExtensionError> {
+    Some(ExtensionError::new("RecursiveRegistration", "the creation reached its own id"))
+  }
+
+  fn create_extension(&self, system: &mut ActorSystem) -> Result<PanickingExtension, ExtensionError> {
+    let nested = system.register_extension(self).expect_err("the re-entry fails");
+    assert_eq!(nested.cause_name(), "RecursiveRegistration");
+    panic!("creation panics after the re-entry");
+  }
+}
+
+#[test]
+fn panicked_creation_keeps_the_reentry_failure_it_recorded() {
+  let mut system = new_system();
+
+  let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| system.register_extension(&ReenteringPanicId)));
+  assert!(outcome.is_err(), "the panic propagates out of register_extension");
+
+  let error = system.register_extension(&ReenteringPanicId).expect_err("the re-entry failure is kept");
+  assert_eq!(error.cause_name(), "RecursiveRegistration");
 }
 
 #[test]

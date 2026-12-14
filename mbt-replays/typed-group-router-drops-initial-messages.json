@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_group_router.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_group_router_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_group_router_drops_initial_messages_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_group_router_mbt_test",
+  "test": "typed_group_router_rejects_dropping_initial_messages",
+  "job": "check",
+  "step": "cargo test"
+}

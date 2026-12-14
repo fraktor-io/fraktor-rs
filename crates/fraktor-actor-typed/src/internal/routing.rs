@@ -20,6 +20,8 @@
 
 mod broadcast_predicate;
 mod consistent_hashing_logic;
+mod group_router_impl;
+mod initial_group_router_impl;
 mod pool_router_impl;
 mod random_logic;
 mod round_robin_logic;
@@ -28,6 +30,8 @@ mod routing_logic_loan;
 
 pub(crate) use broadcast_predicate::BroadcastPredicate;
 pub use consistent_hashing_logic::ConsistentHashingLogic;
+pub(crate) use group_router_impl::GroupRouterImpl;
+pub(crate) use initial_group_router_impl::InitialGroupRouterImpl;
 pub(crate) use pool_router_impl::PoolRouterImpl;
 pub use random_logic::RandomLogic;
 pub use round_robin_logic::RoundRobinLogic;

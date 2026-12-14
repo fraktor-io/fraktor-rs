@@ -280,16 +280,18 @@ impl ActorSystem {
   /// the `Throwable` a creation raised. A request that arrives while the
   /// extension is being created returns an in-progress error. A recursive
   /// classic request can also keep the re-entry failure supplied by the id.
-  /// If a classic creation panics, the panic propagates and the id stays
-  /// marked as being created.
+  /// If a classic creation panics, the panic propagates and later requests
+  /// return the kept creation failure, as Pekko keeps the `Throwable`.
   pub fn register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
-    if let Some(entry) = extensions.reserve(TypeId::of::<E>(), ExtensionCaller::Classic, id.fail_on_creation_access()) {
+    let key = TypeId::of::<E>();
+    if let Some(entry) = extensions.reserve(key, ExtensionCaller::Classic, id.fail_on_creation_access()) {
       return <dyn ExtensionRegistry>::result::<E>(entry);
     }
-    // A panic in create_extension propagates with the `Creating` marker
-    // left in place, as documented: the kernel has no way to catch it.
-    extensions.record::<E>(id.create_extension(self))
+    let mut reservation = ExtensionReservation::new(&*extensions, key);
+    let result = extensions.record::<E>(id.create_extension(self));
+    reservation.finish();
+    result
   }
 
   /// Returns the extension of `id` when it has been created in this

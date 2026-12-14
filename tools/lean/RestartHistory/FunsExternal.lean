@@ -110,6 +110,7 @@ def core.option.Option.Insts.CoreFmtDebug.fmt {T : Type _} (_ : core.fmt.Debug T
 
 /- Hashing is an external standard-library operation. The proof targets below
 do not depend on it. The Rust replay checks equal values produce equal hashes. -/
+opaque I32.Insts.CoreHashHash.hash {H : Type _} (_ : core.hash.Hasher H) (_ : I32) (_ : H) : Result H
 opaque Isize.Insts.CoreHashHash.hash {H : Type _} (_ : core.hash.Hasher H) (_ : Isize) (_ : H) : Result H
 opaque U16.Insts.CoreHashHash.hash {H : Type _} (_ : core.hash.Hasher H) (_ : U16) (_ : H) : Result H
 opaque core.option.Option.Insts.CoreHashHash.hash {T H : Type _} (_ : core.hash.Hash T)

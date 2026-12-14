@@ -16,10 +16,12 @@
 
 //! Value objects of the actor system and its paths.
 
+mod actor_path_uid;
 mod address;
 mod deploy_setting;
 mod selection_anchor;
 
+pub use actor_path_uid::ActorPathUid;
 pub use address::Address;
 pub use deploy_setting::DeploySetting;
 pub use selection_anchor::SelectionAnchor;

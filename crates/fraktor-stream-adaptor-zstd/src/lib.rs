@@ -19,6 +19,18 @@
 //!
 //! It implements the zstd ports of `fraktor-stream-port`.
 
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown,
+  clippy::empty_docs,
+  clippy::doc_lazy_continuation,
+  clippy::suspicious_doc_comments,
+  clippy::needless_doctest_main
+)]
+
 mod closed_context_error;
 mod zstd_codec_factory;
 mod zstd_compress_context;

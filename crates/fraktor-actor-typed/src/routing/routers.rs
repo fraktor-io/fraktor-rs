@@ -16,15 +16,28 @@
 
 //! The factory of typed routers.
 
-use crate::{behavior::Behavior, routing::PoolRouter};
+use crate::{
+  behavior::Behavior,
+  receptionist::ServiceKey,
+  routing::{GroupRouter, PoolRouter},
+};
 
 /// Builds router behaviors.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.scaladsl.Routers`
-/// (`scaladsl/Routers.scala:11-39`).
+/// (`scaladsl/Routers.scala:11-49`).
 pub struct Routers;
 
 impl Routers {
+  /// Returns a group router that tracks routees registered under `key` in the
+  /// receptionist and routes messages to them by random selection.
+  ///
+  /// Mirrors `Routers.group` (`scaladsl/Routers.scala:22-35`).
+  #[must_use]
+  pub fn group<T: Send + 'static>(key: ServiceKey<T>) -> GroupRouter<T> {
+    GroupRouter::new(key)
+  }
+
   /// Returns a pool that spawns `pool_size` children running `behavior`,
   /// and forwards the messages to them with round robin.
   ///

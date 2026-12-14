@@ -154,6 +154,432 @@ def alloc.string.String.Insts.CoreOpsDerefDerefStr : core.ops.deref.Deref
   deref := alloc.string.String.Insts.CoreOpsDerefDerefStr.deref
 }
 
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::BMP_DECIMAL_DIGIT_ZEROS]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 27:0-31:2 -/
+@[global_simps, irreducible]
+def actor.actor_path_uid.BMP_DECIMAL_DIGIT_ZEROS : Array Std.U32 37#usize :=
+  Array.make 37#usize [
+    48#u32, 1632#u32, 1776#u32, 1984#u32, 2406#u32, 2534#u32, 2662#u32,
+    2790#u32, 2918#u32, 3046#u32, 3174#u32, 3302#u32, 3430#u32, 3558#u32,
+    3664#u32, 3792#u32, 3872#u32, 4160#u32, 4240#u32, 6112#u32, 6160#u32,
+    6470#u32, 6608#u32, 6784#u32, 6800#u32, 6992#u32, 7088#u32, 7232#u32,
+    7248#u32, 42528#u32, 43216#u32, 43264#u32, 43472#u32, 43504#u32, 43600#u32,
+    44016#u32, 65296#u32
+    ]
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::bmp_decimal_digit]: loop body 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 37:2-45:1 -/
+@[rust_loop_body]
+def actor.actor_path_uid.bmp_decimal_digit_loop.body
+  (code_point : Std.U32) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.U8))
+  := do
+  let s ← lift (Array.to_slice actor.actor_path_uid.BMP_DECIMAL_DIGIT_ZEROS)
+  let i := Slice.len s
+  if index < i
+  then
+    let base ←
+      Array.index_usize actor.actor_path_uid.BMP_DECIMAL_DIGIT_ZEROS index
+    if code_point >= base
+    then
+      let i1 ← base + 9#u32
+      if code_point <= i1
+      then
+        let i2 ← code_point - base
+        let i3 ← lift (UScalar.cast .U8 i2)
+        ok (done (some i3))
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done none)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::bmp_decimal_digit]: loop 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 37:2-45:1 -/
+@[rust_loop]
+def actor.actor_path_uid.bmp_decimal_digit_loop
+  (code_point : Std.U32) (index : Std.Usize) : Result (Option Std.U8) := do
+  loop
+    (fun index1 => actor.actor_path_uid.bmp_decimal_digit_loop.body code_point
+      index1)
+    index
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::bmp_decimal_digit]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 35:0-45:1 -/
+@[reducible]
+def actor.actor_path_uid.bmp_decimal_digit
+  (code_point : Std.U32) : Result (Option Std.U8) := do
+  actor.actor_path_uid.bmp_decimal_digit_loop code_point 0#usize
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::decode_two_byte_bmp_digit]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 48:0-64:1 -/
+def actor.actor_path_uid.decode_two_byte_bmp_digit
+  (bytes : Slice Std.U8) (index : Std.Usize) (b0 : Std.U8) :
+  Result (Option (Std.U8 × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if index >= i
+  then ok none
+  else
+    let i1 := Slice.len bytes
+    let i2 ← i1 - index
+    if i2 < 2#usize
+    then ok none
+    else
+      let i3 ← index + 1#usize
+      let b1 ← Slice.index_usize bytes i3
+      if b1 < 128#u8
+      then ok none
+      else
+        if b1 > 191#u8
+        then ok none
+        else
+          let i4 ← b0 - 192#u8
+          let i5 ← lift (UScalar.cast .U32 i4)
+          let i6 ← i5 * 64#u32
+          let i7 ← b1 - 128#u8
+          let i8 ← lift (UScalar.cast .U32 i7)
+          let code_point ← i6 + i8
+          let o ← actor.actor_path_uid.bmp_decimal_digit code_point
+          match o with
+          | none => ok none
+          | some digit => ok (some (digit, 2#usize))
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::decode_three_byte_bmp_digit]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 67:0-91:1 -/
+def actor.actor_path_uid.decode_three_byte_bmp_digit
+  (bytes : Slice Std.U8) (index : Std.Usize) (b0 : Std.U8) :
+  Result (Option (Std.U8 × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if index >= i
+  then ok none
+  else
+    let i1 := Slice.len bytes
+    let i2 ← i1 - index
+    if i2 < 3#usize
+    then ok none
+    else
+      let i3 ← index + 1#usize
+      let b1 ← Slice.index_usize bytes i3
+      let i4 ← index + 2#usize
+      let b2 ← Slice.index_usize bytes i4
+      let min_b1 ← if b0 = 224#u8
+                     then ok 160#u8
+                     else ok 128#u8
+      if b1 < min_b1
+      then ok none
+      else
+        if b1 > 191#u8
+        then ok none
+        else
+          if b2 < 128#u8
+          then ok none
+          else
+            if b2 > 191#u8
+            then ok none
+            else
+              let i5 ← b0 - 224#u8
+              let i6 ← lift (UScalar.cast .U32 i5)
+              let i7 ← i6 * 4096#u32
+              let i8 ← b1 - 128#u8
+              let i9 ← lift (UScalar.cast .U32 i8)
+              let i10 ← i9 * 64#u32
+              let i11 ← i7 + i10
+              let i12 ← b2 - 128#u8
+              let i13 ← lift (UScalar.cast .U32 i12)
+              let code_point ← i11 + i13
+              let o ← actor.actor_path_uid.bmp_decimal_digit code_point
+              match o with
+              | none => ok none
+              | some digit => ok (some (digit, 3#usize))
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::decode_bmp_decimal_digit]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 95:0-106:1 -/
+def actor.actor_path_uid.decode_bmp_decimal_digit
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if index >= i
+  then ok none
+  else
+    let b0 ← Slice.index_usize bytes index
+    if 48#u8 <= b0
+    then
+      if b0 <= 57#u8
+      then let i1 ← b0 - 48#u8
+           ok (some (i1, 1#usize))
+      else
+        if 194#u8 <= b0
+        then
+          if b0 <= 223#u8
+          then actor.actor_path_uid.decode_two_byte_bmp_digit bytes index b0
+          else
+            if 224#u8 <= b0
+            then
+              if b0 <= 239#u8
+              then
+                actor.actor_path_uid.decode_three_byte_bmp_digit bytes index b0
+              else ok none
+            else ok none
+        else
+          if 224#u8 <= b0
+          then
+            if b0 <= 239#u8
+            then
+              actor.actor_path_uid.decode_three_byte_bmp_digit bytes index b0
+            else ok none
+          else ok none
+    else
+      if 194#u8 <= b0
+      then
+        if b0 <= 223#u8
+        then actor.actor_path_uid.decode_two_byte_bmp_digit bytes index b0
+        else
+          if 224#u8 <= b0
+          then
+            if b0 <= 239#u8
+            then
+              actor.actor_path_uid.decode_three_byte_bmp_digit bytes index b0
+            else ok none
+          else ok none
+      else
+        if 224#u8 <= b0
+        then
+          if b0 <= 239#u8
+          then actor.actor_path_uid.decode_three_byte_bmp_digit bytes index b0
+          else ok none
+        else ok none
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:9-112:14
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone.clone
+  (self : actor.actor_path_uid.ActorPathUid) :
+  Result actor.actor_path_uid.ActorPathUid
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:9-112:14 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone : core.clone.Clone
+  actor.actor_path_uid.ActorPathUid := {
+  clone := actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:16-112:20 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.actor_path_uid.ActorPathUid := {
+  cloneInst := actor.actor_path_uid.ActorPathUid.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:22-112:27
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug.fmt
+  (self : actor.actor_path_uid.ActorPathUid) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugI32) self.value
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "ActorPathUid value")
+    dyn
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:22-112:27 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.actor_path_uid.ActorPathUid := {
+  fmt := actor.actor_path_uid.ActorPathUid.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid> for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:29-112:38
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid.eq
+  (self : actor.actor_path_uid.ActorPathUid)
+  (other : actor.actor_path_uid.ActorPathUid) :
+  Result Bool
+  := do
+  ok (self.value = other.value)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid> for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:29-112:38 -/
+@[reducible]
+impl_def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid :
+  core.cmp.PartialEq actor.actor_path_uid.ActorPathUid
+  actor.actor_path_uid.ActorPathUid := {
+  eq := actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:29-112:38 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq actor.actor_path_uid.ActorPathUid := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:40-112:42
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.actor_path_uid.ActorPathUid) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:40-112:42 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq : core.cmp.Eq
+  actor.actor_path_uid.ActorPathUid := {
+  partialEqInst :=
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpPartialEqActorPathUid
+  assert_fields_are_eq :=
+    actor.actor_path_uid.ActorPathUid.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::hash]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:44-112:48
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash.hash
+  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
+  (self : actor.actor_path_uid.ActorPathUid) (state : __H) :
+  Result __H
+  := do
+  I32.Insts.CoreHashHash.hash corehashHasherInst self.value state
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_path_uid::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 112:44-112:48 -/
+@[reducible]
+def actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash : core.hash.Hash
+  actor.actor_path_uid.ActorPathUid := {
+  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
+    actor.actor_path_uid.ActorPathUid.Insts.CoreHashHash.hash
+    corehashHasherInst
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::UNDEFINED]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 119:2-119:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def actor.actor_path_uid.ActorPathUid.UNDEFINED
+  : actor.actor_path_uid.ActorPathUid :=
+  { value := 0#i32 }
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::new]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 122:2-124:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.new
+  (value : Std.I32) : Result actor.actor_path_uid.ActorPathUid := do
+  ok { value }
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::get]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 127:2-129:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.get
+  (self : actor.actor_path_uid.ActorPathUid) : Result Std.I32 := do
+  ok self.value
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::is_defined]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 132:2-134:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.is_defined
+  (self : actor.actor_path_uid.ActorPathUid) : Result Bool := do
+  ok (self.value != 0#i32)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]: loop body 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 160:4-175:5
+    Visibility: public -/
+@[rust_loop_body]
+def actor.actor_path_uid.ActorPathUid.parse_bytes_loop.body
+  (bytes : Slice Std.U8) (limit : Std.I64) (valid : Bool) (acc : Std.I64)
+  (index : Std.Usize) :
+  Result (ControlFlow (Bool × Std.I64 × Std.Usize) (Bool × Std.I64))
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    if valid
+    then
+      let o ← actor.actor_path_uid.decode_bmp_decimal_digit bytes index
+      match o with
+      | none => ok (cont (false, acc, index))
+      | some p =>
+        let (digit, width) := p
+        let i1 ← acc * 10#i64
+        let i2 ← lift (UScalar.hcast .I64 digit)
+        let next_acc ← i1 + i2
+        if next_acc > limit
+        then ok (cont (false, acc, index))
+        else let index1 ← index + width
+             ok (cont (valid, next_acc, index1))
+    else ok (done (valid, acc))
+  else ok (done (valid, acc))
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]: loop 0:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 160:4-175:5
+    Visibility: public -/
+@[rust_loop]
+def actor.actor_path_uid.ActorPathUid.parse_bytes_loop
+  (bytes : Slice Std.U8) (limit : Std.I64) (valid : Bool) (acc : Std.I64)
+  (index : Std.Usize) :
+  Result (Bool × Std.I64)
+  := do
+  loop
+    (fun (valid1, acc1, index1) =>
+      actor.actor_path_uid.ActorPathUid.parse_bytes_loop.body bytes limit
+      valid1 acc1 index1)
+    (valid, acc, index)
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse_bytes]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 143:2-181:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (Option actor.actor_path_uid.ActorPathUid)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok none
+  else
+    let first ← Slice.index_usize bytes 0#usize
+    let (negative, start) ←
+      match first with
+      | 45#uscalar => ok (true, 1#usize)
+      | 43#uscalar => ok (false, 1#usize)
+      | _ => ok (false, 0#usize)
+    let i := Slice.len bytes
+    if start = i
+    then ok none
+    else
+      let limit ← if negative
+                    then ok 2147483648#i64
+                    else ok 2147483647#i64
+      let (valid, acc) ←
+        actor.actor_path_uid.ActorPathUid.parse_bytes_loop bytes limit true
+          0#i64 start
+      if valid
+      then
+        let signed ← if negative
+                       then -. acc
+                       else ok acc
+        let i1 ← lift (IScalar.cast .I32 signed)
+        let apu ← actor.actor_path_uid.ActorPathUid.new i1
+        ok (some apu)
+      else ok none
+
+/-- [fraktor_actor_kernel_domain::actor::actor_path_uid::{fraktor_actor_kernel_domain::actor::actor_path_uid::ActorPathUid}::parse]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs', lines 184:2-186:3
+    Visibility: public -/
+def actor.actor_path_uid.ActorPathUid.parse
+  (text : Str) : Result (Option actor.actor_path_uid.ActorPathUid) := do
+  let s ← core.str.Str.as_bytes text
+  actor.actor_path_uid.ActorPathUid.parse_bytes s
+
 /-- [fraktor_actor_kernel_domain::actor::address::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::address::Address}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/address.rs', lines 30:9-30:14
     Visibility: public -/

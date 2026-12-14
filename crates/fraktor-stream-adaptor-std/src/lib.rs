@@ -17,6 +17,18 @@
 //! The standard-library implementations of the stream IO ports (#1900): files with `std::fs`,
 //! blocking byte streams with `std::io::{Read, Write}`.
 
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown,
+  clippy::empty_docs,
+  clippy::doc_lazy_continuation,
+  clippy::suspicious_doc_comments,
+  clippy::needless_doctest_main
+)]
+
 mod io_error_conversion;
 mod std_blocking_byte_sink;
 mod std_blocking_byte_source;

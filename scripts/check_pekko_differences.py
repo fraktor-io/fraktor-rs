@@ -44,7 +44,7 @@ ENTRY_FIELDS = ("category", "topic", "pekko_source", "current_behavior", "issue"
 NON_EMPTY_FIELDS = ("category", "topic", "current_behavior", "issue", "status")
 ENTRY_FILENAME = re.compile(r"^[a-z0-9][a-z0-9-]*\.yaml$")
 ALLOWED_README_FILENAMES = frozenset({"README.md", "README.ja.md"})
-TEMPORARY_PREFIX = "一時的"
+TEMPORARY_CATEGORY = re.compile(r"^(?:一時的|temporary(?=$|[\s:(（]))", re.IGNORECASE)
 CLOSED_STATUS_PREFIX = "closed"
 PORTED_STATUS = "green"
 
@@ -172,13 +172,18 @@ def load_entries(differences: Path) -> list[DifferenceEntry]:
     return entries
 
 
+def is_temporary_category(category: str) -> bool:
+    """区分が一時的なずれ（`一時的...` または英語 `temporary...`）かを判定する。"""
+    return TEMPORARY_CATEGORY.match(category) is not None
+
+
 def parse_temporary_issues(differences: Path) -> list[tuple[int, str]]:
-    """差の一覧ディレクトリから、区分が「一時的」で状態が `open` の (issue 番号, 話題) を返す。"""
+    """差の一覧ディレクトリから、区分が一時的（`一時的` / `temporary`）で状態が `open` の (issue 番号, 話題) を返す。"""
     entries = load_entries(differences)
     temporary: list[tuple[int, str]] = []
     seen_entries: set[tuple[int, str]] = set()
     for entry in entries:
-        if not entry.category.startswith(TEMPORARY_PREFIX):
+        if not is_temporary_category(entry.category):
             continue
         if not entry.status.startswith("open"):
             raise InputError(

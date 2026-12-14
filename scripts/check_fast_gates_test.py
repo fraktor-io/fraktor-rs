@@ -774,6 +774,20 @@ class DeclaredInputsTest(unittest.TestCase):
     def test_public_api_gate_declares_every_python_file_it_imports(self) -> None:
         self.assert_covered("scripts/check_public_api_verif_coverage.py", GATE_INPUTS["public-api"])
 
+    def test_python_gate_covers_crate_packaging_inputs(self) -> None:
+        for path in (
+            "LICENSE-APACHE",
+            "NOTICE",
+            "crates/fraktor-actor-port/LICENSE-APACHE",
+            "crates/fraktor-actor-port/NOTICE",
+            "crates/fraktor-actor-port/Cargo.toml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(
+                    any(fnmatchcase(path, pattern) for pattern in GATE_INPUTS["python"]),
+                    f"{path} is not covered by GATE_INPUTS['python']",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

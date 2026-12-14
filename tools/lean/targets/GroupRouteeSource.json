@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-typed-domain/src/routing.rs",
+    "crates/fraktor-actor-typed-domain/src/routing/group_routee_source.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/GroupRouteeSource.lean",
+    "tools/lean/GroupRouteeSource/*"
+  ],
+  "axioms_file": "GroupRouteeSource/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-typed-domain",
+    "start_from": "crate::routing::group_routee_source::GroupRouteeSource::select",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "GroupRouteeSource.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "GroupRouteeSource.lean",
+        "committed": "tools/lean/GroupRouteeSource/Generated.lean"
+      }
+    ]
+  }
+}
