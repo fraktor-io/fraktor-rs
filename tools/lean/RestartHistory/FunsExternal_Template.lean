@@ -48,6 +48,14 @@ axiom Str.Insts.CoreFmtDisplay.fmt
   Str → core.fmt.Formatter → Result ((core.result.Result Unit
     core.fmt.Error) × core.fmt.Formatter)
 
+/-- [core::hash::impls::{impl core::hash::Hash for isize}::hash]:
+    Source: '/rustc/library/core/src/hash/mod.rs', lines 813:16-813:56; this code is generated from a macro invocation at: '/rustc/library/core/src/hash/mod.rs', lines 831:4-844:5
+    Name pattern: [core::hash::impls::{core::hash::Hash<isize>}::hash]
+    Visibility: public -/
+@[rust_fun "core::hash::impls::{core::hash::Hash<isize>}::hash"]
+axiom Isize.Insts.CoreHashHash.hash
+  {H : Type _} (HasherInst : core.hash.Hasher H) : Std.Isize → H → Result H
+
 /-- [core::hash::impls::{impl core::hash::Hash for u16}::hash]:
     Source: '/rustc/library/core/src/hash/mod.rs', lines 813:16-813:56; this code is generated from a macro invocation at: '/rustc/library/core/src/hash/mod.rs', lines 831:4-844:5
     Name pattern: [core::hash::impls::{core::hash::Hash<u16>}::hash]

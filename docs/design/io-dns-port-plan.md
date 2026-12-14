@@ -1,151 +1,153 @@
-# DNS の Pekko v2.0.0 互換実装計画
+# Pekko v2.0.0-Compatible DNS Implementation Plan
 
-[Issue #1758][issue-dns] の対象は、`IO(Dns)` から A・AAAA・SRV を解決し、結果をキャッシュする経路である。Pekko の非同期リゾルバを既存の DNS 設定・ワイヤ形式に接続する。キャッシュと解決順序の判定は `no_std` のドメインに置き、アクターとソケットの実行経路は後続の Wave でつなぐ。
+English | [日本語](./io-dns-port-plan.ja.md)
 
-着手の時期と段の順は設計裁定（オーナー承認、2026-12-11）に従う。classic の `IO(Tcp)`・`IO(Udp)` は Pekko v2.0.0 でも非推奨ではない正式 API のため `do_not_port` にせず、台帳では `unported` のまま保持し、**`stream`・`remote`・`Serialization`（#1759）の後段**で計画管理する。本計画でも、TCP（[#1756][issue-tcp]）を使う Wave 3、UDP（[#1757][issue-udp]）を使う Wave 4、および両アダプターを統合して公開する Wave 6 は `stream`・`remote`・`Serialization`（#1759）の後段で #1756・#1757 に続いて進める。Wave 1 のキャッシュ、Wave 2 のリゾルバ、Wave 5 の既定 ID 生成器は IO 実装に依存しないため先行して個別検証できるが、#1758 全体の完了は #1756・#1757 の後段となる。各 PR の受け入れ条件は[段階 PR](#段階-pr)に記す。
+[Issue #1758][issue-dns] covers resolving A, AAAA, and SRV records through `IO(Dns)` and caching the results. This plan connects Pekko's asynchronous resolver to the existing DNS configuration and wire-format modules. Caching and resolution-order decisions live in the `no_std` domain crate, and actor and socket execution paths are wired in subsequent waves.
 
-原典は Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。原典の Scala パスは [本体 `org/apache/pekko/io`][pekko-io] と [actor-tests の同ディレクトリ][pekko-specs] を起点に、fraktor のパスはリポジトリルートを起点に示す。現行コードの確認時点は `141bb06048e6570f5e6be733734b5283e1313f60`。
+Start timing and phase ordering follow the design decision (owner-approved, 2026-12-11). Classic `IO(Tcp)` and `IO(Udp)` remain non-deprecated official APIs in Pekko v2.0.0, so they are not marked `do_not_port`. They stay `unported` in the ledger and are scheduled **after `stream`, `remote`, and `Serialization` (#1759)**. In this plan, Wave 3 (which uses TCP, [#1756][issue-tcp]), Wave 4 (which uses UDP, [#1757][issue-udp]), and Wave 6 (which integrates and exposes both adaptors) proceed after `stream`, `remote`, and `Serialization` (#1759), following #1756 and #1757. Wave 1 (cache), Wave 2 (resolver), and Wave 5 (default ID generator) do not depend on IO implementations and can be verified independently ahead of time, while overall completion of #1758 follows #1756 and #1757. Acceptance criteria for each PR are listed in [Phased PRs](#phased-prs).
 
-## 既存の DNS 基盤
+The upstream reference is Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`). Upstream Scala paths are relative to [core `org/apache/pekko/io`][pekko-io] and [the matching `actor-tests` directory][pekko-specs], and fraktor paths are relative to the repository root. The current code baseline is `141bb06048e6570f5e6be733734b5283e1313f60`.
 
-| 配置と現行コード | そのまま使う責務 | 後続で実装する部分 |
+## Existing DNS foundation
+
+| Location and current code | Responsibilities reused as-is | Parts implemented in follow-up waves |
 |---|---|---|
-| `crates/fraktor-actor-port/src/dns/host_dns_configuration.rs:43–54`、`resolv_conf_parser.rs:38–104`、`nameserver_address_parser.rs:66–73` | `HostDnsConfiguration` の `name_servers`・`resolv_conf`、`ResolvConf`、数値アドレスとポートの解析 | #1756・#1757 の TCP・UDP の port を利用する。DNS 用のソケット port の追加は 0 件。 |
-| `crates/fraktor-actor-port/src/time.rs:31–34`、`id/id_generator.rs:32–35`、`id/id_generator_policy.rs:31–45` | `Clock::monotonic`、`IdGenerator::next_id`、3 種の ID ポリシー | 署名付き `i16` とワイヤ上の `u16` は同じ 16 ビットとして境界で変換する。ID の予約と解放はリゾルバが担当する。 |
-| `crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_values.rs:51–104`、`dns_settings_config.rs:49–77`、`cache_policy.rs:19–33`、`ttl.rs:27–53` | フィールドなしの `DnsSettings` はアドレス解析のまま使う。`DnsSettingsValues` は型付き設定とホスト情報を解決し、`CachePolicy`・`Ttl` は設定値として使う。 | 拡張のディスパッチャー、プロバイダー選択、cleanup 間隔、デプロイ設定を `DnsExt` 側の設定に持つ。TTL の順序と期限判定をドメインに置く。 |
-| `crates/fraktor-actor-kernel/src/kernel/io/dns/message.rs:31–99`、`message_flags.rs:40–89`、`question.rs:30–65`、`domain_name.rs:46–123`、`resource_record.rs:32–105` | `Message::parse`、TC フラグ、名前圧縮の読取り、`RecordType`・`RecordClass` とその数値コード、TTL、RDATA のバイト列 | 問い合わせの書込み、質問の照合、応答コードの判定、A・AAAA・CNAME・SRV の RDATA の型付けが要る。既存の raw `Message`・`ResourceRecord` の公開メソッドと試験を維持する。 |
-| `crates/fraktor-actor-adaptor-std/src/dns/system_host_dns_configuration.rs:79–159`、`id/random_id_generator.rs:63–98`、`time.rs:30–51`、`scheduler.rs:41–61` | `/etc/resolv.conf` と Windows IP Helper、`SystemClock`、`RevolverSchedulerDriver`、`ThreadLocalRandom` と `SecureRandom` | `RandomIdGenerator::new` が現在 `Err` を返す `EnhancedDoubleHashRandom` を Wave 5 で実装する。Pekko の `async-dns` の既定はこのポリシー。 [原典 `reference.conf:1276–1282`][config-id] |
-| `crates/fraktor-actor-adaptor-tokio/src/time.rs:39–57`、`scheduler.rs:46–96`、`Cargo.toml:12–14` | `TokioClock` と `TokioTickDriver`。TCP・UDP ソケットは #1756・#1757 の adaptor を利用する。 | 合成時に std のホスト設定・ID 生成器と組み合わせる。DNS 固有実装は 0 件。 |
+| `crates/fraktor-actor-port/src/dns/host_dns_configuration.rs:43-54`, `resolv_conf_parser.rs:38-104`, `nameserver_address_parser.rs:66-73` | `HostDnsConfiguration` (`name_servers`, `resolv_conf`), `ResolvConf`, numeric address and port parsing | Reuse the TCP and UDP ports from #1756 and #1757. Zero new DNS-specific socket ports are added. |
+| `crates/fraktor-actor-port/src/time.rs:31-34`, `id/id_generator.rs:32-35`, `id/id_generator_policy.rs:31-45` | `Clock::monotonic`, `IdGenerator::next_id`, 3 ID policies | Convert between signed `i16` and wire `u16` as the same 16 bits at the boundary. The resolver owns ID reservation and release. |
+| `crates/fraktor-actor-kernel/src/kernel/io/dns/dns_settings_values.rs:51-104`, `dns_settings_config.rs:49-77`, `cache_policy.rs:19-33`, `ttl.rs:27-53` | Keep the fieldless `DnsSettings` for address parsing. Use `DnsSettingsValues` to resolve typed settings and host info, and use `CachePolicy` and `Ttl` as configuration values. | Hold extension dispatcher, provider selection, cleanup interval, and deployment config in `DnsExt` settings. Place TTL ordering and expiration logic in the domain crate. |
+| `crates/fraktor-actor-kernel/src/kernel/io/dns/message.rs:31-99`, `message_flags.rs:40-89`, `question.rs:30-65`, `domain_name.rs:46-123`, `resource_record.rs:32-105` | `Message::parse`, TC flag, name compression reading, `RecordType` and `RecordClass` with numeric codes, TTL, raw RDATA bytes | Add query encoding, question matching, response code classification, and typed RDATA for A, AAAA, CNAME, and SRV. Preserve existing public methods and tests on raw `Message` and `ResourceRecord`. |
+| `crates/fraktor-actor-adaptor-std/src/dns/system_host_dns_configuration.rs:79-159`, `id/random_id_generator.rs:63-98`, `time.rs:30-51`, `scheduler.rs:41-61` | `/etc/resolv.conf` and Windows IP Helper, `SystemClock`, `RevolverSchedulerDriver`, `ThreadLocalRandom`, and `SecureRandom` | Implement `EnhancedDoubleHashRandom` in Wave 5, where `RandomIdGenerator::new` currently returns `Err`. This policy is the default for Pekko `async-dns`. [Upstream `reference.conf:1276-1282`][config-id] |
+| `crates/fraktor-actor-adaptor-tokio/src/time.rs:39-57`, `scheduler.rs:46-96`, `Cargo.toml:12-14` | `TokioClock` and `TokioTickDriver`. Reuse the TCP and UDP adaptors from #1756 and #1757. | Combine with the std host configuration and ID generator during composition. Zero DNS-specific code is added here. |
 
-## 配置と公開契約
+## Crate layout and public contract
 
-依存は `kernel → kernel-domain`、`kernel → port`、`adaptor-std → port`、`adaptor-tokio → port`。合成は `fraktor-actor` の既存の実行環境構築側で行い、カーネルには接続済みの port と型付き設定を渡す。`kernel-domain` は他の crate に依存せず、`port` と `kernel` とともに `no_std` を保つ。kernel の共有参照は `kernel::sync::{Arc, Weak}` を使う。根拠は `crates/fraktor-actor-kernel/Cargo.toml:28–30`、`crates/fraktor-actor-kernel-domain/src/lib.rs:17–26`、両 adaptor の `Cargo.toml:12–15` と [構造規約](../guides/coding-rules.md)。
+Dependencies follow `kernel -> kernel-domain`, `kernel -> port`, `adaptor-std -> port`, and `adaptor-tokio -> port`. Composition happens in the existing runtime assembly layer of `fraktor-actor`, passing connected ports and typed settings into the kernel. `kernel-domain` has zero crate dependencies and remains `no_std` alongside `port` and `kernel`. Shared references inside the kernel use `kernel::sync::{Arc, Weak}`. See `crates/fraktor-actor-kernel/Cargo.toml:28-30`, `crates/fraktor-actor-kernel-domain/src/lib.rs:17-26`, both adaptor manifests (`Cargo.toml:12-15`), and [Rust Coding Rules](../guides/coding-rules.md).
 
-| クレート | 予定する配置 | 原典と責務 |
+| Crate | Planned layout | Upstream reference and responsibility |
 |---|---|---|
-| `fraktor-actor-port` | `src/dns/`、`src/time.rs`、`src/id/`、#1756・#1757 の IO port | 既存のホスト設定・単調時計・ID 供給と、ソケット実装が満たす TCP・UDP の契約。 |
-| `fraktor-actor-kernel-domain` | `src/dns/cache.rs`、`resolution.rs`、`exchange.rs`、`request_ids.rs`、`tcp_frame.rs` と各責務の子モジュール | `SimpleDnsCache.Cache`・期限判定、`CachePolicyIsOrdered`、候補名とフェイルオーバ、応答・TC の採否、ID の予約状態、TCP フレーム境界。型と遷移は後述。 |
-| `fraktor-actor-kernel` | `src/kernel/io/dns.rs` の `Dns`、`dns/protocol.rs` と `protocol/`、`dns/records.rs` と `records/`、`dns/extension.rs` と `extension/` | `Dns`・`DnsExt`・拡張の `Settings`、`DnsProtocol.Resolve`・`Resolved`・`RequestType`、`IpVersionSelector`、レコードの型付けとアドレス選択。 [原典 `Dns.scala:36–179`][dns-api] [原典 `dns/DnsProtocol.scala:39–126`][dns-protocol] |
-| `fraktor-actor-kernel` | `src/kernel/io/dns/cache/` の `SimpleDnsCache` と `PeriodicCacheCleanup`、`dns/provider/` の `DnsProvider` と `AsyncDnsProvider`、`dns/dispatch/` の `SimpleDnsDispatch`・`AsyncDnsDispatch` | `SimpleDnsManager` と `AsyncDnsManager` のルーティング・定期掃除・`GetCache`。型付き provider が cache と `Props` を組み立てる。 [原典 `SimpleDnsManager.scala:25–63`][simple-manager] [原典 `DnsProvider.scala:26–45`][provider] [原典 `dns/internal/AsyncDnsProvider.scala:27–30`][async-provider] [原典 `dns/internal/AsyncDnsManager.scala:39–109`][async-manager] |
-| `fraktor-actor-kernel` | `src/kernel/io/dns/resolver/` の `AsyncDnsResolver`・`DnsResolutionActor`・`ResolutionAnswer`・`RequestIdInjector`、`dns/client/` の `DnsClient`・`TcpDnsClient` と非公開の質問・応答メッセージ | 同じキーの待ち手の集約、問い合わせごとの進行、UDP バインド・TCP フォールバック、停止・再起動時の後始末。 [原典 `dns/internal/AsyncDnsResolver.scala:90–150,183–458`][resolver] [原典 `dns/internal/DnsClient.scala:35–55,61–260`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:29–117`][tcp-client] |
-| `fraktor-actor-adaptor-std` | `src/dns/` と `src/id/random_id_generator.rs`、`src/id/enhanced_double_hash_state.rs` | OS 設定と OS 由来の乱数・シード、std の IO を束ねる。既定の ID 生成だけを追加し、既存の 2 ポリシーと `IdGenerator` の契約を保つ。 [原典 `dns/IdGenerator.scala:55–93`][id-generator] |
-| `fraktor-actor-adaptor-tokio` | 既存の `src/time.rs`・`src/scheduler.rs`、#1756・#1757 の IO モジュール | Tokio の時刻・待機・ソケットを供給する。合成側が std の DNS 設定と ID 生成器を渡す。 |
+| `fraktor-actor-port` | `src/dns/`, `src/time.rs`, `src/id/`, IO ports from #1756 and #1757 | Existing host config, monotonic clock, ID supply, and TCP/UDP contracts implemented by socket adaptors. |
+| `fraktor-actor-kernel-domain` | `src/dns/cache.rs`, `resolution.rs`, `exchange.rs`, `request_ids.rs`, `tcp_frame.rs`, and responsibility submodules | `SimpleDnsCache.Cache` and expiration checks, `CachePolicyIsOrdered`, candidate names and failover, response and TC acceptance, ID reservation state, and TCP frame boundaries. Types and transitions are detailed below. |
+| `fraktor-actor-kernel` | `Dns` in `src/kernel/io/dns.rs`, `dns/protocol.rs` and `protocol/`, `dns/records.rs` and `records/`, `dns/extension.rs` and `extension/` | `Dns`, `DnsExt`, extension `Settings`, `DnsProtocol.Resolve`, `Resolved`, `RequestType`, `IpVersionSelector`, typed records, and address selection. [Upstream `Dns.scala:36-179`][dns-api] [Upstream `dns/DnsProtocol.scala:39-126`][dns-protocol] |
+| `fraktor-actor-kernel` | `SimpleDnsCache` and `PeriodicCacheCleanup` in `src/kernel/io/dns/cache/`, `DnsProvider` and `AsyncDnsProvider` in `dns/provider/`, `SimpleDnsDispatch` and `AsyncDnsDispatch` in `dns/dispatch/` | Routing, periodic cleanup, and `GetCache` for `SimpleDnsManager` and `AsyncDnsManager`. Typed providers construct the cache and `Props`. [Upstream `SimpleDnsManager.scala:25-63`][simple-manager] [Upstream `DnsProvider.scala:26-45`][provider] [Upstream `dns/internal/AsyncDnsProvider.scala:27-30`][async-provider] [Upstream `dns/internal/AsyncDnsManager.scala:39-109`][async-manager] |
+| `fraktor-actor-kernel` | `AsyncDnsResolver`, `DnsResolutionActor`, `ResolutionAnswer`, and `RequestIdInjector` in `src/kernel/io/dns/resolver/`, `DnsClient`, `TcpDnsClient`, and private query/response messages in `dns/client/` | Coalescing waiters for the same key, per-query progress, UDP binding and TCP fallback, and cleanup on stop or restart. [Upstream `dns/internal/AsyncDnsResolver.scala:90-150,183-458`][resolver] [Upstream `dns/internal/DnsClient.scala:35-55,61-260`][udp-client] [Upstream `dns/internal/TcpDnsClient.scala:29-117`][tcp-client] |
+| `fraktor-actor-adaptor-std` | `src/dns/`, `src/id/random_id_generator.rs`, `src/id/enhanced_double_hash_state.rs` | Bundles OS configuration, OS-sourced randomness and seeding, and std IO. Adds only the default ID generator while keeping the existing 2 policies and `IdGenerator` contract intact. [Upstream `dns/IdGenerator.scala:55-93`][id-generator] |
+| `fraktor-actor-adaptor-tokio` | Existing `src/time.rs`, `src/scheduler.rs`, and IO modules from #1756 and #1757 | Supplies Tokio time, waiting, and sockets. The composition layer passes std DNS configuration and the ID generator. |
 
-新しい型は 1 型 1 ファイル、再エクスポート追加は 0 件とする。公開型は役割のある子を持つモジュールで直接定義する。例として `protocol.rs` に `Resolve` を定義し、`protocol/resolved.rs` に `Resolved` とアドレス選択の子モジュール、`protocol/request_type.rs` に `RequestType` と質問種別の列挙を行う子モジュールを置く。内部型の末端モジュールは可視性なしの `mod` で宣言し、必要な利用箇所を親またはその子に置く。`Manager` に対応する型名は `ambiguous-suffix` に合わせて `Dispatch` とする。実装時に `syn checker` と `scripts/pub_api_diff.py` で、既存の DNS 型のパスと API を確認する。 [モジュール規約](../../tools/syn-check/notes/module-wiring.md)
+Every new type goes in its own file, with zero added re-exports. Define public types directly in modules that own meaningful children. For example, define `Resolve` in `protocol.rs`, `Resolved` and its address-selection child module in `protocol/resolved.rs`, and `RequestType` with its query-kind child module in `protocol/request_type.rs`. Declare leaf modules for internal types with private `mod` and place callers in the parent or its children. Name the types corresponding to upstream `Manager` with the `Dispatch` suffix to satisfy `ambiguous-suffix`. During implementation, verify existing DNS type paths and APIs with `syn checker` and `scripts/pub_api_diff.py`. [Module wiring rules](../../tools/syn-check/notes/module-wiring.md)
 
-### 拡張の起動と応答
+### Extension startup and responses
 
-- `Dns` は `ExtensionId` を実装し、`register_extension` で ActorSystem ごとに `DnsExt` を一つ作る。`IO` 共通基盤から取得できるマネージャーはローカルのシステムアクター `IO-DNS` とする。`DnsExt` がキャッシュを一つ作り、マネージャーとルート先が同じ参照を持つ。ホスト設定は合成時に `DnsSettingsValues` へ解決済みにし、`HostDnsConfiguration` 自体を actor の Props に持ち込まない。内部の `load_async_dns(name)` は拡張ごとに同名を一つに保ち、既存マネージャーと独立した設定・キャッシュを使う。名前の予約と生成は ActorSystem 登録時の可変参照で直列化する。 [原典 `Dns.scala:80–165`][dns-api] [原典 `IO.scala:24–36`][io-apply] [fraktor `actor_system_extensions.rs:66–116`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs#L66-L116)
-- `cached(&Resolve)` は即時に `Option<Resolved>`、`resolve` はヒットならその値を返し、ミスなら送信者付きで `Resolve` を配送して `None` を返す。アクターに直接送った場合は、ヒットも送信者への返信になる。成功の `Resolved` は解決名・answer・additional を持つ。回復可能な失敗は型付きのエラーを既存の actor `Status` の失敗に載せる。`Resolve` の既定は IPv4・IPv6 の両方。アドレス選択は先頭の IPv4 を優先し、反対の優先順を型付き設定で選べる。該当アドレスが無ければ `address` は型付きエラーを返す。 [原典 `Dns.scala:36–67,173–183`][dns-api] [原典 `dns/DnsProtocol.scala:41–71,88–126`][dns-protocol]
-- `SimpleDnsDispatch` は provider の Props を `FromConfig` で起動し、送信者を保って `Resolve` を転送する。`AsyncDnsDispatch` は `GetCache` に拡張と同じキャッシュ参照を返す。掃除できるキャッシュには `TimerScheduler::start_timer_with_fixed_delay` を使い、初回も設定間隔後に実行する。停止・再起動ではタイマーの世代を失効させる。`FromConfig` の起動にはデプロイ設定が必要なので、`IO-DNS/async-dns` の既定に round-robin の 1 ルート先と非有界メールボックスを登録する。ディスパッチャーは #1511 の `INTERNAL_DISPATCHER_ID`。 [原典 `reference.conf:350–367`][config-router] [原典 `SimpleDnsManager.scala:32–63`][simple-manager] [原典 `dns/internal/AsyncDnsManager.scala:75–109`][async-manager] [fraktor `from_config.rs:23–32`](../../crates/fraktor-actor-kernel/src/kernel/actor/from_config.rs#L23-L32) [fraktor `dispatchers.rs:38`](../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L38)
+- `Dns` implements `ExtensionId` and creates one `DnsExt` per `ActorSystem` via `register_extension`. The manager obtained from the shared `IO` infrastructure is the local system actor `IO-DNS`. `DnsExt` creates a single cache shared by reference between the manager and its routees. Host configuration is resolved into `DnsSettingsValues` at composition time so `HostDnsConfiguration` itself is never placed into actor `Props`. Internal `load_async_dns(name)` keeps one instance per name on each extension with independent settings and cache. Name reservation and creation are serialized through the mutable reference during `ActorSystem` registration. [Upstream `Dns.scala:80-165`][dns-api] [Upstream `IO.scala:24-36`][io-apply] [fraktor `actor_system_extensions.rs:66-116`](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs#L66-L116)
+- `cached(&Resolve)` returns `Option<Resolved>` immediately. `resolve` returns the cached value on a hit, or dispatches `Resolve` with the sender and returns `None` on a miss. Sending `Resolve` directly to the actor replies to the sender even on a cache hit. A successful `Resolved` holds the resolved name, answer records, and additional records. Recoverable failures carry a typed error inside the existing actor `Status` failure. `Resolve` defaults to both IPv4 and IPv6. Address selection prefers the first IPv4 address, and typed settings allow reversing that preference. If no matching address exists, `address` returns a typed error. [Upstream `Dns.scala:36-67,173-183`][dns-api] [Upstream `dns/DnsProtocol.scala:41-71,88-126`][dns-protocol]
+- `SimpleDnsDispatch` spawns the provider's `Props` with `FromConfig` and forwards `Resolve` while preserving the sender. `AsyncDnsDispatch` answers `GetCache` with the same cache reference held by the extension. For cleanable caches, schedule periodic sweeps with `TimerScheduler::start_timer_with_fixed_delay` so the first sweep also runs after the configured interval. Stop and restart invalidate the timer generation. Because `FromConfig` requires deployment config, register a default round-robin router with 1 routee and an unbounded mailbox under `IO-DNS/async-dns`. Use `INTERNAL_DISPATCHER_ID` from #1511 as the dispatcher. [Upstream `reference.conf:350-367`][config-router] [Upstream `SimpleDnsManager.scala:32-63`][simple-manager] [Upstream `dns/internal/AsyncDnsManager.scala:75-109`][async-manager] [fraktor `from_config.rs:23-32`](../../crates/fraktor-actor-kernel/src/kernel/actor/from_config.rs#L23-L32) [fraktor `dispatchers.rs:38`](../../crates/fraktor-actor-kernel/src/kernel/dispatch/dispatchers.rs#L38)
 
-### 既定値と Pekko 互換（エスカレーション論点）
+### Defaults and Pekko compatibility (escalation point)
 
-Pekko の resolver 既定は `inet-address` である（`reference.conf:1202`）。「resolver の既定 `inet-address` を未対応エラーにする案」は採らない（Pekko の既定と結果が変わるため）。既定のまま `IO(Dns)` を呼んだときに名前解決が成立する互換経路（`InetAddressDnsProvider`・`InetAddressDnsResolver` 相当）を前提とし、`SimpleDnsDispatch` は転送・掃除の契約として実装して制御した provider で検証する。`no_std` 環境などホストの同期名前解決を持たない構成で `inet-address` の互換を保てない点が残る場合は、選択肢ではなく「エスカレーション論点」として扱う（根拠：`reference.conf:1192–1225`・`InetAddressDnsResolver.scala:110–122`）。 [原典 `reference.conf:1192–1225`][config-provider] [原典 `InetAddressDnsResolver.scala:110–122`][inet-resolver] [移植規約 §2](../guides/porting-and-design.md)
+Pekko's default resolver is `inet-address` (`reference.conf:1202`). Rejecting the default `inet-address` resolver as unsupported is ruled out because it changes Pekko's default behavior. This plan assumes a compatible path (`InetAddressDnsProvider` and `InetAddressDnsResolver` equivalents) so calling `IO(Dns)` with default settings resolves names, while `SimpleDnsDispatch` implements the forwarding and cleanup contract and is verified with a controlled provider. Where `no_std` environments or other setups lacking host synchronous name resolution cannot preserve `inet-address` compatibility, treat the gap as an escalation item rather than a design option (evidence: `reference.conf:1192-1225`, `InetAddressDnsResolver.scala:110-122`). [Upstream `reference.conf:1192-1225`][config-provider] [Upstream `InetAddressDnsResolver.scala:110-122`][inet-resolver] [Porting Rules §2](../guides/porting-and-design.md)
 
-`async-dns` 内の既定は positive TTL `forever`（answer の最小 TTL を上限なしで使う）、negative TTL `never`、`nameservers`・`search-domains`・`ndots` は `default`、問い合わせのタイムアウトは `5s`、cleanup は `120s`、ID は `enhanced-double-hash-random`。ホストからネームサーバを読めなければ `DnsSettingsValues::new` の既存エラーを返す。組込みと決定論的試験では数値アドレスとテスト用の時計・ID 生成器を注入する。 [原典 `reference.conf:1224–1282`][config-async] [原典 `dns/DnsSettings.scala:61–85,109–166`][dns-settings]
+Inside `async-dns`, defaults are: positive TTL `forever` (use the minimum answer TTL without an upper cap), negative TTL `never`, `nameservers`, `search-domains`, and `ndots` set to `default`, query timeout `5s`, cleanup interval `120s`, and ID policy `enhanced-double-hash-random`. If nameservers cannot be read from the host, return the existing `DnsSettingsValues::new` error. Embedded targets and deterministic tests inject numeric addresses, a test clock, and a test ID generator. [Upstream `reference.conf:1224-1282`][config-async] [Upstream `dns/DnsSettings.scala:61-85,109-166`][dns-settings]
 
-## 純粋判定とアクターの状態
+## Pure decisions and actor state
 
-カーネルは時刻・受信バイト列・ID の候補を値にしてドメインへ渡し、判定結果からソケット操作・タイマー・返信を実行する。`kernel-domain` の値に `ActorRef`、ポートの trait object、ロックは入らない。既存の公開 `CachePolicy`・`Ttl` や IO メッセージの型には依存せず、判定に必要な値だけ受け取る。
+The kernel passes timestamps, received byte slices, and candidate IDs as plain values to the domain crate, then executes socket operations, timers, and replies based on the returned decisions. No `ActorRef`, port trait object, or lock enters `kernel-domain`. Domain logic does not depend on the existing public `CachePolicy`, `Ttl`, or IO message types and accepts only the values needed for decisions.
 
-### キャッシュ
+### Cache
 
-- キーは元の名前と `RequestType` の組。`Resolved.name` は問い合わせに成功した候補名を持てる。answer が空でなければ `min(positive policy, answer の全 TTL)` を採用する。順序は `Never < Ttl(短い順) < Forever`。ワイヤの TTL 0 は `Never` に対応させる。additional の TTL は比較に入らない。空の成功は negative policy が `Never` 以外なら格納する。タイムアウトや全サーバ失敗で返すエラーについて、キャッシュへの書込みは 0 件。 [原典 `dns/internal/package.scala:35–47`][cache-order] [原典 `dns/internal/AsyncDnsResolver.scala:135–150`][resolver-cache] [原典 `dns/CachePolicy.scala:45–70`][cache-policy]
-- `CacheLifetime` は `Never`・有限・無期限の順序、期限の算出と生存判定を持つ。時計はキャッシュ構築時を基準にし、経過時刻と有限 TTL をそれぞれミリ秒に切り捨てる。有限期限は広い整数で加算し、`now < deadline` のときだけヒットする。有限 TTL の 1ms 未満は現在時刻に失効する。`Never` で同じキーを上書きすると、前の値へのヒットも消える。 [原典 `SimpleDnsCache.scala:45–55,90–105,122–123`][cache]
-- カーネルが値と期限の索引を一緒に更新する。索引は `(期限, キー)` の昇順とし、上書き時には古い索引項目を取り除く。`CacheLifetime` の期限判定を使って掃除対象を先頭から取り出し、削除前に現在の期限を照合する。同時刻の異なるキーも掃除できる。原典の `SortedSet` は期限だけを比較するため、同一の期限が衝突すると物理削除に差が出る。単調時計での `cached` の結果はどちらも期限以後に `None` となる。差分の有無は同一期限と上書きの比較試験で確認する。 [原典 `SimpleDnsCache.scala:86–140`][cache-sweep]
-- `LockCell::with` はキャッシュ値と索引の操作だけを囲う。時計の呼出しはロックの外で行い、取り出した参照の解放もロック外とする。`get` はその操作で取得した時刻を使う。アクターの待ち手や任意の callback をキャッシュに保存する箇所は 0 件。 [fraktor `lock_cell.rs:118–147`](../../crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs#L118-L147)
+- The cache key is the pair of original name and `RequestType`. `Resolved.name` can hold the candidate name that succeeded. When answers are non-empty, use `min(positive policy, all answer TTLs)`. Ordering is `Never < Ttl(shorter first) < Forever`. A wire TTL of 0 maps to `Never`. Additional record TTLs do not participate in the comparison. Store an empty successful response when the negative policy is not `Never`. Errors returned on timeout or all-server failure write zero entries to the cache. [Upstream `dns/internal/package.scala:35-47`][cache-order] [Upstream `dns/internal/AsyncDnsResolver.scala:135-150`][resolver-cache] [Upstream `dns/CachePolicy.scala:45-70`][cache-policy]
+- `CacheLifetime` provides the ordering across `Never`, finite, and infinite lifetimes, along with deadline computation and liveness checks. The clock is anchored at cache construction time, and both elapsed time and finite TTLs are truncated to milliseconds. Finite deadlines add in a wide integer type and hit only when `now < deadline`. A finite TTL under 1 ms expires at the current timestamp. Overwriting the same key with `Never` removes hits on the previous value as well. [Upstream `SimpleDnsCache.scala:45-55,90-105,122-123`][cache]
+- The kernel updates the value map and the expiration index together. The index is ordered ascending by `(deadline, key)`, and overwrites remove the old index entry. Cleanup pops due entries from the front using `CacheLifetime` expiration checks and verifies the current deadline before removal. Distinct keys sharing the same deadline can all be swept. Upstream's `SortedSet` compares deadlines only, which can differ in physical eviction when equal deadlines collide. Under a monotonic clock, `cached` returns `None` at and after the deadline in both implementations. Verify any difference with comparative tests covering equal deadlines and overwrites. [Upstream `SimpleDnsCache.scala:86-140`][cache-sweep]
+- `LockCell::with` wraps only operations on cache values and the expiration index. Call the clock outside the lock, and drop extracted references outside the lock. `get` uses the timestamp captured for that operation. Zero actor waiters or arbitrary callbacks are stored in the cache. [fraktor `lock_cell.rs:118-147`](../../crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs#L118-L147)
 
-### 候補名と問い合わせの進行
+### Candidate names and query progression
 
-1. `AsyncDnsResolver` はキャッシュを確認し、数値 IP と `localhost` の短絡を処理する。数値 IP は問い合わせ 0 件で原典の `effectivelyForever`（`i32::MAX` 秒）のレコードを返す。IPv4 の形に合う不正な数値は失敗にする。`localhost` は両方指定・IPv4 のみ・IPv6 のみのキーを初期化する。原典は IPv6 のみの `localhost` にも `ARecord` を使うため、ローカル生成の A 値は両 IP ファミリーを表現できるようにする。ゾーン付き IPv6・IPv4 射影・先頭ゼロ・大小文字の境界は原典と比較して決める。 [原典 `dns/internal/AsyncDnsResolver.scala:57–76,98–119,161–175`][resolver-shortcut]
-2. 同じキーが処理中なら待ち手のリストに追加する。ミスの最初の一件だけで `DnsResolutionActor` を作る。`SearchPlan` は `name.search-domain` を設定順で並べ、`dot_count >= ndots` なら元の名前を先頭、下回れば末尾に置く。各候補名を `Locale.ROOT` 相当で小文字化する。空の search リストは元の名前一件になる。候補の重複と入力の末尾ドットは原典の展開規則で扱う。明示設定の負の `ndots` は既存設定で拒否し、ホスト由来の値は既存の `DnsSettingsValues::ndots` から受け取って符号付きのまま比較する。 [原典 `dns/internal/AsyncDnsResolver.scala:120–132,349–369`][resolver-search] [fraktor `ndots_setting.rs:59–64`](../../crates/fraktor-actor-kernel/src/kernel/io/dns/ndots_setting.rs#L59-L64)
-3. `ResolutionCursor` は現在のサーバ・候補を所有する。空の正常応答なら同じサーバの次候補を試し、候補が尽きた場合は空の成功を返す。失敗・タイムアウトなら次サーバの最初の候補から始め、サーバが尽きたら `ResolveFailed` を返す。空のクライアント一覧も同じ失敗になる。 [原典 `dns/internal/AsyncDnsResolver.scala:125–131,337–369,377–425`][resolver-failover]
-4. 各試行で選択された A・AAAA を並行に送り、両方指定なら両方の成功を要求して A→AAAA の順で answer と additional を結合する。A が先に失敗した場合は AAAA の完了を待たずに次サーバへ進める。AAAA が先に失敗した場合は A の結果で結合が進むまで待つ。他方の ID の後処理は `RequestIdInjector` が続ける。SRV は一問を送り、返された additional も結果に含める。両方とも `false` の IP リクエストは問い合わせ 0 件。 [原典 `dns/internal/AsyncDnsResolver.scala:428–458`][resolver-family]
-5. 結果は元のキー・解決の世代と照合する。成功時はキャッシュを更新し、待ち手を表から取り出してから、各リクエストに一回応答する。失敗時にも取り出すので同じキーで再試行できる。別世代の遅着応答は待ち手を消さない。 [原典 `dns/internal/AsyncDnsResolver.scala:135–150,371–375,423–425`][resolver-cache]
+1. `AsyncDnsResolver` checks the cache and handles shortcuts for numeric IPs and `localhost`. Numeric IPs send zero queries and return a record with upstream's `effectivelyForever` (`i32::MAX` seconds). Malformed numeric strings that match the IPv4 shape fail. `localhost` initializes keys for both-family, IPv4-only, and IPv6-only requests. Because upstream uses `ARecord` even for IPv6-only `localhost`, locally generated A values must represent both IP families. Verify edge cases for zoned IPv6, IPv4-mapped IPv6, leading zeros, and letter casing against upstream. [Upstream `dns/internal/AsyncDnsResolver.scala:57-76,98-119,161-175`][resolver-shortcut]
+2. If the same key is already in flight, append the requester to the waiter list. Create a `DnsResolutionActor` only on the first miss. `SearchPlan` lists `name.search-domain` in configured order, placing the original name first when `dot_count >= ndots` and last otherwise. Lowercase each candidate equivalent to `Locale.ROOT`. An empty search list yields only the original name. Handle duplicate candidates and trailing dots in input according to upstream expansion rules. Existing configuration rejects explicit negative `ndots`, while host-derived values come from `DnsSettingsValues::ndots` and are compared as signed integers. [Upstream `dns/internal/AsyncDnsResolver.scala:120-132,349-369`][resolver-search] [fraktor `ndots_setting.rs:59-64`](../../crates/fraktor-actor-kernel/src/kernel/io/dns/ndots_setting.rs#L59-L64)
+3. `ResolutionCursor` owns the current server and candidate indices. An empty successful answer advances to the next candidate on the same server, returning an empty success when candidates are exhausted. Failure or timeout advances to the first candidate on the next server, returning `ResolveFailed` when servers are exhausted. An empty client list returns the same failure. [Upstream `dns/internal/AsyncDnsResolver.scala:125-131,337-369,377-425`][resolver-failover]
+4. Each attempt sends selected A and AAAA queries concurrently. When both families are requested, both must succeed, and answers and additionals are concatenated in A then AAAA order. If A fails first, advance to the next server without waiting for AAAA. If AAAA fails first, wait until the A result reaches the join point. `RequestIdInjector` completes cleanup for the other ID. SRV sends a single query and includes returned additional records in the result. An IP request with both flags `false` sends zero queries. [Upstream `dns/internal/AsyncDnsResolver.scala:428-458`][resolver-family]
+5. Match results against the original key and resolution generation. On success, update the cache, remove the waiter entry from the table, and reply once to each requester. Remove the waiter entry on failure as well so the same key can be retried. Late responses from an older generation do not remove current waiters. [Upstream `dns/internal/AsyncDnsResolver.scala:135-150,371-375,423-425`][resolver-cache]
 
-### トランザクション ID
+### Transaction IDs
 
-`RequestIds` は一つのリゾルバ内の予約を管理する。`RequestIdInjector` が `IdGenerator` を呼び、空いている ID だけを予約してから質問を送る。生成失敗と、一回の割当てで 65,536 回候補を引いても空き ID を取れない場合は失敗になる。クライアントから `DuplicateId` が来た場合、元の ID は予約したまま別の ID で同じ質問を送り、新しい `resolve-timeout` を開始する。正常応答で予約を解放する。タイムアウト・送信失敗・予期しない返信では結果を通知した後に `DropRequest` を送り、対応する `Dropped` を受けてから解放する。確認が得られない ID はリゾルバの生存中は予約を続ける。 [原典 `dns/internal/AsyncDnsResolver.scala:224–305`][resolver-id]
+`RequestIds` tracks reservations within a single resolver. `RequestIdInjector` calls `IdGenerator` and reserves only an unused ID before sending a query. Generator failure or failing to find a free ID after 65,536 draws in a single allocation fails the request. When the client returns `DuplicateId`, keep the original ID reserved, send the same query with a different ID, and start a new `resolve-timeout`. Release a reservation on a normal response. On timeout, send failure, or unexpected reply, notify the caller of the result, send `DropRequest`, and release the ID only after receiving the matching `Dropped` confirmation. An unconfirmed ID stays reserved for the lifetime of the resolver. [Upstream `dns/internal/AsyncDnsResolver.scala:224-305`][resolver-id]
 
-予約と応答の相関にはローカルの世代・質問トークンも持たせる。古い drop 確認・タイマー・配送済みの応答は、新しい予約の解放条件を満たさない。世代はネットワークに載らないため、同じ送信元・ID・質問を持つパケット同士は、ワイヤ上では同じ候補になる。送受信の照合条件は以下の原典の分岐を使う。
+Correlate reservations and responses with a local generation and question token as well. Stale drop confirmations, timers, or delivered responses do not satisfy the release condition of a newer reservation. Because generations do not travel on the wire, packets with the same source, ID, and question remain identical candidates on the wire. Matching follows the upstream branches below.
 
-### UDP・TCP とワイヤ形式
+### UDP, TCP, and wire format
 
-| 状態または入力 | カーネルで観測できる操作 | 根拠 |
+| State or input | Kernel-observable operations | Evidence |
 |---|---|---|
-| UDP クライアントの起動 | ネームサーバごとに `IO(Udp)` でローカルのポート 0 に bind。原典はプロトコルファミリー指定なしの `DatagramChannel.open()` に `0.0.0.0:0` を渡す（IPv6 ネームサーバ時に宛先ファミリーへ合わせるかは[エスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)で扱い、この PR では決めない）。`Bound` まで質問を stash し、その後受信順に送る。終了時は unbind し、TCP の子も停止する。 | `dns/internal/DnsClient.scala:61–93,201–211` [原典][udp-client]、`Inet.scala:102` [原典][inet-datagram] |
-| 質問・送信失敗・`DropRequest` | A・AAAA・SRV をそれぞれ class IN で作る。ID が使用中なら `DuplicateId` を返し、元の質問を保持する。送信失敗・drop は保存した質問と照合する。drop は一致または ID 不在なら `Dropped`、ID 一致かつ質問不一致なら既存要求を保持する。 | `dns/internal/DnsClient.scala:100–158,213–241` [原典][udp-client] |
-| UDP 受信 | ネームサーバの IP とポートを確認する。`ExchangeDecision` は、現在の ID と TC の有無に基づき、破棄・応答候補・TCP フォールバックを返す。非 TC は質問リストの長さと内容を照合する。名前順にそろえ、比較時は末尾ドットを許容し、型・クラスも確認する。 | `dns/internal/DnsClient.scala:159–199,223–249` [原典][udp-client]、`dns/internal/Question.scala:32–40` [原典][question] |
-| UDP の TC=1、元の質問あり | 遅延生成した `TcpDnsClient` に保存済みの問い合わせを渡す。TC が切った質問欄を照合条件に入れず、送信元と ID で選ぶ。UDP 側の保留は維持し、同じ問い合わせに来た最初の受理可能な応答・失敗・drop で確定する。TCP フォールバックの間も元の問い合わせのタイマーが進む。 | `dns/internal/DnsClient.scala:166–208,251–260` [原典][udp-client]、`dns/internal/AsyncDnsResolver.scala:273–278` [原典][resolver-id] |
-| TCP の `Idle`・`Connecting` | 最初の問い合わせで同一 IP・ポートへ `Connect`。成功時に `watch`・`Register` を行い、stash を取り出す。接続中に届く問い合わせも同じ接続を待つ。 | `dns/internal/TcpDnsClient.scala:29–57` [原典][tcp-client] |
-| TCP の `Ready` | 2 バイトのビッグエンディアン `u16` 長と問い合わせを `Write`。`TcpFrame` は分割されたヘッダー・本文を保持し、完全なフレーム一つ分を切り出す。連結データは残りを次フレームへ渡す。TCP 応答の TC は警告扱いで、再帰的なフォールバックは 0 件。 | `dns/internal/TcpDnsClient.scala:59–110` [原典][tcp-client] |
-| TCP の close・異常終了 | `PeerClosed` は監視を外し、次回は `Idle` から接続をやり直す。接続・書込みの拒否や、close 通知なしの `Terminated` はクライアント失敗。親は原典の失敗時バックオフ（最小 10ms、基準最大 20s、jitter 係数 0.1）で子を再起動する。classic の共通実装が使えなければ DNS の子に状態を持たせ、既存のタイマーと注入した乱数から間隔を計算する。 | `dns/internal/TcpDnsClient.scala:45–48,63–64,83–88` [原典][tcp-client]、`dns/internal/DnsClient.scala:251–260` [原典][udp-client] |
+| UDP client startup | Bind local port 0 per nameserver via `IO(Udp)`. Upstream passes `0.0.0.0:0` to an unspecified-family `DatagramChannel.open()` (whether to match the destination IP family for IPv6 nameservers is handled in [Owner decisions and escalation items](#owner-decisions-and-escalation-items) and not decided in this PR). Stash queries until `Bound`, then send them in arrival order. Unbind on stop and stop the TCP child as well. | `dns/internal/DnsClient.scala:61-93,201-211` [Upstream][udp-client], `Inet.scala:102` [Upstream][inet-datagram] |
+| Queries, send failures, `DropRequest` | Construct A, AAAA, and SRV questions with class IN. If the ID is already in use, reply `DuplicateId` and keep the original question. Match send failures and drops against the stored question. Drop replies `Dropped` when the question matches or the ID is absent, and keeps the existing request when the ID matches but the question differs. | `dns/internal/DnsClient.scala:100-158,213-241` [Upstream][udp-client] |
+| UDP receive | Verify the nameserver IP and port. `ExchangeDecision` returns discard, answer candidate, or TCP fallback based on the active ID and TC bit. Non-TC packets verify the question list length and contents, sorting by name, tolerating trailing dots in comparison, and checking record type and class. | `dns/internal/DnsClient.scala:159-199,223-249` [Upstream][udp-client], `dns/internal/Question.scala:32-40` [Upstream][question] |
+| UDP TC=1 with original question | Forward the saved query to a lazily created `TcpDnsClient`. Omit the truncated question section from matching and select by source and ID. Keep the UDP pending entry alive and settle on the first acceptable response, failure, or drop for that query. The original query timer continues running during TCP fallback. | `dns/internal/DnsClient.scala:166-208,251-260` [Upstream][udp-client], `dns/internal/AsyncDnsResolver.scala:273-278` [Upstream][resolver-id] |
+| TCP `Idle` and `Connecting` | Issue `Connect` to the same IP and port on the first query. On success, `watch` and `Register`, then unstash queued queries. Queries arriving while connecting wait on the same connection. | `dns/internal/TcpDnsClient.scala:29-57` [Upstream][tcp-client] |
+| TCP `Ready` | `Write` a 2-byte big-endian `u16` length prefix followed by the query. `TcpFrame` buffers split headers and bodies and extracts one complete frame at a time. Trailing bytes from concatenated responses pass to the next frame. A TC bit on a TCP response logs a warning and triggers zero recursive fallbacks. | `dns/internal/TcpDnsClient.scala:59-110` [Upstream][tcp-client] |
+| TCP close and abnormal termination | `PeerClosed` unwatches the connection and returns to `Idle` for the next query. Connect failure, write failure, or `Terminated` without a close notice fails the client. The parent restarts the child with upstream backoff (min 10 ms, base max 20 s, jitter factor 0.1). If no shared classic backoff helper is available, keep backoff state on the DNS child and compute delays from the existing timer and injected RNG. | `dns/internal/TcpDnsClient.scala:45-48,63-64,83-88` [Upstream][tcp-client], `dns/internal/DnsClient.scala:251-260` [Upstream][udp-client] |
 
-UDP・TCP ともに `SUCCESS` のときだけ answer と additional を返す。原典の定義済みの非成功 RCODE は空の成功として次候補の判定へ渡る。パース不能・未定義 RCODE は型付きのワイヤエラーとし、原典がアクターの失敗にする経路は監督とタイムアウトで扱う。遅延配送の前にその時点のトークンを確定し、返信で状態を更新する直前に照合する。期限切れと `Answer` のどちらが先に処理されても、同じ待ち手への完了は一度となる。TCP は現在の接続から読めたフレームを ID で照合する。接続終了後にキューから取り出した事象には接続世代を照合する。 [原典 `dns/internal/DnsClient.scala:159–208`][udp-client] [原典 `dns/internal/TcpDnsClient.scala:59–98`][tcp-client] [原典 `dns/internal/DnsMessage.scala:38–45,66–68,142–175`][wire]
+Both UDP and TCP return answer and additional records only on `SUCCESS`. Upstream's defined non-success RCODEs pass as empty successes to the next-candidate check. Unparseable packets and undefined RCODEs produce typed wire errors, and paths where upstream fails the actor are handled through supervision and timeouts. Capture the active token before delayed delivery and verify it right before updating state on reply. Regardless of whether timeout or `Answer` is processed first, each waiter completes at most once. TCP matches frames read from the active connection by ID and checks connection generation on events dequeued after connection close. [Upstream `dns/internal/DnsClient.scala:159-208`][udp-client] [Upstream `dns/internal/TcpDnsClient.scala:59-98`][tcp-client] [Upstream `dns/internal/DnsMessage.scala:38-45,66-68,142-175`][wire]
 
-エンコーダーは RD を立て、ID・フラグ・質問数・空のレコード区画・質問を出力する。名前の符号化は原典の `DomainName.write`、質問は `Question.write` に合わせる。回答デコーダーは既存のヘッダー・質問・レコード枠読み取りを共有し、RDATA の開始位置とメッセージ全体を使って CNAME・SRV の圧縮名を読む。raw RDATA のバイト列だけでは圧縮ポインターの参照先を復元できない。A・AAAA はアドレス、SRV の priority・weight・port は符号なし `u16`、未知の RR はコードと生バイトを保つ。公開済み raw パースから型付きパースの専用条件を分け、TC・既存の符号付きセクション数・TTL 0 の回帰を確認する。 [原典 `dns/internal/DnsMessage.scala:87–103,118–135`][wire-write] [原典 `dns/internal/DomainName.scala:39–79`][wire-name] [原典 `dns/DnsResourceRecords.scala:42–118,121–181`][wire-records]
+The encoder sets RD and writes the ID, flags, question count, empty record sections, and questions. Name encoding matches upstream `DomainName.write`, and question encoding matches `Question.write`. The response decoder shares the existing header, question, and record-framing parser and uses the RDATA offset plus the full message buffer to read compressed names in CNAME and SRV records. Raw RDATA bytes alone cannot resolve compression pointers. A and AAAA parse into IP addresses, SRV `priority`, `weight`, and `port` parse as unsigned `u16`, and unknown RRs preserve their type code and raw bytes. Keep typed-parsing rules separate from the published raw parser, and check regressions for TC, existing signed section counts, and TTL 0. [Upstream `dns/internal/DnsMessage.scala:87-103,118-135`][wire-write] [Upstream `dns/internal/DomainName.scala:39-79`][wire-name] [Upstream `dns/DnsResourceRecords.scala:42-118,121-181`][wire-records]
 
-## 検証計画
+## Verification plan
 
-### Quint と MBT の 1 対 1 対応
+### One-to-one Quint and MBT mapping
 
-Pekko 由来の action と不変条件は、v2.0.0 の実装・Spec の該当行から Rust 実装前に書く。Rust 固有の配送・破棄については、Quint のコメントと実装 PR の対応表に出どころを記す。各 `.qnt` のトレースを一つの `*_mbt_test.rs` で再生し、実際のキャッシュ・メールボックス・タイマー・IO actor を通す。偽 `Clock`・ID 列・Transport は入力と出力を制御する。各 step で返信、送信、期限、予約状態を抽象化して比較する。 [テストと検証 §3・§4.1](../guides/testing-and-verification.md)
+Write Pekko-derived actions and invariants from v2.0.0 implementation and spec lines before writing Rust code. For Rust-specific delivery and drop behavior, document the source in Quint comments and in the implementation PR mapping table. Replay each `.qnt` trace in a single `*_mbt_test.rs` through the real cache, mailbox, timer, and IO actors. Fake `Clock`, ID sequence, and Transport control inputs and outputs. At every step, abstract and compare replies, outgoing sends, deadlines, and reservation state. [Testing and Verification §3, §4.1](../guides/testing-and-verification.md)
 
-下表の `.qnt` は `crates/fraktor-actor/specs/` に置く。MBT パスの接頭辞 `K` は `crates/fraktor-actor-kernel/src/kernel/io/dns/`、`S` は `crates/fraktor-actor-adaptor-std/src/id/`、`A` は `crates/fraktor-actor/tests/`。試験の登録名とパスは実装 PR で `cargo test -- --list` の実際の出力と照合する。
+The `.qnt` files below live in `crates/fraktor-actor/specs/`. MBT path prefixes: `K` is `crates/fraktor-actor-kernel/src/kernel/io/dns/`, `S` is `crates/fraktor-actor-adaptor-std/src/id/`, and `A` is `crates/fraktor-actor/tests/`. Verify registered test names and paths against actual `cargo test -- --list` output in each implementation PR.
 
-| Quint と観測する action | Rust MBT と本番経路 | 有限モデルの初期上限 | 負の対照と最初の差 |
+| Quint spec and observed actions | Rust MBT and production path | Initial finite-model bounds | Negative controls and first divergence |
 |---|---|---|---|
-| `dns_cache.qnt`。`put`・`get`・`advance`・`sweep`。期限ちょうどのミス、上書きと等しい期限の掃除。 | `K/cache/dns_cache_mbt_test.rs`。`SimpleDnsCache::put`・`cached`・`cleanup` と手動時計。 | 2 キー、時刻 0〜4、3 ポリシー、各キー 2 回の書込み。 | `get` の境界を `<=` にすると期限時刻で `Some`。古い索引で削除すると `sweep` 後に新しい値が消える。 |
-| `dns_resolution.qnt`。`resolve`・`join`・`answer`・`timeout`・`retry_server`・`complete`。候補順、空成功と失敗の分岐、A・AAAA の合流。 | `K/resolver/dns_resolution_mbt_test.rs`。`AsyncDnsResolver` と `DnsResolutionActor` の mailbox、クライアントの質問・タイマー・返信。 | 2 キー、各 2 待ち手、2 サーバ、追加候補 2 個、A・AAAA・SRV。 | 空成功を failover に変えると `answer` 後に次サーバへ送る。失敗時の表削除を外すと次の `resolve` で質問が 0 件。 |
-| `dns_request_ids.qnt`。`draw`・`reserve`・`duplicate`・`complete`・`request_drop`・`dropped`・`drop_timeout`。予約の一意性と世代照合。 | `K/resolver/dns_request_ids_mbt_test.rs`。`RequestIdInjector`、実際の ask・timeout・drop メッセージと制御した ID 列。 | ID 3 個、同時質問 2 個、世代 3 個、試行時間 0〜4。 | `duplicate` で即解放すると次の `reserve` が衝突 ID を再使用。`drop_timeout` で解放すると未確認 ID を再使用。 |
-| `dns_tcp_client.qnt`。`submit`・`connect`・`register`・`fragment`・`peer_closed`・`terminated`・`backoff_elapsed`。接続状態・フレーム境界・再接続。 | `K/client/dns_tcp_client_mbt_test.rs`。`TcpDnsClient` への IO イベントと、実際の Connect・Register・Write・Answer。 | 接続世代 2 個、同時 2 フレーム、本文長 1〜4、分割片 3 個。 | `fragment` で部分本文を解釈すると完全フレーム前に返信。前接続のバッファを残すと再接続後の最初の応答が崩れる。 |
-| `dns_client.qnt`。`bind`・`send`・`udp_received`・`fallback`・`tcp_answer`・`drop`・`send_failed`・`stop`。照合、遅延 TCP、完了の一意性。 | `K/client/dns_client_mbt_test.rs`。`DnsClient` と TCP の子、IO の bind・受信・送信失敗、保存した元の質問。 | 2 ID、2 質問、正しい・異なる送信元、TC の有無、2 クライアント世代。 | 送信元を照合しないと `udp_received` が誤った応答を受理。完了で表から外さないと次の `tcp_answer` で再返信。 |
-| `dns_id_generator.qnt`。`seed`・`draw`。EnhancedDoubleHash の固定幅の更新と結果。 | `S/dns_id_generator_mbt_test.rs`。固定 seed を注入し、実際の `RandomIdGenerator::next_id` の出力の下位 4 ビットを照合。 | 縮小した 4 ビットの更新で境界越えを探索。64 ビットの更新と 16 ビット出力は原典の固定ベクトルとも比較する。 | 更新順を逆にすると `draw` で参照列と異なる ID。 |
-| `dns_extension.qnt`。`register`・`load_named`・`route`・`get_cache`・`cleanup_due`・`stop`・`restart`。共有キャッシュの同一性と終了。 | `A/dns_extension_mbt_test.rs`。ActorSystem の拡張登録、システムアクター、`AsyncDnsDispatch` と実際のタイマー。 | マネージャー名 2 個、同じ名前で登録要求 2 件、cleanup 世代 2 個。 | 再起動ごとにキャッシュを作ると `get_cache` の同一性が崩れる。停止前のタイマーを受理すると `cleanup_due` が古い世代を掃除。 |
+| `dns_cache.qnt`. `put`, `get`, `advance`, `sweep`. Exact-deadline miss, overwrites, equal-deadline sweeps. | `K/cache/dns_cache_mbt_test.rs`. `SimpleDnsCache::put`, `cached`, `cleanup` with manual clock. | 2 keys, timestamps 0..4, 3 policies, 2 writes per key. | Changing `get` boundary to `<=` returns `Some` at the deadline. Removing by stale index drops the new value on `sweep`. |
+| `dns_resolution.qnt`. `resolve`, `join`, `answer`, `timeout`, `retry_server`, `complete`. Candidate order, empty-success vs failure branches, A/AAAA join. | `K/resolver/dns_resolution_mbt_test.rs`. `AsyncDnsResolver` and `DnsResolutionActor` mailboxes, client queries, timers, replies. | 2 keys, 2 waiters each, 2 servers, 2 extra candidates, A/AAAA/SRV. | Treating empty success as failover sends to the next server after `answer`. Omitting table removal on failure sends zero queries on the next `resolve`. |
+| `dns_request_ids.qnt`. `draw`, `reserve`, `duplicate`, `complete`, `request_drop`, `dropped`, `drop_timeout`. Reservation uniqueness and generation matching. | `K/resolver/dns_request_ids_mbt_test.rs`. `RequestIdInjector`, real ask/timeout/drop messages, controlled ID sequence. | 3 IDs, 2 concurrent queries, 3 generations, attempt times 0..4. | Releasing immediately on `duplicate` reuses a colliding ID on the next `reserve`. Releasing on `drop_timeout` reuses an unconfirmed ID. |
+| `dns_tcp_client.qnt`. `submit`, `connect`, `register`, `fragment`, `peer_closed`, `terminated`, `backoff_elapsed`. Connection states, frame boundaries, reconnect. | `K/client/dns_tcp_client_mbt_test.rs`. IO events into `TcpDnsClient` and real Connect, Register, Write, and Answer messages. | 2 connection generations, 2 concurrent frames, body lengths 1..4, 3 fragments. | Parsing partial bodies on `fragment` replies before a full frame arrives. Keeping the previous connection's buffer corrupts the first response after reconnect. |
+| `dns_client.qnt`. `bind`, `send`, `udp_received`, `fallback`, `tcp_answer`, `drop`, `send_failed`, `stop`. Matching, lazy TCP, single completion. | `K/client/dns_client_mbt_test.rs`. `DnsClient` and TCP child, IO bind/receive/send-failed events, stored original questions. | 2 IDs, 2 questions, matching and non-matching sources, TC on/off, 2 client generations. | Omitting source verification accepts a forged reply in `udp_received`. Omitting table removal on completion sends a duplicate reply on the next `tcp_answer`. |
+| `dns_id_generator.qnt`. `seed`, `draw`. Fixed-width EnhancedDoubleHash update and output. | `S/dns_id_generator_mbt_test.rs`. Inject a fixed seed and compare the low 4 bits of real `RandomIdGenerator::next_id` output. | Reduced 4-bit update to explore wraparound. Also compare 64-bit updates and 16-bit outputs against upstream fixed vectors. | Reversing update order produces a divergent ID on `draw`. |
+| `dns_extension.qnt`. `register`, `load_named`, `route`, `get_cache`, `cleanup_due`, `stop`, `restart`. Shared cache identity and shutdown. | `A/dns_extension_mbt_test.rs`. `ActorSystem` extension registration, system actor, `AsyncDnsDispatch`, real timers. | 2 manager names, 2 registration requests per name, 2 cleanup generations. | Creating a fresh cache on restart breaks `get_cache` identity. Accepting a pre-stop timer sweeps an old generation on `cleanup_due`. |
 
-検査した action が各 1 回以上実行されるトレースを保存する。Quint Verify と Rust MBT の双方で負の対照を退け、action と観測差を記録する。上限外の ID 全域、名前のバイト表現、実際の OS スケジューリングは固定値試験・プロパティ試験・ループバック試験で扱う。有限長のモデルの合格をネットワークの活性の証拠には使わない。各仕様の登録を `quint-verify/`、`mbt-replays/`、`ledger/mbt-targets/` に一件一ファイルで追加する。`mbt-replays/` の登録が `mode: fixture` の仕様は、`scripts/quint_fixtures/<fixture 名>.py` を追加して `FIXTURE`（`spec`・`out`・`runs`・`fields`、負の対照の `mutants`）を定義し、`python3 scripts/quint_run_fixtures.py <fixture 名>` で `*_traces.json` を生成してから、`python3 scripts/quint_run_fixtures.py --check <fixture 名>` で差分が無いことを確認する（モジュールが無い名前は `unknown fixture(s)` で exit 2 終了）。登録には生成した `fixture` と `generator: scripts/quint_run_fixtures.py` を書く。`mode: quint-connect` で直接再生する仕様は fixture モジュールを作らず、`quint_run_fixtures.py` の対象にしない。どちらの形式も `python3 scripts/check_mbt_gate.py --trace-rules` を通す（レジストリ全体の `python3 scripts/check_mbt_gate.py` は #2175 の移行までは既存違反で落ちるため、追加した登録に違反が無いことを出力で確認する）。あわせて `MBT replays are selected` の結果も確認する。 [1 対 1 の登録と負の対照](../guides/testing-and-verification.md#3-quint-と-mbt)
+Save traces that execute every checked action at least once. Reject every negative control in both Quint Verify and Rust MBT, recording the action and observed divergence. Full ID space beyond model bounds, wire name byte layouts, and real OS scheduling are covered by fixed-vector tests, property tests, and loopback tests. Do not use finite-model passes as evidence of network liveness. Register each spec with one file per entry in `quint-verify/`, `mbt-replays/`, and `ledger/mbt-targets/`. For specs registered with `mode: fixture` in `mbt-replays/`, add `scripts/quint_fixtures/<fixture-name>.py` defining `FIXTURE` (`spec`, `out`, `runs`, `fields`, and negative-control `mutants`), generate `*_traces.json` with `python3 scripts/quint_run_fixtures.py <fixture-name>`, and confirm zero diff with `python3 scripts/quint_run_fixtures.py --check <fixture-name>` (an unknown name exits 2 with `unknown fixture(s)`). Record the generated `fixture` and `generator: scripts/quint_run_fixtures.py` in the registry entry. Specs replayed directly with `mode: quint-connect` do not add a fixture module and are excluded from `quint_run_fixtures.py`. Both modes must pass `python3 scripts/check_mbt_gate.py --trace-rules` (the full-registry `python3 scripts/check_mbt_gate.py` fails on pre-existing violations until the #2175 migration completes, so verify in its output that newly added entries have zero violations). Also verify the `MBT replays are selected` output. [One-to-one registration and negative controls (Section 3)](../guides/testing-and-verification.md)
 
-### Rust 固有の三つの経路
+### Three Rust-specific paths
 
-| 観点 | 切り替える順序と期待結果 | 再生 |
+| Aspect | Ordering permutations and expected outcome | Replay |
 |---|---|---|
-| `in-flight` と遅延 callback | `pop`／受信後、返信前にタイムアウト・同じ ID の再使用・古い完了を発生させる。別世代の待ち手・予約を維持し、得られた返信数は各リクエストにつき最大 1。TCP フレームを受け取った後の遅い `Terminated` も接続世代で照合する。 | `dns_request_ids`・`dns_client`・`dns_tcp_client` |
-| キュー投入後の未実行 `Drop` | 実行前の port 操作、キューに入った timeout／cleanup、接続中のフレームを、cancel・stop・restart・panic unwind で捨てる順を再生する。ライフサイクル遷移で `CellLocalState::reset_incarnation` がセル所有状態をリセットし、DNS 側もタイマー、待ち手、保留表、フレームをその世代で片付ける。クライアントが稼働中なら未確認 ID は隔離し、クライアントごと終了した世代は外から参照できなくなる。 | `dns_request_ids`・`dns_client`・`dns_extension` |
-| callback 再入 | 完了・取消・参照解放から DNS の照会や停止を同期的に呼ぶテスト用 port を注入する。呼出しの時点で保留表とキャッシュは更新済みで、同じロックへの再入と二重返信が起きない。登録に `Arc` を渡す箇所は `Weak::upgrade().is_none()` と `Drop` 再入もテストする。 | `dns_cache`・`dns_client`・`dns_extension` |
+| `in-flight` and deferred callbacks | Trigger timeout, ID reuse, or stale completion after `pop`/receive and before reply. Preserve waiters and reservations for other generations, and deliver at most one reply per request. Match late `Terminated` after receiving a TCP frame by connection generation. | `dns_request_ids`, `dns_client`, `dns_tcp_client` |
+| Unexecuted `Drop` after enqueueing | Replay dropping pending port ops, queued timeout/cleanup messages, and in-progress frames via cancel, stop, restart, and panic unwind. `CellLocalState::reset_incarnation` resets cell-owned state at lifecycle boundaries, and the DNS layer clears timers, waiters, pending tables, and frames for that generation. Unconfirmed IDs stay isolated while the client is live, and terminated client generations become unreachable from outside. | `dns_request_ids`, `dns_client`, `dns_extension` |
+| Callback reentrancy | Inject a test port that synchronously invokes DNS lookup or stop from completion, cancellation, or reference drop. Pending tables and cache are already updated before the call, preventing lock reentrancy and duplicate replies. Anywhere an `Arc` is passed into registration, test both `Weak::upgrade().is_none()` and `Drop` reentrancy. | `dns_cache`, `dns_client`, `dns_extension` |
 
-### Lean 4 の証明対象
+### Lean 4 proof targets
 
-下表の定理名は実装時の登録案。Quint Verify 済みの不変条件・事前事後条件から `Spec.lean` を書き、Charon と Aeneas が実際に使用する `fraktor-actor-kernel-domain/src/dns/` から抽出した定義を `Proofs.lean` で証明する。`Proofs.lean` の冒頭に `.qnt` と action を記す。入力の比較は整数・判別値・スライスの演算で表せる形にする。時計、アクターの生存、ロック、ソケット、Unicode のライブラリ実装、OS 乱数の性質は MBT と境界試験で扱う。 [Lean 4 ガイド §1–3](../guides/lean-aeneas.md)
+The theorem names below are candidate registration names for implementation. Derive `Spec.lean` from Quint-verified invariants and pre/postconditions, and prove them in `Proofs.lean` against definitions extracted by Charon and Aeneas from `fraktor-actor-kernel-domain/src/dns/`. Cite the `.qnt` file and action at the top of `Proofs.lean`. Express input comparisons with integers, discriminants, and slice operations. Clocks, actor liveness, locks, sockets, Unicode library internals, and OS randomness properties are covered by MBT and boundary tests. [Lean 4 Guide §1-3](../guides/lean-aeneas.md)
 
-| 予定する定理 | Quint と実装上の対応 | 証明する事前・事後条件 |
+| Planned theorems | Quint and implementation correspondence | Pre/postconditions proved |
 |---|---|---|
-| `cache_policy_order`、`positive_ttl_is_minimum` | `dns_cache.put`、`cache::CacheLifetime` の順序・採択 | 順序は全順序。正の結果で選ぶ TTL は policy と全 answer TTL 以下で、`Forever` は最小値に影響せず、`Never` とワイヤ TTL 0 は即時失効。 |
-| `cache_hit_before_deadline`、`sweep_preserves_live_entry`、`sweep_removes_due_prefix` | `dns_cache.get/sweep`、期限の加算・生存判定・掃除一ステップ | 有限 TTL 加算が wrap せず、`now = deadline` でミス。昇順索引で先頭が未来なら残りも未来。同時刻のキーを個別に掃除でき、古い期限から新しい世代の値を削除しない。集合の整合は MBT で実データ構造を照合する。 |
-| `search_candidates_total_and_ordered` | `dns_resolution.resolve`、`resolution::SearchPlan` の位置計算 | サフィックスは設定順で各 1 回、元の名前は所定の端に 1 回。空の search リストでも候補が一つあり、`ndots` の境界で順序が切り替わる。 |
-| `empty_answer_advances_only_candidate`、`failed_attempt_advances_server`、`resolution_terminal_is_final` | `dns_resolution.answer/timeout/complete`、`ResolutionCursor` の遷移と A・AAAA の合流 | 空の成功は同じサーバ内を進むか空で終わる。失敗は次サーバの先頭へ進むか最終失敗。候補・サーバは範囲内で、終端からの追加送信は 0。両方指定の成功には両方の応答が要る。 |
-| `reserved_id_is_unique`、`release_requires_matching_completion`、`draws_bounded` | `dns_request_ids.reserve/duplicate/complete/dropped`、`request_ids::RequestIds` の予約と回数計算 | 既存の予約を上書きせず、`DuplicateId`・未確認 drop で予約を空けない。同じ予約の正常完了または対応する `Dropped` だけが再利用可にする。割当て一回の draw は最大 65,536 回。 |
-| `udp_fallback_requires_live_expected_id`、`udp_answer_matches_question` | `dns_client.udp_received/fallback`、`exchange::ExchangeDecision` | フォールバックは期待する送信元・現在の ID・TC の組に限り、保存済みの質問を選ぶ。非 TC の受理は質問照合を要し、完了済みのトークンを再完了させない。 |
-| `tcp_frame_consumes_exact_length` | `dns_tcp_client.fragment`、`tcp_frame::TcpFrame` の長さ判定 | 結合された受信列でも 2 バイトの長と本文だけを消費し、末尾を次に残す。不足時の消費は 0。`u16` のエンコード・デコードの範囲は 0〜65,535。 |
+| `cache_policy_order`, `positive_ttl_is_minimum` | `dns_cache.put`, ordering and selection in `cache::CacheLifetime` | Ordering is total. Selected positive TTL is at most the policy and every answer TTL; `Forever` does not affect the minimum; `Never` and wire TTL 0 expire immediately. |
+| `cache_hit_before_deadline`, `sweep_preserves_live_entry`, `sweep_removes_due_prefix` | `dns_cache.get/sweep`, deadline addition, liveness check, single sweep step | Finite TTL addition never wraps, and `now = deadline` is a miss. If the front of the ascending index is in the future, all remaining entries are in the future. Equal-deadline keys can be swept individually, and a stale deadline never removes a newer generation's value. Collection consistency is checked by MBT against real data structures. |
+| `search_candidates_total_and_ordered` | `dns_resolution.resolve`, position calculation in `resolution::SearchPlan` | Each suffix appears once in configured order, and the original name appears once at the specified end. An empty search list still yields one candidate, and order flips at the `ndots` boundary. |
+| `empty_answer_advances_only_candidate`, `failed_attempt_advances_server`, `resolution_terminal_is_final` | `dns_resolution.answer/timeout/complete`, `ResolutionCursor` transitions and A/AAAA join | Empty success advances within the same server or finishes empty. Failure advances to the first candidate of the next server or fails terminally. Candidate and server indices stay in bounds, terminal states emit zero sends, and dual-family success requires both responses. |
+| `reserved_id_is_unique`, `release_requires_matching_completion`, `draws_bounded` | `dns_request_ids.reserve/duplicate/complete/dropped`, reservation and draw count in `request_ids::RequestIds` | Existing reservations are never overwritten, and `DuplicateId` or unconfirmed drops never free a reservation. Only matching normal completion or matching `Dropped` makes an ID reusable. A single allocation draws at most 65,536 times. |
+| `udp_fallback_requires_live_expected_id`, `udp_answer_matches_question` | `dns_client.udp_received/fallback`, `exchange::ExchangeDecision` | Fallback triggers only on the expected source, active ID, and TC bit, and selects the saved question. Non-TC acceptance requires question matching and never completes an already settled token again. |
+| `tcp_frame_consumes_exact_length` | `dns_tcp_client.fragment`, length framing in `tcp_frame::TcpFrame` | Even on concatenated buffers, consumes only the 2-byte length plus body and leaves trailing bytes for the next frame. Consumes zero bytes when incomplete. `u16` encode/decode covers 0..65,535. |
 
-証明を追加する Wave で対象定義と抽出依存を `tools/lean/targets/<Name>.json` に 1 ターゲット 1 ファイルで登録する（#2426）。`lean-verify.yml` は `tools/lean/targets/` を読み、抽出と証明を実行する。`tools/lean/lakefile.lean` と `.github/workflows/lean-verify.yml` は編集しない。生成物と `docs/design/quint-lean-coverage.md` を同期し、`tools/lean/scripts/build.sh lake build`、`uv run python3 scripts/check_lean_targets.py`、`uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7` で検証する（未登録の `quint-verify` 仕様は `--strict-unregistered` 指定時のみエラーとなり、既定の `--check` は表内エントリの整合と `status P` の上限を検査する）。証明の合格条件は `sorry` 0、対象定理の未検証の仮定 0。抽出が難しい場合は本番が呼ぶ純粋な遷移を小さくし、分割の前後を同じ MBT で照合する。 [fraktor `lean-verify.yml:3–8,55–66`](../../.github/workflows/lean-verify.yml#L3-L66)
+In each wave that adds proofs, register target definitions and extraction dependencies one target per file in `tools/lean/targets/<Name>.json` (#2426). `lean-verify.yml` reads `tools/lean/targets/` to run extraction and proofs; do not edit `tools/lean/lakefile.lean` or `.github/workflows/lean-verify.yml`. Keep generated outputs and `docs/design/quint-lean-coverage.md` synchronized and verify with `tools/lean/scripts/build.sh lake build`, `uv run python3 scripts/check_lean_targets.py`, and `uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7` (unregistered `quint-verify` specs fail only with `--strict-unregistered`; default `--check` validates table consistency and the `status P` cap). Acceptance criteria: zero `sorry` and zero unverified axioms on target theorems. If extraction is difficult, narrow the pure transition called by production code and verify equivalence before and after the split with the same MBT. [fraktor `lean-verify.yml:3-8,55-66`](../../.github/workflows/lean-verify.yml#L3-L66)
 
-## 原典 Spec の棚卸し
+## Upstream spec inventory
 
-`actor-tests` の `org/apache/pekko/io` に、移植待ち 6 Spec・55 ケースと、`green` の 6 Spec・32 ケースがある。`unported` の `cases.total` はいずれも `null`。下表の数は台帳の概数欄と独立に、v2.0.0 の Scala のテスト宣言を数えた結果。1 ケース内のループは内部の検査として残す。たとえば TCP の全長往復は 65,536 入力を持つ 1 ケースである。 [台帳 `nodes.yaml:1717–1794`](../../ledger/nodes.yaml#L1717-L1794) [台帳 `nodes.yaml:3214–3294`](../../ledger/nodes.yaml#L3214-L3294) [台帳 `nodes.yaml:6181–6206`](../../ledger/nodes.yaml#L6181-L6206) [台帳 `nodes.yaml:6577–6602`](../../ledger/nodes.yaml#L6577-L6602)
+`actor-tests` under `org/apache/pekko/io` contains 6 unported specs (55 cases) and 6 `green` specs (32 cases). All `unported` entries currently have `cases.total: null`. The counts below come from counting Scala test declarations in v2.0.0 independently of ledger estimates. Loops inside a single case remain internal assertions; for example, the full TCP length round-trip is 1 case covering 65,536 inputs. [Ledger `nodes.yaml:1717-1794`](../../ledger/nodes.yaml#L1717-L1794) [Ledger `nodes.yaml:3214-3294`](../../ledger/nodes.yaml#L3214-L3294) [Ledger `nodes.yaml:6181-6206`](../../ledger/nodes.yaml#L6181-L6206) [Ledger `nodes.yaml:6577-6602`](../../ledger/nodes.yaml#L6577-L6602)
 
-宣言行の再取得には、原典パスごとに以下を使う。
+To regenerate declaration lines for any upstream spec path:
 
 ```sh
-git -C ~/Sources/github.com/j5ik2o/pekko show "v2.0.0:$spec_path" |
+git -C "${PEKKO_CHECKOUT:-./pekko}" show "v2.0.0:$spec_path" |
 	rg -n '"[^"\n]+" in (new Setup )?\{'
 ```
 
-### 移植待ち 55 ケース
+### 55 unported cases
 
-下表の Wave 1〜4 の Rust パスは `crates/fraktor-actor-kernel/src/kernel/io/dns/`、Wave 6 は `crates/fraktor-actor/tests/` からの相対。原典の `file:line` と一対一で対応するテスト名を実装 PR に記録する。
+In the table below, Wave 1-4 Rust paths are relative to `crates/fraktor-actor-kernel/src/kernel/io/dns/`, and Wave 6 paths are relative to `crates/fraktor-actor/tests/`. Record a 1:1 mapping between upstream `file:line` and Rust test names in each implementation PR.
 
-| 原典の Spec と宣言行 | 件数 | Rust 試験の予定名 | Wave |
+| Upstream spec and declaration lines | Cases | Planned Rust test file | Wave |
 |---|---:|---|---:|
 | [`SimpleDnsCacheSpec.scala`][cache-spec] | 2 | `cache/simple_dns_cache_test.rs` | 1 |
 | [`dns/internal/AsyncDnsResolverSpec.scala`][resolver-spec] | 22 | `resolver/async_dns_resolver_test.rs` | 2 |
@@ -154,158 +156,158 @@ git -C ~/Sources/github.com/j5ik2o/pekko show "v2.0.0:$spec_path" |
 | [`dns/internal/AsyncDnsManagerSpec.scala`][manager-spec] | 2 | `async_dns_manager_spec.rs` | 6 |
 | [`dns/AsyncDnsResolverIntegrationSpec.scala`][integration-spec] | 14 | `async_dns_resolver_integration_spec.rs` | 6 |
 
-#### `SimpleDnsCacheSpec.scala` と `AsyncDnsManagerSpec.scala`
+#### `SimpleDnsCacheSpec.scala` and `AsyncDnsManagerSpec.scala`
 
-| 原典 | Rust で観測する振る舞い |
+| Upstream | Behavior observed in Rust |
 |---|---|
-| `SimpleDnsCacheSpec.scala:32` | 0ms と 4,999ms でヒットし、5,000ms で掃除前でもミス。 |
-| `SimpleDnsCacheSpec.scala:50` | 期限時刻に掃除すると、試験用時計を 0ms に戻してもミス。掃除前の巻き戻しではヒットして物理削除との違いが分かる。 |
-| `AsyncDnsManagerSpec.scala:34` | `::1` を manager に送り、`effectivelyForever` の AAAA 一件と空の additional を受け取る。UDP 送信は 0 件。 |
-| `AsyncDnsManagerSpec.scala:42` | `GetCache` が返したキャッシュと `DnsExt` のキャッシュは同一参照。 |
+| `SimpleDnsCacheSpec.scala:32` | Hits at 0 ms and 4,999 ms, and misses at 5,000 ms even before cleanup. |
+| `SimpleDnsCacheSpec.scala:50` | After sweeping at the deadline, rewinding the test clock to 0 ms still misses. Rewinding before sweep hits, distinguishing physical eviction. |
+| `AsyncDnsManagerSpec.scala:34` | Sending `::1` to the manager returns one `effectivelyForever` AAAA record and empty additionals with zero UDP sends. |
+| `AsyncDnsManagerSpec.scala:42` | The cache returned by `GetCache` is the exact same reference as `DnsExt`'s cache. |
 
 #### `AsyncDnsResolverSpec.scala`
 
-| 原典 | Rust で観測する振る舞い |
+| Upstream | Behavior observed in Rust |
 |---|---|
-| `AsyncDnsResolverSpec.scala:57` | 先頭サーバの空成功で完了し、次サーバへの送信は 0 件。 |
-| `AsyncDnsResolverSpec.scala:68` | 先頭サーバの失敗で、別 ID を使って第 2 サーバへ進む。 |
-| `AsyncDnsResolverSpec.scala:84` | 先頭サーバのタイムアウトで、別 ID を使って第 2 サーバへ進む。 |
-| `AsyncDnsResolverSpec.scala:99` | クライアントの `DuplicateId` の後、同じサーバで異なる ID を使う。 |
-| `AsyncDnsResolverSpec.scala:117` | 両ファミリー指定時は A と AAAA の照会があり、返信が A→AAAA の順。 |
-| `AsyncDnsResolverSpec.scala:135` | 全サーバのタイムアウト後に `ResolveFailed`。 |
-| `AsyncDnsResolverSpec.scala:142` | 全サーバが明示的に失敗した場合も `ResolveFailed`。 |
-| `AsyncDnsResolverSpec.scala:159` | SRV 指定で SRV の質問一件を送信し、空成功を返す。 |
-| `AsyncDnsResolverSpec.scala:170` | `127.0.0.1` は即時に A と `effectivelyForever`。送信 0 件。 |
-| `AsyncDnsResolverSpec.scala:179` | IPv6 リテラルは即時に AAAA と `effectivelyForever`。入力名を保ち、逆引きも含めて送信 0 件。 |
-| `AsyncDnsResolverSpec.scala:194` | SRV の answer と A の additional を返し、同じキーの二度目にも双方がある。 |
-| `AsyncDnsResolverSpec.scala:211` | negative TTL 5 秒で空成功を再利用し、二度目の照会は 0 件。 |
-| `AsyncDnsResolverSpec.scala:230` | レコードの TTL 内に正の応答を再利用する。 |
-| `AsyncDnsResolverSpec.scala:249` | positive TTL `never` で続けて照会が発生する。 |
-| `AsyncDnsResolverSpec.scala:275` | positive TTL 200ms を上限にし、有効中は再利用、期限到達後は再照会。 |
-| `AsyncDnsResolverSpec.scala:306` | タイムアウト時に元の質問で `DropRequest` を送る。 |
-| `AsyncDnsResolverSpec.scala:321` | 異なる 10 キーを同時に解決し、生成器が同じ候補を返しても保留 ID は全て異なる。 |
-| `AsyncDnsResolverSpec.scala:350` | タイムアウトした質問の `Dropped` 確認後に同じ ID を再利用できる。 |
-| `AsyncDnsResolverSpec.scala:377` | 生成器内の衝突とクライアント側だけが知る衝突の両方を飛ばし、元の待ち手と再試行側がそれぞれ完了。 |
-| `AsyncDnsResolverSpec.scala:406` | `DuplicateId` による再試行は、旧試行の期限を過ぎても新しいタイムアウト内なら成功。 |
-| `AsyncDnsResolverSpec.scala:428` | 同じキーの二人を一つの解決にまとめ、両者に返信。 |
-| `AsyncDnsResolverSpec.scala:450` | 失敗を二人に返し、同じキーの次の試行を一件だけ送り、成功を二人に返す。 |
+| `AsyncDnsResolverSpec.scala:57` | Completes on an empty success from the first server with zero sends to the next server. |
+| `AsyncDnsResolverSpec.scala:68` | On failure from the first server, advances to the second server with a different ID. |
+| `AsyncDnsResolverSpec.scala:84` | On timeout from the first server, advances to the second server with a different ID. |
+| `AsyncDnsResolverSpec.scala:99` | After client `DuplicateId`, retries on the same server with a different ID. |
+| `AsyncDnsResolverSpec.scala:117` | Dual-family request sends A and AAAA queries and replies in A then AAAA order. |
+| `AsyncDnsResolverSpec.scala:135` | Returns `ResolveFailed` after all servers time out. |
+| `AsyncDnsResolverSpec.scala:142` | Returns `ResolveFailed` when all servers fail explicitly. |
+| `AsyncDnsResolverSpec.scala:159` | SRV request sends one SRV query and returns an empty success. |
+| `AsyncDnsResolverSpec.scala:170` | `127.0.0.1` immediately returns an A record with `effectivelyForever` and zero sends. |
+| `AsyncDnsResolverSpec.scala:179` | IPv6 literal immediately returns an AAAA record with `effectivelyForever`, preserves the input name, and sends zero queries including reverse lookups. |
+| `AsyncDnsResolverSpec.scala:194` | Returns SRV answers with A additionals, and a second lookup for the same key preserves both. |
+| `AsyncDnsResolverSpec.scala:211` | With a 5 s negative TTL, reuses an empty success with zero queries on the second lookup. |
+| `AsyncDnsResolverSpec.scala:230` | Reuses a positive response within the record's TTL. |
+| `AsyncDnsResolverSpec.scala:249` | With positive TTL `never`, subsequent lookups send fresh queries. |
+| `AsyncDnsResolverSpec.scala:275` | Caps positive TTL at 200 ms, reusing while live and re-querying after expiration. |
+| `AsyncDnsResolverSpec.scala:306` | On timeout, sends `DropRequest` with the original question. |
+| `AsyncDnsResolverSpec.scala:321` | Resolving 10 distinct keys concurrently assigns distinct pending IDs even when the generator returns colliding candidates. |
+| `AsyncDnsResolverSpec.scala:350` | Reuses a timed-out query's ID after receiving its `Dropped` confirmation. |
+| `AsyncDnsResolverSpec.scala:377` | Skips both generator collisions and client-only collisions so the original waiter and the retry both complete. |
+| `AsyncDnsResolverSpec.scala:406` | A retry triggered by `DuplicateId` succeeds within its new timeout even after the old attempt's deadline passes. |
+| `AsyncDnsResolverSpec.scala:428` | Coalesces two requesters for the same key into one resolution and replies to both. |
+| `AsyncDnsResolverSpec.scala:450` | Delivers failure to both requesters, sends a single query on the next attempt for the same key, and delivers success to both. |
 
-#### `DnsClientSpec.scala` と `TcpDnsClientSpec.scala`
+#### `DnsClientSpec.scala` and `TcpDnsClientSpec.scala`
 
-| 原典 | Rust で観測する振る舞い |
+| Upstream | Behavior observed in Rust |
 |---|---|
-| `DnsClientSpec.scala:38` | バインド直後と通常の UDP 成功後の TCP 接続数は 0。 |
-| `DnsClientSpec.scala:64` | 質問欄のない TC 応答から、元の問い合わせを TCP に渡して返信する。 |
-| `DnsClientSpec.scala:88` | 同じ ID の別要求へ `DuplicateId`。UDP 送信と最初の要求への返信は各一件。 |
-| `DnsClientSpec.scala:122` | ID 不一致・質問不一致の UDP 応答を破棄し、正しい応答のみを返す。 |
-| `DnsClientSpec.scala:163` | ID 不在なら `Dropped`、同じ ID で異なる名前・型なら保持、一致した場合に削除・確認。 |
-| `DnsClientSpec.scala:211` | 異なる送信元からの応答で保留は消えず、正しい送信元で完了。 |
-| `DnsClientSpec.scala:250` | ID・質問の異なる `CommandFailed` で保留は消えず、一致時に失敗を返して解放。 |
-| `TcpDnsClientSpec.scala:32` | 0〜65,535 の各値が 2 バイトで往復する。 |
-| `TcpDnsClientSpec.scala:40` | 0、1、255、256、65,535 を期待するビッグエンディアン列にする。 |
-| `TcpDnsClientSpec.scala:48` | 上位ビットが立つ入力も 255、65,280、65,535、32,896 と読む。 |
-| `TcpDnsClientSpec.scala:56` | 先頭 2 バイトで長さ 258 を読み、後続データを残す。 |
-| `TcpDnsClientSpec.scala:68` | `PeerClosed` の次の問い合わせで `Connect` が再度出る。 |
-| `TcpDnsClientSpec.scala:94` | 分割された応答は全体が着いたときに一件返る。 |
-| `TcpDnsClientSpec.scala:115` | 分割と連結が混在した 2 応答を ID 42、43 の順に返す。 |
-| `TcpDnsClientSpec.scala:141` | close のない接続消滅でクライアントが失敗する。 |
+| `DnsClientSpec.scala:38` | Zero TCP connections right after bind and after a normal UDP success. |
+| `DnsClientSpec.scala:64` | On a TC response with no question section, forwards the original query to TCP and replies. |
+| `DnsClientSpec.scala:88` | Replies `DuplicateId` to a second request with the same ID; emits one UDP send and one reply to the first request. |
+| `DnsClientSpec.scala:122` | Discards UDP responses with mismatched ID or question and returns only the matching response. |
+| `DnsClientSpec.scala:163` | Replies `Dropped` when the ID is absent, keeps the entry when the ID matches a different name or type, and removes and confirms when both match. |
+| `DnsClientSpec.scala:211` | Responses from a different source leave the pending entry intact; the matching source completes it. |
+| `DnsClientSpec.scala:250` | `CommandFailed` with a different ID or question leaves the pending entry intact; a matching one returns failure and releases the entry. |
+| `TcpDnsClientSpec.scala:32` | Every value in 0..65,535 round-trips through 2 bytes. |
+| `TcpDnsClientSpec.scala:40` | Encodes 0, 1, 255, 256, and 65,535 to the expected big-endian byte sequences. |
+| `TcpDnsClientSpec.scala:48` | Decodes high-bit inputs as 255, 65,280, 65,535, and 32,896. |
+| `TcpDnsClientSpec.scala:56` | Reads length 258 from the first 2 bytes and preserves the remaining bytes. |
+| `TcpDnsClientSpec.scala:68` | The next query after `PeerClosed` issues a fresh `Connect`. |
+| `TcpDnsClientSpec.scala:94` | A fragmented response returns one answer once all bytes arrive. |
+| `TcpDnsClientSpec.scala:115` | Two responses with mixed fragmentation and concatenation return in order for IDs 42 and 43. |
+| `TcpDnsClientSpec.scala:141` | Connection disappearance without a close notice fails the client. |
 
 #### `AsyncDnsResolverIntegrationSpec.scala`
 
-| 原典 | ループバックで観測する振る舞い |
+| Upstream | Behavior observed over loopback |
 |---|---|
-| `AsyncDnsResolverIntegrationSpec.scala:75` | `a-single.foo.test` の A 一件、名前と `192.168.1.20`。 |
-| `AsyncDnsResolverIntegrationSpec.scala:86` | `a-double.foo.test` の A 二件（`.21`、`.22`）。 |
-| `AsyncDnsResolverIntegrationSpec.scala:95` | `aaaa-single.foo.test` の AAAA 一件（末尾 `:1`）。 |
-| `AsyncDnsResolverIntegrationSpec.scala:103` | `aaaa-double.foo.test` の AAAA 二件（末尾 `:2`、`:3`）。 |
-| `AsyncDnsResolverIntegrationSpec.scala:112` | `a-aaaa.foo.test` の A 二件（`.23`、`.24`）と AAAA 二件（末尾 `:4`、`:5`）。 |
-| `AsyncDnsResolverIntegrationSpec.scala:126` | 外部ゾーンの CNAME `a-single.bar.example` と A `192.168.2.20`。 |
-| `AsyncDnsResolverIntegrationSpec.scala:134` | 同じゾーンの CNAME `a-double.foo.test` と A 二件。 |
-| `AsyncDnsResolverIntegrationSpec.scala:144` | SRV が `(10, 65534, 5060)` と `(65533, 40, 65535)`、それぞれのターゲットと TTL 86,400 秒を返す。 |
-| `AsyncDnsResolverIntegrationSpec.scala:154` | 同じアドレスを二度解決し、両方で同じ A を得る。 |
-| `AsyncDnsResolverIntegrationSpec.scala:161` | 存在しない名前から空の answer を得る。 |
-| `AsyncDnsResolverIntegrationSpec.scala:166` | `many.foo.test` は UDP の TC から同じ宛先の TCP に進み、AAAA 48 件を得る。 |
-| `AsyncDnsResolverIntegrationSpec.scala:173` | `a-single` は `ndots = 2` で `a-single.foo.test` を解決する。 |
-| `AsyncDnsResolverIntegrationSpec.scala:185` | `a-single.foo` は候補を試して `a-single.foo.test` を解決する。 |
-| `AsyncDnsResolverIntegrationSpec.scala:197` | `localhost` は `ndots > 0` でも `localhost` と `127.0.0.1` を返し、DNS 送信は 0 件。 |
+| `AsyncDnsResolverIntegrationSpec.scala:75` | Single A record for `a-single.foo.test` with name and `192.168.1.20`. |
+| `AsyncDnsResolverIntegrationSpec.scala:86` | Two A records for `a-double.foo.test` (`.21`, `.22`). |
+| `AsyncDnsResolverIntegrationSpec.scala:95` | Single AAAA record for `aaaa-single.foo.test` (ending `:1`). |
+| `AsyncDnsResolverIntegrationSpec.scala:103` | Two AAAA records for `aaaa-double.foo.test` (ending `:2`, `:3`). |
+| `AsyncDnsResolverIntegrationSpec.scala:112` | Two A records (`.23`, `.24`) and two AAAA records (ending `:4`, `:5`) for `a-aaaa.foo.test`. |
+| `AsyncDnsResolverIntegrationSpec.scala:126` | External-zone CNAME `a-single.bar.example` and A `192.168.2.20`. |
+| `AsyncDnsResolverIntegrationSpec.scala:134` | Same-zone CNAME `a-double.foo.test` and two A records. |
+| `AsyncDnsResolverIntegrationSpec.scala:144` | SRV returns `(10, 65534, 5060)` and `(65533, 40, 65535)` with their targets and 86,400 s TTL. |
+| `AsyncDnsResolverIntegrationSpec.scala:154` | Resolving the same address twice returns the same A record both times. |
+| `AsyncDnsResolverIntegrationSpec.scala:161` | Non-existent name returns an empty answer. |
+| `AsyncDnsResolverIntegrationSpec.scala:166` | `many.foo.test` transitions from UDP TC to TCP on the same destination and returns 48 AAAA records. |
+| `AsyncDnsResolverIntegrationSpec.scala:173` | `a-single` resolves `a-single.foo.test` with `ndots = 2`. |
+| `AsyncDnsResolverIntegrationSpec.scala:185` | `a-single.foo` tries candidates and resolves `a-single.foo.test`. |
+| `AsyncDnsResolverIntegrationSpec.scala:197` | `localhost` returns `localhost` and `127.0.0.1` even when `ndots > 0`, with zero DNS sends. |
 
-### `green` の 32 ケース
+### 32 `green` cases
 
-Rust 側のパスは `crates/fraktor-actor/tests/` からの相対。後続 PR で対象の既存テストを再実行する。
+Rust paths are relative to `crates/fraktor-actor/tests/`. Re-run these existing suites in follow-up PRs.
 
-| 原典 | 台帳と Rust の現行テスト | 全ケースの宣言行と契約 |
+| Upstream | Ledger and current Rust tests | Declaration lines and contracts |
 |---|---|---|
-| [`dns/DnsSettingsSpec.scala`][settings-spec] | [3241][ledger-settings]、`dns_settings_spec.rs` 10/10 | L42 ホストの既定サーバ、L49 単一サーバ、L56 サーバ一覧、L66 ホストの search、L78 単一 search、L89 search 一覧、L100 ホストの ndots、L113 ndots、L125 TTL、L142 ID policy。 |
-| [`dns/internal/DomainNameSpec.scala`][name-spec] | [3268][ledger-settings]、`domain_name_spec.rs` 6/6 | L34 非圧縮名、L39 後方ポインター、L45 自己ポインター、L51 循環、L57 予約ラベル、L62 切り詰め名の失敗。 |
-| [`dns/IdGeneratorSpec.scala`][id-spec] | [3997][ledger-id]、`id_generator_spec.rs` 2/2 | L26 thread-local random、L32 secure random。 |
-| [`dns/internal/MessageSpec.scala`][message-spec] | [4879][ledger-message]、`message_spec.rs` 1/1 | L25 TC で途中まで読めた質問・レコード。 |
-| [`dns/NameserverAddressParserSpec.scala`][ns-spec] | [4933][ledger-ns]、`nameserver_address_parser_spec.rs` 4/4 | L23 IPv4 明示ポート、L26 IPv6 明示ポート、L31 IPv4 既定ポート、L34 IPv6 既定ポート。 |
-| [`dns/internal/ResolvConfParserSpec.scala`][conf-spec] | [5685][ledger-conf]、`resolv_conf_parser_spec.rs` 9/9 | L27 Kubernetes のファイル、L35 `#` コメント、L40 `;` コメント、L45 最後の search、L50 domain、L54 最後の domain、L60 ndots 以外の option、L64 タブと空白、L68 ndots の既定 1。 |
+| [`dns/DnsSettingsSpec.scala`][settings-spec] | [3241][ledger-settings], `dns_settings_spec.rs` 10/10 | L42 host default servers, L49 single server, L56 server list, L66 host search, L78 single search, L89 search list, L100 host ndots, L113 ndots, L125 TTL, L142 ID policy. |
+| [`dns/internal/DomainNameSpec.scala`][name-spec] | [3268][ledger-settings], `domain_name_spec.rs` 6/6 | L34 uncompressed name, L39 backward pointer, L45 self pointer, L51 cycle, L57 reserved label, L62 truncated name failure. |
+| [`dns/IdGeneratorSpec.scala`][id-spec] | [3997][ledger-id], `id_generator_spec.rs` 2/2 | L26 thread-local random, L32 secure random. |
+| [`dns/internal/MessageSpec.scala`][message-spec] | [4879][ledger-message], `message_spec.rs` 1/1 | L25 partially read questions and records on TC. |
+| [`dns/NameserverAddressParserSpec.scala`][ns-spec] | [4933][ledger-ns], `nameserver_address_parser_spec.rs` 4/4 | L23 IPv4 explicit port, L26 IPv6 explicit port, L31 IPv4 default port, L34 IPv6 default port. |
+| [`dns/internal/ResolvConfParserSpec.scala`][conf-spec] | [5685][ledger-conf], `resolv_conf_parser_spec.rs` 9/9 | L27 Kubernetes file, L35 `#` comment, L40 `;` comment, L45 last search, L50 domain, L54 last domain, L60 non-ndots options, L64 tabs and spaces, L68 default ndots 1. |
 
-### JVM・試験環境に依存する箇所
+### JVM and test-environment dependencies
 
-- `InetAddressDnsResolverSpec.scala` は `2b5b3f8f43` で削除され、v2.0.0 のケース数は 0。台帳の `do_not_port` はこの削除が理由で、Scala 本体の `InetAddressDnsResolver`・`InetAddressDnsProvider` は原典に残る。`SimpleDnsDispatch` の汎用契約は Wave 6 で検証する。 [削除コミット][inet-spec-removal] [台帳 `nodes.yaml:4080–4106`](../../ledger/nodes.yaml#L4080-L4106)
-- JVM の数値アドレス表示と例外ログは、ケースの目的を Rust で観測する。`AsyncDnsResolverSpec.scala:179` の表示形式は元の名前・数値アドレス・逆引きゼロ、`TcpDnsClientSpec.scala:141` の `EventFilter` は接続消滅後の失敗通知と監督経路で検証する。`DnsClientSpec.scala:36,129,218–219` の未解決アドレス・ホスト取得は、制御した数値アドレス二つで照合条件を検証する。TTL と ask の待機は手動時計とタイマーで進める。
-- Docker の準備・許可は試験環境の条件として置き換え、統合 14 ケースを Rust の実ソケットで検証する。`DnsDiscoverySpec`・`DnsServiceDiscoverySpec` と Docs のコンパイル例は利用側のスイートとして既存の台帳で追跡する。 [原典 `DockerBindDnsService.scala:40–146`][bind-service] [台帳 `nodes.yaml:14684–14735`](../../ledger/nodes.yaml#L14684-L14735) [台帳 `nodes.yaml:16766–16821`](../../ledger/nodes.yaml#L16766-L16821) [除外基準](../guides/porting-and-design.md#4-java・scala-固有ケースの除外基準)
+- `InetAddressDnsResolverSpec.scala` was removed in `2b5b3f8f43`, leaving 0 cases in v2.0.0. That removal is the reason for `do_not_port` in the ledger, while `InetAddressDnsResolver` and `InetAddressDnsProvider` remain in upstream Scala core. Verify the generic `SimpleDnsDispatch` contract in Wave 6. [Removal commit][inet-spec-removal] [Ledger `nodes.yaml:4080-4106`](../../ledger/nodes.yaml#L4080-L4106)
+- Observe the intent of JVM numeric address formatting and exception logging in Rust. Verify `AsyncDnsResolverSpec.scala:179` by checking the original name, numeric address, and zero reverse lookups, and verify `TcpDnsClientSpec.scala:141` `EventFilter` through failure notification and supervision after connection loss. Replace unresolved-address and host lookups in `DnsClientSpec.scala:36,129,218-219` with two controlled numeric addresses to test matching. Advance TTL and ask waits with a manual clock and timers.
+- Replace Docker setup and permissions as test-environment conditions and verify all 14 integration cases over real Rust sockets. `DnsDiscoverySpec`, `DnsServiceDiscoverySpec`, and docs compile examples remain tracked in the existing ledger as consumer suites. [Upstream `DockerBindDnsService.scala:40-146`][bind-service] [Ledger `nodes.yaml:14684-14735`](../../ledger/nodes.yaml#L14684-L14735) [Ledger `nodes.yaml:16766-16821`](../../ledger/nodes.yaml#L16766-L16821) [Exclusion criteria (Section 4)](../guides/porting-and-design.md)
 
-### オーナー判断が要る論点とエスカレーション論点
+### Owner decisions and escalation items
 
-以下の論点はこの PR では決めず、着手または該当 Wave の前に判断を仰ぐ。
+The items below are not decided in this PR and require owner review before starting implementation or the relevant wave.
 
-**オーナー判断が要る論点**
+**Owner decisions required**
 
-- **Docker 試験環境の代替と 6 Spec の `excluded` 判定**：Docker BIND サーバを Rust ループバック fixture に置き換えたうえで、JVM・環境固有で残るケースを `excluded` にするかどうかの判定（根拠：`DockerBindDnsService.scala:40–146`・`AsyncDnsResolverIntegrationSpec.scala:43–216`・`AsyncDnsResolverSpec.scala:179`・`TcpDnsClientSpec.scala:141`・`DnsClientSpec.scala:36,129,218–219`／推奨案：統合 14 ケースは全件 Rust ループバック fixture で再現して `excluded` は原則 0 件とし、やむを得ず残るケースのみ代替試験の `file:line` を添えてケース単位の承認を求める）。
-- **Wave 6 起動試験におけるプロバイダー選択（`inet-address` 既定と `async-dns` の確認範囲）**：Pekko 既定 `inet-address` の互換提供範囲と `async-dns` 明示起動の試験構成（根拠：`reference.conf:1192–1225`・`Dns.scala:80–165`・`AsyncDnsManagerSpec.scala:24–48`・`AsyncDnsResolverIntegrationSpec.scala:43–216`／推奨案：既定 `inet-address` で互換を壊さない構成を前提とし、std での同期解決器提供と `no_std` 側の扱いについて判断を得たうえで Wave 6 起動試験へ組み込む）。
+- **Docker test-environment replacement and `excluded` status across the 6 specs.** Whether any JVM- or environment-specific cases remain `excluded` after replacing the Docker BIND server with a Rust loopback fixture (evidence: `DockerBindDnsService.scala:40-146`, `AsyncDnsResolverIntegrationSpec.scala:43-216`, `AsyncDnsResolverSpec.scala:179`, `TcpDnsClientSpec.scala:141`, `DnsClientSpec.scala:36,129,218-219`; recommendation: reproduce all 14 integration cases with a Rust loopback fixture targeting 0 `excluded` cases by default, and request per-case approval with replacement test `file:line` only for unavoidable remainders).
+- **Provider selection in Wave 6 startup tests (`inet-address` default and `async-dns` coverage).** Compatibility scope of Pekko's default `inet-address` provider and test setup for explicit `async-dns` startup (evidence: `reference.conf:1192-1225`, `Dns.scala:80-165`, `AsyncDnsManagerSpec.scala:24-48`, `AsyncDnsResolverIntegrationSpec.scala:43-216`; recommendation: preserve default `inet-address` compatibility and obtain a decision on synchronous resolution in `std` vs `no_std` before wiring Wave 6 startup tests).
 
-**エスカレーション論点（Pekko 互換を保てない点が残る箇所）**
+**Escalation items (areas where Pekko compatibility gaps may remain)**
 
-- **`no_std` 環境での既定 `inet-address` リゾルバの扱い**：OS のブロッキング名前解決を持たない `no_std` 構成で `pekko.io.dns.resolver = "inet-address"` 既定互換をどう位置づけるか（根拠：`reference.conf:1192–1225`・`InetAddressDnsResolver.scala:110–122`）。
-- **UDP クライアントの IPv6 ネームサーバ向け bind 先（この PR では決めない）**：原典はプロトコルファミリー指定なしの `DatagramChannel.open()`（`Inet.scala:102`）に `0.0.0.0:0`（`dns/internal/DnsClient.scala:76`）を bind する。この原典のソケットから IPv6 のネームサーバへ届くかどうか（届くなら宛先 IP ファミリーに合うワイルドカードへの置き換え、届かないなら原典に無い振る舞いの追加）を確かめたうえで Rust 側の bind 先を決める（根拠：`dns/internal/DnsClient.scala:76`・`Inet.scala:102`）。
+- **Default `inet-address` resolver in `no_std` environments.** How to position `pekko.io.dns.resolver = "inet-address"` default compatibility in `no_std` builds without OS blocking name resolution (evidence: `reference.conf:1192-1225`, `InetAddressDnsResolver.scala:110-122`).
+- **UDP client bind address for IPv6 nameservers (not decided in this PR).** Upstream binds `0.0.0.0:0` (`dns/internal/DnsClient.scala:76`) on an unspecified-family `DatagramChannel.open()` (`Inet.scala:102`). Confirm whether that upstream socket can reach IPv6 nameservers (if yes, substitute a wildcard matching the destination IP family; if no, adding IPv6 reachability introduces behavior absent from upstream) before choosing the Rust bind address (evidence: `dns/internal/DnsClient.scala:76`, `Inet.scala:102`).
 
-### 統合試験サーバ
+### Integration test server
 
-Rust の試験プロセス内で UDP と TCP を同じ `127.0.0.1` の一時ポートに bind する。TCP が確保したポートで UDP の bind に失敗したときは両方を取り直す。両ソケットが確保できてから `DnsExt` を起動し、明示的なネームサーバ設定を渡す。スタンドアロンの fixture は `foo.test` と `bar.example` の問い合わせ名・型ごとに応答を返し、質問の ID を応答に写す。期待するワイヤ列は本番のエンコーダーと共有しない。原典の BIND のゾーン値と件数を写し、NXDOMAIN・空 answer・SRV の additional・圧縮名を用意する。 [原典 `AsyncDnsResolverIntegrationSpec.scala:36–73`][integration-spec] [原典の `db.foo.test:11–79`][zone-foo] [原典の `db.bar.example:11–13`][zone-bar]
+Inside the Rust test process, bind UDP and TCP to the same ephemeral port on `127.0.0.1`. If UDP bind fails on the port acquired by TCP, retry both binds. Start `DnsExt` with explicit nameserver settings only after both sockets are bound. The standalone fixture responds by query name and type for `foo.test` and `bar.example`, copying the query ID into the reply. Do not share expected wire bytes with the production encoder. Mirror upstream BIND zone values and counts, including NXDOMAIN, empty answers, SRV additionals, and compressed names. [Upstream `AsyncDnsResolverIntegrationSpec.scala:36-73`][integration-spec] [Upstream `db.foo.test:11-79`][zone-foo] [Upstream `db.bar.example:11-13`][zone-bar]
 
-`many.foo.test` は UDP で TC を返し、TCP で 48 AAAA を返す。受信ログで同じ ID と質問を照合し、TCP が通常の UDP ケースで起きないことも確認する。TCP の分割・連結はクライアント Spec で決定論的に再生し、統合試験の OS による分割の違いを合否に使わない。終了時は試験サーバのタスクを止めて join する。ローカルと CI で同じ fixture を使い、外部 DNS・Docker・固定ポートへの依存は 0 件。
+`many.foo.test` returns TC over UDP and 48 AAAA records over TCP. Verify matching IDs and questions in the receive log and confirm TCP is unused for normal UDP cases. Replay TCP fragmentation and concatenation deterministically in client specs without relying on OS packet splitting for integration pass/fail. Stop and join the test server task on teardown. Local and CI runs share the same fixture with zero dependency on external DNS, Docker, or fixed ports.
 
-## 段階 PR
+## Phased PRs
 
-設計裁定（オーナー承認、2026-12-11）により、TCP（#1756）・UDP（#1757）に依存する Wave 3・4・6 は **`stream`・`remote`・`Serialization`（#1759）の後段** に位置づける（台帳は `unported` のまま維持）。各 Wave は、原典 Spec を移した試験の RED、クリーンルーム Quint の検証、Rust への同じトレースの再生、本番経路の GREEN の順に進める。更新した純粋判定は同じ Wave で証明まで登録する。各 PR で `bash scripts/check_pr.sh`、no_std の `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`、依存方向・`syn checker` を確認する。試験の範囲と負の対照を PR 本文に残す。case 数とリンクは実装を検証できた PR で台帳へ反映する。
+Per the design decision (owner-approved, 2026-12-11), Waves 3, 4, and 6 (which depend on TCP #1756 and UDP #1757) are scheduled **after `stream`, `remote`, and `Serialization` (#1759)**, keeping the ledger entries `unported`. Each wave follows the order: RED test ported from upstream spec, clean-room Quint verification, replay of the same trace in Rust, and GREEN production path. Register Lean proofs for updated pure decisions in the same wave. In every PR, verify `bash scripts/check_pr.sh`, `no_std` build (`cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`), crate dependency directions, and `syn checker`. Document test scope and negative controls in the PR body. Update ledger case counts and links in the PR that verifies the implementation.
 
-### Wave 1 · キャッシュと DNS プロトコル
+### Wave 1 · Cache and DNS protocol
 
-- [ ] main を起点に、kernel の `dns/protocol*`・`dns/records*` の値型と `dns/cache/`、domain の `dns/cache*` を追加する。TTL の設定型・raw パーサーを利用する。
-- [ ] `SimpleDnsCache` の読取りと掃除を、複数キー・上書き・等しい期限・境界の手動時計で検証する。`SimpleDnsCacheSpec` の 2 ケース、`dns_cache.qnt` の MBT、キャッシュの Lean 定理を通す。
-- [ ] 公開する値型と `cached` の試験で、生存する値を読んでも時計以外の port 呼出しは 0 件、同じキーの更新を繰り返しても索引は現在の期限一つを持つことを確認する。
+- [ ] Starting from `main`, add kernel value types `dns/protocol*` and `dns/records*`, `dns/cache/`, and domain `dns/cache*`. Reuse existing TTL settings types and the raw parser.
+- [ ] Verify `SimpleDnsCache` reads and sweeps with a manual clock covering multiple keys, overwrites, equal deadlines, and exact boundaries. Pass the 2 `SimpleDnsCacheSpec` cases, `dns_cache.qnt` MBT, and cache Lean theorems.
+- [ ] Verify in public value and `cached` tests that reading a live entry invokes zero port calls beyond the clock and repeated overwrites of a key keep only one current deadline in the index.
 
-### Wave 2 · リゾルバと ID 予約
+### Wave 2 · Resolver and ID reservation
 
-- [ ] Wave 1 の上に、kernel の `dns/resolver/`、domain の `dns/resolution*`・`dns/request_ids*` を追加する。DNS 質問の相手は `TestProbe` で置き換え、カーネルの実 mailbox、タイマー、待ち手表を駆動する。
-- [ ] `AsyncDnsResolverSpec` の 22 ケース、`dns_resolution.qnt`・`dns_request_ids.qnt` の MBT、候補・フェイルオーバ・ID の Lean 定理を通す。二人の同じキーからは一つの解決を開始し、失敗後は同じキーで再開できることを質問数で確認する。
-- [ ] 候補名の大文字・末尾ドット・重複 search、数値 IP の不正や zone、両ファミリーの完了順を原典の観測と照合する。互換に差が出る境界は再現結果を設計レビューに出す。
+- [ ] On top of Wave 1, add kernel `dns/resolver/` and domain `dns/resolution*` and `dns/request_ids*`. Replace DNS query peers with `TestProbe` and drive the real kernel mailbox, timers, and waiter table.
+- [ ] Pass all 22 `AsyncDnsResolverSpec` cases, `dns_resolution.qnt` and `dns_request_ids.qnt` MBT, and candidate, failover, and ID Lean theorems. Verify by query count that two requesters for the same key start one resolution and a retry after failure starts a new one.
+- [ ] Check uppercase candidates, trailing dots, duplicate search domains, invalid or zoned numeric IPs, and dual-family completion order against upstream observations. Bring any compatibility boundary differences to design review with reproduction results.
 
-### Wave 3 · DNS ワイヤ形式と TCP クライアント
+### Wave 3 · DNS wire format and TCP client
 
-- [ ] Wave 1 と #1756 の IO 共通基盤・TCP 実装を前提とする。#1756 の `Connect`・`Connected`・`Register`、`Write`・`Received`、失敗と close の通知を利用できることを確認する。
-- [ ] kernel のワイヤ形式と `dns/client/tcp_dns_client.rs`、domain の `dns/tcp_frame*` を実装する。`TcpDnsClientSpec` の 8 ケース、`dns_tcp_client.qnt` の MBT、フレーム長の Lean 定理を通す。既存 `MessageSpec` と `DomainNameSpec`、圧縮ポインターの CNAME・SRV fixture も通す。
-- [ ] 受信分割をまたいで 2 フレームを送るループバック試験を行い、一接続で 2 応答が順序どおりに届くことを確認する。
+- [ ] Depends on Wave 1 and the shared IO infrastructure and TCP implementation from #1756. Confirm availability of `Connect`, `Connected`, `Register`, `Write`, `Received`, failure, and close notifications from #1756.
+- [ ] Implement kernel wire format, `dns/client/tcp_dns_client.rs`, and domain `dns/tcp_frame*`. Pass all 8 `TcpDnsClientSpec` cases, `dns_tcp_client.qnt` MBT, and frame-length Lean theorems. Keep existing `MessageSpec`, `DomainNameSpec`, and compressed-pointer CNAME/SRV fixtures green.
+- [ ] Run a loopback test sending 2 frames across split reads and confirm both responses arrive in order over one connection.
 
-### Wave 4 · UDP クライアントと TCP フォールバック
+### Wave 4 · UDP client and TCP fallback
 
-- [ ] Wave 2・3 と #1757 の UDP 実装を前提とする。#1757 は #1756 の IO 共通基盤を使う。`Bind`・`Bound`、`Send`・`Received`（送信元付き）、失敗通知と `Unbind` を利用できることを確認する。
-- [ ] kernel の `dns/client/dns_client.rs` と関連メッセージ、domain の `dns/exchange*` を追加する。`DnsClientSpec` の 7 ケース、`dns_client.qnt` の MBT、UDP 照合・TC 判定の Lean 定理を通す。
-- [ ] 実経路で通常の UDP と TC→TCP を一件ずつ送り、通常は TCP 接続 0、TC では同じ宛先への TCP 接続 1 と返信 1 を確認する。異なる送信元・古い世代・bind 前の stash・shutdown を負の対照に入れる。
+- [ ] Depends on Waves 2 and 3 plus the UDP implementation from #1757 (which builds on #1756 shared IO). Confirm availability of `Bind`, `Bound`, `Send`, `Received` (with sender), failure notices, and `Unbind`.
+- [ ] Add kernel `dns/client/dns_client.rs`, related messages, and domain `dns/exchange*`. Pass all 7 `DnsClientSpec` cases, `dns_client.qnt` MBT, and UDP matching and TC decision Lean theorems.
+- [ ] Send one normal UDP query and one TC-to-TCP fallback over the real path, verifying 0 TCP connections for normal UDP and 1 TCP connection plus 1 reply for TC. Include mismatched source, stale generation, pre-bind stash, and shutdown as negative controls.
 
-### Wave 5 · 既定の ID 生成器
+### Wave 5 · Default ID generator
 
-- [ ] main から独立して、std adaptor の `src/id/` を実装する。`RandomIdGenerator` の既存の生成器に EnhancedDoubleHash の状態を追加する。符号付き 64 ビットの JVM 算術を wrap する演算で写し、既存の OS 乱数で初期化する。生成器の更新とシード取得の失敗を区別する。 [原典 `dns/IdGenerator.scala:69–93`][id-generator]
-- [ ] `dns_id_generator.qnt` と MBT、固定 seed の原典列との照合、現行 `IdGeneratorSpec` の 2 ケースを通す。複数の呼出し元で共有しても一回の draw で状態更新は一回になることを確認する。リゾルバ側の予約を証明する Wave 2 と合わせ、乱数の安全性に関する主張は試験の合格範囲に含めない。
+- [ ] Independently of other waves from `main`, implement `src/id/` in the std adaptor. Add `EnhancedDoubleHash` state to the existing `RandomIdGenerator`. Mirror signed 64-bit JVM wrapping arithmetic and initialize from the existing OS RNG. Distinguish generator update failures from seed acquisition failures. [Upstream `dns/IdGenerator.scala:69-93`][id-generator]
+- [ ] Pass `dns_id_generator.qnt` and MBT, fixed-seed comparison against upstream output sequences, and the 2 existing `IdGeneratorSpec` cases. Confirm shared callers advance state once per draw. Together with Wave 2's reservation proofs, exclude cryptographic randomness claims from test pass criteria.
 
-### Wave 6 · 拡張と std・Tokio の統合
+### Wave 6 · Extension and std/Tokio integration
 
-- [ ] Wave 4・5、#1756・#1757 の両 adaptor、#1511 の既定ディスパッチャーを前提とする。kernel の `dns.rs`・`dns/extension*`・`dns/provider/`・`dns/dispatch/`、バンドルの合成、統合試験を追加する。
-- [ ] [オーナー判断が要る論点とエスカレーション論点](#オーナー判断が要る論点とエスカレーション論点)で確定したプロバイダー選択を起動の試験に含める。公開の `IO(Dns)` から `Resolve`・`cached` と名前付き拡張を試し、`AsyncDnsManagerSpec` の 2 ケース、`AsyncDnsResolverIntegrationSpec` の 14 ケース、`dns_extension.qnt` の MBT を検証する。std の既定ビルドと `--features tokio` の実行で同じ DNS fixture を使う。
-- [ ] キャッシュヒットで DNS 送信 0 件、同一名の拡張再取得で actor の増加 0、stop 後の timer・socket 残存 0 を確認する。55 ケースすべての対応と結果を台帳に記録し、32 ケースの既存スイートを再実行する。
+- [ ] Depends on Waves 4 and 5, both adaptors from #1756 and #1757, and default dispatchers from #1511. Add kernel `dns.rs`, `dns/extension*`, `dns/provider/`, `dns/dispatch/`, bundle composition, and integration tests.
+- [ ] Include the provider selection decided under [Owner decisions and escalation items](#owner-decisions-and-escalation-items) in startup tests. Exercise `Resolve`, `cached`, and named extensions through public `IO(Dns)`, and verify the 2 `AsyncDnsManagerSpec` cases, 14 `AsyncDnsResolverIntegrationSpec` cases, and `dns_extension.qnt` MBT. Run the same DNS fixture under both the default std build and `--features tokio`.
+- [ ] Confirm 0 DNS sends on cache hits, 0 extra actors on repeated lookup of the same named extension, and 0 leftover timers or sockets after stop. Record all 55 case mappings and results in the ledger and re-run the 32 existing cases.
 
 [pekko-io]: https://github.com/apache/pekko/tree/9fbd2283b1cf701c90a1223bf621942c191db61f/actor/src/main/scala/org/apache/pekko/io/
 [pekko-specs]: https://github.com/apache/pekko/tree/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/scala/org/apache/pekko/io/

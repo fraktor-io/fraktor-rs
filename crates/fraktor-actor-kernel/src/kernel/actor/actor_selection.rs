@@ -271,7 +271,7 @@ impl ActorSelection {
   /// address; a local anchor's path already carries the system's own
   /// address, which is that default address for a local provider.
   pub fn to_serialization_format(&self) -> String {
-    let mut builder = self.original_anchor().path().to_string();
+    let mut builder = self.anchor().path().to_string();
     if !self.inner.elements.is_empty() {
       if !builder.ends_with('/') {
         builder.push('/');
@@ -281,18 +281,6 @@ impl ActorSelection {
     builder
   }
 
-  /// Returns the anchor the original would hold: Pekko's
-  /// `rootGuardianAt` answers dead letters for a path under another root,
-  /// where this port keeps the local root guardian and sends to dead letters
-  /// when the roots differ.
-  fn original_anchor(&self) -> &ActorRef {
-    if self.inner.path.root() == self.anchor().path().root() {
-      self.anchor()
-    } else {
-      &self.inner.carrier
-    }
-  }
-
   fn elements_string(&self) -> String {
     self.inner.elements.iter().map(SelectionPathElement::as_str).collect::<Vec<_>>().join("/")
   }
@@ -300,16 +288,11 @@ impl ActorSelection {
   /// Sends an already-boxed `message` to the actor(s) this selection resolves
   /// to, naming `sender` as the sender.
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
-    if self.inner.path.root() != self.anchor().path().root() {
-      let root_path = ActorPath::from_root(self.inner.path.root().clone());
-      self.post_unresolved(root_path, self.inner.elements.clone(), message, sender, false);
-      return;
-    }
     if self.inner.elements.is_empty() {
       self.anchor().send_message(message, sender);
       return;
     }
-    if self.anchor().is_empty_local() {
+    if self.anchor().is_empty_local() && !self.anchor().is_dead_letters() {
       self.post_unresolved(self.anchor().path(), Vec::new(), message, sender, false);
       return;
     }
@@ -512,7 +495,7 @@ impl Hash for ActorSelection {
 /// `#<uid>` appears only when the anchor names an incarnation.
 impl fmt::Display for ActorSelection {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let anchor = self.original_anchor();
+    let anchor = self.anchor();
     write!(f, "ActorSelection[Anchor({}", anchor.path())?;
     if anchor.uid() != UNDEFINED_UID {
       write!(f, "#{}", anchor.uid())?;

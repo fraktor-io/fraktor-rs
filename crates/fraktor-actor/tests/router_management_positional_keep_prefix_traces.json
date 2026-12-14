@@ -1,0 +1,3 @@
+{
+"positionalKeepPrefixTest":[{"action":"initPositional","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"mode":{"tag":"PositionalKeepPrefix","value":{"#tup":[]}},"routees":["A","B"],"stopped":{"#set":[]}}},{"action":"addA","pool":{"headAlive":true,"lastAbandoned":{"#set":[]},"mode":{"tag":"PositionalKeepPrefix","value":{"#tup":[]}},"routees":["A","B","A"],"stopped":{"#set":[]}}},{"action":"shrinkOne","pool":{"headAlive":true,"lastAbandoned":{"#set":["A"]},"mode":{"tag":"PositionalKeepPrefix","value":{"#tup":[]}},"routees":["A","B"],"stopped":{"#set":[]}}}]
+}

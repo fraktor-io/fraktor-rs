@@ -33,15 +33,19 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::PoolKind;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::RouterConfig;
+use crate::kernel::actor::SuppressedDeadLetter;
+use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
 // The traces ask, which only the blocking waits' build offers.
+mod selection_anchor_mbt_test;
 #[cfg(feature = "blocking-api")]
 mod selection_cellless_anchor_mbt_test;
 #[cfg(feature = "test-support")]
@@ -192,8 +196,43 @@ fn a_selection_under_another_root_is_anchored_at_dead_letters_as_in_the_original
   let foreign = ActorPath::from_string("pekko://OtherSystem/user/c2").expect("a valid path");
   let selection = fixture.system.actor_selection(&foreign);
 
+  assert_eq!(selection.anchor(), &fixture.system.dead_letters());
+  assert_eq!(selection, ActorSelection::from_path(fixture.system.dead_letters(), "user/c2"));
   assert_eq!(selection.to_serialization_format(), "pekko://ActorSelectionSpec/deadLetters/user/c2");
   assert_eq!(selection.to_string(), "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/user/c2)]");
+}
+
+#[test]
+fn actor_selection_from_string_anchors_unparseable_and_foreign_addresses_at_dead_letters() {
+  let fixture = Fixture::new();
+  let dead = fixture.system.dead_letters();
+  let expected_empty = ActorSelection::from_path(dead.clone(), "");
+
+  for input in [
+    "pekko://sys~tem@host:2552",
+    "pekko://sys\u{00A1}tem@host:2552",
+    "pekko://host.a1",
+    "pekko://system@1a:2552",
+    "pekko://system@1.2.3.4:2552",
+    "pekko://",
+    "pekko:///user/a",
+    "pekko://sys:2552",
+    "pekko://sys@host",
+    "a b",
+  ] {
+    let selection = fixture.system.actor_selection_from_string(input);
+    assert_eq!(selection.anchor(), &dead, "anchor mismatch for {input}");
+    assert_eq!(selection, expected_empty, "selection mismatch for {input}");
+    assert_eq!(
+      selection.to_string(),
+      "ActorSelection[Anchor(pekko://ActorSelectionSpec/deadLetters), Path(/)]",
+      "Display mismatch for {input}"
+    );
+  }
+
+  let local = fixture.system.actor_selection_from_string("pekko://ActorSelectionSpec/user/c2");
+  assert_eq!(local, fixture.system.actor_selection(&fixture.c2.path()));
+  assert_eq!(local.anchor().path().to_string_without_address(), "/");
 }
 
 #[test]
@@ -652,6 +691,47 @@ fn a_selection_from_a_path_that_resolved_to_no_actor_reaches_dead_letters_instea
   assert!(seen.lock().is_empty(), "an actor got a message through a missing anchor: {:?}", seen.lock());
   assert_eq!(*generations.dead.lock(), ["/user/p/missing", "/user/p/missing"]);
 }
+
+#[test]
+fn empty_local_anchor_with_elements_preserves_dead_letter_and_suppressed_recipient() {
+  struct SuppressedRecorder {
+    recipients: Arc<spin::Mutex<Vec<String>>>,
+  }
+  impl Actor for SuppressedRecorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
+        self.recipients.lock().push(suppressed.recipient().path().to_string_without_address());
+      }
+      Ok(())
+    }
+  }
+
+  let mut generations = Generations::new();
+  let suppressed_recipients = Arc::new(spin::Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&suppressed_recipients);
+  let suppressed_recorder =
+    generations.system.actor_of(Props::new(move || SuppressedRecorder { recipients: Arc::clone(&recorded) }));
+  assert!(
+    generations.system.event_stream().subscribe(Some(suppressed_recorder), EventClass::of::<SuppressedDeadLetter>()),
+    "the suppressed dead letter recorder subscribes"
+  );
+  generations.system.run_until_idle();
+
+  let seen = Arc::new(spin::Mutex::new(Vec::new()));
+  let (parent, _child) = spawn_family(&mut generations, &seen);
+  let missing = generations.system.resolve_actor_ref(&parent.path().with_child("missing"));
+
+  let selection = ActorSelection::from_path(missing.clone(), "child");
+  selection.tell(PoisonPill, parent.clone());
+  let inner_dead = DeadLetter::new("nested", parent.clone(), missing);
+  selection.tell(inner_dead, parent.clone());
+  selection.tell("ping", parent);
+  generations.system.run_until_idle();
+
+  assert!(seen.lock().is_empty(), "no actor should receive messages through a missing anchor");
+  assert_eq!(*suppressed_recipients.lock(), ["/user/p/missing"]);
+  assert_eq!(*generations.dead.lock(), ["/user/p/missing", "/user/p/missing"]);
+}
 #[cfg(feature = "blocking-api")]
 #[test]
 fn a_selection_from_an_ask_reply_address_completes_the_ask_with_the_selection_of_the_remaining_path() {
@@ -706,6 +786,53 @@ fn a_selection_from_dead_letters_with_a_non_empty_path_is_one_dead_letter_to_dea
   generations.send(&ActorSelection::from_path(dead_letters.clone(), "x"), &dead_letters);
 
   assert_eq!(*generations.dead.lock(), ["/deadLetters"]);
+}
+
+#[test]
+fn a_non_empty_dead_letter_selection_wraps_a_dead_letter_payload_in_an_outer_dead_letter() {
+  let mut generations = Generations::new();
+  let dead_letters = generations.system.dead_letters();
+  let actor_a = generations.system.actor_of_named(Props::new(|| NoOp), "actor-a").expect("actor-a starts");
+  let actor_b = generations.system.actor_of_named(Props::new(|| NoOp), "actor-b").expect("actor-b starts");
+  let actor_c = generations.system.actor_of_named(Props::new(|| NoOp), "actor-c").expect("actor-c starts");
+  generations.system.run_until_idle();
+
+  let letters: Arc<spin::Mutex<Vec<DeadLetter>>> = Arc::new(spin::Mutex::new(Vec::new()));
+  let recorded = Arc::clone(&letters);
+  let observer = generations.system.function_ref("deadLetterCapture", move |_, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      recorded.lock().push(letter.clone());
+    }
+  });
+  assert!(generations.system.event_stream().subscribe(Some(observer), EventClass::of::<DeadLetter>()));
+
+  let nested = DeadLetter::new("nested", actor_a.clone(), actor_b.clone());
+  ActorSelection::from_path(dead_letters.clone(), "child").tell(nested.clone(), actor_c.clone());
+  ActorSelection::from_path(dead_letters.clone(), "").tell(nested, actor_c.clone());
+  generations.system.run_until_idle();
+
+  let captured = letters.lock();
+  assert_eq!(captured.len(), 2, "expected outer DeadLetter for nonempty path and direct DeadLetter for empty path");
+
+  let nonempty = &captured[0];
+  assert_eq!(nonempty.sender(), &actor_c, "nonempty dead-letter selection must preserve the selection sender");
+  assert_eq!(nonempty.recipient(), &dead_letters, "nonempty dead-letter selection must target deadLetters");
+  let inner = nonempty
+    .message()
+    .downcast_ref::<DeadLetter>()
+    .expect("nonempty dead-letter selection must wrap the DeadLetter payload in an outer DeadLetter");
+  assert_eq!(inner.message().downcast_ref::<&str>(), Some(&"nested"));
+  assert_eq!(inner.sender(), &actor_a);
+  assert_eq!(inner.recipient(), &actor_b);
+
+  let empty = &captured[1];
+  assert_eq!(empty.sender(), &actor_a, "empty dead-letter selection must republish the original DeadLetter sender");
+  assert_eq!(
+    empty.recipient(),
+    &actor_b,
+    "empty dead-letter selection must republish the original DeadLetter recipient"
+  );
+  assert_eq!(empty.message().downcast_ref::<&str>(), Some(&"nested"));
 }
 
 #[test]

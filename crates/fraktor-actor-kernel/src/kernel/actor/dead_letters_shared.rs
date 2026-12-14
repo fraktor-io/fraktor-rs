@@ -31,6 +31,7 @@ use crate::kernel::actor::logging::EventSink;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
 use crate::kernel::actor::ActorIdentity;
+use crate::kernel::actor::ActorSelectionMessage;
 use crate::kernel::actor::DeadLetter;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
@@ -77,8 +78,12 @@ impl DeadLettersShared {
   ///
   /// Mirrors the `isSuppressed` knowledge Pekko's dead letter handling
   /// carries: a `Terminated` notice, the `PoisonPill` control message, and
-  /// the dead letter events themselves are never counted as fresh dead
-  /// letters. `Kill` has no place here: Pekko's `Kill` does not mix in
+  /// `SuppressedDeadLetter` are never counted as fresh dead letters.
+  /// `DeadLetter` itself does not mix in `DeadLetterSuppression`
+  /// (`ActorRef.scala:564`): `route_undeliverable` drops a `DeadLetter`
+  /// explicitly to prevent loops, while an `ActorSelectionMessage` carrying
+  /// a `DeadLetter` wraps it in an outer `DeadLetter` (`ActorRef.scala:675-685`).
+  /// `Kill` has no place here: Pekko's `Kill` does not mix in
   /// `DeadLetterSuppression` (`Actor.scala:61`), so an undeliverable `Kill`
   /// is published as a plain `DeadLetter`. The back-off supervisor's own
   /// timer messages, `StartChild` and `ResetRestartCount`, mix it in
@@ -88,7 +93,6 @@ impl DeadLettersShared {
     let mut suppression = BTreeSet::new();
     suppression.insert(TypeId::of::<Terminated>());
     suppression.insert(TypeId::of::<PoisonPill>());
-    suppression.insert(TypeId::of::<DeadLetter>());
     suppression.insert(TypeId::of::<SuppressedDeadLetter>());
     suppression.insert(TypeId::of::<StartChild>());
     suppression.insert(TypeId::of::<ResetRestartCount>());
@@ -207,36 +211,47 @@ impl DeadLettersShared {
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
     if let Some(dead) = message.downcast_ref::<DeadLetter>() {
       let dead = dead.clone();
-      if let Some(identify) = dead.message().downcast_ref::<Identify>() {
-        // A mailbox clean-up wraps the message it drains in a `DeadLetter`
-        // before handing it here; an `Identify` in it is still answered,
-        // from the dead letters handle, and not published.
-        Self::reply_identity(identify, dead.sender(), dead_letters);
+      if self.special_handle_at_dead_letters(dead.message(), dead.sender().clone(), dead_letters) {
         return;
       }
-      if self.is_suppressed(dead.message()) {
-        self.publish(SuppressedDeadLetter::from_message(
-          dead.message().clone(),
-          dead.sender().clone(),
-          dead_letters.clone(),
-        ));
-      } else {
-        self.publish_dead_letter(dead, dead_letters);
-      }
+      self.publish_dead_letter(dead, dead_letters);
       return;
     }
+    if self.special_handle_at_dead_letters(&message, sender.clone(), dead_letters) {
+      return;
+    }
+    self.publish_dead_letter(DeadLetter::from_message(message, sender, dead_letters.clone()), dead_letters);
+  }
+
+  /// Mirrors `EmptyLocalActorRef.specialHandle` (`ActorRef.scala:666-692`) as
+  /// invoked by `DeadLetterActorRef.!` (`ActorRef.scala:705-714`).
+  fn special_handle_at_dead_letters(&self, message: &Message, sender: ActorRef, dead_letters: &ActorRef) -> bool {
     if let Some(identify) = message.downcast_ref::<Identify>() {
-      // `DeadLetterActorRef.!` answers `Identify` itself instead of
-      // publishing it, so only the reply can reach the dead letters handle
-      // again, and an `ActorIdentity` is not an `Identify`.
       Self::reply_identity(identify, &sender, dead_letters);
-      return;
+      return true;
     }
-    if self.is_suppressed(&message) {
-      self.publish(SuppressedDeadLetter::from_message(message, sender, dead_letters.clone()));
-    } else {
-      self.publish_dead_letter(DeadLetter::from_message(message, sender, dead_letters.clone()), dead_letters);
+    if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
+      if let Some(identify) = selection.message().downcast_ref::<Identify>() {
+        if !selection.wildcard_fan_out() {
+          Self::reply_identity(identify, &sender, dead_letters);
+        }
+        return true;
+      }
+      if self.is_suppressed(selection.message()) {
+        self.publish(SuppressedDeadLetter::from_message(selection.message().clone(), sender, dead_letters.clone()));
+      } else {
+        self.publish_dead_letter(
+          DeadLetter::from_message(selection.message().clone(), sender, dead_letters.clone()),
+          dead_letters,
+        );
+      }
+      return true;
     }
+    if self.is_suppressed(message) {
+      self.publish(SuppressedDeadLetter::from_message(message.clone(), sender, dead_letters.clone()));
+      return true;
+    }
+    false
   }
 
   /// Routes a message whose selection resolved to nothing.

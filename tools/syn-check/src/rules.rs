@@ -3,6 +3,7 @@ use crate::rule::Rule;
 mod ambiguous_suffix;
 mod cfg_std_forbid;
 mod inline_qualified_path;
+pub(crate) mod internal_pub_fn;
 mod lock_callback;
 mod mod_file;
 mod module_examples;
@@ -29,6 +30,7 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(cfg_std_forbid::CfgStdForbid),
     Box::new(lock_callback::LockCallback),
     Box::new(inline_qualified_path::InlineQualifiedPath),
+    Box::new(internal_pub_fn::InternalPubFn),
     Box::new(tell_self_sender::TellSelfSender),
   ]
 }
