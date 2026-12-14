@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ WHITELIST_DOC_LAYERS: tuple[str, ...] = ("common", "user", "dev")
 WHITELIST_STATIC_DIRS: tuple[str, ...] = ("assets",)
 JA_NAV_LABELS: dict[str, str] = {"Home": "ホーム"}
 
-INLINE_LINK_RE = re.compile(r'(\[[^\]]+\]\()([^)\s#]+?)(#[^)\s]+)?(\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?(\))')
+INLINE_LINK_RE = re.compile(r'(\[[^\]]+\]\(<?)([^)\s>#]+?)(#[^)\s>]+)?(>?(?:\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?\))')
 REF_LINK_DEF_RE = re.compile(
     r'^([ \t]{0,3}\[[^\]]+\]:[ \t]*<?)([^\s>#]+?)(#[^\s>]+)?(>?(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?[ \t]*)$',
     re.MULTILINE,
@@ -87,35 +88,30 @@ def _rewrite_link_target(target: str, rel_dir: Path, lang: str) -> str | None:
 
 
 def _rewrite_prose_segment(segment: str, rel_dir: Path, lang: str) -> str:
-    def replace_inline(match: re.Match[str]) -> str:
-        prefix, target, anchor, title, suffix = match.groups()
-        rewritten = _rewrite_link_target(target, rel_dir, lang)
-        if rewritten is None:
-            return match.group(0)
-        return f"{prefix}{rewritten}{anchor or ''}{title or ''}{suffix}"
-
-    def replace_ref(match: re.Match[str]) -> str:
+    def replace_link(match: re.Match[str]) -> str:
         prefix, target, anchor, suffix = match.groups()
         rewritten = _rewrite_link_target(target, rel_dir, lang)
         if rewritten is None:
             return match.group(0)
         return f"{prefix}{rewritten}{anchor or ''}{suffix}"
 
-    updated = INLINE_LINK_RE.sub(replace_inline, segment)
-    return REF_LINK_DEF_RE.sub(replace_ref, updated)
+    updated = INLINE_LINK_RE.sub(replace_link, segment)
+    return REF_LINK_DEF_RE.sub(replace_link, updated)
 
 
 def _rewrite_line_outside_inline_code(line: str, rel_dir: Path, lang: str) -> str:
-    out: list[str] = []
-    pos = 0
-    for match in INLINE_CODE_RE.finditer(line):
-        if match.start() > pos:
-            out.append(_rewrite_prose_segment(line[pos : match.start()], rel_dir, lang))
-        out.append(match.group(0))
-        pos = match.end()
-    if pos < len(line):
-        out.append(_rewrite_prose_segment(line[pos:], rel_dir, lang))
-    return "".join(out)
+    spans: list[str] = []
+
+    def mask_code(match: re.Match[str]) -> str:
+        token = f"\x00CODE{len(spans)}\x00"
+        spans.append(match.group(0))
+        return token
+
+    masked = INLINE_CODE_RE.sub(mask_code, line)
+    rewritten = _rewrite_prose_segment(masked, rel_dir, lang)
+    for idx, original in enumerate(spans):
+        rewritten = rewritten.replace(f"\x00CODE{idx}\x00", original)
+    return rewritten
 
 
 def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
@@ -180,6 +176,13 @@ def render_locale_config(base_config_text: str, lang: str) -> str:
     return rendered
 
 
+def _assert_safe_source_path(path: Path, resolved_docs_root: Path) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to stage symlinked source path: {path}")
+    if not path.resolve().is_relative_to(resolved_docs_root):
+        raise ValueError(f"Refusing to stage source path outside docs root: {path}")
+
+
 def stage_locale_docs(docs_src: Path, docs_dst: Path, lang: str) -> list[Path]:
     """Stage only whitelisted files from `docs_src` into `docs_dst` for `lang`."""
     if lang not in ("en", "ja"):
@@ -188,9 +191,13 @@ def stage_locale_docs(docs_src: Path, docs_dst: Path, lang: str) -> list[Path]:
         shutil.rmtree(docs_dst)
     docs_dst.mkdir(parents=True, exist_ok=True)
 
+    resolved_docs_root = docs_src.resolve()
     staged: list[Path] = []
     index_name = "index.md" if lang == "en" else "index.ja.md"
     src_index = docs_src / index_name
+    if not src_index.exists() and not src_index.is_symlink():
+        raise FileNotFoundError(f"Missing required landing page: {src_index}")
+    _assert_safe_source_path(src_index, resolved_docs_root)
     if not src_index.is_file():
         raise FileNotFoundError(f"Missing required landing page: {src_index}")
 
@@ -200,10 +207,14 @@ def stage_locale_docs(docs_src: Path, docs_dst: Path, lang: str) -> list[Path]:
 
     for layer in WHITELIST_DOC_LAYERS:
         src_layer = docs_src / layer
+        if not src_layer.exists() and not src_layer.is_symlink():
+            continue
+        _assert_safe_source_path(src_layer, resolved_docs_root)
         if not src_layer.is_dir():
             continue
         dst_layer = docs_dst / layer
         for src_file in sorted(src_layer.rglob("*")):
+            _assert_safe_source_path(src_file, resolved_docs_root)
             if not src_file.is_file():
                 continue
             rel_sub = src_file.relative_to(src_layer)
@@ -226,9 +237,13 @@ def stage_locale_docs(docs_src: Path, docs_dst: Path, lang: str) -> list[Path]:
 
     for static_dir in WHITELIST_STATIC_DIRS:
         src_static = docs_src / static_dir
+        if not src_static.exists() and not src_static.is_symlink():
+            continue
+        _assert_safe_source_path(src_static, resolved_docs_root)
         if not src_static.is_dir():
             continue
         for asset in sorted(src_static.rglob("*")):
+            _assert_safe_source_path(asset, resolved_docs_root)
             if not asset.is_file():
                 continue
             rel_asset = asset.relative_to(docs_src)
@@ -250,11 +265,18 @@ def mount_api_docs(api_src: Path, site_out: Path) -> None:
     shutil.copytree(api_src, api_dst)
 
 
+def _resolve_executable(executable: str) -> str:
+    if os.sep in executable or (os.altsep is not None and os.altsep in executable):
+        return str(Path(executable).resolve())
+    return executable
+
+
 def run_zensical_build(zensical_bin: str, config_file: Path) -> None:
     """Execute `zensical build --clean` for a staged locale directory."""
     resolved_config = config_file.resolve()
+    resolved_bin = _resolve_executable(zensical_bin)
     subprocess.run(
-        [zensical_bin, "build", "--clean", "-f", str(resolved_config)], cwd=resolved_config.parent, check=True
+        [resolved_bin, "build", "--clean", "-f", str(resolved_config)], cwd=resolved_config.parent, check=True
     )
 
 

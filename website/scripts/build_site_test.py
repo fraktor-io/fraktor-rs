@@ -141,6 +141,25 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
             "After fence [次へ](next.md).\n",
         )
 
+    def test_rewrites_angle_wrapped_destinations_and_code_in_link_labels(self) -> None:
+        en_text = (
+            "[Home](<index.ja.md>)\n"
+            '[Use `ActorRef`](<guide.ja.md#api> "API Guide")\n'
+            "Keep ``[Use `ActorRef`](guide.ja.md)`` literal.\n"
+        )
+        self.assertEqual(
+            build_site.rewrite_markdown_links(en_text, Path("user"), "en"),
+            "[Home](</ja/user/>)\n"
+            '[Use `ActorRef`](</ja/user/guide/#api> "API Guide")\n'
+            "Keep ``[Use `ActorRef`](guide.ja.md)`` literal.\n",
+        )
+
+        ja_text = "[`ActorRef` ガイド](guide.ja.md#intro) and [Home](<../index.ja.md>)\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(ja_text, Path("user"), "ja"),
+            "[`ActorRef` ガイド](guide.md#intro) and [Home](<../index.md>)\n",
+        )
+
 
 class LocaleConfigTests(unittest.TestCase):
     def test_render_locale_config_sets_ja_url_language_and_nav(self) -> None:
@@ -208,6 +227,48 @@ class WhitelistStagingTests(unittest.TestCase):
                     )
             finally:
                 os.chdir(previous_cwd)
+
+    def test_run_zensical_build_resolves_relative_executable_path_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rel_dir = root / "work" / "en"
+            rel_dir.mkdir(parents=True)
+            cfg = rel_dir / "zensical.toml"
+            cfg.write_text(BASE_CONFIG, encoding="utf-8")
+            venv_bin = root / ".venv" / "bin"
+            venv_bin.mkdir(parents=True)
+            fake_bin = venv_bin / "zensical"
+            fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            previous_cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch.object(build_site.subprocess, "run") as run_mock:
+                    build_site.run_zensical_build(".venv/bin/zensical", Path("work/en/zensical.toml"))
+                    expected_cfg = cfg.resolve()
+                    run_mock.assert_called_once_with(
+                        [str(fake_bin.resolve()), "build", "--clean", "-f", str(expected_cfg)],
+                        cwd=expected_cfg.parent,
+                        check=True,
+                    )
+            finally:
+                os.chdir(previous_cwd)
+
+    def test_stage_locale_docs_rejects_source_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outside = root / "repo-docs"
+            outside.mkdir()
+            secret = outside / "internal.md"
+            secret.write_text("SECRET_INTERNAL_DOC\n", encoding="utf-8")
+
+            docs_src = root / "docs"
+            (docs_src / "assets").mkdir(parents=True)
+            (docs_src / "index.md").write_text("# Home\n", encoding="utf-8")
+            (docs_src / "assets" / "leak.txt").symlink_to(secret)
+
+            with self.assertRaises(ValueError):
+                build_site.stage_locale_docs(docs_src, root / "staged", "en")
 
     def test_mount_api_docs_copies_into_api_subdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
