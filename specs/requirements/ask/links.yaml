@@ -946,7 +946,7 @@ gaps:
   - id: GAP-ASK-007
     kind: negative-control-gap
     ears_ids: [EARS-ASK-013]
-    issue: "#2590"
+    issue: "#129"
     note: >-
       ask_pipe_timeout.qnt:129-134 の terminateThenExpireTest は、終了が先なら
       Expire 後も Pending で失敗配送が0件のまま、後続の応答が各 pipeTo 宛先に1件届くことを確かめる。
@@ -960,7 +960,7 @@ gaps:
   - id: GAP-ASK-008
     kind: negative-control-gap
     ears_ids: [EARS-ASK-011]
-    issue: "#2593"
+    issue: "#130"
     note: >-
       temporary_reply.qnt:513-517 の askStopAfterReplyTest は、監視登録済みの通常 ask が
       Reply で完了すると通知が1件になることを確かめる。ask_future_test.rs:460-469 は

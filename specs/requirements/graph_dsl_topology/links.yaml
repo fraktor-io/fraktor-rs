@@ -379,6 +379,6 @@ source_cases:
 gaps:
 - id: GAP-GDT-001
   kind: missing-in-quint
-  issue: '#1891'
+  issue: '#74'
   note: 原典 GraphDSLCompileSpec:138 の pending（cycle detection）および複雑な型コンパイル境界ケースは段 5B
     で追跡する

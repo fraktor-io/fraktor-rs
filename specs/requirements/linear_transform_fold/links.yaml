@@ -692,8 +692,8 @@ source_cases:
   - SCN-SLT-001
 gaps:
 - id: GAP-SLT-001
-  issue: '#1893'
+  issue: '#75'
   reason: Source.future を用いる FlowCompileSpec ケースは段 6（#1893）で解決する
 - id: GAP-SLT-002
-  issue: '#1895'
+  issue: '#76'
   reason: splitWhen/groupBy を用いる FlowSpec ケースは段 7（#1895）で解決する

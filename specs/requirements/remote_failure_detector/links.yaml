@@ -403,7 +403,7 @@ source_cases:
   - GAP-RFD-001
 gaps:
 - id: GAP-RFD-001
-  issue: '#179'
+  issue: '#1'
   reason: '段 3 の #179 で原典 Spec を移植し、時計とタイマを差し替えた RemoteWatcher の実経路 MBT と負の対照を作る。 複数アドレスの監視に加え、最後の解除の直後に同じアドレスを監視し直して、解除前の
     ExpectedFirstHeartbeat が新しい監視を開始しうる経路を扱う。再接続の後の再切断で AddressTerminated を再び通知する原典ケースは、通知を見るシナリオと
     Quint の run が無いので、この GAP で扱う。'
@@ -418,7 +418,7 @@ gaps:
   - EARS-RFD-008
   - EARS-RFD-009
 - id: GAP-RFD-002
-  issue: '#179'
+  issue: '#1'
   reason: このモデルでは2標本と1つの閾値で判定の境界を確かめる。原典の Double の φ 値、標本数全域での統計、数値範囲の扱いは段 3 の数値試験と Lean 4 で検証する。
   ears_ids:
   - EARS-RFD-003

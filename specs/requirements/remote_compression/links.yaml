@@ -226,7 +226,7 @@ source_cases:
   - GAP-RCP-001
 gaps:
 - id: GAP-RCP-001
-  issue: '#179'
+  issue: '#1'
   reason: CompressionTableSpec と OutboundCompressionSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-compression*.json に登録した。HandshakeShouldDropCompressionTableSpec は実 ActorSystem の再起動を要するため段 6 で移植し、#179 で追跡する。
   ears_ids:
   - EARS-RCP-001

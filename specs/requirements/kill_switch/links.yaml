@@ -312,9 +312,9 @@ source_cases:
 gaps:
 - id: GAP-SKS-001
   kind: unported-stage8
-  issue: '#1896'
+  issue: '#77'
   note: 原典で pending のケース。Rust でも ignore する。
 - id: GAP-SKS-002
   kind: unported-stage8
-  issue: '#2504'
+  issue: '#77'
   note: フローを実体化したときの戻り値として、フローを作った共有 switch を取得するケース。

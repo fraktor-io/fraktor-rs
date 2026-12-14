@@ -40,20 +40,40 @@ class Gh:
         return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
+GH_NOT_FOUND = "GraphQL: Could not resolve to "
+
+
+def view_state(gh, kind: str, number: str) -> str | None:
+    """issue か PR の状態。リポジトリに無い番号なら None。gh のそれ以外の失敗は検査を止める。"""
+    try:
+        return json.loads(gh(kind, "view", number, "--json", "state"))["state"]
+    except subprocess.CalledProcessError as error:
+        if GH_NOT_FOUND in (error.stderr or ""):
+            return None
+        raise
+
+
 def closed_references(repo: Path, gh) -> list[str]:
-    """閉じた PR を名指しする除外と、閉じた issue を指す GAP。"""
+    """閉じた PR を名指しする除外と、閉じた issue を指す GAP。どちらも番号がリポジトリに無ければ報告する。"""
     problems = []
     for exclusion in load_exclusions(Tree(repo)):
-        state = json.loads(gh("pr", "view", str(exclusion.get("pr")), "--json", "state"))["state"]
-        if state != "OPEN":
-            problems.append(f"trace-exclusions.yaml の PR #{exclusion.get('pr')} は {state}。除外を消す")
+        number = str(exclusion.get("pr"))
+        state = view_state(gh, "pr", number)
+        if state is None:
+            problems.append(f"trace-exclusions.yaml の PR #{number} はリポジトリに存在しない。除外を直す")
+        elif state != "OPEN":
+            problems.append(f"trace-exclusions.yaml の PR #{number} は {state}。除外を消す")
     for ctx in rt.contexts(Tree(repo)):
         for gap_id, gap in ctx.gaps.items():
             number = str(gap.get("issue") or "").lstrip("#")
             if not number.isdigit():
                 continue
-            state = json.loads(gh("issue", "view", number, "--json", "state"))["state"]
-            if state != "OPEN":
+            state = view_state(gh, "issue", number)
+            if state is None:
+                problems.append(
+                    f"{ctx.domain.name} の {gap_id} の issue #{number} はリポジトリに存在しない。今の issue に結び直す"
+                )
+            elif state != "OPEN":
                 problems.append(f"{ctx.domain.name} の {gap_id} の issue #{number} は {state}。結びを直して GAP を外す")
     return problems
 

@@ -633,12 +633,12 @@ source_cases:
   - SCN-RHS-008
 gaps:
 - id: GAP-RHS-003
-  issue: '#2569'
+  issue: '#121'
   reason: 隔離済みの相手が HandshakeReq を再送した場合の登録と応答は段 1B の一時差で、段 2 で Pekko を実行して照合する。
   ears_ids:
   - EARS-RHS-007
 - id: GAP-RHS-001
-  issue: '#179'
+  issue: '#1'
   reason: OutboundHandshakeSpec と InboundHandshakeSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-handshake*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と隔離台帳・多ノード経路の接続を段 2 と
   ears_ids:
   - EARS-RHS-003

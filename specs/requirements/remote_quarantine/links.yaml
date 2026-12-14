@@ -293,7 +293,7 @@ source_cases:
   - SCN-RQU-006
 gaps:
 - id: GAP-RQU-001
-  issue: '#179'
+  issue: '#1'
   reason: 'HarmlessQuarantineSpec, state-machine quarantine lifecycle, and 1:1 real-path MBT replays with negative controls were implemented in Stage 2a (#265). Multi-node transport integration, ActorRefResolveCache reuse, and resource-owning send-queue/timer cleanup (EARS-RQU-009) remain tracked under #179.'
   ears_ids:
   - EARS-RQU-002

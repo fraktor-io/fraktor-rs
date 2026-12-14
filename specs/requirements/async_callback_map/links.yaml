@@ -943,9 +943,9 @@ source_cases:
 gaps:
 - id: GAP-SAM-001
   kind: unported-stage6
-  issue: '#1893'
+  issue: '#75'
   note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6B で実施
 - id: GAP-SAM-002
   kind: cross-stage-dependency
-  issue: '#1898'
+  issue: '#78'
   note: EventFilter によるログ検証ケースは段 9（#1898）のログ基盤着地後に検証

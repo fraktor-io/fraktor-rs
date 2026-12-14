@@ -314,20 +314,20 @@ source_cases:
 gaps:
 - id: GAP-CIO-001
   kind: missing-in-quint
-  issue: '#1891'
+  issue: '#74'
   note: 原典 FlowInterleaveSpec:230 の pending（delayed failed 非決定レース）は段 5F で追跡する
 - id: GAP-CIO-002
   kind: missing-in-quint
-  issue: '#1893'
+  issue: '#75'
   note: FlowConcatSpec:156,:373,:376,:386 および GraphConcatSpec:150 の Source.future
     / FutureConcat 依存ケースは段 6（#1893）完了後に有効化する
 - id: GAP-CIO-003
   kind: missing-in-quint
-  issue: '#1896'
+  issue: '#77'
   note: FlowConcatSpec:29,:531 の KillSwitch 依存ケースは段 8（#1896）完了後に有効化する
 - id: GAP-CIO-004
   kind: missing-in-quint
-  issue: '#1891'
+  issue: '#74'
   note: >-
     FlowConcatSpec.scala:285-352 は JavaStreamConcat の最適化と正常終了・キャンセル・
     イテレータ例外での BaseStream.close を検証する。JVM 固有のため代替試験と除外の判断を追跡する。

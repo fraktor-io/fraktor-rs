@@ -172,5 +172,5 @@ source_cases:
 gaps:
 - id: GAP-BCF-001
   kind: missing-in-quint
-  issue: '#1891'
+  issue: '#74'
   note: Quint の終端モデルは materialized value を持たないため、bidi_flow_spec.rs の materialize_to_its_value と combine_materialization_values で検証する

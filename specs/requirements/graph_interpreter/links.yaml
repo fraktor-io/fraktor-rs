@@ -287,19 +287,19 @@ source_cases:
 
 gaps:
   - id: GAP-SGI-001
-    issue: "#179"
+    issue: "#1"
     reason: >-
       instrumentation_points_spec.rs の process_push_instrumentation_hook_observes_every_push_delivery は
       キュー経由と追従経由で push フックを検証する。台帳の条件付き除外に必要な push・pull 境界の
       tracing span/event の検証が残っている。
   - id: GAP-SGI-002
-    issue: "#179"
+    issue: "#1"
     reason: >-
       graph_stage_logic_spec.rs の emit_properly_after_empty_iterable は空イテレータ後の配送と完了を検証する。
       stage_lifecycle.qnt は保留中の配送と完了の順序を扱う。空イテレータ後の配送はモデル化されていない。
       readN の必要件数到達・早期完了・早期失敗と分割イテレータのケースの移植も残っている。
   - id: GAP-SGI-003
-    issue: "#179"
+    issue: "#1"
     reason: >-
       StageLogic の構築には push・pull に必要な StageContext がない。
       detect_missing_in_and_out_handlers はハンドラ未設定を確認する。原典の実体化時の診断、

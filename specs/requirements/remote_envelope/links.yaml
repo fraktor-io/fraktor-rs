@@ -327,14 +327,14 @@ source_cases:
   - SCN-REN-005
 gaps:
 - id: GAP-REN-001
-  issue: '#179'
+  issue: '#1'
   reason: EnvelopeBufferSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-envelope*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と Pekko JVM との往復の確認を
   ears_ids:
   - EARS-REN-003
   - EARS-REN-004
   - EARS-REN-006
 - id: GAP-REN-004
-  issue: '#2505'
+  issue: '#158'
   reason: 正しい制御メッセージを誤って拒む変異（必須キーの表を書き換える wrong_ack_layout）は、remote_envelope.qnt の不変条件が同じ表（requiredOuter）を使うので、定義を写し直さずに破れる不変条件を書けない。Apalache で [violation] を示せないので変異の fixture から外した（オーナー裁定、#2089）。正しい ACK などの受理は run protobufControlLayoutsTest と再生が受ける。拒否の誤りを見分ける不変条件を
   ears_ids:
   - EARS-REN-005
