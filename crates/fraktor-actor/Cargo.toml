@@ -6,6 +6,7 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 autotests = false
+exclude = ["**/*.qnt"]
 # The crate that defines the execution host symbol of the binary (design §2.8,
 # #999). Cargo refuses two packages with the same `links` in one graph, so
 # two versions or sources of this crate cannot both define it. `links` needs
