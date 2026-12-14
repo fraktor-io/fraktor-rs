@@ -604,8 +604,78 @@ fn empty_pool_adjust_pool_size_zero_and_negative_do_not_spawn_routees() {
 }
 
 #[test]
-fn adjust_pool_size_shrink_is_positional_and_preserves_prefix_duplicates() {
-  let mut system = new_system("PositionalShrinkDuplicates");
+fn adjust_pool_size_shrink_removes_all_matching_duplicates_and_stops_abandoned_child() {
+  let mut system = new_system("ShrinkDuplicatesStopsChild");
+  let counts = Arc::new(Mutex::new(BTreeMap::new()));
+  let stopped = Arc::new(Mutex::new(Vec::new()));
+
+  let router = system.actor_of(
+    Props::new({
+      let counts = Arc::clone(&counts);
+      let stopped = Arc::clone(&stopped);
+      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
+    })
+    .with_router(RouterConfig::new(PoolKind::RoundRobin, 2)),
+  );
+  let dead_letters = system.dead_letters();
+
+  let ask_init = router.ask(GetRoutees);
+  system.run_until_idle();
+  let initial = ask_init
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .clone();
+  assert_eq!(initial.routees().len(), 2);
+  let first = initial.routees()[0].clone();
+  let second = initial.routees()[1].clone();
+  let first_path = match &first {
+    | Routee::ActorRef(actor) => actor.path().to_string(),
+    | other => panic!("expected ActorRef routee, got {other:?}"),
+  };
+  let second_path = match &second {
+    | Routee::ActorRef(actor) => actor.path().to_string(),
+    | other => panic!("expected ActorRef routee, got {other:?}"),
+  };
+
+  // [A, B] -> [A, B, A]
+  router.tell(AddRoutee::new(first.clone()), dead_letters.clone());
+  let ask_dup = router.ask(GetRoutees);
+  system.run_until_idle();
+  let duplicated = ask_dup
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .clone();
+  assert_eq!(duplicated.routees(), &[first.clone(), second.clone(), first]);
+
+  // Pekko RoutedActorCell.scala:82-89, 206-214:
+  // AdjustPoolSize(-1) abandons the trailing [A], removeRoutees filters out
+  // every entry equal to A leaving [B], and stopIfChild stops A.
+  router.tell(AdjustPoolSize::new(-1), dead_letters.clone());
+  let ask_after = router.ask(GetRoutees);
+  system.run_until_idle();
+  let after = ask_after
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .clone();
+  assert_eq!(after.routees(), &[second]);
+  let stopped_paths = stopped.lock().unwrap().clone();
+  assert!(stopped_paths.contains(&first_path), "abandoned duplicate child A must stop: {stopped_paths:?}");
+  assert!(!stopped_paths.contains(&second_path), "remaining child B must stay alive: {stopped_paths:?}");
+
+  router.tell(42u32, dead_letters);
+  system.run_until_idle();
+  assert_eq!(counts.lock().unwrap().get(&second_path).copied(), Some(1));
+}
+
+#[test]
+fn adjust_pool_size_shrink_removes_all_copies_of_single_duplicated_child_and_keeps_head_alive() {
+  let mut system = new_system("ShrinkSingleDuplicatedChild");
   let counts = Arc::new(Mutex::new(BTreeMap::new()));
   let stopped = Arc::new(Mutex::new(Vec::new()));
 
@@ -629,9 +699,13 @@ fn adjust_pool_size_shrink_is_positional_and_preserves_prefix_duplicates() {
     .clone();
   assert_eq!(initial.routees().len(), 1);
   let child = initial.routees()[0].clone();
+  let child_path = match &child {
+    | Routee::ActorRef(actor) => actor.path().to_string(),
+    | other => panic!("expected ActorRef routee, got {other:?}"),
+  };
 
   router.tell(AddRoutee::new(child.clone()), dead_letters.clone());
-  router.tell(AddRoutee::new(child.clone()), dead_letters.clone());
+  router.tell(AddRoutee::new(child), dead_letters.clone());
   let ask_dup = router.ask(GetRoutees);
   system.run_until_idle();
   assert_eq!(
@@ -645,41 +719,69 @@ fn adjust_pool_size_shrink_is_positional_and_preserves_prefix_duplicates() {
     3
   );
 
-  // Positional shrink by 1 keeps 2 entries and does not stop or unwatch the still-kept child.
-  router.tell(AdjustPoolSize::new(-1), dead_letters.clone());
-  let ask_after_one = router.ask(GetRoutees);
+  // [A, A, A] shrunk by -1 abandons [A], removes every A leaving [], stops A,
+  // and does not stop the router head itself (removeRoutees unwatches A first).
+  router.tell(AdjustPoolSize::new(-1), dead_letters);
+  let ask_after = router.ask(GetRoutees);
   system.run_until_idle();
-  assert_eq!(
-    ask_after_one
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    2
-  );
-  assert!(stopped.lock().unwrap().is_empty(), "kept duplicate child must not be stopped");
+  let after = ask_after
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .clone();
+  assert!(after.routees().is_empty(), "all copies of A must be removed: {:?}", after.routees());
+  assert!(stopped.lock().unwrap().contains(&child_path), "abandoned child A must stop");
+}
 
-  // Shrinking further clamps at 1 and keeps the single remaining child alive.
-  router.tell(AdjustPoolSize::new(-10), dead_letters.clone());
-  let ask_clamped = router.ask(GetRoutees);
-  system.run_until_idle();
-  assert_eq!(
-    ask_clamped
-      .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
-      .unwrap()
-      .downcast_ref::<Routees>()
-      .unwrap()
-      .routees()
-      .len(),
-    1
-  );
-  assert!(stopped.lock().unwrap().is_empty(), "clamped remaining child must not be stopped");
+#[test]
+fn adjust_pool_size_shrink_removes_duplicate_external_routee_without_stopping_it() {
+  let mut system = new_system("ShrinkDuplicateExternalRoutee");
+  let counts = Arc::new(Mutex::new(BTreeMap::new()));
+  let stopped = Arc::new(Mutex::new(Vec::new()));
 
-  router.tell(42u32, dead_letters);
+  let external = system.actor_of(Props::new({
+    let counts = Arc::clone(&counts);
+    let stopped = Arc::clone(&stopped);
+    move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
+  }));
+  let external_path = external.path().to_string();
+  let external_routee = Routee::ActorRef(external);
+
+  let router = system.actor_of(
+    Props::new({
+      let counts = Arc::clone(&counts);
+      let stopped = Arc::clone(&stopped);
+      move || RecordingActor { counts: Arc::clone(&counts), stopped: Arc::clone(&stopped) }
+    })
+    .with_router(RouterConfig::new(PoolKind::RoundRobin, 1)),
+  );
+  let dead_letters = system.dead_letters();
+
+  let ask_init = router.ask(GetRoutees);
   system.run_until_idle();
-  assert_eq!(counts.lock().unwrap().values().sum::<usize>(), 1);
+  let child = ask_init
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .routees()[0]
+    .clone();
+
+  // [A] -> [A, E, E]
+  router.tell(AddRoutee::new(external_routee.clone()), dead_letters.clone());
+  router.tell(AddRoutee::new(external_routee), dead_letters.clone());
+  router.tell(AdjustPoolSize::new(-1), dead_letters);
+  let ask_after = router.ask(GetRoutees);
+  system.run_until_idle();
+  let after = ask_after
+    .try_await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(1)))
+    .unwrap()
+    .downcast_ref::<Routees>()
+    .unwrap()
+    .clone();
+  assert_eq!(after.routees(), &[child]);
+  assert!(!stopped.lock().unwrap().contains(&external_path), "external routee must not be stopped by stopIfChild");
 }
 
 // The first routees of a top-level pool are created in the user guardian's

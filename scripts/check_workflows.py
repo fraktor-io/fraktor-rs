@@ -27,6 +27,10 @@
   too or one listed as CI-only with the reason, and every cargo command of the
   job is among the calls of `check_pr.sh --all`, so a combination merge_group
   builds is built before the push (#1956, check_workflows_check_pr.py).
+- rust-cache-save-policy: every `Swatinem/rust-cache` step restricts saving to
+  `push` on `refs/heads/main` (or `save-if: false`) so pull_request and
+  merge_group runs restore warm base caches without uploading redundant per-PR
+  archives or hitting the 10 GiB Actions cache eviction cap (#230).
 
 These are the CI design bugs (type 3) of the shift-left classification of item 2226.
 """
@@ -204,6 +208,40 @@ def skipped_needs_violations(path: str, workflow: dict) -> list[Violation]:
     return found
 
 
+RUST_CACHE_SAVE_IF = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+
+
+def _normalize_expr(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return re.sub(r"\s+", " ", str(value).strip())
+
+
+def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violation]:
+    expected = _normalize_expr(RUST_CACHE_SAVE_IF)
+    found = []
+    for name, job in (workflow.get("jobs") or {}).items():
+        job = job or {}
+        for index, step in enumerate(job.get("steps") or []):
+            uses = str((step or {}).get("uses") or "").strip()
+            if not uses.lower().startswith("swatinem/rust-cache@"):
+                continue
+            step_with = step.get("with") if isinstance(step.get("with"), dict) else {}
+            save_if = step_with.get("save-if")
+            normalized = _normalize_expr(save_if) if save_if is not None else ""
+            if normalized not in (expected, "false"):
+                label = step.get("name") or f"steps[{index}]"
+                found.append(
+                    Violation(
+                        path,
+                        "rust-cache-save-policy",
+                        f"job `{name}` step `{label}` uses `{uses}` without `with.save-if: {RUST_CACHE_SAVE_IF}` "
+                        f"(or `false`); got {save_if!r}. Per-PR/merge_group cache uploads exceed the 8 GiB budget (#230).",
+                    )
+                )
+    return found
+
+
 def check_pr_violations(path: str, workflow: dict) -> list[Violation]:
     return check_workflows_check_pr.check_pr_violations(
         path, workflow, lambda rule, message: Violation(path, rule, message)
@@ -215,6 +253,7 @@ RULES = (
     bot_event_violations,
     windows_shell_violations,
     skipped_needs_violations,
+    rust_cache_save_policy_violations,
     check_pr_violations,
 )
 

@@ -32,6 +32,11 @@ if ! selected python; then
 fi
 
 if [ -z "$gates" ]; then
+  if command -v uv >/dev/null 2>&1; then
+    uv run python3 scripts/check_public_hygiene.py
+  else
+    python3 scripts/check_public_hygiene.py
+  fi
   echo "fast gates: no affected gates"
   exit 0
 fi
@@ -66,10 +71,16 @@ cleanup_manifest() {
 }
 trap cleanup_manifest EXIT
 
+needs_uv=0
+needs_yaml=0
+
 queue_task() {
   local gate="$1"
   local label="$2"
   shift 2
+  if [ "${1:-}" = "uv" ]; then
+    needs_uv=1
+  fi
   printf '%s\t%s' "$gate" "$label" >> "$task_manifest"
   local arg
   for arg in "$@"; do
@@ -78,7 +89,11 @@ queue_task() {
   printf '\n' >> "$task_manifest"
 }
 
-needs_yaml=0
+if command -v uv >/dev/null 2>&1; then
+  queue_task "public-hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
+else
+  queue_task "public-hygiene" "scripts/check_public_hygiene.py" python3 scripts/check_public_hygiene.py
+fi
 
 if selected public-api; then
   echo "==> Public API verification coverage"
@@ -138,10 +153,13 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
+  queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
 fi
 
 if [ -s "$task_manifest" ]; then
-  uv run python3 -c "pass"
+  if [ "$needs_uv" -eq 1 ]; then
+    uv run python3 -c "pass"
+  fi
   if [ "$needs_yaml" -eq 1 ]; then
     if ! uv run --with pyyaml python3 -c "import yaml" 2>/dev/null; then
       UV_OFFLINE=1 uv run --with pyyaml python3 -c "import yaml"

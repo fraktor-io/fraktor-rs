@@ -259,16 +259,15 @@ impl Actor for RouterHeadActor {
             let current_size = current.len();
             if current_size > 1 {
               let keep_len = current_size.saturating_sub(change.unsigned_abs() as usize).max(1);
-              let kept = current[..keep_len].to_vec();
               let abandon = &current[keep_len..];
-              routed.set_routees(kept.clone());
-              for (idx, routee) in abandon.iter().enumerate() {
-                if !kept.contains(routee) && !abandon[..idx].contains(routee) {
-                  if let Routee::ActorRef(actor_ref) = routee {
-                    context.unwatch(actor_ref);
-                  }
-                  stop_if_child(context, routee);
+              routed.remove_routees(abandon);
+              for routee in abandon {
+                if let Routee::ActorRef(actor_ref) = routee {
+                  context.unwatch(actor_ref);
                 }
+              }
+              for routee in abandon {
+                stop_if_child(context, routee);
               }
             }
           }

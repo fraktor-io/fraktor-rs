@@ -107,12 +107,11 @@ def shard_coverage(checked: list[list[str]], specs: list[str]) -> tuple[list[str
 
 
 def simulation_gaps(simulated: list[dict[str, int]], specs: list[str]) -> list[str]:
-    """The specs with a sample total other than 10000, or that a shard did not simulate (#2541)."""
+    """The specs not simulated with 10000 samples by exactly one shard."""
     return sorted(
         spec
         for spec in specs
-        if sum(counts.get(spec, 0) for counts in simulated) != 10000
-        or any(counts.get(spec, 0) == 0 for counts in simulated)
+        if [counts[spec] for counts in simulated if spec in counts] != [10000]
     )
 
 
@@ -302,15 +301,14 @@ class QuintCheckSpecsTest(unittest.TestCase):
         whole = self.check()
         self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
         self.assertEqual(sorted(self.groups(whole.stdout)), sorted(specs))
-        for samples in ([10000], [5000, 5000], [3334, 3333, 3333]):
-            shards = len(samples)
+        for shards in (1, 2, 3, 4):
             with self.subTest(shards=shards):
                 checked, simulated = self.shard_runs(shards)
                 self.assertEqual(shard_coverage(checked, specs), ([], []))
                 self.assertTrue(all(checked), checked)
                 self.assertEqual(simulation_gaps(simulated, specs), [])
-                for spec in specs:
-                    self.assertEqual([counts[spec] for counts in simulated], samples, spec)
+                for shard_checked, shard_simulated in zip(checked, simulated, strict=True):
+                    self.assertEqual(sorted(shard_simulated), sorted(shard_checked))
 
     def test_the_largest_specs_go_to_different_shards(self):
         specs = self.ranked_specs(5)
@@ -335,29 +333,21 @@ class QuintCheckSpecsTest(unittest.TestCase):
                 missing, repeated = shard_coverage(self.checked_by_shards(2, script=copy), specs)
                 self.assertEqual((missing, repeated), ([specs[0]], []) if mistake == "drops" else ([], [specs[0]]))
 
-    def test_a_shard_that_skips_or_changes_its_share_of_the_samples_is_caught(self):
+    def test_a_shard_that_changes_or_duplicates_samples_is_caught(self):
         specs = self.ranked_specs(4)
         source = SCRIPT.read_text()
-        allocation = "samples=$((10000 / shards + (shard <= 10000 % shards)))"
+        allocation = "samples=10000"
         broken = {
-            "own only": (
-                'for i in "${order[@]}"; do\n',
-                'for i in "${order[@]}"; do\n    [ "${roles[i]}" = own ] || continue\n',
-            ),
-            "short": (allocation, "samples=$((10000 / shards))"),
-            "rounded up": (allocation, "samples=$(((10000 + shards - 1) / shards))"),
+            "short": (allocation, "samples=9999"),
+            "over": (allocation, "samples=10001"),
         }
         for mistake, (old, new) in broken.items():
             with self.subTest(mistake=mistake):
                 self.assertEqual(source.count(old), 1)
-                copy = self.root / f"{mistake.replace(' ', '_')}.sh"
+                copy = self.root / f"{mistake}.sh"
                 copy.write_text(source.replace(old, new))
-                failed = []
-                _, simulated = self.shard_runs(3, script=copy, failed=failed)
-                self.assertEqual(
-                    failed if mistake == "own only" else simulation_gaps(simulated, specs),
-                    [1, 2, 3] if mistake == "own only" else sorted(specs),
-                )
+                _, simulated = self.shard_runs(4, script=copy)
+                self.assertEqual(simulation_gaps(simulated, specs), sorted(specs))
 
     def test_a_shard_outside_the_count_or_a_lone_setting_fails(self):
         self.spec("a")

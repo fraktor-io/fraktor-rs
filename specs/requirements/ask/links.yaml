@@ -254,6 +254,8 @@ scenarios:
     quint_runs:
       - ask_pipe_timeout::pipeThenExpireTest
       - ask_pipe_timeout::expireThenPipeTest
+      - ask_pipe_timeout::pipeThenLookThenDispatchTest
+      - ask_pipe_timeout::lookThenPipeThenDispatchTest
       - ask_pipe_timeout::replyThenExpireTest
       - ask_pipe_timeout::expireThenReplyTest
       - ask_pipe_timeout::pipeThenFailTest
@@ -265,6 +267,8 @@ scenarios:
       - ask_pipe_timeout::reply
       - ask_pipe_timeout::failReply
       - ask_pipe_timeout::expire
+      - ask_pipe_timeout::look
+      - ask_pipe_timeout::dispatch
     mbt_replays: [mbt-replays/ask-pipe-timeout.json]
     rust_tests:
       - crates/fraktor-actor/tests/actor_status_ask_spec.rs::pipe_to_sends_status_failure_when_the_ask_expires
@@ -626,6 +630,10 @@ negative_control_runs:
     ears_ids: [EARS-ASK-012]
     breaks: [ask_pipe_timeout::invariant]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に失敗応答を成功値として配送する変異はない。
+  ask_pipe_timeout::lookDeliversOnObserverViolatesInvariantTest:
+    ears_ids: [EARS-ASK-012]
+    breaks: [ask_pipe_timeout::invariant]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
   temporary_reply::bugDoubleReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-001, EARS-ASK-009]
     breaks: [temporary_reply::timerInvariant]
