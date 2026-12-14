@@ -25,7 +25,7 @@
   clippy::empty_docs,
   clippy::doc_lazy_continuation,
   clippy::suspicious_doc_comments,
-  clippy::needless_doctest_main,
+  clippy::needless_doctest_main
 )]
 
 extern crate fraktor_actor;
