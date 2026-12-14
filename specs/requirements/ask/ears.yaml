@@ -191,3 +191,20 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:38-47
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-76
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630
+  - id: EARS-ASK-020
+    parent: SRS-ASK-004
+    pattern: event_driven
+    text: ActorRef または ActorSelection に対して ask を開始したとき、システムは /temp 配下に一時返信アドレスを作成し、ActorRef 経由では宛先アクター名で始まる名前、ActorSelection 経由では選択パスの `/` を `_` に置換して URL エンコードした文字列で始まる名前を付与しなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:375-381
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:248-266
+  - id: EARS-ASK-021
+    parent: SRS-ASK-004
+    pattern: event_driven
+    text: ask が応答で完了して一時返信アドレスが終了し /temp から登録解除された後、その一時返信アドレスのパスを読んだとき、システムはエンコードされた宛先名を含むパスを保持して返さなければならない。
+    status: reverse-draft
+    sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:593-679
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:268-289

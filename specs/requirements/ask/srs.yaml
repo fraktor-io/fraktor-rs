@@ -49,7 +49,7 @@ requirements:
     sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:593-679
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:724-746
-      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-246
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:227-289
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:59-76
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380
       - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1193-1196

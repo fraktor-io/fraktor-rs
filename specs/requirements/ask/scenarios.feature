@@ -166,7 +166,6 @@
     もし ActorRef または ActorSelection に ask を開始し、期限切れ・終了済みの宛先・0 のタイムアウト・未対応の宛先のどれかで失敗する
     ならば 失敗の文面は質問の型の後に送り手を ` was sent by [<送り手>]` の形で入れる
     かつ 応答で完了した ask と、終了した系のスケジューラが断った ask の結果は送り手を入れない
-
   @SCN-ASK-026 @EARS-ASK-001 @status:reverse-draft
   シナリオ: AskTimeoutException diagnostic includes the target actor path
     前提 a named silent actor is running
@@ -184,3 +183,15 @@
     前提 a silent actor is running
     もし an ask carrying a typed message expires without a reply
     ならば the AskTimeoutException message includes the sent message type name
+
+  @SCN-ASK-029 @EARS-ASK-020 @status:reverse-draft
+  シナリオ: ActorRef と ActorSelection への ask はそれぞれの一時返信アドレス名に宛先名をエンコードする
+    前提 名前付きの宛先アクターが生存している
+    もし ActorRef と ActorSelection のそれぞれから ask を開始する
+    ならば ActorRef 経由の一時返信アドレス名は宛先アクター名で始まり、ActorSelection 経由の一時返信アドレス名は `/` を `_` に置換した選択パスで始まる
+
+  @SCN-ASK-030 @EARS-ASK-021 @status:reverse-draft
+  シナリオ: ask が完了して一時返信アドレスが終了した後にパスを読んでも宛先名が残る
+    前提 名前付きの宛先アクターへの ask が進行中である
+    もし 応答が届いて一時返信アドレスが終了・登録解除された後にそのパスを読む
+    ならば 一時返信アドレスのパスにはエンコードされた宛先名が含まれ続ける
