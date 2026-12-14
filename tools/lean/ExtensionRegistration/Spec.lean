@@ -3,20 +3,25 @@ import HeavyQueueGuard
 namespace ExtensionRegistration.Spec
 
 inductive Caller (Context : Type) where
-  | classic
+  | knownClassic (context : Context)
+  | anonymousClassic
   | knownWeak (context : Context)
   | anonymousWeak
 
 /-- Translation of `extension_registry.qnt#reenters`, used by `mayWait` and `reenter`. -/
 def Reenters {Context : Type} (caller owner : Caller Context) : Prop :=
-  match caller with
-  | .classic => owner = .classic
-  | .knownWeak id => owner = .knownWeak id
-  | .anonymousWeak => False
+  match caller, owner with
+  | .anonymousClassic, .anonymousClassic => True
+  | .knownClassic callerId, .knownClassic ownerId => callerId = ownerId
+  | .knownClassic callerId, .knownWeak ownerId => callerId = ownerId
+  | .knownWeak callerId, .knownClassic ownerId => callerId = ownerId
+  | .knownWeak callerId, .knownWeak ownerId => callerId = ownerId
+  | _, _ => False
 
 /-- Translation of `extension_registry.qnt#mayWaitTyped`. -/
 def MayWaitTyped {Context : Type} (caller owner : Caller Context) : Prop :=
   match caller, owner with
+  | .knownWeak callerId, .knownClassic ownerId => callerId ≠ ownerId
   | .knownWeak callerId, .knownWeak ownerId => callerId ≠ ownerId
   | _, _ => False
 

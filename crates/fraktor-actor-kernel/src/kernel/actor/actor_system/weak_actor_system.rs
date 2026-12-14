@@ -227,10 +227,9 @@ impl WeakActorSystem {
   ///
   /// Returns the retained creation failure or an error if the wait reaches
   /// the system's extension creation timeout. A caller waits for another
-  /// weak registration even if the execution context is unnamed. Re-entry
-  /// on a known context or overlap with classic registration returns an
-  /// error immediately. A host without a blocking signal returns an
-  /// in-progress error while the factory is still running.
+  /// registration even if the execution context is unnamed. Re-entry on a
+  /// known context returns an error immediately. A host without a blocking
+  /// signal returns an in-progress error while the factory is still running.
   ///
   /// # Panics
   ///

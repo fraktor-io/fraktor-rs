@@ -30,22 +30,22 @@ use crate::kernel::{
 type CompletionCallback = Box<dyn FnOnce(ExtensionEntry) + Send>;
 type PendingListeners = (Vec<Weak<ExtensionWaiter>>, Vec<CompletionCallback>);
 
-/// The latch for a factory reached through a weak actor system.
+/// The latch for an extension factory currently running.
 pub(crate) struct PendingExtension {
-  context: Option<usize>,
+  owner: ExtensionCaller,
   waiters: LockCell<Option<PendingListeners>>,
 }
 
 impl PendingExtension {
-  pub(crate) fn new(context: Option<usize>) -> Self {
+  pub(crate) fn new(owner: ExtensionCaller) -> Self {
     Self {
-      context,
+      owner,
       waiters: LockCell::new(SpinLockFactory.new_lock(), "extension creation waiters", Some((Vec::new(), Vec::new()))),
     }
   }
 
-  pub(crate) fn owner(&self) -> ExtensionCaller {
-    ExtensionCaller::Weak(self.context)
+  pub(crate) const fn owner(&self) -> ExtensionCaller {
+    self.owner
   }
 
   /// Attaches one caller's signal. Publication closes the list permanently.

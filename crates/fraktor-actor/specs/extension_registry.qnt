@@ -9,7 +9,7 @@
 // only for systems whose typed use is fixed at creation.
 module extension_registry {
   type Entry = Empty | Creating(str) | Ready(int) | Failed(int)
-  type Caller = Classic | KnownWeak(int) | AnonymousWeak
+  type Caller = KnownClassic(int) | AnonymousClassic | KnownWeak(int) | AnonymousWeak
   type Reply = NoReply | Instance(int) | InitError(int) | Unwound | InProgress | TimedOut | Unregistered | Present | Absent
   type Registry = {
     entry: Entry,
@@ -67,25 +67,29 @@ module extension_registry {
   }
 
   pure def reenters(caller: Caller, owner: Caller): bool = match caller {
-    | Classic => owner == Classic
-    | KnownWeak(id) => owner == KnownWeak(id)
+    | KnownClassic(id) => owner == KnownClassic(id) or owner == KnownWeak(id)
+    | AnonymousClassic => owner == AnonymousClassic
+    | KnownWeak(id) => owner == KnownClassic(id) or owner == KnownWeak(id)
     | AnonymousWeak => false
   }
 
   // The model only needs two distinct known IDs. The factory and its nested
   // registration use 1, while an independent named waiter uses 2.
   pure def ownerCaller(creator: str): Caller =
-    if (creator == "classic") Classic
+    if (creator == "classic" or creator == "classicWithReentry") KnownClassic(1)
+    else if (creator == "anonymousClassic") AnonymousClassic
     else if (creator == "anonymous") AnonymousWeak
     else KnownWeak(1)
 
   pure def joiningCaller(caller: str): Caller =
-    if (caller == "classic") Classic
+    if (caller == "classic" or caller == "lookup" or caller == "has") KnownClassic(2)
+    else if (caller == "anonymousClassic") AnonymousClassic
     else if (caller == "anonymous") AnonymousWeak
     else KnownWeak(2)
 
   pure def mayWaitTyped(caller: Caller, owner: Caller): bool = match caller {
     | KnownWeak(id) => match owner {
+        | KnownClassic(ownerId) => id != ownerId
         | KnownWeak(ownerId) => id != ownerId
         | _ => false
       }
@@ -94,7 +98,7 @@ module extension_registry {
 
   pure def mayWait(entry: Entry, caller: str): bool = match entry {
     | Creating(creator) => and {
-        creator != "classic", caller != "classic", caller != "noSignal", caller != "typedNoSignal", caller != "none",
+        caller != "noSignal", caller != "typedNoSignal", caller != "none",
         caller == "typed" implies mayWaitTyped(joiningCaller(caller), ownerCaller(creator)),
         not(reenters(joiningCaller(caller), ownerCaller(creator))),
       }
@@ -121,7 +125,9 @@ module extension_registry {
       | _ => false
     },
     state.registry.reentry == NoReply,
-    val fails = Set(Creating("namedWithReentry"), Creating("typedWithReentry")).contains(state.registry.entry)
+    val fails = Set(
+      Creating("namedWithReentry"), Creating("typedWithReentry"), Creating("classicWithReentry"),
+    ).contains(state.registry.entry)
     val queued = if (fails) notified(state.registry.queued) else state.registry.queued
     state' = { ...state, registry: {
       ...state.registry,
@@ -158,11 +164,16 @@ module extension_registry {
   // creation keeps the failure as well (ActorSystem.scala:1240-1245).
   action unwind = finish(Failed(0), Unwound)
 
+  pure def resolveRequest(joiner: str): str =
+    if (joiner == "has") "has"
+    else if (joiner == "lookup") "lookup"
+    else "register"
+
   action resolve = all {
     state.registry.queued == "notified",
     state' = { ...state, registry: {
       ...state.registry,
-      contender: reply(state.registry.entry, "register"),
+      contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),
       queued: "none",
     } },
   }
@@ -304,11 +315,11 @@ module extension_registry {
   action step = any {
     open,
     {
-      nondet creator = Set("classic", "named", "namedWithReentry", "anonymous").oneOf()
+      nondet creator = Set("classic", "classicWithReentry", "named", "namedWithReentry", "anonymous").oneOf()
       begin(creator)
     },
     {
-      nondet caller = Set("classic", "other", "anonymous", "noSignal", "typed", "typedNoSignal").oneOf()
+      nondet caller = Set("classic", "other", "anonymous", "noSignal", "typed", "typedNoSignal", "lookup", "has").oneOf()
       queue(caller)
     },
     reenter,
@@ -354,8 +365,8 @@ module extension_registry {
   }
   val distinctCallersWait = match state.registry.entry {
     | Creating(creator) =>
-        (creator != "classic" and Set("other", "anonymous").contains(state.registry.joiner)
-          or (Set("named", "namedWithReentry", "typed", "typedWithReentry").contains(creator)
+        (Set("classic", "other", "anonymous", "lookup", "has").contains(state.registry.joiner)
+          or (Set("classic", "classicWithReentry", "named", "namedWithReentry", "typed", "typedWithReentry").contains(creator)
               and state.registry.joiner == "typed"))
           implies state.registry.contender != InProgress
     | _ => true
@@ -369,7 +380,7 @@ module extension_registry {
     | Creating(_) => state.registry.owner == NoReply
     | Ready(instance) => all {
       state.registry.owner == Instance(instance),
-      Set(NoReply, InProgress, TimedOut, Instance(instance)).contains(state.registry.contender),
+      Set(NoReply, InProgress, TimedOut, Instance(instance), Present).contains(state.registry.contender),
     }
     | Failed(error) => all {
       if (error == reentryError) Set(NoReply, InitError(error), Unwound).contains(state.registry.owner)
@@ -442,12 +453,14 @@ module extension_registry {
     .then(call("has")).expect(state.registry.observed == InitError(1) and invariant)
 
   run concurrentLookupTest = init
-    .then(open).then(begin("named")).then(call("lookup")).expect(state.registry.observed == InProgress)
-    .then(complete(true)).then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
+    .then(open).then(begin("named")).then(queue("lookup")).expect(state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Instance(1) and invariant)
+    .then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
 
   run concurrentMembershipTest = init
-    .then(open).then(begin("named")).then(call("has")).expect(state.registry.observed == Absent)
-    .then(complete(false)).then(call("has")).expect(state.registry.observed == InitError(1) and invariant)
+    .then(open).then(begin("named")).then(queue("has")).expect(state.registry.queued == "waiting")
+    .then(complete(false)).then(resolve).expect(state.registry.contender == InitError(1) and invariant)
+    .then(call("has")).expect(state.registry.observed == InitError(1) and invariant)
 
   run anonymousRegistrationTest = init
     .then(open).then(begin("anonymous")).then(queue("anonymous")).expect(state.registry.queued == "waiting")
@@ -474,14 +487,25 @@ module extension_registry {
     .then(complete(true)).then(call("register")).expect(state.registry.observed == Instance(1) and invariant)
 
   run reentryCallerTest = all {
-    reenters(Classic, Classic),
+    reenters(KnownClassic(1), KnownClassic(1)),
+    not(reenters(KnownClassic(2), KnownClassic(1))),
+    reenters(AnonymousClassic, AnonymousClassic),
+    not(reenters(KnownClassic(1), AnonymousClassic)),
+    not(reenters(AnonymousClassic, KnownClassic(1))),
     reenters(KnownWeak(1), KnownWeak(1)),
     not(reenters(KnownWeak(2), KnownWeak(1))),
+    reenters(KnownWeak(1), KnownClassic(1)),
+    reenters(KnownClassic(1), KnownWeak(1)),
+    not(reenters(KnownWeak(2), KnownClassic(1))),
+    not(reenters(KnownClassic(2), KnownWeak(1))),
     not(reenters(AnonymousWeak, KnownWeak(1))),
     not(reenters(KnownWeak(1), AnonymousWeak)),
     not(reenters(AnonymousWeak, AnonymousWeak)),
-    not(reenters(KnownWeak(1), Classic)),
-    not(reenters(Classic, KnownWeak(1))),
+    not(reenters(AnonymousWeak, KnownClassic(1))),
+    not(reenters(KnownClassic(1), AnonymousWeak)),
+    mayWaitTyped(KnownWeak(2), KnownClassic(1)),
+    not(mayWaitTyped(KnownWeak(1), KnownClassic(1))),
+    not(mayWaitTyped(KnownWeak(2), AnonymousClassic)),
   }
 
   run reentryFailureWakesWaiterTest = init
@@ -498,22 +522,54 @@ module extension_registry {
     .then(resolve).expect(state.registry.contender == InitError(reentryError))
     .then(call("lookup")).expect(state.registry.observed == InitError(reentryError) and invariant)
 
-  // Classic has no waiters: the weak caller returns at once, and every later
-  // request gets the kept failure (#151).
+  // A weak caller waits for classic creation; if classic unwinds, the waiter
+  // is woken and receives the kept failure along with every later request (#151, #152).
   run classicUnwindTest = init
-    .then(open).then(begin("classic")).then(queue("other")).expect(state.registry.contender == InProgress)
-    .then(unwind).expect(state.registry.owner == Unwound and state.registry.entry == Failed(0) and invariant)
+    .then(open).then(begin("classic")).then(queue("other")).expect(state.registry.queued == "waiting")
+    .then(unwind).expect(
+      state.registry.owner == Unwound and state.registry.entry == Failed(0)
+        and state.registry.queued == "notified" and invariant
+    )
+    .then(resolve).expect(state.registry.contender == InitError(0) and invariant)
     .then(call("register")).expect(state.registry.observed == InitError(0) and invariant)
     .then(call("lookup")).expect(state.registry.observed == InitError(0))
     .then(call("has")).expect(state.registry.observed == InitError(0) and invariant)
 
   run classicAgainstWeakTest = init
-    .then(open).then(begin("named")).then(queue("classic")).expect(state.registry.contender == InProgress)
-    .then(complete(true)).then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
+    .then(open).then(begin("named")).then(queue("classic")).expect(state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Instance(1) and invariant)
+    .then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
 
   run weakAgainstClassicTest = init
-    .then(open).then(begin("classic")).then(queue("other")).expect(state.registry.contender == InProgress)
-    .then(complete(true)).then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
+    .then(open).then(begin("classic")).then(queue("other")).expect(state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Instance(1) and invariant)
+    .then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
+
+  run typedAgainstClassicTest = init
+    .then(open).then(begin("classic")).then(queue("typed")).then(tickClassicDeadline)
+    .expect(state.registry.classicDeadline == TimedOut and state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Instance(1) and invariant)
+
+  run classicReentryTest = init
+    .then(open).then(begin("classic")).then(reenter).expect(state.registry.reentry == InProgress)
+    .then(complete(true)).then(call("register")).expect(state.registry.observed == Instance(1) and invariant)
+
+  run classicReentryFailureWakesWaiterTest = init
+    .then(open).then(begin("classicWithReentry")).then(queue("other")).then(reenter)
+    .expect(state.registry.reentry == InitError(reentryError) and state.registry.queued == "notified" and invariant)
+    .then(resolve).expect(state.registry.owner == NoReply and state.registry.contender == InitError(reentryError))
+    .then(complete(true)).expect(state.registry.owner == InitError(reentryError) and invariant)
+    .then(call("register")).expect(state.registry.observed == InitError(reentryError) and invariant)
+
+  run classicConcurrentLookupTest = init
+    .then(open).then(begin("classic")).then(queue("lookup")).expect(state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Instance(1) and invariant)
+    .then(call("lookup")).expect(state.registry.observed == Instance(1) and invariant)
+
+  run classicConcurrentMembershipTest = init
+    .then(open).then(begin("classic")).then(queue("has")).expect(state.registry.queued == "waiting")
+    .then(complete(true)).then(resolve).expect(state.registry.contender == Present and invariant)
+    .then(call("has")).expect(state.registry.observed == Present and invariant)
 
   run noWaitSignalTest = init
     .then(open).then(begin("named")).then(queue("noSignal")).expect(state.registry.contender == InProgress)

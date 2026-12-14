@@ -16,11 +16,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-/// The API and execution context of a caller registering an extension.
+/// The API and execution context of a caller registering or looking up an extension.
 #[derive(Clone, Copy)]
 pub enum ExtensionCaller {
-  /// Registration with exclusive access to the classic system.
-  Classic,
+  /// Registration or lookup through the classic system, with a context ID if known.
+  Classic(Option<usize>),
   /// Registration through a weak system reference, with a context ID if known.
   Weak(Option<usize>),
 }
@@ -28,13 +28,17 @@ pub enum ExtensionCaller {
 impl ExtensionCaller {
   /// Reports whether this caller already owns the factory's reservation.
   ///
-  /// Classic access is exclusive. For weak calls, the context IDs establish
-  /// re-entry only when both identify the same execution context.
+  /// When both sides know their execution context ID, matching IDs establish
+  /// re-entry across classic and weak paths. When neither classic side has a
+  /// context ID, exclusive classic access still identifies re-entry.
   #[must_use]
   pub const fn reenters(self, owner: Self) -> bool {
     match (self, owner) {
-      | (Self::Classic, Self::Classic) => true,
-      | (Self::Weak(Some(caller)), Self::Weak(Some(owner))) => caller == owner,
+      | (Self::Classic(None), Self::Classic(None)) => true,
+      | (
+        Self::Classic(Some(caller)) | Self::Weak(Some(caller)),
+        Self::Classic(Some(owner)) | Self::Weak(Some(owner)),
+      ) => caller == owner,
       | _ => false,
     }
   }
@@ -44,7 +48,7 @@ impl ExtensionCaller {
   #[must_use]
   pub const fn may_wait_for_typed_owner(self, owner: Self) -> bool {
     match (self, owner) {
-      | (Self::Weak(Some(caller)), Self::Weak(Some(owner))) => caller != owner,
+      | (Self::Weak(Some(caller)), Self::Classic(Some(owner)) | Self::Weak(Some(owner))) => caller != owner,
       | _ => false,
     }
   }

@@ -21,6 +21,11 @@ FIXTURE = Fixture(
         "classicUnwindTest",
         "classicAgainstWeakTest",
         "weakAgainstClassicTest",
+        "typedAgainstClassicTest",
+        "classicReentryTest",
+        "classicReentryFailureWakesWaiterTest",
+        "classicConcurrentLookupTest",
+        "classicConcurrentMembershipTest",
         "noWaitSignalTest",
         "localCoordinatorRegistrationTest",
         "foreignCoordinatorRegistrationTest",
@@ -144,8 +149,8 @@ FIXTURE = Fixture(
             "duplicate_factory",
             (
                 (
-                    'contender: reply(state.registry.entry, "register"),',
-                    'factories: state.registry.factories + 1,\n      contender: reply(state.registry.entry, "register"),',
+                    "contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),",
+                    "factories: state.registry.factories + 1,\n      contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),",
                 ),
             ),
             ("concurrentRegistrationTest",),
@@ -193,12 +198,36 @@ FIXTURE = Fixture(
             "ignore_context_id",
             (
                 (
-                    "| KnownWeak(id) => owner == KnownWeak(id)",
-                    "| KnownWeak(_) => owner != Classic and owner != AnonymousWeak",
+                    "| KnownWeak(id) => owner == KnownClassic(id) or owner == KnownWeak(id)",
+                    "| KnownWeak(_) => owner != AnonymousClassic and owner != AnonymousWeak",
                 ),
             ),
             ("concurrentRegistrationTest",),
             (("concurrentRegistrationTest", ("resolve",)),),
+            ("distinctCallersWait", "queue"),
+        ),
+        Mutant(
+            "reject_classic_waiter",
+            (
+                (
+                    "val waits = mayWait(state.registry.entry, caller)",
+                    'val waits = mayWait(state.registry.entry, caller) and state.registry.entry != Creating("classic")',
+                ),
+            ),
+            ("weakAgainstClassicTest",),
+            (("weakAgainstClassicTest", ("resolve",)),),
+            ("distinctCallersWait", "queue"),
+        ),
+        Mutant(
+            "reject_concurrent_lookup_waiter",
+            (
+                (
+                    "val waits = mayWait(state.registry.entry, caller)",
+                    'val waits = mayWait(state.registry.entry, caller) and caller != "lookup"',
+                ),
+            ),
+            ("classicConcurrentLookupTest",),
+            (("classicConcurrentLookupTest", ("resolve",)),),
             ("distinctCallersWait", "queue"),
         ),
         Mutant(
@@ -219,6 +248,18 @@ FIXTURE = Fixture(
             ("classicUnwindTest",),
             (("classicUnwindTest", ('call("register")',)),),
             ("unpublishedWhileCreating", "unwind"),
+        ),
+        Mutant(
+            "skip_classic_unwind_notification",
+            (
+                (
+                    "queued: notified(state.registry.queued),",
+                    'queued: if (owner == Unwound and state.registry.entry == Creating("classic")) state.registry.queued else notified(state.registry.queued),',
+                ),
+            ),
+            ("classicUnwindTest",),
+            (("classicUnwindTest", ("resolve",)),),
+            ("completionNotifiesWaiter", "unwind"),
         ),
         Mutant(
             "skip_unwind_notification",

@@ -1,7 +1,0 @@
-category: Temporary (to be aligned with upstream Pekko)
-topic: Requests for the same extension ID during classic extension creation return in-progress without waiting
-pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1208-1222,1225-1257` (`findExtension` waits on the in-progress marker up to `CreationTimeout`, and `registerExtension`, `extension`, and `hasExtension` all go through it), `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala:130-137`'
-current_behavior: 'The in-progress marker created by `ActorSystem::register_extension` has no wait queue (`ExtensionEntry::creating` sets `pending: None` for classic). While creation is in progress, concurrent `WeakActorSystem::register_extension_with` and `register_typed_extension_with` calls as well as re-entrant registration or lookup from inside `create_extension` return `ExtensionInProgress` without waiting, and `has_extension` returns `false`. Requests arriving after creation finishes receive either the created instance or the kept failure (#151). Upstream Pekko specs do not observe waiting during classic creation.'
-issue: '#152'
-resolution_plan: 'In #152, attach a wait queue to the classic in-progress marker so `register_extension_with`, `register_typed_extension_with`, re-entrant `register_extension`, `extension`, and `has_extension` all match upstream Pekko.'
-status: open

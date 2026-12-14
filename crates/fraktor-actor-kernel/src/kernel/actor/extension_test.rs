@@ -182,6 +182,44 @@ fn panicked_creation_keeps_the_reentry_failure_it_recorded() {
   assert_eq!(error.cause_name(), "RecursiveRegistration");
 }
 
+/// An id whose creation re-enters via weak, typed, lookup, and membership calls
+/// on the same thread, then completes normally.
+struct SameThreadReentryProbeId;
+
+#[derive(Debug)]
+struct SameThreadReentryProbeExtension;
+
+impl Extension for SameThreadReentryProbeExtension {}
+
+impl ExtensionId for SameThreadReentryProbeId {
+  type Ext = SameThreadReentryProbeExtension;
+
+  fn create_extension(&self, system: &mut ActorSystem) -> Result<SameThreadReentryProbeExtension, ExtensionError> {
+    let weak = system.downgrade();
+    let weak_err = weak.register_extension_with(self, |_| panic!("re-entrant weak factory must not run")).unwrap_err();
+    assert_eq!(weak_err.cause_name(), "ExtensionInProgress");
+
+    let typed_err =
+      weak.register_typed_extension_with(self, |_| panic!("re-entrant typed factory must not run")).unwrap_err();
+    assert_eq!(typed_err.cause_name(), "ExtensionInProgress");
+
+    let lookup_err = system.extension(self).unwrap_err();
+    assert_eq!(lookup_err.cause_name(), "ExtensionInProgress");
+    assert!(!system.has_extension(self));
+
+    Ok(SameThreadReentryProbeExtension)
+  }
+}
+
+#[test]
+fn same_thread_reentry_via_weak_typed_and_lookup_fails_immediately_without_deadlock() {
+  let mut system = new_system();
+  let created = system.register_extension(&SameThreadReentryProbeId).expect("creation finishes after re-entry checks");
+  assert!(system.has_extension(&SameThreadReentryProbeId));
+  let looked_up = system.extension(&SameThreadReentryProbeId).expect("lookup returns created extension");
+  assert!(Arc::ptr_eq(&created, &looked_up));
+}
+
 #[test]
 fn duplicate_top_level_name_is_refused() {
   let mut system = new_system();
@@ -310,7 +348,7 @@ fn register_extension_then_isolates_a_callback_whose_creation_finished_before_it
   // Publication closes the latch after `reserve` hands it to the waiter and
   // before the waiter subscribes, so the waiter runs its callback itself.
   let registry = system.executor_for_test().extension_registry().unwrap();
-  let Some(ExtensionEntry::Creating { pending: Some(pending), .. }) = registry.get(TypeId::of::<ReentrantId>()) else {
+  let Some(ExtensionEntry::Creating { pending, .. }) = registry.get(TypeId::of::<ReentrantId>()) else {
     panic!("the creator holds the reservation");
   };
   pending.notify_waiters(&ExtensionEntry::Failed(ExtensionError::not_registered()));

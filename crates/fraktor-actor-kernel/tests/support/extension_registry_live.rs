@@ -33,7 +33,9 @@ use serde::Deserialize;
 
 use super::{
   extension_registration::reentry_error,
-  extension_registry_host::{dilated, observe_next_wait, receive, spawn, Boundary, HostMode, WaitEvent, FACTORY_PANIC},
+  extension_registry_host::{
+    dilated, observe_next_wait, receive, spawn, with_host_mode, Boundary, HostMode, WaitEvent, FACTORY_PANIC,
+  },
 };
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -46,6 +48,7 @@ pub(crate) enum Creator {
   TypedWithReentry,
   Anonymous,
   Classic,
+  ClassicWithReentry,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -85,6 +88,8 @@ pub(crate) enum Joiner {
   Anonymous,
   NoSignal,
   TypedNoSignal,
+  Lookup,
+  Has,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -179,13 +184,20 @@ impl ExtensionId for Factory {
   }
 }
 
+enum ContenderOutcome {
+  Registration(Registration),
+  Present,
+  Absent,
+}
+
 struct WaitingCaller {
-  result: Call<Registration>,
+  result: Call<ContenderOutcome>,
   events: Receiver<WaitEvent>,
 }
 
 pub(crate) struct LiveReplay {
   system: Option<ActorSystem>,
+  adapter: Arc<ActorSystem>,
   weak: WeakActorSystem,
   factory: Arc<Factory>,
   entered: Receiver<()>,
@@ -193,6 +205,7 @@ pub(crate) struct LiveReplay {
   creator: Creator,
   owner: Option<Call<Registration>>,
   lent: Option<Receiver<ActorSystem>>,
+  contender_lent: Option<Receiver<ActorSystem>>,
   pending: Option<WaitingCaller>,
   first: Option<Arc<Instance>>,
   registry: Registry,
@@ -205,6 +218,7 @@ impl LiveReplay {
       setup = setup.with_setup(ExtensionCreationTimeout::new(dilated(Duration::from_millis(250))));
     }
     let system = ActorSystem::with_setup("extension-mbt", Arc::new(Boundary::default()), setup);
+    let adapter = system.cached_adapter(|view| view);
     let weak = system.downgrade();
     let (entered, observe_entry) = channel();
     let (actions, observe_action) = channel();
@@ -217,6 +231,7 @@ impl LiveReplay {
     });
     Self {
       system: Some(system),
+      adapter,
       weak,
       factory,
       entered: observe_entry,
@@ -224,6 +239,7 @@ impl LiveReplay {
       creator: Creator::default(),
       owner: None,
       lent: None,
+      contender_lent: None,
       pending: None,
       first: None,
       registry: Registry::default(),
@@ -232,7 +248,8 @@ impl LiveReplay {
 
   pub(crate) fn begin(&mut self, creator: Creator) {
     let factory = Arc::get_mut(&mut self.factory).expect("factory still unshared");
-    factory.fail_reentry = matches!(creator, Creator::NamedWithReentry | Creator::TypedWithReentry);
+    factory.fail_reentry =
+      matches!(creator, Creator::NamedWithReentry | Creator::TypedWithReentry | Creator::ClassicWithReentry);
     factory.typed = matches!(creator, Creator::Typed | Creator::TypedWithReentry);
     let factory = self.factory.clone();
     self.creator = creator;
@@ -243,7 +260,7 @@ impl LiveReplay {
           weak.register_typed_extension_with(&*factory, |system| factory.create(system))
         })
       },
-      | Creator::Classic => {
+      | Creator::Classic | Creator::ClassicWithReentry => {
         let mut system = self.system.take().expect("actor system");
         let (lend, lent) = channel();
         self.lent = Some(lent);
@@ -266,17 +283,60 @@ impl LiveReplay {
 
   pub(crate) fn queue(&mut self, joiner: Joiner) {
     self.registry.joiner = joiner;
+    let mode = match joiner {
+      | Joiner::Anonymous => HostMode::AnonymousPassThrough,
+      | Joiner::NoSignal | Joiner::TypedNoSignal => HostMode::NoWaitSignal,
+      | _ => HostMode::NamedCatchable,
+    };
+    let (report, events) = channel();
     let result = match joiner {
-      | Joiner::Classic => self.system.as_mut().expect("actor system").register_extension(&*self.factory),
+      | Joiner::Classic => {
+        let mut system = self.system.take().expect("actor system");
+        let factory = self.factory.clone();
+        let (lend, lent) = channel();
+        self.contender_lent = Some(lent);
+        spawn(mode, move || {
+          observe_next_wait(report.clone());
+          let result = panic::catch_unwind(AssertUnwindSafe(|| system.register_extension(&*factory)));
+          lend.send(system).expect("return the actor system");
+          let _ = report.send(WaitEvent::Returned);
+          ContenderOutcome::Registration(result.unwrap_or_else(|payload| panic::resume_unwind(payload)))
+        })
+      },
+      | Joiner::Lookup => {
+        let (adapter, factory) = (self.adapter.clone(), self.factory.clone());
+        spawn(mode, move || {
+          observe_next_wait(report.clone());
+          let result = adapter.extension(&*factory);
+          let _ = report.send(WaitEvent::Returned);
+          ContenderOutcome::Registration(result)
+        })
+      },
+      | Joiner::Has => {
+        let (adapter, factory) = (self.adapter.clone(), self.factory.clone());
+        spawn(mode, move || {
+          observe_next_wait(report.clone());
+          let present = adapter.has_extension(&*factory);
+          let outcome = if present {
+            ContenderOutcome::Present
+          } else {
+            let result = with_host_mode(HostMode::NoWaitSignal, || adapter.extension(&*factory));
+            if result
+              .as_ref()
+              .is_err_and(|error| matches!(error.cause_name(), "ExtensionNotRegistered" | "ExtensionInProgress"))
+            {
+              ContenderOutcome::Absent
+            } else {
+              ContenderOutcome::Registration(result)
+            }
+          };
+          let _ = report.send(WaitEvent::Returned);
+          outcome
+        })
+      },
       | Joiner::Other | Joiner::Typed | Joiner::Anonymous | Joiner::NoSignal | Joiner::TypedNoSignal => {
-        let mode = match joiner {
-          | Joiner::Anonymous => HostMode::AnonymousPassThrough,
-          | Joiner::NoSignal | Joiner::TypedNoSignal => HostMode::NoWaitSignal,
-          | _ => HostMode::NamedCatchable,
-        };
         let (weak, factory) = (self.weak.clone(), self.factory.clone());
-        let (report, events) = channel();
-        let result = spawn(mode, move || {
+        spawn(mode, move || {
           observe_next_wait(report.clone());
           let result = if matches!(joiner, Joiner::Typed | Joiner::TypedNoSignal) {
             weak.register_typed_extension_with(&*factory, |system| factory.create(system))
@@ -284,22 +344,25 @@ impl LiveReplay {
             weak.register_extension_with(&*factory, |system| factory.create(system))
           };
           let _ = report.send(WaitEvent::Returned);
-          result
-        });
-        match receive(&events, "waiting or returning from registration") {
-          | wait @ (WaitEvent::Waiting | WaitEvent::WaitingForCompletion) => {
-            assert_eq!(wait == WaitEvent::WaitingForCompletion, joiner == Joiner::Typed);
-            self.pending = Some(WaitingCaller { result, events });
-            self.registry.queued = Wait::Waiting;
-            return;
-          },
-          | WaitEvent::Returned => receive(&result, "contender result").unwrap(),
-          | WaitEvent::Notified => panic!("factory was still blocked"),
-        }
+          ContenderOutcome::Registration(result)
+        })
       },
       | Joiner::None => panic!("missing contender"),
     };
-    self.registry.contender = self.reply(result);
+    let outcome = match receive(&events, "waiting or returning from registration") {
+      | wait @ (WaitEvent::Waiting | WaitEvent::WaitingForCompletion) => {
+        assert_eq!(wait == WaitEvent::WaitingForCompletion, joiner == Joiner::Typed);
+        self.pending = Some(WaitingCaller { result, events });
+        self.registry.queued = Wait::Waiting;
+        return;
+      },
+      | WaitEvent::Returned => receive(&result, "contender result").unwrap(),
+      | WaitEvent::Notified => panic!("factory was still blocked"),
+    };
+    if let Some(lent) = self.contender_lent.take() {
+      self.system = Some(receive(&lent, "the classic contender returned the actor system"));
+    }
+    self.registry.contender = self.contender_reply(outcome);
   }
 
   pub(crate) fn reenter(&mut self) {
@@ -349,7 +412,10 @@ impl LiveReplay {
 
   pub(crate) fn resolve(&mut self) {
     let caller = self.pending.take().expect("queued contender");
-    self.registry.contender = self.reply(receive(&caller.result, "contender reply").unwrap());
+    self.registry.contender = self.contender_reply(receive(&caller.result, "contender reply").unwrap());
+    if let Some(lent) = self.contender_lent.take() {
+      self.system = Some(receive(&lent, "the classic contender returned the actor system"));
+    }
     self.registry.queued = Wait::None;
   }
 
@@ -367,7 +433,7 @@ impl LiveReplay {
     self.registry.classic_deadline = self.reply(receive(&classic, "classic deadline expired").unwrap());
     let pending = self.pending.as_ref().expect("typed caller still has its wait");
     if let Ok(result) = pending.result.try_recv() {
-      self.registry.contender = self.reply(result.unwrap());
+      self.registry.contender = self.contender_reply(result.unwrap());
     }
   }
 
@@ -396,24 +462,30 @@ impl LiveReplay {
   }
 
   pub(crate) fn observe(&mut self) -> Registry {
-    self.registry.entry = match &self.system {
-      | Some(system) => {
-        let result = system.extension(&*self.factory);
-        let present = system.has_extension(&*self.factory);
-        let entry = match self.reply(result) {
-          | Reply::Instance(token) => Entry::Ready(token),
-          | Reply::InitError(token) => Entry::Failed(token),
-          | Reply::Unregistered => Entry::Empty,
-          | Reply::InProgress => Entry::Creating(self.creator),
-          | other => panic!("unexpected lookup reply {other:?}"),
-        };
-        assert_eq!(present, matches!(entry, Entry::Ready(_)), "extension membership");
-        entry
-      },
-      | None => Entry::Creating(self.creator),
+    let (result, present) = with_host_mode(HostMode::NoWaitSignal, || {
+      let result = self.adapter.extension(&*self.factory);
+      let present = self.adapter.has_extension(&*self.factory);
+      (result, present)
+    });
+    let entry = match self.reply(result) {
+      | Reply::Instance(token) => Entry::Ready(token),
+      | Reply::InitError(token) => Entry::Failed(token),
+      | Reply::Unregistered => Entry::Empty,
+      | Reply::InProgress => Entry::Creating(self.creator),
+      | other => panic!("unexpected lookup reply {other:?}"),
     };
+    assert_eq!(present, matches!(entry, Entry::Ready(_)), "extension membership");
+    self.registry.entry = entry;
     self.registry.factories = self.factory.calls.load(Ordering::SeqCst);
     self.registry.clone()
+  }
+
+  fn contender_reply(&mut self, outcome: ContenderOutcome) -> Reply {
+    match outcome {
+      | ContenderOutcome::Registration(result) => self.reply(result),
+      | ContenderOutcome::Present => Reply::Present,
+      | ContenderOutcome::Absent => Reply::Absent,
+    }
   }
 
   fn reply(&mut self, result: Registration) -> Reply {

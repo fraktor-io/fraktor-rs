@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::{fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller}::reenters]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 34:2-40:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 35:2-44:3
     Visibility: public -/
 def extension.extension_caller.ExtensionCaller.reenters
   (self : extension.extension_caller.ExtensionCaller)
@@ -30,13 +30,17 @@ def extension.extension_caller.ExtensionCaller.reenters
   Result Bool
   := do
   match self with
-  | extension.extension_caller.ExtensionCaller.Classic =>
+  | extension.extension_caller.ExtensionCaller.Classic o =>
     match owner with
-    | extension.extension_caller.ExtensionCaller.Classic => ok true
-    | extension.extension_caller.ExtensionCaller.Weak _ => ok false
-  | extension.extension_caller.ExtensionCaller.Weak o =>
-    match owner with
-    | extension.extension_caller.ExtensionCaller.Classic => ok false
+    | extension.extension_caller.ExtensionCaller.Classic o1 =>
+      match o with
+      | none => match o1 with
+                | none => ok true
+                | some _ => ok false
+      | some caller =>
+        match o1 with
+        | none => ok false
+        | some owner1 => ok (caller = owner1)
     | extension.extension_caller.ExtensionCaller.Weak o1 =>
       match o with
       | none => ok false
@@ -44,9 +48,22 @@ def extension.extension_caller.ExtensionCaller.reenters
         match o1 with
         | none => ok false
         | some owner1 => ok (caller = owner1)
+  | extension.extension_caller.ExtensionCaller.Weak o =>
+    match o with
+    | none => ok false
+    | some caller =>
+      match owner with
+      | extension.extension_caller.ExtensionCaller.Classic o1 =>
+        match o1 with
+        | none => ok false
+        | some owner1 => ok (caller = owner1)
+      | extension.extension_caller.ExtensionCaller.Weak o1 =>
+        match o1 with
+        | none => ok false
+        | some owner1 => ok (caller = owner1)
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::{fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller}::may_wait_for_typed_owner]:
-    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 45:2-50:3
+    Source: 'crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs', lines 49:2-54:3
     Visibility: public -/
 def extension.extension_caller.ExtensionCaller.may_wait_for_typed_owner
   (self : extension.extension_caller.ExtensionCaller)
@@ -54,14 +71,17 @@ def extension.extension_caller.ExtensionCaller.may_wait_for_typed_owner
   Result Bool
   := do
   match self with
-  | extension.extension_caller.ExtensionCaller.Classic => ok false
+  | extension.extension_caller.ExtensionCaller.Classic _ => ok false
   | extension.extension_caller.ExtensionCaller.Weak o =>
-    match owner with
-    | extension.extension_caller.ExtensionCaller.Classic => ok false
-    | extension.extension_caller.ExtensionCaller.Weak o1 =>
-      match o with
-      | none => ok false
-      | some caller =>
+    match o with
+    | none => ok false
+    | some caller =>
+      match owner with
+      | extension.extension_caller.ExtensionCaller.Classic o1 =>
+        match o1 with
+        | none => ok false
+        | some owner1 => ok (caller != owner1)
+      | extension.extension_caller.ExtensionCaller.Weak o1 =>
         match o1 with
         | none => ok false
         | some owner1 => ok (caller != owner1)
