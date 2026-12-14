@@ -1,5 +1,5 @@
 {
-  "spec": "crates/fraktor-actor/specs/tokio_channel.qnt",
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt",
   "source": "crates/fraktor-actor-adaptor-tokio/src/tokio_channel_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",

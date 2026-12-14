@@ -2242,7 +2242,7 @@
       "tokio-channel"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/tokio_channel.qnt#invariant"
+      "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt#invariant"
     ],
     "scope": "チャネル初期化時の通知の共有と、投入・FIFO・close・poll の待機・未投入値の Drop を照合する。"
   },
@@ -2251,7 +2251,7 @@
       "tokio-signal"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/tokio_signal.qnt#invariant"
+      "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt#invariant"
     ],
     "scope": "初期化したシグナルの通知と消費を、登録前後の wake を含むトレースで照合する。"
   },
@@ -2260,7 +2260,7 @@
       "tokio-spawner"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/tokio_spawner.qnt#invariant"
+      "crates/fraktor-actor-adaptor-tokio/specs/tokio_spawner.qnt#invariant"
     ],
     "scope": "指定された runtime handle で生成したタスクの完了、panic、待ち手のキャンセルを照合する。"
   },
@@ -2269,7 +2269,7 @@
       "tokio-tick-driver"
     ],
     "quint": [
-      "crates/fraktor-actor/specs/tokio_tick_driver.qnt#invariant"
+      "crates/fraktor-actor-adaptor-tokio/specs/tokio_tick_driver.qnt#invariant"
     ],
     "scope": "tick の開始、close 中の tick、shutdown の待機・再呼び出しを照合する。"
   },

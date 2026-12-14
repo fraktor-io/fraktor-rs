@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based replay tests for [`TokioChannel`](crate::TokioChannel) against
-//! `crates/fraktor-actor/specs/tokio_channel.qnt`.
+//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt`.
 
 use crate::tests::dilated;
 use std::{
