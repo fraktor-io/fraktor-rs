@@ -37,6 +37,8 @@ use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, next_actor_ref};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::WaitDeadline;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::FunctionBoundary;
 #[cfg(feature = "blocking-api")]
@@ -676,9 +678,10 @@ impl EventStream {
     let Some(started) = execution_host::wait_time() else {
       return self.ask_logger_without_blocking(logger, timeout);
     };
+    let limit = WaitDeadline::At(started.saturating_add(timeout));
     let ask = logger.ask_with_timeout(InitializeLogger::new(self.bus.clone()), Timeout::new(timeout));
-    let remaining = self.drive_until(Some(started), timeout, || ask.is_completed());
-    match ask.try_await_result(remaining) {
+    let _remaining = self.drive_until(Some(started), timeout, || ask.is_completed());
+    match ask.try_await_until(limit) {
       | Ok(response) => Ok(response),
       | Err(AskError::WaitTimedOut | AskError::AskTimedOut(_)) => Err(None),
       | Err(AskError::Failed(cause)) => Err(Some(cause.to_string())),

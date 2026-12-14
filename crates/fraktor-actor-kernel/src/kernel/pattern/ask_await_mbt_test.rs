@@ -499,14 +499,14 @@ fn an_awaited_ask_rejects_each_mutant_of_its_model() {
       at: "PollFirst",
       differs: wakes,
     },
-    // A reply after the deadline completes the ask with the reply. Pekko can
-    // do so before its timer runs; fraktor decides by the deadline's time,
-    // an existing difference tracked by #2658.
+    // Pre-#140 behavior: a reply after the deadline clock instant before the
+    // timeout timer runs is rejected as timed out instead of winning, as
+    // Pekko's PromiseActorRef.! allows.
     RunMutant {
-      name: "late-reply-replies",
-      from: "else settled(s, awaiter, if (due(clockPassed, discarded, outcome)) TimedOut else result),",
-      to: "else settled(s, awaiter, result),",
-      run: "lateReplyTest",
+      name: "late-reply-times-out",
+      from: "else settled(s, awaiter, result),",
+      to: "else settled(s, awaiter, if (due(clockPassed, discarded, outcome)) TimedOut else result),",
+      run: "replyBeforeTimerTest",
       at: "PollFirst",
       differs: ready,
     },

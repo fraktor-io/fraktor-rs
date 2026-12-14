@@ -24,16 +24,14 @@
 // waker that polls the future again from inside its wake (re-entry) finds it
 // ready. Dropping the future lets go of its waker and leaves the ask and its
 // deadline running. The clock passing the deadline and the timer running its
-// armed decision are two steps: between them a poll or a reply settles the
-// ask as timed out, which stops the decision, and a poll that settles it
-// wakes its own task from inside that poll while dispatching any piped
-// recipient delivery asynchronously on the dispatcher (`PipeToSupport.scala`
-// L31-36, #164) rather than synchronously on the polling thread
-// (`observerDeliveries == 0`). A reply in that window differs
-// from Pekko: PromiseActorRef.! does not read the clock (AskSupport.scala
-// L615-630), so a reply that completes the promise before the timeout's
-// callback (L728-741) wins there. fraktor decides by the deadline's time
-// (AskSink::deliver), an existing difference tracked by #2658.
+// armed decision are two steps: between them a poll settles the ask as timed
+// out, which stops the decision and wakes its own task from inside that poll
+// while dispatching any piped recipient delivery asynchronously on the
+// dispatcher (`PipeToSupport.scala` L31-36, #164) rather than synchronously
+// on the polling thread (`observerDeliveries == 0`), while a reply completes
+// the ask with the reply and stops the decision, matching Pekko's
+// PromiseActorRef.! (AskSupport.scala L615-630) racing against the timeout
+// callback (L728-741) (#140).
 //
 // The pending poll always keeps its new waker in place of the old one, which
 // it hands back, without comparing them with will_wake: the copy of the waker
@@ -210,13 +208,14 @@ module ask_await {
   action pollFirst: bool = pollWith(FirstWaker, PollFirst)
   action pollSecond: bool = pollWith(SecondWaker, PollSecond)
 
-  // The recipient replies, or fails with Status.Failure. A reply after the
-  // deadline finds the ask timed out; one after the ask settled changes
-  // nothing.
+  // The recipient replies, or fails with Status.Failure. Matching Pekko's
+  // PromiseActorRef.! (AskSupport.scala L615-630), a reply arriving before
+  // the timeout timer runs completes the ask even if the clock has passed the
+  // deadline; one after the ask settled changes nothing.
   action answer(result: Outcome, label: Action): bool =
     transition(
       if (outcome != Pending) (s, awaiter, outcome)
-      else settled(s, awaiter, if (due(clockPassed, discarded, outcome)) TimedOut else result),
+      else settled(s, awaiter, result),
       clockPassed,
       discarded,
       lastWaker,
@@ -425,14 +424,14 @@ module ask_await {
     .then(pollFirst).expect(s.ready == TimedOut and s.first.wakes == 1 and s.first.registered == 0 and s.armed == 0 and invariant)
     .then(fireTimer).expect(outcome == TimedOut and s.first.wakes == 1 and invariant)
 
-  // fraktor's existing behavior, not Pekko's: Pekko can take this reply
-  // (#2658).
+  // Matches Pekko v2.0.0: a reply arriving after the deadline clock instant
+  // but before the timeout timer runs wins (#140).
   run replyBeforeTimerTest = init
     .then(pollFirst)
     .then(passDeadline)
-    .then(reply).expect(outcome == TimedOut and s.first.wakes == 1 and s.armed == 0 and invariant)
-    .then(fireTimer).expect(s.first.wakes == 1 and invariant)
-    .then(pollFirst).expect(s.ready == TimedOut and invariant)
+    .then(reply).expect(outcome == Replied and s.first.wakes == 1 and s.armed == 0 and invariant)
+    .then(fireTimer).expect(outcome == Replied and s.first.wakes == 1 and invariant)
+    .then(pollFirst).expect(s.ready == Replied and invariant)
 
   run pollFromAnotherWakerTest = init
     .then(pollFirst)
@@ -464,8 +463,8 @@ module ask_await {
 
   run lateReplyTest = init
     .then(passDeadline)
-    .then(reply).expect(outcome == TimedOut and invariant)
-    .then(pollFirst).expect(s.ready == TimedOut and invariant)
+    .then(reply).expect(outcome == Replied and invariant)
+    .then(pollFirst).expect(s.ready == Replied and invariant)
 
   run terminateWhileWaitingTest = init
     .then(pollFirst)

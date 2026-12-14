@@ -1,14 +1,14 @@
 {
   "issue": 2449,
   "tracking_issue": 2449,
-  "behavior": "ask の future を .await した task は、ask が返事・Status::failure・期限切れのどれかで1回決まったときに1回だけ起こされ、次の poll でその結果（AskTimedOut か Failed か返事。WaitTimedOut は出ない）を受け取る。pending の poll は最後の poll の waker だけを持ち（別の waker で poll し直すと前の waker を放す）、期限を張るので、ほかに誰も ask を見ていなくても期限で決まる。期限を過ぎてから（タイマが判定を走らせる前でも）poll か返事が来ると、それが ask を期限切れで決め、タイマの判定を止める。future を捨てると waker を放し、ask と期限は続く。起こすのは結果を記録してロックを放した後で、wake の中から poll し直すと結果が読める。ask 先の system の終了は、期限前なら期限を捨て、期限後なら期限切れで決める（Pekko v2.0.0 AskSupport.scala:621-629・727-745、LightArrayRevolverScheduler.scala:188-210。poll・waker・Drop は Rust 固有の経路）",
+  "behavior": "ask の future を .await した task は、ask が返事・Status::failure・期限切れのどれかで1回決まったときに1回だけ起こされ、次の poll でその結果（AskTimedOut か Failed か返事。WaitTimedOut は出ない）を受け取る。pending の poll は最後の poll の waker だけを持ち（別の waker で poll し直すと前の waker を放す）、期限を張るので、ほかに誰も ask を見ていなくても期限で決まる。期限を過ぎてからタイマが判定を走らせる前に poll が来ると ask を期限切れで決めタイマの判定を止める一方、返事が先に来れば原典どおり返事を採用してタイマの判定を止める。future を捨てると waker を放し、ask と期限は続く。起こすのは結果を記録してロックを放した後で、wake の中から poll し直すと結果が読める。ask 先の system の終了は、期限前なら期限を捨て、期限後なら期限切れで決める（Pekko v2.0.0 AskSupport.scala:615-630・727-745、LightArrayRevolverScheduler.scala:188-210。poll・waker・Drop は Rust 固有の経路）",
   "spec": "crates/fraktor-actor/specs/ask_await.qnt",
   "module": "ask_await",
   "run": "awaitReplyTest",
   "replay": "ask-await",
   "evidence": {
     "operation": "返事をしない宛先へ、手で進める時計と期限のタイマで期限 1 秒の ask を送り、その future を2つの数える waker のどちらかで poll する。run の各段（poll・返事・失敗・時計が期限を過ぎる・タイマが判定を走らせる・system の終了・future の破棄）のあとで、ask が持つ waker の数（参照数）、起こされた回数、wake の中から poll し直してまだ pending だった回数、張られた期限の数、最後の poll の結果を読む",
-    "observation": "14 の run の各段でモデルと一致する。9 の変異（settle-keeps-waker・poll-keeps-old-waker・drop-keeps-waker・poll-leaves-deadline・wake-before-result・look-wakes-nobody・late-reply-replies・look-does-not-expire・termination-keeps-deadline）は、変えた段と欄で本物の実装に退けられる",
+    "observation": "14 の run の各段でモデルと一致する。9 の変異（settle-keeps-waker・poll-keeps-old-waker・drop-keeps-waker・poll-leaves-deadline・wake-before-result・look-wakes-nobody・late-reply-times-out・look-does-not-expire・termination-keeps-deadline）は、変えた段と欄で本物の実装に退けられる",
     "pending": {
       "reach": "正の再生 ask-await（an_awaited_ask_follows_each_run_of_its_model_mbt）と負の対照 ask-await-mutants を手元の cargo test で通した。CI の job の記録はまだない",
       "quint": "quint test（正の run 14・負の対照の run 6）が通り、bugStep* の 6 変異は quint run で [violation]。quint verify は手元の Mac の Apalache で段数 5 が [ok]（25 秒）、段数 6 が [ok]（38 秒）。CI の記録はまだない",
