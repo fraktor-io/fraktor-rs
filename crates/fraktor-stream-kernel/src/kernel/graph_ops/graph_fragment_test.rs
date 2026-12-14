@@ -14,29 +14,60 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::GraphFragment;
+use alloc::vec::Vec;
+
+use super::{GraphDsl, GraphFragment, GraphStage};
 use crate::kernel::{
-  graph_ops::GraphDsl,
+  error::StreamError,
+  stage::{CreateContext, MaterializationEnv, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
-fn observing_fragment(seen: &Arc<LockCell<Option<bool>>>) -> GraphFragment<(), ()> {
-  let seen = seen.clone();
-  GraphFragment::new(move |_builder, attributes| {
-    let is_async = attributes.is_async();
-    seen.with(|slot| *slot = Some(is_async));
-    Ok(((), ()))
-  })
+struct ObservingStage {
+  seen: Arc<LockCell<Option<bool>>>,
+}
+
+impl GraphStage for ObservingStage {
+  type Shape = ();
+  type Mat = NotUsed;
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _stage: usize) -> Self::Shape {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let is_async = cx.inherited().is_async();
+    self.seen.with(|slot| *slot = Some(is_async));
+    Ok((StageLogic::new(in_connections, out_connections), NotUsed))
+  }
+}
+
+fn observing_fragment(seen: &Arc<LockCell<Option<bool>>>) -> GraphFragment<(), NotUsed> {
+  GraphFragment::from_stage(ObservingStage { seen: seen.clone() })
 }
 
 #[test]
 fn nested_fragment_inherits_the_enclosing_attributes() {
   let seen = Arc::new(LockCell::new(None));
   let inner = observing_fragment(&seen);
-  let outer =
-    GraphFragment::new(move |builder, attributes| inner.add_with_attributes(builder, attributes)).async_boundary();
+  let outer = GraphFragment::new(move |builder| inner.add_to(builder)).async_boundary();
 
-  outer.add_to(&mut GraphDsl::new()).unwrap();
+  let mut builder = GraphDsl::new();
+  let ((), mat) = outer.add_to(&mut builder).unwrap();
+  let closed = builder.build(mat).unwrap();
+  let _ = closed.materialize(&MaterializationEnv::empty()).unwrap();
 
   assert_eq!(seen.with(|slot| *slot), Some(true));
 }
@@ -45,7 +76,10 @@ fn nested_fragment_inherits_the_enclosing_attributes() {
 fn a_fragment_installed_on_its_own_inherits_nothing() {
   let seen = Arc::new(LockCell::new(None));
 
-  observing_fragment(&seen).add_to(&mut GraphDsl::new()).unwrap();
+  let mut builder = GraphDsl::new();
+  let ((), mat) = observing_fragment(&seen).add_to(&mut builder).unwrap();
+  let closed = builder.build(mat).unwrap();
+  let _ = closed.materialize(&MaterializationEnv::empty()).unwrap();
 
   assert_eq!(seen.with(|slot| *slot), Some(false));
 }

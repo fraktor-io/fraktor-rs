@@ -18,8 +18,9 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, sync::Arc};
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   operators::{BatchStage, BufferStage, FlowStage, MapStage, OverflowStrategy},
@@ -38,19 +39,19 @@ impl fmt::Display for Te {
 
 impl Error for Te {}
 
-fn conflate_with_seed() -> Box<dyn FlowStage> {
-  Box::new(BatchStage::conflate_with_seed(|i: i32| i, |sum: &i32, i| sum + i))
+fn conflate_with_seed() -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(BatchStage::conflate_with_seed(|i: i32| i, |sum: &i32, i| sum + i))
 }
 
-fn conflate() -> Box<dyn FlowStage> {
-  Box::new(BatchStage::<i32, i32>::conflate(|sum: &i32, i| sum + i))
+fn conflate() -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(BatchStage::<i32, i32>::conflate(|sum: &i32, i| sum + i))
 }
 
-fn manual(operator: Box<dyn FlowStage>) -> LinearStreamProbe<i32, i32> {
+fn manual(operator: Arc<dyn FlowStage<Mat = NotUsed>>) -> LinearStreamProbe<i32, i32> {
   LinearStreamProbe::manual(vec![operator], &Attributes::none())
 }
 
-fn pass_through(operator: Box<dyn FlowStage>) {
+fn pass_through(operator: Arc<dyn FlowStage<Mat = NotUsed>>) {
   let mut probe = manual(operator);
   for i in 1..=100 {
     probe.request(1);
@@ -60,7 +61,7 @@ fn pass_through(operator: Box<dyn FlowStage>) {
   probe.cancel(None);
 }
 
-fn conflate_while_silent(operator: Box<dyn FlowStage>) {
+fn conflate_while_silent(operator: Arc<dyn FlowStage<Mat = NotUsed>>) {
   let mut probe = manual(operator);
   for i in 1..=100 {
     probe.send_next(i);
@@ -70,8 +71,8 @@ fn conflate_while_silent(operator: Box<dyn FlowStage>) {
   probe.cancel(None);
 }
 
-fn variable_rate_sum(operator: Box<dyn FlowStage>) -> i32 {
-  let operators = vec![operator, Box::new(MapStage::new(|i: i32| i)) as Box<dyn FlowStage>];
+fn variable_rate_sum(operator: Arc<dyn FlowStage<Mat = NotUsed>>) -> i32 {
+  let operators = vec![operator, Arc::new(MapStage::new(|i: i32| i)) as Arc<dyn FlowStage<Mat = NotUsed>>];
   LinearStreamProbe::<i32, i32>::from_elements((1..=1000).collect(), operators)
     .run_to_seq()
     .expect("completes")
@@ -131,8 +132,8 @@ fn backpressure_subscriber_when_upstream_is_slower() {
 
 #[test]
 fn work_with_a_buffer_and_fold() {
-  let operators: Vec<Box<dyn FlowStage>> =
-    vec![conflate_with_seed(), Box::new(BufferStage::<i32>::new(50, OverflowStrategy::Backpressure))];
+  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
+    vec![conflate_with_seed(), Arc::new(BufferStage::<i32>::new(50, OverflowStrategy::Backpressure))];
   let sum: i32 = LinearStreamProbe::<i32, i32>::from_elements((1..=50).collect(), operators)
     .run_to_seq()
     .expect("completes")
@@ -148,7 +149,7 @@ fn restart_when_seed_throws_and_a_restarting_decider_is_used() {
     |sum: &i32, i| Ok(sum + i),
   )
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
-  let mut probe = manual(Box::new(conflate));
+  let mut probe = manual(Arc::new(conflate));
   probe.expect_request();
   probe.send_next(1);
   probe.request(1).expect_next(1);
@@ -172,7 +173,7 @@ fn restart_when_aggregate_throws_and_a_restarting_decider_is_used() {
     },
   )
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
-  let mut probe = LinearStreamProbe::<String, String>::manual(vec![Box::new(conflate)], &Attributes::none());
+  let mut probe = LinearStreamProbe::<String, String>::manual(vec![Arc::new(conflate)], &Attributes::none());
   probe.send_next("one".to_owned());
   probe.send_next("two".to_owned());
   probe.send_next("three".to_owned());
@@ -195,7 +196,7 @@ fn resume_when_aggregate_throws_and_a_resuming_decider_is_used() {
     },
   )
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  let mut probe = LinearStreamProbe::<i32, Vec<i32>>::manual(vec![Box::new(conflate)], &Attributes::none());
+  let mut probe = LinearStreamProbe::<i32, Vec<i32>>::manual(vec![Arc::new(conflate)], &Attributes::none());
   for i in 1..=4 {
     probe.expect_request();
     probe.send_next(i);

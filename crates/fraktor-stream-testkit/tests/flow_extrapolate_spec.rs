@@ -25,8 +25,9 @@
 
 extern crate fraktor_actor;
 
-use std::{collections::BTreeSet, error::Error, fmt, iter};
+use std::{collections::BTreeSet, error::Error, fmt, iter, sync::Arc};
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   operators::{ExpandStage, FlowStage, MapStage},
@@ -45,8 +46,10 @@ impl fmt::Display for Boom {
 
 impl Error for Boom {}
 
-fn manual<Out: fmt::Debug + PartialEq + Send + 'static>(stage: ExpandStage<i32, Out>) -> LinearStreamProbe<i32, Out> {
-  LinearStreamProbe::manual(vec![Box::new(stage)], &Attributes::none())
+fn manual<Out: fmt::Debug + PartialEq + Send + Sync + 'static>(
+  stage: ExpandStage<i32, Out>,
+) -> LinearStreamProbe<i32, Out> {
+  LinearStreamProbe::manual(vec![Arc::new(stage)], &Attributes::none())
 }
 
 fn supervised(stage: ExpandStage<i32, i32>, decider: SupervisionDecider) -> ExpandStage<i32, i32> {
@@ -120,8 +123,8 @@ fn do_not_drop_the_last_element() {
 
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators: Vec<Box<dyn FlowStage>> =
-    vec![Box::new(MapStage::new(|i: i32| i)), Box::new(ExpandStage::extrapolate(|i: &i32| repeat_last(*i), None))];
+  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
+    vec![Arc::new(MapStage::new(|i: i32| i)), Arc::new(ExpandStage::extrapolate(|i: &i32| repeat_last(*i), None))];
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements((1..=100).collect(), operators);
   let seen: BTreeSet<i32> = probe.run_to_seq().expect("completes").into_iter().collect();
   assert_eq!(seen, (1..=100).collect());

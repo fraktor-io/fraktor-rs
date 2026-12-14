@@ -59,6 +59,7 @@ impl TimerHandler for InitialTimer {
 }
 
 /// Fails the stream when its first element does not pass within `timeout` (`initialTimeout`).
+#[derive(Clone, Copy)]
 pub struct InitialTimeoutStage {
   timeout: Duration,
 }
@@ -74,7 +75,7 @@ impl InitialTimeoutStage {
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,

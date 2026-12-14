@@ -18,15 +18,18 @@
 
 use alloc::{boxed::Box, vec};
 
-use super::{FlowStage, PullUpstreamOutHandler};
+use super::{FlowStage, PullUpstreamOutHandler, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type RecoverFn<T> = Box<dyn FnMut(&StreamError) -> Option<T> + Send>;
+type BoxedRecoverFn<T> = Box<dyn Fn(&StreamError) -> Option<T> + Send + Sync>;
+type RecoverFn<T> = Arc<dyn Fn(&StreamError) -> Option<T> + Send + Sync>;
 
 /// Emits one replacement element for a matching upstream failure, then completes.
 ///
@@ -37,11 +40,18 @@ pub struct RecoverStage<T> {
   attributes: Attributes,
 }
 
+impl<T> Clone for RecoverStage<T> {
+  fn clone(&self) -> Self {
+    Self { pf: self.pf.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<T: Send + 'static> RecoverStage<T> {
-  /// Creates a `recover` operator (`Flow.recover`).
+  /// Creates a reusable `recover` operator (`Flow.recover`).
   #[must_use]
-  pub fn new(pf: impl FnMut(&StreamError) -> Option<T> + Send + 'static) -> Self {
-    Self { pf: Box::new(pf), attributes: Attributes::none() }
+  pub fn new(pf: impl Fn(&StreamError) -> Option<T> + Send + Sync + 'static) -> Self {
+    let boxed: BoxedRecoverFn<T> = Box::new(pf);
+    Self { pf: Arc::from(boxed), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` to this operator.
@@ -63,7 +73,7 @@ impl<T: Send + 'static> InHandler for RecoverInHandler<T> {
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let pf = &mut self.pf;
+    let pf = &self.pf;
     match StreamError::catching(|| pf(&error)) {
       | Ok(Some(replacement)) => {
         cx.emit(OutletId::new(0), replacement).map_err(StreamError::from_protocol)?;
@@ -76,14 +86,26 @@ impl<T: Send + 'static> InHandler for RecoverInHandler<T> {
   }
 }
 
+impl<T: Send + 'static> TypedFlowStage for RecoverStage<T> {
+  type In = T;
+  type Out = T;
+}
+
 impl<T: Send + 'static> FlowStage for RecoverStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("recover");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic.set_in_handler(0, Box::new(RecoverInHandler { pf: self.pf }));
+    logic.set_in_handler(0, Box::new(RecoverInHandler { pf: self.pf.clone() }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

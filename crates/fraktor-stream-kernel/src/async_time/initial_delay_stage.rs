@@ -63,6 +63,7 @@ impl TimerHandler for DelayGate {
 }
 
 /// Holds back demand until `delay` has passed since the stage started (`initialDelay`).
+#[derive(Clone, Copy)]
 pub struct InitialDelayStage {
   delay: Duration,
 }
@@ -78,7 +79,7 @@ impl InitialDelayStage {
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,

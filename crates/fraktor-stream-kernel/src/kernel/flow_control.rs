@@ -20,20 +20,22 @@
 //! materialized with, and a [`SharedKillSwitch`] ends every flow it handed out.
 
 mod kill_switch;
-mod kill_switch_flow;
 mod kill_switch_handler;
 mod kill_switch_outcome;
 mod kill_switches;
 mod shared_kill_switch;
+mod shared_kill_switch_flow;
 mod signal_core;
 mod termination_listener;
 mod termination_signal;
 mod unique_kill_switch;
+mod unique_kill_switch_flow;
 
 pub use kill_switch::KillSwitch;
-pub use kill_switch_flow::KillSwitchFlow;
 pub use kill_switch_outcome::KillSwitchOutcome;
 pub use kill_switches::KillSwitches;
 pub use shared_kill_switch::SharedKillSwitch;
+pub use shared_kill_switch_flow::SharedKillSwitchFlow;
 pub use termination_signal::TerminationSignal;
 pub use unique_kill_switch::UniqueKillSwitch;
+pub use unique_kill_switch_flow::UniqueKillSwitchFlow;

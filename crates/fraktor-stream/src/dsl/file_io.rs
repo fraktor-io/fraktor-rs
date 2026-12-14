@@ -24,7 +24,8 @@ use fraktor_stream_port::{FileChannelOpenerPort, FileWriteOptions, IoErrorKind, 
 
 const DEFAULT_CHUNK_SIZE: usize = 8192;
 
-/// Factories of file sources and sinks; each stage's `io_result()` is its materialized value.
+/// Factories of reusable file sources and sinks; each materialization yields a fresh
+/// [`IoResultFuture`](fraktor_stream_kernel::kernel::io::IoResultFuture).
 pub struct FileIO;
 
 fn opener() -> Arc<dyn FileChannelOpenerPort> {

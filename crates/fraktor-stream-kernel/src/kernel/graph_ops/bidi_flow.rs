@@ -14,92 +14,103 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Composition of bidirectional streams (`BidiFlow.scala`).
+//! Composition of reusable bidirectional streams (`BidiFlow.scala`).
 
 use fraktor_stream_kernel_domain::graph_ops::BidiTermination;
 
 use super::{bidi_pass_through::BidiPassThrough, BidiShape, FlowShape, GraphFlow, GraphFragment};
+use crate::kernel::traversal::NotUsed;
 
-/// A bidirectional graph with two independently typed channels and a materialized value.
+/// A reusable bidirectional graph with two independently typed channels and a deferred
+/// materialized value.
 pub type BidiFlow<I1, O1, I2, O2, M> = GraphFragment<BidiShape<I1, O1, I2, O2>, M>;
 
-impl<I1: 'static, O1: 'static, I2: 'static, O2: 'static, M: 'static> BidiFlow<I1, O1, I2, O2, M> {
+impl<I1: 'static, O1: 'static, I2: 'static, O2: 'static, M: Send + 'static> BidiFlow<I1, O1, I2, O2, M> {
   /// Places two independent flows side by side and combines their materialized values.
   #[must_use]
-  pub fn from_flows_mat<L: 'static, R: 'static>(
+  pub fn from_flows_mat<L: Send + 'static, R: Send + 'static>(
     top: GraphFlow<I1, O1, L>,
     bottom: GraphFlow<I2, O2, R>,
-    combine: impl FnOnce(L, R) -> M + 'static,
+    combine: impl Fn(L, R) -> M + Send + Sync + 'static,
   ) -> Self {
-    Self::new(move |builder, attrs| {
-      let (top, left) = top.add_with_attributes(builder, attrs)?;
-      let (bottom, right) = bottom.add_with_attributes(builder, attrs)?;
-      Ok((BidiShape::new(top, bottom), combine(left, right)))
+    Self::new(move |builder| {
+      let (top, left) = top.add_to(builder)?;
+      let (bottom, right) = bottom.add_to(builder)?;
+      let mat = builder.combine(left, right, combine)?;
+      Ok((BidiShape::new(top, bottom), mat))
     })
   }
 
   /// Stacks another bidirectional flow on the right, keeping this flow's materialized value.
   #[must_use]
-  pub fn atop<A: 'static, B: 'static, N: 'static>(self, next: BidiFlow<O1, A, B, I2, N>) -> BidiFlow<I1, A, B, O2, M> {
+  pub fn atop<A: 'static, B: 'static, N: Send + 'static>(
+    self,
+    next: BidiFlow<O1, A, B, I2, N>,
+  ) -> BidiFlow<I1, A, B, O2, M> {
     self.atop_mat(next, |left, _| left)
   }
 
   /// Stacks two bidirectional flows and combines their materialized values.
   #[must_use]
-  pub fn atop_mat<A: 'static, B: 'static, N: 'static, R: 'static>(
+  pub fn atop_mat<A: 'static, B: 'static, N: Send + 'static, R: Send + 'static>(
     self,
     next: BidiFlow<O1, A, B, I2, N>,
-    combine: impl FnOnce(M, N) -> R + 'static,
+    combine: impl Fn(M, N) -> R + Send + Sync + 'static,
   ) -> BidiFlow<I1, A, B, O2, R> {
-    BidiFlow::new(move |builder, attrs| {
-      let (left, l) = self.add_with_attributes(builder, attrs)?;
-      let (right, r) = next.add_with_attributes(builder, attrs)?;
+    BidiFlow::new(move |builder| {
+      let (left, l) = self.add_to(builder)?;
+      let (right, r) = next.add_to(builder)?;
       builder.connect(left.top().outlet(), right.top().inlet())?;
       builder.connect(right.bottom().outlet(), left.bottom().inlet())?;
       let top = FlowShape::new(left.top().inlet(), right.top().outlet());
       let bottom = FlowShape::new(right.bottom().inlet(), left.bottom().outlet());
-      Ok((BidiShape::new(top, bottom), combine(l, r)))
+      let mat = builder.combine(l, r, combine)?;
+      Ok((BidiShape::new(top, bottom), mat))
     })
   }
 
   /// Exchanges the two channels, keeping their own directions and this flow's attributes.
   #[must_use]
   pub fn reversed(self) -> BidiFlow<I2, O2, I1, O1, M> {
-    self.map_result(|shape, mat| (shape.reversed(), mat))
+    self.map_shape(BidiShape::reversed)
   }
 
   /// Joins the right-hand ports through a flow, keeping this flow's materialized value.
   #[must_use]
-  pub fn join<N: 'static>(self, flow: GraphFlow<O1, I2, N>) -> GraphFlow<I1, O2, M> {
+  pub fn join<N: Send + 'static>(self, flow: GraphFlow<O1, I2, N>) -> GraphFlow<I1, O2, M> {
     self.join_mat(flow, |left, _| left)
   }
 
   /// Joins the right-hand ports through a flow and combines the materialized values.
   #[must_use]
-  pub fn join_mat<N: 'static, R: 'static>(
+  pub fn join_mat<N: Send + 'static, R: Send + 'static>(
     self,
     flow: GraphFlow<O1, I2, N>,
-    combine: impl FnOnce(M, N) -> R + 'static,
+    combine: impl Fn(M, N) -> R + Send + Sync + 'static,
   ) -> GraphFlow<I1, O2, R> {
-    GraphFlow::new(move |builder, attrs| {
-      let (bidi, left) = self.add_with_attributes(builder, attrs)?;
-      let (flow, right) = flow.add_with_attributes(builder, attrs)?;
+    GraphFlow::new(move |builder| {
+      let (bidi, left) = self.add_to(builder)?;
+      let (flow, right) = flow.add_to(builder)?;
       builder.connect(bidi.top().outlet(), flow.inlet())?;
       builder.connect(flow.outlet(), bidi.bottom().inlet())?;
-      Ok((FlowShape::new(bidi.top().inlet(), bidi.bottom().outlet()), combine(left, right)))
+      let mat = builder.combine(left, right, combine)?;
+      Ok((FlowShape::new(bidi.top().inlet(), bidi.bottom().outlet()), mat))
     })
   }
 }
 
-impl<I1: 'static, O1: 'static, I2: 'static, O2: 'static> BidiFlow<I1, O1, I2, O2, ()> {
+impl<I1: 'static, O1: 'static, I2: 'static, O2: 'static> BidiFlow<I1, O1, I2, O2, NotUsed> {
   /// Places two independent flows side by side and discards their materialized values.
   #[must_use]
-  pub fn from_flows<L: 'static, R: 'static>(top: GraphFlow<I1, O1, L>, bottom: GraphFlow<I2, O2, R>) -> Self {
-    Self::from_flows_mat(top, bottom, |_, _| ())
+  pub fn from_flows<L: Send + 'static, R: Send + 'static>(
+    top: GraphFlow<I1, O1, L>,
+    bottom: GraphFlow<I2, O2, R>,
+  ) -> Self {
+    Self::from_flows_mat(top, bottom, |_, _| NotUsed)
   }
 }
 
-impl<I: Send + 'static, O: Send + 'static> BidiFlow<I, I, O, O, ()> {
+impl<I: Send + 'static, O: Send + 'static> BidiFlow<I, I, O, O, NotUsed> {
   /// Passes elements in both directions through two separate stages, so each direction terminates
   /// on its own (`BidiFlow.scala:237-240`).
   #[must_use]
@@ -110,9 +121,6 @@ impl<I: Send + 'static, O: Send + 'static> BidiFlow<I, I, O, O, ()> {
   /// Passes elements in both directions and propagates the first terminal signal.
   #[must_use]
   pub fn coupled() -> Self {
-    Self::new(move |builder, attrs| {
-      let stage = BidiPassThrough::new(BidiTermination::Coupled, attrs.effective_cancellation_strategy());
-      Ok((builder.add(stage), ()))
-    })
+    Self::from_stage(BidiPassThrough::<I, O>::new(BidiTermination::Coupled))
   }
 }

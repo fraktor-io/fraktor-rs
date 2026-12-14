@@ -16,12 +16,25 @@
 
 //! Sink blueprint creating a one-in [`StageLogic`] (`GraphStage[SinkShape]`).
 
-use alloc::boxed::Box;
+use crate::kernel::{
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+};
 
-use crate::kernel::{attributes::Attributes, stage::StageLogic};
+/// A reusable one-in sink operator blueprint that creates fresh [`StageLogic`] and its
+/// materialized value at materialization.
+pub trait SinkStage: Send + Sync + 'static {
+  /// Value materialized alongside each [`StageLogic`].
+  type Mat: Send + 'static;
 
-/// A one-in sink operator that creates its [`StageLogic`] at materialization.
-pub trait SinkStage: Send {
-  /// Creates the stage logic wired to `in_conn` under `inherited` attributes.
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic;
+  /// Creates fresh stage logic and materialized value wired to `in_conn`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] if the stage cannot be materialized in `cx`.
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError>;
 }

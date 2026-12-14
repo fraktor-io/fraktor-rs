@@ -27,12 +27,16 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type ComputeFrameSize = Box<dyn FnMut(&[u8], i32) -> i32 + Send>;
+type BoxedComputeFrameSize = Box<dyn Fn(&[u8], i32) -> i32 + Send + Sync>;
+type ComputeFrameSize = Arc<dyn Fn(&[u8], i32) -> i32 + Send + Sync>;
 
 /// Splits a byte stream into frames whose size is read from a length field in each header.
+#[derive(Clone)]
 pub struct LengthFieldFramingStage {
   field_length: usize,
   field_offset: usize,
@@ -72,10 +76,11 @@ impl LengthFieldFramingStage {
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
-    compute_frame_size: impl FnMut(&[u8], i32) -> i32 + Send + 'static,
+    compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static,
   ) -> Self {
     let mut stage = Self::new(field_length, field_offset, maximum_frame_length, byte_order);
-    stage.compute_frame_size = Some(Box::new(compute_frame_size));
+    let boxed: BoxedComputeFrameSize = Box::new(compute_frame_size);
+    stage.compute_frame_size = Some(Arc::from(boxed));
     stage
   }
 }
@@ -129,7 +134,7 @@ impl LengthFieldState {
     }
     let parsed_length = self.decode_length();
     let minimum = i32::try_from(self.minimum_chunk_size).unwrap_or(i32::MAX);
-    let frame_size = match self.compute_frame_size.as_mut() {
+    let frame_size = match self.compute_frame_size.as_ref() {
       | Some(compute) => compute(&self.buffer.take(self.field_offset).to_vec(), parsed_length),
       | None => parsed_length.wrapping_add(minimum),
     };
@@ -215,8 +220,15 @@ impl TypedFlowStage for LengthFieldFramingStage {
 }
 
 impl FlowStage for LengthFieldFramingStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let state = SharedCore::new(
       LengthFieldState {
         field_length: self.field_length,
@@ -224,7 +236,7 @@ impl FlowStage for LengthFieldFramingStage {
         minimum_chunk_size: self.field_offset + self.field_length,
         maximum_frame_length: self.maximum_frame_length,
         byte_order: self.byte_order,
-        compute_frame_size: self.compute_frame_size,
+        compute_frame_size: self.compute_frame_size.clone(),
         buffer: ByteString::empty(),
         frame_size: i64::from(i32::MAX),
       },
@@ -235,6 +247,6 @@ impl FlowStage for LengthFieldFramingStage {
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(LengthFieldInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(LengthFieldOutHandler { state }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

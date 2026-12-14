@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Supervised `map` / `try_map` operator (`Ops.scala:60-85`, design §2.3).
+//! Reusable supervised `map` / `try_map` operator (`Ops.scala:60-85`, design §2.3).
 
 use alloc::{boxed::Box, vec};
 use core::error::Error;
@@ -26,13 +26,16 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type MapFn<In, Out> = Box<dyn FnMut(In) -> Result<Out, StreamError> + Send>;
+type MapFn<In, Out> = Arc<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
 
-/// Applies a function to each element; failures go through the supervision decider.
+/// Reusable operator that applies a function to each element; failures go through the supervision
+/// decider.
 ///
 /// `new` keeps the Pekko signature and routes panics through `ExecutionHost::catch`;
 /// `try_new` routes `Err` through the same decider path on every host.
@@ -41,25 +44,34 @@ pub struct MapStage<In, Out> {
   attributes: Attributes,
 }
 
+impl<In, Out> Clone for MapStage<In, Out> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<In: Send + 'static, Out: Send + 'static> MapStage<In, Out> {
-  /// Creates a `map` operator (`Flow.map`).
+  /// Creates a reusable `map` operator (`Flow.map`).
   #[must_use]
-  pub fn new(mut f: impl FnMut(In) -> Out + Send + 'static) -> Self {
-    Self { f: Box::new(move |elem| StreamError::catching(|| f(elem))), attributes: Attributes::none() }
+  pub fn new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync> =
+      Box::new(move |elem| StreamError::catching(|| f(elem)));
+    Self { f: Arc::from(boxed), attributes: Attributes::none() }
   }
 
-  /// Creates a `try_map` operator whose `Err` is supervised like a thrown exception.
+  /// Creates a reusable `try_map` operator whose `Err` is supervised like a thrown exception.
   #[must_use]
-  pub fn try_new<E>(mut f: impl FnMut(In) -> Result<Out, E> + Send + 'static) -> Self
+  pub fn try_new<E>(f: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static) -> Self
   where
     E: Error + Send + Sync + 'static,
   {
-    let f = move |elem| match StreamError::catching(|| f(elem)) {
-      | Ok(Ok(value)) => Ok(value),
-      | Ok(Err(error)) => Err(StreamError::from_error(error)),
-      | Err(panic) => Err(panic),
-    };
-    Self { f: Box::new(f), attributes: Attributes::none() }
+    let boxed: Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync> =
+      Box::new(move |elem| match StreamError::catching(|| f(elem)) {
+        | Ok(Ok(value)) => Ok(value),
+        | Ok(Err(error)) => Err(StreamError::from_error(error)),
+        | Err(panic) => Err(panic),
+      });
+    Self { f: Arc::from(boxed), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this operator.
@@ -99,15 +111,22 @@ impl<In: Send + 'static, Out: Send + 'static> TypedFlowStage for MapStage<In, Ou
 }
 
 impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapStage<In, Out> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("map");
     logic.set_supervision_decider(decider.clone());
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic.set_in_handler(0, Box::new(MapInHandler { f: self.f, decider }));
+    logic.set_in_handler(0, Box::new(MapInHandler { f: self.f.clone(), decider }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

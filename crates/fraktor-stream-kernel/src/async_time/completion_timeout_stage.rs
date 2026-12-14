@@ -52,6 +52,7 @@ impl TimerHandler for CompletionTimer {
 }
 
 /// Fails the stream when it does not complete within `timeout` (`completionTimeout`).
+#[derive(Clone, Copy)]
 pub struct CompletionTimeoutStage {
   timeout: Duration,
 }
@@ -67,7 +68,7 @@ impl CompletionTimeoutStage {
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,

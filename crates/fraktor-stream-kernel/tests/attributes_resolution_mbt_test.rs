@@ -111,7 +111,7 @@ impl Harness {
     let local = inner.clone();
     let flow = Flow::<i32, i32, Attributes>::from_materializer(move |_, _| {
       let capture = Flow::from_materializer(|_, inherited| Ok(Flow::from_function(|x| x, inherited.clone())));
-      Ok(capture.with_attributes(inner))
+      Ok(capture.with_attributes(inner.clone()))
     });
     let (_, effective) =
       flow.materialize_with_attrs(&self.materializer, &self.scope().explicit).expect("fromMaterializer");

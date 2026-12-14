@@ -1,33 +1,35 @@
-# Fable への依頼メモ：fraktor-rs 再実装の実装戦略グラフモデル設計
+# Request Memo to Fable: Implementation Strategy Graph Model for Reimplementing fraktor-rs
 
-## 背景
+English | [日本語](cover-memo.ja.md)
 
-- fraktor-rs（Pekko の Rust 移植）を、Pekko のテストスイートを「正」として最初から再実装する
-- 現行 fraktor-rs は仕様文書先行で進め、未検証の既存コードと文書が事実上のハーネス化してトークン効率が悪い。これを反転させる
-- 工場の構成は TAKT 前提：director（常駐・監督）→ manager（リポジトリ単位のゴール担当）→ takt run（タスク実行ライン）。ゴールはモジュール境界でコンフリクトしないよう切る
+## Background
 
-## 同梱物（事実層：確定事項として扱うこと）
+- Reimplement `fraktor-rs` (the Rust port of Apache Pekko) from scratch using the Pekko test suite as the authoritative specification.
+- The prior `fraktor-rs` effort led with specification documents, which turned unverified existing code and prose into an informal test harness with poor token efficiency. This restart inverts that flow.
+- The factory assumes TAKT: `director` (resident supervisor) to `manager` (per-repository goal owner) to `takt run` (task execution line). Slice goals along module boundaries to avoid merge conflicts.
 
-- `pekko-analysis-brief.md` — 分析のツールと手順、事実層／判断層の切り分け
-- `summary.md` — Pekko 分析サマリ（基準タグ v1.7.1、39 モジュール、依存 152 辺、テストクラス 1,262、テスト件数 約7,561＝近似）
-- `ledger.yaml` — モジュール → {依存先, ソース/テスト統計, テストクラス一覧, TestKit 使用, 前提フラグ} の台帳
-- `module-deps.dot` — モジュール依存グラフ
+## Included artifacts (fact layer: treat as fixed facts)
 
-## 事実層の既知の限界（前提として織り込むこと）
+- `pekko-analysis-brief.md`: analysis tools, procedure, and the split between fact layer and decision layer
+- `summary.md`: Pekko analysis summary (baseline tag `v1.7.1`, 39 modules, 152 dependency edges, 1,262 test classes, approximately 7,561 test cases)
+- `ledger.yaml`: ledger mapping each module to its dependencies, source and test statistics, test class list, TestKit usage, and assumption flags
+- `module-deps.dot`: module dependency graph
 
-- テスト → 実装の対応は import ベースの近似で、カバー率は 292/1,262 に留まる（同一パッケージ参照とワイルドカード import が主因）。SemanticDB/SCIP による厳密化は未実施で、次段の作業として残っている
-- テスト件数は正規表現カウントによる近似
-- docs モジュールのテストクラス（173）はドキュメント用コードを含むため、移植対象として区別が必要
+## Known limitations of the fact layer (account for these as assumptions)
 
-## 依頼範囲（判断層：ここだけを設計してほしい）
+- Test-to-implementation mapping is import-based and covers only 292 of 1,262 classes, mainly due to same-package references and wildcard imports. Exact resolution with SemanticDB and SCIP remains future work.
+- Test case counts are regex-based approximations.
+- The 173 test classes in the `docs` module contain documentation snippets and must be distinguished as porting targets.
 
-1. **ノード粒度**：グラフモデルのノードを何にするか（モジュール／テストクラス／テストクラス群）。ゴール＝ノードの部分集合になる
-2. **辺の種類の定義**：実装依存、テスト基盤依存（TestKit 機能）、意味的依存をどう区別し、それぞれスケジューリングにどう効かせるか
-3. **ゴールの切り方**：manager へ渡すゴールの分割ポリシー（コンフリクト回避、DGX の実効並行 約2本という制約、クラウド／DGX の provider 配分を含む）
-4. **最初の縦切り**：TestKit 基盤＋最初のテスト群をどのモジュールで切るか（TestKit 頻度：expectMsg 系と TestProbe が最優先という数字を前提に）
-5. **状態のロールアップ**：ノード状態（未移植 / red / green / 移植しない）をモジュール合格率と全体進捗にどう畳むか。manager のゴール完了条件をグラフ上で定義できる形に
+## Requested scope (decision layer only)
 
-## 依頼しないこと
+1. **Node granularity**: define what constitutes a node in the graph model (module, test class, or test class group). A goal is a subset of nodes.
+2. **Edge types**: distinguish implementation dependencies, test infrastructure dependencies (TestKit features), and semantic dependencies, and specify how each affects scheduling.
+3. **Goal slicing**: define the splitting policy for goals handed to `manager`, covering conflict avoidance, the effective DGX concurrency limit of about 2 parallel runs, and cloud versus DGX provider allocation.
+4. **Initial vertical slice**: pick which module combines the TestKit foundation with the first batch of tests, grounded in the TestKit frequency data showing `expectMsg` and `TestProbe` as top priority.
+5. **State rollup**: define how node states (`unported`, `red`, `green`, `do_not_port`) roll up to module pass rates and overall progress, so `manager` goal completion conditions are expressible on the graph.
 
-- 構造の推論（モジュール依存・テスト棚卸し等の事実は同梱の台帳が正）
-- 移植しない項目の最終判断（候補と理由の提示まで）
+## Out of scope
+
+- Inferring codebase structure (module dependencies, test inventory, and related facts come directly from the included ledger)
+- Final `do_not_port` decisions (propose candidates and rationales only)

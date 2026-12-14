@@ -22,8 +22,10 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{
+  error::StreamError,
   graph_ops::{GraphStage, Outlet},
-  stage::StageLogic,
+  stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 
 use super::{GraphInterpreterSpecKit, InterpreterTestEvent};
@@ -46,6 +48,7 @@ impl<T> GraphSourceProbe<T> {
 
 impl<T: Send + 'static> GraphStage for GraphSourceProbe<T> {
   type Shape = Outlet<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -59,7 +62,12 @@ impl<T: Send + 'static> GraphStage for GraphSourceProbe<T> {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
-    GraphInterpreterSpecKit::upstream_probe(self.label, out_connections[0], self.log)
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    Ok((GraphInterpreterSpecKit::upstream_probe(self.label.clone(), out_connections[0], self.log.clone()), NotUsed))
   }
 }

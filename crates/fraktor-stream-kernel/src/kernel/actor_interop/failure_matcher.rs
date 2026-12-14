@@ -20,11 +20,13 @@ use alloc::boxed::Box;
 
 use fraktor_actor_kernel::kernel::message::Message;
 
-use crate::kernel::error::StreamError;
+use crate::kernel::{error::StreamError, sync::Arc};
 
-type MatchFn = Box<dyn Fn(&Message) -> Option<StreamError> + Send + Sync>;
+type BoxedMatchFn = Box<dyn Fn(&Message) -> Option<StreamError> + Send + Sync>;
+type MatchFn = Arc<dyn Fn(&Message) -> Option<StreamError> + Send + Sync>;
 
 /// Decides which messages fail an actor-ref source, and with what.
+#[derive(Clone)]
 pub struct FailureMatcher {
   matcher: MatchFn,
 }
@@ -33,7 +35,8 @@ impl FailureMatcher {
   /// Wraps `matcher`; `None` means the message is not a failure message.
   #[must_use]
   pub fn new(matcher: impl Fn(&Message) -> Option<StreamError> + Send + Sync + 'static) -> Self {
-    Self { matcher: Box::new(matcher) }
+    let boxed: BoxedMatchFn = Box::new(matcher);
+    Self { matcher: Arc::from(boxed) }
   }
 
   /// Matches no message (`PartialFunction.empty`).

@@ -27,10 +27,11 @@ use std::{
   },
 };
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{DoOnFirstStage, FlowStage, OnCompleteSink, SinkStage},
+  operators::{DoOnFirstStage, FlowStage, OnCompleteSink},
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -53,24 +54,24 @@ macro_rules! test_error {
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 /// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-fn ignore_sink<T: Send + 'static>() -> (Box<dyn SinkStage>, Outcome) {
+fn ignore_sink<T: Send + 'static>() -> (OnCompleteSink<T>, Outcome) {
   let outcome: Outcome = Arc::new(Mutex::new(None));
   let slot = outcome.clone();
   let sink = OnCompleteSink::<T>::new(move |result| {
     *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
   });
-  (Box::new(sink), outcome)
+  (sink, outcome)
 }
 
 fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
   outcome.lock().unwrap().clone()
 }
 
-fn supervised(stage: DoOnFirstStage<i32>, decider: SupervisionDecider) -> Vec<Box<dyn FlowStage>> {
-  vec![Box::new(stage.with_attributes(Attributes::supervision_strategy(decider)))]
+fn supervised(stage: DoOnFirstStage<i32>, decider: SupervisionDecider) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
+  vec![Arc::new(stage.with_attributes(Attributes::supervision_strategy(decider)))]
 }
 
-fn run_seq(n: i32, operators: Vec<Box<dyn FlowStage>>) -> Result<Vec<i32>, StreamError> {
+fn run_seq(n: i32, operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Result<Vec<i32>, StreamError> {
   LinearStreamProbe::<i32, i32>::from_elements((1..=n).collect(), operators).run_to_seq()
 }
 
@@ -84,8 +85,8 @@ fn can_only_invoke_on_first() {
   });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
-    vec![Box::new(stage) as Box<dyn FlowStage>],
-    sink,
+    vec![Arc::new(stage) as Arc<dyn FlowStage<Mat = NotUsed>>],
+    &sink,
     &Attributes::none(),
   );
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
@@ -102,8 +103,8 @@ fn will_not_invoke_on_empty_stream() {
   });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     Vec::new(),
-    vec![Box::new(stage) as Box<dyn FlowStage>],
-    sink,
+    vec![Arc::new(stage) as Arc<dyn FlowStage<Mat = NotUsed>>],
+    &sink,
     &Attributes::none(),
   );
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
@@ -120,7 +121,7 @@ fn fail_the_stream_when_f_throws_and_supervision_is_stop() {
 #[test]
 fn fail_the_stream_when_f_throws_and_no_supervision_attribute_is_set() {
   let stage = DoOnFirstStage::new(|_: &i32| panic!("doOnFirst-default"));
-  let error = run_seq(5, vec![Box::new(stage)]).unwrap_err();
+  let error = run_seq(5, vec![Arc::new(stage)]).unwrap_err();
   assert_eq!(error.to_string(), "doOnFirst-default");
 }
 

@@ -14,29 +14,43 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One stage added to a [`GraphDsl`](super::GraphDsl), waiting for its connection ids.
+//! One stage blueprint added to a [`GraphDsl`](super::GraphDsl), waiting for materialization.
 
 use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_stream_kernel_domain::graph_ops::PortSlot;
 
-use super::GraphStage;
-use crate::kernel::stage::StageLogic;
+use super::{mat_op::AnyMat, GraphStage, StageRef};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  stage::{CreateContext, MaterializationEnv, StageLogic},
+  sync::Arc,
+};
 
-type LogicFactory = Box<dyn FnOnce(Vec<usize>, Vec<usize>) -> StageLogic + Send>;
+type BoxedNodeFactory =
+  Box<dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, AnyMat), StreamError> + Send + Sync>;
+type NodeFactory =
+  Arc<dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, AnyMat), StreamError> + Send + Sync>;
 
+#[derive(Clone)]
 pub(crate) struct StageNode {
-  factory: LogicFactory,
+  factory: NodeFactory,
   inlets: Vec<PortSlot>,
   outlets: Vec<PortSlot>,
+  attributes: Attributes,
 }
 
 impl StageNode {
-  pub(crate) fn from_stage<G: GraphStage>(stage: G) -> Self {
+  pub(crate) fn from_stage_ref<G: GraphStage>(stage: StageRef<G>, attributes: Attributes) -> Self {
     let inlets = vec![PortSlot::new(); stage.inlet_count()];
     let outlets = vec![PortSlot::new(); stage.outlet_count()];
-    let factory: LogicFactory = Box::new(move |ins, outs| stage.create_logic(ins, outs));
-    Self { factory, inlets, outlets }
+    let factory_fn: BoxedNodeFactory = Box::new(move |ins, outs, cx| {
+      let (logic, mat) = stage.create_logic_and_materialized_value(ins, outs, cx)?;
+      Ok((logic, Box::new(mat) as AnyMat))
+    });
+    let factory: NodeFactory = Arc::from(factory_fn);
+    Self { factory, inlets, outlets, attributes }
   }
 
   pub(crate) fn inlet_slot(&self, port: usize) -> PortSlot {
@@ -73,7 +87,17 @@ impl StageNode {
     }
   }
 
-  pub(crate) fn into_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
-    (self.factory)(in_connections, out_connections)
+  pub(crate) fn prepend_attributes(&mut self, inherited: &Attributes) {
+    self.attributes = inherited.and(&self.attributes);
+  }
+
+  pub(crate) fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    env: &MaterializationEnv,
+  ) -> Result<(StageLogic, AnyMat), StreamError> {
+    let cx = CreateContext::new(&self.attributes, env);
+    (self.factory)(in_connections, out_connections, &cx)
   }
 }

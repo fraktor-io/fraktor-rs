@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -571,6 +572,12 @@ class FetchFailedRunsTests(unittest.TestCase):
             fields.split(","),
             ["databaseId", "name", "workflowName", "event", "headBranch", "headSha", "createdAt", "url"],
         )
+
+    def test_method_hint_jobs_matches_unsharded_and_sharded_quint_mbt_jobs(self) -> None:
+        for job_name in ("quint (mbt)", "Run CI / quint (mbt)", "quint (mbt 1/3)", "Run CI / quint (mbt 2/3)"):
+            with self.subTest(job_name=job_name):
+                self.assertIsNotNone(re.search(fvc_extract.METHOD_HINT_JOBS, job_name, re.IGNORECASE))
+        self.assertIsNone(re.search(fvc_extract.METHOD_HINT_JOBS, "quint mbt", re.IGNORECASE))
 
 
 if __name__ == "__main__":

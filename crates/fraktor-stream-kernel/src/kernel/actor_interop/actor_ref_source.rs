@@ -25,13 +25,14 @@ use super::{CompletionMatcher, FailureMatcher, SourceCore};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{OverflowStrategy, SharedCore},
-  stage::{OutHandler, StageContext, StageLogic},
+  operators::{OverflowStrategy, SharedCore, SourceStage},
+  stage::{CreateContext, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::{ActorRefName, StreamSupervisor},
 };
 
-/// A source whose materialized value is an `ActorRef`: messages sent to it are emitted, buffered
-/// up to `buffer_size` under `overflow_strategy`, and the matchers complete or fail it.
+/// A reusable source whose materialized value is a fresh `ActorRef` per materialization: messages
+/// sent to it are emitted, buffered up to `buffer_size` under `overflow_strategy`, and the
+/// matchers complete or fail it.
 pub struct ActorRefSource<T> {
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
@@ -39,6 +40,19 @@ pub struct ActorRefSource<T> {
   overflow_strategy: OverflowStrategy,
   attributes: Attributes,
   _element: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for ActorRefSource<T> {
+  fn clone(&self) -> Self {
+    Self {
+      completion_matcher: self.completion_matcher.clone(),
+      failure_matcher: self.failure_matcher.clone(),
+      buffer_size: self.buffer_size,
+      overflow_strategy: self.overflow_strategy,
+      attributes: self.attributes.clone(),
+      _element: PhantomData,
+    }
+  }
 }
 
 struct SourceOutHandler<T> {
@@ -118,20 +132,37 @@ impl<T: Any + Send + Sync + Clone> ActorRefSource<T> {
   /// }
   /// ```
   pub fn try_create_logic(
-    self,
+    &self,
     out_conn: usize,
     inherited: &Attributes,
     supervisor: &StreamSupervisor,
   ) -> Result<(StageLogic, ActorRef), StreamError> {
-    let effective = inherited.and(&self.attributes);
+    let env = MaterializationEnv::empty().with_supervisor(supervisor.clone());
+    self.create_logic_and_materialized_value(out_conn, &CreateContext::new(inherited, &env))
+  }
+}
+
+impl<T: Any + Send + Sync + Clone> SourceStage for ActorRefSource<T> {
+  type Mat = ActorRef;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let supervisor = cx
+      .env()
+      .supervisor()
+      .ok_or_else(|| StreamError::from_message("ActorRefSource requires a StreamSupervisor in MaterializationEnv"))?;
+    let effective = cx.inherited().and(&self.attributes);
     let name = effective.name_lifted();
     let stream_name = name.clone().unwrap_or_else(|| String::from("actorRefSource"));
     let core = SharedCore::new(
       SourceCore::<T>::new(
         self.buffer_size,
         self.overflow_strategy,
-        self.completion_matcher,
-        self.failure_matcher,
+        self.completion_matcher.clone(),
+        self.failure_matcher.clone(),
         stream_name,
         supervisor.event_stream(),
       ),

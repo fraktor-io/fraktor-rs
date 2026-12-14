@@ -25,6 +25,7 @@ use std::sync::{
   Arc,
 };
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -65,12 +66,12 @@ fn on_error_continue(
   map: MapStage<i32, i32>,
   predicate: impl Fn(&StreamError) -> bool + Send + Sync + 'static,
   consumed: &Arc<AtomicUsize>,
-) -> Vec<Box<dyn FlowStage>> {
+) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
   let consumed = consumed.clone();
   let decider = SupervisionDecider::on_error_continue(predicate, move |_| {
     consumed.fetch_add(1, Ordering::SeqCst);
   });
-  vec![Box::new(map.with_attributes(Attributes::supervision_strategy(decider)))]
+  vec![Arc::new(map.with_attributes(Attributes::supervision_strategy(decider)))]
 }
 
 #[test]

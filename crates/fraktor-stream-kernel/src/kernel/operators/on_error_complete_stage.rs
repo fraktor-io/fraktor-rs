@@ -24,16 +24,24 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type ErrorPredicate = Box<dyn FnMut(&StreamError) -> bool + Send>;
+type ErrorPredicate = Arc<dyn Fn(&StreamError) -> bool + Send + Sync>;
 
 /// Completes the stream normally on a matching upstream failure; other failures propagate.
 pub struct OnErrorCompleteStage<T> {
   predicate: ErrorPredicate,
   attributes: Attributes,
   _element: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for OnErrorCompleteStage<T> {
+  fn clone(&self) -> Self {
+    Self { predicate: self.predicate.clone(), attributes: self.attributes.clone(), _element: PhantomData }
+  }
 }
 
 impl<T: Send + 'static> OnErrorCompleteStage<T> {
@@ -45,8 +53,9 @@ impl<T: Send + 'static> OnErrorCompleteStage<T> {
 
   /// Completes on failures accepted by `predicate` (`Flow.onErrorComplete(pf)`).
   #[must_use]
-  pub fn matching(predicate: impl FnMut(&StreamError) -> bool + Send + 'static) -> Self {
-    Self { predicate: Box::new(predicate), attributes: Attributes::none(), _element: PhantomData }
+  pub fn matching(predicate: impl Fn(&StreamError) -> bool + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn(&StreamError) -> bool + Send + Sync> = Box::new(predicate);
+    Self { predicate: Arc::from(boxed), attributes: Attributes::none(), _element: PhantomData }
   }
 
   /// Adds `attributes` to this operator.
@@ -69,7 +78,7 @@ impl<T: Send + 'static> InHandler for OnErrorCompleteInHandler<T> {
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let predicate = &mut self.predicate;
+    let predicate = &self.predicate;
     match StreamError::catching(|| predicate(&error)) {
       | Ok(true) => cx.complete_stage(),
       | Ok(false) => cx.fail_stage(error),
@@ -80,14 +89,23 @@ impl<T: Send + 'static> InHandler for OnErrorCompleteInHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for OnErrorCompleteStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("onErrorComplete");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic
-      .set_in_handler(0, Box::new(OnErrorCompleteInHandler::<T> { predicate: self.predicate, _element: PhantomData }));
+    logic.set_in_handler(
+      0,
+      Box::new(OnErrorCompleteInHandler::<T> { predicate: self.predicate.clone(), _element: PhantomData }),
+    );
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

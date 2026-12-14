@@ -14,28 +14,32 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Composition of typed linear fragments in a GraphDSL builder.
+//! Composition of reusable typed linear fragments in a GraphDSL builder.
 
-use alloc::boxed::Box;
 use core::convert::identity;
 
-use super::{linear_graph_stage::LinearGraphStage, BidiFlow, FlowShape, GraphFragment, Inlet, Outlet};
-use crate::kernel::operators::{MapStage, TypedFlowStage};
+use super::{BidiFlow, FlowShape, GraphFragment, Inlet, Outlet, StageRef, TypedFlow};
+use crate::kernel::{
+  operators::{MapStage, TypedFlowStage},
+  traversal::NotUsed,
+};
 
-/// A graph with one inlet, one outlet and a materialized value.
+/// A reusable graph with one inlet, one outlet and a deferred materialized value.
 pub type GraphFlow<I, O, M> = GraphFragment<FlowShape<I, O>, M>;
 
-impl<I: Send + 'static, O: Send + 'static> GraphFlow<I, O, ()> {
-  /// Creates a mapping stage from a typed function.
+impl<I: Send + 'static, O: Send + 'static> GraphFlow<I, O, NotUsed> {
+  /// Creates a reusable mapping stage from a typed function.
   #[must_use]
-  pub fn from_fn(map: impl FnMut(I) -> O + Send + 'static) -> Self {
+  pub fn from_fn(map: impl Fn(I) -> O + Send + Sync + 'static) -> Self {
     Self::from_flow_stage(MapStage::new(map))
   }
+}
 
-  /// Adds an existing linear stage to GraphDSL.
+impl<I: Send + 'static, O: Send + 'static, M: Send + 'static> GraphFlow<I, O, M> {
+  /// Adds an existing linear stage to GraphDSL, deriving element and materialized-value types from
+  /// its [`TypedFlowStage`] declaration.
   ///
-  /// The flow's element types come from the stage's [`TypedFlowStage`] declaration, so a stage
-  /// declared for other element types does not fit:
+  /// A stage declared for different element types does not compile:
   ///
   /// ```compile_fail
   /// # use fraktor_actor_port::ExecutionHost;
@@ -57,9 +61,9 @@ impl<I: Send + 'static, O: Send + 'static> GraphFlow<I, O, ()> {
   /// #   }
   /// # }
   /// # fraktor_actor_port::define_execution_host!(Host);
-  /// use fraktor_stream_kernel::kernel::{graph_ops::GraphFlow, operators::MapStage};
+  /// use fraktor_stream_kernel::kernel::{graph_ops::GraphFlow, operators::MapStage, traversal::NotUsed};
   ///
-  /// let flow: GraphFlow<i32, i32, ()> = GraphFlow::from_flow_stage(MapStage::new(|x: i32| x.to_string()));
+  /// let flow: GraphFlow<i32, i32, NotUsed> = GraphFlow::from_flow_stage(MapStage::new(|x: i32| x.to_string()));
   /// # drop(flow);
   /// ```
   ///
@@ -85,21 +89,18 @@ impl<I: Send + 'static, O: Send + 'static> GraphFlow<I, O, ()> {
   /// #   }
   /// # }
   /// # fraktor_actor_port::define_execution_host!(Host);
-  /// use fraktor_stream_kernel::kernel::{graph_ops::GraphFlow, operators::MapStage};
+  /// use fraktor_stream_kernel::kernel::{graph_ops::GraphFlow, operators::MapStage, traversal::NotUsed};
   ///
-  /// let flow: GraphFlow<i32, String, ()> = GraphFlow::from_flow_stage(MapStage::new(|x: i32| x.to_string()));
+  /// let flow: GraphFlow<i32, String, NotUsed> = GraphFlow::from_flow_stage(MapStage::new(|x: i32| x.to_string()));
   /// # drop(flow);
   /// ```
-  ///
-  /// The declaration is checked against the flow, not against the stage logic: the stage must grab
-  /// and push the element types it declares.
   #[must_use]
-  pub fn from_flow_stage<S: TypedFlowStage<In = I, Out = O> + 'static>(stage: S) -> Self {
-    Self::new(move |builder, attrs| Ok((builder.add(LinearGraphStage::new(Box::new(stage), attrs.clone())), ())))
+  pub fn from_flow_stage<S: TypedFlowStage<In = I, Out = O, Mat = M>>(stage: impl Into<StageRef<S>>) -> Self {
+    Self::from_stage(TypedFlow::new(stage))
   }
 }
 
-impl<T: Send + 'static> GraphFlow<T, T, ()> {
+impl<T: Send + 'static> GraphFlow<T, T, NotUsed> {
   /// Passes elements through unchanged.
   #[must_use]
   pub fn identity() -> Self {
@@ -107,88 +108,96 @@ impl<T: Send + 'static> GraphFlow<T, T, ()> {
   }
 }
 
-impl<I: 'static, O: 'static, M: 'static> GraphFlow<I, O, M> {
+impl<I: 'static, O: 'static, M: Send + 'static> GraphFlow<I, O, M> {
   /// Appends a flow, retaining this flow's materialized value.
   #[must_use]
-  pub fn via<R: 'static, N: 'static>(self, next: GraphFlow<O, R, N>) -> GraphFlow<I, R, M> {
+  pub fn via<R: 'static, N: Send + 'static>(self, next: GraphFlow<O, R, N>) -> GraphFlow<I, R, M> {
     self.via_mat(next, |left, _| left)
   }
 
-  /// Appends a flow and combines the materialized values.
+  /// Appends a flow and records combining their materialized values on every materialization.
   #[must_use]
-  pub fn via_mat<R: 'static, N: 'static, V: 'static>(
+  pub fn via_mat<R: 'static, N: Send + 'static, V: Send + 'static>(
     self,
     next: GraphFlow<O, R, N>,
-    combine: impl FnOnce(M, N) -> V + 'static,
+    combine: impl Fn(M, N) -> V + Send + Sync + 'static,
   ) -> GraphFlow<I, R, V> {
-    GraphFlow::new(move |builder, attrs| {
-      let (left, l) = self.add_with_attributes(builder, attrs)?;
-      let (right, r) = next.add_with_attributes(builder, attrs)?;
+    GraphFlow::new(move |builder| {
+      let (left, l) = self.add_to(builder)?;
+      let (right, r) = next.add_to(builder)?;
       builder.connect(left.outlet(), right.inlet())?;
-      Ok((FlowShape::new(left.inlet(), right.outlet()), combine(l, r)))
+      let mat = builder.combine(l, r, combine)?;
+      Ok((FlowShape::new(left.inlet(), right.outlet()), mat))
     })
   }
 
   /// Joins the left-hand ports of a bidirectional flow, keeping this flow's materialized value.
   #[must_use]
-  pub fn join_bidi<A: 'static, B: 'static, N: 'static>(self, bidi: BidiFlow<O, A, B, I, N>) -> GraphFlow<B, A, M> {
+  pub fn join_bidi<A: 'static, B: 'static, N: Send + 'static>(
+    self,
+    bidi: BidiFlow<O, A, B, I, N>,
+  ) -> GraphFlow<B, A, M> {
     self.join_bidi_mat(bidi, |left, _| left)
   }
 
-  /// Joins the left-hand ports of a bidirectional flow and combines the materialized values.
+  /// Joins the left-hand ports of a bidirectional flow and combines their materialized values.
   #[must_use]
-  pub fn join_bidi_mat<A: 'static, B: 'static, N: 'static, V: 'static>(
+  pub fn join_bidi_mat<A: 'static, B: 'static, N: Send + 'static, V: Send + 'static>(
     self,
     bidi: BidiFlow<O, A, B, I, N>,
-    combine: impl FnOnce(M, N) -> V + 'static,
+    combine: impl Fn(M, N) -> V + Send + Sync + 'static,
   ) -> GraphFlow<B, A, V> {
-    GraphFlow::new(move |builder, attrs| {
-      let (flow, left) = self.add_with_attributes(builder, attrs)?;
-      let (bidi, right) = bidi.add_with_attributes(builder, attrs)?;
+    GraphFlow::new(move |builder| {
+      let (flow, left) = self.add_to(builder)?;
+      let (bidi, right) = bidi.add_to(builder)?;
       builder.connect(bidi.bottom().outlet(), flow.inlet())?;
       builder.connect(flow.outlet(), bidi.top().inlet())?;
-      Ok((FlowShape::new(bidi.bottom().inlet(), bidi.top().outlet()), combine(left, right)))
+      let mat = builder.combine(left, right, combine)?;
+      Ok((FlowShape::new(bidi.bottom().inlet(), bidi.top().outlet()), mat))
     })
   }
 
-  /// Connects two flows in a closed cycle, combining the materialized values.
+  /// Connects two flows in a closed cycle, combining their materialized values.
   #[must_use]
-  pub fn join_mat<N: 'static, V: 'static>(
+  pub fn join_mat<N: Send + 'static, V: Send + 'static>(
     self,
     next: GraphFlow<O, I, N>,
-    combine: impl FnOnce(M, N) -> V + 'static,
+    combine: impl Fn(M, N) -> V + Send + Sync + 'static,
   ) -> GraphFragment<(), V> {
-    GraphFragment::new(move |builder, attrs| {
-      let (left, l) = self.add_with_attributes(builder, attrs)?;
-      let (right, r) = next.add_with_attributes(builder, attrs)?;
+    GraphFragment::new(move |builder| {
+      let (left, l) = self.add_to(builder)?;
+      let (right, r) = next.add_to(builder)?;
       builder.connect(left.outlet(), right.inlet())?;
       builder.connect(right.outlet(), left.inlet())?;
-      Ok(((), combine(l, r)))
+      let mat = builder.combine(l, r, combine)?;
+      Ok(((), mat))
     })
   }
 
   /// Connects two flows in a closed cycle, keeping this flow's materialized value.
   #[must_use]
-  pub fn join<N: 'static>(self, next: GraphFlow<O, I, N>) -> GraphFragment<(), M> {
+  pub fn join<N: Send + 'static>(self, next: GraphFlow<O, I, N>) -> GraphFragment<(), M> {
     self.join_mat(next, |left, _| left)
   }
 }
 
-impl<I: Send + 'static, O: Send + 'static, M: 'static> GraphFlow<I, O, M> {
+impl<I: Send + 'static, O: Send + 'static, M: Send + 'static> GraphFlow<I, O, M> {
   /// Wraps a sink and a source as a flow whose sides terminate together.
   #[must_use]
-  pub fn from_sink_and_source_coupled_mat<L: 'static, R: 'static>(
+  pub fn from_sink_and_source_coupled_mat<L: Send + 'static, R: Send + 'static>(
     sink: GraphFragment<Inlet<I>, L>,
     source: GraphFragment<Outlet<O>, R>,
-    combine: impl FnOnce(L, R) -> M + 'static,
+    combine: impl Fn(L, R) -> M + Send + Sync + 'static,
   ) -> Self {
-    Self::new(move |builder, attrs| {
-      let (sink, left) = sink.add_with_attributes(builder, attrs)?;
-      let (source, right) = source.add_with_attributes(builder, attrs)?;
-      let (bidi, ()) = BidiFlow::<I, I, O, O, ()>::coupled().add_with_attributes(builder, attrs)?;
+    Self::new(move |builder| {
+      let (sink, left) = sink.add_to(builder)?;
+      let (source, right) = source.add_to(builder)?;
+      let (bidi, bidi_mat) = BidiFlow::<I, I, O, O, NotUsed>::coupled().add_to(builder)?;
+      builder.discard(bidi_mat)?;
       builder.connect(bidi.top().outlet(), sink)?;
       builder.connect(source, bidi.bottom().inlet())?;
-      Ok((FlowShape::new(bidi.top().inlet(), bidi.bottom().outlet()), combine(left, right)))
+      let mat = builder.combine(left, right, combine)?;
+      Ok((FlowShape::new(bidi.top().inlet(), bidi.bottom().outlet()), mat))
     })
   }
 }

@@ -29,7 +29,8 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
-type DecideRetry<In, Out> = Box<dyn FnMut(&In, &Out) -> Option<In> + Send>;
+type BoxedDecideRetry<In, Out> = Box<dyn Fn(&In, &Out) -> Option<In> + Send + Sync>;
+type DecideRetry<In, Out> = Arc<dyn Fn(&In, &Out) -> Option<In> + Send + Sync>;
 
 /// `externalIn`: the elements to process.
 pub(crate) const EXTERNAL_IN: InletId = InletId::new(0);
@@ -40,6 +41,7 @@ pub(crate) const INTERNAL_OUT: OutletId = OutletId::new(0);
 /// `externalOut`: the results emitted downstream.
 pub(crate) const EXTERNAL_OUT: OutletId = OutletId::new(1);
 
+#[derive(Clone, Copy)]
 struct Backoff {
   min_nanos: u64,
   max_nanos: u64,
@@ -220,8 +222,14 @@ pub struct RetryFlowCoordinator<In, Out> {
   jitter_seed: u64,
 }
 
+impl<In, Out> Clone for RetryFlowCoordinator<In, Out> {
+  fn clone(&self) -> Self {
+    Self { backoff: self.backoff, decide_retry: self.decide_retry.clone(), jitter_seed: self.jitter_seed }
+  }
+}
+
 impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, Out> {
-  /// Creates the coordinator retrying at most `max_retries` times with backoff between
+  /// Creates the reusable coordinator retrying at most `max_retries` times with backoff between
   /// `min_backoff` and `max_backoff` stretched by up to `random_factor`.
   #[must_use]
   pub fn new(
@@ -229,8 +237,9 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
     max_backoff: Duration,
     random_factor: f64,
     max_retries: i32,
-    decide_retry: impl FnMut(&In, &Out) -> Option<In> + Send + 'static,
+    decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static,
   ) -> Self {
+    let boxed: BoxedDecideRetry<In, Out> = Box::new(decide_retry);
     Self {
       backoff: Backoff {
         min_nanos: SharedClock::nanos_of(min_backoff).unsigned_abs(),
@@ -238,7 +247,7 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
         factor_ppm: JitterDraw::factor_ppm(random_factor),
         max_retries,
       },
-      decide_retry: Box::new(decide_retry),
+      decide_retry: Arc::from(boxed),
       jitter_seed: 0,
     }
   }
@@ -254,7 +263,7 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
   /// `[internal_out, external_out]` (connection ids), with its timer in `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conns: [usize; 2],
     out_conns: [usize; 2],
@@ -274,7 +283,7 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
     logic.set_in_handler(EXTERNAL_IN.index(), Box::new(ExternalIn(coordinator.clone())));
     logic.set_in_handler(
       INTERNAL_IN.index(),
-      Box::new(InternalIn { coordinator: coordinator.clone(), decide_retry: self.decide_retry }),
+      Box::new(InternalIn { coordinator: coordinator.clone(), decide_retry: self.decide_retry.clone() }),
     );
     logic.set_out_handler(INTERNAL_OUT.index(), Box::new(InternalOut(coordinator.clone())));
     logic.set_out_handler(EXTERNAL_OUT.index(), Box::new(ExternalOut));

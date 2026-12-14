@@ -1,0 +1,3 @@
+{
+"iterNextRepeatedPanicBoundedTest":[{"action":"init","st":{"ioCreated":false,"ioDropped":false,"ioFactoryCalls":0,"ioStarted":false,"iterFactoryCalls":0,"iterPhase":0,"iterRetries":0,"recCreated":false,"recFactoryCalls":0,"recFailed":false,"recStarted":false,"recSwitched":false}},{"action":"iterNextRepeatedPanicFail","st":{"ioCreated":false,"ioDropped":false,"ioFactoryCalls":0,"ioStarted":false,"iterFactoryCalls":1,"iterPhase":3,"iterRetries":2,"recCreated":false,"recFactoryCalls":0,"recFailed":false,"recStarted":false,"recSwitched":false}}]
+}
