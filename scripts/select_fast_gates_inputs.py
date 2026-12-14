@@ -169,6 +169,7 @@ GATE_INPUTS = {
         "scripts/test-time-factor-baseline.json",
         "tools/syn-check/*",
         "scripts/check_domain_lean_coverage.py",
+        "scripts/domain-lean-coverage-baseline.json",
         "scripts/check_lean_omega.py",
         "scripts/lean-omega-baseline.json",
         "scripts/lean_verify_ci.py",

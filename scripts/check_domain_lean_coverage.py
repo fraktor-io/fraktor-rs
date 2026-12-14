@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Require a Lean 4 proof for every domain file of fraktor-actor-kernel-domain (#2164).
+"""Require a Lean 4 proof for every domain file across `crates/*-domain/src` (#2164, #215).
 
-Each implementation file under `crates/fraktor-actor-kernel-domain/src` must be listed by
-its exact path in `rust_paths` of a target file `tools/lean/targets/<Name>.json`. Globs there
-select Lean CI runs but do not count as registration here. The target's
-`tools/lean/<Name>/Proofs.lean` must exist, state at least one theorem, and contain
-no `sorry`, `sorryAx`, `admit` or `axiom`. A file whose only items are `mod x;` and `use ...;` is
-module wiring and is not checked. Test files (`tests.rs`, `*_test.rs`, `*_tests.rs`, `tests/`) are not checked.
+Each implementation file under `crates/*-domain/src` must be listed by its exact path in
+`rust_paths` of a target file `tools/lean/targets/<Name>.json`. Globs there select Lean CI runs
+but do not count as registration here. The target's `tools/lean/<Name>/Proofs.lean` (or split
+proof modules under `tools/lean/<Name>/`) must exist, state at least one theorem, and contain
+no `sorry`, `sorryAx`, `admit` or `axiom`. Pre-existing uncovered domain files are capped in
+`scripts/domain-lean-coverage-baseline.json` (strictly non-increasing). A file whose only items
+are `mod x;` and `use ...;` is module wiring and is not checked. Test files (`tests.rs`,
+`*_test.rs`, `*_tests.rs`, `tests/`) are not checked.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,11 +25,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import lean_verify_ci  # noqa: E402
+from check_direct_spin_mutex import detect_base_ref  # noqa: E402
 from check_mbt_gate_scan import lex_rust  # noqa: E402
 from lean_proof_source import AMBIGUOUS_INTERPOLATION, read_lean_proofs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-DOMAIN_SRC = Path("crates/fraktor-actor-kernel-domain/src")
+DOMAIN_CRATES_GLOB = "*-domain"
+DEFAULT_BASELINE_REL = Path("scripts/domain-lean-coverage-baseline.json")
+NON_PROOF_LEAN_FILES = frozenset(
+    {
+        "Axioms.lean",
+        "Generated.lean",
+        "Types.lean",
+        "Funs.lean",
+        "TypesExternal.lean",
+        "FunsExternal.lean",
+        "TypesExternal_Template.lean",
+        "FunsExternal_Template.lean",
+    }
+)
 
 RUST_WIRING_ITEM_RE = re.compile(
     r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*|use\s+[^;]+|extern\s+crate\s+[^;]+)\s*;"
@@ -36,6 +54,7 @@ RUST_WIRING_ITEM_RE = re.compile(
 class Target:
     name: str
     rust_paths: frozenset[str]
+    excluded_lean_files: frozenset[str] = frozenset()
 
     @property
     def proofs_path(self) -> Path:
@@ -77,58 +96,168 @@ def is_test_file(rel: Path) -> bool:
     return rel.name == "tests.rs" or rel.name.endswith(("_test.rs", "_tests.rs")) or "tests" in rel.parts
 
 
+def discover_domain_src_dirs(root: Path) -> list[Path]:
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    return sorted(src for crate in crates_dir.glob(DOMAIN_CRATES_GLOB) if (src := crate / "src").is_dir())
+
+
 def domain_files(root: Path) -> list[str]:
-    src = root / DOMAIN_SRC
     files: list[str] = []
-    for path in sorted(src.rglob("*.rs")):
-        rel = path.relative_to(root)
-        if is_test_file(rel.relative_to(DOMAIN_SRC)):
-            continue
-        if is_module_wiring(path.read_text(encoding="utf-8")):
-            continue
-        files.append(rel.as_posix())
+    for src in discover_domain_src_dirs(root):
+        for path in sorted(src.rglob("*.rs")):
+            rel = path.relative_to(root)
+            if is_test_file(path.relative_to(src)):
+                continue
+            if is_module_wiring(path.read_text(encoding="utf-8")):
+                continue
+            files.append(rel.as_posix())
     return files
 
 
+def _excluded_lean_files(raw: dict[str, object]) -> frozenset[str]:
+    excluded: set[str] = set()
+    axioms = raw.get("axioms_file")
+    if isinstance(axioms, str) and axioms:
+        excluded.add((lean_verify_ci.LEAN_DIR / axioms).as_posix())
+    extract = raw.get("extract")
+    if isinstance(extract, dict):
+        generated = extract.get("generated_files")
+        if isinstance(generated, list):
+            for entry in generated:
+                if isinstance(entry, dict) and isinstance(entry.get("committed"), str):
+                    excluded.add(entry["committed"])
+    return frozenset(excluded)
+
+
 def load_targets(root: Path) -> list[Target]:
-    return [Target(t["name"], frozenset(t["rust_paths"])) for t in lean_verify_ci.load_targets(root)]
+    return [
+        Target(t["name"], frozenset(t["rust_paths"]), _excluded_lean_files(t))
+        for t in lean_verify_ci.load_targets(root)
+    ]
+
+
+def proof_files_for_target(root: Path, target: Target) -> list[Path]:
+    default_proofs = root / target.proofs_path
+    if default_proofs.is_file():
+        return [default_proofs]
+    target_dir = root / lean_verify_ci.LEAN_DIR / target.name
+    if not target_dir.is_dir():
+        return []
+    return sorted(
+        path
+        for path in target_dir.glob("*.lean")
+        if path.is_file()
+        and path.name not in NON_PROOF_LEAN_FILES
+        and path.relative_to(root).as_posix() not in target.excluded_lean_files
+    )
 
 
 def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
     proofs = target.proofs_path.as_posix()
     where = f"{rust_path}: target {target.name!r} in {lean_verify_ci.target_file(target.name)}"
-    path = root / target.proofs_path
-    if not path.is_file():
+    files = proof_files_for_target(root, target)
+    if not files:
         return [
             f"{where} has no Lean proof file {proofs}\n"
             f"  fix: write {proofs} with theorems about {rust_path} and import it from "
             f"tools/lean/{target.name}.lean"
         ]
-    lean = read_lean_proofs(path)
     errors: list[str] = []
-    if not lean.theorems:
-        errors.append(f"{where}: {proofs} states no theorem\n  fix: prove at least one theorem about {rust_path}")
-    for word in lean.forbidden:
-        fix = (
-            "use a supported Lean interpolation or a raw string for literal braces"
-            if word == AMBIGUOUS_INTERPOLATION
-            else "finish the proof without `sorry`, `sorryAx`, `admit` or custom axioms"
+    has_theorem = False
+    for path in files:
+        rel_proof = path.relative_to(root).as_posix()
+        lean = read_lean_proofs(path)
+        if lean.theorems:
+            has_theorem = True
+        for word in lean.forbidden:
+            fix = (
+                "use a supported Lean interpolation or a raw string for literal braces"
+                if word == AMBIGUOUS_INTERPOLATION
+                else "finish the proof without `sorry`, `sorryAx`, `admit` or custom axioms"
+            )
+            errors.append(f"{where}: {rel_proof} contains `{word}`\n  fix: {fix}")
+    if not has_theorem:
+        display = (
+            files[0].relative_to(root).as_posix()
+            if len(files) == 1
+            else f"{lean_verify_ci.LEAN_DIR}/{target.name}/*.lean"
         )
-        errors.append(f"{where}: {proofs} contains `{word}`\n  fix: {fix}")
+        errors.append(f"{where}: {display} states no theorem\n  fix: prove at least one theorem about {rust_path}")
     return errors
 
 
-def check_all(root: Path) -> list[str]:
+def parse_baseline(raw_text: str, label: str) -> set[str]:
+    raw = json.loads(raw_text)
+    if not isinstance(raw, dict) or not isinstance(raw.get("uncovered_files"), list):
+        raise ValueError(f"{label}: expected JSON object with 'uncovered_files' list")
+    entries: set[str] = set()
+    for item in raw["uncovered_files"]:
+        if not isinstance(item, str) or not item:
+            raise ValueError(f"{label}: invalid baseline path {item!r}")
+        if item in entries:
+            raise ValueError(f"{label}: duplicate baseline path {item!r}")
+        entries.add(item)
+    return entries
+
+
+def load_baseline(path: Path) -> set[str]:
+    if not path.is_file():
+        return set()
+    return parse_baseline(path.read_text(encoding="utf-8"), path.as_posix())
+
+
+def _read_base_file(root: Path, base: str, rel: str) -> str | None:
+    result = subprocess.run(
+        ["git", "-C", str(root), "show", f"{base}:{rel}"], capture_output=True, text=True, check=False
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def _check_baseline_growth(
+    root: Path, baseline: set[str], baseline_rel: str, base_ref: str | None
+) -> tuple[set[str], list[str]]:
+    resolved_base = detect_base_ref(root, base_ref)
+    if not resolved_base:
+        return baseline, []
+    base_text = _read_base_file(root, resolved_base, baseline_rel)
+    if base_text is None:
+        return baseline, []
+    base_baseline = parse_baseline(base_text, f"{resolved_base}:{baseline_rel}")
+    growth_errors = [
+        f"{baseline_rel}: added baseline entry {path}; baseline is strictly non-increasing\n"
+        f'  fix: register "{path}" in rust_paths of {lean_verify_ci.target_file("<Name>")} '
+        f"with Lean proofs instead of adding it to the baseline"
+        for path in sorted(baseline - base_baseline)
+    ]
+    return baseline & base_baseline, growth_errors
+
+
+def check_all(root: Path, baseline_path: Path | None = None, base_ref: str | None = None) -> list[str]:
     try:
         targets = load_targets(root)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return [f"{lean_verify_ci.TARGETS_DIR}: cannot read targets: {exc}"]
-    if not (root / DOMAIN_SRC).is_dir():
-        return [f"{DOMAIN_SRC}: directory not found; update DOMAIN_SRC in scripts/check_domain_lean_coverage.py"]
-    errors: list[str] = []
+    if not discover_domain_src_dirs(root):
+        return ["crates/*-domain/src: no domain source directories found; check crates/*-domain layout"]
+
+    resolved_baseline = baseline_path if baseline_path is not None else (root / DEFAULT_BASELINE_REL)
+    try:
+        baseline_rel = resolved_baseline.relative_to(root).as_posix()
+    except ValueError:
+        baseline_rel = DEFAULT_BASELINE_REL.as_posix()
+    try:
+        baseline = load_baseline(resolved_baseline)
+        allowed_uncovered, errors = _check_baseline_growth(root, baseline, baseline_rel, base_ref)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return [f"{baseline_rel}: cannot read baseline: {exc}"]
+
     for rust_path in domain_files(root):
         owners = [t for t in targets if rust_path in t.rust_paths]
         if not owners:
+            if rust_path in allowed_uncovered:
+                continue
             errors.append(
                 f"{rust_path}: no target in {lean_verify_ci.TARGETS_DIR} lists this domain file in rust_paths\n"
                 f'  expected: "{rust_path}" in rust_paths of {lean_verify_ci.target_file("<Name>")}, '
@@ -145,8 +274,12 @@ def check_all(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 scripts/check_domain_lean_coverage.py", allow_abbrev=False)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--baseline", type=Path, default=None)
+    parser.add_argument("--base", default=None)
     args = parser.parse_args(argv)
-    errors = check_all(args.root.resolve())
+    root = args.root.resolve()
+    baseline = args.baseline.resolve() if args.baseline is not None else None
+    errors = check_all(root, baseline_path=baseline, base_ref=args.base)
     for error in errors:
         print(error, file=sys.stderr)
     print(f"domain lean coverage check: {len(errors)} violations")

@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,10 @@ import check_domain_lean_coverage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = "crates/fraktor-actor-kernel-domain/src"
+STREAM_SRC = "crates/fraktor-stream-kernel-domain/src"
+TYPED_SRC = "crates/fraktor-actor-typed-domain/src"
+REMOTE_SRC = "crates/fraktor-remote-kernel-domain/src"
+BASELINE = "scripts/domain-lean-coverage-baseline.json"
 DECISION = f"{SRC}/executor/pool_drain_decision.rs"
 PROOFS = "tools/lean/PoolDrain/Proofs.lean"
 TARGETS_DIR = "tools/lean/targets"
@@ -67,7 +72,7 @@ class DomainLeanCoverageTest(unittest.TestCase):
         shutil.rmtree(self.root / SRC)
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
-        self.assertIn(f"{SRC}: directory not found", err)
+        self.assertIn("crates/*-domain/src: no domain source directories found", err)
 
     def test_unregistered_domain_file_fails_and_names_it(self) -> None:
         self.targets["PoolDrain"]["rust_paths"] = []
@@ -328,18 +333,117 @@ class DomainLeanCoverageTest(unittest.TestCase):
         text = "// SPDX\n/* note */\n#![no_std]\n#[cfg(test)]\nmod a_test;\npub(crate) use a::{B, C};\nextern crate alloc;\n"
         self.assertTrue(check_domain_lean_coverage.is_module_wiring(text))
 
+    def test_uncovered_files_in_other_domain_crates_fail_and_pass_once_registered(self) -> None:
+        cases = (
+            (f"{STREAM_SRC}/graph_ops/new_owner_check.rs", "StreamNewCheck", "tools/lean/StreamNewCheck/Proofs.lean"),
+            (
+                f"{TYPED_SRC}/behavior/new_transition.rs",
+                "TypedNewTransition",
+                "tools/lean/TypedNewTransition/Proofs.lean",
+            ),
+            (f"{REMOTE_SRC}/framing/new_frame_rule.rs", "RemoteNewFrame", "tools/lean/RemoteNewFrame/Proofs.lean"),
+        )
+        for rel_path, target_name, proofs_path in cases:
+            with self.subTest(rel_path=rel_path):
+                self.write(rel_path, "pub struct Decision;\n")
+                code, err = self.run_main(self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{rel_path}: no target in {TARGETS_DIR} lists this domain file", err)
+                self.assertIn(f'expected: "{rel_path}" in rust_paths of {TARGETS_DIR}/<Name>.json', err)
+
+                self.write(proofs_path, GOOD_PROOFS)
+                self.targets[target_name] = {"rust_paths": [rel_path], "lean_paths": [f"tools/lean/{target_name}/*"]}
+                self.save_targets()
+                self.assertEqual(self.run_main(self.root), (0, ""))
+
+    def test_baseline_allows_preexisting_uncovered_files_but_blocks_new_ones(self) -> None:
+        preexisting = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
+        newly_added = f"{STREAM_SRC}/graph_ops/new_bounds.rs"
+        self.write(preexisting, "pub struct LegacyBounds;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [preexisting]}))
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write(newly_added, "pub struct NewBounds;\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{newly_added}: no target", err)
+        self.assertNotIn(preexisting, err)
+
+    def test_baseline_growth_above_git_base_fails(self) -> None:
+        preexisting = f"{STREAM_SRC}/graph_ops/legacy_bounds.rs"
+        added = f"{STREAM_SRC}/graph_ops/sneaky_new.rs"
+        self.write(preexisting, "pub struct LegacyBounds;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [preexisting]}))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+
+        self.write(added, "pub struct SneakyNew;\n")
+        self.write(BASELINE, json.dumps({"uncovered_files": [preexisting, added]}))
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+            code = check_domain_lean_coverage.main(["--root", str(self.root), "--base", "HEAD"])
+        self.assertEqual(code, 1)
+        err = stderr.getvalue()
+        self.assertIn(f"{BASELINE}: added baseline entry {added}", err)
+        self.assertIn(f"{added}: no target", err)
+
+    def test_malformed_baseline_fails(self) -> None:
+        self.write(BASELINE, '{"uncovered_files": "not-a-list"}')
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn(BASELINE, err)
+
+    def test_split_proof_files_without_proofs_lean_pass_and_check_sorry(self) -> None:
+        numeric_ack = f"{STREAM_SRC}/actor_interop/numeric_ack.rs"
+        self.write(numeric_ack, "pub struct NumericAck;\n")
+        self.write("tools/lean/SplitTarget/Generated.lean", "def generated : Nat := 0\n")
+        self.write("tools/lean/SplitTarget/Axioms.lean", "axiom ignored_in_axioms : True\n")
+        self.write("tools/lean/SplitTarget/Matches.lean", GOOD_PROOFS)
+        self.targets["SplitTarget"] = {
+            "rust_paths": [numeric_ack],
+            "lean_paths": ["tools/lean/SplitTarget/*"],
+            "axioms_file": "SplitTarget/Axioms.lean",
+            "extract": {
+                "generated_files": [
+                    {"generated": "SplitTarget.lean", "committed": "tools/lean/SplitTarget/Generated.lean"}
+                ]
+            },
+        }
+        self.save_targets()
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/SplitTarget/Matches.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("contains `sorry`", err)
+
     def test_new_file_in_real_tree_without_registration_fails(self) -> None:
         tree = self.root / "real"
-        shutil.copytree(ROOT / SRC, tree / SRC)
-        for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/Proofs.lean")):
+        for crate_src in sorted((ROOT / "crates").glob("*-domain/src")):
+            shutil.copytree(crate_src, tree / crate_src.relative_to(ROOT))
+        for source in (*(ROOT / TARGETS_DIR).glob("*.json"), *(ROOT / "tools/lean").glob("*/*.lean")):
             dest = tree / source.relative_to(ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, dest)
+        baseline_src = ROOT / BASELINE
+        if baseline_src.is_file():
+            dest = tree / BASELINE
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(baseline_src, dest)
         self.assertEqual(self.run_main(tree), (0, ""))
-        (tree / SRC / "supervision/new_policy.rs").write_text("pub struct NewPolicy;\n", encoding="utf-8")
-        code, err = self.run_main(tree)
-        self.assertEqual(code, 1)
-        self.assertIn(f"{SRC}/supervision/new_policy.rs: no target", err)
+        for new_rel in (f"{SRC}/supervision/new_policy.rs", f"{STREAM_SRC}/graph_ops/new_policy.rs"):
+            with self.subTest(new_rel=new_rel):
+                target_file = tree / new_rel
+                target_file.write_text("pub struct NewPolicy;\n", encoding="utf-8")
+                try:
+                    code, err = self.run_main(tree)
+                    self.assertEqual(code, 1)
+                    self.assertIn(f"{new_rel}: no target", err)
+                finally:
+                    target_file.unlink()
 
 
 if __name__ == "__main__":
