@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Release gate for the fraktor-rs 21-crate lockstep workspace (stdlib-only)."""
+"""Release gate for the fraktor-rs 22-crate lockstep workspace (stdlib-only)."""
 
 from __future__ import annotations
 
