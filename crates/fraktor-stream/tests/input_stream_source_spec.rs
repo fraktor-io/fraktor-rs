@@ -45,14 +45,14 @@ use fraktor_stream_port::{BlockingByteSourcePort, IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 fn run_to_ignore(source: InputStreamSourceStage) -> IoResultFuture {
-  let future = source.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
-    Box::new(source),
+  let sink = ForeachSink::new(|_: ByteString| {});
+  let (mut probe, future, _sink_completion) = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
+    &source,
     Vec::new(),
-    Box::new(ForeachSink::new(|_: ByteString| {}, |_| {})),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   future
 }
 
@@ -94,7 +94,9 @@ impl BlockingByteSourcePort for ScriptedStream {
 
 fn scripted(read_fails: bool, close_fails: bool, closed: Arc<AtomicBool>) -> InputStreamSourceStage {
   InputStreamSourceStage::new(
-    move || Ok(Box::new(ScriptedStream { read_fails, close_fails, closed }) as Box<dyn BlockingByteSourcePort>),
+    move || {
+      Ok(Box::new(ScriptedStream { read_fails, close_fails, closed: closed.clone() }) as Box<dyn BlockingByteSourcePort>)
+    },
     8192,
   )
 }
@@ -106,13 +108,10 @@ fn cause_message(future: &IoResultFuture) -> String {
 
 #[test]
 fn read_bytes_from_input_stream() {
-  let elements = LinearStreamProbe::<ByteString, ByteString>::from_source_stage(
-    Box::new(StreamConverters::from_input_stream(|| Ok(Cursor::new(b"abc".to_vec())))),
-    Vec::new(),
-    &Attributes::none(),
-  )
-  .run_to_seq()
-  .unwrap();
+  let source = StreamConverters::from_input_stream(|| Ok(Cursor::new(b"abc".to_vec())));
+  let (mut probe, _future) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
+  let elements = probe.run_to_seq().unwrap();
   assert_eq!(elements.first(), Some(&ByteString::from_string("abc")));
 }
 
@@ -146,9 +145,8 @@ fn handle_failure_on_read() {
 #[test]
 fn include_number_of_bytes_when_downstream_does_not_read_all_of_it() {
   let source = StreamConverters::from_input_stream_with(|| Ok(Cursor::new(vec![1_u8; 100])), 1);
-  let future = source.io_result();
-  let mut probe =
-    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(Box::new(source), Vec::new(), &Attributes::none());
+  let (mut probe, future) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.request_next(ByteString::from_array(&[1], 0, 1)).cancel(None);
   let result = future.value().expect("completed").expect("successful");
   assert!(result.was_successful());
@@ -158,9 +156,8 @@ fn include_number_of_bytes_when_downstream_does_not_read_all_of_it() {
 #[test]
 fn handle_actor_materializer_shutdown() {
   let source = StreamConverters::from_input_stream(|| Ok(Cursor::new(vec![1, 2, 3])));
-  let future = source.io_result();
-  let mut probe =
-    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(Box::new(source), Vec::new(), &Attributes::none());
+  let (mut probe, future) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.shutdown();
   let error = future.value().expect("completed").expect_err("failed");
   assert!(error.downcast_ref::<AbruptTerminationError>().is_some());
@@ -170,9 +167,8 @@ fn handle_actor_materializer_shutdown() {
 fn close_the_input_stream_on_actor_materializer_shutdown() {
   let closed = Arc::new(AtomicBool::new(false));
   let source = scripted(false, false, closed.clone());
-  let future = source.io_result();
-  let mut probe =
-    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(Box::new(source), Vec::new(), &Attributes::none());
+  let (mut probe, future) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.shutdown();
   let error = future.value().expect("completed").expect_err("failed");
   assert!(error.downcast_ref::<AbruptTerminationError>().is_some());

@@ -20,7 +20,10 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{GraphDsl, WireTap};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{GraphDsl, WireTap},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphVecSource,
   InterpreterTestEvent::{self, OnComplete, OnNext},
@@ -45,8 +48,8 @@ impl ProbedTap {
     b.connect(source, junction.inlet()).unwrap();
     b.connect(junction.out(0), main).unwrap();
     b.connect(junction.out(1), tap).unwrap();
-    let (stages, connections) = b.build_parts().unwrap();
-    Self { kit: GraphInterpreterSpecKit::new(stages, connections, events), main: main.stage(), tap: tap.stage() }
+    let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+    Self { kit: GraphInterpreterSpecKit::from_interpreter(interpreter, events), main: main.stage(), tap: tap.stage() }
   }
 
   fn pull_main(&mut self) {

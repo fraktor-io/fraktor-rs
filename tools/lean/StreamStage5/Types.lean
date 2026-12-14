@@ -85,7 +85,7 @@ structure graph_ops.port_slot.PortSlot where
   exposed : Bool
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_wiring_error::GraphWiringError]
-    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_wiring_error.rs', lines 21:0-32:1
+    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_wiring_error.rs', lines 21:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive graph_ops.graph_wiring_error.GraphWiringError where
@@ -94,6 +94,8 @@ inductive graph_ops.graph_wiring_error.GraphWiringError where
 | UnwiredPort : graph_ops.graph_wiring_error.GraphWiringError
 | PortOpsAttributes : graph_ops.graph_wiring_error.GraphWiringError
 | BuilderRejected : graph_ops.graph_wiring_error.GraphWiringError
+| UnknownPort : graph_ops.graph_wiring_error.GraphWiringError
+| ForeignMatValue : graph_ops.graph_wiring_error.GraphWiringError
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus]
     Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/graph_build_status.rs', lines 23:0-30:1

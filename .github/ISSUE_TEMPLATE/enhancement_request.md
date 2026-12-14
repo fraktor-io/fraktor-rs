@@ -1,18 +1,20 @@
 ---
-name: 機能追加・改善
-about: 機能追加・改善の提案（enhancement ラベル）
+name: Enhancement Request
+about: Propose a new feature or improvement (adds the enhancement label)
 labels: ["enhancement"]
 ---
 
-# 起票のきっかけ
-# 背景・目的
+# Trigger
 
-# 受け入れ条件
-- [ ] 〜のとき、〜が返る
+# Background & Motivation
 
-# やらないこと
+# Acceptance Criteria
+- [ ] Given ..., returns ...
 
-# 検証方法・完了の証拠
-- コマンド: `...`
+# Out of Scope
 
-# 制約
+# Verification & Evidence
+- Command: `...`
+
+# Constraints
+(All PRs and commit messages must be in English using Conventional Commits; Apache Pekko v2.0.0 compatibility; no OpenJDK/GPL/LGPL/AGPL code or dependencies.)

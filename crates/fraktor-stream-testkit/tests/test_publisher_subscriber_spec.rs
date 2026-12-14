@@ -33,7 +33,7 @@ fn have_all_events_accessible_from_manual_probes() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let upstream = TestPublisher::<i32>::manual_probe();
   let downstream = TestSubscriber::<i32>::manual_probe();
-  let () = Source::from_publisher(upstream.clone()).run_with(Sink::from_subscriber(downstream.clone()), &mat);
+  let () = Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
 
   let SubscriberEvent::OnSubscribe(sub) = downstream.expect_event() else {
     panic!("expected OnSubscribe");
@@ -60,7 +60,7 @@ fn have_all_events_accessible_from_manual_probes() {
 fn handle_gracefully_partial_function_that_is_not_suitable() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let upstream = TestPublisher::<i32>::probe();
-  let downstream = Source::from_publisher(upstream.clone()).run_with(TestSink::probe(), &mat);
+  let downstream = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
 
   downstream.request(1);
   let pub_mismatch = catch_unwind(AssertUnwindSafe(|| {
@@ -84,7 +84,7 @@ fn handle_gracefully_partial_function_that_is_not_suitable() {
 fn properly_update_pending_request_in_expect_request() {
   let mat = StreamMaterializer::new(StreamAttributes::default());
   let upstream = TestPublisher::<i32>::probe();
-  let downstream = Source::from_publisher(upstream.clone()).run_with(TestSink::probe(), &mat);
+  let downstream = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
 
   downstream.request(3);
   assert_eq!(upstream.expect_request(), 3);

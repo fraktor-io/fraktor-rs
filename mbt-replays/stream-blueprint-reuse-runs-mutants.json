@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/blueprint_reuse_runs.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/blueprint_reuse_runs_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/blueprint_reuse_runs_shared_logic_state_traces.json",
+    "crates/fraktor-stream-kernel/tests/blueprint_reuse_runs_copied_user_fn_traces.json",
+    "crates/fraktor-stream-kernel/tests/blueprint_reuse_runs_registered_at_creation_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-stream-kernel",
+  "target": "blueprint_reuse_runs_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "blueprint_reuse_runs_rejects_broken_modes"
+}

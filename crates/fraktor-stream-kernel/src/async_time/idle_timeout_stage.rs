@@ -69,6 +69,7 @@ impl TimerHandler for IdleTimer {
 
 /// Fails the stream when no element passes for `timeout` (`idleTimeout`); the deadline is
 /// checked every [`TimeoutCheckInterval`].
+#[derive(Clone, Copy)]
 pub struct IdleTimeoutStage {
   timeout: Duration,
 }
@@ -91,7 +92,7 @@ impl IdleTimeoutStage {
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,

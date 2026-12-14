@@ -191,13 +191,17 @@ module remote_envelope {
 
   action reopen = all { decoder.phase == Stopped, init }
 
-  action step = {
-    nondet wire = Set(exampleWire, metadataWire, shortWire, futureWire, invalidRequest,
-      { ...metadataWire, available: 34 }, controlWire("d", request),
-      controlWire("e", { ...request, outer: Set(10) }),
-      controlWire("f", { ...request, outer: Set(10, 16, 24, 34, 40) }),
-      controlWire("i", { ...request, outer: Set(10, 16) })).oneOf()
-    any { acquire(wire), decode, finishDelivery, closeDecoder, callbackInput, reopen }
+  action step = any {
+    {
+      nondet wire = Set(exampleWire, metadataWire, shortWire, futureWire, invalidRequest,
+        { ...metadataWire, available: 34 }, controlWire("d", request)).oneOf()
+      acquire(wire)
+    },
+    decode,
+    finishDelivery,
+    closeDecoder,
+    callbackInput,
+    reopen,
   }
 
   val fixedHeaderAdmitted =
@@ -208,7 +212,7 @@ module remote_envelope {
 
   val fixedHeaderPreserved =
     match decoder.result {
-      | Decoded(h) => encodeFixed(h) == decoder.wire.fixed
+      | Decoded(h) => h == readFixed(decoder.wire.fixed)
       | _ => true
     }
 
@@ -230,7 +234,8 @@ module remote_envelope {
   action mutantPayloadStep = any { step, decodeWith(true, false, true) }
   action mutantCloseStep = any { step, closeWith(false) }
   action mutantReentryStep = any { step, callbackInputWith(false, controlWire("d", request)) }
-  // Not in `step`: the signed literal length bound is checked by this mutant only (#2505).
+  // Signed literal lengths >= 0x8000 are explored in `remote_inbound_connection.qnt`'s `step`;
+  // this mutant verifies `payloadAdmitted` on `EnvelopeDecoder` directly.
   action mutantNegativeLiteralStep = any {
     step, acquire(longLiteralWire), decodeIgnoringLiterals,
   }

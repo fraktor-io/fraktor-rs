@@ -21,39 +21,41 @@
 
 extern crate fraktor_actor;
 
+use std::sync::{Arc, LazyLock};
+
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   operators::{FlowStage, MapStage},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
+
+static FAILING_MAP: LazyLock<MapStage<i32, i32>> =
+  LazyLock::new(|| MapStage::new(|n: i32| if n == 3 { panic!("simulated exc") } else { n }));
 
 fn source_elements() -> Vec<i32> {
   (1..=5).chain(1..=5).collect()
 }
 
-fn failing_map() -> MapStage<i32, i32> {
-  MapStage::new(|n: i32| if n == 3 { panic!("simulated exc") } else { n })
-}
-
 fn run(map: MapStage<i32, i32>) -> Result<Vec<i32>, String> {
-  let operators: Vec<Box<dyn FlowStage>> = vec![Box::new(map)];
+  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> = vec![Arc::new(map)];
   LinearStreamProbe::<i32, i32>::from_elements(source_elements(), operators).run_to_seq().map_err(|e| e.to_string())
 }
 
 #[test]
 fn stop_and_complete_stream_with_failure_by_default() {
-  assert_eq!(run(failing_map()), Err(String::from("simulated exc")));
+  assert_eq!(run(FAILING_MAP.clone()), Err(String::from("simulated exc")));
 }
 
 #[test]
 fn support_resume() {
-  let map = failing_map().with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  let map = FAILING_MAP.clone().with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
   assert_eq!(run(map), Ok(vec![1, 2, 4, 5, 1, 2, 4, 5]));
 }
 
 #[test]
 fn support_restart() {
-  let map = failing_map().with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
+  let map = FAILING_MAP.clone().with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
   assert_eq!(run(map), Ok(vec![1, 2, 4, 5, 1, 2, 4, 5]));
 }

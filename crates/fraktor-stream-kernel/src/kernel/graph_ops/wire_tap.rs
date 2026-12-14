@@ -28,8 +28,9 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 #[cfg(test)]
@@ -121,6 +122,7 @@ impl<T: Send + 'static> OutHandler for WireTapOut<T> {
 
 impl<T: Clone + Send + 'static> GraphStage for WireTap<T> {
   type Shape = UniformFanOutShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -134,13 +136,19 @@ impl<T: Clone + Send + 'static> GraphStage for WireTap<T> {
     UniformFanOutShape::new(Inlet::new(stage, 0), vec![Outlet::new(stage, 0), Outlet::new(stage, 1)])
   }
 
-  fn create_logic(self, inputs: Vec<usize>, outputs: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let pending = Arc::new(LockCell::new(None));
     let mut logic = StageLogic::new(inputs, outputs);
     logic.set_label("WireTap");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(WireTapIn::<T> { pending: pending.clone() }));
     logic.set_out_handler(0, Box::new(WireTapOut { branch: WireTapBranch::Main, pending: pending.clone() }));
     logic.set_out_handler(1, Box::new(WireTapOut { branch: WireTapBranch::Tap, pending }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

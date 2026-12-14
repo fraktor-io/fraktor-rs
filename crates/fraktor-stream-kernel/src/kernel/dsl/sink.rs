@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
+//! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
 use alloc::{boxed::Box, string::String};
 
@@ -26,13 +26,19 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use alloc::boxed;
-type AttachFn<In, Mat> = Box<dyn FnOnce(Arc<dyn Publisher<In>>, &StreamMaterializer, &Attributes) -> Mat>;
+type BoxedAttachFn<In, Mat> = Box<dyn Fn(Arc<dyn Publisher<In>>, &StreamMaterializer, &Attributes) -> Mat>;
+type AttachFn<In, Mat> = Arc<dyn Fn(Arc<dyn Publisher<In>>, &StreamMaterializer, &Attributes) -> Mat>;
 
-/// A stream consumer blueprint consuming elements of type `In` and materializing `Mat`.
+/// A reusable stream consumer blueprint consuming elements of type `In` and materializing `Mat`.
 pub struct Sink<In, Mat> {
   attributes: Attributes,
   attach: AttachFn<In, Mat>,
+}
+
+impl<In, Mat> Clone for Sink<In, Mat> {
+  fn clone(&self) -> Self {
+    Self { attributes: self.attributes.clone(), attach: self.attach.clone() }
+  }
 }
 
 impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
@@ -44,14 +50,12 @@ impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
   #[must_use]
   pub fn as_publisher(fanout: bool) -> Self {
     assert!(!fanout, "use FanoutPublisherBridge for multi-subscriber fanout");
-    Self {
-      attributes: Attributes::none(),
-      attach: Box::new(|upstream, _mat, _attrs| {
-        let vp = Arc::new(VirtualPublisher::new());
-        vp.register_publisher(upstream);
-        vp
-      }),
-    }
+    let attach: BoxedAttachFn<In, Arc<VirtualPublisher<In>>> = Box::new(|upstream, _mat, _attrs| {
+      let vp = Arc::new(VirtualPublisher::new());
+      vp.register_publisher(upstream);
+      vp
+    });
+    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
   }
 }
 
@@ -60,20 +64,19 @@ impl<In: Send + 'static> Sink<In, ()> {
   /// (`Sink.fromSubscriber`).
   #[must_use]
   pub fn from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self {
-    Self {
-      attributes: Attributes::none(),
-      attach: Box::new(|upstream, _mat, _attrs| {
-        upstream.subscribe(subscriber);
-      }),
-    }
+    let attach: BoxedAttachFn<In, ()> = Box::new(move |upstream, _mat, _attrs| {
+      upstream.subscribe(subscriber.clone());
+    });
+    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
   }
 }
 
 impl<In: 'static, Mat: 'static> Sink<In, Mat> {
-  /// Creates a custom `Sink` from a materialization closure (used by `TestSink`).
+  /// Creates a reusable custom `Sink` from a materialization closure (used by `TestSink`).
   #[must_use]
-  pub fn from_materializer(attach: impl FnOnce(Arc<dyn Publisher<In>>, &StreamMaterializer) -> Mat + 'static) -> Self {
-    Self { attributes: Attributes::none(), attach: Box::new(move |up, mat, _attrs| attach(up, mat)) }
+  pub fn from_materializer(attach: impl Fn(Arc<dyn Publisher<In>>, &StreamMaterializer) -> Mat + 'static) -> Self {
+    let attach: BoxedAttachFn<In, Mat> = Box::new(move |up, mat, _attrs| attach(up, mat));
+    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
   }
 
   /// Defers sink construction until materialization, exposing the materializer and inherited
@@ -83,25 +86,24 @@ impl<In: 'static, Mat: 'static> Sink<In, Mat> {
   /// so any retained boundary releases its resources without leaking.
   #[must_use]
   pub fn from_materializer_with_attrs(
-    factory: impl FnOnce(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
   ) -> Sink<In, Result<Mat, StreamError>>
   where
     In: Send + 'static,
   {
-    Sink {
-      attributes: Attributes::none(),
-      attach: Box::new(move |upstream, mat, outer_attrs| match factory(mat, outer_attrs) {
+    let attach: BoxedAttachFn<In, Result<Mat, StreamError>> =
+      Box::new(move |upstream, mat, outer_attrs| match factory(mat, outer_attrs) {
         | Ok(inner) => {
           let merged = outer_attrs.and(&inner.attributes);
           Ok((inner.attach)(upstream, mat, &merged))
         },
         | Err(err) => {
-          let cancel: boxed::Box<dyn Subscriber<In>> = boxed::Box::new(CancellingSubscriber::new());
+          let cancel: Box<dyn Subscriber<In>> = Box::new(CancellingSubscriber::new());
           upstream.subscribe(Arc::from(cancel));
           Err(err)
         },
-      }),
-    }
+      });
+    Sink { attributes: Attributes::none(), attach: Arc::from(attach) }
   }
 
   /// Returns this sink's own [`Attributes`].
@@ -139,7 +141,7 @@ impl<In: 'static, Mat: 'static> Sink<In, Mat> {
 
   /// Attaches `upstream` to this sink with `outer_attrs` and returns the materialized value `Mat`.
   pub(crate) fn materialize_with_attrs(
-    self,
+    &self,
     upstream: Arc<dyn Publisher<In>>,
     materializer: &StreamMaterializer,
     outer_attrs: &Attributes,

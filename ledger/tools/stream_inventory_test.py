@@ -43,7 +43,7 @@ class SimpleSpec extends StreamSpec {
         self.assertTrue(info["legacy_verified"])
         self.assertNotIn("interpolated_case", info["dynamic_flags"])
 
-    def test_1_triple_quoted_strings_counted_but_legacy_unverified(self) -> None:
+    def test_1_triple_quoted_strings_counted_and_legacy_verified(self) -> None:
         src = '''
 class TripleQuoteSpec extends StreamSpec {
   val conf =
@@ -63,8 +63,10 @@ class TripleQuoteSpec extends StreamSpec {
 '''
         info = inspect_spec_text("stream-tests/src/test/scala/TripleQuoteSpec.scala", src)
         self.assertEqual(info["case_count"], 2)
-        self.assertFalse(info["legacy_accounted"])
-        self.assertFalse(info["legacy_verified"])
+        # Since #153, non-declaration lines starting with a blanked triple-quoted string are skipped.
+        self.assertTrue(info["legacy_accounted"])
+        self.assertEqual(info["legacy_case_count"], 2)
+        self.assertTrue(info["legacy_verified"])
 
     def test_2_should_block_counted_but_legacy_unverified(self) -> None:
         src = """

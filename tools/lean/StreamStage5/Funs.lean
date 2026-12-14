@@ -449,6 +449,27 @@ def graph_ops.interleave_cursor.InterleaveCursor.upstreams_closed
   (self : graph_ops.interleave_cursor.InterleaveCursor) : Result Bool := do
   ok (self.running = 0#u32)
 
+/-- [fraktor_stream_kernel_domain::graph_ops::mat_owner_check::{fraktor_stream_kernel_domain::graph_ops::mat_owner_check::MatOwnerCheck}::check_owner]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/mat_owner_check.rs', lines 31:2-37:3
+    Visibility: public -/
+def graph_ops.mat_owner_check.MatOwnerCheck.check_owner
+  (expected_owner : Std.Usize) (actual_owner : Std.Usize) :
+  Result (core.result.Result Unit
+    graph_ops.graph_wiring_error.GraphWiringError)
+  := do
+  if expected_owner = actual_owner
+  then ok (core.result.Result.Ok ())
+  else
+    ok (core.result.Result.Err
+      graph_ops.graph_wiring_error.GraphWiringError.ForeignMatValue)
+
+/-- [fraktor_stream_kernel_domain::graph_ops::mat_owner_check::{fraktor_stream_kernel_domain::graph_ops::mat_owner_check::MatOwnerCheck}::reindex]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/mat_owner_check.rs', lines 41:2-43:3
+    Visibility: public -/
+def graph_ops.mat_owner_check.MatOwnerCheck.reindex
+  (index : Std.Usize) (offset : Std.Usize) : Result (Option Std.Usize) := do
+  ok (Usize.checked_add index offset)
+
 /-- [fraktor_stream_kernel_domain::graph_ops::or_else_input::{fraktor_stream_kernel_domain::graph_ops::or_else_input::OrElseInput}::select]:
     Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/or_else_input.rs', lines 33:2-41:3
     Visibility: public -/
@@ -512,6 +533,26 @@ def graph_ops.partition_target.PartitionTarget.classify
     if index >= output_ports
     then ok graph_ops.partition_target.PartitionTarget.OutOfBounds
     else ok (graph_ops.partition_target.PartitionTarget.Route index)
+
+/-- [fraktor_stream_kernel_domain::graph_ops::port_bounds::{fraktor_stream_kernel_domain::graph_ops::port_bounds::PortBounds}::check]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_bounds.rs', lines 31:2-37:3
+    Visibility: public -/
+def graph_ops.port_bounds.PortBounds.check
+  (stage : Std.Usize) (port : Std.Usize) (stage_count : Std.Usize)
+  (port_count : Std.Usize) :
+  Result (core.result.Result Unit
+    graph_ops.graph_wiring_error.GraphWiringError)
+  := do
+  if stage < stage_count
+  then
+    if port < port_count
+    then ok (core.result.Result.Ok ())
+    else
+      ok (core.result.Result.Err
+        graph_ops.graph_wiring_error.GraphWiringError.UnknownPort)
+  else
+    ok (core.result.Result.Err
+      graph_ops.graph_wiring_error.GraphWiringError.UnknownPort)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::new]:
     Source: 'crates/fraktor-stream-kernel-domain/src/graph_ops/port_slot.rs', lines 33:2-35:3

@@ -286,7 +286,7 @@ def exercise(test, tool, root, variant):
     env = workspace(root, variant)
     ledger = root / "ledger/nodes.yaml"
     before = ledger.read_bytes()
-    saved = root / ".takt/already-green-result.json"
+    saved = root / ".fraktor-state/already-green-result.json"
     write(saved, '{"classification":"already_green","reason":"stale"}')
     args = ["check-ledger"] if tool == "pekko_baseline" else []
     proc = subprocess.run(

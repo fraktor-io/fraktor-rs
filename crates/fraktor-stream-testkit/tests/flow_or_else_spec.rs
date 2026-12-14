@@ -21,9 +21,10 @@ extern crate fraktor_actor;
 use std::{sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::StreamError,
   graph_ops::{GraphDsl, GraphStage, OrElse, Outlet},
-  stage::CancellationStrategy,
+  stage::{CancellationStrategy, MaterializationEnv},
 };
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTerminalSource, GraphVecSource,
@@ -42,12 +43,11 @@ where
   let a = b.add(primary);
   let z = b.add(secondary);
   let stage = b.add(OrElse::new());
-  let probe = GraphSeqSink::new();
-  let sink = b.add(probe.clone());
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(a, stage.in_port(0)).unwrap();
   b.connect(z, stage.in_port(1)).unwrap();
   b.connect(stage.outlet(), sink).unwrap();
-  let mut graph = b.build().unwrap();
+  let (mut graph, probe) = b.build(probe_mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(LIMIT);
   assert_eq!(probe.terminal(), Some(Ok(())));
@@ -71,15 +71,14 @@ impl ProbedOrElse {
     let mut b = GraphDsl::new();
     let primary = b.add(GraphSourceProbe::<i32>::new("primary", Arc::clone(&events)));
     let secondary = b.add(GraphSourceProbe::new("secondary", events.clone()));
-    let stage = b.add(OrElse::new());
+    let stage = b.add_with_attributes(OrElse::new(), Attributes::cancellation_strategy(strategy));
     let sink = b.add(GraphSinkProbe::new("out", events.clone()));
     b.connect(primary, stage.in_port(0)).unwrap();
     b.connect(secondary, stage.in_port(1)).unwrap();
     b.connect(stage.outlet(), sink).unwrap();
-    let (mut stages, connections) = b.build_parts().unwrap();
-    stages[stage.outlet().stage()].set_cancellation_strategy(strategy);
+    let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
     Self {
-      kit: GraphInterpreterSpecKit::new(stages, connections, events),
+      kit: GraphInterpreterSpecKit::from_interpreter(interpreter, events),
       input: [primary.stage(), secondary.stage()],
       output: sink.stage(),
     }

@@ -28,6 +28,8 @@ mod support {
   mod coder_spec_cases;
 }
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
@@ -35,6 +37,7 @@ use fraktor_stream_kernel::kernel::{
   compression::{Compressor, DataFormatError, DeflateCompressor, BEST_COMPRESSION},
   error::StreamError,
   operators::FlowStage,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{CoderSpecTexts, LinearStreamProbe};
 use miniz_oxide::inflate::decompress_to_vec_zlib;
@@ -86,15 +89,15 @@ impl<const AUTO_FLUSH: bool> DeflateCodec<AUTO_FLUSH> {
     Box::new(DeflateCompressor::new(&MinizDeflateCodecFactory, BEST_COMPRESSION, false).expect("compressor"))
   }
 
-  fn encoder_flow() -> Box<dyn FlowStage> {
+  fn encoder_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Compression::deflate_with_auto_flush(BEST_COMPRESSION, false, AUTO_FLUSH)
   }
 
-  fn decoder_flow(max_bytes_per_chunk: i32) -> Box<dyn FlowStage> {
+  fn decoder_flow(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Compression::inflate(max_bytes_per_chunk)
   }
 
-  fn default_decoder_flow() -> Box<dyn FlowStage> {
+  fn default_decoder_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::decoder_flow(Compression::MAX_BYTES_PER_CHUNK_DEFAULT)
   }
 

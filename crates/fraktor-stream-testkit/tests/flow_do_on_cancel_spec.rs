@@ -24,12 +24,13 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{DoOnCancelStage, FlowStage, MapStage, OnCompleteSink, SinkStage},
+  operators::{DoOnCancelStage, FlowStage, MapStage, OnCompleteSink},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -51,13 +52,13 @@ macro_rules! test_error {
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 /// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
-fn ignore_sink<T: Send + 'static>() -> (Box<dyn SinkStage>, Outcome) {
+fn ignore_sink<T: Send + 'static>() -> (OnCompleteSink<T>, Outcome) {
   let outcome: Outcome = Arc::new(Mutex::new(None));
   let slot = outcome.clone();
   let sink = OnCompleteSink::<T>::new(move |result| {
     *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
   });
-  (Box::new(sink), outcome)
+  (sink, outcome)
 }
 
 fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
@@ -66,9 +67,9 @@ fn outcome_of(outcome: &Outcome) -> Option<Result<(), String>> {
 
 type Calls = Arc<Mutex<Vec<(Option<String>, bool)>>>;
 
-fn do_on_cancel(calls: &Calls) -> Box<dyn FlowStage> {
+fn do_on_cancel(calls: &Calls) -> Arc<dyn FlowStage<Mat = NotUsed>> {
   let calls = calls.clone();
-  Box::new(DoOnCancelStage::<i32>::new(move |cause, normal| {
+  Arc::new(DoOnCancelStage::<i32>::new(move |cause, normal| {
     calls.lock().unwrap().push((cause.map(ToString::to_string), normal));
   }))
 }
@@ -103,11 +104,18 @@ impl OutHandler for PullIn {
 }
 
 impl FlowStage for TakeOne {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, _inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_in_handler(0, Box::new(TakeOneIn));
     logic.set_out_handler(0, Box::new(PullIn));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -128,8 +136,8 @@ fn be_invoked_once_on_stream_completed() {
   let (sink, outcome) = ignore_sink::<i32>();
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
-    vec![do_on_cancel(&calls), Box::new(TakeOne)],
-    sink,
+    vec![do_on_cancel(&calls), Arc::new(TakeOne)],
+    &sink,
     &Attributes::none(),
   );
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
@@ -142,7 +150,7 @@ fn not_be_invoked_on_empty_source() {
   let calls: Calls = Arc::new(Mutex::new(Vec::new()));
   let (sink, outcome) = ignore_sink::<i32>();
   let _probe =
-    LinearStreamProbe::<i32, i32>::scripted_to_sink(Vec::new(), vec![do_on_cancel(&calls)], sink, &Attributes::none());
+    LinearStreamProbe::<i32, i32>::scripted_to_sink(Vec::new(), vec![do_on_cancel(&calls)], &sink, &Attributes::none());
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
   assert_eq!(normal_calls(&calls), 0);
   assert!(calls.lock().unwrap().is_empty(), "completion is not a cancellation");
@@ -165,8 +173,8 @@ fn be_invoked_once_on_downstream_cancellation_on_failure() {
   let boom = MapStage::try_new(|x: i32| if x == 5 { Err(TestException("Boom!")) } else { Ok(x) });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
-    vec![do_on_cancel(&calls), Box::new(boom)],
-    sink,
+    vec![do_on_cancel(&calls), Arc::new(boom)],
+    &sink,
     &Attributes::none(),
   );
   assert_eq!(outcome_of(&outcome), Some(Err(String::from("Boom!"))));

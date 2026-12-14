@@ -18,8 +18,9 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, sync::Arc};
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{FlowStage, MapStage, OnErrorCompleteStage},
@@ -45,8 +46,8 @@ test_error!(TestException);
 test_error!(IllegalArgumentException);
 test_error!(TimeoutException);
 
-fn throw_at<E: Error + Send + Sync + 'static>(at: i32, error: fn() -> E) -> Box<dyn FlowStage> {
-  Box::new(MapStage::try_new(move |a: i32| if a == at { Err(error()) } else { Ok(a) }))
+fn throw_at<E: Error + Send + Sync + 'static>(at: i32, error: fn() -> E) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(MapStage::try_new(move |a: i32| if a == at { Err(error()) } else { Ok(a) }))
 }
 
 fn is<E: Error + 'static>(e: &StreamError) -> bool {
@@ -57,7 +58,7 @@ fn is<E: Error + 'static>(e: &StreamError) -> bool {
 fn can_complete_with_all_exceptions() {
   LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    vec![throw_at(2, || TestException("ex")), Box::new(OnErrorCompleteStage::<i32>::all())],
+    vec![throw_at(2, || TestException("ex")), Arc::new(OnErrorCompleteStage::<i32>::all())],
   )
   .request(2)
   .expect_next(1)
@@ -70,7 +71,7 @@ fn can_complete_with_dedicated_exception_type() {
     vec![1, 2],
     vec![
       throw_at(2, || IllegalArgumentException("illegal")),
-      Box::new(OnErrorCompleteStage::<i32>::matching(is::<IllegalArgumentException>)),
+      Arc::new(OnErrorCompleteStage::<i32>::matching(is::<IllegalArgumentException>)),
     ],
   )
   .request(2)
@@ -84,7 +85,7 @@ fn can_fail_if_an_unexpected_exception_occur() {
     vec![1, 2],
     vec![
       throw_at(2, || IllegalArgumentException("illegal")),
-      Box::new(OnErrorCompleteStage::<i32>::matching(is::<TimeoutException>)),
+      Arc::new(OnErrorCompleteStage::<i32>::matching(is::<TimeoutException>)),
     ],
   );
   probe.request(1).expect_next(1).request(1);
@@ -101,7 +102,7 @@ fn timeout_only(e: &StreamError) -> bool {
 fn can_complete_if_the_pf_is_applied() {
   LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    vec![throw_at(2, || TimeoutException("timeout")), Box::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
+    vec![throw_at(2, || TimeoutException("timeout")), Arc::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
   )
   .request(2)
   .expect_next(1)
@@ -112,7 +113,7 @@ fn can_complete_if_the_pf_is_applied() {
 fn can_fail_if_the_pf_is_not_applied() {
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    vec![throw_at(2, || TestException("ex")), Box::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
+    vec![throw_at(2, || TestException("ex")), Arc::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
   );
   probe.request(2).expect_next(1);
   assert!(probe.expect_error().downcast_ref::<TestException>().is_some());

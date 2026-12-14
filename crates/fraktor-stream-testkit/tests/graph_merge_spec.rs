@@ -29,7 +29,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
@@ -79,6 +80,7 @@ impl OutHandler for MapOut {
 }
 
 impl GraphStage for MapStage {
+  type Mat = NotUsed;
   type Shape = FlowShape<i32, i32>;
 
   fn inlet_count(&self) -> usize {
@@ -93,11 +95,16 @@ impl GraphStage for MapStage {
     FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0))
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_in_handler(0, Box::new(MapIn { f: self.f }));
     logic.set_out_handler(0, Box::new(MapOut));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -130,8 +137,8 @@ fn work_in_the_happy_case() {
   b.connect(halve_and_inc.outlet(), probe).unwrap();
   b.connect(source2, m1.in_port(1)).unwrap();
   b.connect(source3, m2.in_port(1)).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   let mut events = Vec::new();
   for _ in 0..10 {
     kit.request_downstream(probe.stage(), LIMIT);
@@ -153,8 +160,8 @@ fn work_with_one_way_merge() {
   let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
   b.connect(source, merge.in_port(0)).unwrap();
   b.connect(merge.outlet(), probe).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   for _ in 0..3 {
     kit.request_downstream(probe.stage(), LIMIT);
   }
@@ -172,8 +179,8 @@ fn work_with_n_way_merge() {
   }
   let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
   b.connect(merge.outlet(), probe).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   let mut events = Vec::new();
   for _ in 0..5 {
     kit.request_downstream(probe.stage(), LIMIT);
@@ -256,8 +263,8 @@ fn pass_along_early_cancellation() {
   b.connect(up1, merge.in_port(0)).unwrap();
   b.connect(up2, merge.in_port(1)).unwrap();
   b.connect(merge.outlet(), down).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   kit.cancel_downstream(down.stage(), None, LIMIT);
   let events = kit.last_events();
   assert!(events.contains(&InterpreterTestEvent::Cancel("up1".into(), None)));

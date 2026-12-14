@@ -54,8 +54,9 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   operators::{OverflowStrategy, SinkStage},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StageActorReceive,
+  traversal::NotUsed,
 };
 use support::{ActorProbe, ActorStreamProbe, TestSystem, TestTime};
 
@@ -178,18 +179,24 @@ struct SumTestStage {
 }
 
 impl SinkStage for SumTestStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, _inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     let state = self.state.clone();
-    let probe = self.probe;
+    let probe = self.probe.clone();
     logic.set_pre_start(move |cx| {
       cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)?;
       let reference = cx.get_stage_actor(sum_behavior(state))?;
       probe.tell(reference, probe.no_sender());
       Ok(())
     });
-    logic.set_in_handler(0, Box::new(SumInHandler { state: self.state }));
-    logic
+    logic.set_in_handler(0, Box::new(SumInHandler { state: self.state.clone() }));
+    Ok((logic, NotUsed))
   }
 }
 
@@ -200,9 +207,15 @@ struct EagerLocationStage {
 }
 
 impl SinkStage for EagerLocationStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, _inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
-    let probe = self.probe;
+    let probe = self.probe.clone();
     logic.set_pre_start(move |cx| {
       let supervisor_path = cx.supervisor().expect("supervisor").actor_ref().path();
       let stage_ref = cx.get_eager_stage_actor(StageActorReceive::new(move |cx, sender, message| {
@@ -219,8 +232,8 @@ impl SinkStage for EagerLocationStage {
       probe.tell(stage_ref, probe.no_sender());
       Ok(())
     });
-    logic.set_in_handler(0, Box::new(SumInHandler { state: self.state }));
-    logic
+    logic.set_in_handler(0, Box::new(SumInHandler { state: self.state.clone() }));
+    Ok((logic, NotUsed))
   }
 }
 
@@ -236,7 +249,7 @@ fn sum_stage(label: &str) -> Fixture {
   run_stage(label, |probe, state| Box::new(SumTestStage { probe, state }))
 }
 
-fn run_stage(label: &str, stage: impl FnOnce(ActorRef, SumState) -> Box<dyn SinkStage>) -> Fixture {
+fn run_stage(label: &str, stage: impl FnOnce(ActorRef, SumState) -> Box<dyn SinkStage<Mat = NotUsed>>) -> Fixture {
   let (mut system, supervisor) = TestSystem::start(label);
   let mut test_actor = ActorProbe::new(&mut system);
   let promise: Promise = Arc::new(Mutex::new(None));

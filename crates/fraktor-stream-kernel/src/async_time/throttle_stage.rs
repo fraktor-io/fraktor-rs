@@ -37,7 +37,8 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
-type CostFn<T> = Box<dyn FnMut(&T) -> Result<i32, StreamError> + Send>;
+type BoxedCostFn<T> = Box<dyn Fn(&T) -> Result<i32, StreamError> + Send + Sync>;
+type CostFn<T> = Arc<dyn Fn(&T) -> Result<i32, StreamError> + Send + Sync>;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -136,6 +137,12 @@ pub struct ThrottleStage<T> {
   decider: SupervisionDecider,
 }
 
+impl<T> Clone for ThrottleStage<T> {
+  fn clone(&self) -> Self {
+    Self { rate: self.rate, cost_calculation: self.cost_calculation.clone(), decider: self.decider.clone() }
+  }
+}
+
 impl<T: Send + 'static> ThrottleStage<T> {
   /// Creates a throttle of `cost` tokens per `per`, charging each element
   /// `cost_calculation(element)` tokens (`throttle(cost, per, maximumBurst, costCalculation, mode)`).
@@ -147,11 +154,12 @@ impl<T: Send + 'static> ThrottleStage<T> {
     cost: i32,
     per: Duration,
     maximum_burst: i32,
-    cost_calculation: impl FnMut(&T) -> Result<i32, StreamError> + Send + 'static,
+    cost_calculation: impl Fn(&T) -> Result<i32, StreamError> + Send + Sync + 'static,
     mode: ThrottleMode,
   ) -> Result<Self, ThrottleRateError> {
     let rate = ThrottleRate::validate(cost, SharedClock::nanos_of(per), maximum_burst, mode.to_domain())?;
-    Ok(Self { rate, cost_calculation: Box::new(cost_calculation), decider: SupervisionDecider::stopping() })
+    let boxed: BoxedCostFn<T> = Box::new(cost_calculation);
+    Ok(Self { rate, cost_calculation: Arc::from(boxed), decider: SupervisionDecider::stopping() })
   }
 
   /// Creates a throttle of `elements` elements per `per`, each costing one token
@@ -191,7 +199,7 @@ impl<T: Send + 'static> ThrottleStage<T> {
   /// Fails when the token bucket rejects the effective burst, as the original's
   /// `NanoTimeTokenBucket` constructor does for a negative capacity in shaping mode.
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,
@@ -212,8 +220,8 @@ impl<T: Send + 'static> ThrottleStage<T> {
       IN.index(),
       Box::new(ThrottleInHandler {
         rate: self.rate,
-        cost_calculation: self.cost_calculation,
-        decider: self.decider,
+        cost_calculation: self.cost_calculation.clone(),
+        decider: self.decider.clone(),
         shared: shared.clone(),
         timers: registry.stage_timers(stage_id),
       }),

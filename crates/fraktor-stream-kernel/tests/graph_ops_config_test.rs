@@ -26,8 +26,9 @@ use fraktor_stream_kernel::kernel::{
     Broadcast, GraphDsl, GraphStage, Inlet, Interleave, JunctionConfigError, MergePrioritized, Outlet, Partition,
   },
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
@@ -45,6 +46,7 @@ struct SourceStage;
 
 impl GraphStage for SourceStage {
   type Shape = Outlet<i64>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -58,10 +60,15 @@ impl GraphStage for SourceStage {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_out_handler(0, Box::new(IdleSource));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -83,6 +90,7 @@ struct SinkStage {
 
 impl GraphStage for SinkStage {
   type Shape = Inlet<i64>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -96,11 +104,16 @@ impl GraphStage for SinkStage {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, _out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, Vec::new());
     logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(|error| StreamError::from_message(format!("{error:?}"))));
-    logic.set_in_handler(0, Box::new(CollectingSink { received: self.received }));
-    logic
+    logic.set_in_handler(0, Box::new(CollectingSink { received: self.received.clone() }));
+    Ok((logic, NotUsed))
   }
 }
 
@@ -144,7 +157,7 @@ fn partition_passes_a_partitioner_panic_to_the_supervision_decider() {
   let sink = b.add(SinkStage { received: received.clone() });
   b.connect(source, partition.inlet()).unwrap();
   b.connect(partition.out(0), sink).unwrap();
-  let mut interpreter = b.build().unwrap();
+  let (mut interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   interpreter.init();
   interpreter.execute(LIMIT);
   for value in 1_i64..=3 {
@@ -164,6 +177,6 @@ fn build_partial_rejects_an_exposed_port_that_is_also_wired() {
   let source = b.add(SourceStage);
   let sink = b.add(SinkStage { received });
   b.connect(source, sink).unwrap();
-  b.expose_outlet(source);
-  assert_eq!(b.build_partial().err(), Some(GraphWiringError::UnwiredPort));
+  let root = b.not_used();
+  assert_eq!(b.build_partial(source, root).err(), Some(GraphWiringError::AlreadyWired));
 }

@@ -24,7 +24,10 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{Broadcast, Detacher, GraphDsl, JunctionConfigError};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{Broadcast, Detacher, GraphDsl, JunctionConfigError, StageRef},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource, InterpreterTestEvent,
 };
@@ -38,8 +41,9 @@ fn log() -> Log {
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
-  let (stages, connections) = b.build_parts().expect("closed graph");
-  GraphInterpreterSpecKit::new(stages, connections, log)
+  let (interpreter, _) =
+    b.build_closed().expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log)
 }
 
 fn next(label: &str, value: i32) -> InterpreterTestEvent {
@@ -90,12 +94,12 @@ fn work_with_one_way_broadcast() {
   let mut b = GraphDsl::new();
   let source = b.add(GraphVecSource::new([1, 2, 3]));
   let bcast = b.add(Broadcast::<i32>::new(1, false).unwrap());
-  let sink = GraphSeqSink::<i32>::new();
-  let probe = sink.clone();
-  let sink = b.add(sink);
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(source, bcast.inlet()).unwrap();
   b.connect(bcast.out(0), sink).unwrap();
-  let mut kit = run(b, log());
+  let (interpreter, probe) =
+    b.build(probe_mat).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log());
   kit.step_all();
   assert_eq!(probe.elements(), vec![1, 2, 3]);
   assert_eq!(probe.terminal(), Some(Ok(())));
@@ -106,14 +110,22 @@ fn n_way_broadcast(ways: usize) {
   let source = b.add(GraphVecSource::new([1, 2, 3]));
   let bcast = b.add(Broadcast::<i32>::new(ways, false).unwrap());
   b.connect(source, bcast.inlet()).unwrap();
-  let mut probes = Vec::new();
+  let shared_sink = StageRef::from(GraphSeqSink::<i32>::new());
+  let empty = b.not_used();
+  let mut mats = b.map(empty, |_| Vec::new()).unwrap();
   for index in 0..ways {
-    let sink = GraphSeqSink::<i32>::new();
-    probes.push(sink.clone());
-    let inlet = b.add(sink);
+    let (inlet, mat) = b.add_mat::<GraphSeqSink<i32>>(shared_sink.clone());
     b.connect(bcast.out(index), inlet).unwrap();
+    mats = b
+      .combine(mats, mat, |mut acc, item| {
+        acc.push(item);
+        acc
+      })
+      .unwrap();
   }
-  let mut kit = run(b, log());
+  let (interpreter, probes) =
+    b.build(mats).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log());
   kit.step_all();
   for probe in probes {
     assert_eq!(probe.elements(), vec![1, 2, 3]);
@@ -207,13 +219,14 @@ fn pass_along_early_cancellation() {
   let c2 = inner.add(GraphSinkProbe::<i32>::new("c2", log.clone()));
   inner.connect(bcast.out(0), c1).unwrap();
   inner.connect(bcast.out(1), c2).unwrap();
-  inner.expose_inlet(bcast.inlet());
-  let sink = inner.build_partial().expect("SinkShape(bcast.in)");
+  let root = inner.not_used();
+  let sink = inner.build_partial(bcast.inlet(), root).expect("SinkShape(bcast.in)");
 
   let mut b = GraphDsl::new();
   let up = b.add(GraphSourceProbe::<i32>::new("up", log.clone()));
-  let ports = b.add_partial(sink);
-  b.connect(up, ports.inlet::<i32>(0)).unwrap();
+  let (inlet, sink_mat) = b.add_partial(&sink);
+  b.discard(sink_mat).unwrap();
+  b.connect(up, inlet).unwrap();
   let (c1, c2) = (c1.stage() + 1, c2.stage() + 1);
   let mut kit = run(b, log);
   kit.cancel_downstream(c1, None, LIMIT);
@@ -226,15 +239,16 @@ fn also_to_must_broadcast() {
   let mut b = GraphDsl::new();
   let source = b.add(GraphVecSource::new(1..=6));
   let also_to = b.add(Broadcast::<i32>::new(2, true).unwrap());
-  let side = GraphSeqSink::<i32>::new();
-  let main = GraphSeqSink::<i32>::new();
-  let (side_probe, main_probe) = (side.clone(), main.clone());
-  let side = b.add(side);
-  let main = b.add(main);
+  let shared_sink = StageRef::from(GraphSeqSink::<i32>::new());
+  let (side, side_mat) = b.add_mat::<GraphSeqSink<i32>>(shared_sink.clone());
+  let (main, main_mat) = b.add_mat::<GraphSeqSink<i32>>(shared_sink);
   b.connect(source, also_to.inlet()).unwrap();
   b.connect(also_to.out(0), main).unwrap();
   b.connect(also_to.out(1), side).unwrap();
-  let mut kit = run(b, log());
+  let both = b.combine(side_mat, main_mat, |s, m| (s, m)).unwrap();
+  let (interpreter, (side_probe, main_probe)) =
+    b.build(both).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log());
   kit.step_all();
   assert_eq!(side_probe.elements(), vec![1, 2, 3, 4, 5, 6]);
   assert_eq!(main_probe.elements(), vec![1, 2, 3, 4, 5, 6]);

@@ -97,7 +97,7 @@ class AlreadyGreenAndRedCandidates(CompletionTest):
         return workspace
 
     def tamper(self, workspace, key, value):
-        saved = workspace.root / ".takt/already-green-result.json"
+        saved = workspace.root / ".fraktor-state/already-green-result.json"
         result = json.loads(saved.read_text(encoding="utf-8"))
         self.assertNotEqual(result[key], value)
         result[key] = value

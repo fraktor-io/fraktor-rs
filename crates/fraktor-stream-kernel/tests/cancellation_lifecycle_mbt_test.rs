@@ -43,8 +43,9 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{DoOnCancelStage, DoOnFirstStage, FlowStage, OnCompleteSink, SinkStage},
   shape::{InletId, OutletId},
-  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::lifecycle::{
   CancelCauseKind, CancellationStrategyKind, DelayedCancellation, FirstElementGate, StageOutcome,
@@ -111,7 +112,7 @@ struct Pipeline {
 }
 
 impl Pipeline {
-  fn new(operators: Vec<Box<dyn FlowStage>>, collector_strategy: CancellationStrategy) -> Self {
+  fn new(operators: Vec<Box<dyn FlowStage<Mat = NotUsed>>>, collector_strategy: CancellationStrategy) -> Self {
     let signals: Log<Signal> = Arc::new(Mutex::new(Vec::new()));
     let cancels: Log<Option<String>> = Arc::new(Mutex::new(Vec::new()));
     let mut stages = Vec::new();
@@ -119,9 +120,12 @@ impl Pipeline {
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: cancels.clone() }));
     stages.push(upstream);
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
     for (index, operator) in operators.into_iter().enumerate() {
       connections.push(Connection::new(Some((index, 0)), Some((index + 1, 0))));
-      stages.push(operator.create_logic(index, index + 1, &Attributes::none()));
+      stages.push(operator.create_logic_and_materialized_value(index, index + 1, &cx).unwrap().0);
     }
     let collector = stages.len();
     connections.push(Connection::new(Some((collector - 1, 0)), Some((collector, 0))));
@@ -185,7 +189,7 @@ fn after_delay(and_then: CancellationStrategyKind) -> CancellationStrategy {
   CancellationStrategy::AfterDelay { delay: Duration::from_millis(500), and_then }
 }
 
-fn pass_through(strategy: CancellationStrategy) -> Box<dyn FlowStage> {
+fn pass_through(strategy: CancellationStrategy) -> Box<dyn FlowStage<Mat = NotUsed>> {
   Box::new(DoOnCancelStage::<i32>::new(|_, _| {}).with_attributes(Attributes::cancellation_strategy(strategy)))
 }
 
@@ -297,7 +301,9 @@ fn cancellation_lifecycle_rejects_broken_modes() {
   let sink = OnCompleteSink::<i32>::new(move |result| recorder.lock().unwrap().push(result.is_ok()));
   let mut upstream = StageLogic::new(vec![], vec![0]);
   upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: Arc::new(Mutex::new(Vec::new())) }));
-  let sink_logic = Box::new(sink).create_logic(0, &Attributes::none());
+  let env = MaterializationEnv::empty();
+  let sink_logic =
+    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).unwrap().0;
   let mut interpreter =
     GraphInterpreter::new(vec![upstream, sink_logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
   interpreter.init();

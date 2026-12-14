@@ -7,7 +7,7 @@
 - `move`：旧 id のノードを新 id へ改名する（`nodes` の中の `- id:` 1 行）。
   `status`・`cases`・`goal`・`needs`・件数（`pekko.test_cases_approx`）はそのまま残す。
   クラス名が変わる移動だけ `name` と `pekko.class` を新しいパスに合わせる。
-  旧 id の文字列参照（ゴール文書の対象表、`ledger`、`docs`、`.takt`、`scripts`）も置き換える
+  旧 id の文字列参照（ゴール文書の対象表、`ledger`、`docs`、`scripts`）も置き換える
 - `delete`：そのノードを `status: do_not_port`、`triage.kind: do_not_port`、
   `triage.reason: "原典 v2.0.0 で削除（削除コミット <SHA>・確認日 <日付>）"`、
   `verified_against: <現行タグ>` にする。`retired` は使わない（後継が無い）

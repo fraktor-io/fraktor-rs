@@ -29,4 +29,8 @@ pub enum GraphWiringError {
   PortOpsAttributes,
   /// The builder was rejected by an earlier error and can no longer be used.
   BuilderRejected,
+  /// A port refers to a stage or port index that does not exist in this builder.
+  UnknownPort,
+  /// A materialized-value handle belongs to a different builder.
+  ForeignMatValue,
 }

@@ -21,7 +21,7 @@
 
 step_start の provider / model の実測は、plan・review・review-adjudication・fix-plan・fix・fix-verifier・follow-up-review・supervise が claude-sdk / claude-opus-5-5、write_tests・implement が opencode / dgx/deepseek-v4.1-flash。codex や Spark への切替は起きていない。
 
-- 第1工程の成果は、台帳の対象ノードで status・cases・rust を書いていた。cases の total・ported・passing は green の時点で書く欄（`.takt/facets/instructions/fraktor-ledger-update.md` L9）、red への遷移は status 行だけ（`ledger/tools/verify_red.py` の `mark_red`）、rust は port-test が記録する欄（`.takt/facets/instructions/fraktor-port-test.md` L32–34）である。TAKT が統合を自動で済ませたため、統合後のゴールブランチで cases を null に戻した（`7e68734`）。第1工程で台帳に残る差分は status `red` と rust の2欄で、製品差分は0。
+- 第1工程の成果は、台帳の対象ノードで status・cases・rust を書いていた。cases の total・ported・passing は green の時点で書く欄（当時の旧指示書 `fraktor-ledger-update.md` L9、解体前コミット `20d5607d3744` で参照可）、red への遷移は status 行だけ（`ledger/tools/verify_red.py` の `mark_red`）、rust は port-test が記録する欄（当時の旧指示書 `fraktor-port-test.md` L32–34、解体前コミット `20d5607d3744`、現行の移植規約は `docs/guides/porting-rules.md`）である。TAKT が統合を自動で済ませたため、統合後のゴールブランチで cases を null に戻した（`7e68734`）。第1工程で台帳に残る差分は status `red` と rust の2欄で、製品差分は0。
 - 第2工程の review は、計算量の記述と原典の行番号の誤りで REJECT した。担当が run に追加指示を送り、記述ではなく実装を直した（各値がバケット内の配置番号を持ち、削除を対数時間にした）。あわせて、同じキーの別の値で更新したときに保持している値を残すこと、時計なしの全体順の削除が panic することを単体テストで確かめた。
 
 ## 原典との照合
@@ -45,7 +45,7 @@ step_start の provider / model の実測は、plan・review・review-adjudicati
 
 バケットの挿入は、整列の規則にせず、原典の手順（実装 L195–241）と `DoubleLinkedList`（L69–93、L129–137）をそのまま写した。`getFirstOrElsePrepend`・`getNextOrElseInsert`・`findNextOrElseInsert` を、それぞれ `first_or_else_prepend`・`next_or_else_insert`・`find_next_or_else_insert` に対応させた。`increaseAdjustedFrequency` は今のバケットを起点に進め、新しい priority が今のバケット以下でも今のバケットの直後に入る。
 
-更新回数・age・バケットの priority は、どれも原典では `Long` だが、移植ではそれぞれ専用の型 `Accesses`・`Age`・`Priority` にした（規約 domain-primitive、`.takt/workflows/rules/fraktor-coding-rules.md` L46–60。PR #129 のレビュー指摘）。priority は `Priority::of(accesses, aging)` だけで作り、dynamic aging がないときは更新回数そのもの、あるときは更新回数 + age になる。age は最小頻度の削除で `Age::of_removed(priority)` からだけ変わる。dynamic aging の有無は `Option<Age>` で持ち、無効のリストには age が存在しない。
+更新回数・age・バケットの priority は、どれも原典では `Long` だが、移植ではそれぞれ専用の型 `Accesses`・`Age`・`Priority` にした（規約 domain-primitive、`docs/guides/coding-rules.md` L46–60。PR #129 のレビュー指摘）。priority は `Priority::of(accesses, aging)` だけで作り、dynamic aging がないときは更新回数そのもの、あるときは更新回数 + age になる。age は最小頻度の削除で `Age::of_removed(priority)` からだけ変わる。dynamic aging の有無は `Option<Age>` で持ち、無効のリストには age が存在しない。
 
 age を更新するのは `remove_least_frequent` と `remove_least_frequent_skipping` だけにした。値ごとに、そのバケットの priority を削除の直前に age に設定する。`remove`・`remove_most_*`・`remove_overall_*` は age を変えない。
 
