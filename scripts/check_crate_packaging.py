@@ -102,6 +102,15 @@ def check_manifest_excludes(root: Path, crate_rel: str) -> list[Violation]:
         ]
 
     violations: list[Violation] = []
+    for entry in exclude:
+        if entry.lstrip().startswith("!"):
+            violations.append(
+                Violation(
+                    crate_rel,
+                    "negated-exclude-not-allowed",
+                    f'[package].exclude must not contain negated pattern "{entry}" (can re-include excluded files)',
+                )
+            )
     for pattern in REQUIRED_EXCLUDE_PATTERNS:
         if pattern not in exclude:
             violations.append(

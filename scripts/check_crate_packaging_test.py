@@ -170,6 +170,22 @@ exclude = ["**/*.qnt"]
             self.assertEqual([v.code for v in violations], ["include-overrides-exclude"])
             self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
 
+    def test_negated_exclude_pattern_rejected(self) -> None:
+        cargo_with_negated_exclude = """[package]
+name = "fraktor-sample"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+exclude = ["**/*.qnt", "!specs/keep.qnt"]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, cargo_toml=cargo_with_negated_exclude)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["negated-exclude-not-allowed"])
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
