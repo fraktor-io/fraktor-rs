@@ -1,44 +1,46 @@
-# 拡張レジストリの検証（#1549・#2532）
+# Extension Registry Verification (#1549, #2532)
 
-Pekko v2.0.0 では、同じ拡張 ID の登録が重なっても、生成を始めるのは 1 呼び出しだけである。後続の登録と照会は、公開されたインスタンスまたはキャッシュされた例外を受け取る。起動時はライブラリ列を先に処理する。解決できた ID の生成が失敗すると、後続の ID を処理せずに終了を始め、初期化の例外を返す。[ActorSystem.scala:1090–1112](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1090-L1112)・[1199–1290](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1199-L1290)・[ExtensionSpec.scala:71–162](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/actor/ExtensionSpec.scala#L71-L162)
+English | [日本語](./issue-1549-extension-registry.ja.md)
 
-## Quint と Rust の対応
+In Apache Pekko v2.0.0, even when concurrent registrations target the same extension ID, only one caller starts creation. Subsequent registrations and lookups receive the published instance or the cached exception. During startup, library extensions are processed first. If creation fails for a resolved ID, startup terminates without processing subsequent IDs and returns the initialization exception. See [ActorSystem.scala:1090–1112](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1090-L1112), [1199–1290](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1199-L1290), and [ExtensionSpec.scala:71–162](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/actor/ExtensionSpec.scala#L71-L162).
 
-`extension_registry.qnt` の 16 本の run を `fraktor-actor-kernel` の `extension_registry_mbt_test` で再生する。モデルは遅延登録を 1 ID・2 呼び出し、起動を 4 ID・2 列に絞る。生成結果には試行番号を持たせ、値が等しくても生成をやり直せば検出する。リンク時登録は、原典の `reference.conf` の申し出として扱う。
+## Mapping Between Quint and Rust
 
-| Quint の遷移 | Rust の操作と観測 |
+The 16 runs in `extension_registry.qnt` are replayed by `extension_registry_mbt_test` in `fraktor-actor-kernel`. The model scopes lazy registration to 1 ID and 2 callers, and startup to 4 IDs and 2 lists. Creation results carry an attempt number so repeated creation is detected even when values match. Link-time registrations model upstream `reference.conf` declarations.
+
+| Quint Transition | Rust Operation and Observation |
 |---|---|
-| `init`、`open` | 起動前の状態を用意し、`ActorSystem::with_setup` で遅延登録用システムを起動する。 |
-| `begin`、`queue` | 作成を始めたスレッドがファクトリで合図を待つ。次の呼び出しも実際の登録口に入り、ホストの待機通知か、公開 API の戻り値を記録する。 |
-| `complete`、`unwind`、`resolve` | ファクトリに値を返すか巻き戻るよう指示し、公開 API の戻り値と待ち手への通知を照合する。成功時は `Arc::ptr_eq` で同一性も確かめる。 |
-| `expire` | 待ち手が `ExtensionCreationTimedOut` を受け取る。ファクトリはその後に同じ ID の成功値を公開できる。 |
-| `call` | `register_extension_with`、`extension`、`has_extension` を呼ぶ。成功、未登録、作成中、初期化失敗を区別する。 |
-| `boot`、`bootLinked` | トレースの 2 列を `ExtensionStartup` に渡す。`bootLinked` は `library_extension!` の登録を 2 件持つバイナリで `ActorSystem::new` を呼ぶ。生成回数と順序を記録する。 |
-| `observeStartup` | ファクトリが起動中に取得した `when_terminated()` を読み、起動の戻り値と終了結果を照合する。 |
+| `init`, `open` | Prepares pre-startup state and launches a lazy-registration system via `ActorSystem::with_setup`. |
+| `begin`, `queue` | The creating thread waits for a signal inside the factory. The next caller also enters the real registration entry point and records either the host wait notification or the public API return value. |
+| `complete`, `unwind`, `resolve` | Directs the factory to return a value or unwind, then checks the public API return value and waiter notifications. On success, verifies pointer identity with `Arc::ptr_eq`. |
+| `expire` | The waiter receives `ExtensionCreationTimedOut`. The factory can still publish a successful value for the same ID afterward. |
+| `call` | Invokes `register_extension_with`, `extension`, and `has_extension`, distinguishing success, unregistered, in-progress, and initialization failure. |
+| `boot`, `bootLinked` | Passes the two trace lists to `ExtensionStartup`. `bootLinked` invokes `ActorSystem::new` in a binary with two `library_extension!` registrations, recording creation count and order. |
+| `observeStartup` | Reads `when_terminated()` obtained by the factory during startup and compares it with the startup return value and termination outcome. |
 
-実装は登録と起動列をそれぞれのモジュールで扱う。[actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs)、[extension_startup.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs)、[library_extension.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs)
+Registration and startup lists are implemented in dedicated modules: [actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs), [extension_startup.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs), and [library_extension.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs).
 
-## 負の対照
+## Negative Controls
 
-| 変異 | Rust MBT が最初に検出する差 |
+| Mutation | First Difference Detected by Rust MBT |
 |---|---|
-| 初期化を重ねる | `resolve` で生成回数が 1 回から 2 回に増える。 |
-| キャッシュ済みの失敗を再試行する | 再登録で生成回数とエラーの試行番号が 1 から 2 に変わる。 |
-| 起動時の重複を生成する | 重複を含む `boot` で生成の履歴が `[1, 3, 4]` から `[1, 1, 3, 1, 4]` に変わる。 |
-| 起動に失敗しても終了しない | ライブラリ列と明示登録の列の両方で、失敗を返す `boot` から終了の通知が消える。 |
-| 匿名の登録を拒む | `queue` で、待つはずの呼び出しが `ExtensionInProgress` を返す。 |
-| 巻き戻り後も作成中のまま | `unwind` で、保持済みの失敗が作成中の状態に変わる。 |
-| 巻き戻りで通知を省く | `unwind` で、通知を受けるはずの呼び出しが待ったままになる。 |
+| Duplicate initialization | `resolve` observes creation count increase from 1 to 2. |
+| Retry a cached failure | Re-registration changes creation count and error attempt number from 1 to 2. |
+| Create duplicate entries at startup | `boot` with duplicates changes creation history from `[1, 3, 4]` to `[1, 1, 3, 1, 4]`. |
+| Skip termination on startup failure | Termination notification disappears on failing `boot` for both library and explicit lists. |
+| Reject anonymous concurrent registration | `queue` returns `ExtensionInProgress` for a caller that should wait. |
+| Leave entry in-progress after unwind | `unwind` leaves the state as in-progress instead of cached failure. |
+| Omit wakeup on unwind | `unwind` leaves a waiter blocked instead of notified. |
 
-`python3 scripts/extension_registry_mutants.py quint` は Apalache で正仕様を 10 手、各変異を 8 手まで検査する。
+`python3 scripts/extension_registry_mutants.py quint` runs Apalache for up to 10 steps on the positive spec and up to 8 steps on each mutant.
 
-`scripts/quint_run_fixtures.py extension_registry` が正負の ITF トレースを再生成する。負のトレースは、最初に違う遷移と観測値が表のとおりだった場合に棄却したと判定する。
+`scripts/quint_run_fixtures.py extension_registry` regenerates positive and negative ITF traces. A negative trace counts as rejected only when its first diverging transition and observed value match the table above.
 
-PBT は固定シードで遅延登録と起動を 200 試行ずつ検査する。失敗用のファクトリは初回だけ `Err` を返す。再試行が起きると生成回数が増え、誤って成功する実装も検出できる。`heavy-queue run -- env FRAKTOR_TEST_TIME_FACTOR=2.0 python3 scripts/extension_registry_mutants.py rust` は Git インデックスを一時ディレクトリにコピーし、キャッシュの無効化と終了の省略を本番コードへ適用して同じ PBT を再実行する。変異はコピーの中でだけコンパイルされる。
+Property-based tests run 200 trials each for lazy registration and startup using a fixed seed. The failing factory returns `Err` only on the first attempt, so retries increment the creation count and also catch buggy implementations that succeed on retry. `heavy-queue run -- env FRAKTOR_TEST_TIME_FACTOR=2.0 python3 scripts/extension_registry_mutants.py rust` copies the Git index to a temporary directory, applies cache-invalidation and omitted-termination mutations to production code, and re-runs the same PBT. Mutations compile only inside that copy.
 
-## 原典と Rust の差
+## Upstream vs. Rust Differences
 
-- Pekko の classic は `CreationTimeout` まで待ち、既定値は 20 秒。typed は期限を設けず、classic と別の表に登録する。Rust の弱参照からの登録は classic の期限に合わせる。`ActorSystemSetup` に `ExtensionCreationTimeout` を渡すと上書きできる。待機シグナルを提供しないホストでは `ExtensionInProgress` を返す。[ActorSystem.scala:1208–1248](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1248)、[reference.conf:127](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/resources/reference.conf#L127)、[ExtensionsImpl.scala:37,88–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L88-L137)
-- Rust では弱参照の作成と classic の登録が同じ ID で重なった場合や、作成側と同じ実行文脈だと確認できた場合に、後続の登録がその場でエラーを返す。両方の実行文脈が匿名なら再入を判定できず、待機は期限で終わる。classic の `&mut` 経路では panic 後も従来の作成中マーカーが残る。[actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs)
-- 失敗した ID で Pekko の `hasExtension` を呼ぶとキャッシュ済み例外が出る。Rust では `false` が返り、`extension` から同じ内容の `ExtensionError` を取得する。未登録 ID の `extension` について、原典の API コメントは `IllegalStateException` と記す。実装は `IllegalArgumentException` を投げる。今回のモデルは実装の「未登録」を結果として扱い、Rust の再生は `ExtensionNotRegistered` を照合する。[ActorSystem.scala:729–741](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L729-L741)・[1208–1222](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1222)・[1254–1259](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1254-L1259)・[actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs)
-- Pekko は名前の解決に失敗した `pekko.extensions` の項目を飛ばすが、解決済み ID の生成例外は呼び出し元へ返す。Rust の起動列は型付き ID を直接受け取る。失敗した ID の後に置いたファクトリは呼ばれず、Rust では起動エラーの返却時点で破棄も進む。明示的な `terminate` 呼び出しだけを消しても `ActorSystem::drop` が終了を進めるため、終了の負の対照では両方を迂回して終了結果が残らないことを観測する。[ActorSystem.scala:1268–1290](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1268-L1290)・[extension_startup.rs:29–52](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs#L29-L52)・[actor_system_value.rs:940–955](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs#L940-L955)
+- Classic Pekko waits up to `CreationTimeout` (default 20 seconds); typed Pekko has no timeout and uses a separate table. Rust weak-reference registration follows classic timeout semantics, overridable via `ExtensionCreationTimeout` in `ActorSystemSetup`. On hosts without wait signals, it returns `ExtensionInProgress`. See [ActorSystem.scala:1208–1248](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1248), [reference.conf:127](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/resources/reference.conf#L127), and [ExtensionsImpl.scala:37,88–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L88-L137).
+- In Rust, if weak-reference creation and classic registration overlap on the same ID, or if the caller runs in the same execution context as the creator, the subsequent registration returns an error immediately. When both execution contexts are anonymous, reentrancy cannot be detected and waiting ends at timeout. On the classic `&mut` path, the legacy in-progress marker remains after a panic. See [actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs).
+- Calling Pekko's `hasExtension` on a failed ID throws the cached exception. Rust returns `false` and surfaces the same `ExtensionError` via `extension`. For an unregistered ID, upstream API comments state `IllegalStateException` while the implementation throws `IllegalArgumentException`. This model treats the implementation's "unregistered" outcome as canonical, and Rust replay checks `ExtensionNotRegistered`. See [ActorSystem.scala:729–741](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L729-L741), [1208–1222](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1222), [1254–1259](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1254-L1259), and [actor_system_extensions.rs](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs).
+- Pekko skips `pekko.extensions` entries whose names fail to resolve, but returns creation exceptions for resolved IDs to the caller. Rust startup lists take typed IDs directly. Factories after a failing ID are not called, and teardown starts as the startup error returns. Because `ActorSystem::drop` still drives termination even if the explicit `terminate` call is removed, the termination negative control bypasses both to observe the missing termination result. See [ActorSystem.scala:1268–1290](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1268-L1290), [extension_startup.rs:29–52](../../crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_startup.rs#L29-L52), and [actor_system_value.rs:940–955](../../crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs#L940-L955).

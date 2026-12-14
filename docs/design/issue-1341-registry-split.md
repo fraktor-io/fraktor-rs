@@ -1,65 +1,67 @@
-# MBT・Quint の登録を1件1ファイルにする（#1341）
+# Splitting MBT and Quint Registries Into One File per Entry (#1341)
 
-## 何が困っていたか
+English | [日本語](./issue-1341-registry-split.ja.md)
 
-MBT と Quint の登録は、3つの JSON にまとめて書いていた。
+## Problem
 
-- `ledger/mbt-targets.json`：MBT の対象（`targets`）と、外した対象の理由（`retired`）
-- `mbt-replays.json`：`.qnt` ごとの Rust の再生
-- `quint-verify.json`：Apalache で検査する `.qnt`
+MBT and Quint registrations used to live in three monolithic JSON files:
 
-担当が並行して登録を足すと、どの PR も同じファイルの末尾の近くに追記する。そのため互いに競合し、main の取り込みと CI のやり直しが毎回起きた（#1319、#1323、#1297 など）。
+- `ledger/mbt-targets.json`: MBT targets (`targets`) and retirement reasons (`retired`)
+- `mbt-replays.json`: Rust replay mappings per `.qnt` spec
+- `quint-verify.json`: `.qnt` specs verified by Apalache
 
-## 形
+When contributors added entries in parallel, every PR appended near the end of the same files. That caused repeated merge conflicts, rebases against `main`, and CI reruns (#1319, #1323, #1297, etc.).
 
-登録は1件を1ファイルにする。ファイル名がその登録の ID になる。
+## Structure
 
-| 登録 | 置き場所 | 中身 |
+Each registration becomes one file whose filename is its ID.
+
+| Registration | Location | Contents |
 |---|---|---|
-| MBT の対象 | `ledger/mbt-targets/<対象 ID>.json` | 対象の行。`mbt-targets.json` の `targets` の値と同じ |
-| 外した対象 | `ledger/mbt-targets/retired/<対象 ID>.json` | 外した理由。`retired` の値と同じ |
-| Rust の再生 | `mbt-replays/<再生 ID>.json` | 再生の行に、再生する `.qnt` のパスを `spec` として足したもの |
-| Quint の検査 | `quint-verify/<.qnt のファイル名（拡張子なし）>.json` | `quint-verify.json` の `specs` の要素と同じ |
+| MBT target | `ledger/mbt-targets/<target-id>.json` | Entry object matching a `targets` value from `mbt-targets.json` |
+| Retired target | `ledger/mbt-targets/retired/<target-id>.json` | Retirement reason matching a `retired` value |
+| Rust replay | `mbt-replays/<replay-id>.json` | Replay entry with the target `.qnt` path added as `spec` |
+| Quint verification | `quint-verify/<qnt-stem>.json` | Element matching a `specs` entry from `quint-verify.json` |
 
-別々の登録を足す2本の PR は、別々のファイルを足すだけなので競合しない。同じ ID を足した2本は同じパスを足すので、git が競合として止める。中身が違う同じ ID を、黙ってどちらかに寄せることはない。
+Two PRs adding distinct entries touch distinct files and never conflict. Two PRs adding the same ID create the same path, so Git stops them as a conflict instead of silently picking one body over the other.
 
-git の merge driver（`union` など）で解く案は採らなかった。GitHub のマージとマージキューは `.gitattributes` の独自の merge driver を使わない。また `union` で JSON の行を混ぜると、カンマや括弧が壊れる。
+A Git merge driver (such as `union`) was rejected. GitHub merges and merge queues ignore custom `.gitattributes` merge drivers, and `union` breaks JSON commas and braces.
 
-## 読む道具
+## Readers
 
-`scripts/mbt_registry.py` が、ディレクトリを読み、まとめたファイルと同じ形で返す。その上の道具は、返る形が変わらないので判定を変えていない。
+`scripts/mbt_registry.py` reads the directories and returns the same data shape as the monolithic files. Downstream tools need no logic changes:
 
 - `scripts/mbt_test_selection.py`
-- `scripts/report_qnt_gaps.py`（基線のコミットも同じ読み方をする）
-- `scripts/bug_pr_mbt.py` と `scripts/bug_pr_mbt_routes.py`（base と head のコミットを読む）
+- `scripts/report_qnt_gaps.py` (reads baseline commits the same way)
+- `scripts/bug_pr_mbt.py` and `scripts/bug_pr_mbt_routes.py` (reads `base` and `head` commits)
 
-作業ツリーにまとめたファイルがあれば、エラーにする（#1417）。コミットは、まとめたファイルとディレクトリの両方を読む。#1417 より前に分かれた PR の base と head は、まとめたファイルを持つからだ。同じ ID がコミットのまとめたファイルとディレクトリの両方にあれば、エラーにする。`quint-verify/` のファイル名が `spec` のファイル名と違う場合も、エラーにする。
+Monolithic files in the working tree cause an error (#1417). Commit reads accept both monolithic files and directories because PRs branched before #1417 still have monolithic files at their `base` or `head`. Duplicate IDs across monolithic and directory sources in a commit fail, as do `quint-verify/` filenames that do not match their `spec` stem.
 
-Quint の検査の共有 action（`j5ik2o/ci/actions/quint-verify`）は、マニフェストを1つだけ読む。そこで `quint-verify.yml` は、`python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"` でマニフェストを組み立ててから action に渡す。
+The shared Quint verification action (`j5ik2o/ci/actions/quint-verify`) expects a single manifest file. `quint-verify.yml` therefore builds one via `python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json"` before calling the action.
 
-以前は、`quint-verify.json` が変わると action が全部の `.qnt` を検査した。組み立てたマニフェストはリポジトリの外にあるので、action の差分には出ない。そこで `changes` の job が、`quint-verify.json`・`quint-verify/`・`scripts/mbt_registry.py` の変更を `registry_changed` として出す。そのとき base-ref を空で渡し、action に全部の `.qnt` を検査させる（`select_entries` の「base-ref is empty; falling back to all specs」）。
+Previously, changing `quint-verify.json` triggered verification of all `.qnt` files. Because the generated manifest lives outside the repository, it does not appear in the action's diff. The `changes` job therefore outputs `registry_changed` when `quint-verify.json`, `quint-verify/`, or `scripts/mbt_registry.py` changes, and passes an empty `base-ref` so the action checks all `.qnt` specs (`select_entries` logs "base-ref is empty; falling back to all specs").
 
-`with:` に空の値を書くと、action の既定の値ではなく空の値が渡る。根拠は、runner が既定の値を入れるのは `with:` に鍵が無いときだけであること（`actions/runner` の `src/Runner.Worker/ActionRunner.cs`、`if (!inputs.ContainsKey(key))`）。
+Passing an empty string under `with:` overrides the action default rather than falling back to it, because the runner only applies defaults when the key is absent (`actions/runner` `src/Runner.Worker/ActionRunner.cs`: `if (!inputs.ContainsKey(key))`).
 
-## 移行の手順
+## Migration Steps
 
-開いている PR の多くが、まとめたファイルに追記している。それらを壊さないように、2段で移す。
+Many open PRs appended to the monolithic files. Migration was split into stages to avoid breaking them:
 
-1. **読む道具の切り替え（この PR）。** まとめたファイル3つは一字も変えない。読む道具が両方を読むようになるだけなので、追記している PR は競合しないで、そのまま通る。
-2. **新しい登録はディレクトリへ（1 のマージから）。** 新しい PR は、まとめたファイルに追記せず、上の表のディレクトリにファイルを足す。開いている PR も、競合したときには追記をファイルに移し、まとめたファイルを main の版に戻せばよい。
-3. **まとめたファイルの中身を移す（#1417）。** `python3 scripts/mbt_registry.py split` を流して、3つのファイルの中身をディレクトリへ移し、ファイルを消した。`split` は移した後の登録が移す前と一致しないとエラーにする。移したあとは要らないので、同じ PR で消した。前後の `mbt_registry.py dump` の差は0だった。同じ PR で、作業ツリーにまとめたファイルがあったら読む道具がエラーにするようにし、fast gates に `python3 scripts/mbt_registry.py check` を足した。そうしないと、消したファイルを競合の解消で戻しても、黙って読まれ続ける。
+1. **Switch readers (this PR).** Leave the three monolithic files untouched. Because readers support both formats, open PRs continue without conflict.
+2. **Write new entries to directories (after step 1 merges).** New PRs add per-entry files instead of appending to monolithic files. Open PRs that hit conflicts move their additions to per-entry files and reset the monolithic files to `main`.
+3. **Migrate existing entries (#1417).** Run `python3 scripts/mbt_registry.py split` to move all entries from the three files into directories and delete the monolithic files. `split` errors if the migrated data differs from the original (`mbt_registry.py dump` diff was zero). In the same PR, make readers reject monolithic files in the working tree and add `python3 scripts/mbt_registry.py check` to fast gates so a conflict resolution cannot silently resurrect deleted files.
 
-3 の PR の時点でまとめたファイルに追記している PR は、modify/delete の競合になる。その PR は、追記をファイルに移せば直る。
+Open PRs still appending to monolithic files at step 3 hit a modify/delete conflict and resolve it by moving their additions into per-entry files.
 
-## 確かめ方
+## Verification
 
-`scripts/mbt_registry_test.py` が次を確かめる。fast gates の python に入れた。
+`scripts/mbt_registry_test.py` (included in fast gates Python tests) verifies:
 
-- split の前のコミット（まとめたファイルだけ）と、同じ登録を1件1ファイルにしたコミットで、`mbt_registry.py dump` と `bug_pr_mbt_routes` の経路が一致する。
-- 作業ツリーにまとめたファイルがあると `check` が落ちる（3つのファイルそれぞれ）。消すと通る。本物の登録は通る。
-- 別々の登録をファイルで足した2つのブランチは、`git merge-tree` で競合しない。同じ ID を足した2つのブランチは競合する。
-- コミットのまとめたファイルとディレクトリに重なった ID、`spec` が無い再生、名前の合わない Quint の登録をエラーにする。
+- `mbt_registry.py dump` and `bug_pr_mbt_routes` produce identical results for a pre-split monolithic commit and an equivalent one-file-per-entry commit.
+- `check` fails if any of the three monolithic files exists in the working tree, passes once removed, and passes on the real repository registry.
+- `git merge-tree` merges two branches adding distinct entry files cleanly, and conflicts when two branches add the same ID.
+- Errors are raised for overlapping IDs across monolithic and directory sources, replays missing `spec`, and mismatched Quint filenames.
 
-`mbt_test_selection_test.py`・`bug_pr_mbt_test.py`・`report_qnt_gaps_test.py` は、まとめたファイルの形で書いた登録を `scripts/mbt_registry_fixture.py` で1件1ファイルに書き出して使う。
+`mbt_test_selection_test.py`, `bug_pr_mbt_test.py`, and `report_qnt_gaps_test.py` materialize monolithic test fixtures into one-file-per-entry layouts via `scripts/mbt_registry_fixture.py`.
 
-組み立てたマニフェストで共有 action が選ぶ `.qnt` は、action の `run_verify.py`（`e6ce088`）の `select_entries` を手元で呼んで確かめた。base-ref が空のときは 25 本のすべてを選ぶ。base-ref があり `.qnt` の変更が無いときは何も選ばない。`switch.qnt` だけが変わったときは、それだけを選ぶ。
+Selection behavior on the generated manifest was verified locally against `select_entries` in the shared action's `run_verify.py` (`e6ce088`): an empty `base-ref` selects all 25 specs, a `base-ref` with no `.qnt` changes selects none, and changing only `switch.qnt` selects only `switch.qnt`.
