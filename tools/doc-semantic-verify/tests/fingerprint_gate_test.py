@@ -279,6 +279,49 @@ class FingerprintGateTests(unittest.TestCase):
         ledger_proved["claims"][1]["is_proved"] = True
         self._assert_gate_error(ledger_proved, "GATE_LEDGER_PROVED_FORBIDDEN")
 
+    def test_rejects_evidence_file_not_bound_in_sources(self) -> None:
+        unlisted_rel = "website/docs/user/unlisted.md"
+        (self.repo_root / unlisted_rel).write_text("Unlisted allowlisted claim line.\n", encoding="utf-8")
+        unlisted_ir = copy.deepcopy(self._valid_ir())
+        unlisted_ir["claims"][0]["evidence"] = {
+            "file": unlisted_rel,
+            "line": 1,
+            "quote": "Unlisted allowlisted claim line.",
+        }
+        self._assert_gate_error(unlisted_ir, "GATE_UNFINGERPRINTED_EVIDENCE_FILE")
+
+    def test_splits_only_on_physical_line_endings(self) -> None:
+        ls_rel = "website/docs/dev/unicode_sep.md"
+        ls_text = "# Heading\nAlpha\u2028Beta\n"
+        (self.repo_root / ls_rel).write_text(ls_text, encoding="utf-8")
+
+        base_ir = {
+            "schema_version": "1.0.0",
+            "sources": [{"path": ls_rel, "lang": "en", "sha256": _sha256_text(ls_text)}],
+            "claims": [
+                {
+                    "id": "claim_ls_1",
+                    "lang": "en",
+                    "subject": "actor_kernel",
+                    "predicate": "supports",
+                    "object": "no_std",
+                    "polarity": "AFF",
+                    "modality": "ASSERT",
+                    "provenance": "mechanical",
+                    "is_proved": False,
+                    "evidence": {"file": ls_rel, "line": 2, "quote": "Alpha\u2028Beta"},
+                }
+            ],
+        }
+        valid_path = self._write_ir(base_ir, "unicode_valid.json")
+        res = fingerprint_gate.run_fingerprint_gate(valid_path, JSON_SCHEMA_PATH, self.repo_root)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.checked_quotes, 1)
+
+        bad_line = copy.deepcopy(base_ir)
+        bad_line["claims"][0]["evidence"] = {"file": ls_rel, "line": 3, "quote": "Beta"}
+        self._assert_gate_error(bad_line, "GATE_LINE_OUT_OF_RANGE")
+
 
 class ContractAndHygieneTests(unittest.TestCase):
     def test_fingerprint_gate_has_no_extractor_imports(self) -> None:
@@ -326,6 +369,26 @@ class ContractAndHygieneTests(unittest.TestCase):
                     False,
                     f"JSON Schema $defs.{def_name} must set additionalProperties: false",
                 )
+
+        linkml_classes = linkml_data.get("classes", {})
+        for class_name, class_body in linkml_classes.items():
+            self.assertIs(class_body.get("closed"), True, f"LinkML class {class_name} must declare closed: true")
+
+        self.assertEqual(
+            linkml_classes["SourceDocument"]["attributes"]["sha256"].get("pattern"),
+            json_schema["$defs"]["SourceDocument"]["properties"]["sha256"]["pattern"],
+            "SourceDocument.sha256 pattern mismatch between LinkML YAML and JSON Schema",
+        )
+        self.assertEqual(
+            linkml_classes["Evidence"]["attributes"]["line"].get("minimum_value"),
+            json_schema["$defs"]["Evidence"]["properties"]["line"]["minimum"],
+            "Evidence.line minimum constraint mismatch between LinkML YAML and JSON Schema",
+        )
+        self.assertEqual(
+            linkml_classes["DocumentPairIR"]["attributes"]["sources"].get("minimum_cardinality"),
+            json_schema["properties"]["sources"]["minItems"],
+            "DocumentPairIR.sources minItems mismatch between LinkML YAML and JSON Schema",
+        )
 
     def test_concept_aliases_integrity_and_no_collisions(self) -> None:
         data = yaml.safe_load(ALIASES_PATH.read_text(encoding="utf-8"))

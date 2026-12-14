@@ -201,16 +201,42 @@ def _verify_sources(ir: dict[str, Any], repo_root_real: str) -> dict[str, str]:
     return verified
 
 
-def _verify_evidence_item(
-    col_name: str, item: dict[str, Any], repo_root_real: str, line_cache: dict[str, list[str]]
-) -> None:
+_PHYSICAL_LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
+
+
+@dataclass
+class _EvidenceCheckContext:
+    repo_root_real: str
+    verified_sources: dict[str, str]
+    line_cache: dict[str, list[str]]
+
+
+def _split_physical_lines(text: str) -> list[str]:
+    """Split text strictly on physical file line endings (CRLF, LF, CR)."""
+    if not text:
+        return []
+    if text.endswith("\r\n"):
+        trimmed = text[:-2]
+    elif text.endswith(("\n", "\r")):
+        trimmed = text[:-1]
+    else:
+        trimmed = text
+    return _PHYSICAL_LINE_BREAK_RE.split(trimmed)
+
+
+def _verify_evidence_item(col_name: str, item: dict[str, Any], ctx: _EvidenceCheckContext) -> None:
     if col_name == "claims" and item["provenance"] == "ledger" and item["is_proved"] is not False:
         raise GateError("GATE_LEDGER_PROVED_FORBIDDEN", f"Ledger claim {item['id']!r} illegally sets is_proved=true")
     evidence = item["evidence"]
-    real_path, _ = resolve_allowed_file(repo_root_real, evidence["file"])
-    if real_path not in line_cache:
-        line_cache[real_path] = Path(real_path).read_text(encoding="utf-8").splitlines()
-    lines = line_cache[real_path]
+    real_path, norm_rel = resolve_allowed_file(ctx.repo_root_real, evidence["file"])
+    if norm_rel not in ctx.verified_sources:
+        raise GateError(
+            "GATE_UNFINGERPRINTED_EVIDENCE_FILE",
+            f"{col_name}[{item['id']}]: evidence file {evidence['file']!r} is not declared in fingerprinted sources",
+        )
+    if real_path not in ctx.line_cache:
+        ctx.line_cache[real_path] = _split_physical_lines(Path(real_path).read_text(encoding="utf-8"))
+    lines = ctx.line_cache[real_path]
     line_no = evidence["line"]
     if line_no < 1 or line_no > len(lines):
         raise GateError(
@@ -236,11 +262,11 @@ def run_fingerprint_gate(
     validate_closed_schema(ir, schema)
     verified_sources = _verify_sources(ir, repo_root_real)
 
-    line_cache: dict[str, list[str]] = {}
+    ctx = _EvidenceCheckContext(repo_root_real=repo_root_real, verified_sources=verified_sources, line_cache={})
     checked_quotes = 0
     for col_name in EVIDENCE_COLLECTIONS:
         for item in ir.get(col_name, []):
-            _verify_evidence_item(col_name, item, repo_root_real, line_cache)
+            _verify_evidence_item(col_name, item, ctx)
             checked_quotes += 1
 
     return GateResult(ok=True, sources=verified_sources, checked_quotes=checked_quotes)
