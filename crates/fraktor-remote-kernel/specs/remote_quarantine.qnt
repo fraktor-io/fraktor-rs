@@ -109,10 +109,15 @@ module remote_quarantine {
       else { ...a, streams: Active, stopArmed: gated(a), outcome: ControlSent }
   }
 
-  action deferInbound(packet: Packet): bool = all {
+  // A removed instance is detached from the registry, so it parks no new inbound envelope.
+  action deferInboundWith(packet: Packet, acceptRemoved: bool): bool = all {
     association.frame == NoFrame,
-    association' = { ...association, frame: PendingFrame({ packet: packet, origin: CurrentAssociation }) },
+    association' = if (association.streams != Removed or acceptRemoved)
+      { ...association, frame: PendingFrame({ packet: packet, origin: CurrentAssociation }) }
+    else association,
   }
+
+  action deferInbound(packet: Packet): bool = deferInboundWith(packet, false)
 
   pure def currentPolicy(a: Association, uid: int): OriginPolicy = {
     known: a.known.contains(uid), marked: a.quarantined.contains(uid), harmless: a.harmless.contains(uid),
@@ -134,7 +139,8 @@ module remote_quarantine {
   pure def canReply(policy: OriginPolicy, packet: Packet): bool =
     packet.kind == Payload and (packet.propagateHarmless or not(policy.harmless))
 
-  // InboundQuarantineCheck.scala:43-76 reads the envelope's association after it leaves the queue.
+  // InboundQuarantineCheck.scala:43-77 reads the envelope's association after it leaves the queue
+  // and forwards every envelope whose origin UID is not quarantined, including unknown origins.
   action checkInboundWith(mode: CheckMode): bool = match association.frame {
     | PendingFrame(envelope) => {
       val a = association
@@ -145,7 +151,7 @@ module remote_quarantine {
         association' = {
           ...a, frame: NoFrame, outcome: Checked({
             envelope: envelope,
-            delivered: policy.known and (mode == BypassMarker or not(policy.marked)),
+            delivered: mode == BypassMarker or not(policy.marked),
             replied: policy.marked and (mode == BypassReplyRules or canReply(policy, envelope.packet)),
           }),
         },
@@ -224,7 +230,7 @@ module remote_quarantine {
   val deliveryRespectsOrigin = match association.outcome {
     | Checked(result) => {
       val policy = originPolicy(association, result.envelope)
-      result.delivered == (policy.known and not(policy.marked))
+      result.delivered == not(policy.marked)
     }
     | _ => true
   }
@@ -249,9 +255,15 @@ module remote_quarantine {
           | _ => false
         }
 
+  val removedInstanceParksNoInbound =
+    association.streams == Removed implies match association.frame {
+      | PendingFrame(envelope) => envelope.origin != CurrentAssociation
+      | NoFrame => true
+    }
+
   val safetyProperties = and {
     markerLifetime, markerInstalledBeforeNotice, ordinarySendRespectsGate, deliveryRespectsOrigin,
-    replyRespectsKind, removalRequiresExpiry, removedInstanceCannotSend,
+    replyRespectsKind, removalRequiresExpiry, removedInstanceCannotSend, removedInstanceParksNoInbound,
   }
 
   // Check the clauses together in one solver query.
@@ -265,6 +277,7 @@ module remote_quarantine {
   action mutantEchoQuarantineStep = any { step, checkInboundWith(BypassReplyRules) }
   action mutantEarlyRemoveStep = any { step, removeWith(false) }
   action mutantUseReplacementAssociationStep = any { step, checkInboundWith(UseReplacement) }
+  action mutantAcceptRemovedInboundStep = any { step, deferInboundWith(parkedPacket, true) }
 
   pure def packet(uid: int, lane: Lane, kind: Kind, propagate: bool): Packet =
     { uid: uid, lane: lane, kind: kind, propagateHarmless: propagate }
@@ -274,6 +287,7 @@ module remote_quarantine {
 
   action quarantineFirst = init.then(handshake(1)).then(requestQuarantine(1, false))
   action publishFirst = quarantineFirst.then(beginNotice).then(finishNotice)
+  action removeFirst = publishFirst.then(tickUnused).then(tickUnused).then(removeUnused)
   pure val parkedPacket = { uid: 1, lane: Ordinary, kind: Payload, propagateHarmless: false }
   action reestablishWithFrameWaiting =
     init.then(handshake(1)).then(deferInbound(parkedPacket)).then(requestQuarantine(1, false))
@@ -330,6 +344,14 @@ module remote_quarantine {
       .then(deferInbound(parkedPacket)).then(checkInbound)
       .expect(association.outcome == checked(parkedPacket, true, false))
 
+  run unknownOriginIsDeliveredTest =
+    init.then(deferInbound(packet(2, Control, Payload, false))).then(checkInbound)
+      .expect(association.outcome == checked(packet(2, Control, Payload, false), true, false))
+
+  run removedAssociationRejectsInboundTest =
+    removeFirst.then(deferInbound(parkedPacket)).expect(association.frame == NoFrame)
+      .then(recreate).then(handshake(1)).expect(association.frame == NoFrame)
+
   run harmlessAndControlReplyRulesTest =
     init.then(handshake(1)).then(requestQuarantine(1, true)).then(beginNotice)
       .expect(association.notice == PublishingNotice({ uid: 1, harmless: true }))
@@ -362,6 +384,9 @@ module remote_quarantine {
       .then(checkInboundWith(BypassReplyRules)).expect(not(replyRespectsKind))
 
   run bugRemoveBeforeUnusedDeadlineTest = publishFirst.then(removeWith(false)).expect(not(removalRequiresExpiry))
+
+  run bugAcceptInboundOnRemovedAssociationTest =
+    removeFirst.then(deferInboundWith(parkedPacket, true)).expect(not(removedInstanceParksNoInbound))
 
   run bugCheckParkedFrameAgainstReplacementTest =
     reestablishWithFrameWaiting.then(checkInboundWith(UseReplacement)).expect(not(deliveryRespectsOrigin))
