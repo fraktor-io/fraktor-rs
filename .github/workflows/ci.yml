@@ -500,11 +500,12 @@ jobs:
   # The bound is 25 minutes; it stops a runaway, and what the part runs and
   # what makes it pass are unchanged.
   # On 2026-12-11 specs took 18.7 of its 20 minutes on ubuntu-latest and was
-  # cut at 20, so specs and fixtures run as two shards each (#2541):
+  # cut at 20, so specs and fixtures run as shards (#2541):
   # scripts/quint-check-specs.sh and scripts/quint_fixture_checks.py split
-  # the work, and every shard of a chosen part is in the matrix. Fixtures
-  # run as three since the second shard reached 1161 s of its 1500 on
-  # ubuntu-latest on 2026-12-13 (#2691).
+  # the work, and every shard of a chosen part is in the matrix. Specs run as
+  # four shards with each shard checking and simulating only its own specs
+  # (#169). Fixtures run as three since the second shard reached 1161 s of its
+  # 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
   # A PR to main that changes no Quint input runs only the MBT part (#1457):
   # scripts/ci_quint_parts.py picks the parts, and Fraktor CI Gate fails a
