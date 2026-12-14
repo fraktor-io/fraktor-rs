@@ -178,6 +178,9 @@ pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(valu
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
+pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
+pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
+pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -1095,6 +1098,7 @@ pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-coll
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	gap-actor-time
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
+pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
@@ -5114,6 +5118,9 @@ pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::Negati
 pub fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError::NonPositivePeriod { nanos_between_tokens: i64 }	gap-actor-time
 pub fraktor_actor_kernel_domain::actor::DeploySetting::Given(T)	data-value
 pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
+pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
+pub fraktor_actor_kernel_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
+pub fraktor_actor_kernel_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain

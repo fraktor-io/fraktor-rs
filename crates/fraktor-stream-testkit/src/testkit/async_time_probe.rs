@@ -377,6 +377,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Requests `n` more elements downstream (`TestSubscriber.request`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if pulling the downstream probe inlet fails.
   pub fn request(&mut self, n: u64) -> &mut Self {
     *lock(&self.demand) += n;
     let outcome = self.interpreter.with_stage_context(self.downstream_stage, |cx| {
@@ -400,6 +404,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
 
   /// Sends `element` from the upstream probe (`sendNext`): it is pushed when the first
   /// operator has pulled, else it waits in the input buffer, which must have room.
+  ///
+  /// # Panics
+  ///
+  /// Panics if upstream has not pulled and the input buffer is full, or if pushing to the
+  /// upstream outlet fails.
   pub fn send_next(&mut self, element: S) -> &mut Self {
     let push_now = {
       let mut state = lock(&self.upstream);
@@ -467,6 +476,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the first operator has pulled the upstream probe (`expectRequest`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream probe has not been pulled.
   pub fn expect_request(&mut self) -> &mut Self {
     assert!(lock(&self.upstream).pulled, "expected upstream demand");
     self
@@ -480,6 +493,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the upstream probe was cancelled (`expectCancellation`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream probe has not been cancelled.
   pub fn expect_cancellation(&mut self) -> &mut Self {
     assert!(lock(&self.upstream).cancelled.is_some(), "expected upstream cancellation");
     self
@@ -520,6 +537,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the next downstream signal is `element` (`expectNext`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal arrives within the default expectation window, the next signal is not
+  /// `AsyncTimeSignal::Next`, or the received element does not equal `element`.
   pub fn expect_next(&mut self, element: T) -> &mut Self {
     match self.next_signal() {
       | Some(AsyncTimeSignal::Next(actual)) => assert_eq!(actual, element, "unexpected element"),
@@ -543,6 +565,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the next downstream signal is completion (`expectComplete`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal arrives within the default expectation window or the next signal is not
+  /// `AsyncTimeSignal::Complete`.
   pub fn expect_complete(&mut self) -> &mut Self {
     match self.next_signal() {
       | Some(AsyncTimeSignal::Complete) => {},
@@ -552,6 +579,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   }
 
   /// Asserts the next downstream signal is a failure and returns it (`expectError`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no signal arrives within the default expectation window or the next signal is not
+  /// `AsyncTimeSignal::Error`.
   pub fn expect_error(&mut self) -> StreamError {
     match self.next_signal() {
       | Some(AsyncTimeSignal::Error(error)) => error,
@@ -564,6 +596,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   ///
   /// The window is open at its end: a signal due exactly at `duration` is left for the next
   /// expectation, as a message racing the end of the original's wait would be.
+  ///
+  /// # Panics
+  ///
+  /// Panics if any downstream signal arrives before `duration` elapses.
   pub fn expect_no_message(&mut self, duration: Duration) -> &mut Self {
     let window = duration.saturating_sub(Duration::from_nanos(1));
     let pending = self.next_signal_within(window);

@@ -60,8 +60,8 @@ fn await_limit() -> Duration {
     .ok()
     .and_then(|text| text.trim().parse::<f64>().ok())
     .filter(|factor| factor.is_finite() && *factor > 0.0)
-    .unwrap_or(1.0);
-  AWAIT.mul_f64(factor)
+    .map_or(1.0, |factor| factor.max(1.0));
+  Duration::try_from_secs_f64(AWAIT.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
 /// Pekko's `TestLatch`.

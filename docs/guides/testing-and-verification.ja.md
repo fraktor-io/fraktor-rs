@@ -20,6 +20,12 @@
 
 時間に依存する試験を変更した場合や試験を高速化した場合は、`FRAKTOR_TEST_TIME_FACTOR=2.0` でも変更した試験が安定して通ることを確認する。fast gates の [時間倍率の検査](../../scripts/check_test_time_factor.py) は、倍率が適用されない待機に生の `Duration` を渡す箇所を検出する。
 
+`FRAKTOR_TEST_TIME_FACTOR` の保証範囲は `1.0`〜`3.0` とする（既定 `1.0`、ローカル検証 `2.0`、CI `3.0`、#100）。
+
+- **`1.0` 未満は保証しない**：`1.0` 未満の値はタイマーホイールの tick（10 ms）やスケジューリング遅延より待機時間を縮めて試験を壊すため保証対象外とし、環境変数に `1.0` 未満の正値・非正値（`0`・負数）・非有限値（`NaN`・無限大）・不正文字列が渡された場合は `1.0` にクランプ／フォールバックする。
+- **上限と `Duration` オーバーフロー**：`3.0` を超える有限値も乗算自体は行うが、試験スイート全体の完走は保証外とする。`dilated` の乗算結果が `Duration::MAX` を超える場合（例：`1e300` や `Duration::MAX` の乗算）は panic させず `Duration::MAX` に飽和する。
+- **API での明示指定**：`TestTimeFactor::new` および `TestKitSettings::with_time_factor` は原典 Pekko v2.0.0 と同様に有限の正値（`> 0.0`、`1.0` 未満を含む）を受理し、非正・非有限値は panic で拒否する。環境変数側の下限クランプおよび飽和の差は [docs/pekko-differences/100-test-time-factor-range.yaml](../pekko-differences/100-test-time-factor-range.yaml) に記録する。
+
 ### スケジューラを手動で駆動する試験
 
 `LightArrayRevolverScheduler` は、正の遅延を指定した単発の仕事をタイマーホイールに取り込んだ tick から遅延を数える。実システムの配送を調べるときは、試験で進められる `fraktor_actor_port::Clock` を `ActorSystem::set_clock` で設定し、`ActorSystem::scheduler()` に仕事を登録する。登録後すぐに `run_one` または `run_until_idle` を呼び、仕事をタイマーホイールに取り込ませる。その時計を期限より先に進めてから、再び系を駆動する。

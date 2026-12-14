@@ -1,138 +1,140 @@
-# 設計：#206 ライセンス表記とヘッダー運用の再設計（方針 C + (a)）
+# Design: #206 redesign of license notices and header operations (Policy C + (a))
 
-- 対象: [Issue #206](https://github.com/fraktor-io/fraktor-rs/issues/206)、[PR #215](https://github.com/fraktor-io/fraktor-rs/pull/215)（ブランチ `j5ik2o/issue-206-license-notice`。設計レビュー 2 回目の固定 SHA は `b6a4d69`、3 回目は `365d6da`）
-- 状態: **設計レビュー 3 回目（要修正）の指摘と、オーナー決定（2026-11-26 の第 2 回・第 3 回、前提の 7）を入れた版。変わった点の再レビュー待ち。** 3 回目の指摘への答えは §10 にある。
-- **段 B（`MIT OR Apache-2.0` を付ける段）は当面行わない**（オーナーの指示、2026-11-26）。候補の 55 件も、当面は `Apache-2.0` の側（`保留`：ヘッダーを付けず、クレートの `license = "Apache-2.0"` で扱う）に置く。広げるのは、あとから決定のファイルで行える（決定 6）。
-- 置くのは、この設計、線引きの一覧（[TSV](./issue-206-file-origin.tsv)）、判定スクリプト（[`classify_file_origin.py`](../../tools/license-headers/classify_file_origin.py) と `origin_*.py`）、人の決定のファイル（[`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv)）、`MIT OR Apache-2.0` の候補の一覧（[`issue-206-mit-candidates.md`](./issue-206-mit-candidates.md)）だけである。ルートのファイルの差し替え、ヘッダーの適用、ヘッダーツールの改修、スキルの更新は、設計の独立レビューを通してから行う。
-- 実測の基準: main（`f54008c`）を取り込んだ作業ツリー。`crates/**/*.rs` は 350 件ある。前の版の 324 件に、main に入った #205（FrequencySketch）、#207、#223 の 26 件が加わった。
-- **`MIT OR Apache-2.0` は、まだどのファイルにも付けない。** 候補の 55 件は、実装に関わっていない担当が 1 件ずつ原典と照らし、その結果をオーナーが読んでから付ける（§8.1 の段 B）。
-- 関連 issue: [Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218)（移植ファイルごとの原典著作権年範囲の保持）
+English | [日本語](./issue-206-license-policy.ja.md)
 
-## オーナー決定事項（本設計の前提）
+- **Target**: [Issue #206](https://github.com/fraktor-io/fraktor-rs/issues/206), [PR #215](https://github.com/fraktor-io/fraktor-rs/pull/215) (branch `j5ik2o/issue-206-license-notice`; pinned SHA for design review round 2 is `b6a4d69`, round 3 is `365d6da`).
+- **Status**: **Revision incorporating findings from design review round 3 (changes requested) and owner decisions (rounds 2 and 3 on 2026-11-26, Premise 7). Awaiting re-review of the changes.** Responses to round 3 findings are in §10.
+- **Stage B (applying `MIT OR Apache-2.0`) is deferred for now** (owner directive, 2026-11-26). The 55 candidate files remain on the `Apache-2.0` side (`保留` / held: no header applied, covered by crate-level `license = "Apache-2.0"`). Expanding to dual-licensing can be done later through the decisions file (Decision 6).
+- **Files placed in this commit**: This design document, the origin classification table ([TSV](./issue-206-file-origin.tsv)), the classification scripts ([`classify_file_origin.py`](../../tools/license-headers/classify_file_origin.py) and `origin_*.py`), the human decisions file ([`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv)), and the `MIT OR Apache-2.0` candidate list ([`issue-206-mit-candidates.md`](./issue-206-mit-candidates.md)). Root file replacements, header application, header tool updates, and skill updates happen after independent design review passes.
+- **Measurement baseline**: Working tree with `main` (`f54008c`) merged. `crates/**/*.rs` contains 350 files. Compared with the previous revision (324 files), 26 files were added from #205 (`FrequencySketch`), #207, and #223 merged into `main`.
+- **`MIT OR Apache-2.0` is not applied to any file yet.** Each of the 55 candidate files will be checked against upstream one by one by a reviewer who was not involved in implementation, and applied only after the owner reviews the results (§8.1 Stage B).
+- **Related issue**: [Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218) (preserving upstream per-file copyright year ranges on ported files).
 
-1. **表記は (a)**：ルートのライセンス文書と `NOTICE` を置き、各ソースファイルにライセンスヘッダーを付ける。
-2. **ライセンスは C**：このリポジトリで独自に書いた部分は `MIT OR Apache-2.0`、Apache Pekko に由来するファイルは `Apache-2.0` のみ。
-3. **`NOTICE` は原典の全文**：Apache Pekko v2.0.0（git `9fbd2283b1cf701c90a1223bf621942c191db61f`）の `NOTICE` 原文（全 74 行）を省略せず全文再掲する。
-4. **CI で抜けを防ぐ**：`--check` を CI に組み込み、新しいファイルに `SPDX-License-Identifier` が無い PR は落とす。
-5. **迷うファイルの扱い**：Pekko 由来か自作か迷うファイルは安全側（Pekko 由来＝`Apache-2.0`）に倒し、印を付けてオーナーへ上げる。
-6. **取り消せないのは MIT を付けることだけ。迷ったら `Apache-2.0` に倒す**（オーナー、2026-11-26）。この考え方から、次のことが決まった。
-   1. **順番**：Pekko 由来（`Apache-2.0`）を先に push する。`MIT OR Apache-2.0` を付けるのは、H1 の規則を足したあとも「自分で書いた」に残ったものだけで、さらに、実装に関わっていない担当が 1 件ずつ原典（Pekko 2.0.x のどのファイルにも、型・関数・テストの形の対応が無いこと）と照らして確かめたものに限る。その一覧（件数と各ファイルの根拠）をオーナーが読んでから push する（§8.1）。
-   2. **要確認**：一括で `Apache-2.0` のままにする。1 件ずつは見ない。あとで自分で書いたと分かったものは、そのときに 1 件ずつ確かめて広げる（§3.3、[決定のファイル](./issue-206-origin-decisions.tsv) の 1 行目）。
-   3. **`Cargo.toml`**：`license = "Apache-2.0"` のまま。前の版の「簡易監査ツールに混乱」という一文は、根拠が無いので消す（§4.1）。
-   4. **ヘッダー**：Pekko 由来のファイルには、原典のファイル先頭にある ASF の表示を原文どおり残す。原典のファイルにある第三者の著作権表示も、原文どおり残す（義務。DnsSettings 由来の「Copyright 2017 The Netty Project」など）。自作のファイルの著作権者は `Junichi Kato` に固定する（§3.1）。
-   5. **`--check` と決定の置き場**：`--check` は、一覧にある全件と、新しく足すファイルのすべてに効かせる（M1）。人の決定は一覧と別のファイルに置き、一覧を作り直しても上書きしない（M2）。原典が別のライセンスを持つものは、その SPDX をそのまま残し、`--check` が許す一覧に入れる（M3。ただし `fast_frequency_sketch.rs` の hash-prospector は、決定 7.1 で SPDX を `Apache-2.0` だけにした）。README に、Rust の二重ライセンスで標準の貢献条項を入れる（M4）。
-7. **設計レビュー 3 回目のあとの決定**（オーナー、2026-11-26 の第 2 回・第 3 回。オーナーの指示を含む）。
-   1. **`fast_frequency_sketch.rs` の SPDX は `Apache-2.0` だけにする。** Unlicense の部分の出どころは hash-prospector（public domain、Unlicense）で、Caffeine は Apache-2.0（Copyright 2015 Ben Manes）である。根拠は原典 `pekko/LICENSE` の 272〜299 行（hash-prospector）と 303〜305 行（Caffeine）、`FrequencySketch.scala` の先頭。hash-prospector の表示は、ファイルの中のコメントと `NOTICE` に残す（§2.1、§2.4）。理由は、原典の Pekko 自身がこの形を取っていること、Unlicense に表示の義務が無いこと、複合の式という決まりを 1 つ増やすより原典に合わせるほうが間違いにくいこと。`Cargo.toml` は `Apache-2.0` のままで、決定 6.3 とぶつからない。決定のファイルにあった `Apache-2.0 AND Unlicense` の提案の行は消した。
-   2. **#218 は、適用の PR（原典の表示が実際に写った PR）がマージされてから閉じる。** 閉じる条件は、写した表示を検査する C6（§3.4.4）が入り、原典のファイルが決まらない 85 件を「既知の例外」として理由つきの一覧にすること。その 85 件にも、少なくとも ASF の表示（Apache Pekko の派生物であること）は必ず付ける。既定の表示（Akka 由来の形と `2009-2022`）が本当に当てはまるか分からないものは、一覧に「年と著作権者は未確認」と書く（§1.3、§3.1）。
-   3. **`tools/syn-check` の移植元は、オーナー自身のリポジトリ**（公開の `j5ik2o/fraktor-rs` の `lints/`）なので、MIT のまま進める（§8.1 の段 B1）。
-   4. **MIT の候補 55 件で「Pekko に対応が無い」と 1 件ずつ決めるのは、muse か Claude の 1 本が行う。** pi は材料を集めるところまで。迷うものは `Apache-2.0` にする。
-   5. **段 B は当面行わない**（オーナー、2026-11-26）。ライセンスの作業は範囲を広げない。
+## Owner decisions (design premises)
+
+1. **Notation is (a)**: Place root license files and `NOTICE`, and add a license header to each source file.
+2. **License policy is C**: Code originally authored in this repository is licensed under `MIT OR Apache-2.0`; files derived from Apache Pekko are licensed under `Apache-2.0` only.
+3. **`NOTICE` reproduces upstream verbatim**: Reproduce the full text (all 74 lines, unmodified) of Apache Pekko v2.0.0 (`git 9fbd2283b1cf701c90a1223bf621942c191db61f`) `NOTICE` without omitting any section.
+4. **Prevent omissions in CI**: Integrate `--check` into CI so any PR adding a new file without `SPDX-License-Identifier` fails.
+5. **Handling uncertain files**: Any file whose origin (Pekko-derived vs. original) is uncertain defaults to the safe side (Pekko-derived, `Apache-2.0`), is flagged for review, and is escalated to the owner.
+6. **Only applying MIT is irreversible; when in doubt, default to `Apache-2.0`** (owner, 2026-11-26). This principle establishes the following rules:
+   1. **Order**: Push Pekko-derived (`Apache-2.0`) changes first. Apply `MIT OR Apache-2.0` only to files that remain classified as original even after adding the H1 rules, and only after an independent reviewer verifies one by one against upstream that no file in Pekko 2.0.x matches their types, functions, or test structure. Push only after the owner reviews the resulting list (counts and per-file rationale) (§8.1).
+   2. **Needs-review items (`要確認`)**: Keep all of them as `Apache-2.0` in bulk without reviewing them one by one. If a file is later confirmed to be original, verify it individually and expand its license then (§3.3, row 1 of the [decisions file](./issue-206-origin-decisions.tsv)).
+   3. **`Cargo.toml`**: Keep `license = "Apache-2.0"`. Remove the unsubstantiated sentence from the previous revision claiming that a compound expression would confuse simple audit tools (§4.1).
+   4. **Headers**: For Pekko-derived files, copy the upstream file-top ASF notice verbatim. Also copy any third-party copyright notices present in the upstream file verbatim (mandatory, for example "Copyright 2017 The Netty Project" from `DnsSettings`). Fix the copyright holder for original files to `Junichi Kato` (§3.1).
+   5. **`--check` and decision storage**: Enforce `--check` across every row in the manifest and every newly added file (M1). Store human decisions in a separate file so regenerating the manifest never overwrites them (M2). Preserve upstream non-Apache licenses in their SPDX expression and list them in the `--check` allowlist (M3; however, for `fast_frequency_sketch.rs`, Decision 7.1 sets SPDX to `Apache-2.0` only). Add the standard Rust dual-license contribution clause to `README.md` (M4).
+7. **Decisions after design review round 3** (owner, rounds 2 and 3 on 2026-11-26, including owner directives):
+   1. **Set `fast_frequency_sketch.rs` SPDX to `Apache-2.0` only.** The Unlicense portion originates from hash-prospector (public domain, Unlicense), whereas Caffeine is Apache-2.0 (`Copyright 2015 Ben Manes`). Evidence: upstream `pekko/LICENSE` lines 272-299 (hash-prospector) and lines 303-305 (Caffeine), and the top of `FrequencySketch.scala`. Keep the hash-prospector notice in an inline comment and in `NOTICE` (§2.1, §2.4). Rationale: upstream Pekko itself uses this form, Unlicense has no notice requirement, and matching upstream avoids introducing a compound-expression rule where mistakes are easy. `Cargo.toml` stays `Apache-2.0` and does not conflict with Decision 6.3. The proposed `Apache-2.0 AND Unlicense` row in the decisions file was removed.
+   2. **Close #218 only after the application PR (where upstream notices are actually copied) is merged.** Closing criteria: check C6 (§3.4.4) verifying copied notices is in place, and the 85 files whose upstream source file cannot be resolved are listed as "known exceptions" with reasons. Even those 85 files must at minimum carry the ASF notice (identifying them as Apache Pekko derivatives). For files where it is unknown whether the default notice (Akka-derived wording with `2009-2022`) actually matches upstream, record "year and copyright holder unverified" in the list (§1.3, §3.1).
+   3. **The upstream source of `tools/syn-check` is the owner's own repository** (public `j5ik2o/fraktor-rs` under `lints/`), so proceed with MIT (§8.1 Stage B1).
+   4. **Deciding "no Pekko counterpart" for each of the 55 MIT candidates is performed by a single run of Muse or Claude.** Pi only gathers evidence. Any uncertain file defaults to `Apache-2.0`.
+   5. **Stage B is deferred for now** (owner, 2026-11-26). Do not expand the scope of licensing work.
 
 ---
 
-## 1. 現状の実測と変更範囲
+## 1. Current measurements and scope of changes
 
-### 1.1 リポジトリの実測値（main `f54008c` を取り込んだ作業ツリー）
+### 1.1 Repository measurements (working tree with `main` `f54008c` merged)
 
-対象のファイルは `git ls-files` で数えた（追跡していないファイルは入らない）。
+Target files were counted with `git ls-files` (untracked files are excluded).
 
-| 項目 | 実測結果 |
+| Item | Measured value |
 |:---|:---|
-| `crates/**/*.rs` 総数 | 350 件（`crates/fraktor-actor` 297 件、`crates/fraktor-testkit` 53 件） |
-| うち `crates/*/src/**/*.rs`（`*_test.rs` 除く） | 207 件（`Mirrors \`org.apache.pekko...\`` あり 76 件、`Pekko` 言及 86 件） |
-| うち既存移植マーカーあり（`Ported from` / `Port of` / `Checked against Pekko`） | 52 件（すべて `crates/*/tests/`：`fraktor-actor` 44 件、`fraktor-testkit` 8 件）。大文字小文字を区別して語の境界を見る厳密な定義でも 52 件 |
-| `crates/**/*.rs` の由来（線引き一覧、§3.3） | Pekko 由来 295 件（うち要確認 116 件）、自分で書いた 55 件（`MIT OR Apache-2.0` の候補。照合前） |
-| `crates/**/*.rs` の既存 `SPDX-License-Identifier` | 0 件 |
-| `crates/**/*.rs` の BOM / CRLF / shebang / 生成ファイル | いずれも 0 件 |
-| `crates/**/*.rs` の冒頭 30 行内 `//!`（インナードキュメント） | 263 件 |
-| 原典のファイル先頭に第三者の著作権表示を持つ移植 | 39 件（Netty 15、Ben Manes 24、scala-library 5、hash-prospector 1。重複あり。§2.1） |
-| 原典が ASF 標準の表示（Akka 由来でない形）を持つ移植 | 11 件（§3.1） |
-| `tools/syn-check/src/**/*.rs` | 33 件（Pekko / Akka / Lightbend への言及 0 件、完全自作） |
-| `tools/syn-check/tests/**/*.rs` | 254 件（うち `#![...]` を持つ UI テストフィクスチャ 57 件） |
-| `crates/*/Cargo.toml` の `license` 宣言 | どちらも未設定（`publish = false`、`version = "0.0.0"`） |
-| `package.json` の宣言 | `"private": true`、`"license": "Apache-2.0"` |
-| `origin/main` のコミット名義（全 593 件） | `Junichi Kato <j5ik2o@gmail.com>` 561 件、`j5ik2o <j5ik2o@gmail.com>` 1 件、ローカル自動化名義 31 件（`kinako (Muse)` 28 件・`manager` 3 件）。年はすべて `2026` |
-| 原典 `pekko/LICENSE`（`9fbd2283b1`） | 478 行（1〜201 行が Apache-2.0 原文 SHA-256 `c71d239d...`、203〜478 行が Pekko 第三者コード付録） |
-| 原典 `pekko/NOTICE`（`9fbd2283b1`） | 74 行（SHA-256 `8188a337ad167b8bb3a2b53868a061130aca0bcc8abff8fd717900cdb444e73e`）。scala-library と Netty の節を含む |
-| リポジトリの公開範囲 | `PUBLIC`（`gh repo view`）。PR ブランチへ push した時点で、誰でもその版を取得できる |
+| Total `crates/**/*.rs` | 350 files (`crates/fraktor-actor`: 297, `crates/fraktor-testkit`: 53) |
+| Of which `crates/*/src/**/*.rs` (excluding `*_test.rs`) | 207 files (76 with `Mirrors \`org.apache.pekko...\``, 86 mentioning `Pekko`) |
+| Of which existing port markers (`Ported from` / `Port of` / `Checked against Pekko`) | 52 files (all under `crates/*/tests/`: `fraktor-actor` 44, `fraktor-testkit` 8). The strict case-sensitive word-boundary definition yields the same 52 files |
+| `crates/**/*.rs` origin breakdown (classification table, §3.3) | 295 Pekko-derived (116 flagged `要確認`), 55 original (`MIT OR Apache-2.0` candidates, unverified) |
+| Existing `SPDX-License-Identifier` in `crates/**/*.rs` | 0 files |
+| BOM / CRLF / shebang / generated files in `crates/**/*.rs` | 0 files each |
+| `//!` inner doc comments in first 30 lines of `crates/**/*.rs` | 263 files |
+| Ports whose upstream file header has third-party copyright notices | 39 files (Netty 15, Ben Manes 24, scala-library 5, hash-prospector 1; overlapping, §2.1) |
+| Ports whose upstream file uses the standard ASF header (non-Akka form) | 11 files (§3.1) |
+| `tools/syn-check/src/**/*.rs` | 33 files (0 mentions of Pekko / Akka / Lightbend, fully original) |
+| `tools/syn-check/tests/**/*.rs` | 254 files (including 57 UI test fixtures with `#![...]`) |
+| `license` field in `crates/*/Cargo.toml` | Unset in both (`publish = false`, `version = "0.0.0"`) |
+| `package.json` declaration | `"private": true`, `"license": "Apache-2.0"` |
+| `origin/main` commit authors (593 commits total) | `Junichi Kato <j5ik2o@gmail.com>` 561, `j5ik2o <j5ik2o@gmail.com>` 1, local automation identities 31 (`kinako (Muse)` 28, `manager` 3). All years are `2026` |
+| Upstream `pekko/LICENSE` (`9fbd2283b1`) | 478 lines (lines 1-201: Apache-2.0 text, SHA-256 `c71d239d...`; lines 203-478: Pekko third-party appendix) |
+| Upstream `pekko/NOTICE` (`9fbd2283b1`) | 74 lines (SHA-256 `8188a337ad167b8bb3a2b53868a061130aca0bcc8abff8fd717900cdb444e73e`), including scala-library and Netty sections |
+| Repository visibility | `PUBLIC` (`gh repo view`). Pushing to a PR branch makes that revision publicly accessible |
 
-`publish = false` でも GitHub 公開リポジトリは Source form での配布に当たるため、Apache License 2.0 第 4 条 (a)〜(d) の義務はそのまま適用される。
+Even with `publish = false`, a public GitHub repository constitutes distribution in Source form, so Apache License 2.0 Section 4(a)-(d) obligations apply in full.
 
-### 1.2 何をどう変えるか（設計レビュー後に実装する変更の全体像）
+### 1.2 Summary of planned changes (to implement after design review)
 
-段は §8.1 の順番を指す。段 A は `Apache-2.0` だけを公開する段、段 B は `MIT OR Apache-2.0` を公開する段である。
+Stages refer to the sequence in §8.1. Stage A publishes `Apache-2.0` only; Stage B publishes `MIT OR Apache-2.0`.
 
-| 対象 | 変更内容 | 段 |
+| Target | Change | Stage |
 |:---|:---|:---:|
-| `LICENSE`（PR #215 で追加済み・`main` 未マージ） | 削除する（`LICENSE-APACHE` へ置き換え） | A |
-| `LICENSE-APACHE`（新規） | 純粋な Apache License 2.0 原文（201 行、SHA-256 `c71d239d...`） | A |
-| `NOTICE`（更新） | `fraktor-rs` の短い前置き＋原典 `pekko/NOTICE`（`9fbd2283b1`）74 行の一字一句同一の全文＋原典 `pekko/LICENSE` の hash-prospector の節（272〜299 行）と Caffeine の節（303〜305 行）の原文（決定 7.1、§2.4） | A |
-| `README.md`（更新） | ライセンス節を追加。段 A は `Apache-2.0` の説明だけ、段 B で二重ライセンスと貢献条項（M4）を足す（§2.5） | A、B |
-| `crates/fraktor-actor/Cargo.toml`、`crates/fraktor-testkit/Cargo.toml` | `license = "Apache-2.0"` を追加（決定 6.3） | A |
-| `docs/design/issue-206-file-origin.tsv`、`issue-206-origin-decisions.tsv`、`tools/license-headers/classify_file_origin.py` と `origin_*.py`（この設計のコミットで置いた） | 線引き一覧（433 行）、人の決定、それを出す判定スクリプト。ヘッダーツールの入力は、この TSV の `走査範囲`、`付けるSPDX`、`原典ファイル`、`第三者の表示` の列（§3.4.2） | 済 |
-| `tools/license-headers/license_headers.py` および `_test.py` | 既存 `apply_ported_headers.py` / `_test.py` を置き換え。種別ごとのヘッダーの書き分け（原典の表示の写し、§3.1）、構造化ブロック認識（F1）、厳密マーカー照合（F2）、マーカー非依存 `--remove`（F4）、一覧の全件と新しいファイルへの `--check`（M1）、外部のヘッダーの許可（M3）、BOM/shebang/非 UTF-8/Unicode 改行、PBT を実装する | A |
-| `crates/**/*.rs`（`付けるSPDX` が `Apache-2.0` の 295 件） | 原典の表示を写した `Apache-2.0` のヘッダーを付ける（要確認の 116 件を含む。決定 6.2） | A |
-| `.github/workflows/ci.yml` | `jobs.check` に `License headers`（`--check --manifest`）を足し、`python tests` のテスト名を更新する | A |
-| `LICENSE-MIT`（新規） | MIT License 原文（`Copyright (c) 2026 Junichi Kato`） | B |
-| `crates/**/*.rs`（候補 55 件のうち、照合とオーナー確認を通ったもの） | `MIT OR Apache-2.0` のヘッダーを付ける。通らなかったものは `Apache-2.0` | B |
-| `tools/syn-check/Cargo.toml` | `license = "MIT OR Apache-2.0"` を追加（移植元の旧 `*-lint` が自作かを確かめてから。L1） | B |
-| `package.json` | `"license": "Apache-2.0"` を維持（§4.2） | − |
+| `LICENSE` (added in PR #215, not merged to `main`) | Delete (replace with `LICENSE-APACHE`) | A |
+| `LICENSE-APACHE` (new) | Pure Apache License 2.0 text (201 lines, SHA-256 `c71d239d...`) | A |
+| `NOTICE` (updated) | Short `fraktor-rs` preamble + verbatim 74-line upstream `pekko/NOTICE` (`9fbd2283b1`) + verbatim hash-prospector (lines 272-299) and Caffeine (lines 303-305) sections from `pekko/LICENSE` (Decision 7.1, §2.4) | A |
+| `README.md` (updated) | Add License section. Stage A describes `Apache-2.0` only; Stage B adds dual-licensing and the contribution clause (M4, §2.5) | A, B |
+| `crates/fraktor-actor/Cargo.toml`, `crates/fraktor-testkit/Cargo.toml` | Add `license = "Apache-2.0"` (Decision 6.3) | A |
+| `docs/design/issue-206-file-origin.tsv`, `issue-206-origin-decisions.tsv`, `tools/license-headers/classify_file_origin.py` and `origin_*.py` (placed in this design commit) | Classification table (433 rows), human decisions, and classification script. The header tool reads columns `走査範囲`, `付けるSPDX`, `原典ファイル`, and `第三者の表示` from this TSV (§3.4.2) | Done |
+| `tools/license-headers/license_headers.py` and `_test.py` | Replace existing `apply_ported_headers.py` / `_test.py`. Implement per-kind header formatting (copying upstream notices, §3.1), structured block recognition (F1), strict marker matching (F2), marker-independent `--remove` (F4), `--check` for all manifest rows and new files (M1), external header allowlisting (M3), BOM/shebang/non-UTF-8/Unicode newline handling, and PBT | A |
+| `crates/**/*.rs` (295 files with `付けるSPDX` = `Apache-2.0`) | Apply `Apache-2.0` headers with copied upstream notices (including the 116 `要確認` files, Decision 6.2) | A |
+| `.github/workflows/ci.yml` | Add `License headers` (`--check --manifest`) to `jobs.check` and update the test filename in `python tests` | A |
+| `LICENSE-MIT` (new) | Standard MIT License text (`Copyright (c) 2026 Junichi Kato`) | B |
+| `crates/**/*.rs` (subset of 55 candidates passing verification and owner approval) | Apply `MIT OR Apache-2.0` headers; remaining files receive `Apache-2.0` | B |
+| `tools/syn-check/Cargo.toml` | Add `license = "MIT OR Apache-2.0"` (after confirming the original `*-lint` source is original, L1) | B |
+| `package.json` | Keep `"license": "Apache-2.0"` (§4.2) | - |
 
-### 1.3 変えないこと・範囲の外
+### 1.3 Out of scope and unchanged files
 
-- **原典 `pekko/`**：読み取り専用であり一切変更しない。
-- **`tools/syn-check/tests/**/*.rs`（254 件）**：構文・行番号・属性配置を検証する UI テスト入力フィクスチャを含むため、ヘッダー強制（`--check`）の対象外とする。
-- **`scripts/aislop-check-bootstrap.mjs`**：`j5ik2o/ci` 正本の無改変写し（SHA-256 固定）であり編集しない。
-- **線引き一覧の `走査範囲 = other` の 83 行**（docs 62、ledger 14、tools 4、`.github` 1、`.gitignore` 1、`package.json` 1。いずれも判定は Pekko 由来・要確認で、決定 6.2 により `Apache-2.0`）：ヘッダーは付けない。ただし `--check --manifest` は、この 83 行にも「一覧と食い違う SPDX を書いていないこと」を確かめる（M1、§3.4.4 の C5）。転載が見つかった場合の扱い（`NOTICE` で足りるか、個別の表示が要るか）は、オーナー決定に従って別 issue にする。
-- **Python / JS の補助スクリプト（`tools/**/*.py`、`ledger/**/*.py`）および `tools/syn-check/src/**/*.rs`（33 件）**：`--check` が SPDX を求めるのは `crates/**/*.rs` だけとする。`tools/syn-check/src/**/*.rs` への SPDX 付与の拡大は、同じツールで対象ディレクトリを増やすだけで行えるため、必要なら別 issue で扱う（`tools/syn-check/Cargo.toml` の `license = "MIT OR Apache-2.0"` は段 B で設定する）。
-- **原典の著作権年範囲**：前の版は Lightbend の行を一律の `2009-2022` にしていたが、決定 6.4 により、原典のファイル先頭の表示を原文どおり写す（§3.1）。ファイルごとの年範囲（`2018-2022` など）と、Lightbend の行の無い Pekko だけのファイルは、これで原文どおりになる。[Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218) は、決定 7.2 のとおり、適用の PR（段 A）がマージされてから閉じる。条件は、写した表示を検査する C6（§3.4.4）が入ることと、原典のファイルが決まらない 85 件の「既知の例外」の一覧（理由つき。§3.1）を置くこと。設計だけでは閉じない。
-- **`~/.orca/bots/fraktor-rs/skills/fraktor-migration-intake/SKILL.md`**：この設計段階では変更せず、§6 に追記文面の案だけを残す（設計レビュー通過・実装適用時に反映する）。
+- **Upstream `pekko/`**: Read-only; never modify.
+- **`tools/syn-check/tests/**/*.rs` (254 files)**: Contains UI test input fixtures sensitive to syntax, line numbers, and attribute placement; excluded from `--check` header enforcement.
+- **`scripts/aislop-check-bootstrap.mjs`**: Unmodified copy of the `j5ik2o/ci` canonical script (SHA-256 pinned); do not edit.
+- **83 rows in the manifest with `走査範囲 = other`** (62 docs, 14 ledger, 4 tools, 1 `.github`, 1 `.gitignore`, 1 `package.json`; all classified as Pekko-derived / `要確認`, assigned `Apache-2.0` by Decision 6.2): Do not add headers. However, `--check --manifest` still verifies that none of these 83 rows carry an SPDX header contradicting the manifest (M1, §3.4.4 C5). If verbatim excerpts are found, whether `NOTICE` suffices or per-file notices are needed will be tracked in a separate issue per owner decision.
+- **Helper Python/JS scripts (`tools/**/*.py`, `ledger/**/*.py`) and `tools/syn-check/src/**/*.rs` (33 files)**: `--check` requires SPDX headers only on `crates/**/*.rs`. Expanding SPDX enforcement to `tools/syn-check/src/**/*.rs` only requires adding a target directory to the same tool and can be handled in a separate issue (`tools/syn-check/Cargo.toml` sets `license = "MIT OR Apache-2.0"` in Stage B).
+- **Upstream copyright year ranges**: The previous revision hardcoded Lightbend years to `2009-2022`. Under Decision 6.4, the upstream file-top notice is copied verbatim (§3.1), preserving per-file year ranges (`2018-2022`, etc.) and Pekko-only files without a Lightbend line. Per Decision 7.2, [Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218) is closed only after the Stage A application PR is merged, with C6 (§3.4.4) verifying copied notices and a documented "known exceptions" list for the 85 unresolved files (§3.1). The design document alone does not close #218.
+- **`<skills-dir>/fraktor-migration-intake/SKILL.md`**: Left unchanged during the design phase; §6 records the proposed addition to apply after design review passes and implementation lands.
 
 ---
 
-## 2. ルートのファイルと README
+## 2. Root files and README
 
-### 2.1 `LICENSE-APACHE` と第三者の表示
+### 2.1 `LICENSE-APACHE` and third-party notices
 
-- **中身**：Apache License, Version 2.0 の**純粋な原文**（`pekko/LICENSE` の 1〜201 行、SHA-256 `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`）。
-- **前レビュー F9 への対応**：前回の PR #215（`cff1190`）は `pekko/LICENSE` の 478 行すべてを複製していたため、203〜478 行の Pekko 第三者コード付録が混入していた。方針 C では自作部分（`MIT OR Apache-2.0`）も `LICENSE-APACHE` を参照するため、`LICENSE-APACHE` は標準の Apache-2.0 原文 201 行のみとする。
+- **Contents**: The pure text of Apache License, Version 2.0 (lines 1-201 of `pekko/LICENSE`, SHA-256 `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`).
+- **Response to previous review F9**: PR #215 (`cff1190`) copied all 478 lines of `pekko/LICENSE`, mixing in lines 203-478 (Pekko's third-party code appendix). Under Policy C, original code (`MIT OR Apache-2.0`) also references `LICENSE-APACHE`, so `LICENSE-APACHE` must contain only the standard 201-line Apache-2.0 text.
 
-#### 第三者の著作権表示（設計レビュー 2 回目の H2 と、決定 6.4）
+#### Third-party copyright notices (design review round 2 H2 and Decision 6.4)
 
-前の版の「付録に当たるのは commons-io の 1 件だけ」は誤りだった。原典 `actor/src/main/scala/org/apache/pekko/io/dns/DnsSettings.scala` の 15〜28 行は Netty の著作権表示とライセンス表示で、197 行は `getDefaultNameServers` が Netty の `DefaultDnsServerAddressStreamProvider.java` に基づくと書いている。fraktor の `system_host_dns_configuration.rs` はその部分を移植している。main を取り込んで、FrequencySketch（Ben Manes の Caffeine、hash-prospector、scala-library の MurmurHash3）も入った。
+The previous revision's statement that "only commons-io falls under the appendix" was incorrect. Upstream `actor/src/main/scala/org/apache/pekko/io/dns/DnsSettings.scala` carries Netty copyright and license notices on lines 15-28, and line 197 notes that `getDefaultNameServers` is based on Netty's `DefaultDnsServerAddressStreamProvider.java`. `fraktor-rs` ported that logic into `system_host_dns_configuration.rs`. Merging `main` also brought in `FrequencySketch` (Ben Manes's Caffeine, hash-prospector, and scala-library's `MurmurHash3`).
 
-Apache-2.0 第 4 条 (c) は、写した原典にある著作権・帰属の表示を残すことを求める。そこで次のように扱う。
+Apache-2.0 Section 4(c) requires retaining copyright and attribution notices from copied upstream sources. We handle this in three ways:
 
-1. **原典のファイル先頭の表示を原文どおりヘッダーへ写す**（§3.1）。第三者の表示も、原典のファイル先頭にあるものはここで写る。対象を決めるのは判定スクリプトで、TSV の `第三者の表示` の列に出す。決め方は次の 3 つで、どれも写しすぎる側に倒してある（表示を余分に残しても害は無い）。
-   - 原典のファイル先頭に、ASF と Lightbend 以外の `Copyright` 行を持つ Pekko のファイルを、原典の全ファイルから機械で探す。v2.0.0 では `DnsSettings.scala`（Netty 2017）、`SWARUtil.scala`（Netty 2024）、`FrequencySketch.scala`（Ben Manes 2015）、`Helpers.scala`（Scala、EPFL と Lightbend）、`ORSet.scala`（Basho）、Aeron の 3 件（Real Logic）が当たる。
-   - fraktor のファイルの `原典ファイル` にそのファイルがあるか、本文がその型の名前を前方一致で引いていれば（`DnsSettingsValues` も `DnsSettings` として数える）、その表示を写す。`Helpers.scala` は scala-library 由来が `Requiring` だけなので、その名前で見る。
-   - モジュールの根（`frequency_sketch.rs`）が写す表示は、その下のファイル（`frequency_sketch/counter_bits.rs` など、本文に原典の名前を書かないもの）にも写す。
-2. **原典のファイル先頭に無い第三者の由来**も拾う。本文が `scala.util.hashing.MurmurHash3` か `MurmurHash3.<method>` を引くファイルには scala-library の表示（`Helpers.scala` 18〜25 行と同じ文面。Pekko の `LICENSE` 付録と `NOTICE` の scala-library の節に当たる）を、`hash-prospector` を引くファイルには、原典 `FrequencySketch.scala` 334〜336 行の表示（本文のコメントとして残す。ヘッダーには入れない。決定 7.1）を対応させる。
-3. **`NOTICE`（第 4 条 (d)）**：原典 `pekko/NOTICE` の全文に、scala-library と Netty の節がある。全文を写すので、ここは足りている。
+1. **Copy upstream file-top notices verbatim into the header** (§3.1). Any third-party notices at the top of an upstream file are copied automatically. The classification script determines targets and records them in the `第三者の表示` column of the TSV using three rules that err on the side of over-inclusion (retaining an extra notice is harmless):
+   - Scan all upstream files in Pekko v2.0.0 for file-top `Copyright` lines other than ASF and Lightbend. In v2.0.0 this finds `DnsSettings.scala` (Netty 2017), `SWARUtil.scala` (Netty 2024), `FrequencySketch.scala` (Ben Manes 2015), `Helpers.scala` (Scala, EPFL and Lightbend), `ORSet.scala` (Basho), and 3 Aeron files (Real Logic).
+   - If a `fraktor-rs` file lists that file in `原典ファイル`, or its body references that type name by prefix (`DnsSettingsValues` counts as `DnsSettings`), copy the notice. For `Helpers.scala`, only `Requiring` comes from scala-library, so match on that name.
+   - Any notice copied by a module root (`frequency_sketch.rs`) is also copied to its submodules (`frequency_sketch/counter_bits.rs`, etc., whose bodies do not name the upstream file).
+2. **Capture third-party origins absent from upstream file headers**: Files whose body references `scala.util.hashing.MurmurHash3` or `MurmurHash3.<method>` receive the scala-library notice (same text as `Helpers.scala` lines 18-25, matching Pekko's `LICENSE` appendix and `NOTICE` scala-library section). Files referencing `hash-prospector` carry the upstream `FrequencySketch.scala` lines 334-336 notice as an inline body comment (not in the header, Decision 7.1).
+3. **`NOTICE` (Section 4(d))**: Upstream `pekko/NOTICE` already contains the scala-library and Netty sections, and we reproduce it verbatim.
 
-実測（main `f54008c` を取り込んだ作業ツリー、Pekko 由来の 295 件）では、第三者の表示を写すファイルは 39 件である（パスは `crates/fraktor-actor/` からの相対。どれも `fraktor-actor` にある）。
+Measured on the working tree (`main` `f54008c` merged, 295 Pekko-derived files), 39 files receive third-party notices (paths relative to `crates/fraktor-actor/`, all inside `fraktor-actor`):
 
-- **Copyright 2015 Ben Manes. All Rights Reserved.（FrequencySketch.scala）** — 24 件：`src/kernel/frequency_sketch.rs`、`src/kernel/frequency_sketch/bits.rs`、`src/kernel/frequency_sketch/bits_test.rs`、`src/kernel/frequency_sketch/counter_bits.rs`、`src/kernel/frequency_sketch/counter_matrix.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch_settings.rs`、`src/kernel/frequency_sketch/fast_frequency_sketch_test.rs`、`src/kernel/frequency_sketch/frequency_sketch_error.rs`、`src/kernel/frequency_sketch/frequency_sketch_hasher.rs`、`src/kernel/frequency_sketch/frequency_sketch_settings.rs`、`src/kernel/frequency_sketch/frequency_sketch_value.rs`、`src/kernel/frequency_sketch/frequency_sketch_value_test.rs`、`src/kernel/frequency_sketch/hasher_seal.rs`、`src/kernel/frequency_sketch/murmur3.rs`、`src/kernel/frequency_sketch/reset_size.rs`、`src/kernel/frequency_sketch/sketch_depth.rs`、`src/kernel/frequency_sketch/sketch_width.rs`、`src/kernel/frequency_sketch/string_hash_code.rs`、`src/kernel/frequency_sketch/string_hasher.rs`、`src/kernel/frequency_sketch/string_hasher_test.rs`、`tests/frequency_sketch_allocation_test.rs`、`tests/frequency_sketch_property_test.rs`、`tests/frequency_sketch_spec.rs`
-- **Copyright 2017 The Netty Project（DnsSettings.scala）** — 15 件：`src/adaptor/system_host_dns_configuration.rs`、`src/adaptor/system_host_dns_configuration_test.rs`、`src/kernel/io/dns/dns_settings.rs`、`src/kernel/io/dns/dns_settings_config.rs`、`src/kernel/io/dns/dns_settings_config_test.rs`、`src/kernel/io/dns/dns_settings_error.rs`、`src/kernel/io/dns/dns_settings_test.rs`、`src/kernel/io/dns/dns_settings_values.rs`、`src/kernel/io/dns/dns_settings_values_test.rs`、`src/kernel/io/dns/host_dns_configuration.rs`、`src/kernel/io/dns/nameserver_address_error.rs`、`src/kernel/io/dns/nameservers_setting.rs`、`src/kernel/io/dns/ndots_setting.rs`、`tests/dns_settings_spec.rs`、`tests/nameserver_address_parser_spec.rs`
-- **Scala（scala-library）: Copyright EPFL and Lightbend, Inc.** — 5 件：`src/kernel/frequency_sketch/frequency_sketch_value.rs`、`src/kernel/frequency_sketch/murmur3.rs`、`src/kernel/frequency_sketch/string_hasher.rs`、`src/kernel/frequency_sketch/string_hasher_test.rs`、`tests/frequency_sketch_property_test.rs`
-- **hash-prospector: public domain（Unlicense）** — 1 件：`src/kernel/frequency_sketch/fast_frequency_sketch.rs`
+- **Copyright 2015 Ben Manes. All Rights Reserved. (`FrequencySketch.scala`)** (24 files): `src/kernel/frequency_sketch.rs`, `src/kernel/frequency_sketch/bits.rs`, `src/kernel/frequency_sketch/bits_test.rs`, `src/kernel/frequency_sketch/counter_bits.rs`, `src/kernel/frequency_sketch/counter_matrix.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch_settings.rs`, `src/kernel/frequency_sketch/fast_frequency_sketch_test.rs`, `src/kernel/frequency_sketch/frequency_sketch_error.rs`, `src/kernel/frequency_sketch/frequency_sketch_hasher.rs`, `src/kernel/frequency_sketch/frequency_sketch_settings.rs`, `src/kernel/frequency_sketch/frequency_sketch_value.rs`, `src/kernel/frequency_sketch/frequency_sketch_value_test.rs`, `src/kernel/frequency_sketch/hasher_seal.rs`, `src/kernel/frequency_sketch/murmur3.rs`, `src/kernel/frequency_sketch/reset_size.rs`, `src/kernel/frequency_sketch/sketch_depth.rs`, `src/kernel/frequency_sketch/sketch_width.rs`, `src/kernel/frequency_sketch/string_hash_code.rs`, `src/kernel/frequency_sketch/string_hasher.rs`, `src/kernel/frequency_sketch/string_hasher_test.rs`, `tests/frequency_sketch_allocation_test.rs`, `tests/frequency_sketch_property_test.rs`, `tests/frequency_sketch_spec.rs`.
+- **Copyright 2017 The Netty Project (`DnsSettings.scala`)** (15 files): `src/adaptor/system_host_dns_configuration.rs`, `src/adaptor/system_host_dns_configuration_test.rs`, `src/kernel/io/dns/dns_settings.rs`, `src/kernel/io/dns/dns_settings_config.rs`, `src/kernel/io/dns/dns_settings_config_test.rs`, `src/kernel/io/dns/dns_settings_error.rs`, `src/kernel/io/dns/dns_settings_test.rs`, `src/kernel/io/dns/dns_settings_values.rs`, `src/kernel/io/dns/dns_settings_values_test.rs`, `src/kernel/io/dns/host_dns_configuration.rs`, `src/kernel/io/dns/nameserver_address_error.rs`, `src/kernel/io/dns/nameservers_setting.rs`, `src/kernel/io/dns/ndots_setting.rs`, `tests/dns_settings_spec.rs`, `tests/nameserver_address_parser_spec.rs`.
+- **Scala (`scala-library`): Copyright EPFL and Lightbend, Inc.** (5 files): `src/kernel/frequency_sketch/frequency_sketch_value.rs`, `src/kernel/frequency_sketch/murmur3.rs`, `src/kernel/frequency_sketch/string_hasher.rs`, `src/kernel/frequency_sketch/string_hasher_test.rs`, `tests/frequency_sketch_property_test.rs`.
+- **hash-prospector: public domain (Unlicense)** (1 file): `src/kernel/frequency_sketch/fast_frequency_sketch.rs`.
 
-#### 原典が別のライセンスを持つもの（M3、決定 7.1）
+#### Upstream files under another license (M3, Decision 7.1)
 
-- **`fast_frequency_sketch.rs` は `Apache-2.0` だけにする**（決定 7.1）。Unlicense の部分の出どころは hash-prospector（public domain、Unlicense）で、Caffeine（Copyright 2015 Ben Manes）は Apache-2.0 である。前の版は理由を取り違えて書いていた。
-  - **hash-prospector 由来の部分が入っているか（原典と照らした結果）**：入っている。原典 `FrequencySketch.scala` の `FastFrequencySketch.rehash`（337〜342 行。直前の 334〜336 行が hash-prospector の表示）は `x = ((x >>> 15) ^ x) * 0xD168AAAD`、`x = ((x >>> 15) ^ x) * 0xAF723597`、`(x >>> 15) ^ x` の 3 段である。fraktor の `fast_frequency_sketch.rs` の `rehash`（131〜136 行）は、同じ 3 段を、同じシフト幅 15 と同じ定数 `0xD168_AAAD`、`0xAF72_3597` で書いている（符号なしの右シフトを `(x as u32) >> 15` に、`*` を `wrapping_mul` にしただけ）。128〜130 行には「A low-bias hash function found by Hash Function Prospector (https://github.com/skeeto/hash-prospector, public domain)」のコメントもある。ほかの crates のファイルに、この定数や hash-prospector への言及は無い（`git grep`）。`frequency_sketch_value.rs` の `rehash` は scala-library の MurmurHash3 で、hash-prospector ではない。
-  - **ヘッダー**：原典のファイル先頭にある 3 つの表示（ASF の表示、`Copyright (C) 2021-2022 Lightbend Inc.`、Ben Manes の著作権と Apache-2.0 の文）を原文どおり写す（§3.1）。SPDX は `Apache-2.0`。
-  - **本文のコメント**：段 A の適用のときに、128〜130 行のコメントを原典 334〜336 行の 3 行と同じ文面にする（UNLICENSE の URL を含む）。Pekko 自身も、SPDX を足さず、本文のコメントと `LICENSE` の付録でこの表示を済ませている。
-  - **`NOTICE`**：原典 `pekko/LICENSE` の hash-prospector の節（272〜299 行）と Caffeine の節（303〜305 行）を原文どおり写す（§2.4）。このリポジトリの `LICENSE-APACHE` は付録を含まないので、`NOTICE` に置く。
-- scala-library、Netty、Caffeine は Apache-2.0 なので、SPDX は `Apache-2.0` のままで、表示だけを写す。
-- 今後、`pekko/LICENSE` の 203 行目以降にある第三者のコード（Simplified BSD の Vyukov のキューなど）を移植するときは、その PR で原典の表示を写す。SPDX に第三者のライセンスを足す（`Apache-2.0 AND <id>`。決定の式の文法は §3.3）かどうかと、`Cargo.toml` の `license` を変えるかどうか（決定 6.3 は `Apache-2.0`）は、そのときにオーナーが決める（§6）。
+- **Keep `fast_frequency_sketch.rs` as `Apache-2.0` only** (Decision 7.1). The Unlicense portion comes from hash-prospector (public domain, Unlicense), while Caffeine (`Copyright 2015 Ben Manes`) is Apache-2.0. The previous revision had the reasons swapped.
+  - **Verification against upstream for hash-prospector code**: Present. Upstream `FrequencySketch.scala` `FastFrequencySketch.rehash` (lines 337-342, immediately preceded by the hash-prospector notice on lines 334-336) performs three steps: `x = ((x >>> 15) ^ x) * 0xD168AAAD`, `x = ((x >>> 15) ^ x) * 0xAF723597`, and `(x >>> 15) ^ x`. In `fraktor-rs`, `fast_frequency_sketch.rs` `rehash` (lines 131-136) implements the same three steps with the same shift (15) and constants (`0xD168_AAAD`, `0xAF72_3597`), replacing unsigned right shift with `(x as u32) >> 15` and `*` with `wrapping_mul`. Lines 128-130 also carry the comment "A low-bias hash function found by Hash Function Prospector (https://github.com/skeeto/hash-prospector, public domain)". No other file under `crates/` mentions these constants or hash-prospector (`git grep`). `frequency_sketch_value.rs` `rehash` uses scala-library's `MurmurHash3`, not hash-prospector.
+  - **Header**: Copy all three upstream file-top notices verbatim (ASF notice, `Copyright (C) 2021-2022 Lightbend Inc.`, and Ben Manes's copyright and Apache-2.0 text) (§3.1). SPDX is `Apache-2.0`.
+  - **Inline body comment**: During Stage A application, update lines 128-130 to match the exact 3-line upstream comment from lines 334-336 (including the `UNLICENSE` URL). Pekko itself satisfies this notice through the inline comment and `LICENSE` appendix without adding an SPDX tag.
+  - **`NOTICE`**: Reproduce the hash-prospector section (lines 272-299) and Caffeine section (lines 303-305) from upstream `pekko/LICENSE` verbatim (§2.4). Because this repository's `LICENSE-APACHE` omits the appendix, these sections live in `NOTICE`.
+- scala-library, Netty, and Caffeine are all Apache-2.0, so SPDX stays `Apache-2.0` and only the notices are copied.
+- When porting future third-party code listed from line 203 onward in `pekko/LICENSE` (such as Vyukov's queue under Simplified BSD), copy the upstream notices in that PR. The owner decides at that time whether to add the third-party license to SPDX (`Apache-2.0 AND <id>`, grammar in §3.3) and whether to update `Cargo.toml` `license` (Decision 6.3 keeps `Apache-2.0`) (§6).
 
 ### 2.2 `LICENSE-MIT`
 
-- **置く時期**：段 B（§8.1）。段 A では置かない。`LICENSE-MIT` を置くこと自体が、MIT の許諾を公開することになるからである。
-- **著作権者**：`Junichi Kato` に固定する（決定 6.4）。
-- **著作権者の実測根拠**：`git shortlog -sne origin/main` の結果は `Junichi Kato <j5ik2o@gmail.com>` 561 件、`j5ik2o <j5ik2o@gmail.com>` 1 件、ローカル自動化ボット名義 31 件（`kinako (Muse) <kinako@muse.local>` 28 件、`manager <manager@local>` 3 件）。コミット年はすべて `2026`。個人名義は `Junichi Kato` で統一されている。
-- **文面（標準 MIT License 原文）**：
+- **When to add**: Stage B (§8.1). Do not add in Stage A, because committing `LICENSE-MIT` publishes an MIT grant.
+- **Copyright holder**: Fixed to `Junichi Kato` (Decision 6.4).
+- **Evidence from commit history**: `git shortlog -sne origin/main` shows `Junichi Kato <j5ik2o@gmail.com>` (561), `j5ik2o <j5ik2o@gmail.com>` (1), and local automation identities (31: `kinako (Muse) <kinako@muse.local>` 28, `manager <manager@local>` 3). All commit years are `2026`. The individual identity is consistently `Junichi Kato`.
+- **Text (standard MIT License)**:
 
 ```text
 MIT License
@@ -158,22 +160,22 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 2.3 既存の `LICENSE`（削除する）
+### 2.3 Existing `LICENSE` (delete)
 
-- **決定**：PR #215 の `cff1190` で置いたルートの単一 `LICENSE` は**削除する**（段 A で `LICENSE-APACHE` に、段 B で `LICENSE-MIT` を足す）。
-- **理由**：
-  1. 方針 C は単一ライセンスではなく「自作は `MIT OR Apache-2.0`、Pekko 由来は `Apache-2.0`」であるため、単一の `LICENSE` を残すとリポジトリ全体が Apache-2.0 単独なのか `LICENSE-APACHE` との関係はどうなのかが曖昧になる。
-  2. Rust エコシステムの標準慣例は、MIT / Apache-2.0 デュアルライセンスを含むリポジトリで単一 `LICENSE` を置かず `LICENSE-APACHE` と `LICENSE-MIT` を並置することである。
-  3. 既存 `LICENSE` は `main` 未マージである。ただし PR ブランチへは push 済みなので、その版はすでに公開されている（下）。
-- **取り消せなくなる時点（設計レビュー 2 回目の H1、前レビュー F3）**：リポジトリは PUBLIC である。**取り消せなくなるのは main へのマージではなく、公開リポジトリのブランチへ push した時点である。** PR ブランチへ push した版は、マージの前でも誰でも取得できる。その時点のソースに対する許諾は、Apache-2.0 第 2 条（perpetual, irrevocable）と MIT ライセンスの性質上、取り消せない。後日ファイルを削除しても、すでに取得された写しへの許諾は残る。
-  - `Apache-2.0` の許諾も取り消せないが、方針 C ではどのファイルも少なくとも `Apache-2.0` で出す。だから、新しく取り消せなくなるのは `MIT OR Apache-2.0` を付けることだけである（決定 6）。段 A を先に push し、段 B は照合とオーナー確認のあとに回すのは、このためである。
+- **Decision**: Delete the single root `LICENSE` added in PR #215 (`cff1190`). Replace it with `LICENSE-APACHE` in Stage A and add `LICENSE-MIT` in Stage B.
+- **Rationale**:
+  1. Policy C is not a single license ("original is `MIT OR Apache-2.0`, Pekko-derived is `Apache-2.0`"). Leaving a single `LICENSE` creates ambiguity about whether the entire repository is Apache-2.0 only and how it relates to `LICENSE-APACHE`.
+  2. Standard Rust ecosystem convention for repositories containing MIT / Apache-2.0 dual-licensed code is to place `LICENSE-APACHE` and `LICENSE-MIT` side by side without a single `LICENSE`.
+  3. The existing `LICENSE` is not merged into `main`. However, it has already been pushed to a PR branch, so that revision is already public (see below).
+- **Point of irreversibility (design review round 2 H1, previous review F3)**: The repository is PUBLIC. **A license grant becomes irreversible when pushed to any branch of the public repository, not when merged to `main`.** Anyone can fetch a revision pushed to a PR branch before merge. Under Apache-2.0 Section 2 (perpetual, irrevocable) and the MIT License, the grant on that published revision cannot be revoked. Deleting files later does not revoke the grant on copies already obtained.
+  - Although an `Apache-2.0` grant is also irrevocable, Policy C releases every file under at least `Apache-2.0`. Therefore, the only newly irreversible step is adding `MIT OR Apache-2.0` (Decision 6). That is why Stage A is pushed first and Stage B waits until verification and owner approval complete.
 
 ### 2.4 `NOTICE`
 
-- 決定どおり、Apache License 2.0 第 4 条 (d) に基づき、冒頭に `fraktor-rs` が Apache Pekko の派生物である旨と原典のバージョン・固定 SHA を示す短い前置きを置き、区切り線の下に原典 `pekko/NOTICE`（v2.0.0、git `9fbd2283b1cf701c90a1223bf621942c191db61f`、全 74 行）を**1 バイトも省かず原文そのまま全文再掲**する。
-- 前回 PR #215 にあった「省略した節（MurmurHash 等）」の記述は削除する。
-- **原典 `pekko/LICENSE` の付録から 2 つの節を足す**（決定 7.1）：hash-prospector の節（272〜299 行。Unlicense の全文を含む）と Caffeine の節（303〜305 行）。原典の `NOTICE` の全文の後ろに、もう 1 本の区切り線を置いて、原文どおり写す。`fast_frequency_sketch.rs` の SPDX を `Apache-2.0` だけにする代わりに、表示をここと本文のコメントに残す（§2.1）。
-- 構成イメージ：
+- Per Apache License 2.0 Section 4(d) and the owner decision, start with a brief preamble stating that `fraktor-rs` is a derivative of Apache Pekko along with the pinned upstream version and commit SHA, followed by a divider and the **complete, byte-for-byte unmodified 74-line text** of upstream `pekko/NOTICE` (v2.0.0, git `9fbd2283b1cf701c90a1223bf621942c191db61f`).
+- Remove the note from PR #215 listing "omitted sections (MurmurHash, etc.)".
+- **Append two sections from the upstream `pekko/LICENSE` appendix** (Decision 7.1): the hash-prospector section (lines 272-299, including the full Unlicense text) and the Caffeine section (lines 303-305). Place them verbatim after a second divider following the upstream `NOTICE` text. Because `fast_frequency_sketch.rs` uses `Apache-2.0` only as its SPDX identifier, its third-party attribution is preserved here and in the inline body comment (§2.1).
+- Structure:
 
 ```text
 fraktor-rs
@@ -187,25 +189,25 @@ The following is the complete, unmodified NOTICE file from Apache Pekko v2.0.0
 
 ========================================================================
 
-<pekko/NOTICE (9fbd2283b1cf701c90a1223bf621942c191db61f) 全 74 行をそのまま貼付>
+<verbatim 74 lines of pekko/NOTICE (9fbd2283b1cf701c90a1223bf621942c191db61f)>
 
 ========================================================================
 
 The following sections are reproduced unmodified from the LICENSE file of
 Apache Pekko v2.0.0 (lines 272-299 and 303-305).
 
-<pekko/LICENSE 272〜299 行（hash-prospector）をそのまま貼付>
+<verbatim lines 272-299 of pekko/LICENSE (hash-prospector)>
 
-<pekko/LICENSE 303〜305 行（Caffeine）をそのまま貼付>
+<verbatim lines 303-305 of pekko/LICENSE (Caffeine)>
 ```
 
-（テストまたは検査で、1 本目の `========...` の直後の空行から 2 本目の区切り線の前の空行までが原典 `pekko/NOTICE` の SHA-256 `8188a337...` と一致し、2 本目の後ろの 2 つの節が原典 `pekko/LICENSE` の該当の行と一致することを確認できるようにする。）
+(Tests or checks should verify that the slice between the blank line after the first `========...` and the blank line before the second divider matches the SHA-256 `8188a337...` of upstream `pekko/NOTICE`, and that the two sections after the second divider match the corresponding lines of upstream `pekko/LICENSE`.)
 
-### 2.5 `README.md` の「ライセンス」節
+### 2.5 License section in `README.md`
 
-現在の `README.md`（1 行のみ）に節を足す。段 A では `Apache-2.0` のことだけを書き、二重ライセンスの説明と貢献条項は段 B で足す。段 A の README が「自作は MIT でも使える」と書けば、その時点で MIT の許諾を公開したことになるからである。
+Add a license section to the current `README.md` (currently 1 line). Stage A documents only `Apache-2.0`; Stage B replaces it with the dual-license explanation and contribution clause. Writing "original code is also available under MIT" in Stage A would publish an MIT grant prematurely.
 
-#### 段 A（`Apache-2.0` だけを公開する段）
+#### Stage A (publishing `Apache-2.0` only)
 
 ```markdown
 ## License / ライセンス
@@ -218,9 +220,9 @@ attribution notices. Each source file states its license in the
 Apache Pekko（および Akka）に由来・移植したファイルは `Apache-2.0` です（[LICENSE-APACHE](./LICENSE-APACHE) と [NOTICE](./NOTICE) を参照してください）。各ファイルのライセンスは、ファイル先頭の `SPDX-License-Identifier` ヘッダーで確認できます。
 ```
 
-#### 段 B（`MIT OR Apache-2.0` を公開する段）で置き換える節
+#### Stage B replacement (publishing `MIT OR Apache-2.0`)
 
-M4（設計レビュー 2 回目）：Rust の二重ライセンスで標準の貢献条項を入れる。これが無いと、Apache-2.0 第 5 条により、外部からの貢献は `Apache-2.0` だけで入り、自作のファイルに付けた `MIT OR Apache-2.0` が正しくなくなる。
+M4 (design review round 2): Include the standard Rust dual-license contribution clause. Without it, Apache-2.0 Section 5 causes external contributions to arrive under `Apache-2.0` only, invalidating `MIT OR Apache-2.0` on modified original files.
 
 ```markdown
 ## License / ライセンス
@@ -263,22 +265,22 @@ licensed under Apache-2.0 only.
 
 ---
 
-## 3. ファイル先頭ヘッダーとツールの改修
+## 3. File headers and tool updates
 
-### 3.1 各ファイルの先頭ヘッダー
+### 3.1 Per-file top headers
 
-#### 種別 1：Pekko 由来ファイル（`kind = pekko`、`Apache-2.0`）
+#### Kind 1: Pekko-derived files (`kind = pekko`, `Apache-2.0`)
 
-Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）と第 4 条 (c)（原典の著作権・帰属表示の保持）を満たす。決定 6.4 により、**原典のファイル先頭にある表示を、文面を変えずに写す**。前の版は ASF の表示を言い換え、Lightbend の年を一律 `2009-2022` にしていた（設計レビュー 2 回目の L5）。
+Satisfies Apache License 2.0 Section 4(b) (prominent notice of modification) and Section 4(c) (retaining upstream copyright and attribution notices). Under Decision 6.4, **copy the upstream file-top notices verbatim without rewording**. The previous revision paraphrased the ASF notice and hardcoded Lightbend years to `2009-2022` (design review round 2 L5).
 
-ヘッダーの組み立て：
+Header layout:
 
 ```text
-// SPDX-License-Identifier: <付けるSPDX。ふつうは Apache-2.0>
+// SPDX-License-Identifier: <SPDX from `付けるSPDX`, usually Apache-2.0>
 //
-// <原典ファイルの、package 文より前のコメント。1 行ずつ「// 」を付けて写す。空行は「//」>
-// <2 つ目以降の原典ファイルのコメントのうち、まだ出ていないブロック>
-// <原典のファイル先頭に無い第三者の表示（scala-library。§2.1 の 2）>
+// <comments before the `package` statement in the upstream file, each line prefixed with "// ", blank lines as "//">
+// <any block from subsequent upstream files not yet emitted>
+// <third-party notices not in the upstream file header (scala-library, §2.1 item 2)>
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
@@ -286,18 +288,18 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 // This file has been modified from the Apache Pekko original.
 ```
 
-- **写す元**：TSV の `原典ファイル` の列（`;` 区切り、強い順）。原典は Pekko v2.0.0（`9fbd2283b1`）の git から読む。決め方は §3.3 の「原典ファイルの決め方」。
-- **写し方**：`/* ... */` の各行から先頭の ` * ` だけを外し、行の残り（字下げを含む）は変えない。ブロックの切れ目は `//` 1 行にする。`//` の行コメント（`Helpers.scala` の `//The 'Requiring' class ...`）はそのまま写す。同じ文面のブロックは 1 つにまとめる。
-- **原典の表示の形は 2 つある**。どちらも原文どおり写す。
-  - Akka 由来の形（原典 2,706 ファイル、移植の 199 件）：`Licensed to the Apache Software Foundation (ASF) under one or more` / `license agreements; and to You under the Apache License, version 2.0:` … `This file is part of the Apache Pekko project, which was derived from Akka.` と、ファイルごとの `Copyright (C) <年> Lightbend Inc.`（`2009-2022` 106 件、`2018-2022` 32 件、`2021-2022` 18 件など 11 通り）
-  - ASF 標準の形（Pekko で新しく書かれたファイル、移植の 11 件）：`... under one or more contributor license agreements. See the NOTICE file distributed with this work ...` の 14 行で、Lightbend の行は無い。前の版の一律のヘッダーは、この 11 件に「derived from Akka」と Lightbend の行を書いてしまうところだった。該当：（パスは `crates/fraktor-actor/` からの相対）`src/adaptor/random_id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator.rs`（IdGenerator.scala）、`src/kernel/io/dns/id_generator_policy.rs`（IdGenerator.scala）、`tests/abstract_fsm_with_stash_actor_test.rs`（AbstractFSMWithStashActorTest.java）、`tests/address_spec.rs`（AddressSpec.scala）、`tests/byte_string_builder_scala213_plus_spec.rs`（ByteStringBuilderScala213PlusSpec.scala）、`tests/byte_string_builder_spec.rs`（ByteStringBuilderSpec.scala）、`tests/byte_string_input_stream_spec.rs`（ByteStringInputStreamSpec.scala）、`tests/domain_name_spec.rs`（DomainNameSpec.scala）、`tests/id_generator_spec.rs`（IdGeneratorSpec.scala）、`tests/unsynchronized_byte_array_input_stream_spec.rs`（UnsynchronizedByteArrayInputStreamSpec.scala）
-- **原典ファイルが決まらないもの**（Pekko 由来 295 件のうち 85 件。76 件は要確認）：Akka 由来の形の ASF の表示と、原典 `NOTICE` と同じ `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>` を使う。ツールは件数とパスを出す。あとで原典が分かったら `原典ファイル` を埋めて付け直す（ヘッダーの付け直しは §3.4.3 の認識で冪等にできる）。
-  - **#218 の「既知の例外」の一覧**（決定 7.2）：この 85 件を、適用の PR（段 A）で理由つきの一覧にする。列は、パス、`根拠の種類`、原典のファイルが決まらない理由（TSV の `要確認の理由`、要確認でない 9 件は「強い根拠はあるが、原典のファイルに行き着かない」）、`年と著作権者`。85 件とも原典のファイルを確かめていないので、`年と著作権者` は「未確認」と書く。ASF の表示（Apache Pekko の派生物であること）は、85 件にも必ず付ける。
-- **行の長さ**：写す行は最長 78 文字（`// ` を含めて 81 文字）で、`rustfmt.toml` の `comment_width = 100` 以内なので、`wrap_comments` は折り返さない。100 文字を超える行が出るときは、ツールは適用を断る（折り返されると原文でなくなり、ブロックの認識も崩れる）。
-- **長さ**：ヘッダーは 15〜30 行（中央値 15 行）＋区切りの空行 1 行。
-- 前回 PR #215 の `See LICENSE and NOTICE` は `See LICENSE-APACHE and NOTICE` に改める。迷うファイル（要確認）もこの種別を使う。
+- **Source of notices**: The `原典ファイル` column of the TSV (`;` delimited, strongest evidence first), read from Pekko v2.0.0 (`9fbd2283b1`) git history. See "Resolving upstream source files" in §3.3.
+- **Formatting rules**: Strip only the leading ` * ` from each line inside `/* ... */` blocks, leaving the rest of each line (including indentation) untouched. Separate blocks with a single `//` line. Copy `//` line comments verbatim (such as `//The 'Requiring' class ...` in `Helpers.scala`). Deduplicate identical blocks.
+- **Two upstream notice forms** (both copied verbatim):
+  - Akka-derived form (2,706 upstream files; 199 ported files): `Licensed to the Apache Software Foundation (ASF) under one or more` / `license agreements; and to You under the Apache License, version 2.0:` ... `This file is part of the Apache Pekko project, which was derived from Akka.`, plus per-file `Copyright (C) <years> Lightbend Inc.` (11 variants, including `2009-2022` in 106 files, `2018-2022` in 32 files, and `2021-2022` in 18 files).
+  - Standard ASF form (files newly authored in Pekko; 11 ported files): 14 lines starting with `... under one or more contributor license agreements. See the NOTICE file distributed with this work ...`, with no Lightbend line. The previous uniform header would have misattributed these 11 files as "derived from Akka" with a Lightbend line. Affected files (relative to `crates/fraktor-actor/`): `src/adaptor/random_id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator.rs` (`IdGenerator.scala`), `src/kernel/io/dns/id_generator_policy.rs` (`IdGenerator.scala`), `tests/abstract_fsm_with_stash_actor_test.rs` (`AbstractFSMWithStashActorTest.java`), `tests/address_spec.rs` (`AddressSpec.scala`), `tests/byte_string_builder_scala213_plus_spec.rs` (`ByteStringBuilderScala213PlusSpec.scala`), `tests/byte_string_builder_spec.rs` (`ByteStringBuilderSpec.scala`), `tests/byte_string_input_stream_spec.rs` (`ByteStringInputStreamSpec.scala`), `tests/domain_name_spec.rs` (`DomainNameSpec.scala`), `tests/id_generator_spec.rs` (`IdGeneratorSpec.scala`), `tests/unsynchronized_byte_array_input_stream_spec.rs` (`UnsynchronizedByteArrayInputStreamSpec.scala`).
+- **Unresolved upstream source files** (85 of 295 Pekko-derived files, of which 76 are `要確認`): Use the Akka-derived ASF notice and `Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>` matching upstream `NOTICE`. The tool prints the count and paths. When an upstream file is later identified, fill in `原典ファイル` and reapply (reapplication is idempotent via §3.4.3 block recognition).
+  - **Known exceptions list for #218** (Decision 7.2): Record these 85 files with reasons in the Stage A application PR. Columns: path, evidence kind (`根拠の種類`), reason the upstream file could not be resolved (`要確認の理由` from the TSV, or "strong evidence exists, but does not resolve to an upstream file" for the 9 non-`要確認` files), and year/copyright holder status ("unverified" for all 85 files because their upstream source file was not checked). Every one of the 85 files still carries the ASF notice identifying it as an Apache Pekko derivative.
+- **Line length**: The longest copied line is 78 characters (81 characters including `// `), within `rustfmt.toml`'s `comment_width = 100`, so `wrap_comments` will not wrap it. If any copied line exceeds 100 characters, the tool refuses to apply (wrapping would alter the verbatim notice and break block recognition).
+- **Header height**: 15 to 30 lines (median 15 lines) plus 1 separating blank line.
+- Change `See LICENSE and NOTICE` from PR #215 to `See LICENSE-APACHE and NOTICE`. Uncertain (`要確認`) files also use Kind 1.
 
-例 1：原典が `actor/src/main/scala/org/apache/pekko/actor/Actor.scala`（Akka 由来の形）のファイル。
+Example 1: upstream file `actor/src/main/scala/org/apache/pekko/actor/Actor.scala` (Akka-derived form).
 
 ```rust
 // SPDX-License-Identifier: Apache-2.0
@@ -317,7 +319,7 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 // This file has been modified from the Apache Pekko original.
 ```
 
-例 2：原典が `DnsSettings.scala` のファイル（`dns_settings.rs` など。Netty の表示がそのまま入る）。
+Example 2: upstream file `DnsSettings.scala` (`dns_settings.rs`, etc., including Netty's notice verbatim).
 
 ```rust
 // SPDX-License-Identifier: Apache-2.0
@@ -351,9 +353,9 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 // This file has been modified from the Apache Pekko original.
 ```
 
-`原典ファイル` に DnsSettings.scala が無いのに本文が `DnsSettings…` を引くファイル（`dns_settings_spec.rs` など）は、自分の原典の表示に、DnsSettings.scala の Netty のブロックを足す（§2.1 の 1）。
+For files whose `原典ファイル` does not list `DnsSettings.scala` but whose body references `DnsSettings...` (such as `dns_settings_spec.rs`), append the Netty block from `DnsSettings.scala` to the file's own upstream notice (§2.1 item 1).
 
-#### 種別 2：自作ファイル（`kind = original`、`MIT OR Apache-2.0`。段 B で付ける）
+#### Kind 2: Original files (`kind = original`, `MIT OR Apache-2.0`, applied in Stage B)
 
 ```rust
 // SPDX-License-Identifier: MIT OR Apache-2.0
@@ -364,393 +366,393 @@ Apache License 2.0 第 4 条 (b)（変更したことを示す目立つ表示）
 // at your option. See LICENSE-APACHE and LICENSE-MIT at the repository root.
 ```
 
-- 6 行（＋本文との区切り空行 1 行＝非空ファイルで計 7 行増加）。最大行長は 77 文字で `comment_width = 100` 以内。
-- **著作権者は `Junichi Kato` に固定する**（決定 6.4）。外部の貢献者がいても、この行は変えない。貢献の許諾は README の貢献条項（M4、§2.5）で受ける。
-- **年**は、そのファイルを最初に公開した年とする（設計レビュー 2 回目の L6）。`--apply --kind original` は、適用した年（`date +%Y`）を書く。最初の一括適用はすべて `2026` である。あとで年を変えなくても、ヘッダーの認識（§3.4.3）は年によらない。
+- 6 lines (plus 1 separating blank line, adding 7 lines to a non-empty file). Max line length is 77 characters, within `comment_width = 100`.
+- **Copyright holder is fixed to `Junichi Kato`** (Decision 6.4). Do not change this line when external contributors submit changes; external contributions are covered by the README contribution clause (M4, §2.5).
+- **Year**: The year the file was first published (design review round 2 L6). `--apply --kind original` writes the current year (`date +%Y`). The initial bulk application uses `2026` everywhere. Header recognition (§3.4.3) is year-independent.
 
-### 3.2 判定の入力：線引き一覧とファイル内 SPDX の責務分離
+### 3.2 Classification inputs: separating manifest and in-file SPDX responsibilities
 
-「既存ファイルと新規ファイルの分類を、線引き一覧（マニフェスト）とファイル内の印のどちらで判定するか」について、**初期一括適用は「線引きの一覧」、日常運用・CI `--check` は「ファイル先頭の SPDX ヘッダー自体」＋「マーカー矛盾検知」**とする二段階の責務分離を採用する。
+To decide whether existing and new files are classified via a manifest or in-file markers, we adopt a two-stage split: **initial bulk application uses the classification manifest, while daily operations and CI `--check` use the file-top SPDX header plus marker contradiction detection**.
 
-| 案 | 利点 | 欠点 | 採否 |
+| Option | Pros | Cons | Decision |
 |:---|:---|:---|:---:|
-| (1) 常にマニフェストのみを正とする | 1 ファイルで全件を一覧できる | 新規ファイルを追加する全 PR が同じ 1 つのマニフェストを編集することになり、並行開発で常にマージコンフリクトする | 不採用 |
-| (2) 常にファイル内の既存マーカーのみを正とする | マニフェスト不要 | 実装ファイル 207 件には統一マーカーが無く、文字列検索だけでは誤分類（偽陰性・偽陽性）が避けられない | 不採用 |
-| (3) **初期適用は線引き一覧、運用と CI はファイル内 SPDX を正としつつマーカー矛盾を検知** | 既存 350 件は根拠つきの線引き一覧と人の決定から一括適用でき、運用後は各 PR が自分の新規ファイルに SPDX を書くだけでコンフリクトしない。しかも「移植マーカーがあるのに `MIT OR Apache-2.0` と書いた誤り」を CI が機械的に止められる | 初期適用と運用で入力経路が 2 つになる（ただし同一ツール・同一検査規則で閉じる） | **採用** |
+| (1) Always treat a single manifest as the sole source of truth | Lists every file in one place | Every PR adding a new file edits the same manifest, causing constant merge conflicts in parallel development | Rejected |
+| (2) Always rely solely on existing in-file markers | No manifest needed | 207 implementation files lack uniform markers; string search alone causes false negatives and false positives | Rejected |
+| (3) **Manifest for initial application; in-file SPDX plus marker contradiction detection for operations and CI** | Bulk-applies 350 existing files from evidence-backed manifest and human decisions; new PRs only add SPDX to their own files without merge conflicts; CI mechanically catches `MIT OR Apache-2.0` on files with port markers | Two input paths (initial apply vs. daily operations), though both close under the same tool and check rules | **Adopted** |
 
-- **なぜ「マーカーあり＋`MIT OR Apache-2.0`」だけを矛盾として止め、「マーカーなし＋`Apache-2.0`」は許すのか**：
-  - 実装ファイルにはテストのような `Ported from Pekko` マーカーを持たない Pekko 由来ファイルが存在し、また迷うファイルも安全側（`Apache-2.0`）に倒すため、「マーカーなし＋`Apache-2.0`」は正当な状態である。
-  - 逆に、移植マーカーまたは `Mirrors \`org.apache.pekko.` を持つファイルに `MIT OR Apache-2.0` を付けるのは、Pekko 由来コードへ無権限に MIT 許諾を付与してしまう重大な誤り（かつ公開後は不可逆）であるため、CI で確実に落とす。
-- **CI の `--check --manifest` が止められる範囲（設計レビュー 2 回目の M1、決定 6.5）**：前の版は、日常運用の `--check` が強い根拠（C3）しか見ず、材料 5〜9 しか当たらないファイルを「自作」と書き換えても止まらなかった。この版では CI が `--check --manifest` を使い、TSV にある全 433 行の SPDX を `付けるSPDX` と照合する（C5、§3.4.4）。既存のファイルの付け替えには、決定のファイルと TSV の差分が要る。新しいファイルを足す PR が TSV を編集しなくてよいので、案 (1) のマージコンフリクトは起きない。
-- **`MIT` を含む式は、決定のファイルの行からしか生まれない**（設計レビュー 3 回目の H1、M1、M2）：新しいファイルは TSV に無いので、付けてよい式は `Apache-2.0` だけである。決定の行は TSV にあるパスしか取れないので、`MIT OR Apache-2.0`（や外部の式）を付けるには、TSV を作り直す差分と、決定のファイルの行が要る。前の版は、新しいファイルの種別を書いた人が選べ、「レビューで防ぐ」としていたが、このリポジトリでは人間による PR のコードレビューは関門ではない。広げるのは、あとから決定のファイルで行う（決定 6）。
+- **Why "marker present + `MIT OR Apache-2.0`" fails while "no marker + `Apache-2.0`" is allowed**:
+  - Many Pekko-derived implementation files lack test-style `Ported from Pekko` markers, and uncertain files default to `Apache-2.0`, so "no marker + `Apache-2.0`" is a valid state.
+  - Conversely, putting `MIT OR Apache-2.0` on a file with a port marker or `Mirrors \`org.apache.pekko.` grants an unauthorized MIT license on Pekko-derived code (irreversible once pushed), so CI must fail it.
+- **Coverage of CI `--check --manifest` (design review round 2 M1, Decision 6.5)**: In the previous revision, daily `--check` only checked strong evidence (C3) and did not stop someone from relabeling files matched only by signals 5-9 as original. In this revision, CI runs `--check --manifest`, verifying the SPDX of all 433 manifest rows against `付けるSPDX` (C5, §3.4.4). Reclassifying an existing file requires diffs in both the decisions file and the TSV. PRs adding new files do not edit the TSV, avoiding Option (1)'s merge conflicts.
+- **Expressions containing `MIT` can only come from a row in the decisions file** (design review round 3 H1, M1, M2): New files are absent from the TSV, so they may only carry `Apache-2.0`. Because decision rows only accept paths present in the TSV, applying `MIT OR Apache-2.0` (or an external expression) requires regenerating the TSV and adding a decision row. The previous revision let authors pick the kind for new files and relied on "code review to catch mistakes", which is insufficient because human PR review is not a mandatory gate in this repository. License expansion happens later via the decisions file (Decision 6).
 
-### 3.3 線引き一覧（件数・判定の規則・要確認・人の決定）
+### 3.3 Origin classification table (counts, rules, needs-review items, human decisions)
 
-線引きの一覧は機械判定で作る。判定の根拠は 1 ファイルずつ TSV に残してあり、人が根拠を見て覆せる。人の決定は別のファイルに置き、スクリプトが最後に重ねる（M2）。
+The classification table is generated mechanically. Evidence for each file is recorded per row in the TSV so a human can inspect and override it. Human decisions live in a separate file and are overlaid at the end of the script (M2).
 
-- 一覧の本体：[`docs/design/issue-206-file-origin.tsv`](./issue-206-file-origin.tsv)（433 行＋見出し、12 列）
-- 人の決定：[`docs/design/issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv)（5 列。下の「人の決定」）
-- 判定のスクリプト：[`tools/license-headers/classify_file_origin.py`](../../tools/license-headers/classify_file_origin.py)（入口と出力）、`origin_evidence.py`（本文の材料）、`origin_pekko.py`（原典の索引と表示）、`origin_decisions.py`（人の決定）。テストは `classify_file_origin_test.py`（原典の git は要らない）
-- 再実行：`PEKKO_REPO=<Pekko v2.0.0 の git リポジトリ> uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py`（既定の出力先は上の TSV）。この版を作業ツリーで流し直し、TSV とバイト単位で一致することを確かめた。対象の集合は `git ls-files` で決める（L7）。`crates/` の下は、名前で飛ばすディレクトリを持たない。ライセンス作業のファイル（`LICENSE*`、`NOTICE`、この文書、TSV、決定のファイル、候補の一覧、`tools/license-headers/`）は走査から外してあるので、TSV を書き直しても自分自身は増えない。
-- 原典は Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）。`--pekko-tree` で展開先を渡すと、固定コミット専用の展開先として使う。展開したときに `.pekko-commit` を書き、それが固定コミットと一致するときだけ再利用する。別のリビジョンの作業ツリーや、印の無い空でないディレクトリは使わずに止める。省略時の一時の展開先は、例外で止まったときも消す。
-- `根拠の中身` には、台帳の根拠表（`docs/baseline/v2.0.0-port-targets.tsv`）で移動した旧 id を書かない。`<移動前の id>` に置き換える。旧 id が残ると、CI の `relocate_nodes.py check` が「旧 id の参照が残っている」で落とすからである（根拠表そのものを引く行がこれに当たる）。
+- Classification table: [`docs/design/issue-206-file-origin.tsv`](./issue-206-file-origin.tsv) (433 rows + header, 12 columns)
+- Human decisions: [`docs/design/issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv) (5 columns; see "Human decisions" below)
+- Classification scripts: [`tools/license-headers/classify_file_origin.py`](../../tools/license-headers/classify_file_origin.py) (entry point and output), `origin_evidence.py` (body signals), `origin_pekko.py` (upstream index and notices), `origin_decisions.py` (human decisions). Tests live in `classify_file_origin_test.py` (does not require upstream git).
+- Regeneration command: `PEKKO_REPO=<path-to-pekko-v2.0.0-git-repo> uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py` (default output is the TSV above). Rerunning this revision on the working tree produces byte-for-byte identical output. Target files come from `git ls-files` (L7), with no directory-name exclusions under `crates/`. Licensing workflow files (`LICENSE*`, `NOTICE`, this document, the TSV, the decisions file, the candidate list, and `tools/license-headers/`) are excluded from scanning so regenerating the TSV never adds self-references.
+- Upstream source is Apache Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`). Passing `--pekko-tree` specifies a dedicated checkout directory pinned to that commit. Extraction writes `.pekko-commit` and reuses the directory only if the marker matches the pinned commit; any other revision or unmarked non-empty directory causes the script to stop without modifying it. Temporary extraction directories used when `--pekko-tree` is omitted are cleaned up even on exception.
+- In `根拠の中身`, never write moved legacy IDs from the ledger baseline (`docs/baseline/v2.0.0-port-targets.tsv`); replace them with `<moved-id>` (`<移動前の id>`). Leaving legacy IDs causes CI's `relocate_nodes.py check` to fail with a stale-ID error (this affects rows citing the baseline table itself).
 
-TSV の列：
+TSV columns:
 
-| 列 | 中身 |
+| Column | Contents |
 |:---|:---|
-| `path` | リポジトリのルートからの相対パス |
-| `判定` | `Pekko 由来` / `自分で書いた`（機械の判定） |
-| `根拠の種類`、`根拠の中身` | 当たった材料と、その行 |
-| `要確認`、`要確認の理由` | 材料が弱いもの（下） |
-| `走査範囲` | `crates`（全件）/ `other`（材料が当たったものだけ） |
-| `付けるSPDX` | 人の決定を重ねたあとの SPDX。`Apache-2.0`、`MIT OR Apache-2.0`、決定のファイルにある外部の式（M3）、または `保留` |
-| `決定の出典` | `判定`（機械の判定のまま）か、決定のファイルの行（例 `issue-206-origin-decisions.tsv:2（オーナー 2026-11-26）`） |
-| `原典ファイル` | ヘッダーへ表示を写す原典のファイル（`;` 区切り、強い順。§3.1） |
-| `第三者の表示` | ヘッダーへ写す第三者の表示（§2.1） |
-| `表示のハッシュ` | 写した原典・第三者の表示ブロック（SPDX 行・直後の `//`・固定末尾 5 行を除いた行の並び）の SHA-256（C6、§3.4.4） |
+| `path` | Repository-relative path |
+| `判定` | Mechanical classification: `Pekko 由来` (Pekko-derived) or `自分で書いた` (original) |
+| `根拠の種類`, `根拠の中身` | Matched signal and matching line |
+| `要確認`, `要確認の理由` | Flag and reason for weak-signal matches (see below) |
+| `走査範囲` | `crates` (all files) or `other` (matched files only) |
+| `付けるSPDX` | Final SPDX after overlaying human decisions: `Apache-2.0`, `MIT OR Apache-2.0`, an external expression from the decisions file (M3), or `保留` (held) |
+| `決定の出典` | Either `判定` (unchanged mechanical result) or the decision file row (for example `issue-206-origin-decisions.tsv:2（オーナー 2026-11-26）`) |
+| `原典ファイル` | Upstream files from which notices are copied (`;` delimited, strongest first, §3.1) |
+| `第三者の表示` | Third-party notices to copy into the header (§2.1) |
+| `表示のハッシュ` | SHA-256 of the copied upstream and third-party notice block (excluding the SPDX line, the immediately following `//`, and the fixed 5-line trailer) (C6, §3.4.4) |
 
-#### 件数の内訳（main `f54008c` を取り込んだ作業ツリー）
+#### Count breakdown (working tree with `main` `f54008c` merged)
 
-| 走査範囲 | 件数 | Pekko 由来 | うち要確認 | 自分で書いた |
+| Scope (`走査範囲`) | Total | Pekko-derived | Of which `要確認` | Original |
 |:---|--:|--:|--:|--:|
-| `crates/**/*.rs`（全件を判定） | 350 | 295 | 116 | 55 |
-| `crates/` 以外（docs、ledger、tools、`.github`、トップ。材料が当たったものだけ） | 83 | 83 | 83 | 0 |
-| **合計** | **433** | **378** | **199** | **55** |
+| `crates/**/*.rs` (all files classified) | 350 | 295 | 116 | 55 |
+| Outside `crates/` (docs, ledger, tools, `.github`, root; matched only) | 83 | 83 | 83 | 0 |
+| **Total** | **433** | **378** | **199** | **55** |
 
-前の版（`b6a4d69`、324＋80 件）からの変わり方：
+Delta from the previous revision (`b6a4d69`, 324 + 80 rows):
 
-| | 件数 |
+| Change | Count |
 |:---|--:|
-| 前の版の 324 件のうち、H1 の規則で「自分で書いた」から要確認へ移ったもの | 6（設計レビュー 2 回目が挙げた 6 件そのもの。ほかの 318 件は判定も印も変わらない） |
-| main を取り込んで増えた `crates/**/*.rs` | 26（Pekko 由来 25、うち要確認 15。自分で書いた 1） |
-| main を取り込んで増えた `crates/` 以外の行 | 3（いずれも要確認） |
-| 要確認の合計 | 175 → 199（＋6、＋15、＋3） |
-| 自分で書いた | 60 → 55（−6、＋1） |
+| Moved from original to `要確認` among the previous 324 files due to H1 rules | 6 (the exact 6 files flagged by design review round 2; the other 318 are unchanged) |
+| Added `crates/**/*.rs` after merging `main` | 26 (25 Pekko-derived, of which 15 `要確認`; 1 original) |
+| Added non-`crates/` rows after merging `main` | 3 (all `要確認`) |
+| Total `要確認` | 175 -> 199 (+6, +15, +3) |
+| Original | 60 -> 55 (-6, +1) |
 
-**付けるSPDX**（人の決定を重ねたあと。ヘッダーを付けるのは `crates/**/*.rs` だけ）：
+**`付けるSPDX`** (after overlaying human decisions; headers are applied only to `crates/**/*.rs`):
 
-| 付けるSPDX | `crates` | `crates` 以外 | 内訳 |
+| `付けるSPDX` | `crates` | Outside `crates` | Breakdown |
 |:---|--:|--:|:---|
-| `Apache-2.0` | 295 | 83 | 要確認でない Pekko 由来 179 ＋ 要確認 116（一括の決定、決定のファイルの 2 行目）。`crates` 以外の 83 件はヘッダーを付けない |
-| `保留` | 55 | 0 | 自分で書いた。**照合とオーナー確認が済むまで何も付けない**（[候補の一覧](./issue-206-mit-candidates.md)） |
-| `MIT OR Apache-2.0` | 0 | 0 | ファイルごとの決定でしか付かない（下） |
-| 合計 | 350 | 83 | |
+| `Apache-2.0` | 295 | 83 | 179 non-`要確認` Pekko-derived + 116 `要確認` (bulk decision, row 2 of decisions file). The 83 non-`crates` rows receive no headers |
+| `保留` (held) | 55 | 0 | Original candidates. **No header applied until verification and owner approval complete** ([candidate list](./issue-206-mit-candidates.md)) |
+| `MIT OR Apache-2.0` | 0 | 0 | Only granted via per-file decision rows (see below) |
+| Total | 350 | 83 | |
 
-クレートべつ（`crates/**/*.rs`）：
+By crate (`crates/**/*.rs`):
 
-| クレート | 全件 | Pekko 由来 | うち要確認 | 要確認でない Pekko 由来 | 自分で書いた |
+| Crate | Total | Pekko-derived | Of which `要確認` | Non-`要確認` Pekko-derived | Original |
 |:---|--:|--:|--:|--:|--:|
 | `crates/fraktor-actor` | 297 | 250 | 103 | 147 | 47 |
 | `crates/fraktor-testkit` | 53 | 45 | 13 | 32 | 8 |
-| 合計 | 350 | 295 | 116 | 179 | 55 |
+| Total | 350 | 295 | 116 | 179 | 55 |
 
-`crates/` の種別べつ（`tests/` は統合テスト、`*_test.rs` は `src` の下の単体テスト、`src` 実装はそれ以外）：
+By file category under `crates/` (`tests/` = integration tests, `*_test.rs` = unit tests under `src`, `src` implementation = all other files):
 
-| 種別 | Pekko 由来（要確認でない） | Pekko 由来（要確認） | 自分で書いた |
+| Category | Pekko-derived (non-`要確認`) | Pekko-derived (`要確認`) | Original |
 |:---|--:|--:|--:|
 | `crates/*/tests/*.rs` | 52 | 23 | 4 |
 | `crates/*/src/**/*_test.rs` | 1 | 37 | 26 |
-| `crates/*/src/**`（実装） | 126 | 56 | 25 |
+| `crates/*/src/**` (implementation) | 126 | 56 | 25 |
 
-#### 根拠の種類べつ
+#### Breakdown by evidence kind (`根拠の種類`)
 
-| 根拠の種類 | crates | crates 以外 | 合計 | 要確認 |
+| Evidence kind | `crates` | Outside `crates` | Total | `要確認` |
 |:---|--:|--:|--:|--:|
-| 移植マーカー | 52 | 0 | 52 | 0 |
-| Mirrors | 124 | 1 | 125 | 2 |
-| 原典パス | 6 | 52 | 58 | 54 |
-| Mirrors（原典の明記なし） | 13 | 0 | 13 | 13 |
-| 原典への言及（Pekko の明記なし） | 27 | 3 | 30 | 30 |
-| 原典同名 | 28 | 0 | 28 | 28 |
-| 原典同名（型名） | 3 | 0 | 3 | 3 |
-| Pekko言及 | 33 | 27 | 60 | 60 |
-| 原典同名（型名・大文字小文字を区別しない）（H1 の規則 1） | 1 | 0 | 1 | 1 |
-| 原典の型とメソッド（`Type.method`）（H1 の規則 2） | 4 | 0 | 4 | 4 |
-| 原典への対応・移植の語（H1 の規則 3） | 2 | 0 | 2 | 2 |
-| 第三者のコードへの言及（規則 4） | 2 | 0 | 2 | 2 |
-| なし（自分で書いた） | 55 | 0 | 55 | 0 |
+| Port marker (`移植マーカー`) | 52 | 0 | 52 | 0 |
+| `Mirrors` | 124 | 1 | 125 | 2 |
+| Upstream path (`原典パス`) | 6 | 52 | 58 | 54 |
+| `Mirrors` (no explicit upstream) | 13 | 0 | 13 | 13 |
+| Upstream mention (no explicit Pekko) | 27 | 3 | 30 | 30 |
+| Same upstream filename (`原典同名`) | 28 | 0 | 28 | 28 |
+| Same upstream type name (`原典同名（型名）`) | 3 | 0 | 3 | 3 |
+| Pekko mention (`Pekko言及`) | 33 | 27 | 60 | 60 |
+| Same upstream type name, case-insensitive (H1 rule 1) | 1 | 0 | 1 | 1 |
+| Upstream type and method (`Type.method`) (H1 rule 2) | 4 | 0 | 4 | 4 |
+| Upstream correspondence / port wording (H1 rule 3) | 2 | 0 | 2 | 2 |
+| Third-party code mention (rule 4) | 2 | 0 | 2 | 2 |
+| None (original) | 55 | 0 | 55 | 0 |
 
-#### 判定の規則
+#### Classification rules
 
-材料は次の 9 つ。ファイルごとに、上から順に当たった 1 つを根拠として記録する。
+Nine signals are evaluated top to bottom; the first match is recorded as evidence for each file:
 
-1. **移植マーカー**：冒頭 20 行の `Ported from Pekko` / `Port of Pekko` / `Checked against Pekko`。現在のスクリプトは `apply_ported_headers.py` と同じ定義（大文字小文字を区別せず、語の境界を見ない）で、同スクリプトが付けたヘッダーを除いた本文を見る。厳密な定義でも結果は同じ 52 件である。F2 の直しは、ヘッダーツールの改修と同時にスクリプトへ反映する（§7.4 の最終行）。
-2. **Ported from / Port of**：出現行が Pekko に触れているものだけを原典の対応とみなす（旧 Rust ツールからの移植を拾わないため）。
-3. **Mirrors**：`Mirrors org.apache.pekko.X` などの対応の記述。ファイルのどこかに Pekko の記述があるときだけ採用する。
-4. **原典パス**：`org.apache.pekko.X` / `org/apache/pekko/...` の形のパス。
-5. **台帳**：`ledger/nodes.yaml` の `rust.test_file`（`retired` も含む、53 件）。53 件すべてが一覧に入っている。
-6. **原典同名 / 原典同名（型名）**：ファイル名（拡張子抜き）か、宣言している公開型の名前が、原典のファイル名・型名と一致する。
-7. **Pekko言及**：コメント行（`.rs`）または本文に `Pekko` の語があるだけ。
-8. **原典への言及（Pekko の明記なし）**：`the original` / `upstream` への言及があるが、それが Pekko だと書かれていない。
-9. **H1 の規則と規則 4**（`crates/` だけ。1〜8 のどれにも当たらないファイルに使う）：
-   1. 型名の照合で大文字小文字を区別しない（`AddressFromUriString` と原典の `AddressFromURIString`）。長さ 9 文字以上、原典の宣言が 6 件以下、本体（`/main/`）にある名前だけを使う（材料 6 の型名と同じ条件）。
-   2. コメントにある Scala 流の `Type.camelMethod` で、`Type` が原典の型名のもの（大文字小文字を区別しない）。`Type.snake_case` は `\b` の位置で外れるので、Rust のメソッドは拾わない。
-   3. 「corresponding to」「the ported」「original `X`」。行をまたいだ言い回し（`as in the` の次の行が `// original:`）も拾うため、続いたコメントの行をつないだ文で探し、材料 8 の語もそこで見る。
-   4. **規則 4（この版で足した）**：Pekko が使う第三者のコードを引く（`scala.util.hashing.MurmurHash3`、`MurmurHash3.<method>`、`hash-prospector`）。H1 の 3 つでは `murmur3.rs`（scala-library の MurmurHash3 の手順を写す）が「自分で書いた」に残り、MIT の候補に入ってしまうため。
+1. **Port marker (`移植マーカー`)**: `Ported from Pekko` / `Port of Pekko` / `Checked against Pekko` in the first 20 lines. The current script uses the same definition as `apply_ported_headers.py` (case-insensitive, no word boundaries) over the body stripped of headers applied by that script. The strict definition yields the same 52 files. The F2 fix is applied to the script alongside the header tool update (last row of §7.4).
+2. **`Ported from` / `Port of`**: Counts as upstream correspondence only when the matching line mentions Pekko (avoiding ports from older Rust tools).
+3. **`Mirrors`**: Declarations such as `Mirrors org.apache.pekko.X`, accepted only when the file mentions Pekko somewhere.
+4. **Upstream path (`原典パス`)**: Paths matching `org.apache.pekko.X` or `org/apache/pekko/...`.
+5. **Ledger**: `rust.test_file` entries in `ledger/nodes.yaml` (including `retired`, 53 entries, all present in the table).
+6. **Same upstream filename / type name**: Filename (without extension) or declared public type name matches an upstream file or type name.
+7. **Pekko mention**: The word `Pekko` appears in a comment line (`.rs`) or body text.
+8. **Upstream mention without naming Pekko**: Mentions `the original` or `upstream` without explicitly stating Pekko.
+9. **H1 rules and rule 4** (`crates/` only, applied to files matching none of signals 1-8):
+   1. Case-insensitive type-name match (for example `AddressFromUriString` vs. upstream `AddressFromURIString`), restricted to names of length >= 9, <= 6 upstream declarations, and located under `/main/` (same constraints as signal 6).
+   2. Scala-style `Type.camelMethod` in comments where `Type` is an upstream type name (case-insensitive). Rust `Type.snake_case` does not match at `\b`, avoiding Rust methods.
+   3. Phrases `corresponding to`, `the ported`, and `original \`X\``. To catch line-wrapped wording (`as in the` followed by `// original:` on the next line), contiguous comment lines are joined before searching, and signal 8 terms are also checked on the joined text.
+   4. **Rule 4 (added in this revision)**: References to third-party code used by Pekko (`scala.util.hashing.MurmurHash3`, `MurmurHash3.<method>`, `hash-prospector`). Without this rule, `murmur3.rs` (which copies scala-library's `MurmurHash3` algorithm) remained classified as original and entered the MIT candidate list.
 
-規則 9 の 4 つを前の版の「自分で書いた」60 件に流すと、レビューが挙げた 6 件（`address_from_uri_string.rs`、`executor_value_test.rs`、`restart_limit_zero_no_clock.rs`、`manual_scheduler_test.rs`、`test_actors_props.rs`、`test_time_contract.rs`）がちょうど当たり、ほかは当たらない。main から入ったファイルでは、`murmur3.rs`、`string_hasher_test.rs`（規則 4）と `sketch_depth.rs`（行をまたぐ「the original」）が当たる。`status_ask_future.rs`（`askWithStatus` の API の移植。レビューは「迷う」と見た）は文字列の手がかりが無いので規則では拾えず、候補の一覧で照合する。
+Running rule 9's four checks on the previous revision's 60 original files catches the exact 6 files raised in review (`address_from_uri_string.rs`, `executor_value_test.rs`, `restart_limit_zero_no_clock.rs`, `manual_scheduler_test.rs`, `test_actors_props.rs`, `test_time_contract.rs`) and nothing else. Among files merged from `main`, it catches `murmur3.rs`, `string_hasher_test.rs` (rule 4), and `sketch_depth.rs` (line-wrapped `the original`). `status_ask_future.rs` (an API port of `askWithStatus`, considered uncertain by review) has no string clue and is verified via the candidate list.
 
-判定は 2 値で、「判断できない」は使わない。
+Classification is binary ("undetermined" is not used):
 
-- **Pekko 由来**：材料 1〜5 のいずれかが当たったもの。材料 6〜9 しか当たらないものも、迷うものとして Pekko 由来に倒す。
-- **自分で書いた**：どの材料も当たらなかったもの。**「原典を一切見ずに書いた」ことの証明ではない**ので、そのままでは `MIT OR Apache-2.0` を付けない（決定 6.1）。
+- **Pekko-derived (`Pekko 由来`)**: Matches any of signals 1-5, or matches only signals 6-9 (defaulted to Pekko-derived as uncertain).
+- **Original (`自分で書いた`)**: Matches none of the signals. Because **this does not prove the file was written without consulting upstream**, it does not receive `MIT OR Apache-2.0` automatically (Decision 6.1).
 
-**要確認**は、Pekko 由来のうち、材料 1〜4（強い根拠）だけでは確定しないもの。`crates/` では、材料 5〜9 しか当たらない 113 件と、強い根拠はあるが台帳の `test_file` に無い統合テスト 3 件（計 116 件）である。`crates/` 以外は、転載かどうかを機械で決められないので、材料が当たった 83 件すべてを要確認にしてある。
+**Needs-review (`要確認`)** marks Pekko-derived files not established by strong evidence (signals 1-4) alone. Under `crates/`, this covers 113 files matched only by signals 5-9 plus 3 integration tests that have strong evidence but are absent from ledger `test_file` (116 total). Outside `crates/`, verbatim copying cannot be decided mechanically, so all 83 matched rows are marked `要確認`.
 
-#### 要確認 199 件の理由べつ
+#### Breakdown of the 199 `要確認` rows by reason
 
-| 要確認の理由 | 件数 | crates | crates 以外 |
+| Reason (`要確認の理由`) | Total | `crates` | Outside `crates` |
 |:---|--:|--:|--:|
-| 文書/ツール：原典のパスや記述を引く（転載の有無は未確認） | 53 | 0 | 53 |
-| Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 33 | 33 | 0 |
-| 文書/ツール：Pekko の語が出るだけ（転載の可能性は低い） | 30 | 0 | 30 |
-| ファイル内に Pekko の記述が無く、原典に同名のファイルがあるだけ | 28 | 28 | 0 |
-| 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 27 | 27 | 0 |
-| 「original」への対応は書かれているが、それが Pekko だと明記が無い | 13 | 13 | 0 |
-| コメントが原典の型とメソッドを `Type.method` の形で引く（H1 の規則 2） | 4 | 4 | 0 |
-| ファイル内に Pekko の記述が無いが、宣言している公開型と同名の型が原典にある | 3 | 3 | 0 |
-| 移植の根拠はあるが台帳の `test_file` に無い（統合テストのみ） | 3 | 3 | 0 |
-| 「corresponding to」「the ported」「original `X`」、または行をまたいだ「the original」（H1 の規則 3） | 2 | 2 | 0 |
-| Pekko が使う第三者のコード（scala-library、hash-prospector）を引く（規則 4） | 2 | 2 | 0 |
-| 宣言している公開型が、大文字小文字を区別しなければ原典の型と同名（H1 の規則 1） | 1 | 1 | 0 |
-| **合計** | **199** | **116** | **83** |
+| Doc/tool: cites upstream path or description (verbatim copy unverified) | 53 | 0 | 53 |
+| Mentions Pekko, but no explicit upstream correspondence (design reference vs. copy unverified) | 33 | 33 | 0 |
+| Doc/tool: mentions `Pekko` only (low likelihood of verbatim copy) | 30 | 0 | 30 |
+| No Pekko mention in file; only shares filename with upstream | 28 | 28 | 0 |
+| Mentions `original` / `upstream` without stating Pekko | 27 | 27 | 0 |
+| States correspondence to `original` without stating Pekko | 13 | 13 | 0 |
+| Comment cites upstream type and method as `Type.method` (H1 rule 2) | 4 | 4 | 0 |
+| No Pekko mention in file, but declared public type shares name with upstream | 3 | 3 | 0 |
+| Has port evidence but missing from ledger `test_file` (integration tests only) | 3 | 3 | 0 |
+| Matches `corresponding to`, `the ported`, `original \`X\``, or line-wrapped `the original` (H1 rule 3) | 2 | 2 | 0 |
+| References third-party code used by Pekko (scala-library, hash-prospector) (rule 4) | 2 | 2 | 0 |
+| Declared public type matches upstream type case-insensitively (H1 rule 1) | 1 | 1 | 0 |
+| **Total** | **199** | **116** | **83** |
 
-要確認の 1 件ずつのパスと根拠は TSV の `要確認` 列が空でない行である。
+Every `要確認` path and evidence line is listed in rows where the `要確認` column of the TSV is non-empty:
 
 ```bash
 awk -F'\t' 'NR > 1 && $5 == "要確認" {print $7 "\t" $6 "\t" $1}' docs/design/issue-206-file-origin.tsv | LC_ALL=C sort
 ```
 
-#### 人の決定（M2）
+#### Human decisions (M2)
 
-人の決定は [`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv) に置く。TSV を作り直しても消えない。
+Human decisions are stored in [`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv) so regenerating the TSV never erases them.
 
-作り直しは、原典の帰属を機械の判定で消したり替えたりしない（#1220、#1232 のオーナー裁定 B、2026-12-06）。前の TSV で `Pekko 由来` だった行は、機械の判定が `自分で書いた` でも前の行の判定を引き継ぐ。`自分で書いた` に戻すのは、事実として自筆と確かめた行を人が直すときだけである。ファイルに表示つきのヘッダーがある行は、`表示のハッシュ` をそのヘッダーから取り、`原典ファイル` と `第三者の表示` は前の行のまま残す。前の行が無ければ、機械の判定がそのヘッダーの表示になるときだけ機械の判定を使い、ならなければ `原典ファイル` を空にする（ハッシュが同じになる別の原典を当てない）。`--apply --manifest` は、同じ式と同じ表示のハッシュのヘッダーを既に持つファイルを描き直さない。TSV を作り直すのは、保留の決定などで人が一覧を直すときで、PR ごとには行わない（#1416）。新しいファイルで、機械の判定が第三者の表示を求めるのに、ヘッダーにその表示が無いときは、`check_changed_origins.py` が `notice-missing <パス>` で落とす。これは帰属が欠けている状態なので、作り直しで表示を外して通すことはしない。解き方は人が決める。原典にその第三者の表示があってファイルがそれを写しているなら、原典のブロックをそのままヘッダーの表示の部分へ足し、作り直す（ハッシュはヘッダーから取り直される）。写していないなら、オーナーに上げ、決定のファイルか一覧の扱いを決めてもらう。スクリプトは機械の判定のあとに重ね、結果を `付けるSPDX` と `決定の出典` に出す。「除外と抑制は人間だけが決める」の原則に合わせ、人の決定が機械の出力に埋もれない形にした。
+Regeneration never removes or replaces upstream attribution via mechanical reclassification (#1220, #1232 owner ruling B, 2026-12-06). Any row previously marked `Pekko 由来` inherits that classification even if mechanical classification outputs `自分で書いた`; reverting to `自分で書いた` requires a human edit after confirming original authorship. For files that already carry a header with notices, `表示のハッシュ` is computed from that header and `原典ファイル` and `第三者の表示` are kept from the previous row. If no previous row exists, mechanical output is used only when it produces the same notice block; otherwise `原典ファイル` is left empty (never substituting a different upstream file with a colliding hash). `--apply --manifest` does not rewrite files that already carry a header with the same SPDX expression and notice hash. TSV regeneration is performed only when humans update the table (such as resolving held decisions), never per PR (#1416). For a newly added file, if mechanical classification requires a third-party notice that is missing from the header, `check_changed_origins.py` fails with `notice-missing <path>`. Because that indicates missing attribution, regeneration must not strip the notice to pass; a human resolves it either by copying the upstream third-party block into the header and regenerating (recomputing the hash from the header) or by escalating to the owner to decide the manifest/decision handling. The script overlays human decisions after mechanical classification and writes the result into `付けるSPDX` and `決定の出典`, enforcing the principle that "only humans decide exclusions and suppressions".
 
-- 列は `対象`、`決定`、`決めた人`、`日付`、`理由`（5 列すべて必須）。`日付` は `YYYY-MM-DD` の実在する日付に限る。`#` で始まる行は読まない（提案を置く場所）。提案の行は `決めた人` を空けておく（`#` を外すだけで決定にならないように。空でなければ止まる。設計レビュー 3 回目の L1 (c)）。
-- `対象` は、リポジトリのルートからの相対パスか、`@要確認`（要確認の行すべて）。
-- `決定` は付ける SPDX の式で、**文法を 3 つの形に固定する**（設計レビュー 3 回目の M2）：`Apache-2.0`、`MIT OR Apache-2.0`、`Apache-2.0 AND <id>`。`<id>` は固定の一覧（`BSD-2-Clause`、`BSD-3-Clause`、`CC0-1.0`、`Unlicense`。`origin_decisions.py` の `EXTERNAL_IDS`）から選ぶ。綴り、空白、大文字小文字、括弧、並びが 1 つでも違えば、行番号を付けて止まる（`Apache-2.0 OR MIT`、`MIT`、`mit or apache-2.0`、`(MIT OR Apache-2.0)`、`GPL-3.0-only` など）。一覧を広げるのは設計の変更である。
-- **`MIT` を含む式は、綴りや並びによらず、すべて MIT として扱う**（`mentions_mit`）。強い根拠の守り、C3、新しいファイルの規則（§3.2）は、この判定で効く。
-- 重ね方：`@要確認` の一括の決定を先に、ファイルごとの決定を後に重ねる（ファイルごとが勝つ）。決定の無い行は、要確認でない Pekko 由来が `Apache-2.0`、それ以外が `保留`。
-- スクリプトが止まる（書き込まない）入力：見出しが違う、列が欠ける、一覧に無いパス、同じパスの決定が 2 つ、`@要確認` の決定が 2 つ、`@要確認` に `Apache-2.0` 以外、強い根拠（移植マーカー、Pekko に触れる `Ported from`、`Mirrors`、原典パス）のある行に `MIT` を含む式、未知の `@` の対象、3 つの形に無い式、形の違う日付、`決めた人` の入った提案の行。
+- Columns: `対象`, `決定`, `決めた人`, `日付`, `理由` (all 5 required). `日付` must be a valid `YYYY-MM-DD` calendar date. Lines starting with `#` are ignored (used for proposals). Proposal lines must leave `決めた人` blank so uncommenting `#` cannot accidentally activate a decision (non-empty fails; design review round 3 L1(c)).
+- `対象`: Either a repository-relative path or `@要確認` (all `要確認` rows).
+- `決定`: The SPDX expression to assign, **restricted to 3 exact grammatical forms** (design review round 3 M2): `Apache-2.0`, `MIT OR Apache-2.0`, or `Apache-2.0 AND <id>`, where `<id>` is drawn from a fixed allowlist (`BSD-2-Clause`, `BSD-3-Clause`, `CC0-1.0`, `Unlicense`; `EXTERNAL_IDS` in `origin_decisions.py`). Any spelling, whitespace, casing, parenthesis, or ordering deviation stops with a line number (for example `Apache-2.0 OR MIT`, `MIT`, `mit or apache-2.0`, `(MIT OR Apache-2.0)`, `GPL-3.0-only`). Expanding the allowlist is a design change.
+- **Any expression containing `MIT` is treated as MIT regardless of spelling or order** (`mentions_mit`), enforcing strong-evidence protection, C3, and the new-file rule (§3.2).
+- Overlay precedence: The bulk `@要確認` decision is applied first, then per-file decisions override it. Rows with no decision default to `Apache-2.0` if non-`要確認` Pekko-derived, and `保留` (held) otherwise.
+- Inputs that halt the script (without writing): wrong header, missing columns, path absent from the table, duplicate path decision, duplicate `@要確認` decision, `@要確認` set to anything other than `Apache-2.0`, any `MIT`-containing expression on a row with strong evidence (port marker, Pekko-referencing `Ported from`, `Mirrors`, upstream path), unknown `@` target, expression outside the 3 forms, invalid date format, or a `#` proposal line with a non-empty `決めた人`.
 
-今の決定：
+Current active decision:
 
-| 行 | 対象 | 決定 | 決めた人 | 中身 |
+| Row | Target (`対象`) | Decision (`決定`) | Decider (`決めた人`) | Summary |
 |:---|:---|:---|:---|:---|
-| 2 | `@要確認` | `Apache-2.0` | オーナー（2026-11-26） | 決定 6.2。要確認は一括で `Apache-2.0` のままにし、1 件ずつは見ない |
+| 2 | `@要確認` | `Apache-2.0` | Owner (2026-11-26) | Decision 6.2: keep all `要確認` rows as `Apache-2.0` in bulk without individual review |
 
-前の版にあった `fast_frequency_sketch.rs` の `Apache-2.0 AND Unlicense` の提案の行（3〜4 行）は、決定 7.1 で消した。
+The proposed `Apache-2.0 AND Unlicense` lines for `fast_frequency_sketch.rs` (rows 3-4 in the previous revision) were removed per Decision 7.1.
 
-**`MIT OR Apache-2.0` へ広げる手順**（候補の照合のあと、または要確認があとで自作と分かったとき）：照合の根拠を書いてファイルごとの行を足し、TSV を作り直し、段 B の手順で付ける（§8.1）。`Apache-2.0` から `MIT OR Apache-2.0` へ広げることは、権利者が後から行える（許諾を足すだけ）。
+**Procedure to expand to `MIT OR Apache-2.0`** (after candidate verification or if a `要確認` file is later confirmed original): Add a per-file row recording the verification rationale, regenerate the TSV, and apply using Stage B (§8.1). Expanding from `Apache-2.0` to `MIT OR Apache-2.0` can be done later by the copyright holder (adding a grant).
 
-**逆向きの直し**：`MIT OR Apache-2.0` から `Apache-2.0` へ狭めても、すでに公開した版への許諾は取り消せない。ただし、**Pekko 由来のファイルに誤って付けた MIT は、もともと有効な許諾ではない**（オーナーが MIT で出せるのは自分の書いた部分だけである）。そのため、Pekko 由来と分かったファイルを `Apache-2.0` へ直すことには意味があり、直す義務もある（設計レビュー 2 回目の H1）。
+**Narrowing in reverse**: Narrowing from `MIT OR Apache-2.0` to `Apache-2.0` does not revoke grants on already-published revisions. However, **an MIT label mistakenly placed on a Pekko-derived file is not a valid grant in the first place** (the owner can only grant MIT on code they authored). Correcting a Pekko-derived file back to `Apache-2.0` is therefore both meaningful and obligatory (design review round 2 H1).
 
-#### 原典ファイルの決め方（ヘッダーへ写す表示の出どころ）
+#### Resolving upstream source files (sources for copied notices)
 
-crates の Pekko 由来の行について、`原典ファイル` を次の順で集める（原典のファイルに実在するものだけ）。
+For Pekko-derived rows under `crates/`, `原典ファイル` is collected in the following priority order (keeping only files that exist in upstream):
 
-1. 本文に書かれた原典のパス（移植マーカーの次の行の `actor-tests/src/test/scala/.../EventStreamSpec.scala` など）
-2. 台帳の id（原典のパス）
-3. `Mirrors` の行を先に、本文の `org.apache.pekko.<pkg>.<Type>` が指す型のファイル（パッケージのディレクトリで絞る）
-4. `Mirrors` の行の `` `Type` `` / `` `Type.member` ``（パッケージを書いていないもの。原典の宣言が 6 件以下の名前）
-5. 判定の根拠（原典同名、型名、`Type.method`）が指すファイル
+1. Upstream paths cited in the body (such as `actor-tests/src/test/scala/.../EventStreamSpec.scala` on the line after a port marker)
+2. Ledger IDs (upstream paths)
+3. Type files referenced by `org.apache.pekko.<pkg>.<Type>` (checking `Mirrors` lines first, filtered by package directory)
+4. Unqualified `` `Type` `` / `` `Type.member` `` on `Mirrors` lines (for names with <= 6 upstream declarations)
+5. Files referenced by the classification evidence (same filename, type name, `Type.method`)
 
-Pekko 由来 295 件のうち 210 件で決まり、85 件は決まらない（76 件は要確認。§3.1 の既定の表示を使う）。原典ファイルの数は、1 件が 191 件、2〜5 件が 18 件、11 件が 1 件（`executor_value.rs`）。
+Out of 295 Pekko-derived files, 210 resolve to upstream files and 85 do not (76 of which are `要確認`; these use the default notice in §3.1). Among the 210 resolved files, 191 map to 1 upstream file, 18 map to 2-5 files, and 1 (`executor_value.rs`) maps to 11 files.
 
-#### 既知の限界
+#### Known limitations
 
-- 判定はファイル単位で、原典のどの部分を写したかまでは見ていない。Pekko 由来のファイルにも、Rust 向けに書き直した部分が混ざる。どこまでが移植かはファイルごとに人が確かめる必要がある（この確認は別 issue にする）。
-- 原典同名（材料 6）は弱い。名称が一致しない移植は拾えない（`status_ask_future.rs` がその例）。だから「自分で書いた」は、照合を通るまで `保留` にする。
-- 自分で書いた 55 件は「どの材料にも当たらなかった」ことの結果で、「原典を一切見ずに書いた」ことの証明ではない。
+- Classification is file-level and does not track which hunks were copied. Pekko-derived files also contain Rust-specific rewrites; determining exact boundaries per file requires human review (tracked in a separate issue).
+- Same upstream filename (signal 6) is weak and misses ports whose filenames differ (`status_ask_future.rs` is one example). That is why files classified as original stay `保留` until verified.
+- The 55 original files are simply those that matched no signal, not a proof that they were written without consulting upstream.
 
-### 3.4 ツール仕様（`tools/license-headers/license_headers.py`）
+### 3.4 Tool specification (`tools/license-headers/license_headers.py`)
 
-既存の `tools/license-headers/apply_ported_headers.py`（および `_test.py`）は移植ファイル専用だったため、方針 C の 2 種ヘッダー対応に合わせて **`tools/license-headers/license_headers.py`**（および `license_headers_test.py`）へ改名・改修する（`main` 未マージのため互換性破壊なし）。Python 標準ライブラリのみで実装する。
+Because the previous `tools/license-headers/apply_ported_headers.py` (and `_test.py`) only supported ported files, rename and replace it with **`tools/license-headers/license_headers.py`** (and `license_headers_test.py`) to support Policy C's two header kinds (not merged to `main`, so no breaking change). Implement using only the Python standard library.
 
-#### 3.4.1 走査対象
+#### 3.4.1 Scan targets
 
-- 対象の集合は **`git ls-files`** で決める（設計レビュー 2 回目の L7）。手元と CI で同じ集合になり、追跡していないファイルは入らない。ファイルシステムを歩かないので、`crates/` の下に `pekko` や `target` という名前のディレクトリがあっても、黙って飛ばさない。
-- SPDX を求める（C1〜C4）のは、追跡している `crates/**/*.rs` のすべて。
-- 一覧との照合（C5）は、TSV の全 433 行（`crates` 350、`other` 83）。
+- Determine the target set via **`git ls-files`** (design review round 2 L7). Local runs and CI inspect the exact same file set, excluding untracked files. Because it does not walk the filesystem, subdirectories named `pekko` or `target` under `crates/` are never silently skipped.
+- SPDX enforcement (C1-C4) covers all tracked `crates/**/*.rs` files.
+- Manifest verification (C5) covers all 433 TSV rows (350 `crates`, 83 `other`).
 
-#### 3.4.2 CLI モード
+#### 3.4.2 CLI modes
 
-`--manifest` は §3.3 の TSV（12 列）を読む。ツールが使う列は `path`、`走査範囲`、`付けるSPDX`、`原典ファイル`、`第三者の表示`、`表示のハッシュ`。`判定` と `要確認` は読まない（人の決定を重ねた結果が `付けるSPDX` にある）。原典の表示を写すモードは、原典の git（`--pekko`、既定は `PEKKO_REPO`）を読む。
+`--manifest` reads the 12-column TSV from §3.3. The tool uses `path`, `走査範囲`, `付けるSPDX`, `原典ファイル`, `第三者の表示`, and `表示のハッシュ`, ignoring `判定` and `要確認` (the post-decision result is in `付けるSPDX`). Modes that copy upstream notices read upstream git via `--pekko` (defaulting to `PEKKO_REPO`).
 
-| モード | 動作 | 終了コード |
+| Mode | Behavior | Exit code |
 |:---|:---|:---|
-| 既定（引数なし、dry-run） | 全 `crates/**/*.rs` のヘッダー状態（`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`）を集計表示。書き込みなし | 0 |
-| `--apply --manifest <path.tsv>` | `走査範囲 = crates` の行だけを書く。`付けるSPDX` が `Apache-2.0` か外部の式なら種別 1（原典の表示を写す、§3.1）、`MIT OR Apache-2.0` なら種別 2、`保留` なら書かない。まず全件を事前検証（§7.1 I6：`crates` の行の集合と実ファイルの集合が完全一致、重複なし、`付けるSPDX` の値が既知、UTF-8 読取可、種別衝突・未知 SPDX なし、`原典ファイル` が原典の git にあり読める、写す行が 100 文字以内）し、すべて通った場合のみ未適用ファイルへヘッダーを書き込む | 成功 0 / 検証失敗 1（書き込み 0 件） |
-| `--apply --kind {pekko\|original} <path...>` | 指定した個別ファイル（新規移植・新規自作ファイル等）に該当ヘッダーを冪等適用。`pekko` は `--source <原典のパス>` を 1 つ以上とり、その表示を写す（無ければ §3.1 の既定の表示）。既に別種別や未知 SPDX がある場合、本文に `SPDX-License-Identifier:` がある場合、`original` なのに C3 のマーカーがある場合、`original` なのに決定のファイルにそのパスの `MIT OR Apache-2.0` の行が無い場合（§3.2。新しいファイルはまず `pekko` で付ける）は、書き換えずにエラー（L3） | 成功 0 / 失敗 1 |
-| `--remove` | マニフェストやマーカーを見ず、`crates/**/*.rs` のうちツール管理のライセンスヘッダーブロックを持つ全ファイルからヘッダーを除去する（F4 解消）。決定のファイルで許した外部のヘッダー（M3）は消さずに飛ばし、パスを一覧に出す。それ以外の未知形式の SPDX ブロックは誤削除を防ぐためエラーで止める（事前検証で Fail-first） | 成功 0 / 失敗 1 |
-| `--check` | `crates/**/*.rs` の全ファイルに対し C1〜C4 を検証する（一覧を使わない簡易の検査） | 全合格 0 / 違反あり 1 |
-| `--list`（どのモードにも付けられる） | ファイルごとの状態を出す。`--apply` と `--remove` では、**書き込んだ後の本文**で状態を出す（旧 `apply_ported_headers.py` は書き込む前の本文で出していた。PR #215 の CodeRabbit の指摘。旧ツールは段 2 で消す） | − |
-| `--check --manifest <path.tsv>`（**CI はこれを使う**。M1） | C1〜C4 に加えて C5（一覧との照合）と C6（写した表示）を、TSV の全 433 行と、TSV に無い新しい `crates/**/*.rs` のすべてに効かせる。C5 の原典の要らない部分は、判定スクリプトの `origin_decisions.manifest_errors` を使う（§3.4.4）。`保留` の行は、SPDX が無いときだけ合格（`held` と数える）。違反は種別・パス・修正コマンド例を出す | 全合格 0 / 違反あり 1 |
+| Default (no args, dry-run) | Summarizes header states (`apache`, `dual`, `external`, `missing`, `invalid`, `conflict`) across all `crates/**/*.rs`. Writes nothing | 0 |
+| `--apply --manifest <path.tsv>` | Writes only rows with `走査範囲 = crates`. Applies Kind 1 (copied upstream notice, §3.1) for `Apache-2.0` or external expressions, Kind 2 for `MIT OR Apache-2.0`, and skips `保留`. Pre-validates all files first (§7.1 I6: `crates` row set equals tracked files, no duplicates, known `付けるSPDX` values, valid UTF-8, no kind conflict or unknown SPDX, all `原典ファイル` readable in upstream git, all copied lines <= 100 chars) and writes only if every check passes | 0 on success / 1 on validation failure (0 files written) |
+| `--apply --kind {pekko\|original} <path...>` | Idempotently applies the requested header to specific files (such as newly ported or original files). `pekko` accepts one or more `--source <upstream-path>` flags to copy notices (falling back to §3.1 default notice if omitted). Refuses without modifying if another kind or unknown SPDX is present, if `SPDX-License-Identifier:` appears in the body, if `original` is requested on a file with a C3 marker, or if `original` is requested without a `MIT OR Apache-2.0` row in the decisions file (§3.2; new files start as `pekko`) (L3) | 0 on success / 1 on error |
+| `--remove` | Removes tool-managed license header blocks from all `crates/**/*.rs` without consulting the manifest or markers (fixes F4). Skips external headers allowed by the decisions file (M3) and lists their paths. Halts with an error on unrecognized SPDX blocks to prevent accidental deletion (fail-first pre-validation) | 0 on success / 1 on error |
+| `--check` | Runs C1-C4 on all `crates/**/*.rs` (lightweight check without manifest) | 0 if all pass / 1 on violation |
+| `--list` (composable with any mode) | Prints per-file status. For `--apply` and `--remove`, reports status on the **post-write content** (legacy `apply_ported_headers.py` reported pre-write content, flagged by CodeRabbit on PR #215; legacy tool is deleted in step 2) | - |
+| `--check --manifest <path.tsv>` (**used in CI**, M1) | Runs C1-C4 plus C5 (manifest check) and C6 (copied notices) across all 433 TSV rows and all new `crates/**/*.rs` files not in the TSV. Uses `origin_decisions.manifest_errors` for the upstream-free part of C5 (§3.4.4). `保留` rows pass only when they have no SPDX (counted as `held`). Prints violation kind, path, and fix hint | 0 if all pass / 1 on violation |
 
-#### 3.4.3 文言の完全一致に頼らない構造化ヘッダーブロック認識（F1 の解決）
+#### 3.4.3 Structured header block recognition without exact-byte matching (fixing F1)
 
-前の実装は `text.startswith(insertion)` というバイト完全一致のみに依存していたため、年号の更新（`2022-2026` → `2022-2027`）、[Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218) のファイル固有 `Copyright` 行への変更、空行の誤削除（前レビュー E6）のいずれでも `--remove` が動かず、`--apply` が二重に SPDX を付けてしまった。
+The previous implementation relied on exact byte prefix matching (`text.startswith(insertion)`), so any year update (`2022-2026` -> `2022-2027`), per-file `Copyright` line change for [Issue #218](https://github.com/fraktor-io/fraktor-rs/issues/218), or accidental blank-line deletion (previous review E6) broke `--remove` and caused `--apply` to insert a duplicate SPDX header.
 
-これを解消するため、ヘッダーの解析を**プレフィックス分離＋構造化ブロック認識**に改める。
+To fix this, header parsing uses **prefix separation + structured block recognition**:
 
-1. **改行の厳密分割**：`str.splitlines()` は U+2028 / U+2029 / U+0085 で誤分割するため使わず、`\r\n` と `\n` だけを改行として扱う独自行分割を使う。
-2. **プレフィックス分離（BOM と shebang）**：
-   - 先頭に UTF-8 BOM（`\ufeff`）があれば `bom` として分離する（BOM は出力時に必ず先頭に保持する）。
-   - BOM の直後（1 行目）が `#!` で始まり、その後（空白を除く）が `[` でない場合、その 1 行（末尾改行を含む）を `shebang` として分離する。rustc の判定に合わせた（設計レビュー 2 回目の L3。前の版は `#!/` だけを見ていた。`crates/` には 0 件）。
-     - もし `#!/...` の 1 行だけで改行が無い場合（`crates/` に実在しない境界入力）は、改行補完で往復性が崩れるためエラーとして拒否する。
-3. **ライセンスヘッダーブロックの認識（プレフィックス直後から走査）**：
-   - 先頭行が `^// SPDX-License-Identifier:\s*(.+?)\s*$` に一致しない場合：**ヘッダー無し（`NONE`）**。
-   - 一致した場合、その行から下へ「通常の行コメント（`^//($|[^/!].*)`）」が連続する間を走査する。`///`（外側 doc）、`//!`（内側 doc）、空行、非コメント行に達した時点で走査を止める。
-   - **終端アンカーによる切り止め（E6 対策）**：走査中に次の既知の終端行（トリム後）に達したら、その行で**直ちにブロックを閉じる**：
-     - Pekko 由来アンカー：`// This file has been modified from the Apache Pekko original.`
-     - 自作アンカー：`// at your option. See LICENSE-APACHE and LICENSE-MIT at the repository root.`
-     - **アンカーの行は固定する**（設計レビュー 2 回目の L2）。1 語でも変えると、そのブロックは `UNRECOGNIZED` になり、I6 の fail-first で `--remove` がツリー全体で止まる。文言を変えるときは、旧アンカーを既知の終端行の一覧に残し、旧アンカーのファイルを認識して付け直すテストを足す。
-     - 原典から写した行（§3.1）は `// ` で始まるので、`///` や `//!` で走査が止まることはない。
-     - これにより、人がヘッダー直後の空行を誤って消して `// Ported from Pekko...` と接してしまっていても、アンカー行の直後でヘッダーが終わるため、**既存の出典コメントを絶対に削らない**。
-     - また、ヘッダー内部の `Copyright` 行の年号変更・ファイル固有著作権行の追記・`See LICENSE and NOTICE`（旧版）↔ `See LICENSE-APACHE and NOTICE`（新版）の差があっても、先頭行と終端アンカーで同一のライセンスヘッダーブロックとして認識する。
-   - **区切り空行の消費**：終端アンカー直後の次の行が空行（`\r\n` または `\n` のみ）であれば、ヘッダー付与時に挿入した区切り空行として**ちょうど 1 行だけ**をヘッダー領域に含める（先頭空行が 2 行以上ある元ファイルでも 1 行しか消さないため往復が保たれる）。直後に空行が無く本文が続く場合（空ファイルへの適用結果、または E6 の空行欠落）は 0 行消費とする。
-   - **外部のヘッダー（`EXTERNAL`、M3）**：決定のファイルがそのパスに許した式の SPDX 行で始まるブロック。`--apply` は書き換えず、`--remove` は飛ばして一覧に出し、`--check` は許した式と一致すれば通す。
-   - **未知・破損 SPDX ブロック（`UNRECOGNIZED`）**：先頭行が `// SPDX-License-Identifier:` で始まるのに既知の終端アンカーに到達せず終了した場合（手書きの独自フォーマットや途中で壊れたヘッダー）。この状態では、`--apply` は二重付与を避けてエラー停止、`--remove` は本文誤削除を避けてエラー停止、`--check` は不正フォーマットとして失敗させる。
-4. **挿入時の空行ルール（空ファイル往復の保証）**：
-   - プレフィックス除去後の残り本文 `rest` が空（`rest == ""`）なら `prefix + header + newline`（末尾区切り空行なし）。
-   - `rest != ""` なら `prefix + header + newline + newline + rest`（ヘッダーと本文の間に空行 1 行）。
-   - これにより、空ファイル・空行のみ・先頭空行あり・末尾改行なし・CRLF・BOM・shebang のすべてで `remove(apply(x, k)) == x` がバイト単位で完全に成り立つ。
+1. **Strict newline splitting**: Do not use `str.splitlines()` (which splits on U+2028, U+2029, and U+0085). Split only on `\r\n` and `\n`.
+2. **Prefix separation (BOM and shebang)**:
+   - If the file begins with a UTF-8 BOM (`\ufeff`), separate it as `bom` (always preserved at byte 0 on output).
+   - If line 1 immediately after any BOM starts with `#!` and the first non-whitespace character after `#!` is not `[`, separate that line (including its trailing newline) as `shebang`. This matches `rustc`'s rule (design review round 2 L3; the previous revision only checked `#!/`; 0 files in `crates/`).
+     - Reject a single-line `#!/...` with no trailing newline as an error, because synthesizing a newline would break round-trip equality.
+3. **License header block scan (immediately after prefix)**:
+   - If the first line does not match `^// SPDX-License-Identifier:\s*(.+?)\s*$`: **no header (`NONE`)**.
+   - Otherwise, scan downward while lines are plain line comments (`^//($|[^/!].*)`). Stop immediately at `///` (outer doc), `//!` (inner doc), a blank line, or any non-comment line.
+   - **Closing anchor termination (fixing E6)**: As soon as a trimmed line matches a known closing anchor, **close the block immediately**:
+     - Pekko-derived anchor: `// This file has been modified from the Apache Pekko original.`
+     - Original anchor: `// at your option. See LICENSE-APACHE and LICENSE-MIT at the repository root.`
+     - **Keep anchor wording fixed** (design review round 2 L2). Changing even one word turns existing blocks into `UNRECOGNIZED` and halts `--remove` tree-wide via I6 fail-first. If anchor wording must change, retain the old anchor in the known-anchors list and add tests for reapplying over old anchors.
+     - Copied upstream lines (§3.1) always begin with `// `, so they never trigger `///` or `//!` termination.
+     - Even if someone accidentally deletes the blank line after the header so `// Ported from Pekko...` touches it, scanning stops at the anchor line and **never strips existing attribution comments**.
+     - Year updates, per-file copyright lines, or `See LICENSE and NOTICE` (old) vs. `See LICENSE-APACHE and NOTICE` (new) inside the block are still recognized as the same header block.
+   - **Consuming the separating blank line**: If the line immediately after the closing anchor is blank (`\r\n` or `\n` only), include **exactly 1 blank line** in the header span as the separator inserted at apply time (preserving any additional leading blank lines for exact round-trip). If non-blank body text follows directly (empty-file apply or E6 missing blank line), consume 0 blank lines.
+   - **External header (`EXTERNAL`, M3)**: A block starting with an SPDX expression allowed for that path by the decisions file. `--apply` leaves it untouched, `--remove` skips and lists it, and `--check` accepts it if it matches the allowed expression.
+   - **Unrecognized or malformed SPDX block (`UNRECOGNIZED`)**: Starts with `// SPDX-License-Identifier:` but ends without reaching a known closing anchor (hand-written or truncated header). `--apply` halts to avoid duplication, `--remove` halts to avoid deleting body lines, and `--check` fails as invalid format.
+4. **Insertion blank-line rule (empty-file round-trip guarantee)**:
+   - If the remaining body `rest` after prefix removal is empty (`rest == ""`), emit `prefix + header + newline` (no trailing blank line).
+   - If `rest != ""`, emit `prefix + header + newline + newline + rest` (1 separating blank line).
+   - This guarantees byte-exact `remove(apply(x, k)) == x` for empty files, blank-only files, leading blank lines, missing trailing newlines, CRLF, BOM, and shebangs.
 
-#### 3.4.4 `--check` の検査規則（C1〜C6）
+#### 3.4.4 `--check` validation rules (C1-C6)
 
-`crates/**/*.rs` の各ファイルについて C1〜C4 を、`--manifest` を付けたときは C5 と C6 も検査する。
+Runs C1-C4 on every `crates/**/*.rs` file, plus C5 and C6 when `--manifest` is passed:
 
-- **C1（SPDX 必須・許可式・重複禁止）**：
-  - 構造化ヘッダーブロックが存在し、状態が `UNRECOGNIZED` でないこと。
-  - SPDX 式が決定の文法の 3 つの形（§3.3）のどれかと綴りまで一致すること（設計レビュー 3 回目の M2。`Apache-2.0 OR MIT` などは `spdx-grammar` で落ちる）。`Apache-2.0` 以外の式は、決定のファイルがそのパスに許したときだけ通る（C5）。許しは「パスと式の対」で、ほかのパスには効かない。
-  - 本文（ヘッダー除去後）に `SPDX-License-Identifier:` が再出現しないこと（二重ヘッダー検知）。
-  - 非空本文の前に区切り空行が 1 行あること（E6 の空行欠落も検知）。
-- **C2（種別ごとの必須要素）**：
-  - `Apache-2.0` と外部の式：ブロック内に `Licensed to the Apache Software Foundation (ASF)`（原典の ASF の表示。2 つの形のどちらも、この句で始まる）、`LICENSE-APACHE`、`NOTICE`、および終端アンカー（変更表示 `This file has been modified from the Apache Pekko original.`）が含まれること。
-  - `MIT OR Apache-2.0`：ブロック内に `Copyright`、`LICENSE-APACHE`、`LICENSE-MIT`、および自作終端アンカーが含まれること。
-- **C3（移植マーカーとの矛盾検知・F2 対応）**：
-  - 本文（ヘッダー除去後）の**冒頭 20 行**に、大文字小文字を区別し語境界を見る正規表現 `\b(Ported from|Port of|Checked against) Pekko\b` が一致するか、**本文のどこか**（行の位置によらない）に rustdoc の ``Mirrors `org\.apache\.pekko\.`` が一致するにもかかわらず、SPDX が `MIT` を含む式（`mentions_mit`。綴りによらない）である場合は**失敗（誤分類）**とする。前の版は Mirrors の窓が読み取れなかった（設計レビュー 2 回目の M1）。冒頭 20 行に限ると、20 行より後にだけ Mirrors を持つ 15 件（前の版の 264 件でも、今の 295 件でも 15 件）を取りこぼすので、Mirrors はファイル全体を見る。これで C3 が守るのは Pekko 由来 295 件のうち 128 件になる。
-  - 逆（マーカー無し＋`Apache-2.0`）は正当（実装ファイル・迷うファイルの安全側倒し）として許可する。
-  - C3 だけでは、残りの 167 件（要確認の 116 件をすべて含む）を `MIT OR Apache-2.0` へ書き換えても止められない。それを止めるのが C5 である。
-- **C4（ファイル健全性）**：
-  - UTF-8 として読めること（非 UTF-8 はトレースバックを出さず明示エラーで終了コード 1）。
-  - 改行なし shebang 単独行のような破壊的入力でないこと。
-- **C5（一覧との照合。M1、設計レビュー 3 回目の H1、M1、M2）**：原典の要らない部分は、判定スクリプトの `origin_decisions.manifest_errors` が持つ（テストは `classify_file_origin_test.py` の `ManifestCheck`）。ヘッダーツールはこれを読み込んで使う。
-  - **TSV の手直しを見つける**：TSV の `判定`、`根拠の種類`、`要確認` の列と決定のファイルから、`付けるSPDX` と `決定の出典` を計算し直す（`apply_decisions` は純粋な関数なので、CI に原典は要らない）。食い違えば `manifest-tampered` で落とす。
-  - **TSV にある行**：ファイルの SPDX が、計算し直した `付けるSPDX` と一致すること（`manifest-mismatch`）。`保留` の行は SPDX を持たないこと（`held-has-spdx`）。`走査範囲 = other` の行（ヘッダーを付けない）は、SPDX の行を持たないか、持つなら `付けるSPDX` と一致すること。
-  - **`MIT` を含む式は、決定のファイルにそのパスの行があるときだけ許す**（`mit-without-decision`）。I9 がファイルにも効く。
-  - **TSV に無い新しいファイル**：式は `Apache-2.0` だけ（`new-file-not-apache`。§3.2）。`crates/**/*.rs` は C1〜C4 も通ること。`crates/` の外の新しいファイルは SPDX を求めないが、SPDX の行を持つなら同じ規則に従う。
-  - TSV のパスが作業ツリーに無い（消えた・移った）ときは失敗にし（`manifest-missing-file`）、TSV の作り直しを求める。
-  - **行を消したとき**：既存のファイルの行を TSV から消すと、そのファイルは「新しいファイル」に見える。上の規則で、付けられる式は `Apache-2.0` だけになるので、消しても MIT は通らない（試作 M-c、M-j）。TSV は、PR ごとに作り直して比べる全件の一覧ではなく、保留と人の決定の記録である（#1416）。行の無いファイルと、行はあるが消えた・移ったファイルは、それだけでは落とさない。原典の帰属は、PR が変えた `.rs` ごとに `check_changed_origins.py` が base の版と比べて確かめる（[issue-1416-origin-check.md](./issue-1416-origin-check.md)）。
-- **C6（写した表示。設計レビュー 3 回目の M3、決定 7.2）**：原典の要らない検査で、`--check --manifest` が `Apache-2.0` と外部の式のファイルに効かせる。
-  - TSV の `第三者の表示` にあるラベルのうち、原典のファイル先頭から写すもの（`Copyright 2017 The Netty Project（DnsSettings.scala）` など、`（<原典>.scala）` か `（<原典>.java）` で終わるもの）は、`（` より前の行（`Copyright 2017 The Netty Project`）がヘッダーのブロックに含まれること。本文のコメントに残すもの（`hash-prospector: public domain（Unlicense）`）は、`hash-prospector` を含むコメントがファイルにあること。無ければ `notice-missing <path> <ラベル>` で落ちる。
-  - Lightbend の行と、写したブロック全体：ツールの改修（段 2）で、判定スクリプトが TSV に列 `表示のハッシュ`（写したブロックの行の並びの SHA-256）を足す。C6 は、ヘッダー先頭の 2 行（`// SPDX-License-Identifier: ...` と直後の `//`）と、固定末尾の 5 行（区切りの `//`、`// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE`、`// at the repository root.`、`//`、`// This file has been modified from the Apache Pekko original.`）を除いた部分のハッシュがこの列と一致することを確かめる。年を変えた、ブロックを消した、行を足したのどれでも落ちる（`notice-mismatch <path> expected=<hash> actual=<hash>`）。
-  - テストの案（`license_headers_test.py`）：`dns_settings.rs` に当たる入力で、(1) 適用した直後は合格、(2) Netty のブロックを消すと `notice-missing`、(3) Lightbend の年を `2018-2022` から `2018-2023` に変えると `notice-mismatch`、(4) ヘッダーの外（本文）に Netty の行を書いても合格にならない、(5) 原典のファイルが決まらない行（既定の表示）でも、ASF の表示を消すと落ちる、(6) `fast_frequency_sketch.rs` に当たる入力で、hash-prospector のコメントを消すと落ちる。
+- **C1 (required SPDX, allowed expression, no duplicates)**:
+  - A structured header block exists and is not `UNRECOGNIZED`.
+  - The SPDX expression matches one of the 3 grammatical forms (§3.3) verbatim (design review round 3 M2; forms like `Apache-2.0 OR MIT` fail with `spdx-grammar`). Expressions other than `Apache-2.0` pass only if allowed for that exact path in the decisions file (C5); allowances are scoped per `(path, expression)` pair.
+  - No second `SPDX-License-Identifier:` appears in the stripped body (duplicate header detection).
+  - Non-empty bodies are preceded by 1 separating blank line (catches E6 missing blank line).
+- **C2 (per-kind required elements)**:
+  - `Apache-2.0` and external expressions: block contains `Licensed to the Apache Software Foundation (ASF)` (opening phrase of both upstream ASF forms), `LICENSE-APACHE`, `NOTICE`, and the closing anchor (`This file has been modified from the Apache Pekko original.`).
+  - `MIT OR Apache-2.0`: block contains `Copyright`, `LICENSE-APACHE`, `LICENSE-MIT`, and the original closing anchor.
+- **C3 (port marker contradiction detection, F2)**:
+  - Fails as a misclassification if the stripped body's **first 20 lines** match case-sensitive word-boundary regex `\b(Ported from|Port of|Checked against) Pekko\b`, or **anywhere in the body** (any line) matches rustdoc ``Mirrors `org\.apache\.pekko\.``, while SPDX contains `MIT` (`mentions_mit`, regardless of spelling). The previous revision left the `Mirrors` window unspecified (design review round 2 M1); limiting it to 20 lines missed 15 files that only carry `Mirrors` after line 20 (both in the previous 264 and current 295 Pekko-derived files), so `Mirrors` scans the full file. C3 protects 128 of the 295 Pekko-derived files.
+  - The converse (no marker + `Apache-2.0`) is valid (implementation files and uncertain files defaulted to the safe side).
+  - C3 alone cannot block relabeling the remaining 167 files (including all 116 `要確認` files) to `MIT OR Apache-2.0`; C5 closes that gap.
+- **C4 (file integrity)**:
+  - Valid UTF-8 (non-UTF-8 prints an explicit error with path and exits 1 without a traceback).
+  - Not a destructive boundary input such as a single-line shebang without newline.
+- **C5 (manifest verification, M1, design review round 3 H1, M1, M2)**: The upstream-free portion lives in `origin_decisions.manifest_errors` (tested in `classify_file_origin_test.py` `ManifestCheck`) and is imported by `license_headers.py`.
+  - **Detect manual TSV tampering**: Recomputes `付けるSPDX` and `決定の出典` from the TSV's `判定`, `根拠の種類`, `要確認` columns and the decisions file (`apply_decisions` is a pure function, requiring no upstream checkout in CI). Any mismatch fails with `manifest-tampered`.
+  - **Rows present in the TSV**: File SPDX must match recomputed `付けるSPDX` (`manifest-mismatch`). `保留` rows must carry no SPDX (`held-has-spdx`). Rows with `走査範囲 = other` (no header applied) must either carry no SPDX line or match `付けるSPDX`.
+  - **Expressions containing `MIT` are allowed only when the decisions file has a row for that path** (`mit-without-decision`), enforcing I9 on files too.
+  - **New files absent from the TSV**: Only `Apache-2.0` is allowed (`new-file-not-apache`, §3.2). `crates/**/*.rs` must also pass C1-C4. New files outside `crates/` do not require SPDX, but if they contain one it must obey the same rule.
+  - A TSV path missing from the working tree (deleted/moved) fails (`manifest-missing-file`) and prompts TSV regeneration.
+  - **Row deletion**: Deleting an existing file's row from the TSV makes it appear as a new file, where only `Apache-2.0` is permitted, so deleting a row cannot smuggle MIT (tested by prototypes M-c and M-j). Note: the TSV is a record of held items and human decisions rather than a per-PR regenerated full inventory (#1416), so missing or moved rows alone do not fail; per-PR attribution preservation is checked on changed `.rs` files against the base revision by `check_changed_origins.py` ([issue-1416-origin-check.md](./issue-1416-origin-check.md)).
+- **C6 (copied notices, design review round 3 M3, Decision 7.2)**: Upstream-free check run by `--check --manifest` on `Apache-2.0` and external-expression files.
+  - For each label in `第三者の表示` copied from an upstream file header (labels ending in `（<source>.scala）` or `（<source>.java）`, such as `Copyright 2017 The Netty Project（DnsSettings.scala）`), the text before `（` (`Copyright 2017 The Netty Project`) must appear inside the header block. For notices kept as inline comments (`hash-prospector: public domain（Unlicense）`), a comment containing `hash-prospector` must appear in the file. Missing notices fail with `notice-missing <path> <label>`.
+  - Lightbend line and entire copied block: In step 2 (tool update), the classification script adds column `表示のハッシュ` (SHA-256 of the copied notice lines). C6 verifies that the header slice excluding the top 2 lines (`// SPDX-License-Identifier: ...` and `//`) and fixed 5-line trailer (`//`, `// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE`, `// at the repository root.`, `//`, `// This file has been modified from the Apache Pekko original.`) hashes to that column. Modifying a year, deleting a block, or adding a line fails with `notice-mismatch <path> expected=<hash> actual=<hash>`.
+  - Test plan (`license_headers_test.py`): Using input matching `dns_settings.rs`, verify (1) passes immediately after apply, (2) deleting the Netty block fails with `notice-missing`, (3) changing Lightbend years `2018-2022` -> `2018-2023` fails with `notice-mismatch`, (4) placing the Netty line in the body outside the header does not pass, (5) removing the ASF notice on an unresolved file (default notice) fails, and (6) removing the hash-prospector comment from input matching `fast_frequency_sketch.rs` fails.
 
-### 3.5 前回設計レビュー（`pr215-design-review.md`）全 10 指摘への回答
+### 3.5 Responses to all 10 findings from previous design review (`pr215-design-review.md`)
 
-2 回目のレビューの指摘への答えは §9 にある。
+Responses to round 2 findings are in §9.
 
-| # | 重さ | 指摘の要約 | 本設計での対応 | 扱い |
+| # | Severity | Finding summary | Resolution in this design | Disposition |
 |:---|:---|:---|:---|:---|
-| F1 | 中 | 文言完全一致に依存し、年更新・#218・空行削除（E6）で削除不能・二重付与になる | §3.4.3 の構造化ヘッダーブロック認識（`// SPDX-License-Identifier:` ＋終端アンカー行）に変更。旧版・年号変更・#218 の固有 Copyright 行・空行欠落でも二重付与せず `--remove` で安全に除去できる | 直す |
-| F2 | 中 | `re.IGNORECASE`・語境界なしで `Imported from Pekko` 等を誤検出 | `re.IGNORECASE` を廃止し `\b(Ported from\|Port of\|Checked against) Pekko\b` に変更。否定テスト（`Imported from Pekko`、`Support of Pekko`、`UNSUPPORTED FROM PEKKO`）を追加。さらに分類の正はマニフェスト＋SPDX へ移行 | 直す |
-| F3 | 中 | `LICENSE` 削除で許諾は戻らないのに「可逆」と書いた | §2.3・§8.2 に「`main` マージ後の許諾は取り消せない（Apache-2.0 第 2 条・MIT 恒久許諾）」と明記。可逆範囲（ヘッダー・ツール・未マージ段階）と不可逆範囲（公開許諾）を明確に分けた。2 回目のレビューの H1 で、取り消せなくなるのは push の時点だと直した（§2.3、§8.2） | 直す |
-| F4 | 低〜中 | 適用後にマーカーを書き換えると `--remove` で消えず孤立、`--check` も検出しない | `--remove` はマーカーを見ず全 `crates/**/*.rs` のヘッダーブロックを対象にする。`--check` も全 `crates/**/*.rs` を対象にし、SPDX 欠如・不正・二重・マーカー矛盾をすべて落とす | 直す |
-| F5 | 低 | 設計に不変条件・PBT・Quint 要否・壊しうる入力・影響の節が無い | §7 に不変条件（I1〜I6）、PBT の性質（P1〜P6 と除外集合の扱い）、Quint 不要の根拠、壊しうる入力一覧、影響範囲をすべて独立節として整備した | 直す |
-| F6 | 低 | 手書きヘッダーも `--remove` が消すのに「付けたヘッダーだけ」と書いた | §3.4.2・§7.1 I1・§8.2 で「ツールが認識するライセンスヘッダーブロックは誰が付けたかによらず除去する」と明記し、I1 に前提条件 `not has_header(x)` を付けた | 直す |
-| F7 | 低 | BOM 付きでコンパイル不能、非 UTF-8 でクラッシュ | §3.4.3 で BOM を分離して BOM 直後に挿入・復元（`rustc` でコンパイル可能かつ往復）。非 UTF-8 はパス付きエラーで 1 件も書かず終了コード 1 | 直す |
-| F8 | 低 | 変異テストで生き残った項目（窓 21 行目境界、空行の厳密検証、類似ヘッダー判定） | テストに (1) 21 行目のマーカーは C3 対象外、(2) 適用結果のバイト完全一致、(3) 未知・破損・旧版・空行欠落ヘッダーのテスト、(4) F1/F2/F4 の回帰テストを追加する | 直す |
-| F9 | 低 | `LICENSE` が `pekko/LICENSE` の第三者付録（203〜478 行）を含む説明不足 | §2.1 で `LICENSE-APACHE` を純粋な Apache-2.0 原文 201 行のみに変更し、Pekko 第三者付録（commons-io や PR #205 の `FrequencySketch` 等）の扱い方針を明記した | 直す |
-| F10 | 低 | ヘッダー適用で `docs/goals/issue-105-status-reply.md` 等の行番号参照がずれる | 実測 14 件（`issue-105-status-reply.md` 13 件、`issue-96-supervisor-tree.md` 1 件）を確認。過去のコンパイラ出力・完了記録のスナップショットであり `check-refs` 対象外のため、書き換えずそのまま残す（§7.5） | 採らない（記録として残す） |
+| F1 | Medium | Relied on exact byte match; year updates, #218, or blank-line deletion (E6) broke `--remove` and caused duplicate headers | Replaced with structured block recognition (`// SPDX-License-Identifier:` + closing anchor) in §3.4.3. Safely handles old versions, year edits, #218 per-file Copyright lines, and missing blank lines without duplication | Fix |
+| F2 | Medium | `re.IGNORECASE` without word boundaries falsely matched `Imported from Pekko`, etc. | Removed `re.IGNORECASE` and switched to `\b(Ported from\|Port of\|Checked against) Pekko\b`. Added negative tests (`Imported from Pekko`, `Support of Pekko`, `UNSUPPORTED FROM PEKKO`) and moved classification authority to manifest + SPDX | Fix |
+| F3 | Medium | Claimed deleting `LICENSE` was reversible even though license grants are irrevocable | Documented in §2.3 and §8.2 that published grants are irrevocable (Apache-2.0 §2, perpetual MIT), separating reversible operations (headers, tools, pre-push) from irreversible grants. Round 2 H1 further clarified that irreversibility occurs at push time (§2.3, §8.2) | Fix |
+| F4 | Low-Med | Editing a marker after apply orphaned the header from `--remove` and `--check` | `--remove` and `--check` scan all `crates/**/*.rs` header blocks regardless of markers, catching missing, malformed, duplicate, and conflicting SPDX | Fix |
+| F5 | Low | Design lacked sections on invariants, PBT, Quint necessity, adversarial inputs, and impact | Added standalone §7 covering invariants (I1-I6, now I1-I9), PBT properties (P1-P6 and exclusion set), Quint rationale, adversarial inputs, and impact analysis | Fix |
+| F6 | Low | Stated "removes only applied headers" even though `--remove` also removes hand-written headers | Clarified in §3.4.2, §7.1 I1, and §8.2 that `--remove` removes any recognized tool-managed header block regardless of author, and added precondition `not has_header(x)` to I1 | Fix |
+| F7 | Low | BOM broke compilation; non-UTF-8 crashed with traceback | §3.4.3 separates BOM and inserts/restores headers immediately after BOM (compilable and round-trip). Non-UTF-8 prints path-scoped error and exits 1 with 0 writes | Fix |
+| F8 | Low | Surviving mutants (line-21 boundary, strict blank-line check, lookalike headers) | Added tests for (1) line-21 marker outside C3 window, (2) byte-exact apply output, (3) unknown/malformed/legacy/missing-blank-line headers, and (4) F1/F2/F4 regressions | Fix |
+| F9 | Low | Insufficient explanation of `LICENSE` containing `pekko/LICENSE` third-party appendix (lines 203-478) | §2.1 restricts `LICENSE-APACHE` to the pure 201-line Apache-2.0 text and documents handling of Pekko's third-party appendix (`commons-io`, PR #205 `FrequencySketch`, etc.) | Fix |
+| F10 | Low | Applying headers shifts line numbers cited in `docs/goals/issue-105-status-reply.md`, etc. | Verified 14 references (`issue-105-status-reply.md`: 13, `issue-96-supervisor-tree.md`: 1). They are historical compiler output and completion snapshots outside `check-refs`, so leave them unmodified (§7.5) | Won't fix (keep as historical log) |
 
 ---
 
-## 4. `Cargo.toml` と `package.json` の SPDX 式
+## 4. SPDX expressions in `Cargo.toml` and `package.json`
 
-### 4.1 Pekko 由来を含むクレートの `license` 式：`Apache-2.0` と `Apache-2.0 AND (MIT OR Apache-2.0)` の比較
+### 4.1 Crate `license` expression for mixed Pekko-derived crates: `Apache-2.0` vs. `Apache-2.0 AND (MIT OR Apache-2.0)`
 
-Pekko 由来ファイル（`Apache-2.0` のみ）と自作ファイル（`MIT OR Apache-2.0`）の両方を含むクレート（`fraktor-actor`、`fraktor-testkit`）について、クレート全体の有効ライセンスは両者の論理積：
+For crates containing both Pekko-derived files (`Apache-2.0` only) and original files (`MIT OR Apache-2.0`), namely `fraktor-actor` and `fraktor-testkit`, the effective crate-level license is the conjunction:
 
 \[
 \text{Apache-2.0} \land (\text{MIT} \lor \text{Apache-2.0})
 \]
 
-となる。候補を比較する。
+Comparing candidates:
 
-| 候補 | SPDX 2.1 妥当性 | 論理的正確さ | 評価 |
+| Candidate | SPDX 2.1 valid | Logical accuracy | Assessment |
 |:---|:---:|:---:|:---|
-| `MIT OR Apache-2.0` | 妥当 | **誤り（不可）** | Pekko 由来コードを含むのにクレート全体を MIT 単独で使えると虚偽表示してしまう |
-| `MIT AND Apache-2.0` | 妥当 | **不正確（過剰制限）** | 自作部分は `MIT OR Apache-2.0` なので、利用者が `Apache-2.0` を選べば MIT 条文の同梱は不要。両方の履行を強いるのは誤り |
-| `Apache-2.0 AND (MIT OR Apache-2.0)` | 妥当 | 正しい（冗長） | 構文上も論理上も正しく、吸収律により `Apache-2.0` と同値。成分ごとに式を書く crate もある（`unicode-ident` の `(MIT OR Apache-2.0) AND Unicode-3.0` など）。cargo-about や cargo-deny のような SBOM の道具には MIT の情報が残る。採らなかったのは読みやすさを取った選択で、この式が誤りだからではない（設計レビュー 2 回目の L1。前の版の「簡易監査ツールに混乱を生む」は根拠が無いので消した） |
-| **`Apache-2.0`**（**採用**） | **妥当** | **厳密に同値かつ最小** | 吸収律 \(A \land (B \lor A) \equiv A\) により `Apache-2.0 AND (MIT OR Apache-2.0)` と数学的・法的に完全同値。クレート全体の利用者が満たすべき条件（Apache-2.0 ＋ `NOTICE`）を最も単純かつ誤解なく示す |
+| `MIT OR Apache-2.0` | Valid | **Wrong (forbidden)** | Falsely claims the whole crate can be used under MIT alone despite containing Pekko-derived code |
+| `MIT AND Apache-2.0` | Valid | **Inaccurate (over-restrictive)** | Original files are `MIT OR Apache-2.0`, so users choosing `Apache-2.0` do not need to include MIT terms; forcing both is wrong |
+| `Apache-2.0 AND (MIT OR Apache-2.0)` | Valid | Correct (redundant) | Syntactically and logically valid; equivalent to `Apache-2.0` by absorption. Some crates write per-component expressions (for example `unicode-ident`'s `(MIT OR Apache-2.0) AND Unicode-3.0`), preserving MIT metadata for SBOM tools like `cargo-about` or `cargo-deny`. Not chosen purely for readability, not because it is invalid (design review round 2 L1; removed the unsubstantiated "confuses simple audit tools" claim) |
+| **`Apache-2.0`** (**Adopted**) | **Valid** | **Strictly equivalent and minimal** | By the absorption law \(A \land (B \lor A) \equiv A\), mathematically and legally identical to `Apache-2.0 AND (MIT OR Apache-2.0)`. States crate-level obligations (`Apache-2.0` + `NOTICE`) in the simplest, unambiguous form |
 
-**結論**：Pekko 由来ファイルを含むクレートは **`license = "Apache-2.0"`** を採用する（決定 6.3）。
+**Conclusion**: Crates containing Pekko-derived files adopt **`license = "Apache-2.0"`** (Decision 6.3).
 
-- **要確認の決め方に左右されない**：`license = "Apache-2.0"` が正しいのは、クレートに `Apache-2.0` だけのファイルが 1 件でもあるときである（吸収律の前提）。要確認の扱いがオーナー決定待ちでも、要確認でない Pekko 由来（移植マーカーか `Mirrors`、原典パスの強い根拠があるもの）が `fraktor-actor` に 147 件、`fraktor-testkit` に 32 件ある（§3.3）。オーナーが要確認をすべて「自分で書いた」と決めても前提は崩れず、`Cargo.toml` の式は変わらない。逆に、1 件も無くなる（クレートが全件自作になる）ことはこの一覧では起きない。
-- **自作ファイルが混ざっていることの表し方**：`fraktor-actor` に自作の候補 47 件、`fraktor-testkit` に 8 件が混ざる（段 B の照合の前）が、クレート単位の `license` は「配布物全体として守る条件」を示すので `Apache-2.0` のままとする。自作ファイルが `MIT OR Apache-2.0` で使えることは、各ファイルの SPDX が正である（クレート全体を MIT で使えるとは書かない）。
-- **混在の可視性の補完**：自作ファイルを単独で切り出して利用する場合は `MIT OR Apache-2.0` で使えることが分かるよう、(1) 各 `Cargo.toml` の `license` 行直上にコメントで明記し、(2) `README.md` のライセンス節と (3) 各ファイルの `SPDX-License-Identifier` ヘッダーで明示する。
-- **`license-file` は使わない**：Cargo は標準 SPDX 式で表現できる場合 `license` のみを指定することを推奨しており、`license-file` は併用しない。
-- **将来の第三者コード追加時**：将来、非 Apache-2.0 の条件付き第三者コード（例：Simplified BSD 等）をクレートに取り込む場合は、その時点で、ファイルの SPDX（`Apache-2.0 AND BSD-2-Clause` など）と `Cargo.toml` の `license` 式を変えるかどうかをオーナーが決める（決定 6.3 は `Apache-2.0`。§2.1）。
+- **Independent of how `要確認` is resolved**: `license = "Apache-2.0"` holds as long as a crate contains at least 1 `Apache-2.0`-only file. Even before resolving `要確認`, strong-evidence Pekko-derived files account for 147 files in `fraktor-actor` and 32 in `fraktor-testkit` (§3.3). Even if the owner marked every `要確認` file as original, the crate `Cargo.toml` expression would not change.
+- **Representing mixed original files**: `fraktor-actor` has 47 original candidates and `fraktor-testkit` has 8 (before Stage B verification), but crate-level `license` states obligations for the distributed crate as a whole, so it remains `Apache-2.0`. Individual file SPDX headers are authoritative for `MIT OR Apache-2.0` availability.
+- **Improving visibility of mixed licensing**: To make clear that standalone original files may be used under `MIT OR Apache-2.0`, document it in (1) a comment directly above `license` in each `Cargo.toml`, (2) the `README.md` License section, and (3) each file's `SPDX-License-Identifier` header.
+- **Do not use `license-file`**: Cargo recommends specifying only `license` when a standard SPDX expression suffices.
+- **Future third-party code**: If future non-Apache-2.0 third-party code (such as Simplified BSD) is ported into a crate, the owner will decide at that time whether to update the file SPDX (for example `Apache-2.0 AND BSD-2-Clause`) and crate `Cargo.toml` `license` (Decision 6.3 keeps `Apache-2.0`, §2.1).
 
-### 4.2 各マニフェストの設定一覧
+### 4.2 Manifest configuration summary
 
-| マニフェスト | 現在の `license` | 新しい `license` | 根拠 |
+| Manifest | Current `license` | New `license` | Rationale |
 |:---|:---|:---|:---|
-| `Cargo.toml`（ルート仮想ワークスペース） | なし（`[package]` なし） | なしのまま | クレートごとに構成（Pekko 混在か完全自作か）が異なるため、各パッケージの `Cargo.toml` で明示する |
-| `crates/fraktor-actor/Cargo.toml` | 未設定 | `"Apache-2.0"` | 線引き一覧（§3.3）の実測で、297 件のうち Pekko 由来 250 件（要確認 103 件を含む）と自作の候補 47 件の混在。吸収律より `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`。直上コメントで自作ファイルが `MIT OR Apache-2.0` である旨を補足 |
-| `crates/fraktor-testkit/Cargo.toml` | 未設定 | `"Apache-2.0"` | 同 53 件のうち Pekko 由来 45 件（要確認 13 件を含む）と自作の候補 8 件の混在。上と同じ理由 |
-| `tools/syn-check/Cargo.toml` | 未設定 | `"MIT OR Apache-2.0"` | 全 33 ファイルが完全自作（Pekko 由来 0 件を実測済み）。段 B で設定する（旧 `*-lint` が自作かを確かめてから。L1） |
-| `package.json` | `"Apache-2.0"` | `"Apache-2.0"`（維持） | `private: true`（npm 非公開、CI 用 `aislop` 実行のみ）。リポジトリ全体の有効ライセンスは同じく吸収律により `Apache-2.0` であり整合する |
+| `Cargo.toml` (root virtual workspace) | None (no `[package]`) | Unchanged | Crates differ (mixed Pekko-derived vs. fully original), so each package `Cargo.toml` declares its own |
+| `crates/fraktor-actor/Cargo.toml` | Unset | `"Apache-2.0"` | §3.3 shows 250 Pekko-derived (including 103 `要確認`) + 47 original candidates out of 297 files. By absorption, `Apache-2.0 AND (MIT OR Apache-2.0) == Apache-2.0`. Comment above notes original files are `MIT OR Apache-2.0` |
+| `crates/fraktor-testkit/Cargo.toml` | Unset | `"Apache-2.0"` | 45 Pekko-derived (including 13 `要確認`) + 8 original candidates out of 53 files. Same rationale |
+| `tools/syn-check/Cargo.toml` | Unset | `"MIT OR Apache-2.0"` | All 33 files are fully original (0 Pekko-derived). Set in Stage B (after confirming legacy `*-lint` origin, L1) |
+| `package.json` | `"Apache-2.0"` | `"Apache-2.0"` (unchanged) | `private: true` (not published to npm; CI `aislop` runner only). Matches effective repository-wide `Apache-2.0` |
 
-### 4.3 依存 crate のライセンス
+### 4.3 Dependency crate licenses
 
-この節は、このリポジトリが依存する crate と、そのライセンスを記録する。#234 の段 0（[Issue #248](https://github.com/fraktor-io/fraktor-rs/issues/248)、`fraktor-actor` の kernel を `no_std` で build できるようにする段）で足す依存を、段 0 のプルリクエストより前にここへ記録する。案は #234 の設計（[`issue-234-multithread-executor.md`](./issue-234-multithread-executor.md) の §7.4）にある。
+This section records crate dependencies and their licenses. Dependencies added in #234 Stage 0 ([Issue #248](https://github.com/fraktor-io/fraktor-rs/issues/248), enabling `no_std` builds for `fraktor-actor` kernel) are recorded here ahead of the Stage 0 PR (proposed in [`issue-234-multithread-executor.md`](./issue-234-multithread-executor.md) §7.4).
 
-| crate | 版 | 使う段 | ライセンス | 使い方 |
+| Crate | Version | Stage / Issue | License | Usage |
 |:---|:---|:---|:---|:---|
-| `portable-atomic` | 1.15.0（段 0 で確定する） | 段 0 | Apache-2.0 OR MIT | kernel の原子操作（C1） |
-| `portable-atomic-util` | 0.2.8（段 0 で確定する） | 段 0 | Apache-2.0 OR MIT | CAS の無い target での `Arc`（C3） |
-| `critical-section` | 1.2.0 | 段 0 | MIT OR Apache-2.0 | 推移的な依存。直接には依存せず、`portable-atomic` の `critical-section` の機能を通して入る。CAS の無い target で原子操作を critical section で代わりに行うための土台になる（C1） |
-| `hdrhistogram` | 7.6.0 | #183 | MIT/Apache-2.0 | `fraktor-testkit` の metrics の値の分布の記録。Gil Tene の HdrHistogram の Rust 移植であり、原典が使う Java 版と記録・件数・最小・最大・百分位の意味論が対応する。既定の機能は外す（`default-features = false`） |
-| `libc` | 0.2.191 | #183 | MIT OR Apache-2.0 | `fraktor-testkit` の metrics で、unix でのファイルディスクリプタの上限（`getrlimit(RLIMIT_NOFILE)`）を取るために使う。unix 限定の依存である |
-| `byteorder` | 1.5.0 | #183 | Unlicense OR MIT | 推移的な依存。直接には依存せず、`hdrhistogram` を通して入る。`hdrhistogram` がヒストグラムの直列化でバイト順の変換を行うための土台になる |
-| `num-traits` | 0.2.19 | #183 | MIT OR Apache-2.0 | 推移的な依存。直接には依存せず、`hdrhistogram` を通して入る。`hdrhistogram` が数値型を一般的に扱うためのトレイトになる |
-| `autocfg` | 1.5.1 | #183 | Apache-2.0 OR MIT | 推移的な依存。直接には依存せず、`hdrhistogram` が依存する `num-traits` の build 依存として入る。`num-traits` の build 時にコンパイラの機能を検出するための土台になる |
-| `regex-lite` | 0.1.9 | #723 | MIT OR Apache-2.0 | `fraktor-testkit` の `EventFilter::pattern` の正規表現。原典の `pattern` は `scala.util.matching.Regex`（`java.util.regex`）の `findFirstIn` で部分一致を探し、`Regex::is_match` も部分一致を探す。依存の crate を持たない。`\w` などの文字クラスと、大文字小文字を区別しない照合は ASCII だけを見るため、`java.util.regex` の既定（`UNICODE_CHARACTER_CLASS` なし）と同じ側に立つ。`fraktor-testkit` は std の crate で、既定の機能（`std`、`string`）のまま使う |
+| `portable-atomic` | 1.15.0 (finalized in Stage 0) | Stage 0 | Apache-2.0 OR MIT | Kernel atomic operations (C1) |
+| `portable-atomic-util` | 0.2.8 (finalized in Stage 0) | Stage 0 | Apache-2.0 OR MIT | `Arc` on targets without CAS (C3) |
+| `critical-section` | 1.2.0 | Stage 0 | MIT OR Apache-2.0 | Transitive dependency pulled in via `portable-atomic`'s `critical-section` feature; provides critical-section fallback for atomics on non-CAS targets (C1) |
+| `hdrhistogram` | 7.6.0 | #183 | MIT/Apache-2.0 | Metric value distribution recording in `fraktor-testkit`; Rust port of Gil Tene's HdrHistogram matching upstream Java recording, count, min, max, and percentile semantics (`default-features = false`) |
+| `libc` | 0.2.191 | #183 | MIT OR Apache-2.0 | Unix-only dependency in `fraktor-testkit` metrics to query file descriptor limit via `getrlimit(RLIMIT_NOFILE)` |
+| `byteorder` | 1.5.0 | #183 | Unlicense OR MIT | Transitive dependency via `hdrhistogram` for endianness conversion during histogram serialization |
+| `num-traits` | 0.2.19 | #183 | MIT OR Apache-2.0 | Transitive dependency via `hdrhistogram` providing generic numeric traits |
+| `autocfg` | 1.5.1 | #183 | Apache-2.0 OR MIT | Transitive build dependency via `num-traits` (under `hdrhistogram`) for compiler feature detection |
+| `regex-lite` | 0.1.9 | #723 | MIT OR Apache-2.0 | Regular expressions for `EventFilter::pattern` in `fraktor-testkit`. Matches partial-match semantics of upstream `scala.util.matching.Regex` (`java.util.regex`) `findFirstIn` via `Regex::is_match`. Zero dependencies. ASCII-only character classes (`\w`, etc.) and case-insensitive matching align with `java.util.regex` defaults (without `UNICODE_CHARACTER_CLASS`). Used with default features (`std`, `string`) in `fraktor-testkit` |
 
-- ライセンスは、どちらも crates.io に公開された crate の `Cargo.toml` の `license` の欄で確かめた（`portable-atomic` 1.15.0、`portable-atomic-util` 0.2.8。どちらも `license = "Apache-2.0 OR MIT"`）。
-- 版は、#234 の設計の §7.4 に書かれていなかったため、この記録を書いた時点の最新の安定版を書いた。実際に使う版は段 0 で確定する。段 0 のプルリクエストでは、`cargo metadata` でライセンスを確かめ直し、使う版がこの記録と違う場合は、この節も合わせて直す。
-- `critical-section` は、段 0 の担当が `cargo metadata` で確かめた推移的な依存である。`portable-atomic` の `critical-section` の機能を有効にすると入る（`portable-atomic` 1.15.0 の `Cargo.toml` では `critical-section = { version = "1", optional = true }` で、その機能がこの依存を有効にする）。入る版は 1.2.0 で、ライセンスは `MIT OR Apache-2.0` である（crates.io に公開された `critical-section` 1.2.0 の `Cargo.toml` の `license` の欄でも確かめた）。
-- `portable-atomic` 1.15.0 と `portable-atomic-util` 0.2.8 の版とライセンスは、段 0 の担当が `cargo metadata` で確かめ、この記録と一致している。
-- `hdrhistogram` 7.6.0 と `libc` 0.2.191 の版とライセンスは、#183 の担当が `cargo metadata` で確かめた（`hdrhistogram` は `license = "MIT/Apache-2.0"`、`libc` は `license = "MIT OR Apache-2.0"`）。どちらも #183 で追加した直接依存は `fraktor-testkit` のみであり、`fraktor-actor` の no_std には触らない（`libc` については、Linux の既定構成では `fraktor-actor` も `getrandom` 経由で推移的に依存する。ここで言うのは #183 が追加した直接依存の範囲である）。
-- `byteorder` 1.5.0、`num-traits` 0.2.19、`autocfg` 1.5.1 の版とライセンスは、#299 の担当が `cargo metadata` で確かめた（`byteorder` は `license = "Unlicense OR MIT"`、`num-traits` は `license = "MIT OR Apache-2.0"`、`autocfg` は `license = "Apache-2.0 OR MIT"`）。いずれも `hdrhistogram` の推移的な依存であり（`byteorder` と `num-traits` は `hdrhistogram` の直接の依存、`autocfg` は `num-traits` の build 依存）、このリポジトリからは直接には依存しない。
-- `regex-lite` 0.1.9 の版とライセンスは、#723 の担当が crates.io から取った `regex-lite-0.1.9.crate` の `Cargo.toml` で確かめた（`license = "MIT OR Apache-2.0"`、`[dependencies]` なし）。Cargo.lock の `checksum` は、その `.crate` の SHA-256 である。
+- Licenses for `portable-atomic` 1.15.0 and `portable-atomic-util` 0.2.8 were verified from their published `Cargo.toml` on crates.io (`license = "Apache-2.0 OR MIT"`).
+- Because #234 §7.4 did not pin versions, the latest stable versions at writing time were recorded; the Stage 0 PR re-verifies licenses via `cargo metadata` and updates this section if versions differ.
+- `critical-section` 1.2.0 (`MIT OR Apache-2.0`) was verified via `cargo metadata` and crates.io `Cargo.toml` by the Stage 0 implementer (`portable-atomic` 1.15.0 declares `critical-section = { version = "1", optional = true }`).
+- `portable-atomic` 1.15.0 and `portable-atomic-util` 0.2.8 versions and licenses were confirmed via `cargo metadata` in Stage 0 and match this table.
+- `hdrhistogram` 7.6.0 (`MIT/Apache-2.0`) and `libc` 0.2.191 (`MIT OR Apache-2.0`) were verified via `cargo metadata` in #183. Both are direct dependencies only of `fraktor-testkit` and do not affect `fraktor-actor` `no_std` (on default Linux targets, `fraktor-actor` pulls `libc` transitively via `getrandom`; this notes only direct dependencies added in #183).
+- `byteorder` 1.5.0 (`Unlicense OR MIT`), `num-traits` 0.2.19 (`MIT OR Apache-2.0`), and `autocfg` 1.5.1 (`Apache-2.0 OR MIT`) were verified via `cargo metadata` in #299 as transitive dependencies of `hdrhistogram` (`byteorder` and `num-traits` directly, `autocfg` as a build dependency of `num-traits`).
+- `regex-lite` 0.1.9 (`MIT OR Apache-2.0`, no `[dependencies]`) was verified in #723 from `regex-lite-0.1.9.crate`'s `Cargo.toml`, with `Cargo.lock` `checksum` matching the `.crate` SHA-256.
 
 ---
 
-## 5. CI への組み込み（`--check`）
+## 5. CI integration (`--check`)
 
-### 5.1 組み込み先ジョブとステップ位置
+### 5.1 Target job and step placement
 
-- `.github/workflows/main-pr-ci.yml` は `.github/workflows/ci.yml` を `workflow_call` で呼び出し、`jobs.check` の成功（および最終ステップ `syn_checker` の成功）を必須チェック `Fraktor CI Gate` でゲートしている。
-- したがって、`.github/workflows/ci.yml` の `jobs.check` に次を反映すれば、すべての PR と `main` push で必須検査になる。
-  1. `python tests` ステップのテスト対象を `tools/license-headers/license_headers_test.py` に更新する（ユニットテスト＋seed 固定 PBT を毎回実行）。あわせて、この設計のコミットで足した判定スクリプトのテスト `tools/license-headers/classify_file_origin_test.py` も足す（このコミットでは `ci.yml` を変えないので、今は手で流す）。
-  2. `Pekko baseline` ステップの直後（`check:aislop`・`cargo test` より前）に、次のステップを追加する：
+- `.github/workflows/main-pr-ci.yml` calls `.github/workflows/ci.yml` via `workflow_call` and gates the required `Fraktor CI Gate` check on `jobs.check` (and final step `syn_checker`).
+- Updating `jobs.check` in `.github/workflows/ci.yml` makes this mandatory for every PR and `main` push:
+  1. Update the `python tests` step to run `tools/license-headers/license_headers_test.py` (unit tests + fixed-seed PBT) and add `tools/license-headers/classify_file_origin_test.py` (run manually until `ci.yml` is updated).
+  2. Insert the following step immediately after `Pekko baseline` (before `check:aislop` and `cargo test`):
 
 ```yaml
       - name: License headers
         run: uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
 ```
 
-- **配置の理由**：Python 標準ライブラリのみで 1 秒未満で完了するため、SPDX ヘッダーの付け忘れを Rust のビルドや `aislop` を待たずに Fail-first で落とせる。
+- **Why this position**: Pure Python standard library execution finishes in under 1 second, failing fast on missing SPDX headers before Rust builds or `aislop`.
 
-### 5.2 新規ファイルに SPDX が無い PR が落ちる仕組みと失敗時出力
+### 5.2 How PRs missing SPDX fail and diagnostic output
 
-- `--check` は `crates/**/*.rs` の全ファイルを走査するため、新しい `.rs` ファイル（テスト・実装・フィクスチャ問わず）が 1 件でも SPDX ヘッダー無しで追加されると、終了コード 1 で `License headers` ステップが失敗し、`Fraktor CI Gate` も落ちる。
-- 失敗時の出力例（開発者・ワーカーがすぐ直せる案内を添える）：
+- Because `--check` scans every `crates/**/*.rs` file, adding any new `.rs` file (implementation, test, or fixture) without an SPDX header exits 1, failing `License headers` and `Fraktor CI Gate`.
+- Example failure output (with actionable fix hint):
 
 ```text
 checked: 351  apache: 295  dual: 0  held: 55  missing: 1  errors: 1
@@ -758,255 +760,254 @@ ERROR missing-spdx crates/fraktor-actor/src/kernel/new_feature.rs
 Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko <path>`
 ```
 
-- 移植マーカーや `Mirrors \`org.apache.pekko.` があるのに `MIT OR Apache-2.0` を付けた場合も `ERROR origin-conflict <path>` で終了コード 1 を返す。
-- 一覧にあるファイルの SPDX が `付けるSPDX` と違う場合（決定のファイルに行を足さずに付け替えた場合）は `ERROR manifest-mismatch <path> expected=<付けるSPDX> actual=<SPDX>` で終了コード 1 を返す（C5）。
-- TSV の `付けるSPDX` か `決定の出典` が決定のファイルから計算し直した値と違う場合は `ERROR manifest-tampered`、`MIT` を含む式を決定の行なしに付けた場合は `ERROR mit-without-decision`、新しいファイルに `Apache-2.0` 以外を付けた場合は `ERROR new-file-not-apache`、3 つの形に無い式は `ERROR spdx-grammar`、写した表示が欠けたか変わった場合は `ERROR notice-missing` / `ERROR notice-mismatch` で、終了コード 1 を返す（C5、C6）。
+- Applying `MIT OR Apache-2.0` to a file with a port marker or `Mirrors \`org.apache.pekko.` exits 1 with `ERROR origin-conflict <path>`.
+- Changing a manifest-listed file's SPDX without a decision row exits 1 with `ERROR manifest-mismatch <path> expected=<付けるSPDX> actual=<SPDX>` (C5).
+- Other exit-1 errors (C5, C6): `ERROR manifest-tampered` (recomputed `付けるSPDX` or `決定の出典` differs from TSV), `ERROR mit-without-decision` (`MIT` expression without a decision row), `ERROR new-file-not-apache` (new file with non-`Apache-2.0` SPDX), `ERROR spdx-grammar` (expression outside the 3 allowed forms), and `ERROR notice-missing` / `ERROR notice-mismatch` (missing or modified copied notice).
 
 ---
 
-## 6. 新しく移植するときの手順（`fraktor-migration-intake` スキル追記案）
+## 6. Procedure for new ports (proposed addition to `fraktor-migration-intake` skill)
 
-※設計レビュー通過前のため、`~/.orca/bots/fraktor-rs/skills/fraktor-migration-intake/SKILL.md` 本体はまだ変更しない。以下を「設計の独立レビュー」または「ケース0件の土台」の次の節として追加する案とする。
+Note: Pending design review approval, `<skills-dir>/fraktor-migration-intake/SKILL.md` is not modified yet. The following section is proposed to be inserted after "Independent design review" or "Zero-case baseline":
 
 ```markdown
-## ライセンスヘッダーと第三者帰属（方針 C + (a)）
+## License headers and third-party attribution (Policy C + (a))
 
-- `crates/**/*.rs` に追加するすべての Rust ファイルの先頭に `SPDX-License-Identifier` ヘッダーを付ける。ヘッダーが無い PR は CI（`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）で落ちる。
-- **新しいファイルは、自分で書いたものも含めて、まず `Apache-2.0` で付ける。** `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <原典のパス> <path>` で付与できる。原典のファイル先頭の表示（ASF、Lightbend、第三者の著作権表示）が原文どおり入る。原典を参照していないファイルは `--source` を省く（既定の表示）。
-- **`MIT OR Apache-2.0` は、決定のファイル（`docs/design/issue-206-origin-decisions.tsv`）の行からしか生まれない。** 新しいファイルに `MIT` を含む式を書くと、CI が `mit-without-decision` で落とす。自作の部分を `MIT OR Apache-2.0` へ広げるのは、あとからオーナーが決定のファイルで行う（許諾を足すのは後からできる。逆はできない）。自作と思うファイルは、パスと理由を PR 本文と報告に書いてオーナーへ上げる。
-- **迷うファイルは安全側（Pekko 由来＝`Apache-2.0`）に倒す。** `MIT OR Apache-2.0` は、公開リポジトリのブランチへ push した時点で取り消せなくなる（`main` へのマージを待たない）ので、迷うものを自作の側に倒さない。
-- 移植元の原典ファイルが `pekko/LICENSE` の第三者付録（203 行目以降：Unlicense、BSD、Caffeine、commons-io 等）に該当する場合は、該当の著作権表示と第三者ライセンス条文を落とさず保持し、設計レビューと PR 本文に明記する。SPDX に第三者のライセンスを足すか、`Cargo.toml` の `license` を変えるかは、オーナーに頼む（決定のファイルの式は `Apache-2.0 AND <id>` の形だけ。許可の一覧に足すのは人だけ）。
-- **原典の名前を引いて書いたテストと実装は「迷う」に入れる**（Pekko の型・メソッドを `Type.method` で引く、「corresponding to」「the ported」と書く、など）。
-- `--kind pekko` で付けるファイルには、``Mirrors `org.apache.pekko.…` `` か移植マーカーを 1 行入れる。C3 が将来の付け替えも止められるようにするため。
-- **push の前に、次の 2 つを流す。** CI は push の後に走るので、CI で落ちても公開はもう起きている。
-  1. `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`（0 で終わること）
-  2. `uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py`（0 で終わること。base から変えた crates の `.rs` について、既存のファイルはヘッダーの原典の表示を消したり替えたりしていないこと、新しいファイルは分類スクリプトが求める第三者の表示を持つこと。原典は `PEKKO_REPO` か `pekko/`）。どちらも `scripts/check_fast_gates.sh` の license の段が流す。落ちて、表示を替える正当な理由（原典の付け替えなど）があるときは、例外を足さず、レビュー担当経由でオーナーに上げて決めてもらう
-- 実装ワーカーを起動する作業仕様には、「新規作成した `crates/**/*.rs` に `Apache-2.0` のライセンスヘッダーを付け、push の前に `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` を通すこと（自作と思うファイルは報告に書く。`MIT` を含む式は書かない）」を含める。
+- Add an `SPDX-License-Identifier` header at the top of every Rust file added under `crates/**/*.rs`. PRs missing headers fail CI (`tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`).
+- **Start every new file with `Apache-2.0`, including original code.** Run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` to copy upstream file-top notices (ASF, Lightbend, and third-party copyrights) verbatim. Omit `--source` for files with no upstream reference (uses default notice).
+- **`MIT OR Apache-2.0` can only originate from a row in the decisions file (`docs/design/issue-206-origin-decisions.tsv`).** Writing an expression containing `MIT` in a new file fails CI with `mit-without-decision`. Expanding original files to `MIT OR Apache-2.0` is done later by the owner in the decisions file (grants can be widened later, not revoked). List paths and reasons for files believed to be original in the PR body and report.
+- **Default uncertain files to the safe side (Pekko-derived, `Apache-2.0`).** `MIT OR Apache-2.0` becomes irrevocable the moment it is pushed to any branch of the public repository (before merging to `main`), so never default uncertain files to original.
+- If the upstream source file is covered by `pekko/LICENSE`'s third-party appendix (line 203 onward: Unlicense, BSD, Caffeine, commons-io, etc.), retain all copyright notices and license texts intact and note them in design review and the PR body. Ask the owner whether to add the third-party license to SPDX or update `Cargo.toml` `license` (decision expressions allow only `Apache-2.0 AND <id>`, and only humans expand the allowlist).
+- **Treat tests and implementations referencing upstream names as uncertain** (citing Pekko `Type.method`, writing `corresponding to` or `the ported`, etc.).
+- Include a ``Mirrors `org.apache.pekko.…` `` line or port marker in files applied with `--kind pekko` so C3 also blocks future accidental relabeling.
+- **Run both checks before pushing** (CI runs after push, when publication has already occurred):
+  1. `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` (must exit 0).
+  2. `uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py` (must exit 0; verifies changed `.rs` files under `crates/` keep all base upstream notices and new files include required third-party notices, reading upstream from `PEKKO_REPO` or `pekko/`). Both run in the `license` stage of `scripts/check_fast_gates.sh`. If a legitimate reason exists to change notices (such as upstream re-attribution), do not add an exception; escalate to the owner through review.
+- Include the following requirement in implementation worker briefs: "Add `Apache-2.0` license headers to every newly created `crates/**/*.rs` file and verify `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` passes before pushing (list any original-file candidates in the report; do not write expressions containing `MIT`)."
 ```
 
 ---
 
-## 7. 不変条件・PBT・Quint 要否・壊しうる入力・影響範囲
+## 7. Invariants, PBT, Quint necessity, adversarial inputs, and impact
 
-### 7.1 守る不変条件
+### 7.1 Invariants
 
-変換関数 `apply(text, kind)`、`remove(text)`、`check_file(text)`（いずれもファイル内容の純粋関数）および CLI 全体について、以下を守る。
+For the pure file-content functions `apply(text, kind)`, `remove(text)`, `check_file(text)`, and the CLI as a whole:
 
-| 番号 | 不変条件 |
+| ID | Invariant |
 |:---|:---|
-| I1 | **往復性**：ヘッダーを持たず（`parse_header(x).state == NONE`）、かつ「改行を含まない shebang 単独 1 行」でない任意の UTF-8 文字列 `x` と任意の `k ∈ {pekko, original}` に対し、**`apply(x, k)` が成功するなら** `remove(apply(x, k)) == x`。`apply` が断る入力（I3。本文に SPDX がある、`original` なのに C3 のマーカーがある）は I1 の対象外で、I3 と拒否のテストで確かめる（PR #215 の CodeRabbit の指摘）（バイト単位完全一致、BOM・CRLF・先頭空行・末尾改行有無を保持）。 |
-| I2 | **冪等性**：ヘッダーを持たないか、`k` と同じ種別のヘッダーを持つ入力で、`apply(x, k)` が成功するなら `apply(apply(x, k), k) == apply(x, k)`。別の種別のヘッダーを持つ入力は I3 で扱う。 |
-| I3 | **種別衝突・未知 SPDX の拒否**：既に異なる種別のヘッダーを持つ、または `UNRECOGNIZED` な SPDX ブロックを持つ入力に対する `apply` は例外／エラーを返し、入力を 1 バイトも変更しない（二重付与も無断上書きもしない）。本文に `SPDX-License-Identifier:` があるとき（C1 の再出現）と、`original` なのに C3 のマーカーがあるときも、`apply` が断る（L3）。 |
-| I4 | **マーカー判定の位置不変性**：ヘッダーの適用前後で、本文に対する移植マーカー判定 `has_pekko_marker(strip_body(x))` の結果が変わらない（マーカーが元の 20 行目にあっても適用後に窓の外へ落ちない）。 |
-| I5 | **非完全一致ヘッダーの安全な除去と本文非破壊**：先頭行が `// SPDX-License-Identifier:` で既知の終端アンカーを持つヘッダーブロックは、内部の年号・`Copyright` 行・`LICENSE` 参照文言が変わっていても、直後の区切り空行が欠けていても（E6）、`remove` はヘッダーブロックのみを除去し、直後の出典コメントや本文を 1 バイトも削らない。例外が 1 つある：区切りの空行が消え、しかも本文が空行で始まるときは、本文の先頭の空行 1 行を区切りとみなして消す（L4。内容としては害が無い）。 |
-| I6 | **Fail-first の原子性**：`--apply --manifest` および `--remove` は、全対象ファイルの読み込みと検証（マニフェストの `走査範囲 = crates` の行と `crates/**/*.rs` の集合が完全一致、`付けるSPDX` が既知の値、UTF-8 妥当性・種別衝突なし・未知 SPDX なし）を終えてから書き込みを開始する。1 件でも検証に失敗したら 1 ファイルも書き換えない。 |
-| I7 | **保留の不可侵**：`--apply --manifest` は、`付けるSPDX` が `保留` の行のファイルを 1 バイトも書き換えない。`--check --manifest` は、`保留` の行が SPDX を持てば失敗にする。 |
-| I8 | **一覧の件数との一致**：`--apply --manifest` の事前検証が数える件数は §3.3 と一致する（段 A で `crates` の行 350、`Apache-2.0` 295、`保留` 55、`MIT OR Apache-2.0` 0）。ずれたら（ファイルが増減した、TSV が古い）適用せずに止まる。 |
-| I9 | **MIT はファイルごとの人の決定からしか生まれない**：`付けるSPDX = MIT OR Apache-2.0` になるのは、決定のファイルにそのパスの行があるときだけである（`@要確認` の一括の決定は `Apache-2.0` しか持てない）。強い根拠のある行に `MIT` を含む決定があれば、判定スクリプトが止まる。**ファイルにも効かせる**（設計レビュー 3 回目の H1）：`MIT` を含む SPDX をファイルに書けるのは、決定のファイルにそのパスの行があるときだけで、新しいファイルは `Apache-2.0` だけ（C5）。TSV の手直しは、決定のファイルから計算し直して見つける。試作 M-b、M-c、M-f、M-j、M-k が落ちることを `classify_file_origin_test.py` の `ManifestCheck` で確かめる。 |
+| I1 | **Round-trip**: For any UTF-8 string `x` without a header (`parse_header(x).state == NONE`) and not a "single-line shebang without newline", and any `k ∈ {pekko, original}`, **if `apply(x, k)` succeeds**, then `remove(apply(x, k)) == x` (byte-exact, preserving BOM, CRLF, leading blank lines, and trailing newline presence). Inputs rejected by `apply` (I3: SPDX in body, or `original` with a C3 marker) fall outside I1 and are verified by I3 and rejection tests (PR #215 CodeRabbit finding). |
+| I2 | **Idempotence**: For inputs with no header or a header of the same kind `k`, if `apply(x, k)` succeeds, then `apply(apply(x, k), k) == apply(x, k)`. Inputs with a different header kind are handled by I3. |
+| I3 | **Reject kind conflicts and unknown SPDX**: `apply` on an input with a different kind or `UNRECOGNIZED` SPDX block raises an error without changing 1 byte (never duplicates or silently overwrites). `apply` also rejects inputs where `SPDX-License-Identifier:` appears in the body (C1 duplicate) or `original` is requested with a C3 marker (L3). |
+| I4 | **Position invariance of marker detection**: `has_pekko_marker(strip_body(x))` yields the same result before and after applying a header (a marker on original line 20 does not fall outside the 20-line window after header insertion). |
+| I5 | **Safe non-exact removal without body loss**: For any header block starting with `// SPDX-License-Identifier:` and ending at a known closing anchor, even if years, `Copyright` lines, `LICENSE` references, or the separating blank line (E6) changed, `remove` strips only the header block and preserves every byte of subsequent attribution comments and body. One benign exception: if the separating blank line was deleted and the body itself starts with a blank line, `remove` consumes 1 leading blank line as the separator (L4). |
+| I6 | **Fail-first atomicity**: `--apply --manifest` and `--remove` read and validate all target files before writing anything (`走査範囲 = crates` rows equal tracked `crates/**/*.rs`, valid `付けるSPDX`, valid UTF-8, no kind conflict, no unknown SPDX). If any single file fails validation, 0 files are modified. |
+| I7 | **Immutability of held files**: `--apply --manifest` never modifies a byte of any row with `付けるSPDX = 保留`. `--check --manifest` fails if any `保留` row carries an SPDX header. |
+| I8 | **Manifest count consistency**: Pre-validation counts in `--apply --manifest` match §3.3 (Stage A: 350 `crates` rows, 295 `Apache-2.0`, 55 `保留`, 0 `MIT OR Apache-2.0`). Any mismatch (added/deleted files or stale TSV) halts before writing. |
+| I9 | **MIT only from per-file human decisions**: `付けるSPDX = MIT OR Apache-2.0` arises only when the decisions file has a row for that exact path (`@要確認` only accepts `Apache-2.0`). Any `MIT`-containing decision on a strong-evidence row halts the classification script. **Also enforced on files** (design review round 3 H1): a file may carry `MIT` in SPDX only if the decisions file lists that path, and new files may carry `Apache-2.0` only (C5). Manual TSV edits are caught by recomputing from the decisions file. Prototypes M-b, M-c, M-f, M-j, and M-k are verified to fail in `classify_file_origin_test.py` `ManifestCheck`. |
 
-### 7.2 PBT の性質と除外集合
+### 7.2 PBT properties and exclusion set
 
-`tools/license-headers/license_headers_test.py` 内に、外部依存を増やさない seed 固定のランダム生成テスト（標準ライブラリ `random.Random(seed)` で最低 5,000 ケース／テスト、任意で `hypothesis` でも再現可能な純粋関数構造）を組み込む。入力生成には ASCII・日本語・BOM（`\ufeff`）・shebang（`#!/...`）・`#![...]`・`//!`・`///`・CRLF・LF・混在改行・空ファイル・先頭空行・末尾改行なし・U+2028/U+2029・移植マーカー（1 行目／20 行目／21 行目／偽陽性語）・ヘッダー断片を混ぜる。
+`tools/license-headers/license_headers_test.py` embeds fixed-seed randomized tests using only Python's standard library (`random.Random(seed)`, at least 5,000 cases per property, structured as pure functions reproducible under `hypothesis`). Generators mix ASCII, Japanese text, UTF-8 BOM (`\ufeff`), shebang (`#!/...`), `#![...]`, `//!`, `///`, CRLF, LF, mixed newlines, empty files, leading blank lines, missing trailing newlines, U+2028/U+2029, port markers (line 1, line 20, line 21, false-positive phrases), and header fragments.
 
-| 性質 | 内容 |
+| Property | Specification |
 |:---|:---|
-| P1（往復） | `parse_header(x).state == NONE` かつ「改行なし shebang 単独 1 行」でない `x` で、`apply(x, k)` が成功するものに対し、`remove(apply(x, k)) == x`。生成器は断られる入力も混ぜ、その割合を出す（断られる入力ばかりで P1 が空振りしないことを確かめる）。 |
-| P2（除外集合の安全保証） | 除外集合（改行を含まない `#!/...` のみの 1 行入力）に対しては、`apply` と `check` が必ずエラーを返し、サイレントな破損や不整合な変換を行わない。 |
-| P3（冪等） | `apply(x, k)` が成功して `y` を返すとき、`apply(y, k) == y`。 |
-| P4（種別衝突拒否） | `apply(x, pekko)` の結果に対し `apply(..., original)` は必ずエラー。逆も同様。 |
-| P5（検査との整合） | `apply(x, k)` の結果 `y` は、`k == original` かつ `has_pekko_marker(x)` の矛盾ケースおよび本文に既存 `SPDX-License-Identifier:` を含むケースを除き、`check_file(y)` が常に合格する。また `remove(y)` は常に `check_file` で不合格になる。 |
-| P6（改変ヘッダーの非破壊除去） | 任意の本文 `body`（`// Ported from Pekko` 始まりや `//!` 始まりを含む）の前に、年号・Copyright 行・区切り空行有無を変えた既知アンカー付きヘッダーを前置した入力 `y` に対し、`remove(y)` は `body` を 1 バイトも欠損させず、`apply(y, same_kind)` は二重に SPDX を付けない。 |
+| P1 (Round-trip) | For `x` with `parse_header(x).state == NONE` and not a single-line shebang without newline, whenever `apply(x, k)` succeeds, `remove(apply(x, k)) == x`. The generator also produces rejected inputs and reports their share so P1 never passes vacuously. |
+| P2 (Exclusion set safety) | On the exclusion set (single-line `#!/...` without newline), both `apply` and `check` always return an error and never corrupt or inconsistently transform the input. |
+| P3 (Idempotence) | Whenever `apply(x, k)` succeeds with `y`, `apply(y, k) == y`. |
+| P4 (Kind conflict rejection) | `apply(apply(x, pekko), original)` always errors, and vice versa. |
+| P5 (Check consistency) | `y = apply(x, k)` always passes `check_file(y)` except for contradictory cases (`k == original` with `has_pekko_marker(x)` or existing `SPDX-License-Identifier:` in body). `remove(y)` always fails `check_file`. |
+| P6 (Non-destructive removal of mutated headers) | Prepending a known-anchor header with mutated years, Copyright lines, or blank-line presence before any body `body` (including bodies starting with `// Ported from Pekko` or `//!`) produces `y` where `remove(y)` loses 0 bytes of `body` and `apply(y, same_kind)` never duplicates SPDX. |
 
-### 7.3 Quint の要否
+### 7.3 Quint necessity
 
-- **不要**（前レビュー F5 でも不要と合意済み）。
-- 根拠：本ツールは各ファイルに対して独立に動く純粋なテキスト変換であり、並行処理・ロック・キュー・再試行・再開・反復上限・複数アクター間の相互作用を持たない。ファイル単位の状態は `{NONE, APACHE, DUAL, EXTERNAL, UNRECOGNIZED}` の 5 値のみであり（段 A から段 B への移り変わりは、人が決定のファイルに行を足して TSV を作り直す一方向の手順で、ツールの状態遷移ではない）、単体テストと PBT で網羅的に検証できる。
+- **Not needed** (agreed in previous review F5).
+- Rationale: This tool performs independent pure text transformations per file with no concurrency, locks, queues, retries, restarts, loop bounds, or multi-actor interaction. Per-file state has only 5 values (`{NONE, APACHE, DUAL, EXTERNAL, UNRECOGNIZED}`), and transitioning from Stage A to Stage B is a one-way human procedure (adding decision rows and regenerating the TSV), not a tool state machine. Unit tests and PBT cover it exhaustively.
 
-### 7.4 壊しうる入力の一覧
+### 7.4 Adversarial inputs
 
-| 入力 | 起きうる問題 | 本設計での対処 |
+| Input | Potential failure | Mitigation in this design |
 |:---|:---|:---|
-| **CRLF（`\r\n`）および混在改行** | 読み書き時の改行正規化で往復が壊れる | `open(..., encoding="utf-8", newline="")` で変換なし読み書き。ファイルに `\r\n` が含まれるなら挿入ヘッダーも `\r\n`、無ければ `\n`。本文の改行は一切変えない |
-| **UTF-8 BOM（`\xef\xbb\xbf`）** | BOM の前にコメントが入ると `rustc` が `unknown start of token: \u{feff}` で失敗（前レビュー E3） | BOM をプレフィックスとして分離し、BOM の**直後**にヘッダーを挿入・認識・除去する（コンパイル可かつバイト往復） |
-| **shebang（`#!/...`）** | 1 行目の前にコメントが入るとスクリプトとして実行不能 | 1 行目が `#!` で始まり、その後（空白を除く）が `[` でない場合のみ shebang として分離し（rustc と同じ判定。L3）、2 行目からヘッダーを挿入・認識・除去する。改行なし shebang 単独 1 行はエラーで拒否（P2） |
-| **`#![...]` 内側属性・`//!` インナードキュメント** | ヘッダーと結合して属性や rustdoc が壊れる、または `--remove` が `//!` を誤削除する | 通常の `//` コメント＋空行 1 行を前に置くのは Rust 文法・`rustdoc`・`syn-check`・`rustfmt` いずれも合法（`crates/` の `//!` 263 件で検証）。ブロック認識は `///`・`//!` で即終了するため誤削除しない |
-| **既存の SPDX（正常・旧版・年号変更・#218 固有 Copyright・空行欠落・未知式・二重 SPDX）** | 完全一致のみだと二重付与・削除不能（F1 / E1 / E6） | 構造化ヘッダーブロック認識＋終端アンカー（§3.4.3）。未知式・終端欠落はエラー停止。本文中の 2 つ目の `SPDX-License-Identifier:` は `--check` で二重ヘッダーとして落とす |
-| **原典の表示の写し（§3.1）** | 原典のファイル先頭の書式（`/* */`、` * ` の字下げ、`//` の行、ブロックの間の空行）を写し損なうと原文でなくなる。100 文字を超える行は rustfmt の `wrap_comments` が折り返す | 写し方を §3.1 に固定し、判定スクリプトの `leading_blocks` と同じ関数をツールが使う。適用の後に、写した行が原典の行と一致することをテストで確かめる。100 文字を超える行が出るなら適用を断る |
-| **決定のファイルの誤り**（列の欠け、一覧に無いパス、二重の決定、強い根拠への MIT） | 人の決定が黙って捨てられる、または MIT が誤って付く | 判定スクリプトが行番号つきで止まり、TSV を書かない（§3.3 の「人の決定」） |
-| **生成ファイル・テストフィクスチャ・正本写し** | 生成物や行番号依存テストやハッシュ固定ファイルを壊す | 走査は `crates/**/*.rs`（`target/` 除外）に限定。現状 `crates/` に生成ファイル・`build.rs` は 0 件。`tools/syn-check/tests/`（254 件）と `scripts/aislop-check-bootstrap.mjs` は対象外。暗黙の `@generated` 自動スキップは抜け道になるため入れない |
-| **非 UTF-8 バイト列** | `UnicodeDecodeError` のトレースバックで途中停止（前レビュー E7） | 事前読み込み段階で捕捉し、ファイルパス付きエラーを出して 1 件も書かず終了コード 1 |
-| **Unicode 改行（U+2028 / U+2029 / U+0085）** | Python の `str.splitlines()` がこれらで分割し行番号・ブロック境界がずれる | `splitlines()` を使わず `\r\n` / `\n` のみで分割する |
-| **空ファイル・空行のみ・先頭空行あり・末尾改行なし** | 区切り空行の過不足で `remove(apply(x)) != x` になる | 空本文なら区切り空行なし、非空本文なら区切り空行ちょうど 1 行を追加・除去する（§3.4.3） |
-| **偽陽性マーカー（`Imported from Pekko` 等）・21 行目境界・マーカー改変** | 誤検出（F2）、境界漏れ（F8）、ヘッダー孤立（F4） | 大文字小文字区別＋語境界 `\b`、本文冒頭 20 行厳密窓、`--remove` と `--check` はマーカー有無に依存せず全ファイル走査 |
-| **線引きのスクリプトとヘッダーツールのマーカー定義の食い違い** | `classify_file_origin.py` の移植マーカーは、現状 `apply_ported_headers.py` と同じ旧定義（大文字小文字を区別せず、語の境界を見ない）。ツールだけ厳密にすると、一覧の判定とツールの C3 がずれる | ツール改修（§8.1 の 2）で、`classify_file_origin.py` が `license_headers.py` のマーカー判定（`\b(Ported from\|Port of\|Checked against) Pekko\b`）を読み込んで使うようにし、TSV を作り直す。作り直した TSV の件数（移植マーカー 52）と、`--check --manifest` の結果が §3.3 と一致することを確かめる。ずれた行はオーナーへ上げる。今の TSV（433 行）は旧定義で作ったが、この版の実測で、旧定義と厳密な定義の結果は `crates/` で同じ 52 件である |
+| **CRLF (`\r\n`) and mixed newlines** | Newline normalization breaks round-trip | Read and write with `open(..., encoding="utf-8", newline="")`. Use `\r\n` for inserted header if file contains `\r\n`, else `\n`. Never alter body newlines |
+| **UTF-8 BOM (`\xef\xbb\xbf`)** | Comment before BOM causes `rustc` `unknown start of token: \u{feff}` (previous review E3) | Separate BOM as prefix and insert, recognize, and remove headers immediately after BOM (compilable and byte round-trip) |
+| **shebang (`#!/...`)** | Comment before line 1 breaks script execution | Separate line 1 as shebang only when it starts with `#!` and the first non-whitespace char after `#!` is not `[` (matching `rustc`, L3); operate starting on line 2. Reject single-line shebang without newline (P2) |
+| **`#![...]` inner attributes and `//!` inner docs** | Header merges with attributes/rustdoc or `--remove` deletes `//!` | Plain `//` comments + 1 blank line before `#![...]` / `//!` is valid in Rust, `rustdoc`, `syn-check`, and `rustfmt` (verified across 263 `//!` files in `crates/`). Block scan stops at `///` and `//!` |
+| **Existing SPDX (valid, legacy, year-edited, #218 Copyright, missing blank line, unknown expression, duplicate SPDX)** | Exact-match logic duplicates headers or fails to remove (F1 / E1 / E6) | Structured block recognition + closing anchor (§3.4.3). Unknown expression or missing anchor halts with error. Second `SPDX-License-Identifier:` in body fails `--check` |
+| **Copied upstream notices (§3.1)** | Mis-formatting (`/* */`, ` * ` indentation, `//` lines, blank lines) breaks verbatim fidelity; lines > 100 chars get wrapped by `rustfmt` `wrap_comments` | Fix formatting rules in §3.1 and reuse `leading_blocks` from the classification script. Verify copied lines match upstream in tests. Refuse apply if any copied line exceeds 100 chars |
+| **Malformed decisions file** (missing columns, unknown path, duplicate row, MIT on strong evidence) | Silently drops human decisions or misapplies MIT | Classification script halts with line number and writes nothing (§3.3 "Human decisions") |
+| **Generated files, test fixtures, canonical copies** | Breaks generated outputs, line-sensitive tests, or hash-pinned scripts | Restrict scanning to `crates/**/*.rs` (excluding `target/`). Currently 0 generated files or `build.rs` in `crates/`. `tools/syn-check/tests/` (254 files) and `scripts/aislop-check-bootstrap.mjs` are excluded. No implicit `@generated` skip (avoids loopholes) |
+| **Non-UTF-8 bytes** | Crashes mid-run with `UnicodeDecodeError` traceback (previous review E7) | Catch during pre-read phase, print error with path, exit 1 with 0 writes |
+| **Unicode newlines (U+2028 / U+2029 / U+0085)** | Python `str.splitlines()` splits on them, shifting line numbers and block boundaries | Never call `splitlines()`; split strictly on `\r\n` and `\n` |
+| **Empty file, blank-only, leading blank lines, no trailing newline** | Extra or missing blank line breaks `remove(apply(x)) == x` | Emit/consume 0 separating blank lines for empty body and exactly 1 for non-empty body (§3.4.3) |
+| **False-positive markers (`Imported from Pekko`, etc.), line-21 boundary, edited markers** | False positives (F2), boundary miss (F8), orphaned header (F4) | Case-sensitive `\b` regex, strict 20-line body window, marker-independent full scan for `--remove` and `--check` |
+| **Marker-definition drift between classification script and header tool** | `classify_file_origin.py` currently uses `apply_ported_headers.py`'s legacy marker regex (case-insensitive, no `\b`); tightening only the tool causes drift between TSV and C3 | In step 2 (§8.1), have `classify_file_origin.py` import the strict marker regex (`\b(Ported from\|Port of\|Checked against) Pekko\b`) from `license_headers.py`, regenerate the TSV, and verify counts (52 port markers) and `--check --manifest` match §3.3. Escalate any differing row to the owner. On the current tree, legacy and strict definitions match the exact same 52 files under `crates/` |
 
-### 7.5 上流・保存済みデータ・公開 API・守りの仕組みへの影響
+### 7.5 Impact on upstream, persisted data, public API, and guardrails
 
-- **上流（`pekko/`）**：影響なし（変更しない）。
-- **公開 API・実行時挙動**：`crates/**/*.rs` への行コメント追加と `Cargo.toml` のメタデータ `license` 追加のみ。Rust の公開型・シグネチャ・実行時動作は変わらない。
-- **保存済みデータ・台帳（`ledger/nodes.yaml`）**：台帳はファイルパスのみを保持し行番号を持たないため、`pekko_baseline` / `relocate_nodes` / `report_ledger_1to1` への影響なし。
-- **守りの仕組み**：
-  - `cargo fmt`（stable / nightly）：ヘッダー行は最大 81 文字（`comment_width = 100` 以内）のため整形差分なし。
-  - `syn-check`：`//` 行コメントは AST にも `rustdoc`（`///`/`//!`）ブロックにも影響しない。
-  - `aislop`：`crates/` の非テスト実装ファイルの行数は、既に `scripts/aislop-accepted.json` で受容済みの `executor_value.rs`（1,767 行）を除くと最大 622 行（`frequency_list_value.rs`）。Pekko 由来のヘッダーは最大 31 行（区切りの空行を含む）なので、`complexity/file-too-large` 閾値（1,100 行超）に新規到達するファイルは 0 件。
-  - `docs/goals/` 内の行番号参照：`crates/.../*.rs:行` の参照は全 15 件（`docs/goals/issue-105-status-reply.md` 13 件、`docs/goals/issue-96-supervisor-tree.md` 1 件、`docs/design/issue-207-unhandled.md` 1 件）が、Pekko 由来のファイルで 16〜31 行、自作のファイルで 7 行ずれる。いずれも過去コミット時点のコンパイラ出力や調査ログの記録であり `check-refs` の検査対象外であるため、過去の記録として書き換えずに残す（F10）。
+- **Upstream (`pekko/`)**: None (unmodified).
+- **Public API and runtime behavior**: Only adds line comments to `crates/**/*.rs` and `license` metadata to `Cargo.toml`. No change to public Rust types, signatures, or runtime behavior.
+- **Persisted data and ledger (`ledger/nodes.yaml`)**: Ledger stores file paths only (no line numbers), so `pekko_baseline`, `relocate_nodes`, and `report_ledger_1to1` are unaffected.
+- **Guardrails**:
+  - `cargo fmt` (stable / nightly): Max header line length is 81 chars (within `comment_width = 100`), producing 0 formatting diffs.
+  - `syn-check`: Plain `//` comments do not affect AST or `rustdoc` (`///`/`//!`) blocks.
+  - `aislop`: Excluding `executor_value.rs` (1,767 lines, already accepted in `scripts/aislop-accepted.json`), the longest non-test implementation file under `crates/` is `frequency_list_value.rs` (622 lines). Adding at most 31 lines (including blank separator) causes 0 files to cross the `complexity/file-too-large` threshold (> 1,100 lines).
+  - Line-number references under `docs/goals/`: All 15 `crates/.../*.rs:<line>` references (`docs/goals/issue-105-status-reply.md`: 13, `docs/goals/issue-96-supervisor-tree.md`: 1, `docs/design/issue-207-unhandled.md`: 1) shift by 16-31 lines (Pekko-derived) or 7 lines (original). Because they are historical compiler outputs and investigation logs outside `check-refs`, keep them unchanged (F10).
 
 ---
 
-## 8. 適用の順番と元に戻し方
+## 8. Rollout sequence and rollback
 
-### 8.1 適用の順番
+### 8.1 Rollout sequence
 
-**公開リポジトリのブランチへ push した時点で、その版は公開される**（§2.3）。マージを待たない。だから、段の切れ目は「push してよいか」で決める。段 A は `Apache-2.0` だけを公開し、段 B で初めて `MIT OR Apache-2.0` を公開する（決定 6.1）。
+**A revision becomes public as soon as it is pushed to any branch of the public repository** (§2.3), before merge. Stage boundaries are therefore defined by what is safe to push: Stage A publishes `Apache-2.0` only; Stage B publishes `MIT OR Apache-2.0` (Decision 6.1).
 
-| 順 | 作業 | 完了条件（ゲート） |
+| Step | Work | Exit gate |
 |:---:|:---|:---|
-| 0 | **設計の独立レビュー**（3 回目は済み。いまは変わった点の再レビュー） | 実装に関わっていない Claude Opus（`claude-opus-5-5`）が本設計をレビューし、全指摘を「直す／別件／採らない」で処理完了（3 回目の処理は §10） |
-| 1 | **線引き一覧と決定の確定** | この設計のコミットで、TSV（433 行）、判定スクリプト、決定のファイル（要確認は一括で `Apache-2.0`、決定 6.2）、候補の一覧を置いた。ゲートは、TSV が判定スクリプトと決定のファイルから作り直せて、バイト単位で一致すること |
-| 2 | **ツール改修と検証** | `tools/license-headers/license_headers.py` と `license_headers_test.py`（F1〜F8・PBT、§3.1 の原典の表示の写し、C5、C6（`表示のハッシュ` の列を含む）、外部のヘッダー、L3 の断り、I6〜I9 のテストを含む）を実装し、旧 `apply_ported_headers.*` を削除。`classify_file_origin.py` を新しいマーカー定義にそろえて TSV を作り直し、§3.3 の件数と一致を確かめる（§7.4 の最終行）。テスト全件合格 |
-| A | **段 A：`Apache-2.0` だけを付けて push する** | 中身：`LICENSE` の削除、`LICENSE-APACHE`（201 行）、`NOTICE`（原典 74 行全文に加え、`pekko/LICENSE` の hash-prospector の節（272〜299 行）と Caffeine の節（303〜305 行）を原文どおり写す）、段 A の `README.md`（§2.5）、各 `Cargo.toml` の `license = "Apache-2.0"`、`fast_frequency_sketch.rs` のコメントを原典 334〜336 行の文面に直す、85 件の「既知の例外」の一覧（[`issue-206-known-exceptions.md`](./issue-206-known-exceptions.md)。年と著作権者は未確認と書く）、`--apply --manifest` で `付けるSPDX = Apache-2.0` の 295 件にヘッダー（保留の 55 件は書き換えない）、CI の `License headers`（`--check --manifest`。保留は SPDX が無い限り `held` で合格）。ゲート：`--check --manifest` が `held 55` で 0、`cargo test` / `clippy` / `fmt` / `syn-check` / `aislop` / 全 Python テスト / 台帳検査がすべて 0。**push の前に `git grep -l 'MIT OR Apache-2.0' -- crates` が 0 件で、`LICENSE-MIT` が無いことを確かめる** |
-| B1 | **候補の照合** | [候補の一覧](./issue-206-mit-candidates.md) の 55 件を、実装に関わっていない担当が 1 件ずつ原典（Pekko 2.0.x のどのファイルにも、型・関数・テストの形の対応が無いこと）と照らし、結果と根拠を書く。「Pekko に対応が無い」と 1 件ずつ決めるのは muse か Claude の 1 本で、pi は材料を集めるところまで（決定 7.4）。`tools/syn-check` の移植元は、オーナーの公開リポジトリ `j5ik2o/fraktor-rs` の `lints/` と確かめた（決定 7.3。下の注） |
-| B2 | **オーナー確認** | オーナーが、照合の一覧（件数と各ファイルの根拠）を読む。ファイルごとの決定を決定のファイルに足す（自作と確かめたものは `MIT OR Apache-2.0`、ほかは `Apache-2.0`）。TSV を作り直し、`付けるSPDX` に `保留` が残らない |
-| B | **段 B：`MIT OR Apache-2.0` を付けて push する** | 中身：`LICENSE-MIT`、段 B の `README.md`（二重ライセンスと貢献条項、§2.5）、`tools/syn-check/Cargo.toml` の `license = "MIT OR Apache-2.0"`、`--apply --manifest` で B2 の決定どおりのヘッダー。ゲート：`--check --manifest` が `held 0` で 0、段 A と同じ全検査が 0。**この push で `MIT OR Apache-2.0` の許諾が公開され、取り消せなくなる** |
-| 5 | **PR #215 のマージ** | 必須チェック全緑・未解決スレッド 0 件を確かめてマージする（許諾はすでに段 A と段 B の push で公開されている） |
-| 6 | **移植手順スキルの更新** | `~/.orca/bots/fraktor-rs/skills/fraktor-migration-intake/SKILL.md` へ §6 の手順を反映 |
+| 0 | **Independent design review** (round 3 done; awaiting re-review of changes) | Uninvolved Claude Opus (`claude-opus-5-5`) reviews this design and all findings are resolved as Fix / Separate issue / Won't fix (round 3 responses in §10) |
+| 1 | **Finalize classification table and decisions** | Committed TSV (433 rows), classification scripts, decisions file (`@要確認` bulk `Apache-2.0`, Decision 6.2), and candidate list. Gate: regenerating TSV from scripts and decisions file matches byte-for-byte |
+| 2 | **Tool updates and verification** | Implement `tools/license-headers/license_headers.py` and `license_headers_test.py` (F1-F8, PBT, §3.1 upstream notice copying, C5, C6 with `表示のハッシュ`, external headers, L3 rejections, I6-I9 tests) and delete legacy `apply_ported_headers.*`. Align `classify_file_origin.py` to the strict marker regex, regenerate TSV, and confirm counts match §3.3 (last row of §7.4). All tests pass |
+| A | **Stage A: apply and push `Apache-2.0` only** | Delete `LICENSE`; add `LICENSE-APACHE` (201 lines), `NOTICE` (74-line upstream + verbatim `pekko/LICENSE` hash-prospector lines 272-299 and Caffeine lines 303-305), Stage A `README.md` (§2.5), `license = "Apache-2.0"` in each `Cargo.toml`; update `fast_frequency_sketch.rs` inline comment to upstream lines 334-336; add 85-entry known exceptions list ([`issue-206-known-exceptions.md`](./issue-206-known-exceptions.md), marking year/holder unverified); run `--apply --manifest` for the 295 `Apache-2.0` files (leaving 55 `保留` untouched); add CI `License headers` (`--check --manifest`, passing with `held 55`). Gate: `--check --manifest` exits 0 with `held 55`, plus `cargo test`, `clippy`, `fmt`, `syn-check`, `aislop`, all Python tests, and ledger checks exit 0. **Before pushing, verify `git grep -l 'MIT OR Apache-2.0' -- crates` returns 0 files and `LICENSE-MIT` does not exist** |
+| B1 | **Candidate verification** | An uninvolved reviewer checks all 55 files in the [candidate list](./issue-206-mit-candidates.md) one by one against upstream Pekko 2.0.x (confirming no matching type, function, or test structure) and records results and rationale. Decision per file is made by a single run of Muse or Claude; Pi only gathers evidence (Decision 7.4). `tools/syn-check`'s origin is confirmed as the owner's public repository `j5ik2o/fraktor-rs` `lints/` (Decision 7.3, note below) |
+| B2 | **Owner approval** | Owner reviews the verification list (counts and per-file rationale) and adds per-file rows to the decisions file (`MIT OR Apache-2.0` for confirmed original files, `Apache-2.0` for the rest). Regenerate TSV so 0 `保留` rows remain |
+| B | **Stage B: apply and push `MIT OR Apache-2.0`** | Add `LICENSE-MIT`, Stage B `README.md` (dual-license + contribution clause, §2.5), `tools/syn-check/Cargo.toml` `license = "MIT OR Apache-2.0"`, and apply headers via `--apply --manifest` per B2. Gate: `--check --manifest` exits 0 with `held 0` and all Stage A checks pass. **This push publishes the `MIT OR Apache-2.0` grant irreversibly** |
+| 5 | **Merge PR #215** | Verify all required checks are green and 0 unresolved threads remain, then merge (grants are already public as of the Stage A and Stage B pushes) |
+| 6 | **Update porting workflow skill** | Apply §6 procedure to `<skills-dir>/fraktor-migration-intake/SKILL.md` |
 
-**段 B1〜B は当面行わない**（決定 7.5）。段 A のあと、55 件は `保留` のまま（ヘッダーなし、クレートの `license = "Apache-2.0"`）にする。
+**Stages B1-B are deferred for now** (Decision 7.5). After Stage A, the 55 candidate files remain `保留` (no header, covered by crate-level `license = "Apache-2.0"`).
 
-`tools/syn-check` の移植元（決定 7.3）：`tools/syn-check/README.md` は「旧 fraktor-rs が dylint で運用していた lint のうち 10 本を、syn の上に移植した」と書き、`j5ik2o/fraktor-rs` の `fea328f` を引く。設計レビュー 3 回目の調べでは、`j5ik2o/fraktor-rs` は公開リポジトリで `LICENSE-MIT` を持ち、`lints/`（12 の `*-lint`）へのコミットは j5ik2o（Junichi Kato）52、renovate[bot] 9（依存の更新）、Copilot のエージェント 1（j5ik2o との共著）である。このリポジトリの `tools/syn-check` のコミットは 15 件すべて Junichi Kato（`git log -- tools/syn-check`）。オーナー自身のリポジトリから来たと確かめられたので、MIT のまま進める。
+Note on `tools/syn-check` origin (Decision 7.3): `tools/syn-check/README.md` notes it ported 10 of the dylint lints from legacy `fraktor-rs` onto `syn`, citing `j5ik2o/fraktor-rs` commit `fea328f`. Design review round 3 confirmed that `j5ik2o/fraktor-rs` is a public repository with `LICENSE-MIT`, commits to `lints/` (12 `*-lint` crates) are `j5ik2o` (Junichi Kato) 52, `renovate[bot]` 9 (dependency updates), and Copilot agent 1 (co-authored with `j5ik2o`), and all 15 commits to `tools/syn-check` in this repository are by Junichi Kato (`git log -- tools/syn-check`). Because it originates from the owner's own repository, MIT proceeds.
 
-段 A と段 B は別の push にする。段 B の照合で Pekko 由来と分かったものは `Apache-2.0` の決定を足すだけで、段 A で公開した内容は変わらない。
+Stage A and Stage B are separate pushes. Any candidate found to be Pekko-derived in Stage B simply receives an `Apache-2.0` decision row without changing anything published in Stage A.
 
-### 8.2 元に戻し方（可逆範囲と不可逆範囲）
+### 8.2 Rollback (reversible vs. irreversible scope)
 
-#### 可逆な操作（やり直せる範囲）
+#### Reversible operations
 
-- **ヘッダー適用を戻す**：
+- **Revert applied headers**:
   ```bash
   python3 tools/license-headers/license_headers.py --remove
   ```
-  `crates/**/*.rs` からツール管理のライセンスヘッダーブロック（2 種とも、旧版・改変版含む）をマニフェスト・マーカーに依存せず一括除去する。決定のファイルで許した外部のヘッダーは消さずに一覧に出す。手元の作業ツリーと、push する前のコミットは、これで戻せる。
-- **個別ファイルの分類を付け替える**：決定のファイルに行を足すか直し、TSV を作り直して、`--remove` と `--apply --manifest` をやり直す。push の前なら、どちら向きの付け替えも公開に残らない。
-- **push の後に分類を付け替える**：`Apache-2.0` から `MIT OR Apache-2.0` へ広げる変更（要確認だったファイルが自作と分かった場合）は、権利者が許諾を足すだけなので後から行える。逆向きは下の不可逆の項。
-- **ツール・CI・README・`Cargo.toml` の変更を戻す**：通常の `git revert` で戻せる（すでに公開した許諾は戻らない）。
+  Removes all tool-managed license header blocks (both kinds, including legacy and modified variants) across `crates/**/*.rs` without relying on manifest or markers. Skips and lists external headers allowed by the decisions file. Fully reverts local working trees and pre-push commits.
+- **Reclassify individual files**: Add or edit rows in the decisions file, regenerate the TSV, and rerun `--remove` followed by `--apply --manifest`. Before push, reclassifications in either direction leave no public trace.
+- **Reclassify after push**: Expanding from `Apache-2.0` to `MIT OR Apache-2.0` (when a `要確認` file is later confirmed original) can be done at any time by the copyright holder. Narrowing in reverse is covered below.
+- **Revert tool, CI, README, and `Cargo.toml` changes**: Standard `git revert` (does not revoke already-published license grants).
 
-#### 不可逆な操作（戻せない範囲・F3、H1）
+#### Irreversible operations (F3, H1)
 
-- **公開リポジトリのブランチへ push した版の許諾**：`LICENSE-APACHE`、`LICENSE-MIT`、README のライセンス節、各ファイルの `SPDX-License-Identifier` を、公開リポジトリのどのブランチへでも push した時点で、その版のソースに対する許諾は**取り消せない**（Apache License 2.0 第 2 条の perpetual / irrevocable、MIT ライセンスの恒久許諾）。マージの有無は関係ない。後日ファイルを削除・`git revert` したり、あるファイルを `MIT OR Apache-2.0` から `Apache-2.0` へ狭めたりしても、その版を取得した人への許諾は存続する。
-- **ただし、Pekko 由来のファイルに誤って付けた MIT は、もともと有効な許諾ではない。** オーナーが MIT で出せるのは自分の書いた部分だけだからである。Pekko 由来と分かったら `Apache-2.0` へ直す（意味があり、直す義務もある）。直したことは、その PR に理由とともに書く。
-- この不可逆性が、「迷うファイルは最初から安全側（`Apache-2.0`）に倒す」ルール、段 A と段 B を分けて `MIT OR Apache-2.0` を照合とオーナー確認のあとに回す順番、「`--check --manifest` で一覧に無い付け替えを CI で止める」ルールの根拠である。
+- **License grants on any revision pushed to a public branch**: Pushing `LICENSE-APACHE`, `LICENSE-MIT`, the README License section, or file `SPDX-License-Identifier` headers to any branch of a public repository **irrevocably grants** those licenses on that revision (Apache License 2.0 Section 2 perpetual/irrevocable; MIT perpetual grant), regardless of merge status. Deleting files, running `git revert`, or narrowing a file from `MIT OR Apache-2.0` to `Apache-2.0` later does not revoke the grant for anyone who obtained the pushed revision.
+- **However, an MIT label mistakenly placed on a Pekko-derived file is not a valid grant**, because the owner can only grant MIT on code they authored. Correcting it back to `Apache-2.0` is both meaningful and obligatory; record the reason in that PR.
+- This irreversibility is the foundation for defaulting uncertain files to `Apache-2.0`, splitting Stage A and Stage B so `MIT OR Apache-2.0` waits for verification and owner approval, and blocking unauthorized relabeling in CI with `--check --manifest`.
 
 ---
 
-## 9. 設計レビュー 2 回目（`pr215-design-review2.md`、固定 `b6a4d69`）の指摘への答え
+## 9. Responses to design review round 2 (`pr215-design-review2.md`, pinned `b6a4d69`)
 
-扱いは「直す」「別件」「採らない」のどれか。オーナー決定（2026-11-26、前提の 6）で決まったものは、その番号を書いた。
+Dispositions are Fix, Separate issue, or Won't fix. Items settled by owner decision (2026-11-26, Premise 6) cite their decision number.
 
-| # | 重さ | 指摘の要約 | 扱い | 理由と、直した箇所 |
+| # | Severity | Finding summary | Disposition | Rationale and changes |
 |:---|:---|:---|:---|:---|
-| H1 | 高 | 判定の取りこぼしで Pekko 由来のファイルに `MIT OR Apache-2.0` が付き、push の時点で公開される | 直す | 判定に H1 の規則 3 つ（型名を大文字小文字を区別せずに照合、`Type.method`、「corresponding to」「the ported」「original `X`」）を足した。前の版の 60 件に流すと、挙げられた 6 件がちょうど要確認へ移る（§3.3）。あわせて規則 4（第三者のコードへの言及）と、行をまたぐ「the original」を足した（main から入った `murmur3.rs` が MIT の候補に残るため）。順番は決定 6.1 のとおり、段 A（`Apache-2.0`）を先に push し、`MIT OR Apache-2.0` は 1 件ずつの照合とオーナー確認のあとの段 B に回した（§8.1）。取り消せなくなるのは push の時点、と §2.3 と §8.2 に直した。「狭めても効果がない」に、Pekko 由来に誤って付けた MIT は有効な許諾ではなく、直す義務がある、と注記した（§3.3、§8.2）。候補 55 件は [候補の一覧](./issue-206-mit-candidates.md) に置いた。照合は別の担当が行う |
-| H2 | 中〜高 | DnsSettings の Netty の著作権表示がヘッダーから落ちる。「付録に当たるのは commons-io だけ」は誤り | 直す | 決定 6.4 により、原典のファイル先頭の表示を原文どおり写す（§3.1）。第三者の表示を持つ原典を機械で探し、写す先を TSV の `第三者の表示` に出した。Netty 15 件、Ben Manes 24 件、scala-library 5 件、hash-prospector 1 件（§2.1）。§2.1 の誤りを直した。§6 に「原典ファイルの先頭の表示を写す」手順を足した |
-| M1 | 中 | CI の C3 は Pekko 由来の一部しか守れない。C3 の Mirrors の窓が不明 | 直す | 決定 6.5 により、`--check --manifest` を CI に入れ、TSV の全 433 行と新しいファイルのすべてに効かせる（C5、§3.4.4）。既存のファイルの付け替えには、決定のファイルと TSV の差分が要る。C3 の Mirrors はファイル全体を見ると明記した（C3 が守るのは 295 件のうち 128 件、残る 167 件は C5 が守る） |
-| M2 | 中 | TSV を作り直すと、手で直したオーナー決定が消える | 直す | 決定 6.5 により、人の決定を [`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv) に分けた。スクリプトが最後に重ね、`付けるSPDX` と `決定の出典` に出す。決定 6.2（要確認は一括で `Apache-2.0`）を 2 行目に記録した（§3.3 の「人の決定」） |
-| M3 | 中 | 第三者の SPDX を持つファイルで `--check` が落ち続け、`--remove` が止まる | 直す | 決定 6.5 により、決定のファイルの「パスと式の対」を許可の一覧にした。C1 はその式を許し、`--remove` は外部のヘッダーを飛ばして一覧に出す（§3.4.2、§3.4.4）。`fast_frequency_sketch.rs` の `Apache-2.0 AND Unlicense` は提案として `#` 付きで置き、オーナー決定を待つ（許可の一覧に入れるのは人だけ） |
-| M4 | 中 | 貢献条項が無く、外部の貢献が `Apache-2.0` だけで入る | 直す | 決定 6.5 により、README に Rust の二重ライセンスで標準の貢献条項と、Pekko 由来のファイルへの貢献は `Apache-2.0` で入る旨を入れる。二重ライセンスの説明と同じく段 B で入れる（§2.5） |
-| L1 | 低 | `Cargo.toml` の「簡易監査ツールに混乱」に根拠が無い。syn-check の移植元が自作かを確かめる | 直す | 決定 6.3 により `license = "Apache-2.0"` のまま、根拠の無い一文を消し、複合の式も正しいと書いた（§4.1）。syn-check の確認は段 B1 に入れた（§8.1、候補の一覧） |
-| L2 | 低 | アンカーの文言を 1 語変えると `UNRECOGNIZED` になり、`--remove` が止まる | 直す | アンカーの行は固定とし、変えるときは旧アンカーを既知の一覧に残してテストを足す、と書いた（§3.4.3） |
-| L3 | 低 | 先頭以外の手書きの SPDX があると二重に入る。移植マーカーのあるファイルにも `--kind original` が通る。shebang の判定が rustc と違う | 直す | `apply` の中でも C1 の再出現と C3 を確かめて断る（§3.4.2、§7.1 I3）。shebang は rustc に合わせ、`#!` の後（空白を除く）が `[` でない 1 行目を shebang とする（§3.4.3）。実装は段 2 |
-| L4 | 低 | 区切りの空行が消え、本文が空行で始まるときに、`remove` が空行を 1 行消す | 直す | I5 にこの 1 行の差を書き足した（§7.1）。内容としては害が無い |
-| L5 | 低 | ASF の表示を言い換えている。年の範囲が一律 | 直す | 決定 6.4 により、ASF の表示を原文どおり写す。Lightbend の行も原典のファイルごとの年で写す（§3.1）。ASF 標準の形を持つ原典 11 件も原文になる。#218 の目的はこれで満たす見込みで、閉じるかはオーナーが決める（§1.3） |
-| L6 | 低 | 自作のヘッダーの年と、貢献者が増えたときの書き方が決まっていない | 直す | 決定 6.4 により著作権者は `Junichi Kato` に固定する。年はそのファイルを最初に公開した年で、`--apply --kind original` は適用した年を書く（§3.1）。貢献は README の貢献条項（M4）で受ける |
-| L7 | 低 | 走査がファイルシステムを歩き、`crates/` の下の `pekko` を黙って飛ばす | 直す | 判定スクリプトの対象を `git ls-files` で決めるように直し、`crates/` の下は名前で飛ばさない（§3.3）。ヘッダーツールも同じにする（§3.4.1） |
+| H1 | High | Classification misses could put `MIT OR Apache-2.0` on Pekko-derived files and publish them on push | Fix | Added 3 H1 rules (case-insensitive type match, `Type.method`, and `corresponding to` / `the ported` / `original \`X\``), moving the exact 6 flagged files from the previous 60 to `要確認` (§3.3). Also added rule 4 (third-party code mentions) and line-wrapped `the original` (catching `murmur3.rs` from `main`). Per Decision 6.1, split Stage A (`Apache-2.0`) ahead of Stage B (`MIT OR Apache-2.0` after 1-by-1 verification and owner approval, §8.1). Corrected irreversibility point to push time (§2.3, §8.2) and noted that mistaken MIT on Pekko-derived files is invalid and must be corrected (§3.3, §8.2). Placed 55 candidates in [candidate list](./issue-206-mit-candidates.md) for independent verification |
+| H2 | Med-High | Netty copyright notice from `DnsSettings` missing from headers; "only commons-io" claim was wrong | Fix | Per Decision 6.4, copy upstream file-top notices verbatim (§3.1). Mechanically scanned upstream for third-party notices and recorded them in TSV `第三者の表示` (Netty 15, Ben Manes 24, scala-library 5, hash-prospector 1; §2.1). Fixed §2.1 and added upstream notice copying steps to §6 |
+| M1 | Medium | CI C3 only protects part of Pekko-derived files; C3 `Mirrors` window unclear | Fix | Per Decision 6.5, CI runs `--check --manifest` covering all 433 TSV rows and all new files (C5, §3.4.4); relabeling existing files requires decisions + TSV diffs. Clarified that C3 `Mirrors` scans the full file (C3 covers 128/295; C5 covers the remaining 167) |
+| M2 | Medium | Regenerating TSV overwrites manual owner decisions | Fix | Per Decision 6.5, separated human decisions into [`issue-206-origin-decisions.tsv`](./issue-206-origin-decisions.tsv), overlaid at the end into `付けるSPDX` and `決定の出典`. Recorded Decision 6.2 (`@要確認` -> `Apache-2.0`) on row 2 (§3.3 "Human decisions") |
+| M3 | Medium | Files with third-party SPDX fail `--check` and halt `--remove` | Fix | Per Decision 6.5, `(path, expression)` pairs in the decisions file act as the allowlist: C1 accepts them and `--remove` skips and lists external headers (§3.4.2, §3.4.4). Proposed `Apache-2.0 AND Unlicense` for `fast_frequency_sketch.rs` was placed as a `#` proposal awaiting owner decision (later removed per Decision 7.1) |
+| M4 | Medium | Missing contribution clause causes external contributions to arrive under `Apache-2.0` only | Fix | Per Decision 6.5, added the standard Rust dual-license contribution clause and `Apache-2.0`-only clause for Pekko-derived files to `README.md` in Stage B (§2.5) |
+| L1 | Low | Unsubstantiated "confuses simple audit tools" claim for `Cargo.toml`; verify `syn-check` origin | Fix | Per Decision 6.3, kept `license = "Apache-2.0"`, removed the unsubstantiated claim, and acknowledged the compound expression as valid (§4.1). Added `syn-check` origin verification to Stage B1 (§8.1, candidate list) |
+| L2 | Low | Changing 1 word of a closing anchor turns blocks `UNRECOGNIZED` and halts `--remove` | Fix | Specified fixed anchor wording; if ever changed, retain legacy anchors in the known list and add reapplication tests (§3.4.3) |
+| L3 | Low | Hand-written SPDX mid-file causes duplication; `--kind original` allowed on marked files; shebang check differed from `rustc` | Fix | `apply` now checks C1 duplicate and C3 marker conflicts before writing (§3.4.2, §7.1 I3). Aligned shebang rule to `rustc` (first non-whitespace char after `#!` is not `[`, §3.4.3). Implemented in step 2 |
+| L4 | Low | If separating blank line is deleted and body starts with blank line, `remove` deletes 1 blank line | Fix | Documented this benign 1-line exception in I5 (§7.1) |
+| L5 | Low | ASF notice was paraphrased; Lightbend years were hardcoded | Fix | Per Decision 6.4, copy ASF and per-file Lightbend lines verbatim (§3.1), fixing the 11 standard-ASF upstream files as well. Owner decides #218 closure (§1.3) |
+| L6 | Low | Original header year and multi-contributor policy unspecified | Fix | Per Decision 6.4, copyright holder is fixed to `Junichi Kato`; year is first publication year (`--apply --kind original` writes current year, §3.1); external contributions covered by README clause (M4) |
+| L7 | Low | Filesystem walk silently skipped `pekko` subdirectories under `crates/` | Fix | Switched target discovery to `git ls-files` with no directory-name exclusions under `crates/` in both classification script (§3.3) and header tool (§3.4.1) |
 
-#### この版で、指摘とは別に変えたこと
+#### Additional changes in this revision outside review findings
 
-| 変えたこと | 理由 |
+| Change | Rationale |
 |:---|:---|
-| main（`f54008c`）を取り込み、件数を測り直した（`crates/**/*.rs` 324 → 350） | #205（FrequencySketch）、#207、#223 が main に入った。古い木で作った一覧では、増えた 26 件にヘッダーの行が無く、FrequencySketch の第三者の表示（M3 の例そのもの）も扱えない。CI の merge parents の検査も、main より遅れた PR を落とす |
-| 規則 4 と、行をまたぐ「the original」 | H1 の 3 つの規則だけでは `murmur3.rs`（scala-library の MurmurHash3 を写す）と `sketch_depth.rs` が「自分で書いた」に残る。迷ったら `Apache-2.0` に倒す（決定 6） |
-| `原典ファイル` と `第三者の表示` の列 | 決定 6.4 の「原文どおり」を、ファイルごとに機械で再現できるようにするため（§3.1） |
-| 判定スクリプトを 4 つのファイルに分け、テストを足した。前の版の `--out-md` を消した | `aislop` の `complexity/file-too-large`（400 行）などに当たったため。受け入れ一覧に足すのは抑制なので人が決めることで、ここではコードを直した。`--out-md` の内容（件数の表）は §3.3 にある |
+| Merged `main` (`f54008c`) and re-measured (`crates/**/*.rs`: 324 -> 350) | #205 (`FrequencySketch`), #207, and #223 landed on `main`; stale inventory missed 26 files and `FrequencySketch` third-party notices (the exact M3 case), and CI merge-parents check rejects behind-`main` PRs |
+| Added rule 4 and line-wrapped `the original` | H1's 3 rules alone left `murmur3.rs` (scala-library `MurmurHash3`) and `sketch_depth.rs` classified as original; default uncertain files to `Apache-2.0` (Decision 6) |
+| Added `原典ファイル` and `第三者の表示` columns | Enables mechanical verbatim notice copying per file (Decision 6.4, §3.1) |
+| Split classification script into 4 modules, added tests, removed `--out-md` | Hit `aislop` `complexity/file-too-large` (400 lines); fixed code instead of adding an allowlist entry. Summary tables previously produced by `--out-md` live in §3.3 |
 
 ---
 
-#### PR #215 のレビューボット（`2b43004` に付いた CodeRabbit の 6 件）
+#### PR #215 review bot findings (6 CodeRabbit comments on `2b43004`)
 
-| 場所 | 指摘 | 扱い | 中身 |
+| Location | Finding | Disposition | Details |
 |:---|:---|:---|:---|
-| 設計 §7.1 I1・I2、§7.2 P1 | 往復性と冪等性の対象から、`apply` が断る入力を外す | 直す | I1、I2、P1 を「`apply(x, k)` が成功するなら」に直した。断る入力は I3 と拒否のテストで見る |
-| `NOTICE` | 省略した節の理由が、この版の移植（Netty、scala-library）と合わない | 段 A で直す | 段 A で原典 `NOTICE` の全文に差し替える（§2.4、§8.1）。ルートのファイルの差し替えは、設計の独立レビューの後と決まっているので、この段では変えない |
-| `apply_ported_headers.py` の `--list` | 書き込む前の本文で状態を出す | 新しいツールで直す | 指摘どおりだった（`entries` が書き込む前の本文）。旧ツールは段 2 で消すので、新しいツールの `--list` が書き込んだ後の本文で出すことを §3.4.2 に書いた |
-| `classify_file_origin.py` | 例外で止まると一時の展開先が残る | 直す | 展開と索引づくりを `open_pekko` のコンテキストマネージャーにまとめ、例外のときも消す。展開の途中で失敗したときも消す。テストを足した |
-| `origin_evidence.py` の `mention_evidence` | `org.apache.pekko` だけの行で根拠が None になり、TSV を書く前に落ちる | 直す | 最後の照合で `org.apache.pekko` も拾う。テストを足した。今の木では TSV は変わらない |
-| `origin_pekko.py` の `--pekko-tree` | 別のリビジョンの展開先を、`build.sbt` があるだけで再利用する | 直す | 固定コミット専用の展開先にした（`.pekko-commit` の印。一致しなければ止まり、中身は消さない）。テストを足した |
+| Design §7.1 I1-I2, §7.2 P1 | Exclude inputs rejected by `apply` from round-trip and idempotence | Fix | Scoped I1, I2, and P1 to "if `apply(x, k)` succeeds"; rejected inputs are covered by I3 and rejection tests |
+| `NOTICE` | Omitted-sections note did not match current ports (Netty, scala-library) | Fix in Stage A | Replaced with full verbatim upstream `NOTICE` in Stage A (§2.4, §8.1); root files wait for independent design review |
+| `apply_ported_headers.py` `--list` | Reported pre-write status instead of post-write | Fix in new tool | Confirmed (`entries` held pre-write content). Legacy tool is deleted in step 2; §3.4.2 specifies post-write status for the new tool |
+| `classify_file_origin.py` | Exception leaked temporary extraction directory | Fix | Wrapped extraction and indexing in `open_pekko` context manager with cleanup on any exception or partial extraction; added test |
+| `origin_evidence.py` `mention_evidence` | Line with bare `org.apache.pekko` produced `None` evidence and crashed before TSV write | Fix | Added bare `org.apache.pekko` fallback match and test; TSV output unchanged on current tree |
+| `origin_pekko.py` `--pekko-tree` | Reused a different revision's tree merely because `build.sbt` existed | Fix | Dedicated pinned-commit directory validated by `.pekko-commit` marker (halts without deleting on mismatch); added test |
 
-CI の `relocate_nodes.py check` が、TSV の `根拠の中身` に引いた旧 id（根拠表の `move` の行）で落ちた。`b6a4d69` から潜んでいた（そのときの CI は merge parents の検査で先に止まっていた）。根拠の中身では旧 id を `<移動前の id>` に置き換える（§3.3）。
+CI's `relocate_nodes.py check` also failed on legacy moved IDs cited in TSV `根拠の中身` (hidden since `b6a4d69` because the merge-parents check failed earlier). Legacy IDs in `根拠の中身` are now replaced with `<移動前の id>` (§3.3).
 
 ---
 
-## 10. 設計レビュー 3 回目（`pr215-design-review3.md`、固定 `365d6da`）の指摘への答え
+## 10. Responses to design review round 3 (`pr215-design-review3.md`, pinned `365d6da`)
 
-扱いは「直す」「別件」「採らない」のどれか。オーナーの指示（範囲を広げない）により、手間のかかる低の指摘は別件として PR 本文に 1 行ずつ書いた。
+Dispositions are Fix, Separate issue, or Won't fix. Per owner directive (do not expand scope), labor-intensive Low findings were recorded one per line as separate issues in the PR body.
 
-| # | 重さ | 指摘の要約 | 扱い | 理由と、直した箇所 |
+| # | Severity | Finding summary | Disposition | Rationale and changes |
 |:---|:---|:---|:---|:---|
-| H1 | 高 | 新しいファイルには、書いた人の判断だけで MIT が付き、push の時点で公開される | 直す | 規則「`MIT` を含む式は、決定のファイルの行からしか生まれない」を §3.2 に書き、C5 に入れた（§3.4.4）。新しいファイルは `Apache-2.0` だけ。§6 を「新しいファイルは、まず `Apache-2.0` で付け、広げるのは決定のファイルで後から行う」に直し、push の前に `--check --manifest` を流す手順を入れた。I9 をファイルにも効かせた（§7.1）。検査は `origin_decisions.manifest_errors`、試作 M-f が落ちることを `ManifestCheck` で確かめた |
-| M1 | 中 | TSV を手で直すと、決定のファイルも I9 も通らずに付け替えられる | 直す | C5 で、TSV の `判定`、`根拠の種類`、`要確認` と決定のファイルから `付けるSPDX` と `決定の出典` を計算し直し、食い違えば `manifest-tampered` で落とす。行を消しても H1 の規則で MIT は通らない。消したこと自体は、push の前の作り直しと `cmp` で見つける（§3.4.4、§6）。試作 M-b、M-c、M-j が落ちることを `ManifestCheck` で確かめた。CI での作り直しは、CI に原典が無いので入れない |
-| M2 | 中 | 決定の式を検査していないので、強い根拠のファイルにも MIT が通る | 直す | 決定の式の文法を 3 つの形に固定し、ほかは行番号を付けて止める（§3.3、`origin_decisions.valid_expression`）。`MIT` を含む式はすべて MIT として扱い（`mentions_mit`）、強い根拠の守り、C3、新しいファイルの規則を効かせる。レビューが試した 6 通りの綴りがすべて止まり、試作 M-k が落ちることをテストで確かめた |
-| M3 | 中 | 写した原典の表示が CI で守られない | 直す（設計） | C6 を §3.4.4 に足した。第三者の表示の行がヘッダーにあること、写したブロックのハッシュが TSV の新しい列 `表示のハッシュ` と一致すること。テストの案も書いた。実装は段 2 |
-| L1 | 低 | `Apache-2.0 AND Unlicense` の材料が足りない。提案の行の `#` を外すだけで決定になる | 直す | (a)(b)：オーナーが決定 7.1 で `Apache-2.0` だけと決めた。`Cargo.toml` は決定 6.3 のままで、ぶつからない（§2.1）。(c)：提案の行は `決めた人` を空にし、空でなければ止まる。`日付` は `YYYY-MM-DD` の実在する日付に限る（§3.3、テスト `DecisionFile`）。提案の行そのものは決定 7.1 で消した |
-| L2 | 低 | #218 を閉じる材料が足りない（85 件は既定の表示） | 直す | 決定 7.2 のとおり、C6 と 85 件の「既知の例外」の一覧（理由つき、年と著作権者は未確認）で閉じる。閉じるのは適用の PR がマージされてから。一覧は段 A の PR で置く（§1.3、§3.1） |
-| L3 | 低 | ファイル先頭に Copyright が無い第三者の由来（`LICENSE` の付録にだけあるもの）は機械で見つからない | 別件 | 今は 0 件。将来の移植の取りこぼしなので、PR 本文に別件として書いた |
-| L4 | 低 | 照合の基準が Pekko しか見ていない（JDK 側の挙動参照など） | 別件 | 段 B を当面行わない（決定 7.5）ので、段 B1 の基準に足すことを PR 本文に別件として書いた |
-| L5 | 低 | §6 の「`main` へ公開すると」と、作業仕様の `--check` | 直す | 「push した時点」に直し、作業仕様の文を `--check --manifest` にした（§6） |
-| L6 | 低 | 段 A と段 B の間の外部の貢献 | 別件 | 段 B を当面行わない（決定 7.5）ので、段 B1 の照合でオーナー以外のコミットが無いことを確かめる、と PR 本文に別件として書いた |
+| H1 | High | Authors could assign MIT to new files unilaterally and publish it on push | Fix | Added rule "expressions containing `MIT` only come from the decisions file" to §3.2 and C5 (§3.4.4); new files allow `Apache-2.0` only. Updated §6 to start all new files with `Apache-2.0` and run `--check --manifest` before push. Enforced I9 on files (§7.1). Implemented in `origin_decisions.manifest_errors` and verified prototype M-f fails in `ManifestCheck` |
+| M1 | Medium | Manual TSV edits could bypass the decisions file and I9 | Fix | C5 recomputes `付けるSPDX` and `決定の出典` from `判定`, `根拠の種類`, `要確認`, and the decisions file, failing with `manifest-tampered` on mismatch. Deleting a row still cannot pass MIT due to H1, and row deletion is caught by pre-push regeneration + `cmp` (§3.4.4, §6). Verified prototypes M-b, M-c, and M-j fail in `ManifestCheck`. CI does not regenerate because CI has no upstream checkout |
+| M2 | Medium | Unvalidated decision expressions let MIT bypass strong-evidence guards | Fix | Restricted decision expression grammar to 3 exact forms with line-numbered errors (§3.3, `origin_decisions.valid_expression`). Treated any `MIT`-containing expression as MIT (`mentions_mit`) across strong-evidence guards, C3, and new-file checks. Verified all 6 spellings tested by review halt and prototype M-k fails |
+| M3 | Medium | Copied upstream notices were not enforced in CI | Fix (design) | Added C6 to §3.4.4 verifying third-party notice lines in headers and copied-block SHA-256 against new TSV column `表示のハッシュ`, with test plan. Implemented in step 2 |
+| L1 | Low | Insufficient evidence for `Apache-2.0 AND Unlicense`; uncommenting `#` could activate a proposal | Fix | (a)(b) Owner Decision 7.1 sets `Apache-2.0` only (`Cargo.toml` stays `Apache-2.0` per Decision 6.3, §2.1). (c) Proposal lines must leave `決めた人` empty (non-empty halts) and `日付` must be a valid `YYYY-MM-DD` date (§3.3, `DecisionFile` tests). Removed the proposal row per Decision 7.1 |
+| L2 | Low | Insufficient basis to close #218 (85 files use default notice) | Fix | Per Decision 7.2, close #218 after the application PR merges with C6 and an 85-entry known exceptions list (reasons + unverified year/holder) placed in the Stage A PR (§1.3, §3.1) |
+| L3 | Low | Third-party origins lacking a file-top `Copyright` (only in `LICENSE` appendix) are not found mechanically | Separate issue | 0 occurrences today; future porting risk recorded as a separate issue in the PR body |
+| L4 | Low | Verification criteria only checked Pekko (not JDK behavior references, etc.) | Separate issue | Because Stage B is deferred (Decision 7.5), adding this to Stage B1 criteria is recorded as a separate issue in the PR body |
+| L5 | Low | §6 wording said "publish to `main`" and worker brief said `--check` | Fix | Updated to "at push time" and `--check --manifest` (§6) |
+| L6 | Low | External contributions arriving between Stage A and Stage B | Separate issue | Because Stage B is deferred (Decision 7.5), verifying no non-owner commits exist during Stage B1 is recorded as a separate issue in the PR body |
 
-オーナー決定（第 2 回・第 3 回）の入れ方：
+Summary of owner decisions (rounds 2 and 3) applied:
 
-| 決定 | 入れた箇所 |
+| Decision | Where applied |
 |:---|:---|
-| 7.1 `fast_frequency_sketch.rs` は `Apache-2.0` だけ。理由の訂正（Unlicense は hash-prospector、Caffeine は Apache-2.0）。hash-prospector 由来の部分の確認 | 前提の 7.1、§1.2、§2.1（原典と照らした結果）、§2.4、§3.3。決定のファイルから提案の行を消した |
-| 7.2 #218 は適用の PR のマージのあと、C6 と 85 件の一覧で閉じる。85 件にも ASF の表示 | 前提の 7.2、§1.3、§3.1、§3.4.4 の C6 |
-| 7.3 `syn-check` の移植元はオーナーのリポジトリ。MIT のまま | 前提の 7.3、§8.1 の注、[候補の一覧](./issue-206-mit-candidates.md) |
-| 7.4 MIT の判定は muse か Claude。pi は材料まで | 前提の 7.4、§8.1 の B1、候補の一覧 |
-| 7.5 段 B は当面行わない | 冒頭の状態、前提の 7.5、§8.1 |
-
+| 7.1 `fast_frequency_sketch.rs` is `Apache-2.0` only; corrected rationale (Unlicense = hash-prospector, Caffeine = Apache-2.0); verified hash-prospector code | Premise 7.1, §1.2, §2.1 (upstream check), §2.4, §3.3; removed proposal row from decisions file |
+| 7.2 Close #218 after application PR merges with C6 and 85-entry list; include ASF notice on all 85 | Premise 7.2, §1.3, §3.1, §3.4.4 C6 |
+| 7.3 `syn-check` originates from owner's repo; keep MIT | Premise 7.3, §8.1 note, [candidate list](./issue-206-mit-candidates.md) |
+| 7.4 MIT verification by Muse or Claude; Pi gathers evidence only | Premise 7.4, §8.1 B1, candidate list |
+| 7.5 Defer Stage B for now | Top status, Premise 7.5, §8.1 |
 
 ---
 
-## 付録：実測コマンド
+## Appendix: measurement commands
 
 ```bash
-# 対象ファイル数と種別（追跡しているものだけ）
+# Count target files by crate (tracked files only)
 git ls-files 'crates/**/*.rs' | awk -F/ '{print $1"/"$2}' | sort | uniq -c
 
-# origin/main のコミット名義と年
+# Commit authors and years on origin/main
 git shortlog -sne origin/main
 git log origin/main --format='%ad' --date=format:'%Y' | sort -u
 
-# Apache-2.0 原文（1..201 行）と原典 NOTICE 全文（74 行）の SHA-256
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
+# SHA-256 of pure Apache-2.0 text (lines 1..201) and full upstream NOTICE (74 lines)
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
 
-# 線引き一覧の再生成と、書き込み済みの TSV との一致（TSV と同じ内容が出る）
-PEKKO_REPO=~/Sources/github.com/j5ik2o/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
+# Regenerate classification TSV and verify byte-exact match
+PEKKO_REPO=/path/to/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
 cmp /tmp/origin-check.tsv docs/design/issue-206-file-origin.tsv
 
-# 判定スクリプトのテスト（原典の git は要らない）
+# Run classification script tests (no upstream git required)
 python3 tools/license-headers/classify_file_origin_test.py
 
-# 要確認の件数（走査範囲べつ。116 と 83）
+# Count needs-review rows by scope (116 and 83)
 awk -F'\t' 'NR > 1 && $5 == "要確認" {print $7}' docs/design/issue-206-file-origin.tsv | sort | uniq -c
 
-# 付けるSPDX の件数（crates：Apache-2.0 295、保留 55）
+# Count target SPDX values under crates (Apache-2.0: 295, held: 55)
 awk -F'\t' 'NR > 1 && $7 == "crates" {print $8}' docs/design/issue-206-file-origin.tsv | sort | uniq -c
 
-# 第三者の表示を写すファイル（39 件）
+# List files receiving third-party notices (39 files)
 awk -F'\t' 'NR > 1 && $11 != "" {print $1 "\t" $11}' docs/design/issue-206-file-origin.tsv
 
-# tools/syn-check/src の Pekko 言及有無
+# Check for Pekko/Akka/Lightbend mentions in tools/syn-check/src
 rg -i 'pekko|akka|lightbend' tools/syn-check/src/
 
-# docs/ 内の crates/*.rs:行 参照件数
+# Count crates/*.rs:<line> references under docs/
 git grep -cE 'crates/[^ ]+\.rs:[0-9]+' -- docs/
 ```
