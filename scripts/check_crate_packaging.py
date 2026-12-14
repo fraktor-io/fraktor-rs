@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Verify crate packaging hygiene for covered workspace crates (#242).
+"""Verify crate packaging hygiene for workspace library crates (#241, #242).
 
-Checks that each covered crate:
+Dynamically discovers all `crates/*` members from the root `Cargo.toml`
+`[workspace].members` array (excluding non-library members such as `examples`
+and `tools/*`) and checks that each crate:
 1. Contains regular (non-symlink) `LICENSE-APACHE` and `NOTICE` files
    byte-identical to the repository root copies (for Windows CI compatibility).
 2. Excludes Quint specification files (`**/*.qnt`) in its `Cargo.toml`
@@ -16,26 +18,9 @@ import sys
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
-
-COVERED_CRATES: tuple[str, ...] = (
-    "crates/fraktor-actor-adaptor-std",
-    "crates/fraktor-actor-adaptor-tokio",
-    "crates/fraktor-actor-kernel",
-    "crates/fraktor-actor-kernel-domain",
-    "crates/fraktor-actor-port",
-    "crates/fraktor-actor-typed-domain",
-    "crates/fraktor-remote-kernel",
-    "crates/fraktor-remote-kernel-domain",
-    "crates/fraktor-remote-port",
-    "crates/fraktor-stream-adaptor-deflate",
-    "crates/fraktor-stream-adaptor-std",
-    "crates/fraktor-stream-adaptor-zstd",
-    "crates/fraktor-stream-kernel-domain",
-    "crates/fraktor-stream-port",
-)
 
 REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
@@ -48,6 +33,33 @@ class Violation:
     crate: str
     code: str
     message: str
+
+
+def discover_workspace_crates(root: Path) -> tuple[str, ...]:
+    manifest_path = root / "Cargo.toml"
+    if manifest_path.is_symlink():
+        raise ValueError(f"workspace Cargo.toml must be a regular file, not a symlink: {manifest_path}")
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"missing workspace Cargo.toml: {manifest_path}")
+
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    workspace = manifest.get("workspace")
+    if not isinstance(workspace, dict):
+        raise TypeError("workspace Cargo.toml is missing a [workspace] table")
+
+    members = workspace.get("members")
+    if not isinstance(members, list) or not all(isinstance(item, str) for item in members):
+        raise ValueError("workspace Cargo.toml is missing a [workspace].members string list")
+
+    discovered: set[str] = set()
+    for member in members:
+        parts = PurePosixPath(member).parts
+        if len(parts) >= 2 and parts[0] == "crates" and ".." not in parts:
+            discovered.add("/".join(parts))
+
+    if not discovered:
+        raise ValueError("workspace Cargo.toml [workspace].members contains no crates/* entries")
+    return tuple(sorted(discovered))
 
 
 def load_root_files(root: Path) -> dict[str, bytes]:
@@ -165,10 +177,11 @@ def check_root_license(root_files: dict[str, bytes]) -> list[Violation]:
     return violations
 
 
-def check_all(root: Path, crates: Sequence[str] = COVERED_CRATES) -> list[Violation]:
+def check_all(root: Path, crates: Sequence[str] | None = None) -> list[Violation]:
+    target_crates = discover_workspace_crates(root) if crates is None else crates
     root_files = load_root_files(root)
     violations: list[Violation] = check_root_license(root_files)
-    for crate_rel in crates:
+    for crate_rel in target_crates:
         violations.extend(check_crate(root, crate_rel, root_files))
     return violations
 
@@ -178,16 +191,16 @@ def format_violation(violation: Violation) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify crate packaging hygiene for covered workspace crates.")
+    parser = argparse.ArgumentParser(description="Verify crate packaging hygiene for workspace library crates.")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("crates", nargs="*", help="optional crate paths relative to --root")
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
-    crates: Sequence[str] = tuple(args.crates) if args.crates else COVERED_CRATES
     try:
+        crates: Sequence[str] = tuple(args.crates) if args.crates else discover_workspace_crates(root)
         violations = check_all(root, crates)
-    except (FileNotFoundError, ValueError, OSError) as exc:
+    except (FileNotFoundError, TypeError, ValueError, OSError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
