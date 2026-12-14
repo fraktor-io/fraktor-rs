@@ -24795,7 +24795,7 @@ nodes:
     module: remote
     class: AccrualFailureDetectorSpec
     test_cases_approx: 15
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -24806,14 +24806,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 15
+    ported: 15
+    passing: 15
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/AckedDeliverySpec.scala
   name: remote:AckedDeliverySpec
   kind: test
@@ -25184,7 +25185,7 @@ nodes:
     module: remote
     class: DeadlineFailureDetectorSpec
     test_cases_approx: 5
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25195,14 +25196,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/deadline_failure_detector_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/DuplicateFlushSpec.scala
   name: remote:DuplicateFlushSpec
   kind: test
@@ -25315,7 +25317,7 @@ nodes:
     module: remote
     class: FailureDetectorRegistrySpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25326,14 +25328,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/fraktor-remote-kernel/tests/failure_detector_registry_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/FlushOnShutdownSpec.scala
   name: remote:FlushOnShutdownSpec
   kind: test

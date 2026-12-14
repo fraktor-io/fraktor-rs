@@ -389,6 +389,15 @@ pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::phase(&se
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::result(&self) -> DecodeResult	remote-envelope-decoder
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::header(&self) -> &EnvelopeHeader	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload_offset(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::new(factory: F) -> Self	remote-failure-detector-runtime
+pub const fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::intervals(&self) -> &VecDeque<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::history(&self) -> &HeartbeatHistory	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::last_timestamp_ms(&self) -> Option<u64>	stored-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::default_settings() -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_acceptable_heartbeat_pause(mut self, acceptable_heartbeat_pause: Duration) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError>	data-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError>	data-value
+pub const fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError>	data-value
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::frame(&self) -> Option<FrameProgress>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::matched_magic(&self) -> Option<TcpMagic>	remote-framing-decoder
 pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::owns_frame_buffer(&self) -> bool	remote-framing-decoder
@@ -1169,6 +1178,7 @@ pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecoderPhase	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef	data-value
+pub enum fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::ChunkOutcome	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
@@ -3372,6 +3382,25 @@ pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::decode(bytes: &[
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::encode(&self, out: &mut Vec<u8>) -> Result<(), EnvelopeError>	remote-envelope-literals
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::buffer(&self) -> &[u8]	stored-value
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload(&self) -> &[u8]	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector::new(pause: Duration, interval: Duration, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::heartbeat(&mut self)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_available(&self) -> bool	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetector::is_monitoring(&self) -> bool	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::detector(&self, resource: &K) -> Option<&D>	stored-value
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::heartbeat(&mut self, resource: K)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::is_available(&self, resource: &K) -> bool	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::is_monitoring(&self, resource: &K) -> bool	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::remove(&mut self, resource: &K)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry::reset(&mut self)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::mean(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::new(max_sample_size: usize) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::push(&mut self, interval_ms: u64)	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::std_deviation(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory::variance(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError>	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::phi(&self) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector::phi_for(time_diff_ms: i64, mean_ms: f64, std_deviation_ms: f64) -> f64	remote-failure-detector-runtime
+pub fn fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings::with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError>	data-value
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::accepted(&self) -> &[TcpMagic]	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::cancel(&mut self)	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::consume_frame(&mut self) -> Result<(), FramingError>	remote-framing-decoder
@@ -5423,6 +5452,11 @@ pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::serializer: u32	dat
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Compressed(u16)	data-value
 pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Literal(String)	data-value
+pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveFirstHeartbeatEstimate	data-value
+pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveHeartbeatInterval	data-value
+pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveMinStdDeviation	data-value
+pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveThreshold	data-value
+pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::ZeroMaxSampleSize	data-value
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Accepted	data-value
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Deferred	data-value
 pub fraktor_remote_kernel::kernel::framing::FrameProgress::declared: u32	data-value
@@ -6043,6 +6077,7 @@ pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
 pub mod fraktor_remote_kernel::kernel::envelope	namespace
+pub mod fraktor_remote_kernel::kernel::failure_detector	data-value
 pub mod fraktor_remote_kernel::kernel::framing	namespace
 pub mod fraktor_remote_kernel::kernel::handshake	namespace
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
@@ -6515,6 +6550,11 @@ pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
+pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::HeartbeatHistory	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::PhiAccrualFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
+pub struct fraktor_remote_kernel::kernel::failure_detector::PhiAccrualSettings	data-value
 pub struct fraktor_remote_kernel::kernel::framing::FrameProgress	data-value
 pub struct fraktor_remote_kernel::kernel::framing::InboundFrame<'a>	data-value
 pub struct fraktor_remote_kernel::kernel::framing::TcpFramingDecoder	remote-framing-decoder
@@ -6950,6 +6990,7 @@ pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: 
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
+pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink

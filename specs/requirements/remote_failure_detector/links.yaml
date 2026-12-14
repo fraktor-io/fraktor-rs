@@ -30,9 +30,11 @@ scenarios:
     - advance
     - checkAvailability
     - expectedFirstHeartbeat
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::use_max_sample_size_heartbeats
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-118
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:132-166
@@ -49,9 +51,12 @@ scenarios:
     - sendHeartbeat
     - advance
     - checkAvailability
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::accept_some_configured_missing_heartbeats
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::fail_after_configured_acceptable_missing_heartbeats
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
@@ -66,9 +71,11 @@ scenarios:
     quint_actions:
     - receiveHeartbeat
     - advance
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::use_max_sample_size_heartbeats
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-118
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
@@ -85,9 +92,12 @@ scenarios:
     - advance
     - checkAvailability
     - receiveHeartbeat
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::accept_some_configured_missing_heartbeats
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::fail_after_configured_acceptable_missing_heartbeats
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
@@ -103,9 +113,11 @@ scenarios:
     - receiveHeartbeat
     - checkAvailability
     - advance
-    mbt_replays: []
-    rust_tests: []
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
+    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::mark_node_as_available_if_it_starts_heartbeat_again_after_being_marked_dead
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
@@ -178,7 +190,8 @@ negative_control_runs:
     - EARS-RFD-006
     breaks:
     - historyUsesRecentHealthyIntervals
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:143-166
     - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:143-163
@@ -187,7 +200,8 @@ negative_control_runs:
     - EARS-RFD-004
     breaks:
     - historyUsesRecentHealthyIntervals
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:275-294
     - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:194-210
@@ -196,7 +210,8 @@ negative_control_runs:
     - EARS-RFD-005
     breaks:
     - exactAvailabilityBoundary
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-226
@@ -205,7 +220,8 @@ negative_control_runs:
     - EARS-RFD-005
     breaks:
     - exactAvailabilityBoundary
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-226
   bugIgnoreAcceptablePauseTest:
@@ -213,7 +229,8 @@ negative_control_runs:
     - EARS-RFD-005
     breaks:
     - exactAvailabilityBoundary
-    mbt_excluded_reason: GAP-RFD-001 で製品の実経路 MBT を追跡する（#179）。
+    mbt_replays:
+    - mbt-replays/remote-failure-detector-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:190-203
     - remote/src/test/scala/org/apache/pekko/remote/AccrualFailureDetectorSpec.scala:166-191

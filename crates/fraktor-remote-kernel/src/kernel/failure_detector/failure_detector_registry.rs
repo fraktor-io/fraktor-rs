@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Per-resource registry of failure detectors
+//! (`FailureDetectorRegistry.scala:30-59`, `DefaultFailureDetectorRegistry.scala:27-99`).
+
+use alloc::collections::BTreeMap;
+
+use super::FailureDetector;
+
+/// Registry mapping monitored resource keys to their lazily created [`FailureDetector`] instances
+/// (`DefaultFailureDetectorRegistry.scala:27-99`).
+pub struct FailureDetectorRegistry<K, F, D> {
+  detectors: BTreeMap<K, D>,
+  factory: F,
+}
+
+impl<K, F, D> FailureDetectorRegistry<K, F, D>
+where
+  K: Ord,
+  F: FnMut() -> D,
+  D: FailureDetector,
+{
+  /// Creates an empty registry using `factory` to construct detectors on first heartbeat.
+  #[must_use]
+  pub const fn new(factory: F) -> Self {
+    Self { detectors: BTreeMap::new(), factory }
+  }
+
+  /// Returns `true` if `resource` is available, or `true` when unregistered (`DefaultFailureDetectorRegistry.scala:32-35`).
+  #[must_use]
+  pub fn is_available(&self, resource: &K) -> bool {
+    self.detectors.get(resource).is_none_or(FailureDetector::is_available)
+  }
+
+  /// Returns `true` if `resource` is registered and monitoring (`DefaultFailureDetectorRegistry.scala:37-40`).
+  #[must_use]
+  pub fn is_monitoring(&self, resource: &K) -> bool {
+    self.detectors.get(resource).is_some_and(FailureDetector::is_monitoring)
+  }
+
+  /// Records a heartbeat for `resource`, registering it on first heartbeat (`DefaultFailureDetectorRegistry.scala:42-70`).
+  pub fn heartbeat(&mut self, resource: K) {
+    if let Some(detector) = self.detectors.get_mut(&resource) {
+      detector.heartbeat();
+      return;
+    }
+    let mut detector = (self.factory)();
+    detector.heartbeat();
+    self.detectors.insert(resource, detector);
+  }
+
+  /// Removes heartbeat management for `resource` (`DefaultFailureDetectorRegistry.scala:72-82`).
+  pub fn remove(&mut self, resource: &K) {
+    self.detectors.remove(resource);
+  }
+
+  /// Removes all resources and detector state (`DefaultFailureDetectorRegistry.scala:84-90`).
+  pub fn reset(&mut self) {
+    self.detectors.clear();
+  }
+
+  /// Returns the underlying detector for `resource`, if registered (`DefaultFailureDetectorRegistry.scala:96-97`).
+  #[must_use]
+  pub fn detector(&self, resource: &K) -> Option<&D> {
+    self.detectors.get(resource)
+  }
+}
