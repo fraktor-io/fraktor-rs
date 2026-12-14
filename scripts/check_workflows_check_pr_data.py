@@ -60,6 +60,7 @@ STEPS = {
     "npm ci": (LOCAL, "check_fast_gates.sh requires node_modules/"),
     "Pekko source": (LOCAL, "check_fast_gates.sh fetches pekko/ when it is missing"),
     "Fast gates (python, ledger, license, hygiene)": (LOCAL, "check_fast_gates.sh"),
+    "Fast gates (docs-only)": (LOCAL, "check_fast_gates.sh --docs-only"),
     "check:aislop": (LOCAL, "check_fast_gates.sh"),
     "actor Cargo dependency directions (#930)": (LOCAL, "[rust 3/7] crate dependencies and tools tests"),
     "Install pinned cargo-deny (#2675)": (LOCAL, "check_pr.sh requires cargo-deny on PATH"),

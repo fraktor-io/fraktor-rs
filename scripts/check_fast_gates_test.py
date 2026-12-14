@@ -530,6 +530,50 @@ class FastGatesTest(unittest.TestCase):
         for gate in ("public-api", "python", "ledger", "license", "hygiene"):
             self.assertIn(GATE_COMMANDS[gate], calls)
 
+    def test_docs_only_mode_runs_doc_checks_and_skips_unrelated_suites(self) -> None:
+        (self.repo / "node_modules").rmdir()
+        result = self.run_gates("--docs-only", ci=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+        expected_doc_calls = (
+            "uv run python3 scripts/check_public_hygiene.py",
+            "uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv",
+            "uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py",
+            "uv run --with pyyaml python3 scripts/check_pekko_differences.py",
+            "uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7",
+            "uv run python3 ledger/tools/spec_port_gaps_guard.py",
+            "uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check",
+        )
+        for cmd in expected_doc_calls:
+            self.assertIn(cmd, calls)
+        for skipped_cmd in (
+            GATE_COMMANDS["public-api"],
+            GATE_COMMANDS["python"],
+            GATE_COMMANDS["hygiene"],
+            GATE_COMMANDS["aislop"],
+            "prepare_pekko_source.sh ",
+            "uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml",
+        ):
+            self.assertNotIn(skipped_cmd, calls)
+
+    def test_docs_only_mode_fails_closed_when_a_doc_check_fails(self) -> None:
+        failing_uv = (
+            "#!/bin/sh\n"
+            'printf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
+            'case "$*" in\n'
+            "  *scripts/check_public_hygiene.py*)\n"
+            '    echo "public-hygiene-fail-marker" >&2\n'
+            "    exit 1\n"
+            "    ;;\n"
+            "esac\n"
+        )
+        uv_stub = Path(self.env["PATH"].split(os.pathsep)[0]) / "uv"
+        uv_stub.write_text(failing_uv, encoding="utf-8")
+        uv_stub.chmod(0o755)
+        result = self.run_gates("--docs-only", ci=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("public-hygiene-fail-marker", result.stderr)
+
     def test_negative_control_failing_parallel_step_fails_gate_and_prints_output(self) -> None:
         failing_uv = (
             "#!/bin/sh\n"

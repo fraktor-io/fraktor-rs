@@ -89,6 +89,28 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                 {"run-website": False, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
             )
 
+    def test_github_non_executable_docs_and_metadata_run_docs_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_targets(root)
+            for path in (
+                ".github/CODEOWNERS",
+                ".github/ISSUE_TEMPLATE/config.yml",
+                ".github/ISSUE_TEMPLATE/bug_report.md",
+                ".github/workflows/README.md",
+            ):
+                with self.subTest(path=path):
+                    result = mod.detect_docs_ci_changes("pull_request", [path], repo_root=root)
+                    self.assertEqual(
+                        result,
+                        {
+                            "run-website": False,
+                            "run-semantic-verify": False,
+                            "run_docs_hygiene": True,
+                            "docs-changed": True,
+                        },
+                    )
+
     def test_meta_paths_run_all_jobs_when_targets_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

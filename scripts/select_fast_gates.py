@@ -39,7 +39,9 @@ def gates_for_changes() -> set[str]:
     return gates
 
 
-def select_gates(run_all: bool) -> list[str]:
+def select_gates(run_all: bool, *, docs_only: bool = False) -> list[str]:
+    if docs_only:
+        return ["docs"]
     if run_all:
         return list(GATE_INPUTS)
     try:
@@ -109,6 +111,7 @@ def print_python_tests(run_all: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="bash scripts/check_fast_gates.sh", add_help=False, allow_abbrev=False)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--docs-only", action="store_true")
     parser.add_argument("--skip-aislop", action="store_true")
     parser.add_argument("--python-tests", action="store_true")
     parser.add_argument("--report-python-gate-skipped", action="store_true")
@@ -120,7 +123,7 @@ def main() -> None:
     if args.python_tests:
         print_python_tests(run_all)
         return
-    gates = select_gates(run_all)
+    gates = select_gates(run_all, docs_only=args.docs_only)
     print(" ".join(gate for gate in gates if gate != "aislop" or not args.skip_aislop))
 
 

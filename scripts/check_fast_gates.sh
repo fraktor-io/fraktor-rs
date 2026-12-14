@@ -12,6 +12,7 @@
 # Usage:
 #   bash scripts/check_fast_gates.sh
 #   bash scripts/check_fast_gates.sh --all
+#   bash scripts/check_fast_gates.sh --docs-only
 #   bash scripts/check_fast_gates.sh [--all] --skip-aislop
 #   FAST_GATES_JOBS=1 bash scripts/check_fast_gates.sh --all --skip-aislop
 set -euo pipefail
@@ -93,6 +94,23 @@ if command -v uv >/dev/null 2>&1; then
   queue_task "public-hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
 else
   queue_task "public-hygiene" "scripts/check_public_hygiene.py" python3 scripts/check_public_hygiene.py
+fi
+
+if selected docs; then
+  echo "==> [docs-only] Doc-scoped fast gates"
+  needs_yaml=1
+  queue_task "docs" "tools/license-headers/license_headers.py" \
+    uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
+  queue_task "docs" "tools/license-headers/check_changed_origins.py" \
+    uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py
+  queue_task "docs" "scripts/check_pekko_differences.py" \
+    uv run --with pyyaml python3 scripts/check_pekko_differences.py
+  queue_task "docs" "scripts/quint_lean_inventory.py" \
+    uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+  queue_task "docs" "ledger/tools/spec_port_gaps_guard.py" \
+    uv run python3 ledger/tools/spec_port_gaps_guard.py
+  queue_task "docs" "ledger/tools/relocate_nodes.py" \
+    uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
 fi
 
 if selected public-api; then
