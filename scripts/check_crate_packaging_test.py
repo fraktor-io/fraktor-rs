@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_crate_packaging
 
-SAMPLE_LICENSE = b"Apache License\nVersion 2.0, January 2004\n"
+SAMPLE_LICENSE = b"Apache License\nVersion 2.0, January 2004\n   END OF TERMS AND CONDITIONS\n"
 SAMPLE_NOTICE = b"fraktor-rs\nApache Pekko derived notice\n"
 VALID_CARGO_TOML = """[package]
 name = "fraktor-sample"
@@ -132,6 +132,26 @@ exclude = ["*.tmp"]
             _write_repo(root)
             (root / "LICENSE-APACHE").unlink()
             self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 2)
+
+    def test_root_license_placeholder_rejected(self) -> None:
+        placeholder_license = SAMPLE_LICENSE + b"   Copyright [yyyy] [name of copyright owner]\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (root / "LICENSE-APACHE").write_bytes(placeholder_license)
+            (crate_dir / "LICENSE-APACHE").write_bytes(placeholder_license)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["placeholder-copyright", "placeholder-copyright"])
+
+    def test_root_license_missing_terms_end_marker_rejected(self) -> None:
+        truncated_license = b"Apache License\nVersion 2.0, January 2004\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crate_dir = _write_repo(root)
+            (root / "LICENSE-APACHE").write_bytes(truncated_license)
+            (crate_dir / "LICENSE-APACHE").write_bytes(truncated_license)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["invalid-root-license"])
 
 
 if __name__ == "__main__":

@@ -21,7 +21,9 @@ import notice_render as nr  # noqa: E402
 import origin_decisions as od  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-APACHE_201_SHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+APACHE_TERMS_END_MARKER = b"   END OF TERMS AND CONDITIONS\n"
+APACHE_TERMS_SHA256 = "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+APACHE_202_SHA256 = "48cc9ca1a37568fc42201d2cecc7e76add3763d4c625514562636b584561d9c3"
 PEKKO_NOTICE_SHA256 = "8188a337ad167b8bb3a2b53868a061130aca0bcc8abff8fd717900cdb444e73e"
 HASH_PROSPECTOR_SHA256 = "591ad911e4078fc34f22ed9ca5467817e5d2572ee6655dd4f98fc428a6bd6ebc"
 CAFFEINE_SHA256 = "68d67061f0d3de1a201a90c9be5df803496a5297a73ef2a9a69875b026dd4d8b"
@@ -383,8 +385,16 @@ class RootLicenseFilesTest(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "LICENSE").exists(), "legacy LICENSE must be removed")
         self.assertFalse((REPO_ROOT / "LICENSE-MIT").exists(), "LICENSE-MIT must not exist in Stage A")
         data = apache.read_bytes()
-        self.assertEqual(len(data.splitlines()), 201)
-        self.assertEqual(hashlib.sha256(data).hexdigest(), APACHE_201_SHA256)
+        marker_idx = data.index(APACHE_TERMS_END_MARKER) + len(APACHE_TERMS_END_MARKER)
+        terms = data[:marker_idx]
+        appendix = data[marker_idx:].decode("utf-8")
+        self.assertEqual(hashlib.sha256(terms).hexdigest(), APACHE_TERMS_SHA256)
+        self.assertNotIn("[yyyy]", appendix)
+        self.assertNotIn("[name of copyright owner]", appendix)
+        self.assertIn("   Copyright 2024-2026 IDEO PLUS LLC\n", appendix)
+        self.assertIn("   Copyright 2026 The Fraktor Project Authors\n", appendix)
+        self.assertEqual(len(data.splitlines()), 202)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), APACHE_202_SHA256)
 
     def test_root_notice_contains_verbatim_pekko_notice_and_two_license_sections(self):
         notice_path = REPO_ROOT / "NOTICE"

@@ -32,6 +32,8 @@ COVERED_CRATES: tuple[str, ...] = (
 
 REQUIRED_ROOT_FILES: tuple[str, ...] = ("LICENSE-APACHE", "NOTICE")
 REQUIRED_EXCLUDE_PATTERNS: tuple[str, ...] = ("**/*.qnt",)
+LICENSE_PLACEHOLDER_MARKERS: tuple[bytes, ...] = (b"[yyyy]", b"[name of copyright owner]")
+LICENSE_END_MARKER: bytes = b"END OF TERMS AND CONDITIONS"
 
 
 @dataclass(frozen=True)
@@ -115,9 +117,32 @@ def check_crate(root: Path, crate_rel: str, root_files: dict[str, bytes]) -> lis
     return violations
 
 
+def check_root_license(root_files: dict[str, bytes]) -> list[Violation]:
+    license_bytes = root_files["LICENSE-APACHE"]
+    violations: list[Violation] = []
+    if LICENSE_END_MARKER not in license_bytes:
+        violations.append(
+            Violation(
+                "LICENSE-APACHE",
+                "invalid-root-license",
+                "repository root LICENSE-APACHE is missing the Apache-2.0 END OF TERMS AND CONDITIONS marker",
+            )
+        )
+    for marker in LICENSE_PLACEHOLDER_MARKERS:
+        if marker in license_bytes:
+            violations.append(
+                Violation(
+                    "LICENSE-APACHE",
+                    "placeholder-copyright",
+                    f"repository root LICENSE-APACHE still contains template placeholder {marker.decode('ascii')}",
+                )
+            )
+    return violations
+
+
 def check_all(root: Path, crates: Sequence[str] = COVERED_CRATES) -> list[Violation]:
     root_files = load_root_files(root)
-    violations: list[Violation] = []
+    violations: list[Violation] = check_root_license(root_files)
     for crate_rel in crates:
         violations.extend(check_crate(root, crate_rel, root_files))
     return violations

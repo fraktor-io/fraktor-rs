@@ -1,4 +1,6 @@
 fraktor-rs
+Copyright 2024-2026 IDEO PLUS LLC
+Copyright 2026 The Fraktor Project Authors
 
 This product is a Rust port of parts of Apache Pekko
 (https://pekko.apache.org/) and contains source code derived from it.
