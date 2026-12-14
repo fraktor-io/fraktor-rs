@@ -245,9 +245,11 @@ scenarios:
     quint_invariants: [temporary_reply::noticeInvariant, temporary_reply::transitionInvariant]
     quint_actions: [temporary_reply::watch, temporary_reply::reply, temporary_reply::stopFromContext, temporary_reply::stopFromSystem]
     mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
-    # 通常 ask の再生は deadline と timer_key が固定 0。下の Rust 試験は期限を
-    # 過ぎても通知が1回で応答が変わらないことを観測する。予約の有無は直接読まない。
-    # Reply のときだけ通知を欠く対照は GAP-ASK-008。Gather の Rust 変異とは別経路。
+    # Normal ask MBT replay (AskFixture / askStopAfterReplyTest) fixes deadline and timer_key at 0
+    # and directly observes watcher notices transitioning 0 -> 1 on Reply (rejected by
+    # ask-reply-skips-watcher-notice when dropped). The Rust test below exercises a timed ask and
+    # directly observes 1 watcher notice even past the original deadline and the preserved first reply,
+    # without directly inspecting internal scheduler reservation state.
     rust_tests:
       - crates/fraktor-actor-kernel/src/kernel/pattern/ask_future_test.rs::a_reply_before_a_long_deadline_gives_one_notice_and_cancels_the_deadline
       - crates/fraktor-actor/tests/ask_spec.rs::allow_watching_the_promise_actor_and_send_terminated_when_completes
@@ -754,6 +756,12 @@ negative_control_runs:
     # 通常 ask の StopFromSystem で通知を欠く対照。
     breaks: [temporary_reply::noticeInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  temporary_reply::bugAskReplySkipsWatcherNoticeViolatesInvariantTest:
+    ears_ids: [EARS-ASK-011]
+    # Negative control dropping the watcher notice only on normal ask Reply completion (#130).
+    # Rust ask-reply-skips-watcher-notice mutates askStopAfterReplyTest at Reply (model notices 0 vs Rust notices 1).
+    breaks: [temporary_reply::noticeInvariant]
+    mbt_replays: [mbt-replays/temporary-reply-mutants.json]
   temporary_reply::bugDoubleReplyBreaksInvariantTest:
     ears_ids: [EARS-ASK-017]
     breaks: [temporary_reply::timerInvariant]
@@ -951,16 +959,4 @@ source_cases:
     line: 56
     scenarios: [SCN-ASK-017]
 
-gaps:
-  - id: GAP-ASK-008
-    kind: negative-control-gap
-    ears_ids: [EARS-ASK-011]
-    issue: "#130"
-    note: >-
-      temporary_reply.qnt:513-517 の askStopAfterReplyTest は、監視登録済みの通常 ask が
-      Reply で完了すると通知が1件になることを確かめる。ask_future_test.rs:460-469 は
-      元の期限を過ぎても通知1件と最初の応答が保たれることを観測する。
-      Reply 時だけ通知を欠く通常 ask の名前付き Quint 負の対照は未整備。
-      StopFromSystem で通知を欠く既存の対照は EARS-ASK-009 の明示停止を扱う。
-      temporary_reply_mbt_test.rs:925-932 の Rust 変異 reply-skips-watcher-notice は
-      Gather の watchReplyTest を使い、通常 ask の対照は #2593 で追跡する。
+gaps: []

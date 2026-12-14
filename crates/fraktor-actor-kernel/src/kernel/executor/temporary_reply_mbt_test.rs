@@ -847,7 +847,7 @@ fn temporary_reply_rejects_each_mutant() {
   assert_rejects_run_mutants(SPEC, SEED, &mutants(), ReplyDriver::default);
 }
 
-fn mutants() -> [Mutant; 23] {
+fn mutants() -> [Mutant; 24] {
   [
     // Watching an address that has ended gives no notice.
     Mutant {
@@ -929,6 +929,16 @@ fn mutants() -> [Mutant; 23] {
       to:
         "transition(if (s.outcome == Pending) { ...complete(s, Replied), notices: s.notices } else lateReply(s), Reply)",
       run: "watchReplyTest",
+      at: "Reply",
+      differs: |model, rust| model.notices != rust.notices,
+    },
+    // One entry alone, a normal ask reply, ends the address without telling its watcher (#130).
+    Mutant {
+      name: "ask-reply-skips-watcher-notice",
+      from: "transition(if (s.outcome == Pending) complete(s, Replied) else lateReply(s), Reply)",
+      to:
+        "transition(if (s.outcome == Pending) { ...complete(s, Replied), notices: s.notices } else lateReply(s), Reply)",
+      run: "askStopAfterReplyTest",
       at: "Reply",
       differs: |model, rust| model.notices != rust.notices,
     },

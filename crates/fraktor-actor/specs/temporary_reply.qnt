@@ -531,8 +531,8 @@ module temporary_reply {
     .then(watch).expect(s.notices == 2 and invariant)
 
   run askStopAfterReplyTest = begin(ask, StartAsk)
-    .then(watch)
-    .then(reply).expect(s.outcome == Replied and s.replies == 1 and s.notices == 1)
+    .then(watch).expect(s.watching and s.notices == 0 and invariant)
+    .then(reply).expect(s.outcome == Replied and s.replies == 1 and s.notices == 1 and not(s.watching) and invariant)
     .then(stopFromSystem)
     .then(stopFromContext).expect(s.outcome == Replied and s.replies == 1 and s.notices == 1 and invariant)
 
@@ -686,6 +686,15 @@ module temporary_reply {
   action bugStopSkipsWatcherNotice: bool =
     transition({ ...stop(s), notices: s.notices }, StopFromSystem)
 
+  // #130: completing a watched normal ask via reply skips the watcher's Terminated notice.
+  action bugAskReplySkipsWatcherNotice: bool = all {
+    s.kind == Ask,
+    s.layout == Local,
+    s.outcome == Pending,
+    s.watching,
+    transition({ ...complete(s, Replied), notices: s.notices }, Reply),
+  }
+
   run bugDoubleReplyViolatesInvariantTest = begin(ask, StartAsk)
     .then(reply).expect(s.outcome == Replied and s.replies == 1 and invariant)
     .then(bugDoubleReply).expect(s.replies == 2 and not(invariant))
@@ -704,6 +713,10 @@ module temporary_reply {
   run bugStopSkipsWatcherNoticeViolatesInvariantTest = begin(ask, StartAsk)
     .then(watch)
     .then(bugStopSkipsWatcherNotice).expect(s.outcome == Stopped and s.notices == 0 and not(invariant))
+
+  run bugAskReplySkipsWatcherNoticeViolatesInvariantTest = begin(ask, StartAsk)
+    .then(watch).expect(s.watching and s.notices == 0 and invariant)
+    .then(bugAskReplySkipsWatcherNotice).expect(s.outcome == Replied and s.replies == 1 and s.notices == 0 and not(noticeInvariant) and not(invariant))
 
   // Multi-routee race: first-completed winner selection (ScatterGatherFirstCompleted).
 
