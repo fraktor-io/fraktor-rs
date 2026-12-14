@@ -153,6 +153,23 @@ exclude = ["*.tmp"]
             violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
             self.assertEqual([v.code for v in violations], ["invalid-root-license"])
 
+    def test_include_overriding_exclude_rejected(self) -> None:
+        cargo_with_include = """[package]
+name = "fraktor-sample"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+include = ["**/*"]
+exclude = ["**/*.qnt"]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, cargo_toml=cargo_with_include)
+            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            self.assertEqual([v.code for v in violations], ["include-overrides-exclude"])
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

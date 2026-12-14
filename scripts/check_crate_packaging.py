@@ -82,6 +82,15 @@ def check_manifest_excludes(root: Path, crate_rel: str) -> list[Violation]:
     if not isinstance(package, dict):
         return [Violation(crate_rel, "missing-package", "Cargo.toml is missing a [package] table")]
 
+    if "include" in package:
+        return [
+            Violation(
+                crate_rel,
+                "include-overrides-exclude",
+                "[package].include must not be set because Cargo ignores [package].exclude when include is present",
+            )
+        ]
+
     exclude = package.get("exclude")
     if not isinstance(exclude, list) or not all(isinstance(item, str) for item in exclude):
         return [
