@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: Apache-2.0
+# Canonical bilingual concept ID dictionary for fraktor-rs documentation verification.
+# Each alias (case-insensitive after stripping surrounding backticks) must map to at most
+# one canonical concept ID.
+schema_version: "1.0.0"
+
+concepts:
+  actor_system:
+    description: Top-level actor runtime and guardian hierarchy root.
+    aliases:
+      en:
+        - ActorSystem
+        - actor system
+        - ActorSystemGeneric
+      ja:
+        - アクターシステム
+      code:
+        - "`ActorSystem`"
+        - "`ActorSystemGeneric`"
+        - "`fraktor_actor::ActorSystem`"
+
+  actor_kernel:
+    description: Core no_std actor kernel crate and runtime execution layer.
+    aliases:
+      en:
+        - actor kernel
+        - kernel layer
+      ja:
+        - アクターカーネル
+        - カーネル層
+      code:
+        - "`fraktor-actor-kernel`"
+        - "`fraktor_actor_kernel`"
+
+  kernel_domain:
+    description: Zero-dependency pure domain crate verified with Lean 4 proofs.
+    aliases:
+      en:
+        - kernel domain
+        - kernel-domain layer
+      ja:
+        - ドメイン層
+        - カーネルドメイン
+      code:
+        - "`fraktor-actor-kernel-domain`"
+        - "`fraktor_actor_kernel_domain`"
+
+  actor_port:
+    description: Port abstraction boundary crate for actor runtime traits.
+    aliases:
+      en:
+        - actor port
+        - port layer
+      ja:
+        - ポート層
+      code:
+        - "`fraktor-actor-port`"
+        - "`fraktor_actor_port`"
+
+  actor_adaptor:
+    description: Adaptor layer binding kernel traits to concrete runtime hosts.
+    aliases:
+      en:
+        - actor adaptor
+        - adaptor layer
+      ja:
+        - アダプター層
+      code:
+        - "`fraktor-actor-adaptor`"
+        - "`fraktor_actor_adaptor`"
+
+  typed_actor_ref:
+    description: Compile-time typed actor reference enforcing message protocols.
+    aliases:
+      en:
+        - typed actor reference
+        - typed ActorRef
+      ja:
+        - 型付き ActorRef
+        - 型付きアクター参照
+      code:
+        - "`ActorRef<T>`"
+        - "`TypedActorRef`"
+
+  no_std:
+    description: Embedded no_std compilation mode without the Rust standard library.
+    aliases:
+      en:
+        - no_std mode
+        - embedded no_std
+      ja:
+        - no_std 環境
+        - no_std 互換
+      code:
+        - "`no_std`"
+        - "`#![no_std]`"
+
+  std_library:
+    description: Rust standard library (std) and its synchronization primitives.
+    aliases:
+      en:
+        - Rust standard library
+        - standard library
+      ja:
+        - 標準ライブラリ
+        - Rust 標準ライブラリ
+      code:
+        - "`std`"
+        - "`std::sync::Mutex`"
+        - "`std::sync::Arc`"
+
+  parking_lot:
+    description: Forbidden external locking crate excluded by repository policy.
+    aliases:
+      en:
+        - parking_lot crate
+      ja:
+        - parking_lot クレート
+      code:
+        - "`parking_lot`"
+
+  pekko_v2_semantics:
+    description: Behavioral contract defined by Apache Pekko v2.0.0.
+    aliases:
+      en:
+        - Apache Pekko v2.0.0
+        - Pekko v2.0.0
+        - Pekko v2.0.0 behavior
+        - Pekko v2.0.0 semantics
+      ja:
+        - Pekko v2.0.0 の挙動
+        - Apache Pekko v2.0.0 の挙動
+        - Pekko v2.0.0 互換性
+      code:
+        - "`pekko-v2.0.0`"
+
+  actor_cell:
+    description: Runtime cell managing actor incarnation, mailbox, and lifecycle transitions.
+    aliases:
+      en:
+        - actor cell
+      ja:
+        - アクターセル
+      code:
+        - "`ActorCell`"
+
+  cell_local_state:
+    description: Per-incarnation actor cell state reset collectively at lifecycle boundaries.
+    aliases:
+      en:
+        - cell local state
+      ja:
+        - セルローカル状態
+      code:
+        - "`CellLocalState`"
+        - "`CellLocalState::reset_incarnation`"
+
+  supervision_strategy:
+    description: Parent supervision policy governing child actor failure handling.
+    aliases:
+      en:
+        - supervision strategy
+        - default supervision strategy
+      ja:
+        - Supervision 戦略
+        - デフォルトの Supervision 戦略
+        - スーパービジョン戦略
+      code:
+        - "`SupervisorStrategy`"
+
+  stream_kernel:
+    description: Reactive streams execution kernel crate.
+    aliases:
+      en:
+        - stream kernel
+      ja:
+        - ストリームカーネル
+      code:
+        - "`fraktor-streams-kernel`"
+        - "`fraktor_streams_kernel`"
+
+  message_types:
+    description: Message protocol types enforced by typed actor references.
+    aliases:
+      en:
+        - message types
+        - message protocol types
+      ja:
+        - メッセージ型
+      code:
+        - "`Message`"
+
+  incarnation_state:
+    description: Actor incarnation state cleared on init, failure, restart, and termination.
+    aliases:
+      en:
+        - incarnation state
+        - actor incarnation state
+      ja:
+        - インカネーション状態
+      code:
+        - "`incarnation_state`"
+
+  external_object:
+    description: Caller-supplied object or callback that must not be dropped under lock.
+    aliases:
+      en:
+        - external object
+        - external objects
+      ja:
+        - 外部オブジェクト
+      code:
+        - "`external_object`"
+
+  lock_guard:
+    description: Synchronization lock scope managed via closed-interval LockCell.
+    aliases:
+      en:
+        - lock guard
+        - closed-interval lock
+      ja:
+        - ロックガード
+        - ロック保持中
+      code:
+        - "`LockCell`"
+        - "`LockCell::with`"
+
+  dispatcher:
+    description: Execution dispatcher scheduling actor mailboxes and message delivery.
+    aliases:
+      en:
+        - message dispatcher
+        - actor dispatcher
+      ja:
+        - ディスパッチャ
+      code:
+        - "`Dispatcher`"
+
+  dead_letters:
+    description: Dead-letter sink receiving undeliverable messages.
+    aliases:
+      en:
+        - dead letters
+        - dead-letter mailbox
+      ja:
+        - デッドレター
+      code:
+        - "`DeadLetters`"

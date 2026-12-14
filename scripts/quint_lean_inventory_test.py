@@ -206,6 +206,41 @@ theorem inv_ok : True := by
         rc_fail = qli.main(["--root", str(self.root), "--check", str(self.doc)])
         self.assertEqual(rc_fail, 1)
 
+    def test_english_coverage_doc_passes(self) -> None:
+        for heading in ("## Quint -> Lean Mapping Table", "## Quint → Lean Mapping Table"):
+            with self.subTest(heading=heading):
+                doc_en = (
+                    VALID_DOC.replace("## Quint → Lean 対応表", heading)
+                    .replace("## Quint 外の Lean 証明モジュール", "## Lean Proof Modules Outside Quint")
+                    .replace(
+                        "| .qnt | 種別 | 項目名 | 状態 | Lean 定理 / Rust 対象 | 追跡 / 根拠 |",
+                        "| .qnt | Kind | Symbol | Status | Lean Theorem / Rust Target | Tracking / Rationale |",
+                    )
+                    .replace(
+                        "| Lean ファイル | 定理名 | 対象 Rust パス | 根拠 |",
+                        "| Lean File | Theorem | Rust Target | Rationale |",
+                    )
+                    .replace("①並行実行（Quint/MBT で検証）", "Concurrency verified via Quint/MBT")
+                )
+                self.doc.write_text(doc_en, encoding="utf-8")
+                errors, counts = qli.check_coverage(self.root, self.doc)
+                self.assertEqual(errors, [])
+                self.assertEqual(counts["L"], 1)
+                self.assertEqual(counts["P"], 1)
+                self.assertEqual(counts["M"], 1)
+                self.assertEqual(counts["extra_lean_rows"], 1)
+
+    def test_negative_missing_or_malformed_english_section_headings(self) -> None:
+        bad_qnt = VALID_DOC.replace("## Quint → Lean 対応表", "## Quint Lean Mapping")
+        self.doc.write_text(bad_qnt, encoding="utf-8")
+        errors, _ = qli.check_coverage(self.root, self.doc)
+        self.assertTrue(any("missing required section" in err for err in errors), errors)
+
+        bad_extra = VALID_DOC.replace("## Quint 外の Lean 証明モジュール", "## Extra Lean Modules")
+        self.doc.write_text(bad_extra, encoding="utf-8")
+        errors_extra, _ = qli.check_coverage(self.root, self.doc)
+        self.assertTrue(any("missing required section" in err for err in errors_extra), errors_extra)
+
 
 if __name__ == "__main__":
     unittest.main()
