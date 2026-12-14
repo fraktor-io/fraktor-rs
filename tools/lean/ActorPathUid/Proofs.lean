@@ -3,10 +3,11 @@ import RestartHistory.Funs
 import ActorPathUid.Spec
 
 /-!
-Refinement of `parseUidBytes` and `parseActorPath` in
-`crates/fraktor-actor/specs/actor_address.qnt`.
+Refinement of `parseUidBytes` in `crates/fraktor-actor/specs/actor_address.qnt`.
 Proves that `ActorPathUid::parse_bytes` and `ActorPathUid::parse` never overflow
 or panic and agree with `ActorPathUid.Spec.parseUidBytes` for every byte slice.
+Path-level URI extraction, missing-fragment handling, and serialization
+(`parseActorPath`) are verified by the Rust MBT replay (`address_mbt_test`).
 -/
 
 namespace ActorPathUid.Proofs
