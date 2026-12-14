@@ -107,6 +107,53 @@ def strictlyReachableIsA (edges : List HierarchyEdge) (src dst : String) : Bool 
   let start := stepIsANeighbors edges src
   reachableFuel (stepIsANeighbors edges) (edges.length + 1) start [src] dst
 
+def stepInheritanceEdgeNeighbors (edges : List HierarchyEdge) (node : String) : List (String × HierarchyEdge) :=
+  edges.foldr
+    (fun e acc =>
+      match e.relation with
+      | .is_a => if e.source == node then (e.target, e) :: acc else acc
+      | .equiv =>
+          if e.source == node then (e.target, e) :: acc
+          else if e.target == node then (e.source, e) :: acc
+          else acc
+      | .part_of => acc
+      | .disjoint => acc)
+    []
+
+def stepIsAEdgeNeighbors (edges : List HierarchyEdge) (node : String) : List (String × HierarchyEdge) :=
+  edges.foldr
+    (fun e acc =>
+      match e.relation with
+      | .is_a => if e.source == node then (e.target, e) :: acc else acc
+      | _ => acc)
+    []
+
+def findReachableEdgeFuel (step : String → List (String × HierarchyEdge)) :
+    Nat → List (String × HierarchyEdge) → List String → String → Option HierarchyEdge
+  | 0, _, _, _ => none
+  | _ + 1, [], _, _ => none
+  | n + 1, frontier, visited, target =>
+      match frontier.find? (fun p => p.1 == target) with
+      | some (_, witness) => some witness
+      | none =>
+          let nextVisited := visited ++ frontier.map Prod.fst
+          let nextFrontier :=
+            frontier.foldr
+              (fun (node, firstEdge) acc =>
+                let nbrs :=
+                  (step node).filter (fun p => !(nextVisited.contains p.1) && !(acc.any (fun q => q.1 == p.1)))
+                nbrs.map (fun p => (p.1, firstEdge)) ++ acc)
+              []
+          findReachableEdgeFuel step n nextFrontier nextVisited target
+
+def findReachableInheritanceEdge (edges : List HierarchyEdge) (src dst : String) : Option HierarchyEdge :=
+  let start := stepInheritanceEdgeNeighbors edges src
+  findReachableEdgeFuel (stepInheritanceEdgeNeighbors edges) (edges.length + 1) start [src] dst
+
+def findReachableIsAEdge (edges : List HierarchyEdge) (src dst : String) : Option HierarchyEdge :=
+  let start := stepIsAEdgeNeighbors edges src
+  findReachableEdgeFuel (stepIsAEdgeNeighbors edges) (edges.length + 1) start [src] dst
+
 def verdictOf (contradictions : List Contradiction) : VerdictStatus :=
   if contradictions.isEmpty then .SAT else .UNSAT
 

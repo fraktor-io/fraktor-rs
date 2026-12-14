@@ -140,6 +140,8 @@ instance : FromJson SemanticClaim where
     let object ← requireNonEmptyString j "object"
     let polarity ← j.getObjValAs? Polarity "polarity"
     let modality ← j.getObjValAs? DeonticModality "modality"
+    if modality != .ASSERT && polarity == .NEG then
+      throw s!"SemanticClaim '{id}': polarity 'NEG' is only valid with modality 'ASSERT' (got '{modality.toWire}')"
     let provenance ← j.getObjValAs? Provenance "provenance"
     let isProved ← j.getObjValAs? Bool "is_proved"
     if provenance == .ledger && isProved then

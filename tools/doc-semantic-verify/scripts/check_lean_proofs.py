@@ -54,8 +54,8 @@ AXIOMS_LIST_RE = re.compile(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
 AXIOMS_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms\s*$")
 
 
-def mask_lean_source(text: str) -> str:
-    """Replace Lean comments (`-- ...`, `/- ... -/`) and string literals with spaces."""
+def mask_lean_source(text: str, *, mask_strings: bool = True) -> str:
+    """Replace Lean comments (`-- ...`, `/- ... -/`) and optionally string literals with spaces."""
     out: list[str] = []
     idx = 0
     length = len(text)
@@ -87,14 +87,14 @@ def mask_lean_source(text: str) -> str:
                 idx += 1
         elif in_string:
             if ch == "\\" and idx + 1 < length:
-                out.extend((" ", " "))
+                out.extend((" ", " ") if mask_strings else (ch, nxt))
                 idx += 2
             elif ch == '"':
                 in_string = False
-                out.append(" ")
+                out.append(" " if mask_strings else ch)
                 idx += 1
             else:
-                out.append("\n" if ch == "\n" else " ")
+                out.append("\n" if (mask_strings and ch == "\n") else (" " if mask_strings else ch))
                 idx += 1
         elif ch == "-" and nxt == "-":
             in_line_comment = True
@@ -106,7 +106,7 @@ def mask_lean_source(text: str) -> str:
             idx += 2
         elif ch == '"':
             in_string = True
-            out.append(" ")
+            out.append(" " if mask_strings else ch)
             idx += 1
         else:
             out.append(ch)
@@ -262,13 +262,14 @@ def extract_lean_syntax_enums(syntax_text: str) -> dict[str, set[str]]:
 
 def extract_lean_jsonloader_enums(loader_text: str) -> dict[str, set[str]]:
     """Extract matched JSON string literals from `instance : FromJson <Enum>` in `JsonLoader.lean`."""
+    uncommented = mask_lean_source(loader_text, mask_strings=False)
     result: dict[str, set[str]] = {}
     for name in CONTRACT_ENUMS:
         pattern = re.compile(
             rf"instance\s*:\s*FromJson\s+{re.escape(name)}\s+where\s*\n(.*?)(?=\ninstance\s*:|\ndef\s+|\nend\s+|\Z)",
             re.DOTALL,
         )
-        match = pattern.search(loader_text)
+        match = pattern.search(uncommented)
         if not match:
             result[name] = set()
             continue

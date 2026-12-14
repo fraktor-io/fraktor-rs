@@ -87,20 +87,30 @@ private def checkCircularHierarchy (edges : List HierarchyEdge) : List Contradic
     (fun e acc =>
       match e.relation with
       | .is_a =>
-          if e.source == e.target || strictlyReachableIsA edges e.target e.source then
-            let msg := s!"CIRCULAR_HIERARCHY: cycle through {e.source} is_a {e.target} at {e.evidence.location}"
-            {
-              kind := "CIRCULAR_HIERARCHY"
-              message := msg
-              claim1Id := e.id
-              lang1 := e.lang
-              evidence1 := e.evidence
-              claim2Id := e.id
-              lang2 := e.lang
-              evidence2 := e.evidence
-            } :: acc
-          else
-            acc
+          let witness? : Option HierarchyEdge :=
+            if e.source == e.target then
+              some e
+            else
+              findReachableIsAEdge edges e.target e.source
+          match witness? with
+          | some w =>
+              let msg :=
+                if w.id == e.id then
+                  s!"CIRCULAR_HIERARCHY: self-cycle {e.source} is_a {e.target} at {e.evidence.location}"
+                else
+                  s!"CIRCULAR_HIERARCHY: cycle through {e.source} is_a {e.target} [{e.evidence.location}] " ++
+                  s!"and {w.source} is_a {w.target} [{w.evidence.location}]"
+              {
+                kind := "CIRCULAR_HIERARCHY"
+                message := msg
+                claim1Id := e.id
+                lang1 := e.lang
+                evidence1 := e.evidence
+                claim2Id := w.id
+                lang2 := w.lang
+                evidence2 := w.evidence
+              } :: acc
+          | none => acc
       | _ => acc)
     []
 
@@ -109,24 +119,32 @@ private def checkDisjointEdges (edges : List HierarchyEdge) : List Contradiction
     (fun e acc =>
       match e.relation with
       | .disjoint =>
-          let violated :=
-            e.source == e.target
-              || strictlyReachableInheritance edges e.source e.target
-              || strictlyReachableInheritance edges e.target e.source
-          if violated then
-            let msg := s!"DISJOINT_CONFLICT: {e.source} and {e.target} are disjoint at {e.evidence.location}"
-            {
-              kind := "DISJOINT_CONFLICT"
-              message := msg
-              claim1Id := e.id
-              lang1 := e.lang
-              evidence1 := e.evidence
-              claim2Id := e.id
-              lang2 := e.lang
-              evidence2 := e.evidence
-            } :: acc
-          else
-            acc
+          let witness? : Option HierarchyEdge :=
+            if e.source == e.target then
+              some e
+            else
+              match findReachableInheritanceEdge edges e.source e.target with
+              | some w => some w
+              | none => findReachableInheritanceEdge edges e.target e.source
+          match witness? with
+          | some w =>
+              let msg :=
+                if w.id == e.id then
+                  s!"DISJOINT_CONFLICT: {e.source} and {e.target} are disjoint at {e.evidence.location}"
+                else
+                  s!"DISJOINT_CONFLICT: {e.source} and {e.target} are disjoint [{e.evidence.location}] " ++
+                  s!"but connected via {w.id} [{w.evidence.location}]"
+              {
+                kind := "DISJOINT_CONFLICT"
+                message := msg
+                claim1Id := e.id
+                lang1 := e.lang
+                evidence1 := e.evidence
+                claim2Id := w.id
+                lang2 := w.lang
+                evidence2 := w.evidence
+              } :: acc
+          | none => acc
       | _ => acc)
     []
 
@@ -139,8 +157,11 @@ private def hasCounterpart (claims : List SemanticClaim) (c : SemanticClaim) : B
       && other.polarity == c.polarity
       && other.modality == c.modality)
 
+private def isClaimContradiction (ct : Contradiction) : Bool :=
+  ct.kind != "CIRCULAR_HIERARCHY" && ct.kind != "DISJOINT_CONFLICT"
+
 private def isInvolvedInContradiction (contradictions : List Contradiction) (claimId : String) : Bool :=
-  contradictions.any (fun ct => ct.claim1Id == claimId || ct.claim2Id == claimId)
+  contradictions.any (fun ct => isClaimContradiction ct && (ct.claim1Id == claimId || ct.claim2Id == claimId))
 
 def computeParityWarnings (ir : DocumentPairIR) (contradictions : List Contradiction) : List ParityWarning :=
   let hasEn := ir.sources.any (fun s => s.lang == .en)

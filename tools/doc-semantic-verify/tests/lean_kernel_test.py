@@ -132,6 +132,30 @@ class ProofHygieneAndContractTests(unittest.TestCase):
             )
             self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in loader_errors))
 
+            commented_loader = tmp_dir / "JsonLoaderCommented.lean"
+            commented_loader.write_text(
+                LOADER_PATH.read_text(encoding="utf-8").replace(
+                    '| "depends_on" => .ok .depends_on', '/-\n    | "depends_on" => .ok .depends_on\n    -/', 1
+                ),
+                encoding="utf-8",
+            )
+            commented_errors = check_lean_proofs.check_vocab_contract_3way(
+                LINKML_PATH, JSON_SCHEMA_PATH, SYNTAX_PATH, commented_loader
+            )
+            self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in commented_errors))
+
+            line_commented_loader = tmp_dir / "JsonLoaderLineCommented.lean"
+            line_commented_loader.write_text(
+                LOADER_PATH.read_text(encoding="utf-8").replace(
+                    '| "depends_on" => .ok .depends_on', '-- | "depends_on" => .ok .depends_on', 1
+                ),
+                encoding="utf-8",
+            )
+            line_commented_errors = check_lean_proofs.check_vocab_contract_3way(
+                LINKML_PATH, JSON_SCHEMA_PATH, SYNTAX_PATH, line_commented_loader
+            )
+            self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in line_commented_errors))
+
     def test_discover_theorems_includes_attributes_modifiers_and_lemmas(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             lean_dir = Path(tmp)
@@ -252,30 +276,40 @@ end DocSemanticVerify
             ):
                 ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": "/usr/bin"})
 
+            existing_bin = Path(tmp) / "existing-doc-semantic-verify"
+            existing_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            with (
+                mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
+                mock.patch.object(subprocess, "run", return_value=failed_build) as mock_run,
+                self.assertRaises(RuntimeError),
+            ):
+                ensure_lean_kernel_binary(binary_path=existing_bin, lean_dir=LEAN_DIR, env={"PATH": "/usr/bin"})
+            mock_run.assert_called_once()
+
 
 def ensure_lean_kernel_binary(
     binary_path: Path = BINARY_PATH, lean_dir: Path = LEAN_DIR, env: dict[str, str] | None = None
 ) -> None:
-    """Ensure the Lean kernel binary exists, building it when `lake` is present or failing closed when required."""
+    """Build the Lean kernel binary when `lake` is available, or fail closed when required."""
     active_env = os.environ if env is None else env
     require_kernel = active_env.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1"
+    if shutil.which("lake", path=active_env.get("PATH")) is not None:
+        cmd = check_lean_proofs._build_lean_command(["lake", "build"])
+        proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
+        if not binary_path.is_file():
+            raise RuntimeError(f"lake build succeeded but expected binary was not found at {binary_path}")
+        return
     if binary_path.is_file():
         return
-    if shutil.which("lake", path=active_env.get("PATH")) is None:
-        if require_kernel:
-            raise RuntimeError(
-                "FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires the Lean kernel binary or `lake` on PATH, "
-                "but neither is available"
-            )
-        raise unittest.SkipTest(
-            "Lean binary not built and `lake` is not available (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)"
+    if require_kernel:
+        raise RuntimeError(
+            "FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires the Lean kernel binary or `lake` on PATH, but neither is available"
         )
-    cmd = check_lean_proofs._build_lean_command(["lake", "build"])
-    proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
-    if not binary_path.is_file():
-        raise RuntimeError(f"lake build succeeded but expected binary was not found at {binary_path}")
+    raise unittest.SkipTest(
+        "Lean binary not built and `lake` is not available (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)"
+    )
 
 
 class LeanKernelCliTests(unittest.TestCase):
@@ -543,6 +577,139 @@ class LeanKernelCliTests(unittest.TestCase):
         proc = self._run_kernel(_base_bilingual_ir([claim]))
         self.assertEqual(proc.returncode, 2)
         self.assertIn("FROMJSON_ERROR", proc.stderr)
+
+    def test_deontic_modality_with_neg_polarity_returns_fromjson_error(self) -> None:
+        for modality in ("MUST", "MUST_NOT", "NOT_DUTY", "MAY", "SHOULD"):
+            with self.subTest(modality=modality):
+                claim = _make_claim(
+                    f"bad_neg_{modality.lower()}",
+                    "en",
+                    "actor_kernel",
+                    "depends_on",
+                    "std_library",
+                    "NEG",
+                    modality,
+                    "website/docs/common/architecture.md",
+                    11,
+                    "`fraktor-actor-kernel` must not depend on `std`.",
+                )
+                proc = self._run_kernel(_base_bilingual_ir([claim]))
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("FROMJSON_ERROR", proc.stderr)
+                self.assertIn(f"bad_neg_{modality.lower()}", proc.stderr)
+
+    def test_cross_lingual_hierarchy_cycle_reports_both_edge_locations(self) -> None:
+        edges = [
+            {
+                "id": "e_en_ab",
+                "relation": "is_a",
+                "source": "type_a",
+                "target": "type_b",
+                "lang": "en",
+                "provenance": "mechanical",
+                "evidence": {"file": "website/docs/common/architecture.md", "line": 12, "quote": "A is a B."},
+            },
+            {
+                "id": "e_ja_ba",
+                "relation": "is_a",
+                "source": "type_b",
+                "target": "type_a",
+                "lang": "ja",
+                "provenance": "mechanical",
+                "evidence": {
+                    "file": "website/docs/common/architecture.ja.md",
+                    "line": 24,
+                    "quote": "B は A の一種である。",
+                },
+            },
+        ]
+        proc = self._run_kernel(_base_bilingual_ir([], edges=edges))
+        self.assertEqual(proc.returncode, 1)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["status"], "UNSAT")
+        cycles = [c for c in payload["contradictions"] if c["kind"] == "CIRCULAR_HIERARCHY"]
+        self.assertGreaterEqual(len(cycles), 1)
+        first = cycles[0]
+        self.assertEqual(first["location1"], "website/docs/common/architecture.md:12")
+        self.assertEqual(first["location2"], "website/docs/common/architecture.ja.md:24")
+        self.assertEqual(first["claim1_id"], "e_en_ab")
+        self.assertEqual(first["claim2_id"], "e_ja_ba")
+
+    def test_cross_lingual_disjoint_violation_reports_both_edge_locations(self) -> None:
+        edges = [
+            {
+                "id": "e_en_disj",
+                "relation": "disjoint",
+                "source": "actor_kernel",
+                "target": "actor_adaptor",
+                "lang": "en",
+                "provenance": "mechanical",
+                "evidence": {
+                    "file": "website/docs/common/architecture.md",
+                    "line": 15,
+                    "quote": "kernel and adaptor are disjoint.",
+                },
+            },
+            {
+                "id": "e_ja_isa",
+                "relation": "is_a",
+                "source": "actor_kernel",
+                "target": "actor_adaptor",
+                "lang": "ja",
+                "provenance": "mechanical",
+                "evidence": {
+                    "file": "website/docs/common/architecture.ja.md",
+                    "line": 28,
+                    "quote": "kernel は adaptor の一種である。",
+                },
+            },
+        ]
+        proc = self._run_kernel(_base_bilingual_ir([], edges=edges))
+        self.assertEqual(proc.returncode, 1)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["status"], "UNSAT")
+        disjoints = [c for c in payload["contradictions"] if c["kind"] == "DISJOINT_CONFLICT"]
+        self.assertEqual(len(disjoints), 1)
+        conflict = disjoints[0]
+        self.assertEqual(conflict["location1"], "website/docs/common/architecture.md:15")
+        self.assertEqual(conflict["location2"], "website/docs/common/architecture.ja.md:28")
+        self.assertEqual(conflict["claim1_id"], "e_en_disj")
+        self.assertEqual(conflict["claim2_id"], "e_ja_isa")
+
+    def test_edge_contradiction_with_overlapping_id_does_not_suppress_claim_parity_warning(self) -> None:
+        claim = _make_claim(
+            "shared_id",
+            "en",
+            "cell_local_state",
+            "resets",
+            "incarnation_state",
+            "AFF",
+            "ASSERT",
+            "website/docs/common/architecture.md",
+            40,
+            "`CellLocalState` resets incarnation state.",
+        )
+        edge = {
+            "id": "shared_id",
+            "relation": "disjoint",
+            "source": "actor_kernel",
+            "target": "actor_kernel",
+            "lang": "en",
+            "provenance": "mechanical",
+            "evidence": {
+                "file": "website/docs/common/architecture.md",
+                "line": 50,
+                "quote": "kernel is disjoint from itself.",
+            },
+        }
+        proc = self._run_kernel(_base_bilingual_ir([claim], edges=[edge]))
+        self.assertEqual(proc.returncode, 1)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["status"], "UNSAT")
+        self.assertEqual(len(payload["contradictions"]), 1)
+        self.assertEqual(payload["contradictions"][0]["kind"], "DISJOINT_CONFLICT")
+        self.assertEqual(len(payload["parity_warnings"]), 1)
+        self.assertEqual(payload["parity_warnings"][0]["claim_id"], "shared_id")
 
     def test_live_check_axioms_and_main_succeed(self) -> None:
         if shutil.which("lake") is None:
