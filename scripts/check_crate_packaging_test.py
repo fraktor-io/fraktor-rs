@@ -186,6 +186,74 @@ exclude = ["**/*.qnt", "!specs/keep.qnt"]
             self.assertEqual([v.code for v in violations], ["negated-exclude-not-allowed"])
             self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
 
+    def test_dynamic_discovery_selects_only_crates_members(self) -> None:
+        workspace_toml = """[workspace]
+members = [
+    "crates/fraktor-beta",
+    "crates/fraktor-alpha",
+    "examples",
+    "tools/helper",
+]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, crate_rel="crates/fraktor-alpha")
+            _write_repo(root, crate_rel="crates/fraktor-beta")
+            (root / "examples").mkdir()
+            (root / "tools" / "helper").mkdir(parents=True)
+            (root / "Cargo.toml").write_text(workspace_toml, encoding="utf-8")
+
+            discovered = check_crate_packaging.discover_workspace_crates(root)
+            self.assertEqual(discovered, ("crates/fraktor-alpha", "crates/fraktor-beta"))
+            self.assertEqual(check_crate_packaging.check_all(root), [])
+            self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 0)
+
+    def test_dynamic_discovery_catches_new_crate_missing_hygiene(self) -> None:
+        workspace_toml = """[workspace]
+members = [
+    "crates/fraktor-existing",
+    "crates/fraktor-stream-typed",
+]
+"""
+        new_crate_toml = """[package]
+name = "fraktor-stream-typed"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, crate_rel="crates/fraktor-existing")
+            new_crate = root / "crates" / "fraktor-stream-typed"
+            new_crate.mkdir(parents=True)
+            (new_crate / "Cargo.toml").write_text(new_crate_toml, encoding="utf-8")
+            (root / "Cargo.toml").write_text(workspace_toml, encoding="utf-8")
+
+            violations = check_crate_packaging.check_all(root)
+            self.assertEqual(
+                [(v.crate, v.code) for v in violations],
+                [
+                    ("crates/fraktor-stream-typed", "missing-file"),
+                    ("crates/fraktor-stream-typed", "missing-file"),
+                    ("crates/fraktor-stream-typed", "missing-qnt-exclude"),
+                ],
+            )
+            self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 1)
+
+    def test_dynamic_discovery_missing_workspace_manifest_returns_exit_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 2)
+
+    def test_dynamic_discovery_empty_crates_members_returns_exit_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["examples"]\n', encoding="utf-8")
+            self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
