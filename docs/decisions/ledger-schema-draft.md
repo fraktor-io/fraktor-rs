@@ -102,7 +102,7 @@ Applies to rows with `excluded`, `not_built`, or `carried` entries:
 - `total` is the upstream case count at the verified baseline tag.
 - `ported = main-file #[test] count - len(tests_not_counted) + len(cases_outside_test_file) + len(carried in other files)` (same-file carried cases are counted once).
 - `passing` is the passing count matched by full test name (excluding counted `#[ignore]` tests). `already_green` evidence also cross-checks node ID, baseline tag/commit, upstream count, and passing count.
-- Completion requires `passing == ported`, `total == ported + approved excluded + approved not_built`, and `ported >= carried`, rejecting duplicate names within or across the three categories and returning `ledger_rejected=true` on metadata/approval inconsistencies. Normalization of alternate upstream case names is tracked in [#463](https://github.com/fraktor-io/fraktor-rs/issues/463).
+- Completion requires `passing == ported`, `total == ported + approved excluded + approved not_built`, and `ported >= carried`, rejecting duplicate names within or across the three categories and returning `ledger_rejected=true` on metadata/approval inconsistencies. After passing these completion criteria and existing checks, the row undergoes equivalence review before being recorded in the ledger. Normalization of alternate upstream case names is tracked in [#463](https://github.com/fraktor-io/fraktor-rs/issues/463).
 
 ## Convertible vs. Non-Convertible Baseline Fields
 
@@ -177,7 +177,7 @@ For `green`, `passing == ported` and `total == ported + approved excluded + appr
 ### Validation and Rejection Behavior
 
 - **`check-ledger`**: statically validates all active rows (exit 0 on pass, exit 1 on violation). For rows with outside cases (`cases_outside_test_file`), it verifies headings and case names against upstream source at the baseline commit and compares the total case count with `total` (failing if upstream source is missing or unparseable). CI prepares `pekko/` once via `tools/pekko-source/prepare_pekko_source.sh`.
-- **`verify_red`**: checks metadata before running `cargo`, returning `ledger_rejected`, `source_rejected`, or `manual_verification_required` (when any exception list is non-empty) and aborting without modifying the ledger.
+- **`verify_red`**: checks metadata before running `cargo`, returning `ledger_rejected`, `source_rejected`, or `manual_verification_required` (when any of `cases_outside_test_file`, `tests_not_counted`, or `carried` is non-empty) and aborting without modifying the ledger.
 - **`verify_green`**: verifies target rows (or all active rows for a crate), confirms each outside case appears once in `cargo test -p <crate> --lib -- --list`, executes each with `--lib <fqn> -- --exact`, and aborts on `ledger_rejected=true`.
 - **`record_already_green`**: re-reads the row and exception lists immediately before writing and aborts on `ledger_rejected=true`. Remaining enforcement gaps are tracked in [#463](https://github.com/fraktor-io/fraktor-rs/issues/463).
 

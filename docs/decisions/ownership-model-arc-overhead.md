@@ -160,7 +160,7 @@ Running one `ActorSystem` across multiple threads requires any thread to enqueue
 | 4 | Tests must verify mailbox deallocation after termination (`Arc::strong_count` or `Weak::upgrade().is_none()`). | Stage 3 exit criterion |
 | 5 | Measure and report single-threaded throughput (never blocking progress on speed per `docs/decisions/pekko-semantics-first.md`), comparing against the ~80–100 ns/msg baseline including high actor counts per §7.5. | Stages 1, 3, 4, 5 |
 
-Conditions 2–4 are correctness gates (halt and escalate to the owner if violated). Condition 1 is verified in Stage 3 tests and escalated with numbers if exceeded. Condition 5 is measurement and reporting only.
+Conditions 2–4 are correctness gates (halt and escalate to the owner if violated). Condition 1 is verified in Stage 3 tests; if not met, report both the measured counts and the reason to the owner through the reviewer. Condition 5 is measurement and reporting only.
 
 ### Out of Scope (Unchanged by This Revision)
 
