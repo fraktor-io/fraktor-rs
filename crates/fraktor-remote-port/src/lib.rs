@@ -21,6 +21,17 @@
 //! (`docs/design/remote-port-plan.md` §1.1, §2.1).
 
 #![no_std]
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown,
+  clippy::empty_docs,
+  clippy::doc_lazy_continuation,
+  clippy::suspicious_doc_comments,
+  clippy::needless_doctest_main
+)]
 
 mod frame_sink_port;
 mod remote_clock_port;
