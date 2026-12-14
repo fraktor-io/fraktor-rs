@@ -87,39 +87,55 @@ impl Workspace {
   }
 
   /// Production caller index for all non-test `.rs` files under `crate_dir/src`.
-  pub(crate) fn crate_caller_index(&self, crate_dir: &Path) -> Rc<CallerIndex> {
+  ///
+  /// Returns an error if directory traversal fails and does not cache an
+  /// incomplete scan.
+  pub(crate) fn crate_caller_index(&self, crate_dir: &Path) -> Result<Rc<CallerIndex>, String> {
     let key = canonical_path(crate_dir);
     if let Some(cached) = self.crate_callers.borrow().get(&key) {
-      return Rc::clone(cached);
+      return Ok(Rc::clone(cached));
     }
     let src_dir = crate_dir.join("src");
-    let files = collect_prod_rust_files(&src_dir);
+    let files =
+      collect_prod_rust_files(&src_dir).map_err(|err| format!("failed to scan {}: {err}", src_dir.display()))?;
     let index = Rc::new(CallerIndex::from_files(&files, self));
     self.crate_callers.borrow_mut().insert(key, Rc::clone(&index));
-    index
+    Ok(index)
   }
 
   /// Production caller index for all non-testkit crates under `workspace_root/crates/*/src`.
-  pub(crate) fn workspace_caller_index(&self, workspace_root: &Path) -> Rc<CallerIndex> {
+  ///
+  /// Returns an error if directory traversal fails and does not cache an
+  /// incomplete scan.
+  pub(crate) fn workspace_caller_index(&self, workspace_root: &Path) -> Result<Rc<CallerIndex>, String> {
     let key = canonical_path(workspace_root);
     if let Some(cached) = self.workspace_callers.borrow().get(&key) {
-      return Rc::clone(cached);
+      return Ok(Rc::clone(cached));
     }
     let mut files = Vec::new();
     let crates_dir = workspace_root.join("crates");
-    if let Ok(entries) = fs::read_dir(&crates_dir) {
-      let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-      dirs.sort();
-      for dir in dirs {
-        if is_testkit_crate_dir(&dir) {
-          continue;
-        }
-        files.extend(collect_prod_rust_files(&dir.join("src")));
+    let entries =
+      fs::read_dir(&crates_dir).map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?;
+    let mut dirs = Vec::new();
+    for entry in entries {
+      let path = entry.map_err(|err| format!("failed to scan {}: {err}", crates_dir.display()))?.path();
+      if path.is_dir() {
+        dirs.push(path);
       }
+    }
+    dirs.sort();
+    for dir in dirs {
+      if is_testkit_crate_dir(&dir) {
+        continue;
+      }
+      let src_dir = dir.join("src");
+      let crate_files =
+        collect_prod_rust_files(&src_dir).map_err(|err| format!("failed to scan {}: {err}", src_dir.display()))?;
+      files.extend(crate_files);
     }
     let index = Rc::new(CallerIndex::from_files(&files, self));
     self.workspace_callers.borrow_mut().insert(key, Rc::clone(&index));
-    index
+    Ok(index)
   }
 
   /// Every `.rs` file under the roots, sorted. A root may be a file.
@@ -157,16 +173,16 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
   Ok(())
 }
 
-fn collect_prod_rust_files(src_dir: &Path) -> Vec<PathBuf> {
+fn collect_prod_rust_files(src_dir: &Path) -> io::Result<Vec<PathBuf>> {
   if !src_dir.is_dir() {
-    return Vec::new();
+    return Ok(Vec::new());
   }
   let mut raw = Vec::new();
-  if collect(src_dir, &mut raw).is_err() {
-    return Vec::new();
-  }
-  raw
-    .into_iter()
-    .filter(|path| !paths::is_test_or_build_output(path) && !paths::is_bench_or_example(path))
-    .collect()
+  collect(src_dir, &mut raw)?;
+  Ok(
+    raw
+      .into_iter()
+      .filter(|path| !paths::is_test_or_build_output(path) && !paths::is_bench_or_example(path))
+      .collect(),
+  )
 }

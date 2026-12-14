@@ -332,3 +332,279 @@ pub fn render(m: &Metrics) -> String {
   let violations = run_rule(tree.path());
   assert!(violations.is_empty(), "unexpected violations: {violations:?}");
 }
+
+#[test]
+fn passes_when_free_fn_called_via_renamed_use_import() {
+  let tree = TempTree::new("renamed-free-fn");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod caller;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub fn helper(v: usize) -> usize {
+  v + 1
+}
+
+pub fn callback(v: usize) -> usize {
+  v * 2
+}
+"#,
+  );
+  tree.write(
+    "src/caller.rs",
+    r#"
+use crate::internal::{callback as cb, helper as renamed};
+
+pub fn run(items: &[usize]) -> Vec<usize> {
+  let _ = renamed(1);
+  items.iter().copied().map(cb).collect()
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert!(violations.is_empty(), "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn passes_when_associated_fn_called_via_use_import() {
+  let tree = TempTree::new("imported-assoc-fn");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod caller;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub struct Engine;
+
+impl Engine {
+  pub fn start() -> Self {
+    Self
+  }
+
+  pub fn create() -> Self {
+    Self
+  }
+}
+"#,
+  );
+  tree.write(
+    "src/caller.rs",
+    r#"
+use crate::internal::Engine::{create as make, start};
+
+pub fn boot() {
+  let _ = start();
+  let _ = make();
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert!(violations.is_empty(), "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn passes_when_associated_fn_called_via_cross_file_self() {
+  let tree = TempTree::new("cross-file-self");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod engine_ext;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub struct Engine;
+
+impl Engine {
+  pub fn start() -> Self {
+    Self
+  }
+
+  pub fn recursive_unused(n: usize) -> usize {
+    if n == 0 { 0 } else { Self::recursive_unused(n - 1) }
+  }
+}
+"#,
+  );
+  tree.write(
+    "src/engine_ext.rs",
+    r#"
+use crate::internal::Engine;
+
+impl Default for Engine {
+  fn default() -> Self {
+    Self::start()
+  }
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert_eq!(violations.len(), 1, "violations: {violations:?}");
+  assert!(violations[0].message.contains("Engine::recursive_unused"), "{}", violations[0].message);
+}
+
+#[test]
+fn passes_when_called_via_inline_mod_use_alias() {
+  let tree = TempTree::new("inline-mod-alias");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod consumer;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub struct Helper;
+
+impl Helper {
+  pub fn build() -> Self {
+    Self
+  }
+}
+"#,
+  );
+  tree.write(
+    "src/consumer.rs",
+    r#"
+mod nested {
+  use crate::internal::Helper as Alias;
+
+  pub(crate) fn run() {
+    let _ = Alias::build();
+  }
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert!(violations.is_empty(), "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn passes_when_called_via_type_alias() {
+  let tree = TempTree::new("type-alias-caller");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod aliases;\npub mod caller;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub struct Engine;
+
+impl Engine {
+  pub fn start() -> Self {
+    Self
+  }
+
+  pub fn boot() -> Self {
+    Self
+  }
+}
+"#,
+  );
+  tree.write(
+    "src/aliases.rs",
+    r#"
+use crate::internal::Engine;
+
+pub type SharedEngine = Engine;
+"#,
+  );
+  tree.write(
+    "src/caller.rs",
+    r#"
+use crate::{aliases::SharedEngine, internal::Engine};
+
+type LocalAlias = Engine;
+
+pub fn run() {
+  let _ = LocalAlias::start();
+  let _ = SharedEngine::boot();
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert!(violations.is_empty(), "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn passes_for_facade_method_implemented_through_private_type_alias() {
+  let tree = TempTree::new("facade-type-alias-impl");
+  tree.write("src/lib.rs", "mod leaf;\npub use leaf::Public;\n");
+  tree.write(
+    "src/leaf.rs",
+    r#"
+pub struct Public;
+
+type Alias = Public;
+
+impl Alias {
+  pub fn entry() {}
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  assert!(violations.is_empty(), "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn flags_when_called_only_inside_cfg_test_expr_or_stmt_block() {
+  let tree = TempTree::new("cfg-test-expr-stmt");
+  tree.write("src/lib.rs", "pub mod internal;\npub mod caller;\n");
+  tree.write(
+    "src/internal.rs",
+    r#"
+pub fn test_only_block_helper() {}
+pub fn test_only_stmt_helper() {}
+pub fn prod_helper() {}
+"#,
+  );
+  tree.write(
+    "src/caller.rs",
+    r#"
+pub fn run() {
+  #[cfg(test)]
+  {
+    crate::internal::test_only_block_helper();
+  }
+  #[cfg(test)]
+  let _ = crate::internal::test_only_stmt_helper();
+  {
+    crate::internal::prod_helper();
+  }
+}
+"#,
+  );
+
+  let violations = run_rule(tree.path());
+  let messages: Vec<&str> = violations.iter().map(|v| v.message.as_str()).collect();
+  assert_eq!(violations.len(), 2, "violations: {violations:?}");
+  assert!(messages.iter().any(|m| m.contains("test_only_block_helper")), "{messages:?}");
+  assert!(messages.iter().any(|m| m.contains("test_only_stmt_helper")), "{messages:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_error_instead_of_false_zero_callers_on_unreadable_dir() {
+  use std::os::unix::fs::PermissionsExt;
+
+  let tree = TempTree::new("unreadable-dir");
+  tree.write("Cargo.toml", "[workspace]\nmembers = [\"crates/core-crate\", \"crates/consumer-crate\"]\n");
+  tree.write("crates/core-crate/Cargo.toml", "[package]\nname = \"core-crate\"\nversion = \"0.1.0\"\n");
+  tree.write("crates/core-crate/src/lib.rs", "pub mod internal;\n");
+  tree.write("crates/core-crate/src/internal.rs", "pub fn helper() {}\n");
+  tree.write("crates/consumer-crate/Cargo.toml", "[package]\nname = \"consumer-crate\"\nversion = \"0.1.0\"\n");
+  tree.write("crates/consumer-crate/src/lib.rs", "pub fn use_it() { core_crate::internal::helper(); }\n");
+  let blocked_dir = tree.path().join("crates/consumer-crate/src/blocked");
+  fs::create_dir_all(&blocked_dir).expect("create blocked dir");
+  fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o000)).expect("chmod 000");
+
+  let violations = run_rule(&tree.path().join("crates/core-crate"));
+
+  // Restore permissions before assertions so TempTree cleanup always succeeds.
+  fs::set_permissions(&blocked_dir, fs::Permissions::from_mode(0o755)).expect("restore permissions");
+
+  assert_eq!(violations.len(), 1, "violations: {violations:?}");
+  assert!(
+    violations[0].message.contains("cannot verify `internal-pub-fn` callers"),
+    "expected scan error diagnostic, got: {}",
+    violations[0].message
+  );
+  assert!(
+    !violations[0].message.contains("has zero production callers"),
+    "must not report false zero callers: {}",
+    violations[0].message
+  );
+}

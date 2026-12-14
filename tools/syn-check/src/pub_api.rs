@@ -185,6 +185,7 @@ fn collect_items(
   base_dir: &Path,
   path_dir: &Path,
 ) -> Result<(), String> {
+  let mut type_aliases = BTreeMap::new();
   for item in items {
     if has_cfg_test(item_attrs(item)) {
       continue;
@@ -209,6 +210,12 @@ fn collect_items(
         }
       },
       | other => {
+        if let Item::Type(item_type) = other
+          && !is_public(&item_type.vis)
+          && let Some(target) = format::impl_target_ident(&item_type.ty)
+        {
+          type_aliases.insert(item_type.ident.to_string(), target);
+        }
         if let Some(name) = type_name(other) {
           *graph.type_name_counts.entry(name).or_default() += 1;
         }
@@ -218,7 +225,28 @@ fn collect_items(
       },
     }
   }
+  resolve_local_impl_aliases(&mut graph.modules[mod_id], &type_aliases);
   Ok(())
+}
+
+fn resolve_local_impl_aliases(module: &mut ModuleData, type_aliases: &BTreeMap<String, String>) {
+  if type_aliases.is_empty() || module.inherent_impls.is_empty() {
+    return;
+  }
+  let raw = std::mem::take(&mut module.inherent_impls);
+  for (key, members) in raw {
+    let mut resolved = key.as_str();
+    for _ in 0..8 {
+      let Some(next) = type_aliases.get(resolved) else {
+        break;
+      };
+      if next == resolved {
+        break;
+      }
+      resolved = next.as_str();
+    }
+    module.inherent_impls.entry(resolved.to_string()).or_default().extend(members);
+  }
 }
 
 fn handle_mod(

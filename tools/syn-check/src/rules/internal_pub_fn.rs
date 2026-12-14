@@ -72,7 +72,14 @@ impl Rule for InternalPubFn {
     }
 
     let scan_root = crate_dir.as_deref().or_else(|| find_src_parent(file.path()));
-    let crate_index = scan_root.map(|root| cx.workspace.crate_caller_index(root));
+    let crate_index = match scan_root.map(|root| cx.workspace.crate_caller_index(root)) {
+      | Some(Ok(index)) => Some(index),
+      | Some(Err(err)) => {
+        sink.report(candidates[0].0, format!("cannot verify `internal-pub-fn` callers: {err}"));
+        return;
+      },
+      | None => None,
+    };
     let mut workspace_index = None;
     let workspace_root = crate_dir.as_deref().and_then(find_workspace_root);
 
@@ -81,7 +88,16 @@ impl Rule for InternalPubFn {
         continue;
       }
       if let Some(ws_root) = workspace_root.as_deref() {
-        let ws_index = workspace_index.get_or_insert_with(|| cx.workspace.workspace_caller_index(ws_root));
+        let ws_index = match workspace_index.as_ref() {
+          | Some(index) => index,
+          | None => match cx.workspace.workspace_caller_index(ws_root) {
+            | Ok(index) => workspace_index.insert(index),
+            | Err(err) => {
+              sink.report(pos, format!("cannot verify `internal-pub-fn` callers: {err}"));
+              return;
+            },
+          },
+        };
         if ws_index.has_external_caller(&candidate) {
           continue;
         }
