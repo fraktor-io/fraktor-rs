@@ -1,197 +1,199 @@
-# Quint 仕様と Rust MBT の欠けを見つける
+# Finding gaps between Quint specifications and Rust MBT
 
-## 仕様が必要な振る舞いを先に決める
+English | [日本語](./qnt-gap-check.ja.md)
 
-停止・stash・FSM・監督・終了フック・dead letters のうち、順序、割り込み、再試行、通知の回数によって観測結果が変わる経路を、小さな対象一覧に先に登録する。たとえば終了フックの開始と、フックの応答を待つ間の停止処理は別の行にする。各行の根拠は Pekko のケースか修正対象の bug issue に置く。
+## Decide required behaviors up front
 
-| 対象一覧の起点 | 指定する内容 | 初回に使う範囲 |
+Among stopping, stash, FSM, supervision, termination hooks, and dead letters, register paths whose observable outcome changes with ordering, interruption, retries, or notification counts in a small target list up front. For example, starting a termination hook and handling a stop while waiting for that hook's response belong on separate rows. Ground each row in either an upstream Pekko case or a bug issue being fixed.
+
+| Target list source | Required details | Initial scope |
 |---|---|---|
-| 台帳ノードの原典ケース | 台帳の `id`、Pekko の基準タグとケース名、検証する前提・操作・結果 | 原典のケースと対応が取れる経路。`ActorSystemSpec` の終了 callback の順序など |
-| bug issue の ID | issue 番号、修正した経路、検証する前提・操作・結果 | #877 の B と仕様が一部しかない A から少数を選ぶ。受信中の終了やフック待ち中の停止など、クラスだけでは特定しにくい経路にも使う |
+| Upstream case from a ledger node | Ledger `id`, Pekko baseline tag and case name, preconditions, operations, and expected results | Paths that map cleanly to upstream cases, such as termination callback order in `ActorSystemSpec` |
+| Bug issue ID | Issue number, fixed path, preconditions, operations, and expected results | A small selection from #877 category B and partially specified category A; also used for paths hard to identify by class alone, such as termination during receive or stopping while awaiting hooks |
 
-各行は、期待する `.qnt` のパス、モジュール名、対応表の再生 ID を持つ。名前付き `run` で確かめる行は、その名前も持つ。再生 ID は Rust のソース、テスト名、CI の実行箇所を指す。まだ仕様がない場合も、期待するパスと経路を登録できる。複数の対象が同じモデルや再生試験を使う場合、対象 ID ごとに経路を指定する。
+Each row carries the expected `.qnt` path, module name, and replay ID from the mapping table. Rows checked by a named `run` also record that `run` name. A replay ID points to the Rust source, test name, and CI execution location. Expected paths and behaviors can be registered before a spec exists. When multiple targets share one model or replay test, specify the path per target ID.
 
-| 対象の例 | 期待する仕様と経路 | Rust の再生と CI |
+| Example target | Expected spec and path | Rust replay and CI |
 |---|---|---|
-| #708。受信中に `terminate` を呼び、受信が戻った後に `post_stop` が走る | [`terminate_from_receive.qnt`](../../crates/fraktor-actor/specs/terminate_from_receive.qnt) の `terminateFromReceiveTest` | `crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`check` の `cargo test --workspace` |
-| #634。`/system` が終了フックを待つ間の `StopChild` | [`system_termination.qnt`](../../crates/fraktor-actor/specs/system_termination.qnt) に専用の `run` を追加する案。試作では `stopChildWhileWaitingForHooksTest` と仮置き | `crates/fraktor-actor/tests/system_termination_mbt_test.rs` の `system_termination_runs_replay_on_the_system` に経路を追加する案。`check` の `cargo test --workspace` |
-| `ActorSystemSpec.scala` の原典 215–235 行。終了 callback を登録の逆順に一度ずつ呼ぶ | `system_termination.qnt` に `callbacksRunInReverseOrderTest` を追加する案 | `system_termination_runs_replay_on_the_system` で追加の `run` を再生する案。`check` の `cargo test --workspace`。 [台帳ノード](../../ledger/nodes.yaml#L1144)、[#883](https://github.com/fraktor-io/fraktor-rs/issues/883) |
+| #708: calling `terminate` during receive so `post_stop` runs after receive returns | `terminateFromReceiveTest` in [`terminate_from_receive.qnt`](../../crates/fraktor-actor/specs/terminate_from_receive.qnt) | `terminate_from_receive_replay` in `crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs`; `cargo test --workspace` in `check` |
+| #634: `StopChild` while `/system` awaits termination hooks | Proposal to add a dedicated `run` to [`system_termination.qnt`](../../crates/fraktor-actor/specs/system_termination.qnt) (provisionally `stopChildWhileWaitingForHooksTest`) | Proposal to add the path to `system_termination_runs_replay_on_the_system` in `crates/fraktor-actor/tests/system_termination_mbt_test.rs`; `cargo test --workspace` in `check` |
+| Upstream `ActorSystemSpec.scala` lines 215-235: invoke termination callbacks once each in reverse registration order | Proposal to add `callbacksRunInReverseOrderTest` to `system_termination.qnt` | Proposal to replay the added `run` in `system_termination_runs_replay_on_the_system`; `cargo test --workspace` in `check`. [Ledger node](../../ledger/nodes.yaml#L1144), [#883](https://github.com/fraktor-io/fraktor-rs/issues/883) |
 
-初回のレビューでは、原典ケースか issue から期待する結果を読み、対象にする経路を選ぶ。モデル化が必要か迷った場合は #877 の A、B、C の裁定を参照する。対象 ID を消す変更は基線との差分に出し、移管先か終了理由をレビューする。 [#708](https://github.com/fraktor-io/fraktor-rs/issues/708)、[#877](https://github.com/fraktor-io/fraktor-rs/issues/877)、[#882](https://github.com/fraktor-io/fraktor-rs/issues/882)
+In the initial review, read expected outcomes from the upstream case or issue and pick target paths. When unsure whether modeling is needed, follow the A/B/C criteria from #877. Deletions of target IDs appear in the diff against the baseline so reviewers verify any replacement target or retirement reason. [#708](https://github.com/fraktor-io/fraktor-rs/issues/708), [#877](https://github.com/fraktor-io/fraktor-rs/issues/877), [#882](https://github.com/fraktor-io/fraktor-rs/issues/882)
 
-## main にある検査と対応表
+## Existing checks and tables on `main`
 
-調査基準は GitHub の `main` の `3a410031dc3fe2e13c2e8a668a8536a66fc04c9e`。`git ls-tree -r --name-only <commit>` で見ると `crates/*/specs/*.qnt` は 45 本。actor が 41 本、testkit が 4 本で、ほかに `docs/design/` 配下に 6 本ある。
+Survey baseline: GitHub `main` at `3a410031dc3fe2e13c2e8a668a8536a66fc04c9e`. Running `git ls-tree -r --name-only <commit>` lists 45 files matching `crates/*/specs/*.qnt` (41 in `actor`, 4 in `testkit`), plus 6 under `docs/design/`.
 
-| 検査・記録 | 検出できることと対象 |
+| Check or record | What it detects and covers |
 |---|---|
-| [`scripts/quint-check-specs.sh`](../../scripts/quint-check-specs.sh) と [`ci.yml` の `quint`](../../.github/workflows/ci.yml#L128) | glob で見つけた仕様の型、`run` の名前と実行件数、`invariant` の短いシミュレーションを検査する。glob が空なら落ちる。仕様が 1 本消えて残りが通る場合、欠けた振る舞いは分からない。 |
-| [`quint-verify/`](../../quint-verify) と [`quint-verify.yml`](../../.github/workflows/quint-verify.yml) | `.qnt` を 13 本登録している。Apalache は PR で変更と逆 import を基に選び、週次と手動で全登録分を検査する。選ばれたパスにファイルがなければ共有 action がエラーにする。未登録の `.qnt` や、マニフェストからも消えたパスは別の根拠が要る。 [共有 action の実装](https://github.com/j5ik2o/ci/blob/e6ce08875c4739bdb65e8cb88fa7e376c135471a/actions/quint-verify/run_verify.py) |
-| [`quint_run_fixtures.py --check`](../../scripts/quint_run_fixtures.py) と [`ci.yml` の fixture 検査](../../.github/workflows/ci.yml#L202) | [`scripts/quint_fixtures/`](../../scripts/quint_fixtures/) の仕様ごとのモジュール（#1103）について、固定の `run` と登録済みの変異から再生成した JSON を照合する。仕様のパス、必要な `run`、出力の欠落、出力の不一致で落ちる。ほかに `terminate_from_receive_traces.py --check` や `execution_permit_traces.py --check` が個別の仕様を参照する。`scripts/quint_fixtures/` からモジュールも消えると一括実行はその仕様を巡回しない。Rust の試験名と起動条件は参照しない。 |
-| [台帳と検査](../../ledger/README.md) | `nodes.yaml` は Pekko のテストクラスと移植ケース、`capabilities.yaml` は TestKit の利用語彙を持つ。`report_ledger_1to1.py` の照合は原典ケースと Rust 試験について行う。ここから `.qnt` や MBT を要求する欄と検査は main にない。 |
-| [#739 の対応表](https://github.com/fraktor-io/fraktor-rs/issues/739) と [#877 の棚卸し](https://github.com/fraktor-io/fraktor-rs/issues/877) | #739 は仕様ごとの再生と CI、#877 は bug issue ごとに修正経路と負の対照を記録する。先行調査の `rust-build-pause.json` の `notify_on_resume` には `fsm_timing`、`test_fsm_ref`、`console_reporter` の再生を仕上げる作業が残っている。main には全仕様の対応と bug PR の変更を継続して照合する検査がない。2026-12-06 の追記：この 3 つの再生は #1097・#1107・#1138 で main に入り、#877 は締めの照合を終え、この追記を入れる PR で閉じる。残りは次の 3 件で追う。#1419（FSM の 8 件）と #1420（#346）は、修正前の版を退ける Rust の負の対照が無い。#1421（#938）は、駆動が系の scheduler の期限の仕事を撃つ順の `.qnt` も、Rust の再生も、負の対照も無い。bug PR の記載は、下の (2) の `scripts/bug_pr_mbt.py`（#924）が照合する。 |
+| [`scripts/quint-check-specs.sh`](../../scripts/quint-check-specs.sh) and `quint` in [`ci.yml`](../../.github/workflows/ci.yml#L128) | Checks types, `run` names and counts, and short `invariant` simulations for glob-matched specs; fails if the glob is empty. If one spec disappears and the rest pass, it cannot detect the missing behavior. |
+| [`quint-verify/`](../../quint-verify) and [`quint-verify.yml`](../../.github/workflows/quint-verify.yml) | Registers 13 `.qnt` files. Apalache selects specs by diff and reverse imports on PRs, and checks all registered specs weekly and on manual dispatch. The shared action errors if a selected file is missing, while unregistered `.qnt` files or paths removed from the manifest need a separate signal. [Shared action implementation](https://github.com/j5ik2o/ci/blob/e6ce08875c4739bdb65e8cb88fa7e376c135471a/actions/quint-verify/run_verify.py) |
+| [`quint_run_fixtures.py --check`](../../scripts/quint_run_fixtures.py) and fixture check in [`ci.yml`](../../.github/workflows/ci.yml#L202) | Compares regenerated JSON from fixed `run` definitions and registered mutants for each spec module in [`scripts/quint_fixtures/`](../../scripts/quint_fixtures/) (#1103). Fails on missing spec paths, missing `run` definitions, missing outputs, or mismatched outputs. Separate scripts `terminate_from_receive_traces.py --check` and `execution_permit_traces.py --check` check individual specs. Removing a module from `scripts/quint_fixtures/` drops it from batch checks, and Rust test names and triggers are not inspected. |
+| [Ledger and checks](../../ledger/README.md) | `nodes.yaml` tracks Pekko test classes and ported cases; `capabilities.yaml` tracks TestKit vocabulary. `report_ledger_1to1.py` checks upstream cases against Rust tests; `main` has no ledger fields or checks requiring `.qnt` or MBT. |
+| [Mapping table in #739](https://github.com/fraktor-io/fraktor-rs/issues/739) and [inventory in #877](https://github.com/fraktor-io/fraktor-rs/issues/877) | #739 records per-spec replays and CI jobs; #877 records fixed paths and negative controls per bug issue. Prior survey `rust-build-pause.json` (`notify_on_resume`) left replays for `fsm_timing`, `test_fsm_ref`, and `console_reporter` unfinished, and `main` lacked continuous verification across all specs and bug PRs. Update (2026-12-06): those 3 replays landed on `main` in #1097, #1107, and #1138, completing #877's closing reconciliation so this PR closes #877. Three items remain tracked separately: #1419 (8 FSM items) and #1420 (#346) lack Rust negative controls rejecting the pre-fix behavior; #1421 (#938) lacks a `.qnt` spec, Rust replay, and negative control for scheduler deadline dispatch order. Bug PR declarations are checked by `scripts/bug_pr_mbt.py` (#924) in section (2) below. |
 
-## (1) 対応表で再生を照合する
+## (1) Checking replays against the mapping table
 
-`mbt-replays.json` を追加し、`crates/*/specs/*.qnt` の Git 管理パスをキーに各仕様を 1 行登録する。Rust MBT は、Quint のトレースを実装で再生し、状態や出力を照合する試験を指す。1 行に複数の再生を登録できる。再生は安定した ID、Rust ソースのパス、package または独立 crate の manifest、テストターゲット、完全修飾されたテスト名、CI の job と実行ステップを持つ。fixture で再生する場合は生成元と fixture のパス、名前付きの `run` を使う場合は再生する `run` の名前も持つ。対象一覧は `ledger/mbt-targets.json` を候補とし、対象 ID とその根拠、期待する仕様と経路、再生 ID を持つ。
+Add `mbt-replays.json` keyed by Git-tracked paths under `crates/*/specs/*.qnt`, with one row per spec. Rust MBT means a test that replays a Quint trace against the implementation and compares state or outputs. One row may list multiple replays, each carrying a stable ID, Rust source path, `package` or standalone `manifest`, test target, fully qualified test name, and CI `job` and `step`. Fixture replays also record `generator` and `fixture` paths, and named-run replays record the `run` name. The target list candidate is `ledger/mbt-targets.json`, holding target ID, rationale, expected spec and path, and replay ID.
 
-登録の置き場所は、#1341 で1件1ファイル（`ledger/mbt-targets/`・`mbt-replays/`・`quint-verify/`）に変わり、#1417 でまとめたファイルを消した。この文書の `mbt-replays.json`・`ledger/mbt-targets.json`・`quint-verify.json` は、それらをまとめた形として読む。 [issue-1341-registry-split.md](issue-1341-registry-split.md)
+Registry storage moved to one file per entry (`ledger/mbt-targets/`, `mbt-replays/`, `quint-verify/`) in #1341, and the monolithic files were removed in #1417. Read `mbt-replays.json`, `ledger/mbt-targets.json`, and `quint-verify.json` in this document as the combined view of those directories. [issue-1341-registry-split.md](issue-1341-registry-split.md)
 
-照合結果には、欠けの起点を出す。
+Verification reports identify where each gap originates:
 
-- **仕様走査と対応表の照合。** 未登録の仕様、実ファイルのない行、正の再生がない行、Rust の宣言がないテスト名、指定の CI で選ばれないテストを検出する。`.qnt` と行を同時に消した場合は、対象一覧からの参照か、基線との比較で消えた行を検出する。
-- **対象一覧が仕様を要求した。** 期待する `.qnt`、指定した `run`、その `run` を再生する対応表の項目を確認する。既存ファイルの中で経路が欠ける場合は、ファイル欠落と区別して出す。固定の fixture なら生成対象の `run` か fixture のキーまで照合する。
+- **Spec scan vs. mapping table.** Detects unregistered specs, rows pointing to missing files, rows without a positive replay, test names missing Rust declarations, and tests not selected by the declared CI job. Deleting a `.qnt` and its row together is caught via target-list references or baseline comparison.
+- **Target-list requirements.** Checks the expected `.qnt`, specified `run`, and the mapping entry replaying that `run`. Distinguishes a missing path inside an existing file from a missing file. For fixed fixtures, verifies the generated `run` or fixture key.
 
-#739 の表とコメント、#877 の修正経路の作業記録から初期値を取り、main の実パスと CI のログで確かめる。 [`Main PR CI` run 47224404671](https://github.com/fraktor-io/fraktor-rs/actions/runs/47224404671)
+Initial entries come from the #739 table and comments plus #877 fix-path records, verified against real `main` paths and CI logs. [`Main PR CI` run 47224404671](https://github.com/fraktor-io/fraktor-rs/actions/runs/47224404671)
 
-| CI の入口 | 照合できた実例 |
+| CI entry point | Verified examples |
 |---|---|
-| `check` の通常の workspace テスト | `tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`tests/termination_callback_end_replay_test.rs` の `termination_callback_end_replay_terminate_from_a_callback` もここで成功 |
-| `quint` の `--lib _mbt_test:: -- --ignored`。actor と testkit で別の実行 | `crates/fraktor-actor/src/kernel/executor/bounded_stash_mbt_test.rs` の `kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec`。`check` の結果は `ignored`、`quint` は `ok` |
-| `quint` の `--test actor_selection_ask_mbt -- --ignored` | `crates/fraktor-actor/tests/actor_selection_ask_mbt.rs` の `replies_across_clock_replacement`。`#[quint_test]` がテストを生成する |
-| `no-std-reentry` の独立 manifest。既定と `--features std` | `tools/no-std-reentry-verify/tests/execution_permit_mbt.rs` の `same_thread_reentry_is_reused`。既定と std の両方で成功 |
+| Normal workspace tests in `check` | `terminate_from_receive_replay` in `tests/terminate_from_receive_replay_test.rs`, and `termination_callback_end_replay_terminate_from_a_callback` in `tests/termination_callback_end_replay_test.rs` |
+| `--lib _mbt_test:: -- --ignored` in `quint` (separate runs for `actor` and `testkit`) | `kernel::executor::executor_value::tests::bounded_stash_mbt_test::bounded_stash_matches_quint_spec` in `crates/fraktor-actor/src/kernel/executor/bounded_stash_mbt_test.rs` (`ignored` in `check`, `ok` in `quint`) |
+| `--test actor_selection_ask_mbt -- --ignored` in `quint` | `replies_across_clock_replacement` in `crates/fraktor-actor/tests/actor_selection_ask_mbt.rs` (generated by `#[quint_test]`) |
+| Standalone manifest in `no-std-reentry` (default and `--features std`) | `same_thread_reentry_is_reused` in `tools/no-std-reentry-verify/tests/execution_permit_mbt.rs` (passes in both default and `std`) |
 
-手元の Python 検査はソースのパスと宣言を調べる。通常の `#[test]` には [`ledger_rust_source.py`](../../ledger/tools/ledger_rust_source.py) を再利用できる。`#[quint_test]` による試験の生成や、feature による除外は、CI が選んだテストの一覧で確認する。
+Local Python checks inspect source paths and declarations, reusing [`ledger_rust_source.py`](../../ledger/tools/ledger_rust_source.py) for normal `#[test]` functions. Tests generated by `#[quint_test]` or gated by features are verified against the actual test list selected by CI.
 
-一覧は既存のテスト実行と同じ Cargo 引数、feature、ターゲットで得たテストバイナリから作る。Cargo の `compiler-artifact` で package とターゲットを識別し、同じ libtest フィルタで `--list` を取る。通常実行では `--list --ignored` に出る名前を除き、`--ignored` の実行ではその名前を選ぶ。実行ステップごとの一覧を job の出力として集め、指定したテスト名か一覧自体が欠けていれば `Fraktor CI Gate` を失敗させる。実行と一覧取得で CI 内の同じ引数を使う。 [Cargo のターゲット選択](https://doc.rust-lang.org/cargo/commands/cargo-test.html#target-selection)、[libtest のフィルタ](https://doc.rust-lang.org/rustc/tests/)、[ignore の実装](https://github.com/rust-lang/rust/blob/1.91.0/library/test/src/lib.rs#L499-L510)
+The list is captured from the test binaries built with the exact same Cargo arguments, features, and targets as test execution. Cargo `compiler-artifact` identifies package and target, and `--list` runs with the same libtest filter. Normal runs exclude names listed by `--list --ignored`; `--ignored` runs select them. Per-step lists are collected as job outputs, failing `Fraktor CI Gate` if a declared test name or list is missing. Execution and listing share identical arguments in CI. [Cargo target selection](https://doc.rust-lang.org/cargo/commands/cargo-test.html#target-selection), [libtest filters](https://doc.rust-lang.org/rustc/tests/), [`ignore` implementation](https://github.com/rust-lang/rust/blob/1.91.0/library/test/src/lib.rs#L499-L510)
 
-[`mbt_test_selection.py`](../../scripts/mbt_test_selection.py) がこれを行う（#922）。`check`、`quint`、`no-std-reentry`、`kernel-no-std` の該当ステップは `cargo test` をこのスクリプトの `run` で包み、コマンドの引数を一度だけ書く。各 job の最後の `MBT replays are selected` が、その job を指す対応表の行を一覧と照合する。行は `package`（ワークスペースの外の crate は `manifest`）、`target`、libtest の完全名の `test`、`job`、`step` を持つ。ステップの中で同じ target を組むコマンドが複数あれば、そのすべてが試験を選ぶ必要がある。選ばれない行、一覧のないステップ、一覧の取得の失敗は job を落とし、`Fraktor CI Gate` も落ちる。`selection_tracking_issue` を持つ行は既知の未充足として追跡先とともに報告し、job を落とさない。一覧を集めない job（`windows` など）を指す行は照合の前に退ける。kernel を crate `fraktor-actor-kernel` に分けた後（#950 S10-3）、kernel の単体試験は `cargo test --workspace` では組まれず、`kernel-no-std` の `tools/kernel-source-tests` の試験だけで流れるので、kernel の再生（`system-replay-tail`）は `kernel-no-std` を指す。
+[`mbt_test_selection.py`](../../scripts/mbt_test_selection.py) implements this (#922). Relevant steps in `check`, `quint`, `no-std-reentry`, and `kernel-no-std` wrap `cargo test` with this script's `run` subcommand so arguments are written once. Each job ends with `MBT replays are selected`, checking mapping rows targeting that job against the captured lists. Each row records `package` (or `manifest` for crates outside the workspace), `target`, full libtest `test` name, `job`, and `step`. If a step builds the same target across multiple commands, all of them must select the test. Unselected rows, missing lists, or list-capture failures fail the job and `Fraktor CI Gate`. Rows carrying `selection_tracking_issue` report known gaps with their tracking issue without failing the job. Rows targeting jobs that do not collect lists (such as `windows`) are rejected up front. After splitting `fraktor-actor-kernel` (#950 S10-3), kernel unit tests no longer build under `cargo test --workspace` and run only via `tools/kernel-source-tests` in `kernel-no-std`, so kernel replays (`system-replay-tail`) point to `kernel-no-std`.
 
-名前の一致で分かるのは、対象、宣言、CI の選択のつながりまで。既存の試験が同じファイルの別の振る舞いを比較していると、意味上の欠けは見逃す。対応表はファイル・完全修飾名・実行ステップの改名と同じ PR で更新する。既知の未充足は追跡先とともに報告し、新規の欠けや充足済み経路の後退から必須にする。既存の欠けを解消した段階で、全仕様に正の再生を要求する。
+Name matching proves only the link between target, declaration, and CI selection; semantic gaps remain possible if a test checks a different behavior in the same file. Update the mapping table in the same PR as any file, fully qualified name, or step rename. Report known gaps with tracking issues, enforce on new gaps and regressions of satisfied paths first, and require positive replays for all specs once existing gaps close.
 
-### 乱択再生は対象の操作と観測結果を結ぶ
+### Randomized replays link target operations to observations
 
-対象 ID ごとに、操作の前提と順序、操作の結果として Rust の再生が照合する状態や出力を `ledger/mbt-targets.json` の `evidence.operation` と `evidence.observation` に書く。たとえば #430 では、停止済みのアクターが残したハンドルを使い、他のスレッドが系を駆動している間に dead letters を読む。読み取りが成功し、駆動の許可が他のスレッドに残ることがモデルの期待値で、Rust の再生は読み取りの応答を照合する。
+For each target ID, record preconditions, operation order, and the state or output Rust replay compares in `evidence.operation` and `evidence.observation` inside `ledger/mbt-targets.json`. For example, #430 reads dead letters through a stopped actor's handle while another thread drives the system: the model expects the read to succeed while the drive permit stays on the other thread, and Rust replay checks the read response.
 
-乱択再生でも、その前提を満たした操作を Rust が実行し、指定の状態や出力を比べたことを CI で確かめられれば、正の再生は充足と判定できる。`evidence.reach.detail` に、到達回数を検査する試験の箇所か、到達した手と照合結果を書き、`url` に結果を確認できる CI を示す。seed で再現する場合は `seed`、`samples`（試行数）、`steps`（最大ステップ数）を残す。CI のコミットで仕様と Quint の版を特定できるようにする。固定トレースを再生する場合は、対応表にファイル、`evidence.reach.fixture_key` にトレースのキーを書く。乱択だけで確かめる行は `run` を省略できる。
+Randomized replays satisfy positive coverage when CI proves Rust executed the operation under its preconditions and compared the specified state or output. Record the reach-count assertion or reached step and comparison in `evidence.reach.detail`, and link the confirming CI job in `url`. For seed-reproducible runs, record `seed`, `samples`, and `steps` so the CI commit pins both spec and Quint versions. For fixed traces, record the file in the mapping table and the trace key in `evidence.reach.fixture_key`. Rows verified purely by randomized replay may omit `run`.
 
-現在の再生で対象の前提を作れない、期待する差を観測できない、または CI でその経路を通る保証と再現手段を残せない場合は、再生の入力や観測を補い、名前付き `run` か固定 fixture で経路を確かめる。サンプル数を増やすだけでは、対象の経路が通ったかは分からない。 [#739](https://github.com/fraktor-io/fraktor-rs/issues/739)、[#1088](https://github.com/fraktor-io/fraktor-rs/issues/1088)
+If current replay cannot set up preconditions, cannot observe the expected delta, or cannot guarantee and reproduce the path in CI, extend replay inputs or observations and verify the path with a named `run` or fixed fixture. Increasing sample counts alone does not prove the target path executed. [#739](https://github.com/fraktor-io/fraktor-rs/issues/739), [#1088](https://github.com/fraktor-io/fraktor-rs/issues/1088)
 
-### 負の対照は異常を観測した対象 ID に結ぶ
+### Negative controls link to the target ID where divergence was observed
 
-対象行の `evidence` に、次の証跡を個別に置く。各証跡は `target` に対象 ID を持ち、`detail` に異常を観測した手と差、`url` にその結果を確認できる CI の job（`https://github.com/fraktor-io/fraktor-rs/actions/runs/<run>/job/<job>`）か、コミットに固定した記録のファイル（`https://github.com/fraktor-io/fraktor-rs/blob/<40 桁の SHA>/<path>`）を持つ。issue や PR のページは結果を示さないので使えず、`scripts/mbt_registry.py check`（fast gates）がほかの形を落とす。
+Store separate evidence records under each target row's `evidence`. Every record carries the target ID in `target`, the diverging step and delta in `detail`, and either a CI job URL (`https://github.com/fraktor-io/fraktor-rs/actions/runs/<run>/job/<job>`) or a commit-pinned file URL (`https://github.com/fraktor-io/fraktor-rs/blob/<40-hex-SHA>/<path>`) in `url`. Issue and PR pages do not prove results, and `scripts/mbt_registry.py check` (fast gates) rejects other URL shapes.
 
-| キー | 記録するもの |
+| Key | What to record |
 |---|---|
-| `quint` | 破れた不変条件 `invariant` と、検出した `run` か乱択の再現条件。`expect(not(...))` でその破れを検査した成功も証跡になる。 |
-| `rust` | 変異のトレースを退けた試験の再生 ID `replay`。固定の変異トレースを使う場合は、そのキー `fixture_key` も書く。対象の手で起きた観測の差を試験で検査する。 |
-| `before_fix` | 修正前の実装または当該変更だけを戻したコミット `commit`。正の再生を実行し、予期した差で落ちた試験名とログを示す。修正前の実装を CI で流さないときは、修正前の振る舞いを表す変異を Rust の再生が退ける負の対照の再生 ID `replay`（固定の変異トレースなら `fixture_key` も）で示す。`replay` と `fixture_key` は同じ対象の `rust` に記録したものと同じでなければならない。対応表は再生の正負を持たないので、正の再生を負の対照と取り違えないようにこう限る。 |
+| `quint` | Violated `invariant` plus the detecting `run` or randomized reproduction parameters. A passing `expect(not(...))` asserting that violation also qualifies. |
+| `rust` | Replay ID (`replay`) of the test rejecting the mutant trace, plus `fixture_key` for fixed mutant traces. The test must check the observed delta at the target step. |
+| `before_fix` | Pre-fix implementation or revert `commit` where positive replay failed with the expected delta, naming the failed test and log. When not running pre-fix code in CI, cite the negative-control `replay` (and `fixture_key` for fixed traces) that rejects a mutant modeling the pre-fix behavior; `replay` and `fixture_key` must match the target's `rust` evidence so a positive replay cannot be mistaken for a negative control. |
 
-モデルの変異を退けた試験が成功しても、修正前の実装で試験が落ちたことはまだ分からない。RED のための probe ブランチは作らず、試験がバグを捕まえることは同じ PR の負の対照で示す（オーナー 2026-12-05）。そこで `before_fix` は、修正前の振る舞いを表す変異を退ける負の対照でも示せる。`detail` には、その変異が修正前のどの振る舞いを表すかと、退けた段と差を書く。報告は `replay` で示した証跡に「負の対照で示す」と添え、修正前の実装を流した証跡と区別する。修正前の振る舞いが状態の差で表せない（待ったまま進めない）バグは、今の負の対照では示せない。 [#1353](https://github.com/fraktor-io/fraktor-rs/issues/1353)、[#1371](https://github.com/fraktor-io/fraktor-rs/issues/1371)
+A passing mutant-rejection test alone does not prove the test failed on the pre-fix implementation. Rather than creating RED probe branches, PRs demonstrate bug detection via same-PR negative controls (owner decision, 2026-12-05). `before_fix` may therefore cite a negative control rejecting a mutant that models the pre-fix behavior, with `detail` explaining which pre-fix behavior the mutant represents plus the rejecting step and delta. Reports label `replay`-backed evidence as "shown via negative control" to distinguish it from pre-fix runs. Bugs whose pre-fix behavior cannot be expressed as a state delta (such as hanging indefinitely) cannot be shown with current negative controls. [#1353](https://github.com/fraktor-io/fraktor-rs/issues/1353), [#1371](https://github.com/fraktor-io/fraktor-rs/issues/1371)
 
-ビルド失敗や対象の操作に入る前の失敗は、修正前の証跡に数えない。報告は対象 ID が異なる証跡を除外する。変異が対象の前提と操作を変え、その結果を Rust の再生が照合しているかは、差の記録とテストをレビューして判断する。 [#877](https://github.com/fraktor-io/fraktor-rs/issues/877)、[ブランチ CI](ci-branch-run.md)
+Build failures or failures before the target operation do not count as pre-fix evidence. Reports ignore evidence whose `target` ID does not match. Review verifies from the recorded delta and test code that the mutant alters the target preconditions or operation and that Rust replay checks the result. [#877](https://github.com/fraktor-io/fraktor-rs/issues/877), [Branch CI](ci-branch-run.md)
 
-### 手元の結果だけの証跡は、マージ後の CI の URL で埋める
+### Replace local-only evidence with post-merge CI URLs
 
-bug PR は自分の CI の run の URL を本文や台帳に書けない。push の後で run が決まり、URL を書き足すと HEAD が変わるからだ。そこで PR の時点では、手元で確かめた結果を `evidence.pending.<種類>` に書き、マージの後で次の手順で証跡に置き換える。 [#1352](https://github.com/fraktor-io/fraktor-rs/issues/1352)
+A bug PR cannot embed its own CI run URL in the PR body or ledger because the run ID is assigned after pushing and editing the URL changes `HEAD`. At PR time, record local verification under `evidence.pending.<kind>`, then replace it after merge using these steps: [#1352](https://github.com/fraktor-io/fraktor-rs/issues/1352)
 
-1. `python3 scripts/mbt_registry.py dump | python3 -c "import json, sys; [print(k, list(v['evidence']['pending'])) for k, v in json.load(sys.stdin)['targets']['targets'].items() if v.get('evidence', {}).get('pending')]"` で、pending の残る対象と種類を一覧にする。
-2. 修正が入った main のコミットを含む、成功した run を選ぶ。merge group なら `Main PR CI`、main への push なら `CI`（`ci.yml`）の run を使う。`gh api repos/fraktor-io/fraktor-rs/actions/runs/<run>/jobs` で job の ID を得る。
-3. 対応表の `job` が指す job のログで、再生の試験が `test <名前> ... ok` と出ていることを確かめる。Quint の変異検出は、名前付き `run` なら `quint (specs)` のログで `ok <run> passed` を、乱択の再現条件なら、CI のコミットの検査スクリプトが変異の破れを要求していることと、その job が成功したことを確かめる。ログで `ignored` と出た試験は通過に数えない（`--ignored` で流して `ok` になった試験は数える）。修正前の失敗は、修正前の実装で正の再生が期待した差で落ちた既存の run（試験を先に足した PR の CI など）を選び、`gh run view <run> --log-failed` で狙った試験が狙った理由で落ちたことを確かめる。そうした run が無ければ、修正前の振る舞いを表す変異を退けた負の対照の試験が `ok` と出ていることを確かめる。
-4. 種類ごとに上の表のキーで記録を書き、`url` に `https://github.com/fraktor-io/fraktor-rs/actions/runs/<run>/job/<job>` を入れて、`pending` の同じ種類を消す。`detail` には、手元の結果ではなく、その job で通った試験と観測した差を書く。`before_fix` には、落ちた試験の名前と観測した差を書く。負の対照で示すときは、同じ対象の `rust` と同じ `replay`（固定トレースなら `fixture_key` も）を書き、`detail` にその変異が表す修正前の振る舞いと、退けた段と差を書く。
-5. Quint の証跡は、名前付き `run` か乱択の再現条件（`seed`・`samples`・`steps`）で、CI が不変条件の破れを示したときに入れる。変異を fixture やトレースとしてだけ持ち、CI のどの job も Quint で流していないなら、証跡にならない。その .qnt に修正前を表す action（`step` には入れない）と、`expect(not(<不変条件>))` で終わる `run` を足して仕様の run にする。fixture の変異が置き換える文字列は仕様に1度だけ現れる必要があるので、足す action では同じ文字列を書かない。修正前の実装を流した run が無いときも、RED の probe ブランチは作らず（2026-12-05 のオーナーの決まり）、修正前を表す負の対照で示す。どちらの形でも示せないもの（待ったまま進めないバグなど）だけを、`pending` に理由を残して対象行の `tracking_issue` で追う。 [#1353](https://github.com/fraktor-io/fraktor-rs/issues/1353)
+1. List remaining pending targets and kinds with `python3 scripts/mbt_registry.py dump | python3 -c "import json, sys; [print(k, list(v['evidence']['pending'])) for k, v in json.load(sys.stdin)['targets']['targets'].items() if v.get('evidence', {}).get('pending')]"`.
+2. Select a passing run containing the merged `main` commit (`Main PR CI` for merge groups, or `CI` / `ci.yml` for pushes to `main`), and retrieve job IDs via `gh api repos/fraktor-io/fraktor-rs/actions/runs/<run>/jobs`.
+3. In the log of the `job` named in the mapping table, verify `test <name> ... ok` for the replay test. For Quint mutant detection, verify `ok <run> passed` in `quint (specs)` for named runs, or confirm the CI commit's check script requires the mutant violation and the job passed for randomized runs. Tests logged as `ignored` do not count (tests run with `--ignored` that print `ok` do count). For pre-fix failure, pick an existing run where positive replay failed for the expected reason on pre-fix code (for example, a test-first PR CI run) and confirm with `gh run view <run> --log-failed`; otherwise confirm the negative-control test modeling pre-fix behavior printed `ok`.
+4. Populate the corresponding key from the table above with `url` set to `https://github.com/fraktor-io/fraktor-rs/actions/runs/<run>/job/<job>`, and remove that kind from `pending`. Write the test and observed delta from that CI job (not local runs) in `detail`. For `before_fix`, record the failed test name and delta, or for negative controls copy `replay` (and `fixture_key` if fixed) from `rust` and describe the pre-fix behavior, rejecting step, and delta in `detail`.
+5. Record `quint` evidence only when CI actually demonstrated the invariant violation via a named `run` or randomized parameters (`seed`, `samples`, `steps`). Holding a mutant only as a fixture or trace without running Quint in CI does not qualify; add a pre-fix action (excluded from `step`) and a `run` ending in `expect(not(<invariant>))` to the `.qnt` spec. Because fixture mutant replacements must match a unique string in the spec, do not duplicate that string in the added action. When no pre-fix CI run exists, do not create a RED probe branch (owner decision, 2026-12-05); use a negative control modeling pre-fix behavior. Leave `pending` with a reason and `tracking_issue` only for bugs expressible in neither form (such as hangs). [#1353](https://github.com/fraktor-io/fraktor-rs/issues/1353)
 
-   新しい `run` の URL は、標準ではマージ後の merge group の run で埋める。例外として、新しい `run` と同じ PR で pending を外す必要があるときだけ、PR を作る前にブランチを push して `gh workflow run ci.yml --ref <ブランチ> -f jobs=quint` を1回流し、その `quint (specs)` の job の URL を使う（#1353 で使った）。Actions の待ちが詰まりやすいので、これを毎回の手順にはしない。
-6. `python3 scripts/report_qnt_gaps.py --base origin/main` で、埋めた種類が「記録あり」になったことを確かめる。
+   By default, fill new `run` URLs from the post-merge merge-group run. Only when `pending` must be cleared in the same PR as a new `run`, push the branch before opening the PR, trigger `gh workflow run ci.yml --ref <branch> -f jobs=quint` once, and cite that `quint (specs)` job URL (as done in #1353). Do not make this routine because Actions queues back up easily.
+6. Run `python3 scripts/report_qnt_gaps.py --base origin/main` to confirm each filled kind now reports as recorded.
 
-### 必須化の候補は新規・変更の対象から判定する
+### Candidate enforcement starts with new and modified targets
 
-候補では、新規の対象と、前提・操作・観測結果または再生を変更した対象に、正の再生の到達、Quint による仕様の変異の検出、Rust による変異トレースの拒否を求める。正の再生と Rust の負の対照が CI で実際に選ばれることは #922 の一覧で確認する。新規・変更した対象の試験が選ばれない場合は、`selection_tracking_issue` があっても候補の未充足に出す。候補の結果は CI に報告する。
+Candidate enforcement requires positive replay reach, Quint mutant detection, and Rust mutant-trace rejection for every new target and every target whose preconditions, operations, observations, or replay changed. #922 test lists verify that positive replays and Rust negative controls are actually selected by CI; unselected tests on new or modified targets count as candidate gaps even when `selection_tracking_issue` is set. Results are reported in CI.
 
-修正前の実装も、修正前を表す負の対照もないときは `evidence.pending.before_fix` に理由を書き、対象行の `tracking_issue` で追う。バグ修正の失敗の確認には、修正前の実装か、同じ不具合を再現する実装側の負の対照を使う。Quint の変異検出はモデル側の証跡になる。
+When neither a pre-fix run nor a negative control modeling pre-fix behavior exists, record the reason in `evidence.pending.before_fix` and track via `tracking_issue`. Confirming bug-fix failure uses either the pre-fix implementation or an implementation-side negative control reproducing the defect; Quint mutant detection provides model-side evidence.
 
-候補の判定には、通常の PR の `base.sha` または `merge_group` の `base_sha` を使う。基点の対応表、仕様、Rust の宣言、fixture を読み、不足の内容が基点と同じ場合は対象の `tracking_issue` とともに報告する。基点にあった証跡や仕様が欠けた場合は候補の未充足になる。新しい不足に追跡先を加えても判定は変わらない。対象外の判断は #877 の C 区分に基づき、bug PR の本文に理由を残す。対象一覧から行を除く場合は `retired` にも理由を残す。 [#877](https://github.com/fraktor-io/fraktor-rs/issues/877)、[#923](https://github.com/fraktor-io/fraktor-rs/issues/923)
+Candidate evaluation compares against `base.sha` on PRs or `base_sha` on `merge_group`. It reads the base mapping table, specs, Rust declarations, and fixtures: gaps unchanged from base are reported with `tracking_issue`, while newly introduced gaps or regressions of previously present evidence or specs fail candidate checks regardless of `tracking_issue`. Exemptions follow #877 category C with reasons in the bug PR body. Removed target rows record their reason under `retired`. [#877](https://github.com/fraktor-io/fraktor-rs/issues/877), [#923](https://github.com/fraktor-io/fraktor-rs/issues/923)
 
-`python3 scripts/report_qnt_gaps.py --base origin/main --enforce` で候補の未充足がある場合の終了コードを確認できる。試験の選択は、同じ基点で `--selection-job <job> --lists <一覧のディレクトリ>` を使う。CI では `--enforce` を付けず、各 job のサマリーに結果を出す。ブランチ CI で基点を指定する場合は `syn-check-base` に SHA を渡す。
+Run `python3 scripts/report_qnt_gaps.py --base origin/main --enforce` to verify exit codes on candidate gaps, adding `--selection-job <job> --lists <lists-dir>` for selection checks against the same base. CI runs without `--enforce` and publishes results to job summaries. Pass a SHA to `syn-check-base` to set the base in branch CI.
 
-### 初回の報告を実行する
+### Running the initial report
 
-`python3 scripts/report_qnt_gaps.py --base origin/main` で作業ツリーを照合する。CI では `check` ジョブが基線のコミットを渡し、同じ報告をジョブのサマリーに載せる。欠けがあっても報告は正常終了する。入力 JSON を読めない場合や基線を取得できない場合は、実行エラーを出す。
+Run `python3 scripts/report_qnt_gaps.py --base origin/main` to check the working tree. In CI, the `check` job passes the baseline commit and publishes the same report to the job summary. Gaps exit 0; unreadable input JSON or missing baselines exit with a runtime error.
 
-初版の対応表と対象一覧は #708 と #634 を扱った。#708 は仕様、Rust の `#[test]`、fixture のキーが揃う。#634 は登録された `run` が見つからず、追跡先を表示する。Python は指定されたモジュールの本文から `run` の宣言を探し、コメントと文字列を読み飛ばす。型や構文の検査は CI の既存の Quint 実行で確認できる。 [対応表](../../mbt-replays/)、[対象一覧](../../ledger/mbt-targets/)
+The initial mapping table and target list covered #708 and #634. #708 had matching spec, Rust `#[test]`, and fixture key; #634 had a missing registered `run` and displayed its tracking issue. Python scans the specified module body for `run` declarations while skipping comments and strings, leaving type and syntax checks to existing CI Quint runs. [Mapping table](../../mbt-replays/), [Target list](../../ledger/mbt-targets/)
 
-報告の「照合済みの対象」は仕様と再生の参照が揃った行を示す。「対象ごとの到達と負の対照」では各証跡の有無を確認できる。
+"Matched targets" in the report lists rows with complete spec and replay references; "Per-target reach and negative controls" shows presence of each evidence kind.
 
-| 対象 | 報告で確認できる差 |
+| Target | Difference visible in the report |
 |---|---|
-| `bug-430` | `readDeadLetters` の応答を固定トレースで照合する。Quint は `deadLettersAnswer` の違反を検出する。Rust は変異の `Refused` を `Read` との差で退ける。修正前の実装でも、同じ操作で正の再生が `Read` を期待して落ちた。 [#1091](https://github.com/fraktor-io/fraktor-rs/pull/1091)、[RED の CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47410591628/job/145312742876) |
-| `bug-688-c8`（試験の入力） | 同じモデルの通常の `call` は乱択で再生され、再入を拒む変異もある。publication の二段目の `try_lend` は別の操作で、#1091 の試験はそこに到達しなかった。試験はこの行を基点に置き、報告に証跡の不足と追跡先 #1088 が出ることを確かめる。 [#739](https://github.com/fraktor-io/fraktor-rs/issues/739)、[#1088](https://github.com/fraktor-io/fraktor-rs/issues/1088) |
+| `bug-430` | Checks `readDeadLetters` response on a fixed trace. Quint catches `deadLettersAnswer` violation, Rust rejects the `Refused` mutant against `Read`, and pre-fix code failed positive replay expecting `Read`. [#1091](https://github.com/fraktor-io/fraktor-rs/pull/1091), [RED CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47410591628/job/145312742876) |
+| `bug-688-c8` (test input) | Normal `call` in the same model is replayed randomly and has a reentrancy-rejection mutant, but the second-stage `try_lend` on publication is a separate operation not reached by #1091 tests. Tests place this row on the base to verify missing evidence and tracking issue #1088 appear in the report. [#739](https://github.com/fraktor-io/fraktor-rs/issues/739), [#1088](https://github.com/fraktor-io/fraktor-rs/issues/1088) |
 
-`python3 scripts/report_qnt_gaps_test.py` では、#430 の対象に #688 C8 を指す負の対照を置くと候補の判定が失敗する。乱択の例では、通常の `call` が `REUSED` を返す試験を対象にし、再現条件を省くと未充足になることを確かめる。CI では対象ごとの証跡と実テスト一覧を使う `EvidencePolicyTests` を実行する。
+`python3 scripts/report_qnt_gaps_test.py` confirms that attaching a #688 C8 negative control to #430 fails candidate checks, and that omitting reproduction parameters for a randomized `call -> REUSED` test reports a gap. CI runs `EvidencePolicyTests` using per-target evidence and real test lists.
 
-対象を削除する変更では、同じ ID と削除理由を対象一覧の `retired` に記録する。`--base` を渡すと、基線にだけある対象 ID、以前の `.qnt` と `run`、削除理由が報告に出る。理由欄が空の場合は「理由未記載」と表示する。
+When deleting a target, record its ID and reason under `retired` in the target list. Passing `--base` reports target IDs present only in base alongside their prior `.qnt`, `run`, and retirement reason (or "no reason recorded" if blank).
 
-`python3 scripts/report_qnt_gaps_test.py` で #820 の前後の照合と、仕様・対応行の同時削除を再現できる。試験は Git 履歴から元のファイルを読み、一時ディレクトリに置く。 [#907](https://github.com/fraktor-io/fraktor-rs/issues/907)
+`python3 scripts/report_qnt_gaps_test.py` reproduces before/after #820 checks and simultaneous deletion of a spec and its mapping row by reading historical files from Git into a temporary directory. [#907](https://github.com/fraktor-io/fraktor-rs/issues/907)
 
-## (2) bug PR は修正した経路の証拠を示す
+## (2) Bug PRs provide evidence for fixed paths
 
-対象はデフォルトブランチに向けた PR のうち、`Closes` 相当で同一リポジトリの `bug` issue を閉じるもの。issue ごとに、PR 本文の `MBT #番号` に書かれた対象 ID、`run` またはテスト名と、対象一覧の該当行を照合する。その行が指す `.qnt`、Rust の再生、または登録済みの再生 fixture に内容の追加・変更を求める。新しい bug は、対象行を差分に含める。無関係な仕様や、ファイルの削除と移動だけの変更は照合に通らない。
+Applies to PRs targeting the default branch that close a same-repository `bug`-labeled issue via `Closes` or equivalent. For each issue, the check matches the target ID, `run`, or test name declared in `MBT #<num>` in the PR body against the target list, requiring additions or edits to that row's `.qnt`, Rust replay, or registered replay fixture. New bugs include their target row in the diff. Unrelated specs or delete/move-only changes do not satisfy the check.
 
-例外は、`MBT 対象外 #番号` に #877 の C 区分に当たる理由を本文で示した場合に認める。製品コードの変更がない試験設定だけの修正や、状態を持たない関数の修正など、当該 PR に当てはまる理由を書く。CI は記載と参照を検査し、レビューで理由と経路の対応を読む。同じモデルの別の `run` やコメントだけを編集した差分を、ファイル単位の照合で取り違えることがあるため、本文には比較する状態や出力まで書く。 [#877 の C 区分](https://github.com/fraktor-io/fraktor-rs/issues/877)
+Exemptions are allowed via `MBT Exempt #<num>` when the body states an applicable #877 category C reason (such as test-config-only edits with no production changes, or stateless pure-function fixes). CI checks syntax and references while review verifies alignment between reason and path. Because file-level checks can confuse edits to another `run` or comments in the same model, the PR body should also name the compared state or output. [#877 category C](https://github.com/fraktor-io/fraktor-rs/issues/877)
 
-専用の軽い workflow を `pull_request` の `opened`、`reopened`、`synchronize`、`edited` で動かす。現在の `Main PR CI` に本文編集のトリガーを足すと、既存の必須チェックの結果を隠す問題が再発する。issue のラベルだけが変わる場合はこのトリガーでは起動しないので、報告期間は手動でも再評価できるようにする。 [現行の `Main PR CI`](../../.github/workflows/main-pr-ci.yml)、[Actions のイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
+Run a lightweight dedicated workflow on `pull_request` events (`opened`, `reopened`, `synchronize`, `edited`). Adding `edited` to `Main PR CI` would reintroduce the issue of hiding existing required check results. Because label-only edits on issues do not trigger this event, support manual re-evaluation during the reporting period. [Current `Main PR CI`](../../.github/workflows/main-pr-ci.yml), [Actions events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
 
-GitHub の読み取り権限で PR の本文と head を取得する。GraphQL の `closingIssuesReferences(excludeUserLinked: true)` と各 issue の `labels` をページ末尾まで読む。差分は API のファイル一覧ではなく、checkout した Git の 2 つのコミットの内容を比べて得る。REST の `pulls/{number}/files` の 3,000 ファイルの上限やページの読み残しは、判定に入らない。途中の head の変更と API エラーは判定不能とする。`GITHUB_TOKEN` は `contents: read`、`pull-requests: read`、`issues: read` で動かす。PR の本文は環境変数とデータとして渡し、式でシェルに埋め込まない。サイドバーだけの手動リンク、コミットメッセージだけの `Fixes`、`bug` ラベルの付け忘れは、この対象指定から外れる。 [GitHub の close リンク](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)、[GraphQL の PR 項目](https://docs.github.com/en/graphql/reference/pulls)
+Fetch PR body and `head` with read-only GitHub permissions, paginating GraphQL `closingIssuesReferences(excludeUserLinked: true)` and each issue's `labels` to completion. Compute diffs directly between two checked-out Git commits rather than REST `pulls/{number}/files` to avoid the 3,000-file cap and pagination truncation. Concurrent `head` updates or API errors report as indeterminate. `GITHUB_TOKEN` uses `contents: read`, `pull-requests: read`, and `issues: read`. Pass PR body text via environment variables and data files, never interpolated into shell expressions. Sidebar manual links, commit-message-only `Fixes`, and missing `bug` labels are outside scope. [GitHub closing links](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue), [GraphQL PR fields](https://docs.github.com/en/graphql/reference/pulls)
 
-### bug PR の判定を実行する
+### Running bug PR evaluation
 
-[`bug_pr_mbt.py`](../../scripts/bug_pr_mbt.py) が判定し、[`bug-pr-mbt.yml`](../../.github/workflows/bug-pr-mbt.yml) の `Bug PR MBT evidence` が `pull_request` の `opened`、`reopened`、`synchronize` と `merge_group` で動かす（#924）。`edited` は購読しない。レビューのボットが本文を何度も編集し、そのたびに run が起きるからである（#1251）。本文は PR を作る時点で書き切る。本文には、閉じる bug issue ごとに次のどちらかを 1 行で書く。
+[`bug_pr_mbt.py`](../../scripts/bug_pr_mbt.py) evaluates PRs, invoked by `Bug PR MBT evidence` in [`bug-pr-mbt.yml`](../../.github/workflows/bug-pr-mbt.yml) on `pull_request` (`opened`, `reopened`, `synchronize`) and `merge_group` (#924). It does not subscribe to `edited` because review bots edit PR bodies repeatedly and would trigger redundant runs (#1251); write the full body when opening the PR. Include one of these lines per closed bug issue:
 
 ```text
 MBT #708：bug-708
-MBT 対象外 #1068：期限の計算の溢れの直しで、状態を持たない（#877 の C 区分）
+MBT Exempt #1068: stateless deadline overflow fix (category C of #877)
 ```
 
-`MBT #番号` の後には、対象一覧の対象 ID、`run` 名、再生のテスト名（完全名か `::` 区切りの末尾）を空白か読点で区切って並べる。行の残りはすべて名前として読むので、説明は別の行に書く。指した対象はすべて、その issue 番号の行でなければならない。番号のない `MBT 対象外：` は「issue の参照がない」と報告する。
+After `MBT #<num>`, list target IDs, `run` names, or replay test names (full name or `::`-separated suffix) separated by spaces or commas. The rest of the line is parsed as names, so put explanations on separate lines. Every referenced target must belong to that issue number. `MBT Exempt:` without an issue number reports a missing issue reference.
 
-宣言は行頭か空白 3 個以内の位置に書く。箇条書きにもできる。HTML コメントと本文直下のコードフェンスの中は読み飛ばす。フェンスの開始行と終了行は、行頭に空白を 3 個まで置ける。終了行は、開始と同じ記号を開始以上の個数だけ並べる。終了行の記号の後には、空白かタブを置ける。
+Place declarations at column 0 or indented up to 3 spaces (bullet lists are allowed). HTML comments and top-level fenced code blocks are ignored; fence delimiters allow up to 3 leading spaces, matching closing characters of equal or greater length, and trailing spaces or tabs.
 
-照合は経路の内容で行う。比較の範囲は、PR では base との merge base から head まで、マージキューではグループの各コミットからその親まで。対象一覧と対応表は比較の先の版から読むので、新しい bug は対象行を同じ差分に入れる。次のどれかが追加か変更されていれば、その経路を充足とする。
+Matching inspects path contents from merge-base to `head` on PRs, or from each commit's parent to that commit on merge queues. Because the target list and mapping table are read from the new side of the diff, new bugs add their target row in the same diff. A path is satisfied if any of the following changed or was added:
 
-- `.qnt` の指定モジュールにある `run` の宣言。次の宣言かモジュールの終わりまでを、コメントを除いた字句で比べる。
-- fixture の `run` のキーの値。
-- 再生に使う Rust テスト関数の本体。他の対象と共有していないテストについて、ファイル内の `mod` の入れ子と関数名が、テストの完全名の全体か `::` 区切りの末尾に一致する関数を探す。候補が 1 つなら、コメントを除いた本体の字句を比べる。候補が複数でも、`run` または fixture に証拠があれば充足とする。どちらにも証拠がなければ、複数一致を未充足の理由として報告する。
+- The `run` declaration in the specified `.qnt` module, compared token-by-token (excluding comments) up to the next declaration or module end.
+- The value under the `run` key in the fixture.
+- The body of the Rust replay test function. For unshared tests, locates functions whose `mod` nesting and name match the full test name or `::`-separated suffix; if unique, compares body tokens excluding comments. If multiple functions match, `run` or fixture evidence still satisfies the check; otherwise multiple matches are reported as unsatisfied.
 
-同じファイルのほかの `run`・キー・関数、コメントだけの編集、無関係な仕様、移動と削除は充足にならない。比べるのは、head の対象行が指す `run`・キー・関数を基線と head の両方で読んだ内容で、基線の対象行が指す別の `run` とは比べない。対象行の参照先を変えていない既存の `run` に向け替えるだけでは充足にならない。移動は Git の改名の検出で基線の古い場所をたどる。改名として検出されず、基線に head の場所のファイルがなければ、基線の対象行が指す場所を使う。`run` の宣言は変えずに補助の定義だけを直した場合は、`.qnt` の証拠にならない。再生成した fixture のキーが証拠になる。`run` を省いた対象行（#923 の乱択再生）では、共有のない Rust の再生だけが証拠になる。
+Edits to other `run`s, keys, or functions in the same file, comment-only edits, unrelated specs, moves, and deletions do not satisfy the check. Comparison reads the `run`, key, or function named by `head`'s target row on both base and `head` rather than a different `run` from base, so retargeting a row to an unchanged existing `run` does not pass. Moves follow Git rename detection back to base; if not detected as a rename and the `head` path is absent on base, comparison falls back to base's target-row path. Editing only helper definitions without changing the `run` declaration does not count as `.qnt` evidence (the regenerated fixture key provides evidence). For target rows omitting `run` (#923 randomized replays), only an unshared Rust replay counts as evidence.
 
-本文、close 先（`excludeUserLinked: true`）、ラベルは、判定の前後に 2 回 GraphQL で読む。close 先とラベルを全件読めない場合、GraphQL のエラー、2 回の読み取りの不一致、起動時と違う head は、判定不能として報告する。マージキューでは、`base_sha..head_sha` の first-parent のコミットごとに、`headCommit` が一致するキューの項目から PR を決め、Git でそのコミットの親が前のコミットか `base_sha` であることを確かめる。最後の PR は ref の `pr-<番号>` と一致しなければならない。対応しないコミットがあれば判定不能とする。合っている PR ごとに、そのコミットの差分だけで判定するので、前の PR の `.qnt` の変更が後ろの bug PR を通すことはない。
+Body, closing references (`excludeUserLinked: true`), and labels are read twice via GraphQL (before and after evaluation). Truncated pagination, GraphQL errors, mismatches between the two reads, or a `head` differing from trigger time report as indeterminate. On merge queues, for each first-parent commit in `base_sha..head_sha`, the script matches the queue entry by `headCommit`, confirms the commit's parent is the previous commit or `base_sha`, verifies the final PR matches ref `pr-<num>`, and marks unmatched commits indeterminate. Evaluating each PR strictly on its own commit diff prevents an earlier PR's `.qnt` change from passing a later bug PR.
 
-PR の run は、全履歴を読む前に `bug_pr_mbt.py triage` で振り分ける。PR の `bug` ラベル（run の起動時ではなく今の値）、PR が閉じる issue の `bug` ラベル、本文の `MBT #` と `MBT 対象外` の行のどれも無ければ、「対象外」と書いて全履歴の checkout の前に終わる。読めないときと振り分けが落ちたときは判定する。ジョブの `if` では閉じる issue のラベルを読めないので、ジョブそのものは走る。`merge_group` の run は振り分けずに判定する（#1453）。job は報告をサマリーに書き、充足しなくても成功で終わる。判定の途中で例外が出たときも、判定不能として報告する。必須にするときは `--enforce` を付ける。未充足なら終了コード 1、判定不能なら 2 で落ちる。本文を編集したときと、issue のラベルだけを変えたときは、PR の `Bug PR MBT` の最新の実行を再実行すれば、本文とラベルを読み直す。base を変えたときは run ができない（#1411）。キューに入ると、`merge_group` の run が今の main の上で判定する。main に入る前のブランチや過去の PR は、`gh workflow run ci.yml --ref <ブランチ> -f jobs=bug-pr-mbt -f pr_numbers="820 1075"` で判定できる。`python3 scripts/bug_pr_mbt_test.py` は、一時リポジトリのコミットと GitHub の偽の応答で、別経路の変更、別の PR の変更、取得の欠けなどの対照を再現する。
+PR runs call `bug_pr_mbt.py triage` before full history checkout: if neither the PR's current `bug` label, any closed issue's `bug` label, nor any `MBT #` / `MBT Exempt` line is present, the job logs "out of scope" and exits early (unreadable responses or triage errors fall through to full evaluation; job-level `if` cannot read closed-issue labels, so the job still starts). `merge_group` runs skip triage (#1453). The job writes its report to the summary and exits 0 even when unsatisfied, reporting exceptions as indeterminate. Pass `--enforce` to fail with exit code 1 (unsatisfied) or 2 (indeterminate). After editing a PR body or issue labels, rerun the latest `Bug PR MBT` run to re-read them. Changing the PR base does not start a new run (#1411); entering the merge queue runs `merge_group` against current `main`. Pre-merge branches or past PRs can be evaluated via `gh workflow run ci.yml --ref <branch> -f jobs=bug-pr-mbt -f pr_numbers="820 1075"`. `python3 scripts/bug_pr_mbt_test.py` tests controls (other-path edits, other-PR edits, truncated fetches) using temporary repos and mock GitHub responses.
 
-初期は PR の報告だけに出す。必須にする前に `merge_group` でも issue ラベルと本文を取り直し、各 PR の差分に対して同じ判定をする。現行のキューは複数 PR をまとめられるため、グループ全体の一つの差分を入力にすると、前の PR の `.qnt` 変更が別の bug PR を通してしまう。`MergeQueueEntry` の base・head とイベントの SHA を突き合わせ、グループに含まれる PR を解決できるか CI で試してから必須にする。外部 fork での読み取り権限と、本文・ラベル更新後の再評価も確認する。 [既存のキュー検査](../../.github/workflows/review-thread-resolution.yml)、[GitHub の merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+Initially the check runs in report-only mode on PRs. Before enforcing, verify `merge_group` re-reads issue labels and bodies and evaluates each PR's individual diff (because a combined queue diff would let one PR's `.qnt` edit pass another bug PR), test matching `MergeQueueEntry` base/head SHAs against event SHAs in CI, and verify external-fork read permissions and re-evaluation after body/label edits. [Existing queue check](../../.github/workflows/review-thread-resolution.yml), [GitHub merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
 
-## (3) 台帳のケースから対象一覧へ結ぶ
+## (3) Linking ledger cases to the target list
 
-ノード名や `needs.testkit` はレビュー候補を探す手がかりになる。`ActorWithBoundedStashSpec`、`FSMTimingSpec`、`SupervisorSpec`、`DeadLetterListenerShutdownSpec` は名前で拾える。`ActorSystemSpec` には停止・終了 callback・dead letters の経路と名前の受理・拒否が同居する。`expect-terminated` の利用や Rust 試験ファイルの一致から、必要なモデルの単位は決まらない。原典のケースを読んで、前提と観測結果を人が指定する。 [台帳のノード](../../ledger/nodes.yaml)、[ケースのスキーマ](../decisions/ledger-schema-draft.md)
+Node names and `needs.testkit` help locate review candidates (`ActorWithBoundedStashSpec`, `FSMTimingSpec`, `SupervisorSpec`, `DeadLetterListenerShutdownSpec`). `ActorSystemSpec` mixes stopping, termination callbacks, and dead letters with name acceptance/rejection. Neither `expect-terminated` usage nor Rust test filenames determine model boundaries; reviewers read upstream cases and specify preconditions and observations. [Ledger nodes](../../ledger/nodes.yaml), [Case schema](../decisions/ledger-schema-draft.md)
 
-| 置き場所 | 検査と保守 |
+| Storage option | Checking and maintenance |
 |---|---|
-| `nodes.yaml` に `quint` 欄を追加 | `quint` の各項目に原典ケースと期待する仕様・経路を置ける。登録されたケースならファイルと対応の欠けを落とせる。クラスに `.qnt` のパスを 1 つ置く方式は、別のケースの仕様で満たされる。ケース識別子の追加、スキーマ検査、原典更新時の追随が必要になる。 |
-| 別表の `ledger/mbt-targets.json` に遷移を登録 | 根拠として `node id + ケース` または bug ID を持つ。名前変更や原典の移動で参照が切れれば落とす。複数ノードにまたがる遷移や fraktor 固有の回帰も一行にできる。対象を追加するレビューが要り、一覧に入れ忘れた遷移は残る。 |
+| Add a `quint` field to `nodes.yaml` | Allows placing upstream cases and expected specs/paths under `quint`, catching missing files and mappings for registered cases. Putting one `.qnt` path per class lets another case's spec satisfy it. Requires case IDs, schema checks, and upstream-update tracking. |
+| Register transitions in separate `ledger/mbt-targets.json` | Records `node id + case` or bug ID as rationale, failing when renames or upstream moves break references. Supports cross-node transitions and fraktor-specific regressions in one row. Requires review to add targets; omitted transitions remain undetected. |
 
-当面は別表を使う。台帳由来の行は `node id` とケースを照合し、原典の差し替えで参照が切れたら報告する。状態遷移用の情報を台帳に持たせるかは、ケース名と対象 ID の運用が固まった段階で見直す。Pekko ケースの移植件数や `green` の判定は引き続き既存の台帳検査で扱う。
+Use the separate table for now. Ledger-backed rows check `node id` and case names and report broken references when upstream changes. Revisit embedding transition metadata in `nodes.yaml` once case names and target IDs stabilize. Existing ledger checks continue tracking Pekko case port counts and `green` status.
 
-## Python で欠けを作って照合した結果
+## Prototype verification results in Python
 
-Git のスナップショットを読み、2 仕様と Rust の統合テストを対象に、表とテスト宣言の照合を試作した。台帳ノードの案は `ActorSystemSpec` に `system_termination.qnt` を指定した場合を模した。対象一覧の案には、さらに #708 の `terminateFromReceiveTest` を登録した。Rust の選択は `check` の `cargo test --workspace` と、対象の `#[test]`・`#[ignore]` を読み取って判定した。
+Prototyped table and test-declaration matching against Git snapshots for 2 specs and Rust integration tests. The ledger-node option modeled assigning `system_termination.qnt` to `ActorSystemSpec`; the target-list option added `terminateFromReceiveTest` for #708. Rust selection was inferred from `cargo test --workspace` in `check` plus `#[test]` and `#[ignore]` attributes.
 
-| 対照 | 仕様走査と対応表 | 台帳ノードのパス指定も使用 | ケース・bug の対象一覧も使用 | 現行 `quint_run_fixtures.py --check` |
+| Control | Spec scan + mapping table | Adding ledger-node paths | Adding case/bug target list | Current `quint_run_fixtures.py --check` |
 |---|---|---|---|---|
-| (a) #820 の親 `a24d173845`。#708 の仕様も対応行もない | 通る | 通る | 期待する仕様がない | #708 は固定対象の外 |
-| #820 の `bcf05a41e`。仕様、再生試験、試作の対応行を足した版 | 通る | 通る | 通る | #708 は固定対象の外 |
-| (b) `system_termination.qnt` と対応行を同時に消した写し | 通る | 期待する仕様がない | 期待する仕様がない | 固定行が残るため `FileNotFoundError` |
-| (c) `system_termination_runs_replay_on_the_system` に `#[ignore]` を足した写し | `check` で選ばれない | 同左 | 同左 | Rust の属性は判定に入らない |
+| (a) Parent of #820 (`a24d173845`), without #708 spec or row | Passes | Passes | Missing expected spec | #708 outside fixed set |
+| #820 (`bcf05a41e`), adding spec, replay test, and prototype row | Passes | Passes | Passes | #708 outside fixed set |
+| (b) Copy deleting `system_termination.qnt` and its row together | Passes | Missing expected spec | Missing expected spec | `FileNotFoundError` from fixed row |
+| (c) Copy adding `#[ignore]` to `system_termination_runs_replay_on_the_system` | Not selected in `check` | Same | Same | Ignores Rust attributes |
 
-対照 (a) の前後は PR #820 の親とマージ後を使った。マージ後の `check` のログには `terminate_from_receive_replay ... ok` がある。対応行だけを省いた版では未登録の仕様を検出し、Rust のテスト名だけを存在しない名前に変えた版では宣言なしを検出した。#634 を別の対象行にすると、main の `system_termination.qnt` で期待した `run` の欠落を検出した。 [PR #820](https://github.com/fraktor-io/fraktor-rs/pull/820)、[#820 後の CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47192636445/job/144562011121)
+Control (a) used the parent and merge commit of PR #820; the post-merge `check` log shows `terminate_from_receive_replay ... ok`. Dropping only the mapping row detected an unregistered spec; changing only the Rust test name to a nonexistent one detected a missing declaration; adding #634 as a target row detected the missing expected `run` in `main`'s `system_termination.qnt`. [PR #820](https://github.com/fraktor-io/fraktor-rs/pull/820), [Post-#820 CI](https://github.com/fraktor-io/fraktor-rs/actions/runs/47192636445/job/144562011121)
 
-対照 (b) では実際の `quint_run_fixtures.py` の `--check system_termination` を一時ディレクトリから呼び、Quint の起動前に仕様の読み込みで落ちることを確認した。対照 (c) の fixture 欄はソースを読んだ結果。Rust 側の試作はソースと CI 定義の読み取りまでで、実際の起動は既存の CI ログで確認した。
+Control (b) ran `quint_run_fixtures.py --check system_termination` in a temporary directory and confirmed it failed loading the spec before launching Quint. Control (c)'s fixture column was checked by reading source; the Rust prototype read source and CI definitions, with live execution verified from existing CI logs.
 
-bug PR の入力も #820 で照合した。GraphQL は close 先に `bug` ラベル付きの #708 を返し、REST は `.qnt` と Rust の再生を含む 7 ファイルを返した。Python で #708 の対応パスとの積を取り、実差分は 2 ファイルが一致、`switch.qnt` だけの差分に置き換えると 0 件、対象仕様の削除だけでも 0 件になった。Actions のトークンとイベントの動作は実装時の確認事項。 [PR #820](https://github.com/fraktor-io/fraktor-rs/pull/820)
+Bug PR inputs were also tested against #820: GraphQL returned #708 with the `bug` label as the closed issue, and REST returned 7 files including the `.qnt` and Rust replay. Intersecting with #708's paths matched 2 files on the real diff, 0 when swapped to a `switch.qnt`-only diff, and 0 on a target-spec deletion. Actions token and event behavior remain to verify during implementation. [PR #820](https://github.com/fraktor-io/fraktor-rs/pull/820)
 
-## 導入順の案は (1)、(2)、(3)
+## Proposed rollout order: (1), (2), (3)
 
-1. **(1) 対応表と対象一覧。最初の PR は大きさ 2。** 全仕様を列挙する Python の報告と、実パス・CI の証跡が取れた代表の再生、#708 と #634 のような少数の対象行を入れる。PR の完了条件は、未登録の仕様と未充足の対象を区別し、(a)・(b) の対照と追加後の結果を再現できること。既存分は #739 と #877 から追記し、CI の実テスト一覧を使う (c) の必須化は次の PR に置く。
-2. **(2) bug PR の報告。** 対応表と対象 ID が使える段階で GitHub 入力をつなぐ。無関係な `.qnt`、複数 bug、本文だけの変更、ラベルの変更を報告で試し、merge queue を含む再評価が確認できてから必須化する。
-3. **(3) 台帳起点の対象を増やす。** 停止・終了フックの原典ケースから試し、stash、FSM、監督、dead letters へ広げる。台帳のケースで扱いづらい遷移は、別表で bug ID から引く。
+1. **(1) Mapping table and target list (initial PR size 2).** Add the Python report listing all specs, representative replays with real paths and CI evidence, and a few target rows such as #708 and #634. Done criteria: distinguish unregistered specs from unsatisfied targets and reproduce controls (a), (b), and post-addition results. Backfill remaining entries from #739 and #877, and enforce control (c) via real CI test lists in a follow-up PR.
+2. **(2) Bug PR reporting.** Connect GitHub inputs once the mapping table and target IDs exist. Test unrelated `.qnt` edits, multiple bugs, body-only edits, and label edits in report mode, then enforce after confirming merge-queue re-evaluation.
+3. **(3) Expand ledger-backed targets.** Start from upstream stopping and termination-hook cases, then expand to stash, FSM, supervision, and dead letters. Transitions hard to tie to a single ledger case enter via bug IDs in the separate table.
 
-最初に要求するケースは、対象一覧の根拠と照合して決める。乱択再生の到達条件と負の対照の必須範囲は (1) に示す。CI のテスト一覧との照合は #922 で導入した。merge queue で PR ごとの情報が取れるかは (2) で確かめる。
+Determine initial required cases against the target-list rationale. Randomized reach criteria and negative-control scope are defined in (1). CI test-list verification landed in #922; whether per-PR merge-queue information is available will be verified in (2).

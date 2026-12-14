@@ -1,101 +1,103 @@
-# `#1545` `pipe_to_and_forward.qnt` 設計メモ（Pekko v2.0.0 PipeTo・Forward）
+# `#1545` `pipe_to_and_forward.qnt` design note (Pekko v2.0.0 PipeTo and Forward)
 
-- 対象 issue：[#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545)（`PipeToSpec`・`ForwardActorSpec` の非同期転送と `sender` 保持）
-- 作成系統・モデル：`antigravity / gemini-4-neon-medium`
-- 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
-- Quint 仕様：`crates/fraktor-actor/specs/pipe_to_and_forward.qnt`
-- Quint 検証登録：`quint-verify/pipe_to_and_forward.json`（1 件 1 ファイル、`#1341` 規約準拠）
+English | [日本語](./issue-1545-pipe-to-and-forward-qnt.ja.md)
+
+- Target issue: [#1545](https://github.com/fraktor-io/fraktor-rs/issues/1545) (asynchronous forwarding and `sender` preservation in `PipeToSpec` and `ForwardActorSpec`)
+- Authoring family and model: `antigravity / gemini-4-neon-medium`
+- Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`, `git -C <pekko-checkout> show v2.0.0:<path>`). Modeled strictly from upstream without reading fraktor Rust code.
+- Quint specification: `crates/fraktor-actor/specs/pipe_to_and_forward.qnt`
+- Quint verification registration: `quint-verify/pipe_to_and_forward.json` (one file per entry, following `#1341`)
 
 ---
 
-## 1. 原典 Pekko v2.0.0 の行との対応
+## 1. Mapping to upstream Pekko v2.0.0 lines
 
-| モデル要素 | 原典（Pekko v2.0.0）の場所と行 | 原典の振る舞い |
+| Model element | Upstream (Pekko v2.0.0) location and lines | Upstream behavior |
 | :--- | :--- | :--- |
-| `startPipe` / `completePipeSuccessWith` / `completePipeFailureWith`（`ActorRef`） | `actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36, 43-47` | `future.andThen { case Success(r) => recipient ! r; case Failure(f) => recipient ! Status.Failure(f) }`。既定 `sender = Actor.noSender`、明示／暗黙 `sender` はそのまま転送 |
-| `startPipe` / `completePipeSuccessWith` / `completePipeFailureWith`（`ActorSelection`） | `PipeToSupport.scala:37-42, 48-52` | `ActorSelection` 宛も同じく成功値・`Status.Failure(f)` を指定 `sender` 付きで転送 |
-| `forwardHopWith` | `actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:162` | `def forward(message: Any)(implicit context: ActorContext): Unit = tell(message, context.sender())` — 中継アクターを挟んでも元 `sender()` を保持 |
-| `sendTellChain` / `sendAskChain` / `replierReply` | `actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:26-60` | 3 段転送チェーン（`Forwarder1 -> Forwarder2 -> Forwarder3 -> Replier`）で `tell` の `replyTo` および `ask` の `PromiseActorRef` を保持し、`Replier` の `sender() ! x` が元送信者へ届く |
-| 正のシナリオ群 | `actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:29-102`、`ForwardActorSpec.scala:45-60` | `pipeToActorRefSuccessAndSenderTest`、`pipeToActorRefFailureTest`、`pipeToSelectionSuccessFailureAndSenderTest`、`pipeToStoppedTargetDeadLettersTest`、`forwardOnTellTest`、`forwardOnAskWithPipeToTest` |
+| `startPipe` / `completePipeSuccessWith` / `completePipeFailureWith` (`ActorRef`) | `actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-36, 43-47` | `future.andThen { case Success(r) => recipient ! r; case Failure(f) => recipient ! Status.Failure(f) }`. Default `sender = Actor.noSender`, explicit or implicit `sender` is forwarded as-is |
+| `startPipe` / `completePipeSuccessWith` / `completePipeFailureWith` (`ActorSelection`) | `PipeToSupport.scala:37-42, 48-52` | Forwards success values and `Status.Failure(f)` to `ActorSelection` with the specified `sender` in the same way |
+| `forwardHopWith` | `actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:162` | `def forward(message: Any)(implicit context: ActorContext): Unit = tell(message, context.sender())`, preserving the original `sender()` across intermediary actors |
+| `sendTellChain` / `sendAskChain` / `replierReply` | `actor-tests/src/test/scala/org/apache/pekko/actor/ForwardActorSpec.scala:26-60` | Preserves `replyTo` for `tell` and `PromiseActorRef` for `ask` through a 3-hop chain (`Forwarder1 -> Forwarder2 -> Forwarder3 -> Replier`) so `Replier`'s `sender() ! x` reaches the original sender |
+| Positive scenarios | `actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala:29-102`, `ForwardActorSpec.scala:45-60` | `pipeToActorRefSuccessAndSenderTest`, `pipeToActorRefFailureTest`, `pipeToSelectionSuccessFailureAndSenderTest`, `pipeToStoppedTargetDeadLettersTest`, `forwardOnTellTest`, `forwardOnAskWithPipeToTest` |
 
 ---
 
-## 2. 不変条件（`val invariant`）
+## 2. Invariants (`val invariant`)
 
-1. **`validForwardHop`**：転送中ホップ `fwdHop` は常に `{0, Forwarder1, Forwarder2, Forwarder3, Replier}` の範囲内。
-2. **`pipeSuccessDeliversValueAndSender`**：`complete_pipe_success` 直後は、宛先が生存していれば `kind == "Value"`・`sender == prePipeSender`・`via == prePipeTargetKind` で配送され、停止済みなら `deadLetters + 1` かつ `lastDeadLetterSender == prePipeSender`。
-3. **`pipeFailureWrapsStatusFailureAndSender`**：`complete_pipe_failure` 直後は、宛先が生存していれば `kind == "StatusFailure"`・`sender == prePipeSender`・`via == prePipeTargetKind` で配送され、停止済みなら `deadLetters + 1` かつ `lastDeadLetterSender == prePipeSender`。
-4. **`forwardPreservesOriginalSender`**：`forward_hop` 直後は、次ホップが生存していれば `fwdSender == preFwdSender == fwdOrigin` かつ中継アクター（`Forwarders`）で上書きされておらず、次ホップが停止済みなら `deadLetters + 1` かつ `lastDeadLetterSender == preFwdSender`。
-5. **`replyReachesOriginalSender`**：`replier_reply` 直後は、元送信者が生存かつ非 `NoSender` なら元送信者へ `Value` が届き（`OriginAsk` なら `askCompleted == true`）、そうでなければ `deadLetters + 1`。
+1. **`validForwardHop`.** The in-flight hop `fwdHop` is always within `{0, Forwarder1, Forwarder2, Forwarder3, Replier}`.
+2. **`pipeSuccessDeliversValueAndSender`.** Right after `complete_pipe_success`, if the recipient is alive, the message is delivered with `kind == "Value"`, `sender == prePipeSender`, and `via == prePipeTargetKind`. If stopped, `deadLetters` increments by 1 and `lastDeadLetterSender == prePipeSender`.
+3. **`pipeFailureWrapsStatusFailureAndSender`.** Right after `complete_pipe_failure`, if the recipient is alive, the message is delivered with `kind == "StatusFailure"`, `sender == prePipeSender`, and `via == prePipeTargetKind`. If stopped, `deadLetters` increments by 1 and `lastDeadLetterSender == prePipeSender`.
+4. **`forwardPreservesOriginalSender`.** Right after `forward_hop`, if the next hop is alive, `fwdSender == preFwdSender == fwdOrigin` and is not overwritten by intermediary actors (`Forwarders`). If the next hop is stopped, `deadLetters` increments by 1 and `lastDeadLetterSender == preFwdSender`.
+5. **`replyReachesOriginalSender`.** Right after `replier_reply`, if the original sender is alive and not `NoSender`, `Value` reaches the original sender (`askCompleted == true` when `OriginAsk`). Otherwise `deadLetters` increments by 1.
 
 ---
 
-## 3. わざと壊した版で違反を返すこと（恒真でないことの確認）
+## 3. Broken variants violate invariants (non-vacuity check)
 
-| 負の対照 `run` | 注入した欠陥（`bug` 引数） | 違反する不変条件 |
+| Negative-control `run` | Injected defect (`bug` argument) | Violated invariant |
 | :--- | :--- | :--- |
-| `bugForwardOverwritesSenderTest` | `"forward_overwrites_sender"`（`forward` が中継アクター ID で `sender` を上書き） | `forwardPreservesOriginalSender`、`invariant` |
-| `bugPipeDropsFailureTest` | `"pipe_drops_failure"`（Future 失敗時に何も送らず捨てる） | `pipeFailureWrapsStatusFailureAndSender`、`invariant` |
-| `bugPipeRawFailureTest` | `"pipe_raw_failure"`（`Status.Failure` で包まず生エラーを送る） | `pipeFailureWrapsStatusFailureAndSender`、`invariant` |
-| `bugPipeDropsSenderTest` | `"pipe_drops_sender"`（指定された `sender` を `NoSender` に落とす） | `pipeSuccessDeliversValueAndSender`、`invariant` |
+| `bugForwardOverwritesSenderTest` | `"forward_overwrites_sender"` (`forward` overwrites `sender` with the intermediary actor ID) | `forwardPreservesOriginalSender`, `invariant` |
+| `bugPipeDropsFailureTest` | `"pipe_drops_failure"` (drops a failed Future without sending anything) | `pipeFailureWrapsStatusFailureAndSender`, `invariant` |
+| `bugPipeRawFailureTest` | `"pipe_raw_failure"` (sends the raw error without wrapping it in `Status.Failure`) | `pipeFailureWrapsStatusFailureAndSender`, `invariant` |
+| `bugPipeDropsSenderTest` | `"pipe_drops_sender"` (drops the specified `sender` to `NoSender`) | `pipeSuccessDeliversValueAndSender`, `invariant` |
 
 ---
 
-## 4. 各 action が少なくとも 1 回起きること（到達性）
+## 4. Every action fires at least once (reachability)
 
-`allActionsReachableTest` が単一トレース内で `step` の全 8 action（`start_pipe`, `complete_pipe_success`, `complete_pipe_failure`, `send_tell_chain`, `send_ask_chain`, `forward_hop`, `replier_reply`, `stop_actor`）をすべて実行し、`seenActions == AllActionNames and invariant` を満たすことで到達性を確認する。
-
----
-
-## 5. 検査の大きさと見られないもの
-
-### 検査の大きさ
-- アクター構成：送信者 3 種（`NoSender=0`, `OriginTell=1`, `OriginAsk=2`）、3 段転送チェーン（`Forwarder1..3`）、終端応答者（`Replier=6`）、宛先種別 2 種（`"ActorRef"`, `"ActorSelection"`）。
-- `run` 11 本（正のシナリオ 6 本＋全 action 到達確認 1 本＋負の対照 4 本）。
-- 実行検査：`quint typecheck`・`quint test`・`quint run --invariant=invariant --max-steps=30 --max-samples=20000`・`bash scripts/quint-check-specs.sh`・`python3 scripts/mbt_registry.py check`。
-- 実測結果：`quint typecheck` 成功、`quint test` 11/11 passing（347ms）、`quint run --invariant=invariant --max-steps=30 --max-samples=20000` 違反なし（1153ms・17346 traces/s・Trace length `max=31, min=31, average=31.00`・`--seed=0x9c27705bea13363d --backend=rust`）、`bash scripts/quint-check-specs.sh` 通過（exit 0）、`python3 scripts/mbt_registry.py check` 通過（exit 0）。
-
-### このモデルで見られないもの（抽象化境界）
-- **複数本の並行 `PipeTo` / 複数本の並行 `forward` チェーンのインターリーブ**：状態空間を抑えるため、同時進行する `PipeTo` と `forward` は各最大 1 本としている。
-- **`ActorSelection` のワイルドカード複数一致（`*` / `?`）と再帰的パス解決**：1 宛先の解決成功／停止済み（未到達 `DeadLetters`）の 2 値に抽象化している。
-- **`CompletionStage` の `null` 成功値（`PipeToSupport.scala:59`）と Java/Scala DSL の構文差**：Rust の `Result` / `Option` への対応は Rust 側試験で検証し、モデルでは成功値／失敗値の 2 値に絞っている。
-- **`ask` のタイムアウトと `PromiseActorRef` 停止競合**：既覆いの `ask_start.qnt`・`ask_reply.qnt`・`actor_selection_ask.qnt` の責務とし重複させない。
+`allActionsReachableTest` executes all 8 `step` actions (`start_pipe`, `complete_pipe_success`, `complete_pipe_failure`, `send_tell_chain`, `send_ask_chain`, `forward_hop`, `replier_reply`, `stop_actor`) in a single trace and checks `seenActions == AllActionNames and invariant`.
 
 ---
 
-## 6. 見直しと MBT への接続（claude / claude-opus-5-5）
+## 5. Verification scope and what the model excludes
 
-### 見直し（quint-modeling の手順）
+### Verification scope
+- Actor topology: 3 senders (`NoSender=0`, `OriginTell=1`, `OriginAsk=2`), a 3-hop forwarding chain (`Forwarder1..3`), a terminal replier (`Replier=6`), and 2 target kinds (`"ActorRef"`, `"ActorSelection"`).
+- 11 `run` definitions (6 positive scenarios, 1 all-action reachability check, and 4 negative controls).
+- Commands run: `quint typecheck`, `quint test`, `quint run --invariant=invariant --max-steps=30 --max-samples=20000`, `bash scripts/quint-check-specs.sh`, and `python3 scripts/mbt_registry.py check`.
+- Measured results: `quint typecheck` succeeded, `quint test` passed 11/11 (347ms), `quint run --invariant=invariant --max-steps=30 --max-samples=20000` found no violations (1153ms, 17346 traces/s, trace length `max=31, min=31, average=31.00`, `--seed=0x9c27705bea13363d --backend=rust`), `bash scripts/quint-check-specs.sh` passed (exit 0), and `python3 scripts/mbt_registry.py check` passed (exit 0).
 
-- **恒真でないか**：不変条件の2〜5は、直前の手の更新式を言い直した関係の不変条件で、`bug` 引数の分岐でしか偽にならない。そのため、`bug` の分岐を `"none"` の手でも取る変異を4つ作り（下の表）、どれも `quint run --invariant=invariant`（seed 0x1545、5000 本×20 手）で違反することを確かめた。元の仕様は同じ条件で違反しない。
-- **各 action が起きるか**：`allActionsReachableTest` が step の9種の手をすべて通る。
-- **レビューで直した点**（PR #1694）：
-  - 転送中のメッセージを持つアクターを止めると、そのメッセージは元の送り手のまま dead letters へ行き、連鎖はそこで終わる（原典の `Mailbox.cleanUp`、fraktor の `queued_to_dead_letters`）。以前の `stopActor` は生死だけを変え、止まったアクターがそのまま転送や返信を続けられた。`stopActor` がメッセージを dead letters へ送るようにし、`forwardHopWith`・`replierReply` は生きている持ち手からだけ取るようにした。不変条件 `chainHolderAlive`・`stopDeadLettersChainMessage` と、run `stopChainHolderDeadLettersTest` を足した。
-  - 止まった入口への `ask` は、返信を待たずにすぐ失敗する（一時の参照で待たない）。これは `ask_start.qnt` が持つので、`sendAskChain` は生きている入口にだけ取る。
-  - `ForwardActorSpec` L56-59 は `chain.ask(ExpectedMessage).pipeTo(testActor)` で、`ask` の返信そのものを、送り手なし（`pipeTo` の既定の `Actor.noSender`）で試験のアクターへ送る。以前の run は、返信のあとに別の値の pipe を始めていた。手 `pipeAskReply` を足し、完了した `ask` の返信を `OriginTell`（試験のアクター）へ送り手 0 で届けるようにした。不変条件 `askReplyPipedWithoutSender` で縛る。
-- **本番の関数との対応**：fraktor の `pattern::pipe_to`・`pipe_to_selection`（`crates/fraktor-actor-kernel/src/kernel/pattern/pipe.rs`）は、値をそのまま、失敗を `Status::failure` で、渡された送り手から送る。`ActorRef::forward` は受けたメッセージの送り手のまま送る。原典の `NoSender` は、fraktor では系の dead letters を送り手にすることに当たる。
-- **検査の大きさ**：Apalache（`quint verify`）は、レビューの直しのあとで 6 手が約3秒、8 手が約6秒（`quint-verify/pipe_to_and_forward.json` の上限 60 秒・90 秒の半分を下回る）。
+### What this model excludes (abstraction boundaries)
+- **Interleaving of multiple concurrent `PipeTo` or `forward` chains.** To keep the state space small, at most one `PipeTo` and one `forward` chain are active at a time.
+- **Wildcard multi-matching (`*` / `?`) and recursive path resolution in `ActorSelection`.** Abstracted to two outcomes for a single recipient: resolved alive or stopped (undelivered `DeadLetters`).
+- **Null success values in `CompletionStage` (`PipeToSupport.scala:59`) and Java/Scala DSL syntax differences.** Mapping to Rust `Result` and `Option` is verified in Rust tests; the model narrows outcomes to success or failure.
+- **`ask` timeouts and `PromiseActorRef` stop races.** Covered by `ask_start.qnt`, `ask_reply.qnt`, and `actor_selection_ask.qnt`, so this spec does not duplicate them.
 
-### Rust の再生
+---
 
-`crates/fraktor-actor/tests/pipe_to_and_forward_mbt_test.rs` が、`scripts/quint_fixtures/pipe_to_and_forward.py` の fixture を本物の系で再生する。アクターは仕様の番号どおりで、2 は `ask` の一時の参照（受け手が最初に見た送り手）。
+## 6. Review and MBT connection (claude / claude-opus-5-5)
 
-- 中継と受け手は、親のアクターの子にする。子の停止は system message として子のメールボックスに入り、待っているメッセージより先に処理されて、待つメッセージは dead letters へ行く。最上位のアクターの `ActorSystem::stop` は守護者を通るので、待つメッセージのほうが先に処理される（原典も同じ）。
-- `forwardHopWith`・`replierReply` は `ActorSystem::run_one` で、持ち手にメッセージを1通ずつ渡す。系を空になるまで回すのは、モデルで転送中のメッセージが無い段だけ。転送中に持ち手でないアクターを止める段は、空になるまで回すと連鎖も進んでしまうので、再生しない（再生する run には無く、来たら再生が止まる）。
-- `startPipe` は、試験が後で完了させる future で `pipe_to`・`pipe_to_selection` を始め、1度 poll して、待ちのままで何も送らないことを確かめる。`completePipe*` で future を完了させ、もう1度 poll する。
-- `ask` の返信の段では、`AskFuture` の結果が連鎖のメッセージそのものであることを確かめてから、返信の配送として数える。`pipeAskReply` は `AskFuture::pipe_to` で、fraktor は `noSender` の代わりに何もしない一時の参照から送る。再生ではそれを送り手 0 と数える。
+### Review (following quint-modeling)
 
-モデルで転送中のメッセージと実行中の pipe が無い段で、最後の配送（種類・送り手・宛先）、dead letters の数と最後の送り手、元の送り手が受けた返信の数、`ask` の完了を比べる。`via` は、どちらの道で送ったかを手が決めるので、比べない。
+- **Non-vacuity.** Invariants 2 through 5 restate the update expression of the previous action as a relational invariant and fail only on the `bug` branch. Four mutants that take the `bug` branch even when `bug == "none"` (table below) were tested with `quint run --invariant=invariant` (seed `0x1545`, 5000 traces x 20 steps), and all four violated the invariant. The original spec did not violate under the same conditions.
+- **Action reachability.** `allActionsReachableTest` exercises all 9 step actions.
+- **Fixes from review (PR #1694).**
+  - Stopping an actor that holds an in-flight forwarded message sends that message to dead letters with the original sender intact and ends the chain (upstream `Mailbox.cleanUp`, fraktor `queued_to_dead_letters`). Previously, `stopActor` only flipped liveness, allowing a stopped actor to keep forwarding or replying. Updated `stopActor` to move the message to dead letters, restricted `forwardHopWith` and `replierReply` to live holders, and added invariants `chainHolderAlive` and `stopDeadLettersChainMessage` plus `stopChainHolderDeadLettersTest`.
+  - An `ask` to a stopped entry actor fails immediately without waiting for a reply (no temporary ref wait). Because `ask_start.qnt` covers that case, `sendAskChain` now requires a live entry actor.
+  - `ForwardActorSpec` L56-59 runs `chain.ask(ExpectedMessage).pipeTo(testActor)`, sending the `ask` reply itself to the test actor with no sender (`pipeTo` default `Actor.noSender`). The earlier run started a separate pipe value after the reply. Added action `pipeAskReply` to deliver the completed `ask` reply to `OriginTell` (the test actor) with sender 0, constrained by invariant `askReplyPipedWithoutSender`.
+- **Mapping to production functions.** In fraktor, `pattern::pipe_to` and `pipe_to_selection` (`crates/fraktor-actor-kernel/src/kernel/pattern/pipe.rs`) send values as-is and wrap failures in `Status::failure` using the supplied sender. `ActorRef::forward` sends with the received message's sender. Upstream `NoSender` corresponds in fraktor to using the system dead letters as sender.
+- **Verification size.** After the review fixes, Apalache (`quint verify`) took about 3 seconds at 6 steps and about 6 seconds at 8 steps, well below half of the 60-second and 90-second budgets in `quint-verify/pipe_to_and_forward.json`.
 
-正の run 8本（`bug*Test` の4本は、壊した遷移を起こす呼び出しが再生に無いので外す。理由は `mbt-replays/pipe-to-and-forward.json`）が通る。
+### Rust replay
 
-### 負の対照（変異）
+`crates/fraktor-actor/tests/pipe_to_and_forward_mbt_test.rs` replays fixtures from `scripts/quint_fixtures/pipe_to_and_forward.py` against the real system. Actor IDs match the spec; ID 2 is the temporary `ask` ref (the sender first observed by the receiver).
 
-変異ごとに、退ける段の手と、そこで変異が期待する配送と本物の配送を決めて照らす（ほかの段や別の形の食い違いでは退けたことにしない）。
+- Intermediaries and the replier are children of a parent actor. Stopping a child enqueues a system message into the child's mailbox, so it runs ahead of queued user messages and routes them to dead letters. Top-level `ActorSystem::stop` goes through the guardian, so queued messages run first (matching upstream).
+- `forwardHopWith` and `replierReply` use `ActorSystem::run_one` to deliver one message at a time to the holder. The system drains to idle only in steps where the model has no in-flight forwarded message. Steps that stop a non-holder while a message is in flight are not replayed because draining would advance the chain (no replayed run contains such a step, and replay aborts if one appears).
+- `startPipe` starts `pipe_to` or `pipe_to_selection` with a future that the test completes later, polls once, and verifies that it stays pending and sends nothing. `completePipe*` completes the future and polls again.
+- In the `ask` reply step, replay verifies that the `AskFuture` result matches the chain message before counting it as a reply delivery. `pipeAskReply` calls `AskFuture::pipe_to`, where fraktor sends from a no-op temporary ref instead of `noSender`; replay counts that as sender 0.
 
-| 変異 | 当てる run | 退ける段 |
+At steps where the model has neither an in-flight forwarded message nor an active pipe, replay compares the last delivery (kind, sender, recipient), dead-letter count and last sender, reply count received by the original sender, and `ask` completion. It does not compare `via` because the action itself determines the delivery path.
+
+All 8 positive runs pass. The 4 `bug*Test` runs are excluded because replay has no calls that trigger broken transitions (documented in `mbt-replays/pipe-to-and-forward.json`).
+
+### Negative controls (mutants)
+
+Each mutant specifies the rejecting step action, the delivery the mutant expects at that step, and the actual delivery from the real system. Mismatches at other steps or of other shapes do not count as rejection.
+
+| Mutant | Target run | Rejecting step |
 |:---|:---|:---|
-| `forward_overwrites_sender` | `forwardOnTellTest` | 返信の段で、変異は宛先 5（最後の中継）、本物は 1 |
-| `pipe_drops_failure` | `pipeToActorRefFailureTest` | 失敗の pipe で、変異は配送なし、本物は `Status` の失敗 |
-| `pipe_raw_failure` | `pipeToActorRefFailureTest` | 失敗の pipe で、変異は生のエラー、本物は `Status` の失敗 |
-| `pipe_drops_sender` | `pipeToActorRefSuccessAndSenderTest` | 2本目の pipe で、変異は送り手 0、本物は 1 |
+| `forward_overwrites_sender` | `forwardOnTellTest` | At the reply step, the mutant expects recipient 5 (last forwarder), real system delivers to 1 |
+| `pipe_drops_failure` | `pipeToActorRefFailureTest` | At the failure pipe step, the mutant expects no delivery, real system delivers `Status` failure |
+| `pipe_raw_failure` | `pipeToActorRefFailureTest` | At the failure pipe step, the mutant expects a raw error, real system delivers `Status` failure |
+| `pipe_drops_sender` | `pipeToActorRefSuccessAndSenderTest` | At the second pipe step, the mutant expects sender 0, real system delivers sender 1 |
