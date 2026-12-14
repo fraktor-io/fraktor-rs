@@ -207,6 +207,8 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_logging",
     "typed_mailbox_selection",
     "typed_dispatcher_selection",
+    "typed_per_session_child",
+    "typed_pipe_to_self",
   ];
 
   for example in examples {
