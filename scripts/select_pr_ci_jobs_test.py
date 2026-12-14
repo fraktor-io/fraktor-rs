@@ -644,26 +644,29 @@ class FraktorCiGateTests(unittest.TestCase):
             "DOCS_ONLY": "",
             "DOCS_CHECK_RESULT": "",
             "QUINT_RAN": "true",
+            "SAME_REPO": "true" if event == "pull_request" else "false",
+            "RECORD_RESULT": "success" if event == "pull_request" else "skipped",
+            "PRECONDITION_RESULT": "success" if event == "merge_group" else "skipped",
             **extra,
         }
         return subprocess.run(["bash", "-e", "-c", self.script], env=env, capture_output=True).returncode
 
     def test_gate_does_not_read_the_heavy_jobs(self) -> None:
-        self.assertEqual(self.gate["needs"], "ci")
+        self.assertEqual(self.gate["needs"], ["ci", "record-precondition", "merge-group-precondition"])
         for value in self.gate["steps"][0]["env"].values():
             self.assertNotRegex(value, "|".join(re.escape(job) for job in mod.HEAVY_JOBS))
 
     def test_gate_passes_success_and_fails_failure_or_cancelled(self) -> None:
         self.assertEqual(self._exit_code("success"), 0)
-        self.assertEqual(self._exit_code("success", "merge_group", "true"), 0)
+        self.assertEqual(self._exit_code("skipped", "merge_group", "", PRECONDITION_RESULT="success"), 0)
         for result in ("failure", "cancelled", "skipped", ""):
             self.assertEqual(self._exit_code(result), 1, result)
+            self.assertEqual(self._exit_code("skipped", "merge_group", "", PRECONDITION_RESULT=result), 1, result)
 
     def test_a_run_whose_quint_job_did_not_finish_fails(self) -> None:
-        # #2477: a skipped quint job left the workflow's result success.
-        for event, specs in (("pull_request", "false"), ("merge_group", "true"), ("merge_group", "unchanged")):
-            for ran in ("", "false"):
-                self.assertEqual(self._exit_code("success", event, specs, QUINT_RAN=ran), 1, (event, specs, ran))
+        # #2477: a skipped quint job left the workflow's result success on pull_request.
+        for ran in ("", "false"):
+            self.assertEqual(self._exit_code("success", "pull_request", "false", QUINT_RAN=ran), 1, ran)
 
     def test_docs_only_pull_request_passes_on_the_docs_check_alone(self) -> None:
         skipped_check = {
@@ -687,7 +690,10 @@ class FraktorCiGateTests(unittest.TestCase):
             "QUINT_SPECS": "",
             "DOCS_CHECK_RESULT": "success",
         }
-        self.assertEqual(self._exit_code("success", "merge_group", **skipped_check, DOCS_ONLY="true"), 1)
+        self.assertEqual(
+            self._exit_code("success", "merge_group", **skipped_check, DOCS_ONLY="true", PRECONDITION_RESULT="skipped"),
+            1,
+        )
         for docs_only in ("", "false", "TRUE"):
             self.assertEqual(self._exit_code("success", **skipped_check, DOCS_ONLY=docs_only), 1, docs_only)
 

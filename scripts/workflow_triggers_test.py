@@ -437,6 +437,9 @@ def gate_passes(
     check: str = "success",
     quint_ran: str = "true",
     fast_gates: str = "success",
+    same_repo: str = "true",
+    record_result: str = "success",
+    precondition_result: str = "",
 ) -> bool:
     env = {
         **os.environ,
@@ -447,6 +450,9 @@ def gate_passes(
         "FULL_CHECK": full_check,
         "QUINT_SPECS": specs,
         "QUINT_RAN": quint_ran,
+        "SAME_REPO": same_repo,
+        "RECORD_RESULT": record_result,
+        "PRECONDITION_RESULT": precondition_result,
     }
     return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode == 0
 
@@ -789,24 +795,23 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_a_pr_fails_when_check_fails(self):
         self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", check="failure"))
 
-    def test_a_merge_group_run_passes_with_the_spec_parts_and_full_check(self):
-        self.assertTrue(gate_passes(self.script, "merge_group", "true", full_check="true"))
+    def test_a_merge_group_run_passes_only_when_precondition_succeeds(self):
+        self.assertTrue(gate_passes(self.script, "merge_group", "", ci="skipped", precondition_result="success"))
+        for bad in ("failure", "cancelled", "skipped", ""):
+            with self.subTest(precondition=bad):
+                self.assertFalse(gate_passes(self.script, "merge_group", "true", precondition_result=bad))
 
-    def test_a_merge_group_without_quint_inputs_passes_with_the_reason(self):
+    def test_a_merge_group_precondition_pass_logs_event_and_status(self):
         env = {
             **os.environ,
-            "CI_RESULT": "success",
-            "CHECK_RESULT": "success",
-            "FAST_GATES_RESULT": "success",
+            "CI_RESULT": "skipped",
             "EVENT": "merge_group",
-            "FULL_CHECK": "true",
-            "QUINT_SPECS": "unchanged",
-            "QUINT_RAN": "true",
+            "PRECONDITION_RESULT": "success",
             "GITHUB_STEP_SUMMARY": "",
         }
         result = subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        self.assertIn("changes no Quint input", result.stdout)
+        self.assertIn("event=merge_group precondition=success", result.stdout)
 
     def test_unchanged_does_not_excuse_a_failed_run(self):
         # Negative control 3 (#2043): skipped secondary jobs yield CI_RESULT=success,
@@ -893,26 +898,21 @@ class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
         self.script = gate_script(load("main-pr-ci.yml"))
 
     def test_a_run_whose_both_jobs_passed_passes(self):
-        for event, specs in (("pull_request", "false"), ("merge_group", "true")):
-            with self.subTest(event=event):
-                self.assertTrue(gate_passes(self.script, event, specs))
+        self.assertTrue(gate_passes(self.script, "pull_request", "false"))
+        self.assertTrue(gate_passes(self.script, "merge_group", "", ci="skipped", precondition_result="success"))
 
     def test_a_run_whose_fast_gates_job_did_not_pass_fails(self):
         # ci.result is success when the job was skipped; the gate before
-        # #2704 passed such a run, and the gate now fails it. A failed or
-        # cancelled job fails ci.result too, so that row holds the gate's
-        # own check of the output alone.
-        for event, specs in (("pull_request", "false"), ("merge_group", "true"), ("merge_group", "unchanged")):
-            for result in ("failure", "cancelled", "skipped", ""):
-                with self.subTest(event=event, specs=specs, fast_gates=result):
-                    self.assertTrue(gate_passes(GATE_BEFORE_2704, event, specs, fast_gates=result))
-                    self.assertFalse(gate_passes(self.script, event, specs, fast_gates=result))
+        # #2704 passed such a run, and the gate now fails it.
+        for result in ("failure", "cancelled", "skipped", ""):
+            with self.subTest(event="pull_request", fast_gates=result):
+                self.assertTrue(gate_passes(GATE_BEFORE_2704, "pull_request", "false", fast_gates=result))
+                self.assertFalse(gate_passes(self.script, "pull_request", "false", fast_gates=result))
 
     def test_a_failed_check_still_fails_the_gate(self):
-        for event, specs in (("pull_request", "false"), ("merge_group", "true")):
-            for ci, check in (("failure", "success"), ("success", "failure"), ("failure", "skipped")):
-                with self.subTest(event=event, ci=ci, check=check):
-                    self.assertFalse(gate_passes(self.script, event, specs, ci=ci, check=check))
+        for ci, check in (("failure", "success"), ("success", "failure"), ("failure", "skipped")):
+            with self.subTest(event="pull_request", ci=ci, check=check):
+                self.assertFalse(gate_passes(self.script, "pull_request", "false", ci=ci, check=check))
 
     def test_a_markdown_only_pr_needs_no_fast_gates_job(self):
         # docs-check runs the fast gates for a Markdown-only change in place of
@@ -925,6 +925,8 @@ class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
             "DOCS_CHECK_RESULT": "success",
             "FAST_GATES_RESULT": "",
             "CHECK_RESULT": "",
+            "SAME_REPO": "true",
+            "RECORD_RESULT": "success",
         }
         self.assertEqual(subprocess.run(["bash", "-c", self.script], env=env, capture_output=True).returncode, 0)
 
@@ -1116,11 +1118,9 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
-        # Gate runs on ubuntu-latest for all PRs (same-repo, fork, deleted fork) (#2081).
+        # Gate runs on ubuntu-latest for all events so merge_group consumes zero self-hosted runners (#273).
         gate_runs_on = self.main_pr_ci["jobs"]["gate"]["runs-on"]
-        self.assertEqual(evaluate(gate_runs_on, same_pr), "ubuntu-latest")
-        self.assertEqual(evaluate(gate_runs_on, fork_pr), "ubuntu-latest")
-        self.assertEqual(evaluate(gate_runs_on, deleted_fork_pr), "ubuntu-latest")
+        self.assertEqual(gate_runs_on, "ubuntu-latest")
 
         # Negative control: stripping the head.repo guard leaks self-hosted to fork PRs.
         unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
@@ -1777,17 +1777,12 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
             "quint-parts": load("ci.yml")["jobs"]["quint-parts"]["runs-on"],
         }
 
-    def test_a_merge_group_runs_them_self_hosted(self):
-        for job, runs_on in self.runs_on.items():
-            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), SELF_HOSTED_LABELS, job)
+    def test_a_merge_group_runs_quint_parts_self_hosted_and_gate_on_ubuntu(self):
+        self.assertEqual(evaluate(self.runs_on["quint-parts"], ci_context("merge_group")), SELF_HOSTED_LABELS)
+        self.assertEqual(self.runs_on["gate"], "ubuntu-latest")
 
-    def test_gate_uses_ubuntu_latest_for_pr_and_other_non_merge_group_events(self):
-        runs_on = self.runs_on["gate"]
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), "ubuntu-latest")
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo=None)), "ubuntu-latest")
-        for event in ("push", "workflow_dispatch"):
-            self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
+    def test_gate_uses_ubuntu_latest_for_all_events(self):
+        self.assertEqual(self.runs_on["gate"], "ubuntu-latest")
 
     def test_quint_parts_uses_fraktor_pr_for_same_repo_pr_and_github_otherwise(self):
         runs_on = self.runs_on["quint-parts"]

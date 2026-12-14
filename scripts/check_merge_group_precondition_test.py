@@ -712,7 +712,7 @@ class WorkflowGateIntegrationTests(unittest.TestCase):
         import yaml
 
         sha_pin = re.compile(r"^actions/upload-artifact@[0-9a-f]{40}$")
-        for wf_name in ("quint-verify.yml", "lean-verify.yml"):
+        for wf_name in ("quint-verify.yml", "lean-verify.yml", "main-pr-ci.yml"):
             wf = yaml.safe_load((mgp.ROOT / ".github/workflows" / wf_name).read_text(encoding="utf-8"))
             self.assertIn("record-precondition", wf["jobs"], f"{wf_name} must isolate record-precondition job")
             rec_job = wf["jobs"]["record-precondition"]
