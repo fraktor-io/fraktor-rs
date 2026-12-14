@@ -19,6 +19,8 @@ quint:
       model_internal: [init, step, idle, bugFinish]
     - spec: crates/fraktor-actor/specs/ask_timeout_diagnostic.qnt
       model_internal: [init, step, reset]
+    - spec: crates/fraktor-actor/specs/ask_temp_path.qnt
+      model_internal: [init, step, startAsk, bugAskActorRefWithSelectionPrefix, bugAskActorSelectionWithRefPrefix, bugCompleteDropsPath]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -574,6 +576,45 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:712-737
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:120-126
+  SCN-ASK-029:
+    quint_runs:
+      - ask_temp_path::encodeTargetNameActorRefAndSelectionTest
+    quint_invariants:
+      - ask_temp_path::actorRefPrefixMatches
+      - ask_temp_path::actorSelectionPrefixMatches
+      - ask_temp_path::registeredMatchesPending
+    quint_actions:
+      - ask_temp_path::askActorRef
+      - ask_temp_path::askActorSelection
+      - ask_temp_path::completeAsk
+    mbt_replays: [mbt-replays/ask-temp-path.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::encode_target_name_in_temporary_actor_name
+      - crates/fraktor-actor/tests/ask_temp_path_mbt_test.rs::ask_temp_path_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:375-381
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:455-466
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:248-266
+  SCN-ASK-030:
+    quint_runs:
+      - ask_temp_path::properPathAfterPromiseTerminatedTest
+      - ask_temp_path::selectionProperPathAfterPromiseTerminatedTest
+    quint_invariants:
+      - ask_temp_path::pathPreservedAfterCompletion
+      - ask_temp_path::readPathPreservesTarget
+      - ask_temp_path::registeredMatchesPending
+    quint_actions:
+      - ask_temp_path::askActorRef
+      - ask_temp_path::askActorSelection
+      - ask_temp_path::completeAsk
+      - ask_temp_path::readPath
+    mbt_replays: [mbt-replays/ask-temp-path.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::proper_path_when_promise_actor_terminated
+      - crates/fraktor-actor/tests/ask_temp_path_mbt_test.rs::ask_temp_path_replays_positive_runs
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:593-679
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:268-289
 
 negative_control_runs:
   ask_start::bugZeroTimeoutSendsTest:
@@ -770,6 +811,18 @@ negative_control_runs:
     ears_ids: [EARS-ASK-001]
     breaks: [ask_timeout_diagnostic::messageTypeDiagnosticMatches]
     mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_temp_path::bugRefUsesSelectionPrefixTest:
+    ears_ids: [EARS-ASK-020]
+    breaks: [ask_temp_path::actorRefPrefixMatches]
+    mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
+  ask_temp_path::bugSelectionUsesRefPrefixTest:
+    ears_ids: [EARS-ASK-020]
+    breaks: [ask_temp_path::actorSelectionPrefixMatches]
+    mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
+  ask_temp_path::bugCompleteDropsPathTest:
+    ears_ids: [EARS-ASK-021]
+    breaks: [ask_temp_path::pathPreservedAfterCompletion, ask_temp_path::readPathPreservesTarget]
+    mbt_replays: [mbt-replays/ask-temp-path-mutants.json]
 
 source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
@@ -835,11 +888,11 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: encode target name in temporary actor name
     line: 248
-    gaps: [GAP-ASK-005]
+    scenarios: [SCN-ASK-029]
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: proper path when promise actor terminated
     line: 268
-    gaps: [GAP-ASK-006]
+    scenarios: [SCN-ASK-030]
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/PipeToSpec.scala
     case: work
     line: 29
@@ -890,14 +943,6 @@ source_cases:
     scenarios: [SCN-ASK-017]
 
 gaps:
-  - id: GAP-ASK-005
-    kind: missing-in-quint
-    issue: "#2583"
-    note: 一時返信アクター名への宛先名エンコード規則（ActorRef・ActorSelection）はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
-  - id: GAP-ASK-006
-    kind: missing-in-quint
-    issue: "#2583"
-    note: 返信完了後に一時返信先のパスを読んで宛先名が含まれることを確かめる run が無い（Rust 側は ask_spec.rs で検証）
   - id: GAP-ASK-007
     kind: negative-control-gap
     ears_ids: [EARS-ASK-013]
