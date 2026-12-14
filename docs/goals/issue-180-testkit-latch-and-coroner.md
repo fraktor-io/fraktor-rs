@@ -145,7 +145,7 @@ Properties are checked exhaustively over bounded input domains (enumerating ever
 | P2: `receive_while` returns the accepted prefix up to the limit, leaves the rest in order, and sets `last_message` to the last collected item (or prior value for limit 0) | Queue length `0..=4`, values `0..=3` (accepting even values), limit none or `0..=4` | `receive_while_takes_the_accepted_prefix_and_keeps_the_rest_for_every_bounded_queue` in `test_kit_value_test.rs` |
 | P3: Whichever of cancel or expiry occurs first, result `true` produces empty output, and `false` produces a complete report (starts with notice line, includes title and stack header, and Coroner thread finishes final flush) | All pairs of watch duration `0..=6 ms` and cancel delay `0..=6 ms` | `the_outcome_and_the_output_agree_whichever_of_cancel_and_expiry_comes_first` in `coroner_test.rs` |
 
-Because P3 involves a timing race, which side wins can vary per run. The test counts both outcomes across all pairs and asserts that both sides occurred at least once (`6 ms` watch with `0 ms` delay cancels first; `0 ms` watch with `6 ms` delay expires first).
+Because P3 involves a timing race, which side wins can vary per run. The test counts both outcomes across all pairs and asserts that both sides occurred at least once (`6 ms` watch with `0 ms` delay usually cancels first; `0 ms` watch with `6 ms` delay usually expires first).
 
 ## Edge inputs
 

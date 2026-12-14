@@ -69,7 +69,7 @@ All three types have dependency-free model-comparison PBT (fixed-seed SplitMix64
 | syn-check (2 crates under `crates/`) | 0 | 0 violations, 0 suppressions |
 | `npm run check:aislop` | 0 | Matches accepted baseline |
 | `verify_green.py --crate fraktor-actor` | 0 | `all_pass: true` |
-| CI Python tests (`goal_complete_gate_test.py` and 10 others) | 0 | All passed. Only `verify_green_test_aislop.py` failed locally because `cargo` and `node` were absent in its stub environment (ledger tool unit test unrelated to this change; verified in CI) |
+| CI Python tests (`goal_complete_gate_test.py` and 10 others) | 0 | All passed. Only `verify_green_test_aislop.py` failed locally because `cargo` and `node` were absent in its stub environment (ledger tool unit test unrelated to this change; to be verified in CI) |
 | `pekko_baseline.py check-ledger`, `check-refs`, `relocate_nodes.py check` | 0 | OK |
 | `report_ledger_1to1.py check` | 0 | OK |
 | `rollup.py --goal G0issue187` | 0 | `{'green': 3}`, complete (all nodes green, `do_not_port`, or `not_built`) |
