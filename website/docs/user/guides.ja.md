@@ -1,0 +1,281 @@
+# ガイド
+
+[English](guides.md) | 日本語
+
+このページでは、`fraktor-rs` でよくある実装タスクを手順ごとに説明します。コード例はいずれも現在のワークスペース API と `examples/` の実行可能サンプルに基づいています。
+
+## 実行アダプターを選ぶ（`std` と `tokio`）
+
+アクターカーネルは、バイナリが接続したアダプター上で動作します。
+
+### `fraktor-actor-adaptor-std` で同期実行する
+
+標準スレッドからアクターシステムを駆動する場合は、`ChannelBoundary` と `SystemClock` を組み合わせます。
+
+```rust
+use std::sync::Arc;
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::SystemClock;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
+};
+
+let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+let mut system = ActorSystem::with_setup("adaptor-std-hello", Arc::new(ChannelBoundary::new()), setup);
+system.set_clock(Arc::new(SystemClock::new()));
+system.attach_wait_driver();
+```
+
+完全なサンプルは `cargo run -p fraktor-examples --example adaptor_std_hello` で実行できます。
+
+### `fraktor-actor-adaptor-tokio` で Tokio 上で動かす
+
+`fraktor-actor` の `tokio` フィーチャを有効にし、`fraktor_actor::adaptor::spawn_system` で起動します。
+
+```rust
+use fraktor_actor::adaptor::spawn_system;
+use fraktor_examples::adaptor_greeter::AdaptorGreeterActor;
+use tokio::runtime::Builder;
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+
+let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+let executor = Builder::new_current_thread().enable_time().build()?;
+let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
+  (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
+});
+```
+
+`async fn` の中から `greeter.ask(...)` を `.await` で待機し、終了時は `running.shutdown().await` を呼びます。完全なサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
+
+## リクエスト・レスポンスを実装する
+
+別のアクターから型付きの応答を受け取るには、リクエストに `reply_to: ActorRef<Response>` を含め、受信側で `ctx.message_adapter` を使って自アクターのコマンド型へ変換します。
+
+```rust
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+};
+
+struct Request {
+  query: String,
+  reply_to: ActorRef<Response>,
+}
+
+struct Response {
+  result: String,
+}
+
+enum Command {
+  Ask(String),
+  GotResponse(Response),
+}
+
+fn requester(worker: ActorRef<Request>) -> Behavior<Command> {
+  Behaviors::setup(move |ctx| {
+    let worker = worker.clone();
+    let reply_adapter = ctx.message_adapter(Command::GotResponse);
+    Behaviors::receive_message(move |command| match command {
+      Command::Ask(query) => {
+        worker.tell(Request { query, reply_to: reply_adapter.clone() });
+        Behaviors::same()
+      }
+      Command::GotResponse(_resp) => Behaviors::same(),
+    })
+  })
+}
+```
+
+タイムアウト付きの問い合わせには `ctx.ask` または `ctx.ask_with_status` を使います（`examples/examples/typed_actor_ask.rs`、`examples/examples/typed_actor_ask_with_status.rs`）。
+
+## アクターの障害をスーパービジョンで回復する
+
+失敗し得るハンドラを `Behaviors::try_receive_message` で書き、`Behaviors::supervise` にエラー型ごとの回復方針を指定します。
+
+```rust
+use std::{io, num::TryFromIntError, time::Duration};
+
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors, SupervisorStrategy},
+};
+
+enum Command {
+  Increment(i32),
+  Read(ActorRef<u64>),
+  Fail,
+}
+
+fn counter(count: u64) -> Behavior<Command> {
+  Behaviors::try_receive_message(move |command| match command {
+    Command::Increment(amount) => {
+      let amount = u64::try_from(amount)?;
+      let next = count.checked_add(amount).ok_or_else(|| io::Error::other("counter overflow"))?;
+      Ok(counter(next))
+    }
+    Command::Read(reply_to) => {
+      reply_to.tell(count);
+      Ok(Behaviors::same())
+    }
+    Command::Fail => Err(io::Error::other("counter interrupted").into()),
+  })
+}
+
+fn supervised_counter() -> Behavior<Command> {
+  let restart = SupervisorStrategy::restart().with_limit(2, Duration::from_secs(10));
+  Behaviors::supervise(counter(1))
+    .on_failure::<io::Error>(restart)
+    .on_failure::<TryFromIntError>(SupervisorStrategy::stop())
+}
+```
+
+再起動と再開の違い、子アクターのライフサイクルシグナル、指数バックオフ、親への障害伝播は、[サンプル](examples.ja.md)の `typed_supervision_strategies`、`typed_supervision_lifecycle`、`typed_supervision_backoff`、`typed_supervision_bubbling` で確認できます。
+
+## タイマーとスタッシュを使う
+
+### タイマー
+
+`Behaviors::with_timers` でビヘイビアを包むと、`TimerScheduler<T>` を通じてキー付きの単発・周期タイマーを予約できます。
+
+```rust
+use std::{num::NonZeroUsize, time::Duration};
+
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+  timer::TimerScheduler,
+};
+
+#[derive(Clone)]
+enum Command {
+  Add(String),
+  Timeout,
+}
+
+fn buncher(target: ActorRef<Vec<String>>, max_size: NonZeroUsize, after: Duration) -> Behavior<Command> {
+  Behaviors::with_timers(move |timers: TimerScheduler<Command>| {
+    collect(target.clone(), max_size, after, timers, Vec::new())
+  })
+}
+
+fn collect(
+  target: ActorRef<Vec<String>>,
+  max_size: NonZeroUsize,
+  after: Duration,
+  timers: TimerScheduler<Command>,
+  pending: Vec<String>,
+) -> Behavior<Command> {
+  Behaviors::receive_message(move |command| match command {
+    Command::Add(item) => {
+      let mut next = pending.clone();
+      next.push(item);
+      if pending.is_empty() {
+        timers.start_single_timer("flush-batch", Command::Timeout, after);
+      } else if next.len() == max_size.get() {
+        timers.cancel("flush-batch");
+        target.tell(next);
+        return collect(target.clone(), max_size, after, timers.clone(), Vec::new());
+      }
+      collect(target.clone(), max_size, after, timers.clone(), next)
+    }
+    Command::Timeout if !pending.is_empty() => {
+      target.tell(pending.clone());
+      collect(target.clone(), max_size, after, timers.clone(), Vec::new())
+    }
+    Command::Timeout => Behaviors::unhandled(),
+  })
+}
+```
+
+### スタッシュバッファ
+
+初期状態の読み込み中や書き込み完了待ちの間に届いたメッセージを一時退避するには、`Behaviors::with_stash` を使い、準備が整ったら `buffer.unstash_all(ctx, next_behavior)` で到着順に再生します。
+
+```rust
+use fraktor_actor_typed::{
+  behavior::{Behavior, Behaviors},
+  stash::StashBuffer,
+};
+
+fn loading<T: Clone + Send + 'static>(
+  buffer: StashBuffer<T>,
+  is_ready: fn(&T) -> bool,
+  active: fn(StashBuffer<T>, T) -> Behavior<T>,
+) -> Behavior<T> {
+  Behaviors::receive(move |ctx, message| {
+    if is_ready(&message) {
+      let next = active(buffer.clone(), message);
+      buffer.unstash_all(ctx, next)
+    } else {
+      buffer.stash(message);
+      Behaviors::same()
+    }
+  })
+}
+```
+
+`DataAccess` の完全な例は `cargo run -p fraktor-examples --example typed_stash_buffer` で確認できます。
+
+## 型付きアクターをテストする
+
+`[dev-dependencies]` に `fraktor-testkit-typed` を追加すると、2 通りの方法でテストを書けます。
+
+- **同期ユニットテスト（`BehaviorTestKit` と `TestInbox`）**: `ActorSystem` を起動せず決定論的に `Behavior<T>` を進め、記録された `Effect`（`Effect::Spawned`、`Effect::AskInitiated`、キャプチャされたログなど）を検証します。`examples/tests/typed_sync_testing.rs` を参照してください。
+- **非同期ランタイムテスト（`ActorTestKit` と `TestProbe`）**: 実際の `ActorSystem` 上でアクターを動かし、`probe.expect_message(...)` で応答を検証します。
+
+以下では `examples/tests/typed_async_testing.rs` の `echo` モジュールを使います。
+
+```rust
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+
+let mut test_kit = ActorTestKit::new("async-testing-named");
+let pinger = test_kit.spawn_named(echo::behavior(), "ping");
+let probe: TestProbe<echo::Pong> = test_kit.create_test_probe();
+
+pinger.tell(echo::Ping { message: "hello".to_string(), response: probe.actor_ref().clone() });
+probe.expect_message(echo::Pong { message: "hello".to_string() });
+
+test_kit.shutdown_test_kit();
+```
+
+2 つのテストスイートは `cargo test -p fraktor-examples --test integration typed_sync_testing::` と `cargo test -p fraktor-examples --test integration typed_async_testing::` で実行できます。
+
+## リアクティブストリームを構築する
+
+`StreamMaterializer` を作成し、`Source`、`Flow`、`Sink` を接続して `Subscription::request` で要素を引き出します。
+
+以下では `examples/examples/stream_quickstart_sample.rs` の `CollectingSubscriber` を使います。
+
+```rust
+use std::sync::Arc;
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  boundary::{Publisher, Subscriber},
+  dsl::{Flow, Sink, Source},
+  materializer::StreamMaterializer,
+};
+
+let mat = StreamMaterializer::defaults();
+let flow = Flow::from_function(|value: i32| value * 10, "scale-x10");
+let (transform, _label) = flow.materialize_with_attrs(&mat, &Attributes::none())?;
+let subscriber = CollectingSubscriber::new(transform);
+let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), &mat);
+publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
+subscriber.request(2);
+assert_eq!(subscriber.snapshot().0, vec![10, 20]);
+mat.shutdown();
+```
+
+バッチ単位の需要駆動配信、エラー伝播、マテリアライザ終了の完全な例は `cargo run -p fraktor-examples --example stream_quickstart_sample` で実行できます。
+
+## `no_std` 組み込み互換性を確認する
+
+アクターコードが `no_std` + `alloc` カーネルの範囲に収まっているかは、既定の `std` フィーチャを外して `thumbv7em-none-eabihf` 向けにチェックして確認します。
+
+```sh
+cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
+
+仮想クロックと手動駆動ループで独自の `fraktor-actor-port` を実装する例は `examples/examples/custom_port_minimal.rs` にあります。

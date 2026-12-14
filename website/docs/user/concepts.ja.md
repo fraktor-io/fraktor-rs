@@ -1,0 +1,70 @@
+# コンセプト
+
+[English](concepts.md) | 日本語
+
+このページでは、`fraktor-rs` の設計思想と主要なランタイム概念を説明します。
+
+## 型優先のアクターモデル
+
+アプリケーションコードの主軸は `fraktor-actor-typed` です。すべてのアクターは単一のメッセージ型 `T` を受け取る `Behavior<T>` で定義され、呼び出し側は型付きの `ActorRef<T>` を通じてメッセージを送ります。メッセージ型をコンパイル時に検査するため、未対応のメッセージ送信は実行時ではなくビルド時に検出できます。
+
+状態遷移と初期化には `Behaviors` のコンストラクタ群を使います。
+
+- `Behaviors::setup` は `ActorContext<T>` を受け取って子アクターの起動やメッセージアダプターの登録などを行い、初期ビヘイビアを返します。
+- `Behaviors::receive` と `Behaviors::receive_message` はメッセージを受信し、次の `Behavior<T>`（`Behaviors::same()`、新しい状態を保持したビヘイビア、`Behaviors::stopped()`、`Behaviors::unhandled()`）を返します。
+- `Behaviors::receive_signal` と `Behaviors::receive_with_signal` は、`Signal::PreRestart`、`Signal::PostStop`、`Signal::Terminated` などのライフサイクルシグナルを処理します。
+- `Behaviors::try_receive_message` は `Result<Behavior<T>, ActorError>` を返すハンドラを受け付け、スーパービジョン戦略が型付きエラーに応答できるようにします。
+
+`fraktor-actor-typed` の下層では、クラシックカーネル（`fraktor-actor-kernel`）がアクターセル、メールボックス、パス、ディスパッチャ、ライフサイクル遷移を管理します。必要に応じてクラシック層を直接扱うことも、型付きシステムから `ActorSystem::classic` で参照することもできます。
+
+## アクター階層とスーパービジョン
+
+`ActorSystem<T>` は、ルートの `Behavior<T>` を動かすユーザーガーディアンから始まります。各アクターは `ActorContext::spawn` や `ActorContext::spawn_anonymous` で子アクターを生成し、スーパービジョンツリーを構成します。
+
+`fraktor-actor-typed` では、捕捉されないエラーが発生すると既定でそのアクターが停止します。想定される障害から回復させるには、ビヘイビアを `Behaviors::supervise` で包み、`SupervisorStrategy` を指定します。
+
+- `SupervisorStrategy::restart()` はアクターを初期ビヘイビアへ再起動します（`with_limit` による回数制限や `restart_with_backoff` による指数バックオフも指定可能です）。
+- `SupervisorStrategy::resume()` は現在の状態を保ったまま後続メッセージの処理を続けます。
+- `SupervisorStrategy::stop()` はアクターを停止します。
+
+既定では、型付きアクターの再起動時に子アクターも停止します。親の再起動をまたいで子アクターを維持したい場合は、再起動戦略に `with_stop_children(false)` を指定します。子アクターの終了は `ctx.watch(&child)`（`Signal::Terminated` を受信）または `ctx.watch_with(&child, custom_message)` で監視します。
+
+## Port & Adaptor と `no_std` カーネル
+
+アクターとストリームのカーネル群（`fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel`）は `#![no_std]` クレートであり、`alloc` と対応するポートクレート（`fraktor-actor-port`、`fraktor-stream-port`）を使います。`std` や非同期ランタイムを直接呼び出すことはありません。
+
+この分離により、標準ライブラリ環境、Tokio アプリケーション、`thumbv7em-none-eabihf` のようなベアメタル組み込みターゲットの間で同一のカーネルコードを共有できます。環境固有の実装はアダプタークレートが担います。
+
+- `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadFactory`、`DispatcherExecutor`、`DeadlineTimer` などの環境トレイトを定義します。
+- `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。
+- `fraktor-actor-adaptor-tokio` は Tokio との統合（`TokioClock`, `TokioSpawner`, `TokioChannel`）を提供します。
+- `fraktor-actor` はバンドルクレートとして、Cargo の `links = "fraktor_actor_execution_host"` を用いて最終バイナリに実行ホストを 1 つだけリンクし、依存グラフ内での重複定義を防ぎます。
+
+## リアクティブストリームとバックプレッシャ
+
+`fraktor-stream-kernel` は Apache Pekko Streams に準拠した `no_std` リアクティブストリームランタイムです。パイプラインは次の 3 要素を組み合わせて構築します。
+
+- `Source` は下流へ要素を供給します。
+- `Flow` は上流入力と下流出力の間で要素を変換します。
+- `Sink` は要素を消費し、マテリアライズされた値を返します。
+
+`Source` と `Sink`（必要に応じて 1 つ以上の `Flow` を経由）を接続すると `RunnableGraph` になります。`graph.run(&materializer)` または `source.run_with(&sink, &materializer)` を呼ぶと、実行リソースが割り当てられて処理が始まります。
+
+要素の配送は Reactive Streams の需要駆動（デマンド駆動）バックプレッシャに従います。`Subscriber` は `on_subscribe` で受け取った `Subscription` に対し、`Subscription::request(n)` で明示的に要求件数を伝えます。上流は要求された件数を超えて要素を送り出さないため、生産側が消費側より速くてもメモリ使用量を抑えられます。実行終了時は `StreamMaterializer::shutdown` でストリームリソースを解放します。
+
+## Apache Pekko v2.0.0 互換性と形式検証
+
+`fraktor-rs` は Apache Pekko v2.0.0 の挙動をクリーンルームの Apache-2.0 実装として再現しています。既知の挙動差はリポジトリ内の `docs/pekko-differences/` で追跡しています。
+
+並行処理や状態機械の不変条件をリファクタリング後も維持するため、次の 3 層で検証しています。
+
+- **Quint 仕様**: アクターのライフサイクル、スーパービジョン、タイマー、ルーティング、ストリームのプロトコルを状態機械として記述します。
+- **モデルベーステスト（MBT）**: Quint のトレースを Rust 実装に対して直接リプレイします。
+- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-remote-kernel-domain`）に抽出した純粋な判定ロジックを形式証明します。
+
+## 関連ページ
+
+- [はじめに](getting-started.ja.md)
+- [ガイド](guides.ja.md)
+- [サンプル](examples.ja.md)
+- [API リファレンス](api-reference.ja.md)
