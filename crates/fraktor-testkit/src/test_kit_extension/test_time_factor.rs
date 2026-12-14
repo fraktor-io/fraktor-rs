@@ -22,6 +22,7 @@ use core::time::Duration;
 // a system property on a slow machine.
 use std::env;
 const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";
+const MIN_ENV_TIME_FACTOR: f64 = 1.0;
 
 /// A finite, positive multiplier for test-kit durations.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,8 +39,8 @@ impl TestTimeFactor {
     Self(factor)
   }
 
-  /// Returns the factor that `FRAKTOR_TEST_TIME_FACTOR` names, or 1.0 when it
-  /// is unset or is not a finite positive number.
+  /// Returns the factor that `FRAKTOR_TEST_TIME_FACTOR` names, clamped to at
+  /// least `1.0`, or `1.0` when it is unset or is not a finite positive number.
   pub fn from_env() -> Self {
     Self::from_env_value(env::var(TEST_TIME_FACTOR_ENV).ok().as_deref())
   }
@@ -48,7 +49,7 @@ impl TestTimeFactor {
     value
       .and_then(|text| text.trim().parse::<f64>().ok())
       .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .map_or_else(Self::default, Self)
+      .map_or_else(Self::default, |factor| Self(factor.max(MIN_ENV_TIME_FACTOR)))
   }
 
   pub(super) fn value(self) -> f64 {
@@ -56,8 +57,13 @@ impl TestTimeFactor {
   }
 
   /// Scales a test duration, including a wall-clock wait outside an actor system.
+  ///
+  /// Saturates to [`Duration::MAX`] if the scaled duration overflows `Duration`.
   pub fn dilated(self, duration: Duration) -> Duration {
-    duration.mul_f64(self.0)
+    if duration.is_zero() {
+      return Duration::ZERO;
+    }
+    Duration::try_from_secs_f64(duration.as_secs_f64() * self.0).unwrap_or(Duration::MAX)
   }
 }
 
