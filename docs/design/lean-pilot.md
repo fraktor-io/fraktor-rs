@@ -187,7 +187,7 @@ During the `round_up` pilot, the workflow was updated to check proofs directly a
 
 Pure integer calculations without standard-library types (like `Bits`) get full-domain guarantees with Aeneas and zero model overhead. Calculations centered on standard-library types require modeling effort in Aeneas (52 lines for `round_up`), while proving properties directly on definitions generated from Rust across all inputs.
 
-Correspondence tests confirm that `RoundUpModel.lean` and Rust `round_up` return the same outputs on tested inputs. Applying the Aeneas proof to Rust separately requires trusting that the `Duration` model in `CoreTime.lean` matches Rust's standard library.
+Correspondence tests confirm that `RoundUpModel.lean` and Rust `round_up` return the same outputs on tested inputs. Applying the Aeneas proof to Rust separately requires checking that the `Duration` model in `CoreTime.lean` matches Rust's standard library.
 
 ## Production CI (#1198)
 

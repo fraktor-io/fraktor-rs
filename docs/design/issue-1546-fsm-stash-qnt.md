@@ -39,7 +39,7 @@ Added 4 invariants to `invariant` alongside the existing 5:
 ## Registration
 
 - Continues to use `quint-verify/fsm_transition.json` (existing, one file per entry) with no changes to `spec`, `main`, or `invariant`.
-- Nothing is added to `ledger/mbt-targets/`. Although the #1546 acceptance criteria mention registering in `ledger/mbt-targets/`, the task directive (coordinator, 2026-12-07) restricts `ledger/mbt-targets/` additions to `bug-<N>.json` when replay uncovers a bug. Replay in this PR found no bugs. `test-1539.json` predates that directive.
+- Nothing is added to `ledger/mbt-targets/`. Although the #1546 acceptance criteria mention registering in `ledger/mbt-targets/`, the 2026-12-07 policy restricts `ledger/mbt-targets/` additions to `bug-<N>.json` when replay uncovers a bug. Replay in this PR found no bugs. `test-1539.json` predates that policy.
 
 ## Review and MBT connection (claude / claude-opus-5-5)
 
