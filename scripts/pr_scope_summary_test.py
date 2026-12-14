@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Fail-First unit tests for scripts/pr_scope_summary.py (#199)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+
+import pr_scope_summary  # noqa: E402
+
+
+def _init_repo(root: Path) -> None:
+    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    (root / "README.md").write_text("base\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "initial"], check=True)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    subprocess.run([*git, "switch", "-qc", "feature/topic"], check=True)
+
+
+def _commit(root: Path, msg: str) -> None:
+    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", msg], check=True)
+
+
+class PrScopeSummaryTest(unittest.TestCase):
+    def test_pr_188_shape_fires_all_plan_review_triggers(self) -> None:
+        # Fail-First proof against real past mistake: PR #188 (239 files,
+        # +8,686/-2,794 = 11,480 lines, 5 stream crates, mixed domain/Lean + Quint/MBT + runtime).
+        report = pr_scope_summary.ScopeReport(
+            changed_files=239,
+            added_lines=8686,
+            deleted_lines=2794,
+            touched_crates=(
+                "fraktor-stream",
+                "fraktor-stream-kernel",
+                "fraktor-stream-kernel-domain",
+                "fraktor-stream-port",
+                "fraktor-stream-testkit",
+            ),
+            hot_files=(),
+            layers=("domain-lean", "quint-mbt", "runtime"),
+        )
+        triggers = pr_scope_summary.plan_review_triggers(report)
+        joined = "\n".join(triggers)
+        self.assertIn("file-scale (239 changed files > 30)", joined)
+        self.assertIn("line-scale (11480 changed lines +8686/-2794 > 1500)", joined)
+        self.assertIn("cross-crate (5 crates:", joined)
+        self.assertIn("mixed-layers (domain-lean, quint-mbt, runtime)", joined)
+
+    def test_focused_sub_issue_pr_fires_zero_triggers_and_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo)
+            target = repo / "crates/fraktor-actor-kernel/src/lib.rs"
+            target.parent.mkdir(parents=True)
+            target.write_text("pub fn focused() {}\n" * 15, encoding="utf-8")
+            _commit(repo, "focused change")
+
+            rc = pr_scope_summary.main(["--root", str(repo), "--base", "origin/main", "--require-review-ack"])
+            self.assertEqual(rc, 0)
+
+    def test_non_ascii_tracked_path_preserves_crate_and_layer_classification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo)
+            p = repo / "crates/fraktor-actor-kernel/src/caf\u00e9.rs"
+            p.parent.mkdir(parents=True)
+            p.write_text("pub fn ok() {}\n", encoding="utf-8")
+            _commit(repo, "non-ascii path")
+
+            base = pr_scope_summary.detect_base_ref(repo, "origin/main")
+            assert base is not None
+            report = pr_scope_summary.collect_scope(repo, base, include_working_tree=False)
+            self.assertEqual(report.touched_crates, ("fraktor-actor-kernel",))
+            self.assertEqual(report.layers, ("runtime",))
+
+    def test_missing_base_ref_skips_in_visibility_mode_and_fails_in_strict_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+            subprocess.run([*git, "init", "-q", "-b", "topic"], check=True)
+            (repo / "README.md").write_text("hello\n", encoding="utf-8")
+            _commit(repo, "only topic")
+
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo)]), 0)
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo), "--require-review-ack"]), 1)
+
+    def test_scope_creep_backstop_fails_without_ack_and_passes_with_ack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo(repo)
+            for crate in ("fraktor-stream-kernel", "fraktor-stream-port"):
+                p = repo / f"crates/{crate}/src/lib.rs"
+                p.parent.mkdir(parents=True)
+                p.write_text("pub fn ok() {}\n", encoding="utf-8")
+            _commit(repo, "cross-crate expansion")
+
+            # Default visibility mode is non-blocking.
+            self.assertEqual(pr_scope_summary.main(["--root", str(repo), "--base", "origin/main"]), 0)
+            # Backstop mode rejects unreviewed scope creep.
+            self.assertEqual(
+                pr_scope_summary.main(["--root", str(repo), "--base", "origin/main", "--require-review-ack"]), 1
+            )
+            # Backstop mode accepts an explicit reviewed plan/exception reference.
+            self.assertEqual(
+                pr_scope_summary.main(
+                    [
+                        "--root",
+                        str(repo),
+                        "--base",
+                        "origin/main",
+                        "--require-review-ack",
+                        "--review-ref",
+                        "split-plan-approved",
+                    ]
+                ),
+                0,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

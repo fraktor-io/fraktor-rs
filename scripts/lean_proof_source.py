@@ -148,6 +148,14 @@ def _add_forbidden_markers(code: str, markers: set[str]) -> None:
                 markers.add(name)
 
 
+def mask_lean_source(text: str) -> str:
+    """Return `text` with Lean comments, string literals, and char literals blanked."""
+    masked = list(text)
+    markers: set[str] = set()
+    _mask_code(text, masked, markers)
+    return "".join(masked)
+
+
 def read_lean_proofs(path: Path) -> LeanProofs:
     text = path.read_text(encoding="utf-8")
     masked = list(text)
