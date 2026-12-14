@@ -497,7 +497,7 @@ fn shared_kill_switch_must_allow_using_multiple_kill_switch_in_one_graph() {
 }
 
 #[test]
-#[ignore = "pending in Pekko v2.0.0 (toString of the flow), tracked by #1896"]
+#[ignore = "pending in Pekko v2.0.0 (toString of the flow), tracked by #77"]
 fn shared_kill_switch_must_use_its_name_on_the_flows_it_hands_out() {
   let switch = KillSwitches::shared("mySwitchName");
   assert_eq!(switch.to_string(), "KillSwitch(mySwitchName)");

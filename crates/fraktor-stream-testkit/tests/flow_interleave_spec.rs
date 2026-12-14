@@ -313,7 +313,7 @@ fn work_with_one_immediately_failed_and_one_nonempty_publisher() {
 }
 
 #[test]
-#[ignore = "pending in Pekko v2.0.0 (nondeterministic), tracked by #1891"]
+#[ignore = "pending in Pekko v2.0.0 (nondeterministic), tracked by #74"]
 fn work_with_one_delayed_failed_and_one_nonempty_publisher() {}
 
 #[test]
