@@ -1,124 +1,126 @@
-# stream 段 1 形式検証設計：順方向仕様鎖・1:1 MBT 再生計画・Lean 4 証明対象設計（#2182 / #1884）
+# Stream stage 1 formal verification design: forward spec chain, 1:1 MBT replay plan, and Lean 4 proof targets (#2182 / #1884)
 
-- 対象 Issue：#2182（親 #1884 の sub-issue、stream 段 1A）
-- 原典固定版：Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
-- 参照計画：`docs/design/stream-port-plan.md`、`docs/design/stream-inventory-v2.0.0.md`
+English | [日本語](stream-stage1-verification-design.ja.md)
 
-> **一時保留事項（オーナー方針確認待ち：オーナー承認）**
-> `ExecutionHost::catch` による panic 捕捉前提の失敗契約（利用者コールバックの panic vs `Result` 返却契約）はオーナー方針確定まで未確定とし、本段 1A では失敗契約に依存しない抽象状態遷移・純粋ドメイン判定・境界要求数・仮 Publisher の範囲に絞って確定する。`docs/pekko-differences.md` への stream 差異追記も行わない。
+- Target issue: `#2182` (sub-issue of parent `#1884`, stream stage 1A)
+- Pinned upstream baseline: Apache Pekko `v2.0.0` (commit `9fbd2283b1cf701c90a1223bf621942c191db61f`)
+- Reference plans: `docs/design/stream-port-plan.md`, `docs/design/stream-inventory-v2.0.0.md`
+
+> **Temporarily deferred item (awaiting owner policy confirmation and approval)**
+> The failure contract assuming panic capture via `ExecutionHost::catch` (user callback panic vs. `Result` return contract) remains open until the owner finalizes the policy. Stage 1A restricts its scope to abstract state transitions, pure domain decisions, boundary demand counts, and virtual publisher behavior that do not depend on that failure contract. No stream difference entries are added to `docs/pekko-differences.md` in this stage.
 
 ---
 
-## 1. 順方向仕様鎖とクリーンルーム Quint 4 仕様の対応
+## 1. Forward specification chain and clean-room Quint specifications (4 specs)
 
-`tools/requirements-trace/requirements_trace.py` の 1 領域 = 1 `.qnt` 規則（`docs/design/stream-port-plan.md` §4.1）に従い、段 1 の 4 領域を以下に配置する。
+Following the one-domain-per-`.qnt` rule in `tools/requirements-trace/requirements_trace.py` (`docs/design/stream-port-plan.md` §4.1), the 4 domains for stage 1 are laid out as follows.
 
-| 領域（`specs/requirements/<domain>/`） | コード | クリーンルーム `.qnt`（段 1A 配置：`crates/fraktor-actor/specs/`、段 1B で `crates/fraktor-stream-kernel/specs/` へ移設） | `quint-verify/*.json` | 主な原典 `file:line` |
+| Domain (`specs/requirements/<domain>/`) | Code | Clean-room `.qnt` (stage 1A location: `crates/fraktor-actor/specs/`, moved to `crates/fraktor-stream-kernel/specs/` in stage 1B) | `quint-verify/*.json` | Primary upstream `file:line` |
 |---|---|---|---|---|
-| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`、`GraphStage.scala:735-752,872-893`、`SourceSpec.scala:56-64` |
-| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt`（保留 `Emitting` なし前提、`GraphStage.scala:971-974,1241-1246` の延期は段 2 #1886） | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`、`GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
-| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`、`Sinks.scala:88-109`、`SourceSpec.scala:56-64,78-93` |
-| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`、`ActorMaterializer.scala:259-265`、`StreamTestKitSpec.scala:31-209`、`TestPublisherSubscriberSpec.scala:30-85` |
+| `port_protocol` | `SPP` | `port_protocol.qnt` | `quint-verify/port_protocol.json` | `GraphInterpreter.scala:46-58,646-728,884-935`, `GraphStage.scala:735-752,872-893`, `SourceSpec.scala:56-64` |
+| `stage_lifecycle` | `SSL` | `stage_lifecycle.qnt` (assumes no pending `Emitting`; deferring `GraphStage.scala:971-974,1241-1246` belongs to stage 2 `#1886`) | `quint-verify/stage_lifecycle.json` | `GraphStage.scala:904-975,1241-1246,1684-1690`, `GraphInterpreter.scala:60-61,752-781,825-868,900-916` |
+| `virtual_publisher` | `SVP` | `virtual_publisher.qnt` | `quint-verify/virtual_publisher.json` | `StreamLayout.scala:473-536`, `Sinks.scala:88-109`, `SourceSpec.scala:56-64,78-93` |
+| `boundary_demand` | `SBD` | `boundary_demand.qnt` | `quint-verify/boundary_demand.json` | `ActorGraphInterpreter.scala:153-325,426-607`, `ActorMaterializer.scala:259-265`, `StreamTestKitSpec.scala:31-209`, `TestPublisherSubscriberSpec.scala:30-85` |
 
 ---
 
-## 2. Stage 1B 向け 1:1 Rust MBT 再生設計
+## 2. 1:1 Rust MBT replay design for stage 1B
 
-Stage 1B（#1884 の実装 sub-issue）では、4 つの `.qnt` ごとに 1:1 で Rust MBT 再生テストと `mbt-replays/<id>.json`・`scripts/quint_fixtures/<name>.py` を接続する。再生は `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs` に置き、島内部の再生は actor 系を使わず `GraphInterpreter` の `execute(event_limit)` を 1 歩ずつ駆動する（`stream-port-plan.md` §4.3）。
+In stage 1B (the implementation sub-issue of `#1884`), each of the 4 `.qnt` specs connects 1:1 to a Rust MBT replay test, `mbt-replays/<id>.json`, and `scripts/quint_fixtures/<name>.py`. Replay tests live in `crates/fraktor-stream-kernel/tests/<qnt>_mbt_test.rs`. In-island replays step `GraphInterpreter::execute(event_limit)` directly without an actor runtime (`stream-port-plan.md` §4.3).
 
-### 2.1 `port_protocol.qnt` → `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
+### 2.1 `port_protocol.qnt` -> `crates/fraktor-stream-kernel/tests/port_protocol_mbt_test.rs`
 
-- 再生登録予定：`mbt-replays/stream-port-protocol.json`（および負の対照ごと）
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::port_state`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- Planned replay registration: `mbt-replays/stream-port-protocol.json` (plus negative controls)
+- Target Rust implementation: `fraktor-stream-kernel-domain::port_state` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
-| Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
+| Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
-| `singleElementPullPushCompleteTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | `pull`→`deliverPull`→`push`→`complete`→`deliverPush`→`deliverComplete` の状態遷移一致 |
-| `failAfterPendingPushDeliversElementFirstTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | 保留 `push` ありの `fail` で要素配送が失敗通知より先になる順 |
-| `cancelBeforePushDeliversCancelOnlyTest` | 正の証人 | `port_protocol_runs_replay_on_interpreter` | `cancel` 後に `onDownstreamFinish` のみ届き `onPush` が届かないこと |
-| `bugDoublePullTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`double_pull`） | `InReady` を落とさず `Pulling` を立てる壊した遷移を再生が退ける |
-| `bugPushWithoutPullTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`push_without_pull`） | `OutReady` 検査を省く壊した遷移を再生が退ける |
-| `bugDeliverPushAfterCancelTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`push_after_cancel`） | `InClosed` 検査を省く壊した配送を再生が退ける |
-| `bugDeliverCloseBeforePendingPushTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`close_before_push`） | `Pushing` 優先を省く壊した事象判定を再生が退ける |
-| `bugDoubleCompleteTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`double_complete`） | 終端閉鎖後の再通知を許す壊した配送を再生が退ける |
-| `bugFailWithoutOutClosedTest` | 負の対照 | `port_protocol_rejects_broken_modes`（`fail_without_out_closed`） | `OutClosed` を立てずに `InFailed` のみ立てる壊した遷移を再生が退ける |
+| `singleElementPullPushCompleteTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | State transition match for `pull` -> `deliverPull` -> `push` -> `complete` -> `deliverPush` -> `deliverComplete` |
+| `failAfterPendingPushDeliversElementFirstTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | Ordering where `fail` with a pending `push` delivers the element before the failure signal |
+| `cancelBeforePushDeliversCancelOnlyTest` | Positive witness | `port_protocol_runs_replay_on_interpreter` | After `cancel`, only `onDownstreamFinish` is delivered and `onPush` is not |
+| `bugDoublePullTest` | Negative control | `port_protocol_rejects_broken_modes` (`double_pull`) | Replay rejects a broken transition that sets `Pulling` without clearing `InReady` |
+| `bugPushWithoutPullTest` | Negative control | `port_protocol_rejects_broken_modes` (`push_without_pull`) | Replay rejects a broken transition that skips the `OutReady` check |
+| `bugDeliverPushAfterCancelTest` | Negative control | `port_protocol_rejects_broken_modes` (`push_after_cancel`) | Replay rejects a broken delivery that skips the `InClosed` check |
+| `bugDeliverCloseBeforePendingPushTest` | Negative control | `port_protocol_rejects_broken_modes` (`close_before_push`) | Replay rejects a broken event decode that drops `Pushing` priority |
+| `bugDoubleCompleteTest` | Negative control | `port_protocol_rejects_broken_modes` (`double_complete`) | Replay rejects a broken delivery that allows re-notification after terminal close |
+| `bugFailWithoutOutClosedTest` | Negative control | `port_protocol_rejects_broken_modes` (`fail_without_out_closed`) | Replay rejects a broken transition that sets `InFailed` without setting `OutClosed` |
 
-### 2.2 `stage_lifecycle.qnt` → `crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs`
+### 2.2 `stage_lifecycle.qnt` -> `crates/fraktor-stream-kernel/tests/stage_lifecycle_mbt_test.rs`
 
-- 再生登録予定：`mbt-replays/stream-stage-lifecycle.json`
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::stage_shutdown`＋`fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
+- Planned replay registration: `mbt-replays/stream-stage-lifecycle.json`
+- Target Rust implementation: `fraktor-stream-kernel-domain::stage_shutdown` + `fraktor-stream-kernel::kernel::interpreter::GraphInterpreter`
 
-| Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
+| Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
-| `normalPortCloseFinalizesStageTest` | 正の証人 | `stage_lifecycle_runs_replay_on_interpreter` | `preStart`→全ポート閉鎖→`postStop` 1 回のみ |
-| `keepGoingDelaysFinalizationUntilClearedTest` | 正の証人 | `stage_lifecycle_runs_replay_on_interpreter` | `setKeepGoing(true)` 中の終了保留と `false` 解除時の終了 |
-| `completeStageClosesBothPortsAndFinalizesTest` | 正の証人 | `stage_lifecycle_runs_replay_on_interpreter` | `completeStage` による全ポート閉鎖・`keepGoing` 解除・正常終了 |
-| `failStageClosesBothPortsAndMarksFailedTest` | 正の証人 | `stage_lifecycle_runs_replay_on_interpreter` | `failStage` による全ポート閉鎖・出力失敗化・終了 |
-| `bugDoublePreStartTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`double_pre_start`） | 二重 `preStart` を再生が退ける |
-| `bugDoublePostStopTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`double_post_stop`） | 二重 `postStop` を再生が退ける |
-| `bugFinalizeBeforePreStartTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`finalize_before_start`） | 未開始ステージの終了を再生が退ける |
-| `bugFinalizeWhileKeepGoingTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`finalize_while_keep_going`） | `keepGoing` 維持中の終了を再生が退ける |
-| `bugHandlerAfterStopTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`handler_after_stop`） | 終了後ハンドラ呼び出しを再生が退ける |
-| `bugFailWithoutClosingOutTest` | 負の対照 | `stage_lifecycle_rejects_broken_modes`（`fail_without_close_out`） | 出力未閉鎖のまま失敗化する壊した遷移を再生が退ける |
+| `normalPortCloseFinalizesStageTest` | Positive witness | `stage_lifecycle_runs_replay_on_interpreter` | `preStart` -> all ports closed -> `postStop` called exactly once |
+| `keepGoingDelaysFinalizationUntilClearedTest` | Positive witness | `stage_lifecycle_runs_replay_on_interpreter` | Finalization deferred while `setKeepGoing(true)` is active, then runs when cleared to `false` |
+| `completeStageClosesBothPortsAndFinalizesTest` | Positive witness | `stage_lifecycle_runs_replay_on_interpreter` | `completeStage` closes all ports, clears `keepGoing`, and completes normally |
+| `failStageClosesBothPortsAndMarksFailedTest` | Positive witness | `stage_lifecycle_runs_replay_on_interpreter` | `failStage` closes all ports, marks output failed, and finalizes |
+| `bugDoublePreStartTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`double_pre_start`) | Replay rejects a duplicate `preStart` |
+| `bugDoublePostStopTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`double_post_stop`) | Replay rejects a duplicate `postStop` |
+| `bugFinalizeBeforePreStartTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`finalize_before_start`) | Replay rejects finalizing a stage that has not started |
+| `bugFinalizeWhileKeepGoingTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`finalize_while_keep_going`) | Replay rejects finalizing while `keepGoing` is still set |
+| `bugHandlerAfterStopTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`handler_after_stop`) | Replay rejects invoking a handler after stop |
+| `bugFailWithoutClosingOutTest` | Negative control | `stage_lifecycle_rejects_broken_modes` (`fail_without_close_out`) | Replay rejects a broken transition that fails without closing the output port |
 
-### 2.3 `virtual_publisher.qnt` → `crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs`
+### 2.3 `virtual_publisher.qnt` -> `crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs`
 
-- 再生登録予定：`mbt-replays/stream-virtual-publisher.json`
-- 対象 Rust 実装：`fraktor-stream-kernel::kernel::boundary::VirtualPublisher`
+- Planned replay registration: `mbt-replays/stream-virtual-publisher.json`
+- Target Rust implementation: `fraktor-stream-kernel::kernel::boundary::VirtualPublisher`
 
-| Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
+| Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
-| `subscribeBeforeRegisterAttachesOnceTest` | 正の証人 | `virtual_publisher_runs_replay` | `subscribe` 先行→`register_publisher`→2 人目拒否 |
-| `registerBeforeSubscribeAttachesOnceTest` | 正の証人 | `virtual_publisher_runs_replay` | `register_publisher` 先行→`subscribe`→2 人目拒否 |
-| `cancelTimeoutBeforeRegisterRejectsLaterUserTest` | 正の証人 | `virtual_publisher_runs_replay` | 未登録時 `CancelTermination`→後の利用者拒否 |
-| `cancelTimeoutAfterRegisterRejectsLaterUserTest` | 正の証人 | `virtual_publisher_runs_replay` | 登録後 `CancelTermination`→後の利用者拒否 |
-| `warnTimeoutAllowsSubsequentSubscriptionTest` | 正の証人 | `virtual_publisher_runs_replay` | `WarnTermination` 後の正常購読 |
-| `bugAcceptSecondSubscriberTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`accept_second`） | 2 人目を受け入れる壊した版を再生が退ける |
-| `bugSubscribeAfterCancelTimeoutTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`accept_after_timeout`） | `CancelTermination` 後の購読を受け入れる壊した版を退ける |
-| `bugDeliverOnSubscribeWithoutPublisherTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`subscribe_without_pub`） | 実 Publisher 未登録で接続成立とする壊した版を退ける |
-| `bugKeepPublisherStateAfterSubscribeTest` | 負の対照 | `virtual_publisher_rejects_broken_modes`（`keep_publisher_ref`） | 接続後に `Inert` へ遷移しない壊した版を退ける |
+| `subscribeBeforeRegisterAttachesOnceTest` | Positive witness | `virtual_publisher_runs_replay` | `subscribe` first -> `register_publisher` -> second subscriber rejected |
+| `registerBeforeSubscribeAttachesOnceTest` | Positive witness | `virtual_publisher_runs_replay` | `register_publisher` first -> `subscribe` -> second subscriber rejected |
+| `cancelTimeoutBeforeRegisterRejectsLaterUserTest` | Positive witness | `virtual_publisher_runs_replay` | `CancelTermination` before registration -> later subscriber rejected |
+| `cancelTimeoutAfterRegisterRejectsLaterUserTest` | Positive witness | `virtual_publisher_runs_replay` | `CancelTermination` after registration -> later subscriber rejected |
+| `warnTimeoutAllowsSubsequentSubscriptionTest` | Positive witness | `virtual_publisher_runs_replay` | Normal subscription succeeds after `WarnTermination` |
+| `bugAcceptSecondSubscriberTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`accept_second`) | Replay rejects a broken variant that accepts a second subscriber |
+| `bugSubscribeAfterCancelTimeoutTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`accept_after_timeout`) | Replay rejects a broken variant that accepts a subscription after `CancelTermination` |
+| `bugDeliverOnSubscribeWithoutPublisherTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`subscribe_without_pub`) | Replay rejects a broken variant that attaches without a real publisher registered |
+| `bugKeepPublisherStateAfterSubscribeTest` | Negative control | `virtual_publisher_rejects_broken_modes` (`keep_publisher_ref`) | Replay rejects a broken variant that fails to transition to `Inert` after attachment |
 
-### 2.4 `boundary_demand.qnt` → `crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs`
+### 2.4 `boundary_demand.qnt` -> `crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs`
 
-- 再生登録予定：`mbt-replays/stream-boundary-demand.json`
-- 対象 Rust 実装：`fraktor-stream-kernel-domain::boundary_demand`＋`fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
+- Planned replay registration: `mbt-replays/stream-boundary-demand.json`
+- Target Rust implementation: `fraktor-stream-kernel-domain::boundary_demand` + `fraktor-stream-kernel::kernel::boundary::{BatchingActorInputBoundary, ActorOutputBoundary}`
 
-| Quint `run` | 種別 | Stage 1B Rust 再生テスト関数 | 検証内容・壊した版（負の対照） |
+| Quint `run` | Kind | Stage 1B Rust replay test function | Verification scope / broken mode (negative control) |
 |---|---|---|---|
-| `singleSourceRequestOneDeliverAndCompleteTest` | 正の証人 | `boundary_demand_runs_replay` | `request(1)`→1 件配送→完了（要求前の非配送を含む） |
-| `inputBoundaryPrefetchAndBatchReplenishTest` | 正の証人 | `boundary_demand_runs_replay` | 初期 `size` 先行要求と `max(1, size/2)` バッチ補充 |
-| `outputDemandSaturatesAndDecrementsOnDeliveryTest` | 正の証人 | `boundary_demand_runs_replay` | `i64::MAX` 飽和（Quint では有限抽象 `MAX_DEMAND = 10`）と配送ごとの 1 減算、キャンセル後の停止 |
-| `nonPositiveRequestCancelsAndFailsTest` | 正の証人 | `boundary_demand_runs_replay` | `elements < 1` によるキャンセル＋失敗終了 |
-| `bugInputBufferOverrunTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`buffer_overrun`） | 容量超過を許す壊した版を退ける |
-| `bugOverRequestBeyondBufferTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`over_request`） | 容量予算を超える補充を退ける |
-| `bugDeliverWithoutDemandTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`deliver_without_demand`） | 要求 0 での `on_next` 送出を退ける |
-| `bugDemandOverflowWrapsNegativeTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`demand_overflow_wraps`） | 加算溢れを飽和させず負へ折り返す壊した版を退ける |
-| `bugDeliverAfterCancelTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`deliver_after_cancel`） | キャンセル後の `on_next` 送出を退ける |
-| `bugNonPositiveRequestLeavesOpenTest` | 負の対照 | `boundary_demand_rejects_broken_modes`（`non_positive_stays_open`） | 1 未満要求で開いたままにする壊した版を退ける |
+| `singleSourceRequestOneDeliverAndCompleteTest` | Positive witness | `boundary_demand_runs_replay` | `request(1)` -> 1 element delivered -> complete (including no delivery before demand) |
+| `inputBoundaryPrefetchAndBatchReplenishTest` | Positive witness | `boundary_demand_runs_replay` | Initial `size` prefetch request and `max(1, size/2)` batch replenishment |
+| `outputDemandSaturatesAndDecrementsOnDeliveryTest` | Positive witness | `boundary_demand_runs_replay` | `i64::MAX` saturation (finite abstraction `MAX_DEMAND = 10` in Quint), decrement by 1 per delivery, and stop after cancel |
+| `nonPositiveRequestCancelsAndFailsTest` | Positive witness | `boundary_demand_runs_replay` | Cancel and fail termination when `elements < 1` |
+| `bugInputBufferOverrunTest` | Negative control | `boundary_demand_rejects_broken_modes` (`buffer_overrun`) | Rejects a broken variant that allows buffer capacity overrun |
+| `bugOverRequestBeyondBufferTest` | Negative control | `boundary_demand_rejects_broken_modes` (`over_request`) | Rejects replenishment exceeding the buffer capacity budget |
+| `bugDeliverWithoutDemandTest` | Negative control | `boundary_demand_rejects_broken_modes` (`deliver_without_demand`) | Rejects emitting `on_next` when demand is 0 |
+| `bugDemandOverflowWrapsNegativeTest` | Negative control | `boundary_demand_rejects_broken_modes` (`demand_overflow_wraps`) | Rejects a broken variant that wraps demand addition overflow to negative instead of saturating |
+| `bugDeliverAfterCancelTest` | Negative control | `boundary_demand_rejects_broken_modes` (`deliver_after_cancel`) | Rejects emitting `on_next` after cancel |
+| `bugNonPositiveRequestLeavesOpenTest` | Negative control | `boundary_demand_rejects_broken_modes` (`non_positive_stays_open`) | Rejects a broken variant that stays open on a request smaller than 1 |
 
 ---
 
-## 3. `fraktor-stream-kernel-domain` Lean 4 定理証明対象設計
+## 3. Lean 4 theorem targets for `fraktor-stream-kernel-domain`
 
-`fraktor-stream-kernel-domain`（no_std・外部依存なし・`publish = false`）に配置し、Stage 1B で Charon・Aeneas により `tools/lean/` へ抽出して `sorry` なしで証明する純粋判定と定理文を以下に定める。
+The table below defines the pure decision functions and theorem statements placed in `fraktor-stream-kernel-domain` (`no_std`, zero external dependencies, `publish = false`), extracted into `tools/lean/` via Charon and Aeneas in stage 1B, and proved with zero `sorry`.
 
-### 3.1 証明対象一覧と定理文
+### 3.1 Proof targets and theorem statements
 
-| モジュール（`crates/fraktor-stream-kernel-domain/src/`） | 純粋関数・値型 | 原典 `file:line` | Lean 4 定理文（概要） |
+| Module (`crates/fraktor-stream-kernel-domain/src/`) | Pure functions and value types | Upstream `file:line` | Lean 4 theorem statements (summary) |
 |---|---|---|---|
-| `port_state.rs` | `PortState`、`pull_in`、`deliver_pull`、`push_out`、`deliver_push`、`complete_out`、`fail_out`、`cancel_in`、`decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`、`GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: 活性相が高々 1 つの状態から `pull_in` が成功した後の状態も活性相が高々 1 つ。<br>2. `theorem push_requires_out_ready`: `push_out` が `Ok` を返すならば入力状態は `OutReady` かつ未閉鎖。<br>3. `theorem decode_never_push_after_cancel`: `InClosed` が立った状態に対して `decode_event` は `PortEvent.Push` を返さない。<br>4. `theorem decode_push_before_close`: `OutClosed ∧ Pushing ∧ ¬InClosed` が同時に立つとき `decode_event` は `PortEvent.PushAndReenqueueClose` を返す。<br>5. `theorem fail_sets_out_closed`: `fail_out` 後の状態で `InFailed` が立つならば必ず `OutClosed` が立つ。 |
-| `boundary_demand.rs` | `request_batch_size(buf_size)`、`dequeue_replenish(batch_rem, batch_size, upstream_completed)`、`add_demand_saturating(current, n)`、`consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: `size > 0` に対して `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`。<br>2. `theorem replenish_preserves_budget`: `batch_rem ≤ batch_size` かつ予算不変条件を満たすとき、`dequeue_replenish` 後も `in_flight + buf_count ≤ buf_size`。<br>3. `theorem saturating_demand_never_negative`: `n ≥ 1` かつ `d ≥ 0` のとき `d ≤ add_demand_saturating d n ≤ i64::MAX`。<br>4. `theorem consume_demand_decrements_positive`: `d > 0` に対して `consume_demand d = d - 1`（原典 `ActorGraphInterpreter.scala:458` の減算契約）。<br>5. `theorem non_positive_request_rejected`: `n < 1` に対して `validate_request n = Err(NonPositiveRequest)`。 |
-| `input_buffer_config.rs` | `validate_input_buffer_sizes(initial, max)` | `ActorMaterializer.scala:259-265`、`ActorGraphInterpreter.scala:162-163` | 1. `theorem valid_buffer_is_power_of_two`: `validate_input_buffer_sizes initial max = Ok cfg` ならば `initial > 0 ∧ initial ≤ max ∧ isPowerOfTwo max`。<br>2. `theorem zero_or_exceeding_rejected`: `initial = 0 ∨ initial > max ∨ ¬isPowerOfTwo max` ならば `Err` を返す。 |
-| `cancellation_strategy.rs` | `resolve_cancellation_outcome(strategy, cause)` | `GraphStage.scala:932-955` | 1. `theorem complete_strategy_never_fails`: `CompleteStage` は任意の `cause` に対して `StageOutcome.Complete` を返す。<br>2. `theorem fail_strategy_always_fails`: `FailStage` は任意の `cause` に対して `StageOutcome.Fail(cause)` を返す。<br>3. `theorem propagate_failure_distinguishes_normal_cancel`: `PropagateFailure` は `NoMoreElementsNeeded`・`StageWasCompleted` で `Complete`、その他で `Fail(cause)` を返す。 |
-| `stage_shutdown.rs` | `ShutdownCounter`（`complete_connection`、`set_keep_going`、`is_completed`） | `GraphInterpreter.scala:60-61,253,825-858` | 1. `theorem not_completed_while_keep_going`: `keep_going = true` の間 `is_completed = false`。<br>2. `theorem completed_iff_zero_and_not_keep_going`: `is_completed = true ↔ active_ports = 0 ∧ keep_going = false`。<br>3. `theorem disable_keep_going_triggers_only_when_was_set`: `keep_going = false` への再解除は二重の終了予定化を起こさない（`GraphInterpreter.scala:849-856`）。 |
+| `port_state.rs` | `PortState`, `pull_in`, `deliver_pull`, `push_out`, `deliver_push`, `complete_out`, `fail_out`, `cancel_in`, `decode_event` | `GraphInterpreter.scala:46-58,646-700,884-935`, `GraphStage.scala:735-752,872-893` | 1. `theorem pull_preserves_phase_exclusivity`: From any state with at most one active phase, a successful `pull_in` yields a state with at most one active phase.<br>2. `theorem push_requires_out_ready`: If `push_out` returns `Ok`, the input state is `OutReady` and not closed.<br>3. `theorem decode_never_push_after_cancel`: When `InClosed` is set, `decode_event` never returns `PortEvent.Push`.<br>4. `theorem decode_push_before_close`: When `OutClosed ∧ Pushing ∧ ¬InClosed` all hold, `decode_event` returns `PortEvent.PushAndReenqueueClose`.<br>5. `theorem fail_sets_out_closed`: After `fail_out`, if `InFailed` is set then `OutClosed` is always set. |
+| `boundary_demand.rs` | `request_batch_size(buf_size)`, `dequeue_replenish(batch_rem, batch_size, upstream_completed)`, `add_demand_saturating(current, n)`, `consume_demand(current)` | `ActorGraphInterpreter.scala:174,209-223,295-299,457-461,584-594` | 1. `theorem batch_size_bounds`: For `size > 0`, `1 ≤ request_batch_size size ∧ request_batch_size size ≤ size`.<br>2. `theorem replenish_preserves_budget`: When `batch_rem ≤ batch_size` and the budget invariant holds, `in_flight + buf_count ≤ buf_size` still holds after `dequeue_replenish`.<br>3. `theorem saturating_demand_never_negative`: When `n ≥ 1` and `d ≥ 0`, `d ≤ add_demand_saturating d n ≤ i64::MAX`.<br>4. `theorem consume_demand_decrements_positive`: For `d > 0`, `consume_demand d = d - 1` (upstream decrement contract at `ActorGraphInterpreter.scala:458`).<br>5. `theorem non_positive_request_rejected`: For `n < 1`, `validate_request n = Err(NonPositiveRequest)`. |
+| `input_buffer_config.rs` | `validate_input_buffer_sizes(initial, max)` | `ActorMaterializer.scala:259-265`, `ActorGraphInterpreter.scala:162-163` | 1. `theorem valid_buffer_is_power_of_two`: If `validate_input_buffer_sizes initial max = Ok cfg`, then `initial > 0 ∧ initial ≤ max ∧ isPowerOfTwo max`.<br>2. `theorem zero_or_exceeding_rejected`: If `initial = 0 ∨ initial > max ∨ ¬isPowerOfTwo max`, returns `Err`. |
+| `cancellation_strategy.rs` | `resolve_cancellation_outcome(strategy, cause)` | `GraphStage.scala:932-955` | 1. `theorem complete_strategy_never_fails`: `CompleteStage` returns `StageOutcome.Complete` for every `cause`.<br>2. `theorem fail_strategy_always_fails`: `FailStage` returns `StageOutcome.Fail(cause)` for every `cause`.<br>3. `theorem propagate_failure_distinguishes_normal_cancel`: `PropagateFailure` returns `Complete` for `NoMoreElementsNeeded` and `StageWasCompleted`, and `Fail(cause)` for all other causes. |
+| `stage_shutdown.rs` | `ShutdownCounter` (`complete_connection`, `set_keep_going`, `is_completed`) | `GraphInterpreter.scala:60-61,253,825-858` | 1. `theorem not_completed_while_keep_going`: While `keep_going = true`, `is_completed = false`.<br>2. `theorem completed_iff_zero_and_not_keep_going`: `is_completed = true ↔ active_ports = 0 ∧ keep_going = false`.<br>3. `theorem disable_keep_going_triggers_only_when_was_set`: Clearing `keep_going = false` again does not schedule finalization twice (`GraphInterpreter.scala:849-856`). |
 
-### 3.2 `Lean 対象外` の分類と厳格 4 類に基づく根拠
+### 3.2 Out-of-scope classification for Lean under the strict 4-category policy
 
-オーナー方針（厳格 4 類：①内部可変性・ロック・スレッド・並行・スケジューラ駆動、②I/O・FFI・外部環境アダプタ、③CI・スクリプト・文書・テストハーネスのみ、④薄い委譲・型配線）に従い、4 つの `.qnt` の項目のうち純粋判定へ切り出せないもののみを `Lean 対象外` とする。
+Under the owner's strict 4-category policy (1: interior mutability, locks, threads, concurrency, scheduler-driven logic; 2: I/O, FFI, external environment adaptors; 3: CI, scripts, documentation, test harnesses only; 4: thin delegation and type wiring), only items from the 4 `.qnt` specs that cannot be extracted into pure decisions are marked out of Lean scope.
 
-| `.qnt` | `Lean #1884`（Stage 1B で `fraktor-stream-kernel-domain` へ切り出し Lean 4 証明） | `Lean 対象外`（厳格 4 類根拠＋代替検証） |
+| `.qnt` | `Lean #1884` (extracted to `fraktor-stream-kernel-domain` and proved in Lean 4 in stage 1B) | Out of Lean scope (strict 4-category rationale + alternative verification) |
 |---|---|---|
-| `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle`（④モデル終端の stutter 補助。Quint/Apalache が検証） |
-| `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle`（①GraphInterpreter 内のステージ寿命・可変ハンドラ表駆動の順序性質。Quint/Apalache＋Stage 1B MBT が検証） |
-| `virtual_publisher.qnt` | なし（全状態遷移がスレッド境界のロック／原子的 CAS とタイマ駆動の競合解決に属するため） | `atMostOneRealSubscriber`, `noRealSubscriberAfterCancelTimeout`, `realSubscriberRequiresPublisher`, `inertAfterRealSubscription`, `userSubscribeFirst`, `userSubscribeAfterRegister`, `userSubscribeRejected`, `registerPublisherFirst`, `registerPublisherAfterSubscribe`, `timeoutCancelEmpty`, `timeoutCancelWithPublisher`, `timeoutWarn`, `idle`（①島スレッド・利用者スレッド・スケジューラタイマ間の並行競合と閉区間ロック／CAS 順序の性質。Quint/Apalache＋Stage 1B MBT が検証） |
-| `boundary_demand.qnt` | `inputBufferNeverOverruns`, `inputRequestedMatchesBufferBudget`, `outputNoDeliveryWithoutDemand`, `outputDemandWithinBounds`, `outputNoDeliveryAfterCancel`, `outputNonPositiveRequestFailsAndCancels`, `inReceiveSubscribe`, `inReceiveNext`, `inDequeueToStage`, `inCompleteUpstream`, `inCancelDownstream`, `outRequestAny`, `outRequestNonPositive`, `outDeliverNext`, `outCompleteUpstream`, `outCancelDownstream` | `idle`（④モデル終端の stutter 補助。Quint/Apalache が検証） |
+| `port_protocol.qnt` | `atMostOneActivePhase`, `noPushWithoutPull`, `noPushDeliveredAfterCancel`, `pendingPushDeliveredBeforeClose`, `terminalSignalAtMostOnce`, `failedFlagRequiresOutClosed`, `pullIn`, `deliverPull`, `pushOut`, `deliverPush`, `completeOut`, `failOut`, `cancelIn`, `deliverCancel`, `deliverCompleteOrFail`, `dropStaleClosedEvent` | `idle` (Category 4: terminal model stutter helper; verified by Quint/Apalache) |
+| `stage_lifecycle.qnt` | `noFinalizationWhilePortsOpenOrKeepGoing`, `failStageMarksOutClosed`, `closeInPort`, `closeOutPort`, `enableKeepGoing`, `disableKeepGoing`, `completeStageAction`, `failStageAction` | `preStartAtMostOnce`, `postStopAtMostOnce`, `postStopRequiresPreStart`, `noHandlerBeforeStartOrAfterStop`, `preStartStage`, `finalizeStageAction`, `idle` (Category 1: stage lifetime and mutable handler-table ordering inside `GraphInterpreter`; verified by Quint/Apalache + stage 1B MBT) |
+| `virtual_publisher.qnt` | None (all state transitions involve cross-thread lock or atomic CAS and timer-driven race resolution) | `atMostOneRealSubscriber`, `noRealSubscriberAfterCancelTimeout`, `realSubscriberRequiresPublisher`, `inertAfterRealSubscription`, `userSubscribeFirst`, `userSubscribeAfterRegister`, `userSubscribeRejected`, `registerPublisherFirst`, `registerPublisherAfterSubscribe`, `timeoutCancelEmpty`, `timeoutCancelWithPublisher`, `timeoutWarn`, `idle` (Category 1: concurrent races across island thread, user thread, and scheduler timer with closed-interval lock / CAS ordering; verified by Quint/Apalache + stage 1B MBT) |
+| `boundary_demand.qnt` | `inputBufferNeverOverruns`, `inputRequestedMatchesBufferBudget`, `outputNoDeliveryWithoutDemand`, `outputDemandWithinBounds`, `outputNoDeliveryAfterCancel`, `outputNonPositiveRequestFailsAndCancels`, `inReceiveSubscribe`, `inReceiveNext`, `inDequeueToStage`, `inCompleteUpstream`, `inCancelDownstream`, `outRequestAny`, `outRequestNonPositive`, `outDeliverNext`, `outCompleteUpstream`, `outCancelDownstream` | `idle` (Category 4: terminal model stutter helper; verified by Quint/Apalache) |
