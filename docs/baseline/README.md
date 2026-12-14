@@ -1,116 +1,89 @@
-# docs/baseline — 移植の原典にする Pekko の基準
+# docs/baseline: Apache Pekko Baseline for Porting
 
-## 現行の基準
+English | [日本語](README.ja.md)
 
-| 項目 | 値 |
+## Current baseline
+
+| Field | Value |
 |:---|:---|
-| 正のタグ | Apache Pekko **v2.0.0** |
-| タグが指す commit | `9fbd2283b1cf701c90a1223bf621942c191db61f` |
-| タグ object | `879512455865e4a81433c8c96fd11c2b95c5bd7d`（注釈付きタグ） |
-| 決定日 | 2026-11-25 |
-| 決定 | オーナー決定。新しい移植は Apache Pekko v2.0.0 を正とする |
-| 機械が読む正 | `tools/pekko-source/pekko-baseline.env` |
+| Authoritative tag | Apache Pekko **v2.0.0** |
+| Target commit | `9fbd2283b1cf701c90a1223bf621942c191db61f` |
+| Tag object | `879512455865e4a81433c8c96fd11c2b95c5bd7d` (annotated tag) |
+| Decision date | 2026-11-25 |
+| Decision | Owner decision: all new porting uses Apache Pekko v2.0.0 as the source of truth |
+| Machine-readable source | `tools/pekko-source/pekko-baseline.env` |
 
-タグと commit は、2026-11-25 に `git ls-remote --tags https://github.com/apache/pekko` で
-確かめた。公式タグのうち最新の安定版は v2.0.0 である（v2.0.0 より新しいタグは
-`v2.1.0-M0` だけで、マイルストーンなので除く）。
+The tag and commit were verified on 2026-11-25 via `git ls-remote --tags https://github.com/apache/pekko`. Among official tags, v2.0.0 is the latest stable release (`v2.1.0-M0` is newer but excluded as a milestone).
 
-原典は `tools/pekko-source/prepare_pekko_source.sh` が作業ツリー直下の `pekko/` に用意する。
-基準ファイルのタグで clone し、HEAD が基準 commit と一致しなければ失敗する。過去の基準の
-`pekko/` が残った作業ツリーや、基準 commit の上に変更（追跡ファイルの変更、無視されない
-未追跡ファイル、assume-unchanged / skip-worktree の印）がある `pekko/` では、消さずに失敗する
-（旧原典や手を加えた原典のまま run を再開させない。利用者の変更は自動で消さない）。
-git の検査自体が失敗した（壊れた index など）ときも、変更なしとは見なさず、消さずに失敗する。
+`tools/pekko-source/prepare_pekko_source.sh` prepares the upstream source in `pekko/` at the repository root. It clones at the baseline tag and fails if `HEAD` does not match the baseline commit. If `pekko/` contains an older baseline checkout or local modifications (tracked changes, non-ignored untracked files, or `assume-unchanged` / `skip-worktree` flags), the script fails without deleting anything so runs never resume against stale or edited sources and user edits are never discarded automatically. If the Git check itself fails (for example, a corrupted index), it also fails without deleting anything.
 
-原典を読むステップ（triage、port-test、verify_red、record-already-green、ledger-update）は、
-同じ場所（`PEKKO_ORIGINAL_ROOT`、無ければ `pekko/`）を同じ検査（`pekko_baseline.source_tag`）に
-通してから使う。verify_red は判定結果に出所（タグ、commit、原典の場所）を書き、record-already-green は
-出所が欠けた・不正な・今の原典と一致しない結果を拒否して verify_red のやり直しを求める。
-record-already-green が拒否したら、ワークフローは ledger-update へ進まず止まる。
+Every step that reads upstream sources (`triage`, `port-test`, `verify_red`, `record-already-green`, `ledger-update`) checks the same location (`PEKKO_ORIGINAL_ROOT`, or `pekko/` by default) through `pekko_baseline.source_tag`. `verify_red` records provenance (tag, commit, source location) in its verdict; `record-already-green` rejects verdicts with missing, invalid, or mismatched provenance and requires re-running `verify_red`. When `record-already-green` rejects a verdict, the workflow halts before `ledger-update`.
 
-## 過去の基準（履歴）
+## Historical baselines
 
-| タグ | commit | 期間 | 記録 |
+| Tag | Commit | Period | Record |
 |:---|:---|:---|:---|
-| v1.7.1 | `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` | 2026-11-11〜2026-11-25 | `pekko-v1.7.1/`（凍結スナップショット） |
+| `v1.7.1` | `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` | 2026-11-11 to 2026-11-25 | `pekko-v1.7.1/` (frozen snapshot) |
 
-- `pekko-v1.7.1/` は凍結物で、書き換えない。台帳 `ledger/nodes.yaml` の種と、TestKit 能力の
-  語彙（`supplement-recount.md` §2）の出典である
-- v1.7.1 の期間に green や do_not_port になったノードは、台帳の `verified_against: v1.7.1` で
-  見分けられる。移植済みの Rust テストの冒頭にある出典（`Pekko v1.7.1: ...`）、`docs/goals/` の
-  ゴール文書、過去の PR の検証結果も、v1.7.1 での照合の記録として残す。v2.0.0 との照合を
-  済ませていないものを v2.0.0 と書き換えない
-- 各ノードの v2.0.0 との照合と、その結果による `verified_against` の更新は、この切り替えとは
-  別の作業で行う
+- `pekko-v1.7.1/` is frozen and must not be edited. It is the seed of `ledger/nodes.yaml` and the source of the TestKit capability vocabulary ([supplement-recount.md](pekko-v1.7.1/supplement-recount.md) section 2).
+- Nodes marked `green` or `do_not_port` during the v1.7.1 period are identified by `verified_against: v1.7.1` in the ledger. Source citations at the top of ported Rust tests (`Pekko v1.7.1: ...`), goal documents under `docs/goals/`, and historical PR verification logs remain as v1.7.1 records. Do not rewrite them to `v2.0.0` until re-verified against v2.0.0.
+- Re-verifying individual nodes against v2.0.0 and updating `verified_against` happens separately from the baseline switch.
 
-## 現役の経路と履歴の区別
+## Active paths versus historical records
 
-現役の経路は、`.takt/`、`.github/workflows/`、`tools/pekko-source/`、`ledger/tools/`、
-`ledger/README.md`、`ledger/capabilities.yaml`、`.gitignore` である。ここに過去の基準の
-タグと commit が残っていないことを、次のコマンドで確かめる（CI でも実行する）。
+Active paths are `legacy-workflow/`, `.github/workflows/`, `tools/pekko-source/`, `ledger/tools/`, `ledger/README.md`, `ledger/capabilities.yaml`, and `.gitignore`. Verify that no historical baseline tags or commits remain in active paths (also enforced in CI):
 
 ```sh
 python3 ledger/tools/pekko_baseline.py check-refs
 ```
 
-凍結スナップショットのディレクトリ（`docs/baseline/pekko-v1.7.1/`）を指すパスは、履歴への
-参照なので許す。凍結した v1.7.1 の baseline を読むための道具（`ledger/tools/convert_baseline.py`、
-`ledger/tools/recount_supplement.py`）と基準ファイル自身も対象外である。`docs/goals/`、
-`docs/decisions/`、`crates/` の過去の記録は履歴として扱い、検査しない。走査するのは git が扱う
-ファイル（追跡済みと、無視されない未追跡）だけで、`.takt/runs/` など git が無視する過去の run の
-記録は読まない。
+References to the frozen snapshot directory (`docs/baseline/pekko-v1.7.1/`) are allowed as historical citations. Tools that read the frozen v1.7.1 baseline (`ledger/tools/convert_baseline.py`, `ledger/tools/recount_supplement.py`) and the baseline environment file itself are exempt. Historical records in `docs/goals/`, `docs/decisions/`, and `crates/` are not checked. Only Git-visible files (tracked and non-ignored untracked files) are scanned; ignored run logs such as `.fraktor-state/runs/` are skipped.
 
-## 照合の状態を見る
+## Inspecting verification status
 
 ```sh
-# 現行の原典が基準タグか（基準タグを 1 行で出す。違えば終了コード 1）
+# Check whether the current upstream checkout matches the baseline tag (prints tag; exits 1 on mismatch)
 python3 ledger/tools/pekko_baseline.py source-tag
 
-# 原典でパスが変わったノード・削除されたノードの根拠表と台帳の整合、旧 id の参照 0 件
+# Check consistency between relocation/deletion table and ledger, with 0 stale ID references
 uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check
 
-# 台帳の照合済みタグの検査と集計。現行タグで未照合のノードの一覧と、
-# 現行の原典にファイルが無いノードの件数も出す
+# Audit verified_against tags, list nodes unverified against the current tag,
+# and count nodes whose files are missing from the current upstream tree
 uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger \
   --ledger ledger/nodes.yaml --pekko pekko --list-unverified
 ```
 
-未照合のノードをどう減らすかは、2 つの記録が持つ。
+Two records track how unverified nodes were resolved:
 
-- `v2.0.0-reverification.md`：判定済み 175 ノードの v2.0.0 再照合（1 ノード 1 行の根拠。台帳の
-  `verified_against` を v2.0.0 に揃えた）
-- `v2.0.0-missing-unported.md`：v2.0.0 の原典にファイルが無い 23 ノード（移動 9・原典で削除 14）。
-  2026-11-25 の決定で、原典で削除の 14 件は `do_not_port`、移動 8 件は `id` を v2.0.0 のパスへ
-  付け替え、移動（ケースのみ）の 1 件は後継のケースを移植するときに記録する。旧 id と新 id の
-  対応、削除コミット、確認日は根拠表 `v2.0.0-port-targets.tsv` にある
+- [v2.0.0-reverification.md](v2.0.0-reverification.md): one-line-per-node re-verification of 175 decided nodes against v2.0.0, aligning `verified_against` to `v2.0.0` in the ledger.
+- [v2.0.0-missing-unported.md](v2.0.0-missing-unported.md): 23 nodes whose files do not exist in v2.0.0 (9 relocated, 14 deleted upstream). Per the 2026-11-25 decision, the 14 deleted nodes are `do_not_port`, 8 relocated nodes had their `id` updated to v2.0.0 paths, and 1 case-only relocation is recorded when porting its successor. Old-to-new ID mappings, deletion commits, and check dates live in `v2.0.0-port-targets.tsv`.
 
-v2.0.0 で原典に新しく入ったテストで、台帳にノードが無いものは `v2.0.0-new-docs-tests.md` が
-記録を持つ（`docs/src/test` の 10 ファイル。`docs` モジュールなので、すべて `do_not_port`）。
+New upstream v2.0.0 tests absent from the ledger are recorded in [v2.0.0-new-docs-tests.md](v2.0.0-new-docs-tests.md) (10 files under `docs/src/test`, all `do_not_port` as part of the `docs` module).
 
-- 台帳で `verified_against: v2.0.0` なのに、上の 3 報告書の表に載っていない id（未記載）は、
-  `uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py list-undocumented` が標準出力に出す。
-  一覧のファイルは作らない（#1416。台帳から全部導けるので、置くとノードを照合する PR が毎回同じ一覧に
-  行を足して競合する）。前に置いていた `v2.0.0-undocumented-nodes.tsv` は #1747 で消した。
-  今の未記載は `list-undocumented` で見る。件数は `check` の 1 行目にも出る。報告書の行と台帳が 1 対 1 かは `report_ledger_1to1.py check` が
-  CI で見る
+- Nodes marked `verified_against: v2.0.0` in the ledger that do not appear in the three reports above (undocumented IDs) are printed to stdout by `uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py list-undocumented`. No checked-in list file is kept (#1416), because the list is derived directly from the ledger and a shared file caused merge conflicts on every verification PR. The previous `v2.0.0-undocumented-nodes.tsv` was removed in #1747. Use `list-undocumented` to inspect current entries; the count also appears on line 1 of `check`. CI runs `report_ledger_1to1.py check` to enforce 1:1 correspondence between report rows and the ledger.
 
-## 基準を変えるとき
+## Machine-coupled files excluded from pure-Markdown localization
 
-1. `tools/pekko-source/pekko-baseline.env` の現行タグ・commit・タグ object・決定日を書き換え、
-   それまでの現行タグを `PEKKO_HISTORICAL_BASELINES` に足す（`<タグ>:<commit>` をカンマで
-   区切る。空白で区切ると、シェルが 2 項目目をコマンドとして実行する）
-2. この README の表に決定を記録する
-3. `pekko_baseline.py check-refs` と `check-ledger` が通ることを確かめる
-4. 旧い基準の報告書・未記載の一覧と、それを検査する `ledger/tools/report_ledger_1to1.py`（回帰テストも）は、
-   その基準の記録として凍結し、過去のタグを書いてよい道具（`pekko_baseline.py` の `HISTORY_TOOLS`）に移す
+Four files in `docs/baseline/` are directly coupled to `ledger/tools/` generation or parsing and remain in Japanese under the pure-Markdown localization pass (#201). Localizing them requires a dedicated follow-up PR that updates `ledger/tools/` under CI review:
 
-## 既知の制限
+- [v2.0.0-spec-port-gaps.md](v2.0.0-spec-port-gaps.md): auto-generated weekly by `ledger/tools/spec_port_gaps.py` and strictly guarded by `ledger/tools/spec_port_gaps_guard.py`.
+- [v2.0.0-reverification.md](v2.0.0-reverification.md), [v2.0.0-missing-unported.md](v2.0.0-missing-unported.md), and [v2.0.0-new-docs-tests.md](v2.0.0-new-docs-tests.md): parsed directly by `ledger/tools/report_ledger_1to1.py`, which matches hardcoded Japanese H1 regexes and Japanese table column headers.
 
-null タグの9行は、見出しの件数と行を同時に変えると、逆向きの変更を検出できない。
+## Changing the baseline
 
-- 規則の書き方が重なっている：RULES[1] の文言は「全 id が台帳にあり、照合タグが一致」だが、台帳に無い id を報告するのは検査4だけで、検査1は照合タグだけを見る。
-- 使われていない category がある：CATEGORIES の `other` を Classifier が返す経路はなく、テストで使っているだけである。
-- 照合タグの列が無い2報告書（missing-unported と new-docs-tests）は台帳の id の存在だけを見て、対象ノードが報告書から漏れる逆向きの変更を検出できない。
-- YAML 構文エラーや台帳ファイルの欠落はトレースバックで落ちる：終了コードは1で CI は止まるが、メッセージは整っていない。
-- どの行も `|` で始まらない表は黙って読み飛ばされる。宣言件数と未記載の一覧を読み飛ばしに合わせて両方書き換えると、検査3と検査5の両方が通る。どちらか一方だけの書き換えは、検査3か検査5で検出される。
-- 節の見出しにある件数（「表（173 行）」など）は照合していない：見るのは報告書冒頭の件数だけである。
+1. Update the current tag, commit, tag object, and decision date in `tools/pekko-source/pekko-baseline.env`, and append the previous tag to `PEKKO_HISTORICAL_BASELINES` as comma-separated `<tag>:<commit>` entries (do not use spaces, or the shell executes the second token as a command).
+2. Record the decision in the table in this README.
+3. Confirm that `pekko_baseline.py check-refs` and `check-ledger` pass.
+4. Freeze the old baseline's reports, undocumented-node records, and `ledger/tools/report_ledger_1to1.py` (with its regression tests) as historical artifacts and add them to `HISTORY_TOOLS` in `pekko_baseline.py`.
+
+## Known limitations
+
+For the 9 rows with null tags, changing both the declared count in the heading and the table rows together prevents detecting reverse changes.
+
+- Overlapping rule descriptions: `RULES[1]` states that all IDs exist in the ledger and match `verified_against`, but only check 4 reports missing IDs while check 1 inspects tags only.
+- Unused category: `Classifier` never returns `other` from `CATEGORIES`; it is exercised only in tests.
+- The two reports without a `verified_against` column (`v2.0.0-missing-unported.md` and `v2.0.0-new-docs-tests.md`) check only ID existence in the ledger and cannot detect a reverse change that drops a target node from the report.
+- YAML syntax errors or missing ledger files fail with raw tracebacks (exiting 1 to stop CI, but without formatted diagnostics).
+- Tables where no line starts with `|` are silently skipped. Editing both the declared count and undocumented list to match skipped tables passes checks 3 and 5; editing only one is caught by check 3 or check 5.
+- Counts in section headings (such as table row totals) are not validated; only the declared count in the document H1 is checked.

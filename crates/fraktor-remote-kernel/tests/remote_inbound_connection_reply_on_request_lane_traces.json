@@ -1,0 +1,3 @@
+{
+"bugReplyOnRequestLaneTest":[{"action":"init","conn":{"closed":false,"delivered":0,"dropped":0,"peerKnown":false,"replies":[]}},{"action":"receiveHandshakeWith(ordinaryStream, false)","conn":{"closed":false,"delivered":0,"dropped":0,"peerKnown":true,"replies":[2]}}]
+}

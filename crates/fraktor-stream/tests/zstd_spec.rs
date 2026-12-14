@@ -46,6 +46,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   io::IllegalArgumentError,
   operators::FlowStage,
+  traversal::NotUsed,
 };
 use fraktor_stream_port::{
   IoErrorKind, PortIoError, ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress,
@@ -65,15 +66,15 @@ impl<const AUTO_FLUSH: bool> ZstdCodec<AUTO_FLUSH> {
     Box::new(ZstdCompressor::with_defaults(&ZstdCodecFactory).expect("compressor"))
   }
 
-  fn encoder_flow() -> Box<dyn FlowStage> {
+  fn encoder_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Compression::zstd_with_settings(&ZstdCompressionSettings::new().with_auto_flush(AUTO_FLUSH))
   }
 
-  fn decoder_flow(max_bytes_per_chunk: i32) -> Box<dyn FlowStage> {
+  fn decoder_flow(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Compression::zstd_decompress(max_bytes_per_chunk)
   }
 
-  fn default_decoder_flow() -> Box<dyn FlowStage> {
+  fn default_decoder_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::decoder_flow(Compression::ZSTD_DECOMPRESS_MAX_BLOCK_SIZE)
   }
 
@@ -98,7 +99,7 @@ fn bytes_of(bytes: &[u8]) -> ByteString {
   ByteString::from_array(bytes, 0, bytes.len())
 }
 
-fn run_flow(input: Vec<ByteString>, flow: Box<dyn FlowStage>) -> Result<ByteString, StreamError> {
+fn run_flow(input: Vec<ByteString>, flow: Arc<dyn FlowStage<Mat = NotUsed>>) -> Result<ByteString, StreamError> {
   LinearStreamProbe::<ByteString, ByteString>::from_elements(input, vec![flow])
     .run_to_seq()
     .map(|parts| parts.iter().fold(ByteString::empty(), |all, part| all.concat(part)))

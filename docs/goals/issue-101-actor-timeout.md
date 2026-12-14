@@ -82,7 +82,7 @@ fixture は `FraktorSpec::test_kit_settings()` の `dilated` を通して200 ms�
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0f` | 0 | 2ノード、green 2、完了 |
 | `git diff --check` | 0 | 差分の空白エラーなし |
 
-needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否されて各 exit 2となった後、`UV_CACHE_DIR=.takt/issue101-uv-cache` を設定して再実行した。上表は再実行の結果であり、台帳・検証ロジックは変更していない。
+needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否されて各 exit 2となった後、`UV_CACHE_DIR=.fraktor-state/issue101-uv-cache` を設定して再実行した。上表は再実行の結果であり、台帳・検証ロジックは変更していない。
 
 対象2件は actor 回帰に含まれるため重複加算しない。補助プローブ、needs、rollup も原典件数に加算しない。対象台帳1ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/actor_timeout_spec.rs`、`goal: G0issue101` は実測と一致したため保持した。対象外ノードと能力定義も変更していない。
 

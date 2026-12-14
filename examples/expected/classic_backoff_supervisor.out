@@ -1,0 +1,11 @@
+[backoff-stop] echo: hello
+[backoff-stop] child present before 3s: false
+[backoff-stop] new child present by 3.6s: true
+[backoff-stop] echo after restart: after stop
+[backoff-fail] child present before 3s: false
+[backoff-fail] new child present by 3.6s: true
+[backoff-fail] echo after restart: after failure
+[backoff-custom-stop] restart count before manual reset: 1
+[backoff-custom-stop] restart count after manual reset: 0
+[backoff-custom-fail] restart count after restart: 1
+[backoff-custom-fail] restart count after 10s auto reset: 0

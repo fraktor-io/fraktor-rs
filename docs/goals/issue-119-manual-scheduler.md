@@ -94,7 +94,7 @@ G0a〜G0f の check_needs と rollup も各々 exit 0 を確認した。
 | `uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal GOAL` | G0issue119・G0a〜G0fすべてexit 0 |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal GOAL` | 同7ゴールすべてexit 0 |
 
-元出力・コマンド・終了コード・SHAは、この作業ツリー内の `.takt/issue-119-evidence/phase2/fix-1/` の各 `.log`・`.json` に保存した。指定された別checkoutの証跡ディレクトリはプロジェクト外編集禁止のため変更せず、以前の実測を保持している。台帳検査の初回はuvの既定キャッシュへの書込み制限でexit 2となったため、`*-initial.log`・`*-initial.json`を保持し、`UV_CACHE_DIR=.takt/issue-119-evidence/uv-cache`で全件再実行した。
+元出力・コマンド・終了コード・SHAは、この作業ツリー内の `.fraktor-state/issue-119-evidence/phase2/fix-1/` の各 `.log`・`.json` に保存した。指定された別checkoutの証跡ディレクトリはプロジェクト外編集禁止のため変更せず、以前の実測を保持している。台帳検査の初回はuvの既定キャッシュへの書込み制限でexit 2となったため、`*-initial.log`・`*-initial.json`を保持し、`UV_CACHE_DIR=.fraktor-state/issue-119-evidence/uv-cache`で全件再実行した。
 
 修正前の `before.log` は13件中3件失敗（exit 101）。後続反復のoverflowで1回の部分実行と時計更新が残り、最初の反復の拒否後・callback panic後の正常前進も再入扱いで拒否された。修正後は同条件を含む13件が成功した。初回実装の補助10件成功は上の履歴として保持し、今回の成功件数へ書き換えていない。
 

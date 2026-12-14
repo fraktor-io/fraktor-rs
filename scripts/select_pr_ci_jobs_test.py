@@ -214,7 +214,7 @@ class DocsOnlyTests(unittest.TestCase):
             ["README.md"],
             ["docs/design/ci-md-only-skip-design.md", "README.ja.md"],
             ["tools/syn-check/README.md"],
-            ["scripts/issue-263/README.md", "benchmarks/actor-compare/README.md", ".takt/facets/x.md"],
+            ["scripts/issue-263/README.md", "benchmarks/actor-compare/README.md", "docs/guides/coding-rules.md"],
         ):
             self.assertTrue(mod.docs_only("pull_request", paths), paths)
             self.assertEqual(mod.select_pr_ci_jobs("pull_request", paths), ALL_FALSE, paths)

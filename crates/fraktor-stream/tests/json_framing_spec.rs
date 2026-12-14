@@ -19,6 +19,8 @@
 
 extern crate fraktor_actor;
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::JsonFraming;
 use fraktor_stream_kernel::kernel::{
@@ -26,6 +28,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   framing::{FramingError, JsonObjectParser, PartialObjectError},
   operators::{FlowStage, MapStage},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -44,8 +47,8 @@ fn bytes(text: &str) -> ByteString {
   ByteString::from_string(text)
 }
 
-fn scanner_to_strings(maximum: i32) -> Vec<Box<dyn FlowStage>> {
-  vec![JsonFraming::object_scanner(maximum), Box::new(MapStage::new(|json: ByteString| json.decode_string()))]
+fn scanner_to_strings(maximum: i32) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
+  vec![JsonFraming::object_scanner(maximum), Arc::new(MapStage::new(|json: ByteString| json.decode_string()))]
 }
 
 fn run(input: Vec<ByteString>, maximum: i32) -> Result<Vec<String>, StreamError> {

@@ -26,6 +26,7 @@ extern crate fraktor_actor;
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs::read_to_string,
+  sync::Arc,
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
@@ -37,6 +38,7 @@ use fraktor_stream_kernel::kernel::{
   },
   io::ByteStringParserStage,
   operators::FlowStage,
+  traversal::NotUsed,
 };
 use fraktor_stream_port::{DeflateCodecFactoryPort, DeflateFlush, IoErrorKind};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -77,34 +79,35 @@ fn dependency_closure(root: &str) -> BTreeSet<String> {
   seen
 }
 
-fn round_trip(encoder: Box<dyn FlowStage>, decoder: Box<dyn FlowStage>) -> String {
+fn round_trip(encoder: Arc<dyn FlowStage<Mat = NotUsed>>, decoder: Arc<dyn FlowStage<Mat = NotUsed>>) -> String {
   let input = vec![ByteString::from_string("hello")];
   let chunks = LinearStreamProbe::<ByteString, ByteString>::from_elements(input, vec![encoder, decoder]).run_to_seq();
   chunks.unwrap().iter().fold(ByteString::empty(), |all, chunk| all.concat(chunk)).decode_string()
 }
 
-fn gzip_flow() -> Box<dyn FlowStage> {
-  Box::new(CompressorStage::new(
+fn gzip_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(CompressorStage::new(
     || Ok(Box::new(GzipCompressor::new(&MinizDeflateCodecFactory, BEST_COMPRESSION)?) as Box<dyn Compressor>),
     true,
   ))
 }
 
-fn deflate_flow() -> Box<dyn FlowStage> {
-  Box::new(CompressorStage::new(
+fn deflate_flow() -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(CompressorStage::new(
     || Ok(Box::new(DeflateCompressor::new(&MinizDeflateCodecFactory, BEST_COMPRESSION, false)?) as Box<dyn Compressor>),
     true,
   ))
 }
 
-fn inflate_flow(max_bytes_per_chunk: usize, gzip: bool) -> Box<dyn FlowStage> {
-  let inflater = MinizDeflateCodecFactory.new_inflater(gzip);
-  let step = if gzip {
-    InflateDecoderStep::gzip(inflater, max_bytes_per_chunk)
-  } else {
-    InflateDecoderStep::deflate(inflater, max_bytes_per_chunk)
-  };
-  Box::new(ByteStringParserStage::new(step))
+fn inflate_flow(max_bytes_per_chunk: usize, gzip: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(ByteStringParserStage::new(move || {
+    let inflater = MinizDeflateCodecFactory.new_inflater(gzip);
+    if gzip {
+      InflateDecoderStep::gzip(inflater, max_bytes_per_chunk)
+    } else {
+      InflateDecoderStep::deflate(inflater, max_bytes_per_chunk)
+    }
+  }))
 }
 
 #[test]

@@ -2,7 +2,7 @@
 """already_green の判定結果を台帳へ機械的に記録する（TAKT の system step から呼ばれる）。
 
 verify_red は already_green のとき台帳を書き換えず、判定結果（node / original_cases /
-passed / excluded / reason）を `.takt/already-green-result.json` へ書く。本スクリプトは
+passed / excluded / reason）を `.fraktor-state/already-green-result.json` へ書く。本スクリプトは
 その JSON を読み、classification が already_green のときだけ、対象ノードに
 status: green・cases の実数・triage.reason（already_green: ...）と、照合に使った原典の基準タグ
 （verified_against。pekko/ の HEAD が現行の基準 commit のときだけ）を書く。それ以外の

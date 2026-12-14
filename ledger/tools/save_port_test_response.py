@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""port-test の応答 3 行を `.takt/port-test-response.txt` へ保存する（TAKT の system step から呼ばれる）。
+"""port-test の応答 3 行を `.fraktor-state/port-test-response.txt` へ保存する。
 
-`port-test` は agent step で、作業フェーズの応答に `node`／`crate`／`test_file`
-の 3 行を定める（`.takt/facets/instructions/fraktor-port-test.md`）。その応答は
-環境変数 TAKT_PREVIOUS_RESPONSE_FILE のファイルとして渡る。`verify_green` は
-`--response .takt/port-test-response.txt` を読むため、この工程が 3 行を転記する。
+`port-test` の応答に含まれる `node`／`crate`／`test_file` の 3 行を読み取り、
+`verify_green` が `--response .fraktor-state/port-test-response.txt` から読めるよう転記する。
 指示文への書き出し依頼だけでは、workflow の実行で生成を保証できない。
 
 3 行が揃わない場合は保存せずに失敗する。古い内容を残すと、`verify_green` が
@@ -22,7 +20,7 @@ import os
 import re
 
 RESPONSE_KEYS = ("node", "crate", "test_file")
-TARGET = os.path.join(".takt", "port-test-response.txt")
+TARGET = os.path.join(".fraktor-state", "port-test-response.txt")
 
 
 def read_response(path: str) -> dict:

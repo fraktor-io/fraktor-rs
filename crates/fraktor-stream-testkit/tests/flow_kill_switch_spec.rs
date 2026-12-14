@@ -36,12 +36,13 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet},
+  graph_ops::{FlowShape, GraphDsl, GraphStage, Inlet, Merge, Outlet, StageRef, TypedFlow},
   operators::{FlowStage, OnCompleteSink, RecoverStage},
-  shape::InletId,
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::{GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent, LinearStreamProbe};
 
 const LIMIT: usize = 10_000;
 
@@ -64,17 +65,34 @@ fn assert_te(error: &StreamError, message: &str) {
   assert_eq!(error.downcast_ref::<Te>().map(|te| te.0), Some(message), "unexpected error {error}");
 }
 
-fn manual<T: fmt::Debug + PartialEq + Send + 'static>(operators: Vec<Box<dyn FlowStage>>) -> LinearStreamProbe<T, T> {
+struct DiscardMat<F>(F);
+
+impl<F: FlowStage> FlowStage for DiscardMat<F> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (logic, _) = self.0.create_logic_and_materialized_value(in_conn, out_conn, cx)?;
+    Ok((logic, NotUsed))
+  }
+}
+
+fn manual<T: fmt::Debug + PartialEq + Send + 'static>(
+  operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+) -> LinearStreamProbe<T, T> {
   LinearStreamProbe::manual(operators, &Attributes::none())
 }
 
-fn single() -> (Box<dyn FlowStage>, UniqueKillSwitch) {
-  let (flow, switch) = KillSwitches::single::<i32>();
-  (Box::new(flow), switch)
+fn single_probe() -> (LinearStreamProbe<i32, i32>, UniqueKillSwitch) {
+  LinearStreamProbe::manual_flow(&KillSwitches::single::<i32>(), &Attributes::none())
 }
 
-fn shared_flow<T: Send + 'static>(switch: &SharedKillSwitch) -> Box<dyn FlowStage> {
-  Box::new(switch.flow::<T>())
+fn shared_flow<T: Send + 'static>(switch: &SharedKillSwitch) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(DiscardMat(switch.flow::<T>()))
 }
 
 /// `Sink.ignore` with its materialized `Future[Done]` observed as an outcome slot.
@@ -84,8 +102,7 @@ type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 #[test]
 fn unique_kill_switch_must_stop_a_stream_if_requested() {
-  let (flow, switch) = single();
-  let mut probe = manual::<i32>(vec![flow]);
+  let (mut probe, switch) = single_probe();
   probe.request(1).send_next(1).expect_next(1);
 
   switch.shutdown();
@@ -95,8 +112,7 @@ fn unique_kill_switch_must_stop_a_stream_if_requested() {
 
 #[test]
 fn unique_kill_switch_must_fail_a_stream_if_requested() {
-  let (flow, switch) = single();
-  let mut probe = manual::<i32>(vec![flow]);
+  let (mut probe, switch) = single_probe();
   probe.request(1).send_next(1).expect_next(1);
 
   switch.abort(te("Abort"));
@@ -106,24 +122,45 @@ fn unique_kill_switch_must_fail_a_stream_if_requested() {
 
 #[test]
 fn unique_kill_switch_must_work_if_used_multiple_times_in_a_flow() {
-  let (flow1, switch1) = single();
-  let (flow2, switch2) = single();
-  let recover: Box<dyn FlowStage> = Box::new(RecoverStage::<i32>::new(|error| error.downcast_ref::<Te>().map(|_| -1)));
-  let mut probe = manual::<i32>(vec![flow1, recover, flow2]);
-  probe.request(1).send_next(1).expect_next(1);
+  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  let src = b.add(GraphSourceProbe::<i32>::new("src", events.clone()));
+  let single_blueprint = StageRef::from(TypedFlow::new(KillSwitches::single::<i32>()));
+  let (ks1, sw1) = b.add_mat::<TypedFlow<_>>(single_blueprint.clone());
+  let recover = b.add(TypedFlow::new(RecoverStage::<i32>::new(|error| error.downcast_ref::<Te>().map(|_| -1))));
+  let (ks2, sw2) = b.add_mat::<TypedFlow<_>>(single_blueprint);
+  let sink = b.add(GraphSinkProbe::<i32>::new("sink", events.clone()));
+  b.connect(src, ks1.inlet()).unwrap();
+  b.connect(ks1.outlet(), recover.inlet()).unwrap();
+  b.connect(recover.outlet(), ks2.inlet()).unwrap();
+  b.connect(ks2.outlet(), sink).unwrap();
+  let both = b.combine(sw1, sw2, |s1, s2| (s1, s2)).unwrap();
+  let (mut interpreter, (switch1, switch2)) = b.build(both).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+
+  interpreter.with_stage_context(sink.stage(), |cx| cx.pull(InletId::new(0)).unwrap());
+  interpreter.execute(LIMIT);
+  interpreter.with_stage_context(src.stage(), |cx| cx.push(OutletId::new(0), 1_i32).unwrap());
+  interpreter.execute(LIMIT);
+  assert!(events.lock().unwrap().contains(&InterpreterTestEvent::OnNext("sink".into(), "1".into())));
 
   switch1.abort(te("Abort"));
-  probe.expect_cancellation();
-  probe.request_next(-1);
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+  assert!(events.lock().unwrap().iter().any(|e| matches!(e, InterpreterTestEvent::Cancel(label, _) if label == "src")));
+
+  interpreter.with_stage_context(sink.stage(), |cx| cx.pull(InletId::new(0)).unwrap());
+  interpreter.execute(LIMIT);
+  assert!(events.lock().unwrap().contains(&InterpreterTestEvent::OnNext("sink".into(), "-1".into())));
 
   switch2.shutdown();
-  probe.expect_complete();
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+  assert!(events.lock().unwrap().contains(&InterpreterTestEvent::OnComplete("sink".into())));
 }
 
 #[test]
 fn unique_kill_switch_must_ignore_completion_after_already_completed() {
-  let (flow, switch) = single();
-  let mut probe = manual::<i32>(vec![flow]);
+  let (mut probe, switch) = single_probe();
 
   switch.shutdown();
   probe.expect_cancellation();
@@ -277,10 +314,9 @@ fn a_cloned_shared_kill_switch_stops_its_flow() {
   let sink = OnCompleteSink::<i32>::new(move |result| {
     *slot.lock().unwrap() = Some(result.map_err(|error| error.to_string()));
   });
-  let flow = switch.flow::<i32>();
+  let flow = shared_flow::<i32>(&switch);
   let shutdown_switch = switch.clone();
-  let mut probe =
-    LinearStreamProbe::<i32, i32>::manual_to_sink(vec![Box::new(flow)], Box::new(sink), &Attributes::none());
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(vec![flow], &sink, &Attributes::none());
 
   shutdown_switch.shutdown();
   probe.run_async_inputs();
@@ -326,6 +362,7 @@ impl OutHandler for SilentOut {
 }
 
 impl GraphStage for MaybeSource {
+  type Mat = NotUsed;
   type Shape = Outlet<i32>;
 
   fn inlet_count(&self) -> usize {
@@ -340,17 +377,23 @@ impl GraphStage for MaybeSource {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_out_handler(0, Box::new(SilentOut));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
 /// A flow stage added to a `GraphDsl`.
-struct Via(Box<dyn FlowStage>);
+struct Via(Arc<dyn FlowStage<Mat = NotUsed>>);
 
 impl GraphStage for Via {
+  type Mat = NotUsed;
   type Shape = FlowShape<i32, i32>;
 
   fn inlet_count(&self) -> usize {
@@ -365,8 +408,13 @@ impl GraphStage for Via {
     FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0))
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
-    self.0.create_logic(in_connections[0], out_connections[0], &Attributes::none())
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    self.0.create_logic_and_materialized_value(in_connections[0], out_connections[0], cx)
   }
 }
 
@@ -389,6 +437,7 @@ impl InHandler for CompletionIn {
 }
 
 impl GraphStage for CompletionSink {
+  type Mat = NotUsed;
   type Shape = Inlet<i32>;
 
   fn inlet_count(&self) -> usize {
@@ -403,11 +452,16 @@ impl GraphStage for CompletionSink {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
-    logic.set_in_handler(0, Box::new(CompletionIn(self.0)));
+    logic.set_in_handler(0, Box::new(CompletionIn(self.0.clone())));
     logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -427,7 +481,7 @@ fn shared_kill_switch_must_allow_using_multiple_kill_switch_in_one_graph() {
     b.connect(via.outlet(), merge.in_port(usize::from(switch == &switch2))).unwrap();
   }
   b.connect(merge.outlet(), sink).unwrap();
-  let mut interpreter = b.build().unwrap();
+  let (mut interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   interpreter.init();
   interpreter.execute(LIMIT);
   interpreter.run_async_inputs(usize::MAX, LIMIT);

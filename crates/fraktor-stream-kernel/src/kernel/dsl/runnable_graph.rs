@@ -14,34 +14,45 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Closed stream graph ready for materialization (`RunnableGraph`, `Graph.scala`).
+//! Reusable closed stream graph ready for materialization (`RunnableGraph`, `Graph.scala`).
 
 use alloc::{boxed::Box, string::String};
 
-use crate::kernel::{attributes::Attributes, materializer::StreamMaterializer};
+use crate::kernel::{attributes::Attributes, materializer::StreamMaterializer, sync::Arc};
 
-type RunnerFn<Mat> = Box<dyn FnOnce(&StreamMaterializer, &Attributes) -> Mat>;
+type BoxedRunnerFn<Mat> = Box<dyn Fn(&StreamMaterializer, &Attributes) -> Mat>;
+type RunnerFn<Mat> = Arc<dyn Fn(&StreamMaterializer, &Attributes) -> Mat>;
 
-/// A closed stream blueprint that produces `Mat` when run with a [`StreamMaterializer`].
+/// A reusable closed stream blueprint that produces `Mat` each time it is run with a
+/// [`StreamMaterializer`].
 pub struct RunnableGraph<Mat> {
   attributes: Attributes,
   runner: RunnerFn<Mat>,
 }
 
+impl<Mat> Clone for RunnableGraph<Mat> {
+  fn clone(&self) -> Self {
+    Self { attributes: self.attributes.clone(), runner: self.runner.clone() }
+  }
+}
+
 impl<Mat: 'static> RunnableGraph<Mat> {
-  /// Wraps a materialization closure into a `RunnableGraph`.
+  /// Wraps a reusable materialization closure into a `RunnableGraph`.
   #[must_use]
-  pub fn new(runner: impl FnOnce(&StreamMaterializer) -> Mat + 'static) -> Self {
-    Self { attributes: Attributes::none(), runner: Box::new(move |mat, _attrs| runner(mat)) }
+  pub fn new(runner: impl Fn(&StreamMaterializer) -> Mat + 'static) -> Self {
+    let runner: BoxedRunnerFn<Mat> = Box::new(move |mat, _attrs| runner(mat));
+    Self { attributes: Attributes::none(), runner: Arc::from(runner) }
   }
 
-  /// Wraps a materialization closure receiving effective [`Attributes`] into a `RunnableGraph`.
+  /// Wraps a reusable materialization closure receiving effective [`Attributes`] into a
+  /// `RunnableGraph`.
   #[must_use]
   pub fn with_attr_runner(
     attributes: Attributes,
-    runner: impl FnOnce(&StreamMaterializer, &Attributes) -> Mat + 'static,
+    runner: impl Fn(&StreamMaterializer, &Attributes) -> Mat + 'static,
   ) -> Self {
-    Self { attributes, runner: Box::new(runner) }
+    let runner: BoxedRunnerFn<Mat> = Box::new(runner);
+    Self { attributes, runner: Arc::from(runner) }
   }
 
   /// Returns the graph-level [`Attributes`].
@@ -79,15 +90,16 @@ impl<Mat: 'static> RunnableGraph<Mat> {
 
   /// Transforms the materialized value produced by this graph (`RunnableGraph.mapMaterializedValue`).
   #[must_use]
-  pub fn map_materialized_value<Mat2: 'static>(self, f: impl FnOnce(Mat) -> Mat2 + 'static) -> RunnableGraph<Mat2> {
+  pub fn map_materialized_value<Mat2: 'static>(self, f: impl Fn(Mat) -> Mat2 + 'static) -> RunnableGraph<Mat2> {
     let attributes = self.attributes;
     let runner = self.runner;
-    RunnableGraph { attributes, runner: Box::new(move |mat, attrs| f(runner(mat, attrs))) }
+    let mapped: BoxedRunnerFn<Mat2> = Box::new(move |mat, attrs| f(runner(mat, attrs)));
+    RunnableGraph { attributes, runner: Arc::from(mapped) }
   }
 
-  /// Materializes and runs this graph, returning its materialized value `Mat`.
+  /// Materializes and runs this graph, returning a fresh materialized value `Mat`.
   #[must_use]
-  pub fn run(self, materializer: &StreamMaterializer) -> Mat {
+  pub fn run(&self, materializer: &StreamMaterializer) -> Mat {
     let effective = materializer.default_attributes().and(&self.attributes);
     (self.runner)(materializer, &effective)
   }

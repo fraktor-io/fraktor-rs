@@ -25,9 +25,10 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{GraphDsl, GraphFlow, GraphFragment},
   interpreter::GraphInterpreter,
   shape::{InletId, OutletId},
+  stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::{
-  GraphSeqSink, GraphSinkProbe, GraphSourceProbe,
+  GraphSeqResult, GraphSeqSink, GraphSinkProbe, GraphSourceProbe,
   InterpreterTestEvent::{self, Cancel, OnComplete, OnError},
 };
 
@@ -39,7 +40,7 @@ const WRAPPED: usize = 1;
 
 struct CoupledGraph {
   graph: GraphInterpreter,
-  wrapped_sink: GraphSeqSink<i32>,
+  wrapped_sink: GraphSeqResult<i32>,
   source_events: [EventLog; 2],
   outer_sink_events: EventLog,
   sources: [usize; 2],
@@ -49,35 +50,37 @@ struct CoupledGraph {
 
 impl CoupledGraph {
   fn new() -> Self {
-    let wrapped_sink = GraphSeqSink::new();
-    let sink = {
-      let observation = wrapped_sink.clone();
-      GraphFragment::new(move |builder, _attrs| {
-        let port = builder.add(observation);
-        Ok((port, port.stage()))
-      })
-    };
+    let sink = GraphFragment::new(|builder| {
+      let (port, mat) = builder.add_mat(GraphSeqSink::new());
+      Ok((port, mat))
+    });
     let wrapped_source_events = EventLog::default();
     let source = {
       let events = wrapped_source_events.clone();
-      GraphFragment::new(move |builder, _attrs| {
-        let port = builder.add(GraphSourceProbe::<u32>::new("wrapped source", events));
-        Ok((port, (port.stage(), "source materialized")))
+      GraphFragment::new(move |builder| {
+        let port = builder.add(GraphSourceProbe::<u32>::new("wrapped source", events.clone()));
+        let empty = builder.not_used();
+        let mat = builder.map(empty, |_| "source materialized")?;
+        Ok((port, mat))
       })
     };
     let flow = GraphFlow::from_sink_and_source_coupled_mat(sink, source, |sink, source| (sink, source));
 
     let mut b = GraphDsl::new();
-    let (flow, (wrapped_sink_id, (wrapped_source_id, mat))) = flow.add_to(&mut b).unwrap();
+    let (flow, mat) = flow.add_to(&mut b).unwrap();
     let outer_source_events = EventLog::default();
     let outer_sink_events = EventLog::default();
     let from = b.add(GraphSourceProbe::new("outer source", outer_source_events.clone()));
     let to = b.add(GraphSinkProbe::new("outer sink", outer_sink_events.clone()));
     b.connect(from, flow.inlet()).unwrap();
     b.connect(flow.outlet(), to).unwrap();
-    let mut graph = b.build().unwrap();
+    let (mut graph, (wrapped_sink, mat)) = b.build(mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
     graph.init();
     graph.execute(LIMIT);
+    let wrapped_source_id = (0..from.stage()).find(|&i| graph.stage(i).label() == "wrapped source").expect("source");
+    let wrapped_sink_id = (0..from.stage())
+      .find(|&i| i != wrapped_source_id && graph.stage(i).has_in_handler(0) && !graph.stage(i).has_out_handler(0))
+      .expect("sink");
     Self {
       graph,
       wrapped_sink,

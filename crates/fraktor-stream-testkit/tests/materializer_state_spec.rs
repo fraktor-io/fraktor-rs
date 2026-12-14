@@ -53,7 +53,7 @@ fn stream_snapshots_track_live_materialized_source_until_completion() {
   let mat = StreamMaterializer::defaults();
   assert!(MaterializerState::stream_snapshots(&mat).is_empty());
 
-  let probe = Source::single(7).run_with(TestSink::probe(), &mat);
+  let probe = Source::single(7).run_with(&TestSink::probe(), &mat);
   probe.expect_subscription();
   assert_eq!(MaterializerState::stream_snapshots(&mat).len(), 1);
 

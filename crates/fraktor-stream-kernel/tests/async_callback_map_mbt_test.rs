@@ -209,12 +209,12 @@ impl MapHarness {
     };
     let (map_logic, status) = if op_mode == 1 {
       let stage = MapAsyncUnorderedStage::new(2, f).with_supervision_decider(decider);
-      let status = stage.status();
-      (stage.build_stage_logic(0, 1), Status::Unordered(status))
+      let (logic, status) = stage.build_stage_logic(0, 1);
+      (logic, Status::Unordered(status))
     } else {
       let stage = MapAsyncStage::new(2, f).with_supervision_decider(decider);
-      let status = stage.status();
-      (stage.build_stage_logic(0, 1), Status::Ordered(status))
+      let (logic, status) = stage.build_stage_logic(0, 1);
+      (logic, Status::Ordered(status))
     };
     let upstream: Arc<Mutex<Upstream>> = Arc::default();
     let downstream: Arc<Mutex<Downstream>> = Arc::default();

@@ -14,28 +14,39 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `Sink.foreach` (`Sink.scala`), completing a callback like its materialized `Future[Done]`.
+//! Reusable `Sink.foreach` (`Sink.scala:343-344`), materializing a fresh [`SinkCompletion`] per
+//! materialization.
 
 use alloc::boxed::Box;
 
-use super::{completion_callback::CompletionCallback, on_complete_sink::draining_logic, SinkStage};
-use crate::kernel::{attributes::Attributes, error::StreamError, stage::StageLogic};
+use super::{completion_callback::CompletionCallback, on_complete_sink::draining_logic, SinkCompletion, SinkStage};
+use crate::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+  sync::Arc,
+};
 
-/// Calls a procedure for each element and reports the stream's terminal signal once.
+type ForeachFn<T> = Arc<dyn Fn(T) + Send + Sync>;
+
+/// Calls a procedure for each element and materializes a [`SinkCompletion`] per run.
 pub struct ForeachSink<T> {
-  f: Box<dyn FnMut(T) + Send>,
-  callback: CompletionCallback,
+  f: ForeachFn<T>,
   attributes: Attributes,
 }
 
+impl<T> Clone for ForeachSink<T> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<T: Send + 'static> ForeachSink<T> {
-  /// Creates a `Sink.foreach(f)` whose `Future[Done]` is observed through `on_done`.
+  /// Creates a reusable `Sink.foreach(f)`.
   #[must_use]
-  pub fn new(
-    f: impl FnMut(T) + Send + 'static,
-    on_done: impl FnOnce(Result<(), StreamError>) + Send + 'static,
-  ) -> Self {
-    Self { f: Box::new(f), callback: CompletionCallback::new(on_done), attributes: Attributes::none() }
+  pub fn new(f: impl Fn(T) + Send + Sync + 'static) -> Self {
+    let f: ForeachFn<T> = Arc::from(Box::new(f) as Box<dyn Fn(T) + Send + Sync>);
+    Self { f, attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this sink.
@@ -47,8 +58,18 @@ impl<T: Send + 'static> ForeachSink<T> {
 }
 
 impl<T: Send + 'static> SinkStage for ForeachSink<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
-    draining_logic::<T>(in_conn, "foreachSink", &effective, self.callback, Some(self.f))
+  type Mat = SinkCompletion;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let completion = SinkCompletion::new();
+    let completion_cb = completion.clone();
+    let callback = CompletionCallback::new(move |outcome| completion_cb.complete(outcome));
+    let logic = draining_logic::<T>(in_conn, "foreachSink", &effective, callback, Some(self.f.clone()));
+    Ok((logic, completion))
   }
 }

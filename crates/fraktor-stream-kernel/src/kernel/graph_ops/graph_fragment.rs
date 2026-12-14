@@ -14,55 +14,91 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A typed graph that can be composed before it is installed in a builder.
+//! Reusable typed graph fragment composed over [`PartialGraph`](super::PartialGraph).
 
-use alloc::{boxed::Box, string::String};
+use alloc::string::String;
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
-use super::{GraphDsl, GraphStage};
+use super::{GraphDsl, GraphStage, Mat, PartialGraph, Shape, StageRef};
 use crate::kernel::attributes::Attributes;
 
 #[cfg(test)]
 #[path = "graph_fragment_test.rs"]
 mod tests;
 
-type AddGraph<S, M> = Box<dyn FnOnce(&mut GraphDsl, &Attributes) -> Result<(S, M), GraphWiringError>>;
-
-/// A one-shot graph blueprint with typed open ports `S` and materialized value `M`.
+/// A reusable graph blueprint with typed open ports `S` and deferred materialized value `M`.
 pub struct GraphFragment<S, M> {
   attributes: Attributes,
-  add: AddGraph<S, M>,
+  partial: Result<PartialGraph<S, M>, GraphWiringError>,
 }
 
-impl<S: 'static, M: 'static> GraphFragment<S, M> {
-  /// Creates a fragment from a graph builder function.
+impl<S: Shape, M> Clone for GraphFragment<S, M> {
+  fn clone(&self) -> Self {
+    Self { attributes: self.attributes.clone(), partial: self.partial.clone() }
+  }
+}
+
+impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
+  /// Runs `block` once to create a reusable fragment.
   ///
-  /// The function returns this fragment's open ports and its materialized value.
-  #[must_use]
-  pub fn new(add: impl FnOnce(&mut GraphDsl, &Attributes) -> Result<(S, M), GraphWiringError> + 'static) -> Self {
-    Self { attributes: Attributes::none(), add: Box::new(add) }
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError`] if `block` fails or leaves hidden unwired ports.
+  pub fn create(
+    block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>,
+  ) -> Result<Self, GraphWiringError> {
+    let partial = PartialGraph::create(block)?;
+    Ok(Self { attributes: Attributes::none(), partial: Ok(partial) })
   }
 
-  /// Installs this graph once and returns its shape and materialized value.
+  /// Runs `block` once to create a fragment, deferring any [`GraphWiringError`] until embedding.
+  #[must_use]
+  pub fn new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self {
+    Self { attributes: Attributes::none(), partial: PartialGraph::create(block) }
+  }
+
+  /// Wraps an already built [`PartialGraph`].
+  #[must_use]
+  pub const fn from_partial(partial: PartialGraph<S, M>) -> Self {
+    Self { attributes: Attributes::none(), partial: Ok(partial) }
+  }
+
+  /// Wraps a single [`GraphStage`] blueprint, preserving its materialized value `G::Mat`.
+  #[must_use]
+  pub fn from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self {
+    let stage_ref = stage.into();
+    Self::new(move |builder| Ok(builder.add_mat::<G>(stage_ref)))
+  }
+
+  /// Embeds this fragment into `builder` with no additional inherited attributes.
   ///
-  /// The graph inherits no attributes. Inside the builder function of an enclosing fragment, call
-  /// [`GraphFragment::add_with_attributes`] instead so that the enclosing attributes are kept.
-  pub fn add_to(self, builder: &mut GraphDsl) -> Result<(S, M), GraphWiringError> {
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to build.
+  pub fn add_to(&self, builder: &mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError> {
     self.add_with_attributes(builder, &Attributes::none())
   }
 
-  /// Installs this graph once under attributes inherited from an enclosing fragment.
+  /// Embeds this fragment into `builder` under `inherited` attributes.
   ///
-  /// A fragment built with [`GraphFragment::new`] passes the attributes it receives here so that
-  /// nested fragments inherit them.
-  pub fn add_with_attributes(self, builder: &mut GraphDsl, inherited: &Attributes) -> Result<(S, M), GraphWiringError> {
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to build.
+  pub fn add_with_attributes(
+    &self,
+    builder: &mut GraphDsl,
+    inherited: &Attributes,
+  ) -> Result<(S, Mat<M>), GraphWiringError> {
     builder.status().ensure_building()?;
-    let result = (self.add)(builder, &inherited.and(&self.attributes));
-    if result.is_err() {
-      builder.reject();
+    let combined = inherited.and(&self.attributes);
+    match &self.partial {
+      | Ok(partial) => Ok(builder.add_partial_with_attributes(partial, &combined)),
+      | Err(err) => {
+        builder.reject();
+        Err(*err)
+      },
     }
-    result
   }
 
   /// Returns the attributes declared on this fragment.
@@ -100,28 +136,19 @@ impl<S: 'static, M: 'static> GraphFragment<S, M> {
     self.add_attributes(Attributes::async_boundary())
   }
 
-  /// Transforms the value produced when the fragment is installed.
+  /// Records a deferred transformation of the materialized value, executed fresh on every
+  /// materialization.
   #[must_use]
-  pub fn map_materialized_value<N: 'static>(self, map: impl FnOnce(M) -> N + 'static) -> GraphFragment<S, N> {
-    self.map_result(move |shape, value| (shape, map(value)))
-  }
-
-  pub(crate) fn map_result<T: 'static, N: 'static>(
+  pub fn map_materialized_value<N: Send + 'static>(
     self,
-    map: impl FnOnce(S, M) -> (T, N) + 'static,
-  ) -> GraphFragment<T, N> {
-    let Self { attributes, add } = self;
-    GraphFragment { attributes, add: Box::new(move |builder, attrs| add(builder, attrs).map(|(s, m)| map(s, m))) }
+    map: impl Fn(M) -> N + Send + Sync + 'static,
+  ) -> GraphFragment<S, N> {
+    let Self { attributes, partial } = self;
+    GraphFragment { attributes, partial: partial.map(|graph| graph.map_materialized_value(map)) }
   }
-}
 
-impl<S: 'static> GraphFragment<S, ()> {
-  /// Wraps a single GraphDSL stage.
-  ///
-  /// [`GraphStage::create_logic`] takes no attributes, so the fragment's attributes do not reach
-  /// the stage.
-  #[must_use]
-  pub fn from_stage<G: GraphStage<Shape = S>>(stage: G) -> Self {
-    Self::new(move |builder, _attributes| Ok((builder.add(stage), ())))
+  pub(crate) fn map_shape<T: Shape>(self, map: impl FnOnce(S) -> T) -> GraphFragment<T, M> {
+    let Self { attributes, partial } = self;
+    GraphFragment { attributes, partial: partial.map(|graph| graph.map_shape(map)) }
   }
 }

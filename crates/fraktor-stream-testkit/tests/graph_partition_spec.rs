@@ -27,7 +27,8 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
-  graph_ops::{Detacher, GraphDsl, Merge, Partition},
+  graph_ops::{Detacher, GraphDsl, Merge, Partition, StageRef},
+  stage::MaterializationEnv,
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::{
@@ -43,8 +44,9 @@ fn log() -> Log {
 }
 
 fn run(b: GraphDsl, log: Log) -> GraphInterpreterSpecKit {
-  let (stages, connections) = b.build_parts().expect("closed graph");
-  GraphInterpreterSpecKit::new(stages, connections, log)
+  let (interpreter, _) =
+    b.build_closed().expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log)
 }
 
 fn next(label: &str, value: impl ToString) -> InterpreterTestEvent {
@@ -84,12 +86,22 @@ fn three_way(elements: Vec<i32>, partition: Partition<i32>) -> [Vec<i32>; 3] {
   let source = b.add(GraphVecSource::new(elements));
   let partition = b.add(partition);
   b.connect(source, partition.inlet()).unwrap();
-  let sinks: Vec<GraphSeqSink<i32>> = (0..3).map(|_| GraphSeqSink::new()).collect();
-  for (index, sink) in sinks.iter().enumerate() {
-    let inlet = b.add(sink.clone());
+  let shared_sink = StageRef::from(GraphSeqSink::<i32>::new());
+  let empty = b.not_used();
+  let mut mats = b.map(empty, |_| Vec::new()).unwrap();
+  for index in 0..3 {
+    let (inlet, mat) = b.add_mat::<GraphSeqSink<i32>>(shared_sink.clone());
     b.connect(partition.out(index), inlet).unwrap();
+    mats = b
+      .combine(mats, mat, |mut acc, item| {
+        acc.push(item);
+        acc
+      })
+      .unwrap();
   }
-  run(b, log()).step_all();
+  let (interpreter, sinks) =
+    b.build(mats).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log()).step_all();
   let mut results = sinks.iter().map(|sink| {
     let mut elements = sink.elements();
     elements.sort_unstable();
@@ -270,14 +282,14 @@ fn work_with_merge() {
   let source = b.add(GraphVecSource::new(input));
   let partition = b.add(Partition::new(2, |l: &i32| if *l < 4 { 0 } else { 1 }).unwrap());
   let merge = b.add(Merge::<i32>::new(2, false).unwrap());
-  let sink = GraphSeqSink::<i32>::new();
-  let probe = sink.clone();
-  let sink = b.add(sink);
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(source, partition.inlet()).unwrap();
   b.connect(partition.out(0), merge.in_port(0)).unwrap();
   b.connect(partition.out(1), merge.in_port(1)).unwrap();
   b.connect(merge.outlet(), sink).unwrap();
-  run(b, log()).step_all();
+  let (interpreter, probe) =
+    b.build(probe_mat).expect("closed graph").materialize(&MaterializationEnv::empty()).expect("mat");
+  GraphInterpreterSpecKit::from_interpreter(interpreter, log()).step_all();
   let mut result = probe.elements();
   result.sort_unstable();
   let mut expected = input.to_vec();

@@ -53,7 +53,7 @@
 | `UnsupportedPekkoVersion`（文言の例外） | `UnsupportedFraktorVersion`（`library_name()`・`required_version()`・`current_version()`、`Display`、`core::error::Error`） |
 | `should ===` / `!==` / `be >` / `be <` / `intercept[...]` | `assert_eq!` / `assert_ne!` / `assert!(a > b)` / `assert!(a < b)` / `Err` の比較か `is_err()` |
 
-命名規則 product-surface-naming（`.takt/workflows/rules/fraktor-coding-rules.md`）により、製品の型名に移植元のプロジェクト名を使わない。`PekkoVersion` を `FraktorVersion`、`UnsupportedPekkoVersion` を `UnsupportedFraktorVersion` にし、エラーの文言の `Pekko` も `Fraktor` にした。[G0c の改名](g0c-testprobe-and-rename.md)と同じ扱いである。`Version` は原典のクラス名で、規則の対象ではない（`FrequencyList` などと同じ）。原典テストのデータ文字列（ライブラリ名 `"PekkoVersionSpec"`）はそのまま使った。テスト関数名の `current Pekko version` は `current_version` にし、原典のケース名はコメントに残した。追加だけで、既存の公開 API は変えていない（`kernel.rs` に `pub mod version;` を1行足した）。
+命名規則 product-surface-naming（`docs/guides/coding-rules.md`）により、製品の型名に移植元のプロジェクト名を使わない。`PekkoVersion` を `FraktorVersion`、`UnsupportedPekkoVersion` を `UnsupportedFraktorVersion` にし、エラーの文言の `Pekko` も `Fraktor` にした。[G0c の改名](g0c-testprobe-and-rename.md)と同じ扱いである。`Version` は原典のクラス名で、規則の対象ではない（`FrequencyList` などと同じ）。原典テストのデータ文字列（ライブラリ名 `"PekkoVersionSpec"`）はそのまま使った。テスト関数名の `current Pekko version` は `current_version` にし、原典のケース名はコメントに残した。追加だけで、既存の公開 API は変えていない（`kernel.rs` に `pub mod version;` を1行足した）。
 
 ### ケース対応
 

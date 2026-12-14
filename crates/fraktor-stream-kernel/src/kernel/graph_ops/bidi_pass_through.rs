@@ -28,18 +28,18 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CancellationStrategy, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 pub(crate) struct BidiPassThrough<I, O> {
   termination: BidiTermination,
-  cancellation: CancellationStrategy,
   ports: PhantomData<fn(I) -> O>,
 }
 
 impl<I, O> BidiPassThrough<I, O> {
-  pub(crate) const fn new(termination: BidiTermination, cancellation: CancellationStrategy) -> Self {
-    Self { termination, cancellation, ports: PhantomData }
+  pub(crate) const fn new(termination: BidiTermination) -> Self {
+    Self { termination, ports: PhantomData }
   }
 }
 
@@ -97,6 +97,7 @@ impl<T: Send + 'static> OutHandler for Channel<T> {
 
 impl<I: Send + 'static, O: Send + 'static> GraphStage for BidiPassThrough<I, O> {
   type Shape = BidiShape<I, I, O, O>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     2
@@ -113,14 +114,19 @@ impl<I: Send + 'static, O: Send + 'static> GraphStage for BidiPassThrough<I, O> 
     )
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("BidiPassThrough");
-    logic.set_cancellation_strategy(self.cancellation);
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(Channel::<I>::new(0, self.termination)));
     logic.set_in_handler(1, Box::new(Channel::<O>::new(1, self.termination)));
     logic.set_out_handler(0, Box::new(Channel::<I>::new(0, self.termination)));
     logic.set_out_handler(1, Box::new(Channel::<O>::new(1, self.termination)));
-    logic
+    Ok((logic, NotUsed))
   }
 }

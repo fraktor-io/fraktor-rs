@@ -27,6 +27,7 @@ use std::{
   io::ErrorKind,
   path::PathBuf,
   process,
+  sync::Arc,
   time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -35,8 +36,9 @@ use fraktor_stream::dsl::FileIO;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  io::{FileSourceStage, IllegalArgumentError, IoOperationIncompleteError},
+  io::{FileSourceStage, IllegalArgumentError, IoOperationIncompleteError, IoResultFuture},
   operators::{FlowStage, ForeachSink, MapStage},
+  traversal::NotUsed,
 };
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -102,10 +104,10 @@ fn utf8(bytes: ByteString) -> String {
   bytes.decode_string()
 }
 
-fn probe_of(source: FileSourceStage) -> LinearStreamProbe<ByteString, String> {
+fn probe_of(source: FileSourceStage) -> (LinearStreamProbe<ByteString, String>, IoResultFuture) {
   LinearStreamProbe::from_source_stage(
-    Box::new(source),
-    vec![Box::new(MapStage::new(utf8)) as Box<dyn FlowStage>],
+    &source,
+    vec![Arc::new(MapStage::new(utf8)) as Arc<dyn FlowStage<Mat = NotUsed>>],
     &Attributes::none(),
   )
 }
@@ -117,7 +119,7 @@ fn chunks(text: &str, chunk_size: usize) -> Vec<String> {
 #[test]
 fn read_contents_from_a_file() {
   let file = test_file();
-  let mut p =
+  let (mut p, _) =
     probe_of(FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2)));
   let mut expected = chunks(&test_text(), 512).into_iter();
   p.request_next(expected.next().unwrap());
@@ -134,8 +136,7 @@ fn read_contents_from_a_file() {
 fn complete_future_even_when_abrupt_termination_happened() {
   let file = test_file();
   let source = FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2));
-  let future = source.io_result();
-  let mut p = probe_of(source);
+  let (mut p, future) = probe_of(source);
   p.request_next(test_text()[..512].to_string());
   p.shutdown();
   assert!(future.value().expect("completed").expect("successful").was_successful());
@@ -144,9 +145,10 @@ fn complete_future_even_when_abrupt_termination_happened() {
 #[test]
 fn read_partial_contents_from_a_file() {
   let file = test_file();
-  let mut p = LinearStreamProbe::<ByteString, String>::from_source_stage(
-    Box::new(FileIO::from_path_with(&file.path, 512, 1000).expect("UTF-8 path")),
-    vec![Box::new(MapStage::new(utf8))],
+  let source = FileIO::from_path_with(&file.path, 512, 1000).expect("UTF-8 path");
+  let (mut p, _) = LinearStreamProbe::<ByteString, String>::from_source_stage(
+    &source,
+    vec![Arc::new(MapStage::new(utf8))],
     &input_buffer(1, 2),
   );
   p.request(5000);
@@ -162,8 +164,7 @@ fn read_partial_contents_from_a_file() {
 fn be_able_to_read_not_whole_file() {
   let file = test_file();
   let source = FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2));
-  let future = source.io_result();
-  let mut p = probe_of(source);
+  let (mut p, future) = probe_of(source);
   p.request_next(test_text()[..512].to_string());
   p.cancel(None);
   assert!(future.value().expect("completed").expect("successful").was_successful());
@@ -174,7 +175,7 @@ fn complete_only_when_all_contents_of_a_file_have_been_signalled() {
   let file = test_file();
   let chunk_size = 256;
   let demand_all_but_one = test_text().len() / chunk_size - 1;
-  let mut p = probe_of(
+  let (mut p, _) = probe_of(
     FileIO::from_path_with(&file.path, chunk_size, 0).expect("UTF-8 path").with_attributes(input_buffer(4, 8)),
   );
   let mut expected = chunks(&test_text(), chunk_size).into_iter();
@@ -190,8 +191,7 @@ fn complete_only_when_all_contents_of_a_file_have_been_signalled() {
 }
 
 fn assert_failed_io_result(source: FileSourceStage) -> StreamError {
-  let future = source.io_result();
-  let mut p = probe_of(source);
+  let (mut p, future) = probe_of(source);
   let error = p.expect_error();
   assert!(!future.value().expect("completed").expect("an IOResult").was_successful());
   error
@@ -217,17 +217,15 @@ fn on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_
 fn count_lines_in_real_file() {
   let (file, lines_count) = many_lines();
   for (chunk_size, read_ahead) in [(512, 2), (512, 4), (2048, 2), (2048, 4)] {
-    let counts = LinearStreamProbe::<ByteString, usize>::from_source_stage(
-      Box::new(
-        FileIO::from_path_with(&file.path, chunk_size, 0)
-          .expect("UTF-8 path")
-          .with_attributes(input_buffer(read_ahead, read_ahead)),
-      ),
-      vec![Box::new(MapStage::new(|l: ByteString| l.decode_string().matches('\n').count()))],
+    let source = FileIO::from_path_with(&file.path, chunk_size, 0)
+      .expect("UTF-8 path")
+      .with_attributes(input_buffer(read_ahead, read_ahead));
+    let (mut probe, _) = LinearStreamProbe::<ByteString, usize>::from_source_stage(
+      &source,
+      vec![Arc::new(MapStage::new(|l: ByteString| l.decode_string().matches('\n').count()))],
       &Attributes::none(),
-    )
-    .run_to_seq()
-    .unwrap();
+    );
+    let counts = probe.run_to_seq().unwrap();
     assert_eq!(counts.iter().sum::<usize>(), lines_count, "chunkSize = {chunk_size}, readAhead = {read_ahead}");
   }
 }
@@ -236,13 +234,13 @@ fn count_lines_in_real_file() {
 fn complete_materialized_future_with_a_failure_if_upstream_fails() {
   let (file, _) = many_lines();
   let source = FileIO::from_path_with(&file.path, 4, 0).expect("UTF-8 path");
-  let future = source.io_result();
-  let mut p = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
-    Box::new(source),
-    vec![Box::new(MapStage::try_new(|_: ByteString| -> Result<ByteString, StreamError> {
+  let sink = ForeachSink::new(|_: ByteString| {});
+  let (mut p, future, _) = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
+    &source,
+    vec![Arc::new(MapStage::try_new(|_: ByteString| -> Result<ByteString, StreamError> {
       Err(StreamError::from_message("RuntimeException"))
     }))],
-    Box::new(ForeachSink::new(|_: ByteString| {}, |_| {})),
+    &sink,
     &Attributes::none(),
   );
   p.run_until_idle();
@@ -254,6 +252,6 @@ fn complete_materialized_future_with_a_failure_if_upstream_fails() {
 fn not_signal_on_complete_more_than_once() {
   let file = test_file();
   let text = test_text();
-  let mut p = probe_of(FileIO::from_path_with(&file.path, 2 * text.len(), 0).expect("UTF-8 path"));
+  let (mut p, _) = probe_of(FileIO::from_path_with(&file.path, 2 * text.len(), 0).expect("UTF-8 path"));
   p.request_next(text).expect_complete().expect_no_message();
 }

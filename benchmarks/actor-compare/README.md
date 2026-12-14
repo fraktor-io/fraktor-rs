@@ -1,14 +1,16 @@
-# Rust アクター実装の比較ベンチマーク
+# Rust Actor Runtime Comparison Benchmarks
 
-fraktor-rs の classic・typed を std と Tokio のワーカーで動かし、外部 4 実装（Actix・Ractor・Kameo・Xtra）と比較する。`benchmarks/actor-compare` は独自の Cargo ワークスペースと `Cargo.lock` を持つ。
+English | [日本語](README.ja.md)
 
-更新が止まった Bastion・Riker・Axiom は、依存に修正版の無い脆弱性が残るため比較対象から外した（#2416）。
+Compares `fraktor-rs` (classic and typed, on `std` and Tokio workers) against four external Rust actor implementations (Actix, Ractor, Kameo, and Xtra). `benchmarks/actor-compare` maintains its own Cargo workspace and `Cargo.lock`.
 
-初回実測では既定の 43 ケース（当時は Bastion・Riker・Axiom を含む）を各 5 回計測し、受信件数の不一致、送信失敗、タイムアウトは 0 件だった。fraktor の往復は 1.550〜1.960 µs、単一送信者の配送は毎秒 174.8〜203.5 万件だった。いずれも 4 構成の中央値の範囲。現在の既定は 8 実装 × 4 シナリオの 32 ケース。
+Unmaintained crates (Bastion, Riker, and Axiom) were removed because their dependencies carry unpatched vulnerabilities (#2416).
 
-## 実行
+In the initial baseline run (43 default cases at the time, including Bastion, Riker, and Axiom, measured 5 times each), there were 0 received-count mismatches, 0 send failures, and 0 timeouts. Across the four `fraktor` configurations, median round-trip latency was 1.550–1.960 µs and single-sender throughput was 1.748–2.035M msg/s. The current default suite covers 32 cases (8 implementations × 4 scenarios).
 
-`heavy-queue` を `PATH` に入れ、リポジトリのルートで実行する。
+## Running
+
+Ensure `heavy-queue` is on `PATH` and run from the repository root:
 
 ```sh
 scripts/bench_actor_compare.sh --locked -- --test
@@ -16,84 +18,84 @@ scripts/bench_actor_compare.sh --locked
 scripts/bench_actor_compare.sh --locked -- '^ping_pong/fraktor_'
 ```
 
-`--test` は各ケースの処理を 1 バッチ実行し、受信と停止を検証する。実測の Criterion 出力は `benchmarks/actor-compare/target/criterion/` に入る。`ACTOR_COMPARE_REVERSE=1` を前置すると、各シナリオ内で実装の実行順が逆になる。
+`--test` executes one batch per case and verifies message delivery and shutdown. Criterion output is written to `benchmarks/actor-compare/target/criterion/`. Prefixing `ACTOR_COMPARE_REVERSE=1` reverses the execution order of implementations within each scenario.
 
-## 計測する処理
+## Measured Scenarios
 
-| シナリオ | 1 バッチの処理と完了条件 |
+| Scenario | Batch Workload and Completion Condition |
 | --- | --- |
-| `ping_pong` | 2 アクターのメールボックスを通る 1,000 往復。常に 1 往復だけ進行中にして、両方の受信件数とチェックサムを照合する。 |
-| `tell_throughput` | 計測スレッドから 1 アクターへ 10,000 件。受信側が 10,000 件を処理して通知するまで待つ。 |
-| `mpsc_contention` | 待機している 4 OS スレッドをバリアで揃え、1 アクターへ各 2,500 件。全送信と全受信の完了まで待つ。 |
-| `spawn_lifecycle` | 1,000 アクターを生成し、それぞれに 1 件送る。アクター ID と応答内容を照合し、全アクターの停止と状態の破棄を待つ。 |
+| `ping_pong` | 1,000 round-trips through two actors' mailboxes with at most one round-trip in flight at a time; verifies both receive counts and checksums. |
+| `tell_throughput` | 10,000 messages from the benchmark thread to one actor; waits until the receiver processes all 10,000 and signals completion. |
+| `mpsc_contention` | 4 parked OS threads released at a barrier, sending 2,500 messages each to one actor; waits until all sends and receives finish. |
+| `spawn_lifecycle` | Spawns 1,000 actors, sends 1 message to each, verifies actor IDs and replies, and waits for all actors to stop and drop their state. |
 
-すべてのケースで送信データと完了結果を `criterion::black_box` に渡す。送信 API が返す失敗、30 秒の応答タイムアウト、受信件数や値の不一致で実行が失敗する。配送の 2 ケースは受信件数とチェックサムを照合する。Xtra 0.6.0 は同じ優先度のメッセージも処理順が入れ替わるため、受信側が全件を数え終わってから完了を通知する。
+All cases pass payloads and completion results through `criterion::black_box`. Send API errors, a 30-second response timeout, or count/value mismatches fail the run. Both throughput scenarios verify receive counts and checksums. Because Xtra 0.6.0 may reorder equal-priority messages, its receiver signals completion only after counting all messages.
 
-アクターシステムとワーカープールの起動・終了、最初の 3 シナリオのアクター生成・終了、MPSC の送信スレッド生成は計測区間の外に置く。`spawn_lifecycle` の計測はアクター状態の破棄までで、システム全体の停止は区間外に置く。
+Actor system and worker-pool startup/shutdown, actor creation/teardown for the first three scenarios, and MPSC sender thread creation sit outside the timed region. `spawn_lifecycle` measures through actor state drop, excluding full system shutdown.
 
-## スレッドの数を変えた比較
+## Thread-Count Scaling Comparison
 
-`ACTOR_COMPARE_THREADS` にスレッドの数をカンマで区切って渡すと、既定の 32 ケースの後に `ping_pong_threads/<実装>/<スレッドの数>` と `mpsc_contention_threads/<実装>/<スレッドの数>` を測る。渡さなければ走らない。処理と完了条件は `ping_pong`・`mpsc_contention` と同じ。`ACTOR_COMPARE_REVERSE=1` では、実装の順とスレッドの数の順が両方逆になる。
+Setting `ACTOR_COMPARE_THREADS` to a comma-separated list of thread counts runs `ping_pong_threads/<impl>/<threads>` and `mpsc_contention_threads/<impl>/<threads>` after the 32 default cases (skipped when unset). Workloads and completion checks match `ping_pong` and `mpsc_contention`. `ACTOR_COMPARE_REVERSE=1` reverses both implementation order and thread-count order.
 
 ```sh
 ACTOR_COMPARE_THREADS=1,2,4,8 scripts/bench_actor_compare.sh --locked -- '_threads/'
 ```
 
-「同じスレッドの数」は、アクターを処理するスレッドの数とし、実装ごとに次の設定に当てた。スレッドの数が 1 のときは、各実装とも既定のケースと同じ構成になる。
+"Same thread count" means the number of threads executing actors, mapped per implementation as follows (at `N = 1`, each configuration matches the default case):
 
-| 実装 | スレッドの数 N に当てた設定 | 根拠 |
+| Implementation | Configuration for `N` Threads | Rationale |
 | --- | --- | --- |
-| `fraktor_classic_std`・`fraktor_typed_std` | 既定ディスパッチャの `ThreadPoolExecutorFactory::new(N)` | ディスパッチャのプールのスレッドの数そのもの。 |
-| `fraktor_classic_tokio` | ワーカー N 本の Tokio ランタイムに `TokioSpawner` をつなぐ | 同じ fraktor を、Tokio のスケジューラで動かす。ワーカーのスレッドからの `spawn` は、そのワーカーの LIFO の枠に入る。 |
-| `actix` | Arbiter を N 本（1 本目はシステムのもの）作り、アクターを生成順に順番に配る | Arbiter は 1 スレッドのイベントループで、アクターは生成した Arbiter から動かない。Actix で N 本のスレッドを使う手はこれになる。`ping_pong` の 2 アクターは、N が 2 以上なら別のスレッドに載る。`mpsc_contention` の受け手は 1 つなので、N を変えても 1 本で動く。 |
-| `ractor` | ワーカー N 本の Tokio ランタイム | Ractor のアクターは Tokio のタスクで、ランタイムのワーカーで動く。 |
+| `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | Directly sets the dispatcher thread-pool size. |
+| `fraktor_classic_tokio` | `TokioSpawner` connected to an `N`-worker Tokio runtime | Runs the same `fraktor` kernel on Tokio's scheduler; `spawn` from a worker thread uses that worker's LIFO slot. |
+| `actix` | `N` Arbiters (first is the system arbiter), assigning actors round-robin in creation order | An Arbiter is a single-threaded event loop and actors stay pinned to their Arbiter. For `N >= 2`, the two `ping_pong` actors run on separate threads; `mpsc_contention` has one receiver and stays on one thread. |
+| `ractor` | `N`-worker Tokio runtime | Ractor actors are Tokio tasks scheduled on runtime workers. |
 
-Kameo・Xtra と fraktor typed の Tokio の構成は、このシナリオに入れていない。
+Kameo, Xtra, and `fraktor_typed_tokio` are not included in the scaling scenarios.
 
-## 実行条件と依存バージョン
+## Execution Conditions and Dependency Versions
 
-Cargo の `bench` プロファイルで最適化し、スタックのサンプリング用に行番号情報を残す。アクターを処理するワーカーは各実装で 1 本。MPSC の送信側だけ 4 本に増やす。
+Built with Cargo's `bench` profile (optimized with line-table debug info for stack sampling). Each implementation uses 1 actor-processing worker; MPSC adds 4 sender threads.
 
-| 実装 | バージョン | ワーカーとメールボックス |
+| Implementation | Version | Worker and Mailbox |
 | --- | --- | --- |
-| fraktor classic・typed std | `0.0.0`、本体 `874f3feeb` | `ThreadPoolExecutorFactory`。既定の非有界メールボックス、1 turn 最大 5 件。 |
-| fraktor classic・typed Tokio | 同上 | `TokioSpawner` を既定ディスパッチャの executor に接続。同じメールボックスと turn 上限。両構成でシステムの境界は std の `ChannelBoundary`。 |
-| Actix | `0.13.6` | 1 Arbiter。`try_send`、有界メールボックス。 |
-| Ractor | `0.16.6` | Tokio のワーカー 1 本。`cast`、非有界。 |
-| Kameo | `0.22.2` | Tokio のワーカー 1 本。`tell().try_send()`、非有界。 |
-| Xtra | `0.6.0` | Tokio のワーカー 1 本。非有界の優先度キューで `send().detach()` をキューへの受け入れまでポーリング。 |
+| fraktor classic / typed std | `0.0.0`, commit `874f3feeb` | `ThreadPoolExecutorFactory`, default unbounded mailbox, max 5 messages per turn. |
+| fraktor classic / typed Tokio | Same | `TokioSpawner` wired into the default dispatcher executor, same mailbox and turn limit. Both use `std` `ChannelBoundary` at the system boundary. |
+| Actix | `0.13.6` | 1 Arbiter, `try_send`, bounded mailbox. |
+| Ractor | `0.16.6` | 1 Tokio worker, `cast`, unbounded. |
+| Kameo | `0.22.2` | 1 Tokio worker, `tell().try_send()`, unbounded. |
+| Xtra | `0.6.0` | 1 Tokio worker, unbounded priority queue polling `send().detach()` until accepted. |
 
-Actix のキュー上限は、配送の 2 ケースで 16,384 件、往復と生成・停止で 16 件。いずれもシナリオが同時に送る最大件数を上回る。fraktor は既定のディスパッチャでメールボックスを処理する。Actix は Arbiter 上でまとめてアクターを作り、fraktor は guardian に生成を依頼する。各実装のスケジューラ、管理メッセージ、アクター登録の費用は測定値に含まれる。
+Actix mailbox capacities are 16,384 for throughput cases and 16 for ping-pong and spawn-lifecycle—all above the maximum in-flight count. `fraktor` processes mailboxes on its default dispatcher, Actix spawns actors directly on its Arbiter, and `fraktor` requests spawning through its guardian. Scheduler, management message, and actor-registration costs are included in the measurements.
 
-Criterion は `0.5.1`、Tokio は `1.54.1`。使用した依存の全バージョンは [Cargo.lock](Cargo.lock) にある。
+Criterion is `0.5.1` and Tokio is `1.54.1`. Exact dependency versions are pinned in [Cargo.lock](Cargo.lock).
 
-## 初回実測の中央値と範囲
+## Initial Baseline Medians and Ranges
 
-括弧内は 5 回の実行で得た中央値の最小値と最大値。Criterion は各回 15 サンプルについて、経過時間をバッチ実行数で割った値の中央値を求める。往復と生成・停止は、その中央値を 1 バッチの件数で割った。配送は 10,000 件を処理する時間から毎秒の件数を計算した。
+Values in parentheses show min–max medians across 5 runs. Criterion computes the median of 15 samples per run (elapsed time divided by batch iterations). Ping-pong and spawn-lifecycle divide by batch size; throughput computes messages/sec from the 10,000-message batch time.
 
-| 実装 | 往復 µs/往復 | 単一送信 百万件/秒 | 4 送信者 百万件/秒 | 生成・停止 µs/アクター |
+| Implementation | Ping-Pong (µs/rt) | Single Sender (M msg/s) | 4 Senders (M msg/s) | Spawn/Stop (µs/actor) |
 | --- | ---: | ---: | ---: | ---: |
-| `fraktor_classic_std` | 1.550 (1.521〜1.613) | 2.035 (1.842〜2.152) | 1.365 (1.262〜1.460) | 9.583 (9.425〜10.172) |
-| `fraktor_typed_std` | 1.748 (1.645〜1.777) | 1.792 (1.734〜1.910) | 1.323 (1.209〜1.416) | 11.254 (11.120〜12.010) |
-| `fraktor_classic_tokio` | 1.660 (1.608〜1.993) | 1.971 (1.855〜2.079) | 1.321 (1.218〜1.437) | 10.244 (9.870〜11.619) |
-| `fraktor_typed_tokio` | 1.960 (1.877〜2.056) | 1.748 (1.547〜1.932) | 1.320 (1.230〜1.413) | 12.401 (11.579〜13.342) |
-| `actix` | 0.169 (0.162〜0.276) | 4.783 (4.484〜6.313) | 3.514 (3.317〜3.813) | 0.711 (0.646〜0.802) |
-| `ractor` | 0.285 (0.284〜0.348) | 6.501 (5.155〜6.637) | 3.807 (3.392〜4.010) | 1.666 (1.538〜2.518) |
-| `kameo` | 0.373 (0.358〜0.423) | 4.739 (4.375〜5.326) | 3.462 (3.190〜3.886) | 1.854 (1.678〜2.805) |
-| `xtra` | 0.313 (0.308〜0.371) | 3.700 (3.290〜4.515) | 3.728 (3.530〜3.894) | 1.092 (0.895〜1.646) |
+| `fraktor_classic_std` | 1.550 (1.521–1.613) | 2.035 (1.842–2.152) | 1.365 (1.262–1.460) | 9.583 (9.425–10.172) |
+| `fraktor_typed_std` | 1.748 (1.645–1.777) | 1.792 (1.734–1.910) | 1.323 (1.209–1.416) | 11.254 (11.120–12.010) |
+| `fraktor_classic_tokio` | 1.660 (1.608–1.993) | 1.971 (1.855–2.079) | 1.321 (1.218–1.437) | 10.244 (9.870–11.619) |
+| `fraktor_typed_tokio` | 1.960 (1.877–2.056) | 1.748 (1.547–1.932) | 1.320 (1.230–1.413) | 12.401 (11.579–13.342) |
+| `actix` | 0.169 (0.162–0.276) | 4.783 (4.484–6.313) | 3.514 (3.317–3.813) | 0.711 (0.646–0.802) |
+| `ractor` | 0.285 (0.284–0.348) | 6.501 (5.155–6.637) | 3.807 (3.392–4.010) | 1.666 (1.538–2.518) |
+| `kameo` | 0.373 (0.358–0.423) | 4.739 (4.375–5.326) | 3.462 (3.190–3.886) | 1.854 (1.678–2.805) |
+| `xtra` | 0.313 (0.308–0.371) | 3.700 (3.290–4.515) | 3.728 (3.530–3.894) | 1.092 (0.895–1.646) |
 
-2026-12-10 17:30〜17:37 JST に、Apple M4 Pro の `Mac16,11` で実測した。`uname -m` は `arm64`、`nproc` は 14。内訳は性能コア 10、効率コア 4。メモリは 64 GiB、macOS は 27.2.1。`rustc` は `1.100.0 (0ef1bc386 2026-11-09)`、ホストは `aarch64-apple-darwin`。
+Measured on 2026-12-10 17:30–17:37 JST on an Apple M4 Pro (`Mac16,11`, `arm64`, `nproc = 14`: 10 performance cores + 4 efficiency cores, 64 GiB RAM, macOS 27.2.1) with `rustc 1.100.0 (0ef1bc386 2026-11-09)` on `aarch64-apple-darwin`.
 
-`uptime` の load average は開始時が `13.80, 14.85, 17.59`、終了時が `14.66, 14.89, 16.57`。実行前後に記録した 1 分平均は 12.51〜18.02。マシンを共有していたため、`heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` を 5 回実行し、偶数回は実装順を反転した。各ケースは 500 ms ウォームアップし、計測目標を 1 秒にした。Criterion は 15 サンプルに必要な時間が目標を超えるケースも計測した。
+`uptime` load averages were `13.80, 14.85, 17.59` at start and `14.66, 14.89, 16.57` at end (1-minute average 12.51–18.02). Because the machine was shared, `heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` was executed 5 times with implementation order reversed on even runs (500 ms warmup, 1 s target measurement time, 15 samples per case).
 
-## 追加計測で見た制限要因
+## Limiting Factors Observed in Profiling
 
-往復・単一送信・4 送信者の各シナリオから 1 ケースを選び、上の集計とは別に `--profile-time 5` で実行した。macOS の `sample` で 3 秒間、1 ms 間隔でスタックを採取した。
+One case from each of ping-pong, single-sender, and 4-sender scenarios was profiled separately with `--profile-time 5`, sampling stacks for 3 seconds at 1 ms intervals via macOS `sample`.
 
-| ケース | スタックで確認した処理 |
+| Case | Dominant Work Observed in Stacks |
 | --- | --- |
-| 往復、fraktor classic std | 1 本のワーカーで両アクターを順に実行する。1,731 スタック中 693 に `MailboxRun::run` が現れた。`SharedTables::invoke` に加え、次のターンを登録する処理とロック操作に時間を使っていた。 |
-| 単一送信、fraktor typed Tokio | 送信側のメールボックスへの追加と、ワーカーの `MailboxRun::run` が同時に動く。`SpinRawLock::lock` と `try_lock` が上位に現れた。中央値の毎秒 174.8 万件は、10,000 件を処理する約 5.72 ms に相当する。 |
-| 4 送信者、Xtra | `__psynch_mutexwait` が送信側のスタックに現れた。キューの同じロックを複数の送信者と受信側が取り合い、4 本で送っても単一送信の中央値と同程度だった。 |
+| Ping-pong, `fraktor_classic_std` | Both actors execute sequentially on 1 worker. `MailboxRun::run` appeared in 693 of 1,731 stacks, spending time in `SharedTables::invoke`, rescheduling the next turn, and locking. |
+| Single sender, `fraktor_typed_tokio` | Sender enqueues concurrently with worker `MailboxRun::run`. `SpinRawLock::lock` and `try_lock` dominated the top frames. The 1.748M msg/s median corresponds to ~5.72 ms per 10,000 messages. |
+| 4 senders, `xtra` | `__psynch_mutexwait` appeared in sender stacks; multiple senders and the receiver contended on the same queue lock, keeping 4-sender throughput near the single-sender median. |
 
-fraktor の std と Tokio は、単一送信と 4 送信者で範囲が重なった。結果はローカルの短いメッセージと、各表のワーカー・キュー設定での比較を表す。別の並列度やアプリケーションの処理を加えた場合の差は未計測。
+`fraktor` `std` and Tokio ranges overlapped in single-sender and 4-sender throughput. These numbers reflect short local messages under the worker and queue configurations listed above; other concurrency levels and application workloads have not yet been measured.

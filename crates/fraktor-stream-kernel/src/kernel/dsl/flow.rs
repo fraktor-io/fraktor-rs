@@ -14,28 +14,59 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Stream `Flow` blueprint supporting `from_materializer`, attributes, and async boundaries
-//! (`Flow.scala:529`).
+//! Reusable stream `Flow` blueprint supporting `from_materializer`, attributes, and async
+//! boundaries (`Flow.scala:529`).
 
 use alloc::{boxed::Box, string::String};
 
-use crate::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer};
+use crate::kernel::{attributes::Attributes, error::StreamError, materializer::StreamMaterializer, sync::Arc};
 
 type MaterializedFlow<In, Out, Mat> = (Box<dyn FnMut(In) -> Out + Send>, Mat);
+type BoxedFlowFactoryFn<In, Out, Mat> =
+  Box<dyn Fn(&StreamMaterializer, &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>>;
 type FlowFactoryFn<In, Out, Mat> =
-  Box<dyn FnOnce(&StreamMaterializer, &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>>;
+  Arc<dyn Fn(&StreamMaterializer, &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>>;
 
-/// A stream transformation blueprint mapping `In -> Out` and materializing `Mat`.
+/// A reusable stream transformation blueprint mapping `In -> Out` and materializing `Mat`.
 pub struct Flow<In, Out, Mat> {
   attributes: Attributes,
   factory: FlowFactoryFn<In, Out, Mat>,
 }
 
+impl<In, Out, Mat> Clone for Flow<In, Out, Mat> {
+  fn clone(&self) -> Self {
+    Self { attributes: self.attributes.clone(), factory: self.factory.clone() }
+  }
+}
+
 impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
-  /// Creates a `Flow` from a pure element mapping function and materialized value.
+  /// Creates a reusable `Flow` from an element mapping function and materialized value.
+  ///
+  /// The supplied `mat` is cloned on each materialization. Pass a shared handle (such as `Arc`)
+  /// when runs should share an object, or use [`Flow::from_materializer_fn`] to create a fresh
+  /// non-`Clone` value per materialization.
   #[must_use]
-  pub fn from_function(f: impl FnMut(In) -> Out + Send + 'static, mat: Mat) -> Self {
-    Self { attributes: Attributes::none(), factory: Box::new(move |_m, _a| Ok((Box::new(f), mat))) }
+  pub fn from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self
+  where
+    Mat: Clone,
+  {
+    let f: Arc<dyn Fn(In) -> Out + Send + Sync> = Arc::from(Box::new(f) as Box<dyn Fn(In) -> Out + Send + Sync>);
+    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(move |_m, _a| {
+      let f = f.clone();
+      Ok((Box::new(move |input| f(input)), mat.clone()))
+    });
+    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
+  }
+
+  /// Creates a reusable `Flow` from a factory producing a fresh `(transform, mat)` per
+  /// materialization, without requiring `Mat: Clone`.
+  #[must_use]
+  pub fn from_materializer_fn(
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError>
+      + 'static,
+  ) -> Self {
+    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(factory);
+    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
   }
 
   /// Defers flow creation until materialization, exposing the materializer and inherited
@@ -44,16 +75,14 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
   /// Inner attributes explicit on the returned `Flow` take precedence over outer inherited attributes.
   #[must_use]
   pub fn from_materializer(
-    factory: impl FnOnce(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
   ) -> Self {
-    Self {
-      attributes: Attributes::none(),
-      factory: Box::new(move |mat, outer_attrs| {
-        let inner = factory(mat, outer_attrs)?;
-        let merged = outer_attrs.and(&inner.attributes);
-        (inner.factory)(mat, &merged)
-      }),
-    }
+    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(move |mat, outer_attrs| {
+      let inner = factory(mat, outer_attrs)?;
+      let merged = outer_attrs.and(&inner.attributes);
+      (inner.factory)(mat, &merged)
+    });
+    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
   }
 
   /// Returns this flow's own [`Attributes`].
@@ -90,8 +119,12 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
   }
 
   /// Materializes this flow with `outer_attrs`, returning `(transform, mat)` or an error.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] if the materializer has been shut down or the flow factory fails.
   pub fn materialize_with_attrs(
-    self,
+    &self,
     materializer: &StreamMaterializer,
     outer_attrs: &Attributes,
   ) -> Result<MaterializedFlow<In, Out, Mat>, StreamError> {

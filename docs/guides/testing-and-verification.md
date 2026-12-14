@@ -39,7 +39,7 @@
 
 ## 3. Quint と MBT
 
-MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json` 拡張スキーマ・構造品質厳守ゲートの正本は [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md) とする。構造・運用詳細は [.takt/workflows/rules/fraktor-coding-rules.md](../../.takt/workflows/rules/fraktor-coding-rules.md) および [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md) を参照する。
+MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json` 拡張スキーマ・構造品質厳守ゲートの正本は [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md) とする。構造・運用詳細は [coding-rules.md](coding-rules.md)（[日本語](coding-rules.ja.md)）および [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md) を参照する。
 
 - **バグ修正時の MBT 徹底**：
   - 状態遷移・順序・ロック・再入・並行に関わる修正や移植では、既存の `crates/*/specs/*.qnt` へ追記するか新規作成し、Rust の再生（`*_mbt_test` または fixture 再生）と負の対照（修正前の振る舞いを表す壊した版を Rust の再生が退けること）を同じ PR に入れる。
@@ -52,13 +52,13 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
   - 原典のケースと Quint の対応は、領域の `specs/requirements/<領域>/links.yaml` で記録する。原典のケースは `ledger/nodes.yaml` のノード ID とケース名で指定する。ケース除外や環境差で範囲から外す場合は、理由と承認の根拠を記録する。
   - Pekko 互換の振る舞いを表す `.qnt` の作成・更新は、原則として Pekko v2.0.0 原典のコードとテストのみを読んで書く（実装側の癖を仕様に持ち込まない）。
   - ただし、Pekko に対応物が無い Rust 固有の経路（例：`crates/fraktor-actor/specs/tokio_tick_shutdown.qnt` の Tokio worker 上の Future drop）や、並行・再試行の不具合修正で失敗経路を既存 `.qnt` に追加する場合は、対象の Rust 実装の経路を確認してモデル化してよい。そのうち原典に無い固有経路である場合に限り、原典に無い固有経路である旨を `.qnt` のコメントおよび PR 本文（または設計文書）に明記する。
-  - 出どころ：開発原則（2026-11-29、オーナー承認 2026-12-01）、`.takt/workflows/rules/fraktor-coding-rules.md`
+  - 出どころ：開発原則（2026-11-29、オーナー承認 2026-12-01）、`docs/guides/coding-rules.md`
 - **Quint の合格条件（4 点）**：
   - Quint が通ったことだけを合格の根拠にせず、設計文書または PR 本文に次を示す。(a) わざと壊した版（ミュータント）で不変条件が `[violation]` を返すこと（恒真でないこと）、(b) 各 action が実行の中で 1 回以上起きること、(c) 状態・action と本番コードの関数・状態の対応表、(d) 検査の規模（上限と除外・見られない範囲）。
   - 出どころ：オーナー注意（2026-11-28）、オーナー承認（2026-12-01）
 - **負の対照の照合**：
   - 負の対照（修正前の振る舞いを表す変異）は、変異ごとに最初に食い違う action とその差を名指して照合する。「どこかで失敗した」だけでは退けたとみなさない。
-  - 出どころ：開発規約（#980、`.takt/workflows/rules/fraktor-coding-rules.md`）
+  - 出どころ：開発規約（#980、`docs/guides/coding-rules.md`）
 - **MBT 対象外・MBT 証拠の PR 本文表記**：
   - PR が閉じる `bug` issue ごとに 1 行で記載する。MBT がある場合は `MBT #<番号>：<対象 ID か run かテスト名>`、文面・値だけの直しで状態を持たない場合（#877 の C 区分）は `MBT 対象外 #<番号>：<理由>` と書き、通常の回帰試験を入れる。
   - 出どころ：CI 規約（#877、`.github/workflows/bug-pr-mbt.yml`）
@@ -86,7 +86,7 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
 
 ## 4. バグのシフトレフト
 
-分類・型・検査の詳細は [シフトレフトの定義](../design/bug-shift-left.md) と [ルールと強制手段の対応表](../../AGENTS.md#ルールと強制手段の対応表)を参照する。
+分類・型・検査の詳細は [シフトレフトの定義](../design/bug-shift-left.md) と [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)を参照する。
 
 - Quint で表す振る舞いの不具合を起票するときは、同じ失敗を起こす変異を対象の `.qnt` で試し、結果を issue に書く。不変条件が破れなかった場合や対応する仕様がない場合は、仕様の不足を受け入れ条件に加える。修正では、該当する不変条件が失敗を検出する負の対照を残す。
 - 文面・値だけの修正で状態遷移や判定ロジックを持たない場合は 4 分類の対象外とし、通常の回帰試験で確かめる。Quint と Lean の範囲外にある不具合は 4.1 節の原則 3 に従って検証する。`unsafe` 同期層の不具合には Miri を使う。

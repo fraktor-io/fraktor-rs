@@ -47,7 +47,8 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{BatchStage, BufferStage, ExpandStage, FlowStage, OverflowStrategy},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::{
   buffering::{BatchBudget, BatchStep, BufferOverflowAction, BufferOverflowPolicy, OverflowStrategyKind},
@@ -175,13 +176,17 @@ struct Pipeline<In, Out> {
 }
 
 impl<In: Clone + Send + 'static, Out: Clone + Send + 'static> Pipeline<In, Out> {
-  fn new(operator: Box<dyn FlowStage>) -> Self {
+  fn new(operator: Box<dyn FlowStage<Mat = NotUsed>>) -> Self {
     let signals: Log<Signal<Out>> = Arc::new(Mutex::new(Vec::new()));
     let mut upstream = StageLogic::new(vec![], vec![IN_CONN]);
     upstream.set_out_handler(0, Box::new(ManualUpstream));
     let mut downstream = StageLogic::new(vec![OUT_CONN], vec![]);
     downstream.set_in_handler(0, Box::new(Collector { signals: signals.clone() }));
-    let stages = vec![upstream, operator.create_logic(IN_CONN, OUT_CONN, &Attributes::none()), downstream];
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
+    let (op_logic, _) = operator.create_logic_and_materialized_value(IN_CONN, OUT_CONN, &cx).expect("flow stage logic");
+    let stages = vec![upstream, op_logic, downstream];
     let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
     let mut interpreter = GraphInterpreter::new(stages, connections);
     interpreter.init();

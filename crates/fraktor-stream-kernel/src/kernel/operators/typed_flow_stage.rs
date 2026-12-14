@@ -21,8 +21,9 @@ use super::FlowStage;
 /// A [`FlowStage`] that declares the element types it accepts and emits.
 ///
 /// The declaration lets [`GraphFlow::from_flow_stage`] derive the flow's element types from the
-/// stage. It is made where the stage is defined: [`FlowStage::create_logic`] receives only port
-/// connections, so the compiler does not check that the stage logic grabs `In` and pushes `Out`.
+/// stage. It is made where the stage is defined: [`FlowStage::create_logic_and_materialized_value`]
+/// receives only port connections, so the compiler does not check that the stage logic grabs `In`
+/// and pushes `Out`.
 ///
 /// [`GraphFlow::from_flow_stage`]: crate::kernel::graph_ops::GraphFlow::from_flow_stage
 pub trait TypedFlowStage: FlowStage {

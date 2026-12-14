@@ -89,7 +89,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 原典のこのノードは、単一の名前付きブロックの下にケース 1 件を持つ。`ledger/tools/verify_red.py:94` と `:98` の `count_original_cases` は、Scala のケース書式と名前付きブロックの数え方を突き合わせ、**全件を説明できないと `None` を返す**。対象原典は `"In a 3 levels deep supervisor tree (linked in the constructor) we" must { ... }` という外側の名前付きブロックがあり、ケース書式の一致は 1 件、名前付きブロックの一致は 2 件になる（2026-11-22 に、`verify_red.py` の `SCALA_CASE` と `SCALA_NAMED_PREFIX` と同じ正規表現を原典へ当てて確認した）。よって `count_original_cases` は `None` を返し、初回から成功した場合は `already_green` ではなく `unexpected_pass` に分類される（`verify_red.py` の docstring のとおり。unexpected_pass は `port-test` へ差し戻す）。
 
-このため、このゴールの文書は、committed origin/main の `fraktor-port-node` の経路を基準にする。`git show HEAD:.takt/workflows/fraktor-port-node.yaml` で確認した内容は次のとおりである。
+このため、このゴールの文書は、当時の `fraktor-port-node` ワークフロー（解体前コミット `20d5607d3744` に保存、コミット `35d4f952acb7` で解体済み）の経路を基準にしていた。当時の確認内容は次のとおりである。
 
 - `verify_red` の分類遷移に `already_green → verify_green` がある（`:186–187`）。`already_green` のときは `verify_green` と `equivalence-review` を通過した後にだけ `record-already-green` が台帳へ green を永続化する（`:252–305`。`record_already_green.py` は `classification == already_green` のときだけ `status`/`cases`/`triage.reason` を書く）。
 - 最初から通ってしまい、`unexpected_pass` に分類された場合は、`port-test` へ戻る。真の `already_green` と判定できないので、green を台帳へ書かない。
@@ -101,7 +101,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 
 **条件付きのツール制約として報告する事項**: 実装時に、`already_green` 経路とは別に「保守的な must-block ケース数カウンタ」がある場合、それは別のツール側の制約であり、この文書では前提の成果を発明しない。実際に run でその制約に当たったら、`ledger/tools/` を変更せず、制約の内容と発生箇所を報告する。
 
-`.takt/workflows/fraktor-port-node.yaml` のうち作業ツリーに見えている TAKT ランタイムのオーバーレイ（dirty な canonical から複製されたもの）は、この判断の根拠にしない。判断の根拠は committed origin/main の `git show HEAD:` の内容である。
+`legacy-workflow/workflows/fraktor-port-node.yaml` のうち作業ツリーに見えている TAKT ランタイムのオーバーレイ（dirty な canonical から複製されたもの）は、この判断の根拠にしない。判断の根拠は committed origin/main の `git show HEAD:` の内容である。
 
 ## 完了条件（機械判定できる形）
 
@@ -119,7 +119,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 - AC12: 成果物は単一の merge-ready な PR（ドラフトではなく、レビュー可能な完成状態）として提出し、次の必須の GitHub コンテキストがすべて green であること
   - `Fraktor CI Gate`（`.github/workflows/main-pr-ci.yml` の `gate` ジョブ。`ci.yml` を `needs` し、CI の成否と check-result を必須にする）
   - `Check unresolved comments`（`.github/workflows/review-thread-resolution.yml` が公開する review-thread の解決状態。`required_context: Check unresolved comments`）
-- AC13: このゴールは 1 ノードの移植を 1 つの PR にまとめる。後続タスクの登録・開始、`G1a` への着手、CI と `.takt` workflow の変更は、その PR に含めない
+- AC13: このゴールは 1 ノードの移植を 1 つの PR にまとめる。後続タスクの登録・開始、`G1a` への着手、CI と `legacy-workflow` workflow の変更は、その PR に含めない
 
 ## 必須ゲート（run 後の人間の確認コマンド）
 
@@ -156,7 +156,7 @@ CI の `goal_complete_gate_test.py` は実物のゴール文書を読み、`G0[a
 
 - 台帳の他ノードの変更、ノードの追加・削除、`kind` の変更、`do_not_port` への変更、ケースの除外
 - `ledger/tools/` の変更、`already_green` やケース数カウンタのツール修正
-- CI と `.takt` workflow の変更、`G1a` への着手
+- CI と `legacy-workflow` workflow の変更、`G1a` への着手
 - 後続タスクの登録・開始
 
 ## この準備タスクの境界（完了を止める位置）
@@ -168,7 +168,7 @@ CI の `goal_complete_gate_test.py` は実物のゴール文書を読み、`G0[a
 - 対象は 1 ケースの小さなテストだが、100% の原典等価性（通知順、2 秒の無通知、`EventFilter` の発生数 1）を満たす必要がある。テストの動作は単線（テストスレッドで 1 シャードを進める）であり、`expect_no_message(2.seconds)` は原典と同様、実時間の待ちを含む。
 - 3 階層の真ん中を `Kill` して、自身と子を restart し、head を再起動しない挙動は、既定の `pre_restart` が子を停める実装（`actor_system_value_test.rs:1912` が固定している）と、middle が `pre_restart` を上書きして既定実装を呼ばないことの組み合わせで成立する。この組み合わせが統合テストで通るかは red で確認する。
 - 原典のケース数の数え方（外側の名前付きブロックがあるため `count_original_cases` が `None` を返す）は、初回成功時に `already_green` でなく `unexpected_pass` になる制約を生む。この制約は上記「already_green の扱い」で明記した。ツールは変更しない。
-- 作業ツリー内の `.takt/` は TAKT ランタイムのオーバーレイであり、committed origin/main の workflow と一致しないことがある。この文書の判断は committed origin/main（`git show HEAD:`）の内容に基づく。
+- 作業ツリー内の `legacy-workflow/` は TAKT ランタイムのオーバーレイであり、committed origin/main の workflow と一致しないことがある。この文書の判断は committed origin/main（`git show HEAD:`）の内容に基づく。
 
 ## 台帳のタグ付け（この準備タスクで適用済み）
 

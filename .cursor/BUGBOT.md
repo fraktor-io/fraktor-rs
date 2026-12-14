@@ -1,17 +1,23 @@
-# Bugbot のレビュー規則
+# Bugbot Review Rules
 
-レビューの言語は日本語にする。規約の正本は `AGENTS.md` と `docs/guides/` にある。
+Write all reviews in English. The authoritative repository rules live in `AGENTS.md` and `docs/guides/`.
 
-## GPL 系のコードと依存
+## Language, Commits, and Documentation Convention
 
-基準は `docs/guides/porting-and-design.md` の 9 節。
+- Pull Request titles, bodies, headings, comments, and review thread replies must be 100% English.
+- Commit messages must follow English Conventional Commits (`type(scope): subject`) with no AI signatures or `Co-Authored-By` trailers.
+- Markdown documentation (`*.md`) must be written in English by default, with Japanese translations placed in `*.ja.md` counterparts.
 
-- GPL・LGPL・AGPL のコード（OpenJDK の GPLv2 + Classpath Exception を含む）を写した、または Java から行の並び・変数名・分岐の形を保ったまま Rust に移した兆しを、「出どころを調べる候補」として指摘する。断定はせず、書き手に Pekko v2.0.0 の `file:line` か公開 API の文書で出どころを示すよう求める。
-- 兆しは次の 4 つ。
-  1. Pekko v2.0.0 に無い JDK のクラス名・メソッド名・内部のフィールド名を、そのまま型名・関数名・フィールド名に使っている。
-  2. Pekko に無い JDK の実装の注釈を訳したような言い回しがある。
-  3. `@author` の行、Oracle や Sun Microsystems の著作権の行、GPL や Classpath Exception の文言がある。
-  4. 出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈がある。
-- Pekko v2.0.0 が呼んでいる JDK の公開 API の名前は、原典の `file:line` が示されていれば指摘しない。
-- 依存を足す差分と、既存の依存の版を上げる差分では、`Cargo.lock` と `package-lock.json` で新しく入る版（間接依存を含む）のうち、GPL・LGPL・AGPL でしか使えないもの（`OR` で許容されるライセンスを選べない式）を指摘する。
-- `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように許容ライセンスを選べる式と、改変しない MPL-2.0 の依存は指摘しない。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は指摘する。
+## Clean-Room and GPL / OpenJDK Prohibition
+
+Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.
+
+- Flag as an "origin-check candidate" any sign that GPL, LGPL, or AGPL code (including OpenJDK under GPLv2 + Classpath Exception) was copied, or that Java source code was translated line-by-line preserving line order, variable names, or branch structure. Do not state infringement as a certainty; ask the author to cite Apache Pekko v2.0.0 (`file:line`) or public API documentation as the origin.
+- Watch for these four indicators:
+  1. JDK class names, method names, or internal field names absent from Apache Pekko v2.0.0 used directly as Rust type, function, or field names.
+  2. Comments that read like translations of non-Pekko JDK implementation comments.
+  3. `@author` tags, Oracle or Sun Microsystems copyright lines, or GPL / Classpath Exception license text.
+  4. Comments citing JDK `.java` source paths or URLs.
+- Do not flag JDK public API names called by Apache Pekko v2.0.0 when the upstream `file:line` citation is provided.
+- In diffs that add dependencies or bump versions, inspect new direct and transitive entries in `Cargo.lock` and `package-lock.json` and flag any dependency licensed exclusively under GPL, LGPL, or AGPL (without an approved `OR` alternative). Allowed Cargo SPDX licenses are strictly the 6 licenses in `deny.toml` (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Unicode-3.0`, `MPL-2.0`).
+- Do not flag dual/multi-licensed expressions offering an approved license (such as `MIT OR Apache-2.0 OR LGPL-2.1-or-later`) or unmodified `MPL-2.0` dependencies. Flag any `MPL-2.0` dependency modified via `patches/` (`patch-package`) or Cargo `[patch]`.

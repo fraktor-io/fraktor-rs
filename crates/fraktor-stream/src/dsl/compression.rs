@@ -17,6 +17,8 @@
 //! `scaladsl.Compression` (`Compression.scala:28-221`): the gzip, deflate and zstd operators over
 //! the `miniz_oxide` and libzstd codec adaptors.
 
+use std::sync::Arc;
+
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::{
@@ -27,11 +29,12 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   io::ByteStringParserStage,
   operators::FlowStage,
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
 use fraktor_stream_port::DeflateCodecFactoryPort;
 
-/// Compression and decompression operators, each a `Flow[ByteString, ByteString]`.
+/// Reusable compression and decompression operators, each a `Flow[ByteString, ByteString]`.
 pub struct Compression;
 
 impl Compression {
@@ -51,27 +54,27 @@ impl Compression {
   pub const ZSTD_DECOMPRESS_MAX_BLOCK_SIZE: i32 = ZstdParameterBounds::MAX_BLOCK_SIZE;
 
   fn compressor_flow(
-    new_compressor: impl FnOnce() -> Result<Box<dyn Compressor>, StreamError> + Send + 'static,
+    new_compressor: impl Fn() -> Result<Box<dyn Compressor>, StreamError> + Send + Sync + 'static,
     auto_flush: bool,
-  ) -> Box<dyn FlowStage> {
-    Box::new(CompressorStage::new(new_compressor, auto_flush))
+  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(CompressorStage::new(new_compressor, auto_flush))
   }
 
   /// Gzip at the best compression, flushing each element (`Compression.gzip`).
   #[must_use]
-  pub fn gzip() -> Box<dyn FlowStage> {
+  pub fn gzip() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::gzip_with_level(BEST_COMPRESSION)
   }
 
   /// Gzip at `level`, flushing each element (`Compression.gzip(level)`).
   #[must_use]
-  pub fn gzip_with_level(level: i32) -> Box<dyn FlowStage> {
+  pub fn gzip_with_level(level: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::gzip_with_level_and_auto_flush(level, true)
   }
 
   /// Gzip at `level`; `auto_flush` flushes each element (`Compression.gzip(level, autoFlush)`).
   #[must_use]
-  pub fn gzip_with_level_and_auto_flush(level: i32, auto_flush: bool) -> Box<dyn FlowStage> {
+  pub fn gzip_with_level_and_auto_flush(level: i32, auto_flush: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::compressor_flow(
       move || Ok(Box::new(GzipCompressor::new(&MinizDeflateCodecFactory, level)?) as Box<dyn Compressor>),
       auto_flush,
@@ -84,8 +87,8 @@ impl Compression {
   /// # Panics
   /// Materializing the flow panics if the chunk limit is negative.
   #[must_use]
-  pub fn gzip_decompress(max_bytes_per_chunk: i32) -> Box<dyn FlowStage> {
-    Box::new(ByteStringParserStage::from_factory(move || {
+  pub fn gzip_decompress(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(ByteStringParserStage::new(move || {
       let limit = chunk_limit(max_bytes_per_chunk);
       InflateDecoderStep::gzip(MinizDeflateCodecFactory.new_inflater(true), limit)
     }))
@@ -93,20 +96,20 @@ impl Compression {
 
   /// Deflate in the zlib format at the best compression (`Compression.deflate`).
   #[must_use]
-  pub fn deflate() -> Box<dyn FlowStage> {
+  pub fn deflate() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::deflate_with(BEST_COMPRESSION, false)
   }
 
   /// Deflate at `level`, raw when `nowrap`, flushing each element (`Compression.deflate(level, nowrap)`).
   #[must_use]
-  pub fn deflate_with(level: i32, nowrap: bool) -> Box<dyn FlowStage> {
+  pub fn deflate_with(level: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::deflate_with_auto_flush(level, nowrap, true)
   }
 
   /// Deflate at `level`, raw when `nowrap`; `auto_flush` flushes each element
   /// (`Compression.deflate(level, nowrap, autoFlush)`).
   #[must_use]
-  pub fn deflate_with_auto_flush(level: i32, nowrap: bool, auto_flush: bool) -> Box<dyn FlowStage> {
+  pub fn deflate_with_auto_flush(level: i32, nowrap: bool, auto_flush: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::compressor_flow(
       move || Ok(Box::new(DeflateCompressor::new(&MinizDeflateCodecFactory, level, nowrap)?) as Box<dyn Compressor>),
       auto_flush,
@@ -118,7 +121,7 @@ impl Compression {
   /// # Panics
   /// Materializing the flow panics if the chunk limit is negative.
   #[must_use]
-  pub fn inflate(max_bytes_per_chunk: i32) -> Box<dyn FlowStage> {
+  pub fn inflate(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::inflate_with_nowrap(max_bytes_per_chunk, false)
   }
 
@@ -127,8 +130,8 @@ impl Compression {
   /// # Panics
   /// Materializing the flow panics if the chunk limit is negative.
   #[must_use]
-  pub fn inflate_with_nowrap(max_bytes_per_chunk: i32, nowrap: bool) -> Box<dyn FlowStage> {
-    Box::new(ByteStringParserStage::from_factory(move || {
+  pub fn inflate_with_nowrap(max_bytes_per_chunk: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(ByteStringParserStage::new(move || {
       let limit = chunk_limit(max_bytes_per_chunk);
       InflateDecoderStep::deflate(MinizDeflateCodecFactory.new_inflater(nowrap), limit)
     }))
@@ -136,7 +139,7 @@ impl Compression {
 
   /// Zstd with the default settings (`Compression.zstd`).
   #[must_use]
-  pub fn zstd() -> Box<dyn FlowStage> {
+  pub fn zstd() -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::zstd_with_settings(&ZstdCompressionSettings::new())
   }
 
@@ -145,7 +148,7 @@ impl Compression {
   /// # Panics
   /// Panics for a level outside the zstd range.
   #[must_use]
-  pub fn zstd_with_level(level: i32, dictionary: Option<ZstdDictionary>) -> Box<dyn FlowStage> {
+  pub fn zstd_with_level(level: i32, dictionary: Option<ZstdDictionary>) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     let settings = ZstdCompressionSettings::new().with_level(level);
     let settings = match dictionary {
       | Some(dictionary) => settings.with_dictionary(dictionary),
@@ -156,7 +159,7 @@ impl Compression {
 
   /// Zstd with `settings` (`Compression.zstd(settings)`).
   #[must_use]
-  pub fn zstd_with_settings(settings: &ZstdCompressionSettings) -> Box<dyn FlowStage> {
+  pub fn zstd_with_settings(settings: &ZstdCompressionSettings) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     let level = settings.level();
     let window_log = settings.window_log();
     let dictionary = settings.dictionary().cloned();
@@ -175,7 +178,7 @@ impl Compression {
   /// # Panics
   /// Panics for a limit of 0 or less.
   #[must_use]
-  pub fn zstd_decompress(max_bytes_per_chunk: i32) -> Box<dyn FlowStage> {
+  pub fn zstd_decompress(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::zstd_decompress_with_settings(&ZstdDecompressionSettings::new().with_max_bytes_per_chunk(max_bytes_per_chunk))
   }
 
@@ -184,8 +187,8 @@ impl Compression {
   /// # Panics
   /// Panics for a dictionary slice outside the dictionary or an unpaired offset and length.
   #[must_use]
-  pub fn zstd_decompress_with_settings(settings: &ZstdDecompressionSettings) -> Box<dyn FlowStage> {
-    Box::new(ZstdDecompressorStage::new(&ZstdCodecFactory, settings).unwrap_or_else(|error| panic!("{error}")))
+  pub fn zstd_decompress_with_settings(settings: &ZstdDecompressionSettings) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(ZstdDecompressorStage::new(Arc::new(ZstdCodecFactory), settings).unwrap_or_else(|error| panic!("{error}")))
   }
 }
 

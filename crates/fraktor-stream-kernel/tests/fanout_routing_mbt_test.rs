@@ -31,7 +31,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{Balance, Broadcast, GraphDsl, GraphStage, Inlet, Outlet, Partition, UniformFanOutShape, WireTap},
   interpreter::GraphInterpreter,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::port::{PortPhase, PortState};
 use serde::Deserialize;
@@ -74,6 +75,7 @@ struct SourceStage;
 
 impl GraphStage for SourceStage {
   type Shape = Outlet<i32>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -87,10 +89,15 @@ impl GraphStage for SourceStage {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_out_handler(0, Box::new(IdleSource));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -98,6 +105,7 @@ struct SinkStage;
 
 impl GraphStage for SinkStage {
   type Shape = Inlet<i32>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -111,10 +119,15 @@ impl GraphStage for SinkStage {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, _out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(in_connections, Vec::new());
     logic.set_in_handler(0, Box::new(DiscardingSink));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -136,7 +149,8 @@ where
   b.connect(source, junction.inlet()).unwrap();
   b.connect(junction.out(0), sink0).unwrap();
   b.connect(junction.out(1), sink1).unwrap();
-  let mut interpreter = b.build().expect("closed fan-out graph");
+  let (mut interpreter, _) =
+    b.build_closed().expect("closed fan-out graph").materialize(&MaterializationEnv::empty()).unwrap();
   interpreter.init();
   interpreter
 }

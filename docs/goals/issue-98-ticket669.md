@@ -133,7 +133,7 @@ requires: なし（前提とするテスト基盤は、G0a〜G0f が main に入
 - AC12: 成果物は単一の merge-ready な PR として提出し、次の必須の GitHub コンテキストがすべて green であること
   - `Fraktor CI Gate`（`.github/workflows/main-pr-ci.yml` の `gate` ジョブ。`ci.yml` を `needs` し、CI の成否と check-result を必須にする）
   - `Check unresolved comments`（`.github/workflows/review-thread-resolution.yml` が公開する review-thread の解決状態。`required_context: Check unresolved comments`）
-- AC13: このゴールは 1 ノードの移植を 1 つの PR にまとめる。後続タスクの登録・開始、`G1a` への着手、CI と `.takt` workflow の変更は、その PR に含めない
+- AC13: このゴールは 1 ノードの移植を 1 つの PR にまとめる。後続タスクの登録・開始、`G1a` への着手、CI と `legacy-workflow` workflow の変更は、その PR に含めない
 
 ## 必須ゲート（run 後の人間の確認コマンド）
 
@@ -171,7 +171,7 @@ uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.y
 
 - 台帳の他ノードの変更、ノードの追加・削除、`kind` の変更、`do_not_port` への変更、ケースの除外
 - `ledger/tools/` の変更、`already_green` やケース数カウンタのツール修正
-- CI と `.takt` workflow の変更、`G1a` への着手
+- CI と `legacy-workflow` workflow の変更、`G1a` への着手
 - 後続タスクの登録・開始
 
 ## 前提と残るリスク
@@ -179,7 +179,7 @@ uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.y
 - 対象は 2 ケースの小さなテストだが、原典の 100% の等価性（`preRestart` で返信、`postStop` で返信、`EventFilter` の発火数 1、supervisor の ask による子生成、`implicit sender` からの送信、停止）を満たす必要がある。
 - `preRestart` ケースは 5 回/10 秒の `AllForOneStrategy` で再起動し、`postStop` ケースは上限 0 で停止する。この差は監督方針の設定に直結する。
 - 原典のケース数の数え方（外側の名前付きブロックがあるため `count_original_cases` が `None` を返す）は、初回成功時に `already_green` でなく `unexpected_pass` になる制約を生む。ツールは変更しない。
-- 作業ツリー内の `.takt/` は TAKT ランタイムのオーバーレイであり、committed origin/main の workflow と一致しないことがある。この文書の判断は committed origin/main（`git show HEAD:`）の内容に基づく。
+- 作業ツリー内の `legacy-workflow/` は TAKT ランタイムのオーバーレイであり、committed origin/main の workflow と一致しないことがある。この文書の判断は committed origin/main（`git show HEAD:`）の内容に基づく。
 
 ## 台帳のタグ付け（この準備タスクで適用する）
 

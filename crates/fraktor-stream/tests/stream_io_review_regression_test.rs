@@ -58,8 +58,8 @@ impl BlockingByteSourcePort for EndThenFailingClose {
 #[test]
 fn input_stream_source_reports_only_the_close_failure_at_end_of_stream() {
   let source = InputStreamSourceStage::new(|| Ok(Box::new(EndThenFailingClose) as Box<dyn BlockingByteSourcePort>), 8);
-  let mut probe =
-    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(Box::new(source), Vec::new(), &Attributes::none());
+  let (mut probe, _) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.request(1);
   assert_eq!(probe.expect_error().to_string(), "close failed");
   probe.expect_no_message();
@@ -78,14 +78,14 @@ impl BlockingByteSourcePort for PanickingSource {
 }
 
 fn run_to_ignore(source: InputStreamSourceStage) -> IoResultFuture {
-  let future = source.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
-    Box::new(source),
+  let sink = ForeachSink::new(|_: ByteString| {});
+  let (mut probe, future, _) = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
+    &source,
     Vec::new(),
-    Box::new(ForeachSink::new(|_: ByteString| {}, |_| {})),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   future
 }
 
@@ -121,17 +121,16 @@ fn output_stream_sink_completes_its_io_result_and_closes_when_the_write_panics()
   let closed = Arc::new(AtomicBool::new(false));
   let flag = closed.clone();
   let sink = OutputStreamSinkStage::new(
-    move || Ok(Box::new(PanickingSink { closed: flag }) as Box<dyn BlockingByteSinkPort>),
+    move || Ok(Box::new(PanickingSink { closed: flag.clone() }) as Box<dyn BlockingByteSinkPort>),
     false,
   );
-  let future = sink.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, future) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("a"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   assert!(future.value().expect("the IOResult is completed").is_err());
   assert!(closed.load(Ordering::SeqCst), "the stream is closed after the panic");
 }
@@ -156,13 +155,14 @@ fn output_stream_sink_finishes_on_upstream_completion() {
     }
   }
   let recorder = log.clone();
-  let sink =
-    OutputStreamSinkStage::new(move || Ok(Box::new(Recording(recorder)) as Box<dyn BlockingByteSinkPort>), false);
-  let future = sink.io_result();
-  let mut probe = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let sink = OutputStreamSinkStage::new(
+    move || Ok(Box::new(Recording(recorder.clone())) as Box<dyn BlockingByteSinkPort>),
+    false,
+  );
+  let (mut probe, future) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("ab")), Ok(ByteString::from_string("c"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
   );
   probe.run_until_idle();
@@ -287,24 +287,22 @@ impl FileChannelOpenerPort for DropPanickingOpener {
 #[test]
 fn file_sink_completes_its_io_result_when_the_channel_drop_panics() {
   let sink = FileSinkStage::new(Arc::new(DropPanickingOpener), "f", FileWriteOptions::overwrite(), 0);
-  let future = sink.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, future) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("a"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   assert!(future.value().expect("the IOResult is completed").is_err());
 }
 
 #[test]
 fn file_source_completes_its_io_result_when_the_channel_drop_panics() {
   let source = FileSourceStage::new(Arc::new(DropPanickingOpener), "f", 8, 0);
-  let future = source.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::from_source_stage(Box::new(source), Vec::new(), &Attributes::none())
-    .request(1)
-    .expect_complete();
+  let (mut probe, future) =
+    LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
+  probe.request(1).expect_complete();
   assert!(future.value().expect("the IOResult is completed").is_ok());
 }
 
@@ -332,17 +330,16 @@ fn output_stream_sink_closes_the_stream_after_a_failed_flush() {
   let closed = Arc::new(AtomicBool::new(false));
   let flag = closed.clone();
   let sink = OutputStreamSinkStage::new(
-    move || Ok(Box::new(FlushFailingSink { closed: flag }) as Box<dyn BlockingByteSinkPort>),
+    move || Ok(Box::new(FlushFailingSink { closed: flag.clone() }) as Box<dyn BlockingByteSinkPort>),
     false,
   );
-  let future = sink.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, future) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("a"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   assert!(future.value().expect("completed").is_err(), "the flush failure is the outcome");
   assert!(closed.load(Ordering::SeqCst), "close runs even though flush failed");
 }
@@ -389,13 +386,12 @@ fn input_stream_source_survives_a_port_whose_close_and_drop_panic() {
 #[test]
 fn output_stream_sink_survives_a_port_whose_close_and_drop_panic() {
   let sink = OutputStreamSinkStage::new(|| Ok(Box::new(ClosePanicking) as Box<dyn BlockingByteSinkPort>), false);
-  let future = sink.io_result();
-  LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, future) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("a"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
-  )
-  .run_until_idle();
+  );
+  probe.run_until_idle();
   assert!(future.value().expect("the IOResult is completed").is_err());
 }

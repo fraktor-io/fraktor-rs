@@ -31,6 +31,7 @@ use fraktor_stream_kernel::kernel::{
   operators::{FlowStage, ForeachSink, RecoverSource, RecoverWithStage, WireTapStage},
   stage::CancellationStrategy,
   supervision::SupervisionDecider,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -40,8 +41,8 @@ fn ex() -> StreamError {
 
 #[test]
 fn switched_alternative_completes_after_its_last_element_without_more_demand() {
-  let recover = RecoverWithStage::new(|_| Some(RecoverSource::from_graph([Ok(1)].into_iter())));
-  LinearStreamProbe::<i32, i32>::scripted(vec![Err(ex())], vec![Box::new(recover)], &Attributes::none())
+  let recover = RecoverWithStage::new(|_| Some(RecoverSource::from_graph(|| [Ok(1)].into_iter())));
+  LinearStreamProbe::<i32, i32>::scripted(vec![Err(ex())], vec![Arc::new(recover)], &Attributes::none())
     .request(1)
     .expect_next(1)
     .expect_complete();
@@ -50,9 +51,9 @@ fn switched_alternative_completes_after_its_last_element_without_more_demand() {
 #[test]
 fn immediately_failing_alternatives_do_not_grow_the_stack() {
   let recover =
-    RecoverWithStage::<i32>::with_retries(100_000, |_| Some(RecoverSource::from_graph([Err(ex())].into_iter())));
+    RecoverWithStage::<i32>::with_retries(100_000, |_| Some(RecoverSource::from_graph(|| [Err(ex())].into_iter())));
   let mut probe =
-    LinearStreamProbe::<i32, i32>::scripted(vec![Err(ex())], vec![Box::new(recover)], &Attributes::none());
+    LinearStreamProbe::<i32, i32>::scripted(vec![Err(ex())], vec![Arc::new(recover)], &Attributes::none());
   probe.request(1);
   assert_eq!(probe.expect_error().to_string(), "ex");
 }
@@ -60,24 +61,16 @@ fn immediately_failing_alternatives_do_not_grow_the_stack() {
 #[test]
 fn foreach_sink_resumes_under_the_inherited_supervision_strategy() {
   let seen = Arc::new(Mutex::new(Vec::new()));
-  let outcome: Arc<Mutex<Option<Result<(), String>>>> = Arc::new(Mutex::new(None));
-  let (record, done) = (seen.clone(), outcome.clone());
-  let sink = ForeachSink::new(
-    move |x: i32| {
-      assert_ne!(x, 2, "boom");
-      record.lock().unwrap().push(x);
-    },
-    move |result| *done.lock().unwrap() = Some(result.map_err(|e| e.to_string())),
-  )
+  let record = seen.clone();
+  let sink = ForeachSink::new(move |x: i32| {
+    assert_ne!(x, 2, "boom");
+    record.lock().unwrap().push(x);
+  })
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
-    vec![Ok(1), Ok(2), Ok(3)],
-    Vec::new(),
-    Box::new(sink),
-    &Attributes::none(),
-  );
+  let (_probe, completion) =
+    LinearStreamProbe::<i32, i32>::scripted_to_sink(vec![Ok(1), Ok(2), Ok(3)], Vec::new(), &sink, &Attributes::none());
   assert_eq!(*seen.lock().unwrap(), vec![1, 3]);
-  assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+  assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Ok(())));
 }
 
 #[test]
@@ -89,7 +82,7 @@ fn wire_tap_keeps_calling_the_tap_under_resume() {
     record.lock().unwrap().push(*x);
   })
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2, 3], vec![Box::new(tap) as Box<dyn FlowStage>])
+  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2, 3], vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>])
     .request(3)
     .expect_next_n([1, 2, 3])
     .expect_complete();
@@ -114,27 +107,18 @@ fn after_delay_timers_fire_per_inlet() {
 
 #[test]
 fn foreach_sink_reports_a_panicking_decider_as_the_failure() {
-  let outcome: Arc<Mutex<Option<Result<(), String>>>> = Arc::new(Mutex::new(None));
-  let done = outcome.clone();
-  let sink = ForeachSink::new(
-    |x: i32| assert_ne!(x, 1, "element"),
-    move |result| *done.lock().unwrap() = Some(result.map_err(|e| e.to_string())),
-  )
-  .with_attributes(Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("decider"))));
-  let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
-    vec![Ok(1), Ok(2)],
-    Vec::new(),
-    Box::new(sink),
-    &Attributes::none(),
-  );
-  assert_eq!(*outcome.lock().unwrap(), Some(Err(String::from("decider"))));
+  let sink = ForeachSink::new(|x: i32| assert_ne!(x, 1, "element"))
+    .with_attributes(Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("decider"))));
+  let (_probe, completion) =
+    LinearStreamProbe::<i32, i32>::scripted_to_sink(vec![Ok(1), Ok(2)], Vec::new(), &sink, &Attributes::none());
+  assert_eq!(completion.value().map(|r| r.map_err(|e| e.to_string())), Some(Err(String::from("decider"))));
 }
 
 #[test]
 fn wire_tap_with_a_panicking_decider_only_detaches_the_tap() {
   let tap = WireTapStage::new(|_: &i32| panic!("tap"))
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::new(|_| panic!("decider"))));
-  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2], vec![Box::new(tap) as Box<dyn FlowStage>])
+  LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2], vec![Arc::new(tap) as Arc<dyn FlowStage<Mat = NotUsed>>])
     .request(2)
     .expect_next_n([1, 2])
     .expect_complete();
