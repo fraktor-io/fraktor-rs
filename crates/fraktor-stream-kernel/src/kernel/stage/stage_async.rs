@@ -20,7 +20,7 @@
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::mem;
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef, PoisonPill};
 
 use super::{AsyncBinding, AsyncCallback, AsyncCallbackLifecycle, CallbackHandler, CallbackShared, StopLeftovers};
 use crate::kernel::{
@@ -38,6 +38,7 @@ pub(crate) struct StageAsync {
   stage_actor_name: String,
   supervisor: Option<StreamSupervisor>,
   owned_refs: Vec<(StreamSupervisor, FunctionRef)>,
+  owned_actors: Vec<ActorRef>,
   closed: bool,
 }
 
@@ -50,6 +51,7 @@ impl StageAsync {
       stage_actor_name: String::new(),
       supervisor: None,
       owned_refs: Vec::new(),
+      owned_actors: Vec::new(),
       closed: false,
     }
   }
@@ -94,6 +96,7 @@ impl StageAsync {
       for (supervisor, function_ref) in mem::take(&mut self.owned_refs) {
         supervisor.remove_function_ref(&function_ref);
       }
+      mem::take(&mut self.owned_actors).iter().for_each(Self::poison);
       if let Some(actor) = &mut self.stage_actor {
         actor.stop();
       }
@@ -109,6 +112,20 @@ impl StageAsync {
     } else {
       self.owned_refs.push((supervisor.clone(), function_ref));
     }
+  }
+
+  /// Keeps an actor the stage spawned, sent `PoisonPill` when the stage stops so it first handles
+  /// every message the stage sent it.
+  pub(crate) fn own_actor(&mut self, actor: ActorRef) {
+    if self.closed {
+      Self::poison(&actor);
+    } else {
+      self.owned_actors.push(actor);
+    }
+  }
+
+  fn poison(actor: &ActorRef) {
+    actor.tell(PoisonPill, actor.no_sender());
   }
 
   pub(crate) fn set_stage_actor_name(&mut self, name: String) {

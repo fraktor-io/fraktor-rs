@@ -38545,8 +38545,8 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-1-javadsl
@@ -38559,7 +38559,8 @@ nodes:
       - kind: compile_test
         target: "crates/fraktor-stream-typed"
         description: "コンパイル専用テスト（@Test 0 件）: Rust 単一 DSL で typed ActorSource / ActorSink の型結合を検証（段 12）"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/fraktor-stream-typed/tests/actor_source_sink_compile_test.rs"
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala
   name: stream-typed:ActorSourceSinkSpec
   kind: test
@@ -38567,10 +38568,11 @@ nodes:
     module: stream-typed
     class: ActorSourceSinkSpec
     test_cases_approx: 6
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 6 upstream cases to crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs (#258, Stage 12B-2)."
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -38578,13 +38580,38 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/actor_source_sink_spec.rs
+    tests_not_counted:
+    - test: actor_sink_delivery_actor_stops_on_completion
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_delivery_actor_stops_on_failure
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_delivery_actor_stops_on_abrupt_termination
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_with_backpressure_delivery_actor_stops_on_completion
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_source_with_backpressure_delivery_actor_stops_on_completion
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_source_with_backpressure_delivery_actor_stops_on_failure
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_source_with_backpressure_delivery_actor_stops_on_cancellation
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization
+      kind: auxiliary
+      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest
