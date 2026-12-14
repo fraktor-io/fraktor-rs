@@ -1,0 +1,252 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Offline fail-first unit tests for .github/release-gate.py."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from release_test_support import (
+    GITHUB,
+    REPOSITORY,
+    VERSION_FILE,
+    load_gate,
+    pull,
+    workspace_cargo_toml,
+    workspace_metadata,
+)
+
+gate = load_gate()
+SHA = "a" * 40
+
+
+def make_candidate(
+    parent: str | None = None,
+    current: str | None = None,
+    changed: tuple[str, ...] = (VERSION_FILE,),
+    pulls: list[dict] | None = None,
+    tags: dict[str, str] | None = None,
+    on_main: bool = True,
+    parents: int = 1,
+    metadata: dict | None = None,
+):
+    return gate.Candidate(
+        repository=REPOSITORY,
+        sha=SHA,
+        parent=workspace_cargo_toml("0.1.0") if parent is None else parent,
+        current=workspace_cargo_toml("0.1.1") if current is None else current,
+        changed_files=tuple(changed),
+        pulls=tuple([pull(SHA)] if pulls is None else pulls),
+        tags={"v0.1.0": "b" * 40} if tags is None else tags,
+        on_main=on_main,
+        parents=parents,
+        metadata=workspace_metadata("0.1.1") if metadata is None else metadata,
+    )
+
+
+class LocateAndSetVersionTest(unittest.TestCase):
+    def test_accepts_workspace_package_table(self):
+        text = workspace_cargo_toml("0.1.0")
+        located = gate.locate_version(text)
+        self.assertEqual(located.version, "0.1.0")
+        self.assertEqual(text[located.start : located.end], "0.1.0")
+
+    def test_set_version_updates_workspace_package_and_internal_deps_only(self):
+        before = workspace_cargo_toml("0.1.0")
+        after = gate.set_version(before, "0.1.1")
+        self.assertEqual(after, workspace_cargo_toml("0.1.1"))
+        self.assertEqual(gate.locate_version(after).version, "0.1.1")
+
+    def test_set_version_rejects_prerelease(self):
+        with self.assertRaises(gate.GateError):
+            gate.set_version(workspace_cargo_toml("0.1.0"), "0.2.0-rc.1")
+
+    def test_refused_shapes(self):
+        cases = {
+            "bom": "\ufeff" + workspace_cargo_toml("0.1.0"),
+            "crlf": workspace_cargo_toml("0.1.0").replace("\n", "\r\n"),
+            "missing table": "[workspace]\nmembers = []\n",
+            "duplicate table": ('[workspace.package]\nversion = "0.1.0"\n[workspace.package]\nversion = "0.1.0"\n'),
+            "no spaces": '[workspace.package]\nversion="0.1.0"\n',
+            "two spaces": '[workspace.package]\nversion  = "0.1.0"\n',
+            "quoted key": '[workspace.package]\n"version" = "0.1.0"\n',
+            "single-quoted value": "[workspace.package]\nversion = '0.1.0'\n",
+            "trailing comment": '[workspace.package]\nversion = "0.1.0" # bumped\n',
+            "two versions": '[workspace.package]\nversion = "0.1.0"\nversion = "0.1.1"\n',
+            "version in multiline string": (
+                '[workspace.package]\ndescription = """\nversion = "9.9.9"\n"""\nversion = "0.1.0"\n'
+            ),
+            "leading zero": '[workspace.package]\nversion = "01.2.3"\n',
+            "non-ascii digits": '[workspace.package]\nversion = "０.1.0"\n',
+            "build metadata": '[workspace.package]\nversion = "0.1.0+build.1"\n',
+            "no version": '[workspace.package]\nedition = "2021"\n',
+            "invalid toml": '[workspace.package]\nversion = "0.1.0"\nname = "unterminated\n',
+            "indented version": '[workspace.package]\n  version = "0.1.0"\n',
+        }
+        for label, text in cases.items():
+            with self.subTest(label), self.assertRaises(gate.GateError):
+                gate.locate_version(text)
+
+
+class WorkspaceMetadataTest(unittest.TestCase):
+    def test_accepts_21_lockstep_crates_excluding_examples(self):
+        crates = gate.verify_workspace_metadata(workspace_metadata("0.1.1"), "0.1.1")
+        self.assertEqual(len(crates), 21)
+        self.assertNotIn("fraktor-examples", crates)
+
+    def test_rejects_version_skew_fail_closed(self):
+        skewed = workspace_metadata("0.1.1", version_overrides={"fraktor-actor-port": "0.2.0"})
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.verify_workspace_metadata(skewed, "0.1.1")
+        self.assertIn("fraktor-actor-port", str(ctx.exception))
+
+    def test_rejects_unexpected_crate_count(self):
+        missing_one = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})
+        with self.assertRaises(gate.GateError) as ctx:
+            gate.verify_workspace_metadata(missing_one, "0.1.1")
+        self.assertIn("expected 21", str(ctx.exception))
+
+
+class CheckCandidateTest(unittest.TestCase):
+    def test_squash_release_pr_passes_tag_release_and_publish_modes(self):
+        self.assertEqual(gate.check_candidate("tag", make_candidate()), "v0.1.1")
+        tagged = make_candidate(tags={"v0.1.0": "b" * 40, "v0.1.1": SHA})
+        self.assertEqual(gate.check_candidate("release", tagged, "v0.1.1"), "v0.1.1")
+        self.assertEqual(gate.check_candidate("publish", tagged, "v0.1.1"), "v0.1.1")
+
+    def test_tag_mode_noop_cases(self):
+        cases = {
+            "unchanged": make_candidate(current=workspace_cargo_toml("0.1.0")),
+            "prerelease": make_candidate(current=workspace_cargo_toml("0.2.0-rc.1")),
+            "already tagged on same commit": make_candidate(tags={"v0.1.1": SHA}),
+            "no parent Cargo.toml": gate.Candidate(
+                REPOSITORY, SHA, None, workspace_cargo_toml("0.1.1"), (VERSION_FILE,), (), {}, True
+            ),
+        }
+        for label, cand in cases.items():
+            with self.subTest(label):
+                self.assertIsNone(gate.check_candidate("tag", cand))
+
+    def test_refusals(self):
+        cases = {
+            "unexpected diff file": make_candidate(changed=(VERSION_FILE, "crates/fraktor-actor/src/lib.rs")),
+            "edition change": make_candidate(
+                current=workspace_cargo_toml("0.1.1").replace('edition = "2021"', 'edition = "2024"')
+            ),
+            "lower version": make_candidate(current=workspace_cargo_toml("0.0.9")),
+            "not on main": make_candidate(on_main=False),
+            "merge commit": make_candidate(parents=2),
+            "no pull request": make_candidate(pulls=[]),
+            "fork pr": make_candidate(pulls=[pull(SHA, repo="someone/fraktor-rs")]),
+            "wrong branch": make_candidate(pulls=[pull(SHA, ref="feature/bump")]),
+            "unmerged pr": make_candidate(pulls=[pull(SHA, merged=False)]),
+            "wrong base": make_candidate(pulls=[pull(SHA, base="develop")]),
+            "newer tag exists": make_candidate(tags={"v0.1.0": "b" * 40, "v0.2.0": "c" * 40}),
+            "two-digit newer tag": make_candidate(tags={"v10.0.0": "c" * 40}),
+            "tag on another commit": make_candidate(tags={"v0.1.1": "c" * 40}),
+            "version skew in metadata": make_candidate(
+                metadata=workspace_metadata("0.1.1", version_overrides={"fraktor-actor": "0.1.0"})
+            ),
+            "whole diff touched source file": make_candidate(
+                pulls=[
+                    pull(
+                        SHA,
+                        whole_diff={
+                            "files": [VERSION_FILE, "crates/fraktor-actor/src/lib.rs"],
+                            "before": workspace_cargo_toml("0.1.0"),
+                            "after": workspace_cargo_toml("0.1.1"),
+                        },
+                    )
+                ]
+            ),
+            "whole diff missing": make_candidate(pulls=[pull(SHA, whole_diff=None)]),
+        }
+        for label, cand in cases.items():
+            with self.subTest(label), self.assertRaises(gate.GateError):
+                gate.check_candidate("tag", cand)
+
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("release", make_candidate(tags={"v0.1.1": SHA}), "v0.1.2")
+        with self.assertRaises(gate.GateError):
+            gate.check_candidate("release", make_candidate(), "v0.1.1")
+
+    def test_check_next(self):
+        self.assertEqual(gate.check_next(workspace_cargo_toml("0.1.0"), "0.1.1"), "0.1.1")
+        for bad in ("0.1.0", "0.0.9", "0.2.0-rc.1", "v0.1.1"):
+            with self.subTest(bad), self.assertRaises(gate.GateError):
+                gate.check_next(workspace_cargo_toml("0.1.0"), bad)
+
+
+class CommandLineTest(unittest.TestCase):
+    def run_gate(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(GITHUB / "release-gate.py"), *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_check_cli_end_to_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            (d / "parent").write_text(workspace_cargo_toml("0.1.0"), encoding="utf-8")
+            (d / "current").write_text(workspace_cargo_toml("0.1.1"), encoding="utf-8")
+            (d / "changed").write_text(VERSION_FILE + "\n", encoding="utf-8")
+            (d / "pulls.json").write_text(json.dumps([pull(SHA)]), encoding="utf-8")
+            (d / "tags").write_text(
+                f"{'1' * 40}\trefs/tags/v0.1.0\n{'b' * 40}\trefs/tags/v0.1.0^{{}}\n", encoding="utf-8"
+            )
+            (d / "parents").write_text("1\n", encoding="utf-8")
+            (d / "meta.json").write_text(json.dumps(workspace_metadata("0.1.1")), encoding="utf-8")
+
+            args = [
+                "check",
+                "--mode",
+                "tag",
+                "--repository",
+                REPOSITORY,
+                "--sha",
+                SHA,
+                "--on-main",
+                "true",
+                "--parents",
+                str(d / "parents"),
+                "--parent-version",
+                str(d / "parent"),
+                "--version-file",
+                str(d / "current"),
+                "--changed-files",
+                str(d / "changed"),
+                "--pulls",
+                str(d / "pulls.json"),
+                "--remote-tags",
+                str(d / "tags"),
+                "--metadata",
+                str(d / "meta.json"),
+            ]
+            result = self.run_gate(*args)
+            self.assertEqual((result.returncode, result.stdout), (0, "v0.1.1\n"), result.stderr)
+
+            verify_ok = self.run_gate("verify-workspace", "--version", "0.1.1", "--metadata", str(d / "meta.json"))
+            self.assertEqual(verify_ok.returncode, 0, verify_ok.stderr)
+
+    def test_latest_tag_and_set_read_version_cli(self):
+        latest = self.run_gate("latest-tag", stdin="v0.1.0\nv10.0.0\nv9.9.9\nv11.0.0-rc.1\nV12.0.0\nv013.0.0\n")
+        self.assertEqual((latest.returncode, latest.stdout), (0, "v10.0.0\n"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Cargo.toml"
+            path.write_text(workspace_cargo_toml("0.1.0"), encoding="utf-8")
+            self.assertEqual(self.run_gate("set-version", "0.2.0", "--file", str(path)).returncode, 0)
+            read_res = self.run_gate("read-version", "--file", str(path))
+            self.assertEqual((read_res.returncode, read_res.stdout), (0, "0.2.0\n"))
+            self.assertEqual(path.read_text(encoding="utf-8"), workspace_cargo_toml("0.2.0"))
+
+
+if __name__ == "__main__":
+    unittest.main()
