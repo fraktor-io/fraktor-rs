@@ -11,6 +11,18 @@ on:
     branches-ignore: [main]
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'website/**'
+      - 'tools/doc-semantic-verify/**'
+      - 'README.md'
+      - 'README.ja.md'
+      - 'AGENTS.md'
+      - 'AGENTS.ja.md'
+      - 'CLAUDE.md'
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.ja.md'
+      - 'SECURITY.md'
   workflow_call:
     outputs:
       check-result:
@@ -29,7 +41,7 @@ on:
         description: Whether a part of the quint job ran through its last step (true, or empty when the job was skipped)
         value: ${{ jobs.quint.outputs.ran }}
       docs-only:
-        description: Whether pr-ci-jobs found a pull_request, merge_group, or push to main that changes only allowed docs/website/doc-semantic-verify files (true, false, or empty when it did not run)
+        description: Whether pr-ci-jobs found a pull_request or merge_group to main that changes only allowed docs/website/doc-semantic-verify files (true, false, or empty when it did not run)
         value: ${{ jobs.pr-ci-jobs.outputs.docs-only }}
       docs-check-result:
         description: Outcome of the docs-check job's fast gates step
@@ -656,14 +668,15 @@ jobs:
         run: echo "ran=true" | tee -a "$GITHUB_OUTPUT"
 
   # Which of the six jobs below a PR to main runs (#2281), and whether a
-  # pull_request, merge_group, or push to main is docs-only (#249). A PR's test
-  # merge is compared with its first parent; a merge_group compares base_sha..head_sha;
-  # a push to main compares before..sha. Any unsupported event, non-main target,
-  # missing/zero base SHA, failed fetch/diff, or unknown path fails closed
-  # (docs-only=false and all heavy jobs true). Rules:
-  # docs/design/ci-pr-path-skip-design.md.
+  # pull_request or merge_group to main is docs-only (#249). A PR's test merge
+  # is compared with its first parent; a merge_group compares base_sha..head_sha.
+  # push to main skips docs-only commits via on.push.paths-ignore so a docs-only
+  # push never enters ci-push-main concurrency and evicts a waiting Rust/Quint run.
+  # Any unsupported event, non-main target, missing/zero base SHA, failed
+  # fetch/diff, or unknown path fails closed (docs-only=false and all heavy jobs
+  # true). Rules: docs/design/ci-pr-path-skip-design.md.
   pr-ci-jobs:
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -689,9 +702,6 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           MERGE_GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_SHA: ${{ github.sha }}
-          PUSH_REF: ${{ github.ref }}
         run: |
           zero_sha="0000000000000000000000000000000000000000"
           base=""
@@ -708,23 +718,16 @@ jobs:
             if [[ -n "$base" && "$base" != "$zero_sha" ]] && ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
               git fetch --no-tags --depth=1 origin "$base" || base=""
             fi
-          elif [[ "$EVENT" == "push" ]]; then
-            base="$PUSH_BEFORE"
-            head="${PUSH_SHA:-HEAD}"
-            base_ref="$PUSH_REF"
-            if [[ -n "$base" && "$base" != "$zero_sha" ]] && ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-              git fetch --no-tags --depth=1 origin "$base" || base=""
-            fi
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
 
-  # Runs in place of check for a pull_request, merge_group, or push to main
+  # Runs in place of check for a pull_request or merge_group to main
   # that changes only allowed docs/website/doc-semantic-verify files
   # (docs/design/ci-md-only-skip-design.md, #249). The fast gates hold every
   # check that reads Markdown; Fraktor CI Gate requires this job's last step then.
   docs-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.pr-ci-jobs.outputs.docs-only == 'true' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'docs-check') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.pr-ci-jobs.outputs.docs-only == 'true' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'docs-check') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -764,6 +767,24 @@ jobs:
             echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
             exit 1
           fi
+      - name: Ignored tests name no issue this PR closes (#1557)
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          if [[ "$EVENT" == merge_group ]]; then
+            args=(merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF")
+          else
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            args=(pr --repo "$GITHUB_REPOSITORY" --number "$PR_NUMBER")
+          fi
+          python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
       - uses: astral-sh/setup-uv@v6
       # check_pr_scope_test.py runs node_modules/aislop/dist/cli.js.
       - uses: actions/setup-node@v4

@@ -175,9 +175,14 @@ def _is_docs_only_path(raw_path: str) -> bool:
     path = _normalize_path(raw_path)
     if not path or path.startswith("/") or path.endswith("/") or ".." in path.split("/"):
         return False
-    if path.endswith(".md") and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED):
-        return True
-    return path.startswith(DOCS_ONLY_PREFIXES) and not path.endswith(".qnt")
+    # website/** and tools/doc-semantic-verify/** (including markdown test
+    # fixtures such as tools/doc-semantic-verify/tests/*.md) are verified by
+    # docs-ci.yml and are never read by Rust/Cargo tests. Check these explicit
+    # prefixes first so DOCS_ONLY_EXCLUDED ("tools/*/tests/*") applies only to
+    # general Markdown outside them.
+    if path.startswith(DOCS_ONLY_PREFIXES):
+        return not path.endswith(".qnt")
+    return path.endswith(".md") and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED)
 
 
 def docs_only(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:

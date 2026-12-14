@@ -55,8 +55,8 @@ import select_check_pr_jobs  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_PR = ROOT / "scripts" / "check_pr.sh"
 CHECK_JOB = "check"
-# The jobs whose steps STEPS lists: check's Rust steps and the fast gates split from it (#2704).
-STEP_JOBS = (CHECK_JOB, "fast-gates")
+# The jobs whose steps STEPS lists: check's Rust steps, fast-gates (#2704), and docs-check (#249).
+STEP_JOBS = (CHECK_JOB, "fast-gates", "docs-check")
 # Commands of the jobs check_pr.sh runs that it does not run itself, with the reason. A human approves each entry.
 MERGE_GROUP_ONLY: dict[str, str] = {
     "cargo test --manifest-path scripts/issue-263/irq-model/Cargo.toml --target armv5te-unknown-linux-gnueabi": (
