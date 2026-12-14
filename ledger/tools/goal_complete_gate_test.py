@@ -1575,6 +1575,7 @@ def test_invalid_or_missing_english_headings_fail():
         ("51a. missing colon in English H1", english_goal_doc("G0z", ids, colon="")),
         ("51b. wrong English H2 heading", english_goal_doc("G0z", ids, section="## Target Node")),
         ("51c. missing English H2 section", "# Goal G0z: Test goal\n\n| id |\n|---|\n| `a/A.scala` |\n"),
+        ("51d. English H2 missing boundary", english_goal_doc("G0z", ids, section="## Target NodesOops")),
     )
     for label, doc in cases:
         with tempfile.TemporaryDirectory() as temporary:

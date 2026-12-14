@@ -474,19 +474,37 @@ def test_english_reports_fail_on_mismatch_and_malformed_inputs():
         else:
             raise AssertionError("accepted invalid English column header")
 
+    for bad_heading in (
+        "# docs/baseline — Unrelated Heading",
+        "# docs/baseline — 10.1 New docs Tests Added in Upstream v2.0.0",
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = build(
+                Path(tmp),
+                reverification=reverification_en(),
+                missing_unported=missing_unported_en(),
+                new_docs_tests=new_docs_tests_en(heading=bad_heading),
+            )
+            try:
+                tool.violations(paths["root"], paths["ledger"])
+            except tool.ReportUnreadable:
+                pass
+            else:
+                raise AssertionError(f"accepted malformed English H1: {bad_heading}")
+
     with tempfile.TemporaryDirectory() as tmp:
         paths = build(
             Path(tmp),
             reverification=reverification_en(),
-            missing_unported=missing_unported_en(),
-            new_docs_tests=new_docs_tests_en(heading="# docs/baseline — Unrelated Heading"),
+            missing_unported=missing_unported_en(declared="-1"),
+            new_docs_tests=new_docs_tests_en(),
         )
         try:
             tool.violations(paths["root"], paths["ledger"])
         except tool.ReportUnreadable:
             pass
         else:
-            raise AssertionError("accepted missing English H1 count")
+            raise AssertionError("accepted signed English H1 count")
     print("22. English reports fail closed on count mismatch, bad column header, and malformed H1")
 
 

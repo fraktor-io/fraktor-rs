@@ -77,13 +77,13 @@ REPORTS = (
         "docs/baseline/v2.0.0-missing-unported.md",
         (("id",),),
         ("id",),
-        (r"^#\s.*?unported\s+([\d,]+)\s+ノード", r"^#\s.*?([\d,]+)\s+[Uu]nported\s+[Nn]odes"),
+        (r"^#\s.*?unported\s+([\d,]+)\s+ノード", r"^#\s(?:.*?\s)?(\d[\d,]*)\s+[Uu]nported\s+[Nn]odes"),
     ),
     Report(
         "docs/baseline/v2.0.0-new-docs-tests.md",
         ((f"パス（{TAG}）", f"Path ({TAG})"),),
         (f"パス（{TAG}）", f"Path ({TAG})"),
-        (r"^#\s.*?docs のテスト\s+([\d,]+)\s+件", r"^#\s.*?(?i:([\d,]+)\s+(?:new\s+)?docs\s+tests)"),
+        (r"^#\s.*?docs のテスト\s+([\d,]+)\s+件", r"^#\s(?:.*?\s)?(?i:(\d[\d,]*)\s+(?:new\s+)?docs\s+tests)"),
     ),
 )
 
