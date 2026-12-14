@@ -44,6 +44,7 @@ use fraktor_actor_kernel::kernel::{
     DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   executor::ShardBoundary,
+  message::Envelope,
 };
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
 use fraktor_stream_kernel::{
@@ -52,9 +53,9 @@ use fraktor_stream_kernel::{
     attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
     boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
     error::{AbruptTerminationError, StreamError},
-    graph_ops::{GraphDsl, GraphStage},
-    interpreter::{Connection, GraphInterpreter},
-    materializer::StreamMaterializer,
+    graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
+    interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
+    materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer},
     shape::{InletId, OutletId},
     stage::{AsyncCallback, CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     stage_actor::StreamSupervisor,
@@ -702,10 +703,7 @@ impl InHandler for Discard {
   }
 }
 
-#[test]
-fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
-  let (_sys, sup) = start_pooled("DriverAfterDelay");
-  let m = Arc::new(Metrics::default());
+fn after_delay_graph(m: &Arc<Metrics>) -> GraphInterpreter {
   let mut src = StageLogic::new(vec![], vec![0]);
   src.set_out_handler(0, Box::new(TestOut(None, m.clone())));
   let mut sink = StageLogic::new(vec![0], vec![]);
@@ -715,9 +713,187 @@ fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
     cx.cancel(IN0, None);
     Ok(())
   });
-  let gi = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
+}
+
+#[test]
+fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
+  let (_sys, sup) = start_pooled("DriverAfterDelay");
+  let m = Arc::new(Metrics::default());
+  let gi = after_delay_graph(&m);
   let aref =
     StreamMaterializer::defaults().with_supervisor(&sup).materialize_interpreter(gi, None).expect("materialize");
   wait_until(|| m.cancelled.load(SeqCst), "the AfterDelay cancellation must reach upstream once its delay elapsed");
   wait_until(|| aref.is_terminated(), "the stream completes after the deferred cancellation");
+}
+
+/// A transport that reports no platform time, so neither the system nor the supervisor has a clock.
+struct Clockless(ChannelBoundary);
+impl ShardBoundary for Clockless {
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+}
+
+fn keep_going() -> StageLogic {
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  stage
+}
+
+#[test]
+fn clockless_hosting_rejects_an_after_delay_cancellation_it_cannot_time() {
+  let mut sys = ActorSystem::new("DriverClockless", Arc::new(Clockless(ChannelBoundary::new())));
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  assert!(sup.clock().is_none(), "the boundary supplies no clock");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let m = Arc::new(Metrics::default());
+  assert!(mat.materialize_interpreter(after_delay_graph(&m), None).is_err(), "no clock can fire the delay");
+  assert_eq!(mat.retained_count(), 0, "the rejected graph is not retained");
+  let timeless = mat.materialize_interpreter(GraphInterpreter::new(vec![keep_going()], vec![]), None);
+  assert!(timeless.is_ok(), "a graph that needs no time still runs without a clock");
+  let clocked = mat.with_attributes(Attributes::none()).with_clock(SharedClock::new(m.clone()));
+  assert!(clocked.materialize_interpreter(after_delay_graph(&m), None).is_ok(), "an installed clock times it");
+  mat.shutdown();
+  sys.run_until_idle();
+}
+
+struct Done;
+impl GraphStage for Done {
+  type Mat = NotUsed;
+  type Shape = ();
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _: usize) {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    _: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![], vec![]);
+    logic.set_pre_start(|cx| {
+      cx.complete_stage();
+      Ok(())
+    });
+    Ok((logic, NotUsed))
+  }
+}
+
+/// Two stages: the graph scope `graph` encloses both, and `inner` scopes only the second.
+fn scoped_graph(graph: Attributes, inner: Attributes) -> ClosedGraph<NotUsed> {
+  let fragment = GraphFragment::new(move |b| {
+    b.add(Done);
+    b.add_with_attributes(Done, inner);
+    Ok(((), b.not_used()))
+  });
+  let mut b = GraphDsl::new();
+  fragment.with_attributes(graph).add_to(&mut b).expect("embed");
+  b.build_closed().expect("closed graph")
+}
+
+#[test]
+fn materialize_graph_hosts_the_island_on_the_graph_scoped_dispatcher() {
+  let (mut sys, _sup, mat) = dispatched_materializer("DriverGraphDispatcher", DispatcherAttribute::DEFAULT_DISPATCHER);
+  let (missing, calling) = (Attributes::dispatcher(MISSING_DISPATCHER), Attributes::dispatcher(CALLING_THREAD));
+  let cases = [
+    (missing.clone(), Attributes::none(), false, "a dispatcher scoping the whole graph hosts the island"),
+    (calling.clone(), Attributes::none(), true, "the graph's registered dispatcher hosts the island"),
+    (Attributes::none(), missing.clone(), true, "a dispatcher scoping one fused stage leaves the island alone"),
+    (calling, missing.clone(), true, "the graph scope, not an inner stage scope, picks the island dispatcher"),
+  ];
+  for (graph, inner, accepted, why) in cases {
+    assert_eq!(mat.materialize_graph(&scoped_graph(graph, inner)).is_ok(), accepted, "{why}");
+    sys.run_until_idle();
+  }
+  let each_stage = |declare: &dyn Fn() -> Attributes| {
+    let mut b = GraphDsl::new();
+    b.add_with_attributes(Done, declare());
+    b.add_with_attributes(Done, declare());
+    b.build_closed().expect("closed graph")
+  };
+  let shared = each_stage(&|| missing.clone());
+  assert!(mat.materialize_graph(&shared).is_err(), "one declaration shared by every stage scopes the graph");
+  let separate = each_stage(&|| Attributes::dispatcher(MISSING_DISPATCHER));
+  assert!(mat.materialize_graph(&separate).is_ok(), "equal declarations made per stage scope only their stage");
+  sys.run_until_idle();
+}
+
+#[test]
+fn spawn_refused_by_a_stopping_supervisor_returns_err() {
+  let b = Arc::new(ChannelBoundary::new());
+  let disp = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, b.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, b.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let sys = ActorSystem::with_setup("DriverSpawnRefused", b, setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let mat = StreamMaterializer::from_attributes(Attributes::from_attribute(DispatcherAttribute::new(INLINE)))
+    .with_supervisor(&sup);
+  let late = mat.with_attributes(Attributes::none());
+  let refused = Arc::new(Mutex::new(None));
+  let outcome = refused.clone();
+  let mut first = keep_going();
+  first.set_post_stop(move || {
+    let hosted = late.materialize_interpreter(GraphInterpreter::new(vec![keep_going()], vec![]), None);
+    *outcome.lock().unwrap() = Some(hosted.is_err());
+  });
+  mat.materialize_interpreter(GraphInterpreter::new(vec![first], vec![]), None).expect("first island");
+  sup.actor_ref().tell(PoisonPill, sup.actor_ref().no_sender());
+  wait_until(|| refused.lock().unwrap().is_some(), "the first island stops with its supervisor");
+  assert_eq!(*refused.lock().unwrap(), Some(true), "a supervisor that refused ownership must fail materialization");
+  wait_until(|| mat.retained_count() == 0, "the refused island leaves no retention");
+}
+
+fn hosted_connections(mat: &StreamMaterializer) -> Vec<Vec<ConnectionSnapshotState>> {
+  let snapshots = MaterializerState::stream_snapshots(mat);
+  let interpreters = snapshots.iter().flat_map(|snapshot| snapshot.active_interpreters());
+  interpreters
+    .map(|interpreter| match interpreter {
+      | InterpreterSnapshot::Running { connections, .. } => connections.clone(),
+      | InterpreterSnapshot::Uninitialized { .. } => Vec::new(),
+    })
+    .collect()
+}
+
+#[test]
+fn hosted_graph_snapshot_reports_the_interpreter_topology() {
+  let (_sys, sup) = start_pooled("DriverSnapshot");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  mat.materialize_interpreter(GraphInterpreter::new(vec![keep_going()], vec![]), None).expect("zero-port graph");
+  assert_eq!(hosted_connections(&mat), vec![Vec::new()], "a zero-port graph has no connections");
+  mat.shutdown();
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
+  let (gi, _cb, _sub, _rx) = wire_graph(&bnd, None, None, &m);
+  mat.materialize_interpreter(gi, None).expect("one-edge graph");
+  assert_eq!(hosted_connections(&mat).iter().map(Vec::len).collect::<Vec<_>>(), [1], "one edge, one connection");
 }

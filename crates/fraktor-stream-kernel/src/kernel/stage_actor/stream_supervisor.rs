@@ -119,8 +119,10 @@ impl StreamSupervisor {
   }
 
   /// Spawns an [`ActorGraphInterpreter`] island actor supervised by this stream supervisor
-  /// (`PhasedFusingActorMaterializer.scala:829-875`).
-  pub(crate) fn spawn_interpreter(&self, actor: ActorGraphInterpreter) -> Result<(ActorRef, Option<u64>), StreamError> {
+  /// (`PhasedFusingActorMaterializer.scala:829-875`) and returns it with the key of its shutdown
+  /// hook. Fails when the supervisor stopped before it could take ownership of the island: its
+  /// stop already sent the island `Shutdown`.
+  pub(crate) fn spawn_interpreter(&self, actor: ActorGraphInterpreter) -> Result<(ActorRef, u64), StreamError> {
     let dispatcher =
       (actor.dispatcher() != DispatcherAttribute::DEFAULT_DISPATCHER).then(|| String::from(actor.dispatcher()));
     let slot = Arc::new(LockCell::new(Some(actor)));
@@ -135,6 +137,9 @@ impl StreamSupervisor {
     let abort_id = self.hold_abort(Box::new(move || {
       stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender());
     }));
+    let abort_id = abort_id.ok_or_else(|| {
+      StreamError::from_message("IllegalStateException: StreamSupervisor stopped before it owned the interpreter")
+    })?;
     Ok((actor_ref, abort_id))
   }
 

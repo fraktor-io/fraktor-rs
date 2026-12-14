@@ -200,27 +200,46 @@ impl StreamMaterializer {
       env = env.with_timers(registry.clone());
     }
     let (interpreter, mat) = graph.materialize(&env)?;
-    let _actor = self.materialize_interpreter(interpreter, timers)?;
+    let dispatcher = graph.island_dispatcher().or_else(|| self.default_attributes.get::<DispatcherAttribute>());
+    let _actor = self.host_interpreter(interpreter, timers, dispatcher)?;
     Ok(mat)
   }
 
   /// Hosts a pre-built [`GraphInterpreter`] (and optional [`StageTimerRegistry`]) inside a
   /// supervised [`ActorGraphInterpreter`] actor (`PhasedFusingActorMaterializer.scala:829-875`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the materializer has shut down or its supervisor stopped, when the island actor
+  /// cannot be spawned, or when a stage defers cancellation by `AfterDelay` while neither `timers`
+  /// nor the materializer supply a clock to time it.
   pub fn materialize_interpreter(
     &self,
     interpreter: GraphInterpreter,
     timers: Option<StageTimerRegistry>,
   ) -> Result<ActorRef, StreamError> {
+    self.host_interpreter(interpreter, timers, self.default_attributes.get::<DispatcherAttribute>())
+  }
+
+  fn host_interpreter(
+    &self,
+    interpreter: GraphInterpreter,
+    timers: Option<StageTimerRegistry>,
+    dispatcher: Option<&DispatcherAttribute>,
+  ) -> Result<ActorRef, StreamError> {
     let supervisor = self.active_supervisor()?;
+    if timers.is_none() && self.clock.is_none() && interpreter.defers_cancellation() {
+      return Err(StreamError::from_message(
+        "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
+      ));
+    }
     let stream_name = self.default_attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
     let sync_limit = self
       .default_attributes
       .get::<SyncProcessingLimitAttribute>()
       .map_or(SyncProcessingLimitAttribute::DEFAULT_LIMIT, SyncProcessingLimitAttribute::limit);
-    let dispatcher = self
-      .default_attributes
-      .get::<DispatcherAttribute>()
-      .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    let dispatcher = dispatcher.map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    let topology = hosted_topology(&interpreter);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut shell = GraphInterpreterShell::with_interpreter(
       shell_id,
@@ -241,14 +260,13 @@ impl StreamMaterializer {
       }
     }));
     let (actor_ref, abort_id) = supervisor.spawn_interpreter(actor)?;
-    if let Some(id) = abort_id {
-      let supervisor = supervisor.clone();
-      release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(id)));
-    }
+    let supervisor = supervisor.clone();
+    release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(abort_id)));
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
-    match self.retain_boundary(stream_name, Arc::new(actor_ref.clone()), Some(on_shutdown)) {
+    match self.retain_boundary_with_timeout(stream_name, Arc::new(actor_ref.clone()), Some(on_shutdown), None, topology)
+    {
       | Ok((reg_weak, token)) => {
         release_on_stop(
           &stop_releases,
@@ -335,7 +353,9 @@ impl StreamMaterializer {
     });
     let on_timeout: TimeoutFn = Arc::from(timeout_fn);
     let name = merged.name_lifted().unwrap_or_else(|| String::from("fanout-publisher"));
-    let (reg, token) = self.retain_boundary_with_timeout(name, bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
+    let snapshot = boundary_snapshot(&name);
+    let (reg, token) =
+      self.retain_boundary_with_timeout(name, bridge.clone(), Some(on_shutdown), Some(on_timeout), snapshot)?;
     bridge.set_retention(reg, token);
     Ok(bridge)
   }
@@ -538,26 +558,20 @@ impl StreamMaterializer {
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
   ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    self.retain_boundary_with_timeout(stream_name, resource, on_shutdown, None)
+    let snapshot = boundary_snapshot(&stream_name);
+    self.retain_boundary_with_timeout(stream_name, resource, on_shutdown, None, snapshot)
   }
 
+  /// Retains `resource` and publishes `snapshot` as its live stream until it is released.
   fn retain_boundary_with_timeout(
     &self,
     stream_name: String,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
     on_timeout: Option<TimeoutFn>,
+    snapshot: InterpreterSnapshot,
   ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    let snap = StreamSnapshot::new(
-      stream_name.clone(),
-      vec![InterpreterSnapshot::Running {
-        logics: alloc::vec![LogicSnapshot::new(0, stream_name, false)],
-        connections: alloc::vec![ConnectionSnapshotState::ShouldPull],
-        stopped_logics: Vec::new(),
-      }],
-      Vec::new(),
-    );
-    let snap_id = self.register_stream_snapshot(snap);
+    let snap_id = self.register_stream_snapshot(StreamSnapshot::new(stream_name, vec![snapshot], Vec::new()));
     let snapshots_weak = Arc::downgrade(&self.snapshots);
     let on_release: CleanupFn = Box::new(move || {
       if let Some(snaps) = snapshots_weak.upgrade() {
@@ -583,6 +597,31 @@ impl StreamMaterializer {
 impl Default for StreamMaterializer {
   fn default() -> Self {
     Self::defaults()
+  }
+}
+
+/// The snapshot of a retained boundary that hosts no interpreter of its own: the boundary as one
+/// logic with one connection.
+fn boundary_snapshot(name: &str) -> InterpreterSnapshot {
+  InterpreterSnapshot::Running {
+    logics: vec![LogicSnapshot::new(0, name, false)],
+    connections: vec![ConnectionSnapshotState::ShouldPull],
+    stopped_logics: Vec::new(),
+  }
+}
+
+/// The stages and connections of `interpreter` as its island starts hosting it.
+fn hosted_topology(interpreter: &GraphInterpreter) -> InterpreterSnapshot {
+  let snapshot = interpreter.to_snapshot();
+  InterpreterSnapshot::Running {
+    logics: snapshot
+      .stage_labels
+      .into_iter()
+      .enumerate()
+      .map(|(index, label)| LogicSnapshot::new(index, label, false))
+      .collect(),
+    connections: snapshot.connections.into_iter().map(|(_, _, state)| state).collect(),
+    stopped_logics: Vec::new(),
   }
 }
 

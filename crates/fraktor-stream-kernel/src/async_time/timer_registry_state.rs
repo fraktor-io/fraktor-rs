@@ -132,7 +132,9 @@ impl TimerRegistryState {
   }
 
   /// Delivers `timer`: when its generation is still active, takes the stage's handler
-  /// out for the caller to run (`onInternalTimer`).
+  /// out for the caller to run (`onInternalTimer`). A stage that detached has no handler to
+  /// run, so a timer it scheduled afterwards through a kept handle is cancelled instead of
+  /// repeating forever.
   pub(crate) fn deliver(&mut self, timer: ScheduledTimer) -> Option<Box<dyn TimerHandler>> {
     let slot = self.slots.get(&(timer.stage_id, timer.key)).copied()?;
     let (next, fires) = slot.deliver(timer.generation);
@@ -140,7 +142,12 @@ impl TimerRegistryState {
     if !fires {
       return None;
     }
-    let handler = self.handlers.remove(&timer.stage_id)?;
+    let Some(handler) = self.handlers.remove(&timer.stage_id) else {
+      if self.firing != Some(timer.stage_id) {
+        self.cancel(timer.stage_id, timer.key);
+      }
+      return None;
+    };
     self.firing = Some(timer.stage_id);
     self.detached_while_firing = false;
     Some(handler)
