@@ -97,4 +97,4 @@ After setting `verified_against: v2.0.0`, `docs/baseline/v2.0.0-undocumented-nod
 
 ### Follow-up after PR #205 (design decision)
 
-Documented acceptance of capacity `<= 0` in API docs, sealed `FrequencySketchHasher`, and narrowed `Bits` to `pub(crate)`. As shown in the table above, 2 upstream cases and P6 were moved into `src/` unit tests. Verification results were recorded in the follow-up PR body, and design changes are in [design section 8](../design/issue-177-frequency-sketch.md#8-pr-205-の後の追従設計決定).
+Documented acceptance of capacity `<= 0` in API docs, sealed `FrequencySketchHasher`, and narrowed `Bits` to `pub(crate)`. As shown in the table above, 2 upstream cases and P6 were moved into `src/` unit tests. Verification results were recorded in the follow-up PR body, and design changes are in [design section 8](../design/issue-177-frequency-sketch.md).
