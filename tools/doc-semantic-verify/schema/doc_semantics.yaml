@@ -128,7 +128,6 @@ enums:
 classes:
   DocumentPairIR:
     tree_root: true
-    closed: true
     description: Unified bilingual IR for an EN/JA documentation pair or single verified document
     attributes:
       schema_version:
@@ -159,7 +158,6 @@ classes:
         inlined_as_list: true
 
   SourceDocument:
-    closed: true
     description: Source Markdown document with language tag and SHA-256 fingerprint
     attributes:
       path:
@@ -174,7 +172,6 @@ classes:
         required: true
 
   Evidence:
-    closed: true
     description: Exact single-line source citation verified by the independent fingerprint gate
     attributes:
       file:
@@ -189,7 +186,6 @@ classes:
         required: true
 
   SemanticClaim:
-    closed: true
     description: Normalized bilingual semantic claim with provenance and line-level evidence
     attributes:
       id:
@@ -226,7 +222,6 @@ classes:
         required: true
 
   HierarchyEdge:
-    closed: true
     description: Structural taxonomy or mereology edge between two canonical concepts
     attributes:
       id:
@@ -254,7 +249,6 @@ classes:
         required: true
 
   ParityWarning:
-    closed: true
     description: Non-blocking translation parity warning when a claim appears in only one language
     attributes:
       id:
@@ -279,7 +273,6 @@ classes:
         required: true
 
   DroppedDiagnostic:
-    closed: true
     description: Diagnostic trace for sentences excluded from claim extraction
     attributes:
       id:

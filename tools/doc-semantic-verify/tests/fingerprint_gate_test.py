@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -322,6 +323,47 @@ class FingerprintGateTests(unittest.TestCase):
         bad_line["claims"][0]["evidence"] = {"file": ls_rel, "line": 3, "quote": "Beta"}
         self._assert_gate_error(bad_line, "GATE_LINE_OUT_OF_RANGE")
 
+    def test_accepts_integral_json_numbers_and_rejects_fractional_or_below_min(self) -> None:
+        float_ir = copy.deepcopy(self._valid_ir())
+        float_ir["claims"][0]["evidence"]["line"] = 2.0
+        raw_exp = json.dumps(float_ir, ensure_ascii=False).replace('"line": 2.0', '"line": 2e0', 1)
+        for label, payload in (("float", float_ir), ("exp", raw_exp)):
+            path = self._write_ir(payload, f"integral_{label}.json")
+            res = fingerprint_gate.run_fingerprint_gate(path, JSON_SCHEMA_PATH, self.repo_root)
+            self.assertTrue(res.ok)
+
+        fractional_ir = copy.deepcopy(self._valid_ir())
+        fractional_ir["claims"][0]["evidence"]["line"] = 2.5
+        self._assert_gate_error(fractional_ir, "GATE_SCHEMA_VIOLATION")
+
+        zero_float_ir = copy.deepcopy(self._valid_ir())
+        zero_float_ir["claims"][0]["evidence"]["line"] = 0.0
+        self._assert_gate_error(zero_float_ir, "GATE_SCHEMA_VIOLATION")
+
+    def test_checks_evidence_against_verified_byte_snapshot_not_post_hash_disk_mutation(self) -> None:
+        original_verify = fingerprint_gate._verify_sources
+        en_disk_path = self.repo_root / self.en_rel
+
+        def mutate_after_hash(ir: dict[str, Any], repo_root_real: str) -> tuple[dict[str, str], dict[str, bytes]]:
+            digests, byte_map = original_verify(ir, repo_root_real)
+            en_disk_path.write_text("# Architecture\nPOST_HASH_MUTATED_QUOTE\n", encoding="utf-8")
+            return digests, byte_map
+
+        valid_path = self._write_ir(self._valid_ir(), "snapshot_valid.json")
+        with mock.patch.object(fingerprint_gate, "_verify_sources", side_effect=mutate_after_hash):
+            res = fingerprint_gate.run_fingerprint_gate(valid_path, JSON_SCHEMA_PATH, self.repo_root)
+            self.assertTrue(res.ok)
+
+        # Restore original file and verify a quote that only exists post-hash is rejected.
+        en_disk_path.write_text(self.en_text, encoding="utf-8")
+        mutated_quote_ir = copy.deepcopy(self._valid_ir())
+        mutated_quote_ir["claims"][0]["evidence"]["quote"] = "POST_HASH_MUTATED_QUOTE"
+        mutated_path = self._write_ir(mutated_quote_ir, "snapshot_mutated_quote.json")
+        with mock.patch.object(fingerprint_gate, "_verify_sources", side_effect=mutate_after_hash):
+            with self.assertRaises(fingerprint_gate.GateError) as ctx:
+                fingerprint_gate.run_fingerprint_gate(mutated_path, JSON_SCHEMA_PATH, self.repo_root)
+            self.assertEqual(ctx.exception.code, "GATE_QUOTE_MISMATCH")
+
 
 class ContractAndHygieneTests(unittest.TestCase):
     def test_fingerprint_gate_has_no_extractor_imports(self) -> None:
@@ -371,8 +413,13 @@ class ContractAndHygieneTests(unittest.TestCase):
                 )
 
         linkml_classes = linkml_data.get("classes", {})
+        allowed_class_keys = {"tree_root", "description", "attributes"}
         for class_name, class_body in linkml_classes.items():
-            self.assertIs(class_body.get("closed"), True, f"LinkML class {class_name} must declare closed: true")
+            self.assertNotIn(
+                "closed", class_body, f"LinkML class {class_name} must not declare unsupported class-level 'closed' key"
+            )
+            unexpected = set(class_body.keys()) - allowed_class_keys
+            self.assertEqual(unexpected, set(), f"LinkML class {class_name} has unexpected keys: {sorted(unexpected)}")
 
         self.assertEqual(
             linkml_classes["SourceDocument"]["attributes"]["sha256"].get("pattern"),

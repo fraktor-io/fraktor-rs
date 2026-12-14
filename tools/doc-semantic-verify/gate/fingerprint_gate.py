@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -75,11 +76,19 @@ def _resolve_ref(ref: str, root_schema: dict[str, Any]) -> dict[str, Any]:
     return defs[def_name]
 
 
+def _is_json_integer(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value) and value.is_integer()
+
+
 _JSON_TYPE_VALIDATORS: dict[str, Callable[[Any], bool]] = {
     "object": lambda value: isinstance(value, dict),
     "array": lambda value: isinstance(value, list),
     "string": lambda value: isinstance(value, str),
-    "integer": lambda value: isinstance(value, int) and not isinstance(value, bool),
+    "integer": _is_json_integer,
     "boolean": lambda value: isinstance(value, bool),
     "null": lambda value: value is None,
 }
@@ -116,7 +125,7 @@ def _validate_scalar_constraints(instance: Any, schema: dict[str, Any], path: st
         pattern = schema.get("pattern")
         if pattern is not None and re.search(pattern, instance) is None:
             raise GateError("GATE_SCHEMA_VIOLATION", f"{path}: string {instance!r} does not match pattern {pattern!r}")
-    if isinstance(instance, int) and not isinstance(instance, bool):
+    if _is_json_integer(instance):
         minimum = schema.get("minimum")
         if minimum is not None and instance < minimum:
             raise GateError("GATE_SCHEMA_VIOLATION", f"{path}: integer {instance} < minimum {minimum}")
@@ -187,18 +196,21 @@ def resolve_allowed_file(repo_root_real: str, rel_path: str) -> tuple[str, str]:
     return resolved, resolved_rel
 
 
-def _verify_sources(ir: dict[str, Any], repo_root_real: str) -> dict[str, str]:
-    verified: dict[str, str] = {}
+def _verify_sources(ir: dict[str, Any], repo_root_real: str) -> tuple[dict[str, str], dict[str, bytes]]:
+    verified_digests: dict[str, str] = {}
+    verified_bytes: dict[str, bytes] = {}
     for src in ir["sources"]:
         real_path, norm_rel = resolve_allowed_file(repo_root_real, src["path"])
-        actual_sha = hashlib.sha256(Path(real_path).read_bytes()).hexdigest()
+        raw_bytes = Path(real_path).read_bytes()
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
         if actual_sha != src["sha256"]:
             raise GateError(
                 "GATE_SHA256_MISMATCH",
                 f"SHA-256 mismatch for {src['path']!r}: expected {src['sha256']}, got {actual_sha}",
             )
-        verified[norm_rel] = actual_sha
-    return verified
+        verified_digests[norm_rel] = actual_sha
+        verified_bytes[norm_rel] = raw_bytes
+    return verified_digests, verified_bytes
 
 
 _PHYSICAL_LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
@@ -207,7 +219,7 @@ _PHYSICAL_LINE_BREAK_RE = re.compile(r"\r\n|\n|\r")
 @dataclass
 class _EvidenceCheckContext:
     repo_root_real: str
-    verified_sources: dict[str, str]
+    verified_bytes: dict[str, bytes]
     line_cache: dict[str, list[str]]
 
 
@@ -228,16 +240,16 @@ def _verify_evidence_item(col_name: str, item: dict[str, Any], ctx: _EvidenceChe
     if col_name == "claims" and item["provenance"] == "ledger" and item["is_proved"] is not False:
         raise GateError("GATE_LEDGER_PROVED_FORBIDDEN", f"Ledger claim {item['id']!r} illegally sets is_proved=true")
     evidence = item["evidence"]
-    real_path, norm_rel = resolve_allowed_file(ctx.repo_root_real, evidence["file"])
-    if norm_rel not in ctx.verified_sources:
+    _, norm_rel = resolve_allowed_file(ctx.repo_root_real, evidence["file"])
+    if norm_rel not in ctx.verified_bytes:
         raise GateError(
             "GATE_UNFINGERPRINTED_EVIDENCE_FILE",
             f"{col_name}[{item['id']}]: evidence file {evidence['file']!r} is not declared in fingerprinted sources",
         )
-    if real_path not in ctx.line_cache:
-        ctx.line_cache[real_path] = _split_physical_lines(Path(real_path).read_text(encoding="utf-8"))
-    lines = ctx.line_cache[real_path]
-    line_no = evidence["line"]
+    if norm_rel not in ctx.line_cache:
+        ctx.line_cache[norm_rel] = _split_physical_lines(ctx.verified_bytes[norm_rel].decode("utf-8"))
+    lines = ctx.line_cache[norm_rel]
+    line_no = int(evidence["line"])
     if line_no < 1 or line_no > len(lines):
         raise GateError(
             "GATE_LINE_OUT_OF_RANGE",
@@ -260,16 +272,16 @@ def run_fingerprint_gate(
     ir = parse_json_no_duplicate_keys(raw_json)
     schema = parse_json_no_duplicate_keys(Path(schema_path).read_text(encoding="utf-8"))
     validate_closed_schema(ir, schema)
-    verified_sources = _verify_sources(ir, repo_root_real)
+    verified_digests, verified_bytes = _verify_sources(ir, repo_root_real)
 
-    ctx = _EvidenceCheckContext(repo_root_real=repo_root_real, verified_sources=verified_sources, line_cache={})
+    ctx = _EvidenceCheckContext(repo_root_real=repo_root_real, verified_bytes=verified_bytes, line_cache={})
     checked_quotes = 0
     for col_name in EVIDENCE_COLLECTIONS:
         for item in ir.get(col_name, []):
             _verify_evidence_item(col_name, item, ctx)
             checked_quotes += 1
 
-    return GateResult(ok=True, sources=verified_sources, checked_quotes=checked_quotes)
+    return GateResult(ok=True, sources=verified_digests, checked_quotes=checked_quotes)
 
 
 def main(argv: list[str] | None = None) -> int:
