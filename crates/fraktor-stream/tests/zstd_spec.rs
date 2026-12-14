@@ -23,12 +23,6 @@
 
 extern crate fraktor_actor;
 
-#[macro_use]
-mod support {
-  #[macro_use]
-  mod coder_spec_cases;
-}
-
 use std::{
   any::Any,
   io::{Read, Result as IoResult},
@@ -626,7 +620,7 @@ macro_rules! zstd_extra_cases {
   };
 }
 
-mod zstd_spec {
+mod zstd_default_spec {
   use super::*;
 
   type Codec = ZstdCodec<true>;

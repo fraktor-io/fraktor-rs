@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Consolidated integration test harness for `fraktor-examples`.
+
+mod classic_backoff_supervisor;
+mod classic_consistent_hashing_router;
+mod classic_graceful_stop;
+mod classic_graceful_stop_mbt_test;
+mod classic_mini_rate_limiter_test;
+mod classic_testkit_guide;
+mod examples_output;
+mod no_std_minimal_test;
+mod typed_async_testing;
+mod typed_dispatcher_selection;
+mod typed_iot_tutorial_test;
+mod typed_logging;
+mod typed_mailbox_selection;
+mod typed_mini_bank_account_test;
+mod typed_mini_chatroom_test;
+mod typed_sync_testing;
+mod typed_timer_patterns;
+mod typed_timer_patterns_mbt_test;

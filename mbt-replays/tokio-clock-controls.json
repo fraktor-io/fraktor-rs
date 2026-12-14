@@ -9,8 +9,8 @@
     "crates/fraktor-actor-adaptor-tokio/src/time.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
-  "target": "tokio_clock_mbt_test",
-  "test": "tokio_clock_rejects_negative_control_runs",
+  "target": "integration",
+  "test": "tokio_clock_mbt_test::tokio_clock_rejects_negative_control_runs",
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_clock_traces.json",
