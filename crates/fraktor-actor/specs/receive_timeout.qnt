@@ -54,19 +54,38 @@
 // drops its cell with the record.
 module receive_timeout {
   type Setting = Undefined | Infinite | Finite
+  // Duration kinds encoded as ints (0 = none, 1 = short, 2 = long) to keep
+  // Apalache's symbolic state encoding compact.
+  pure val NO_DUR = 0
+  pure val SHORT_DUR = 1
+  pure val LONG_DUR = 2
+  // Message kinds for classification (0 = regular, 1 = Identify,
+  // 2 = NotInfluenceReceiveTimeout, 3 = timer-delivered NotInfluenceReceiveTimeout).
+  pure val MSG_REGULAR = 0
+  pure val MSG_IDENTIFY = 1
+  pure val MSG_NOT_INFLUENCE = 2
+  pure val MSG_TIMER_NOT_INFLUENCE = 3
   type Task = Empty | Scheduled | Fired
   // The sender a firing puts on its `ReceiveTimeout`.
   type Sender = NoSender | SelfSender
   type StartupDelivery = StateTimeout | ReceiveTimeoutZero
   type PoisonPillSends = { before: int, after: int }
   type Action =
-    Init | SetTimeout({ s: Setting }) | SetTimeoutNotInfluencing({ s: Setting })
+    Init | SetTimeout({ s: Setting }) | SetTimeoutWithDur({ s: Setting, dur: int })
+    | SetTimeoutNotInfluencing({ s: Setting })
+    | SetTimeoutMultiNotInfluencing({ s: Setting, dur: int })
     | ProcessInfluencing | ProcessNotInfluencing
+    | ProcessClassified({ kind: int })
     | DeadlineComes | ProcessReceiveTimeout | Stop | Restart
+    | RestartSettingTimeout({ s: Setting, dur: int })
     | ChildTerminated({ change: bool, hookSetting: Setting })
     | PoisonPillAtZeroTimeout | FsmWithZeroTimeouts
 
   var setting: Setting
+  var configuredDur: int
+  var scheduledDur: int
+  var prevScheduledDur: int
+  var lastFiredDur: int
   var task: Task
   // `ReceiveTimeout` messages in the mailbox, delivered, and dropped
   // with the mailbox when the actor stopped.
@@ -97,6 +116,15 @@ module receive_timeout {
   // Whether the cell records that the actor set a timeout.
   var armed: bool
 
+  pure def effectiveDur(s: Setting, dur: int): int =
+    if (s == Finite) (if (dur == NO_DUR) SHORT_DUR else dur) else NO_DUR
+
+  // `ReceiveTimeoutSupport.isNotInfluenceReceiveTimeout` (ReceiveTimeoutSpec.scala:84-88, 220-242):
+  // `Identify`, `NotInfluenceReceiveTimeout`, and timer-delivered `NotInfluenceReceiveTimeout`
+  // messages do not influence the timeout; regular messages do.
+  pure def isNotInfluence(kind: int): bool =
+    kind != MSG_REGULAR
+
   // `checkReceiveTimeout(reschedule)`: the task after the check, and how
   // many schedulings it made.
   pure def checked(s: Setting, t: Task, reschedule: bool): (Task, int) =
@@ -114,6 +142,10 @@ module receive_timeout {
 
   action init = all {
     setting' = Undefined,
+    configuredDur' = NO_DUR,
+    scheduledDur' = NO_DUR,
+    prevScheduledDur' = NO_DUR,
+    lastFiredDur' = NO_DUR,
     task' = Empty,
     queued' = 0,
     delivered' = 0,
@@ -137,6 +169,7 @@ module receive_timeout {
     lastAction' = actionTaken,
     prevTask' = task,
     prevEpoch' = epoch,
+    prevScheduledDur' = scheduledDur,
   }
 
   // Every action but a firing and a child-terminated hook checks the
@@ -151,24 +184,53 @@ module receive_timeout {
 
   // A handler sets the timeout to `s`: the version changes, so the check
   // after the message reschedules a finite setting and cancels any other.
-  action setTimeout(s: Setting): bool = setTimeoutIn(s, true, SetTimeout({ s: s }))
+  action setTimeout(s: Setting): bool = setTimeoutIn(s, SHORT_DUR, true, SetTimeout({ s: s }))
+
+  // A handler sets the timeout to `s` with an explicit duration kind (`SHORT_DUR` or `LONG_DUR`).
+  action setTimeoutWithDur(s: Setting, dur: int): bool = {
+    val d = effectiveDur(s, dur)
+    setTimeoutIn(s, d, true, SetTimeoutWithDur({ s: s, dur: d }))
+  }
 
   // A `NotInfluenceReceiveTimeout` handler sets the timeout to `s`: nothing
   // is cancelled before, and the changed version makes the check after
   // reschedule.
   action setTimeoutNotInfluencing(s: Setting): bool =
-    setTimeoutIn(s, false, SetTimeoutNotInfluencing({ s: s }))
+    setTimeoutIn(s, SHORT_DUR, false, SetTimeoutNotInfluencing({ s: s }))
+
+  // A `NotInfluenceReceiveTimeout` handler changes the timeout multiple times
+  // (`first` then `second`): `setReceiveTimeout` bumps the version each time
+  // without scheduling, so the post-handler check schedules once with `second`
+  // (ReceiveTimeoutSpec.scala:297-327).
+  action setTimeoutMultiNotInfluencing(
+    first: Setting,
+    firstDur: int,
+    second: Setting,
+    secondDur: int
+  ): bool = {
+    val d2 = effectiveDur(second, secondDur)
+    setTimeoutIn(
+      second,
+      d2,
+      false,
+      SetTimeoutMultiNotInfluencing({ s: second, dur: d2 })
+    )
+  }
 
   // A handler of a message that `influences` the timeout or not sets it to
-  // `s`. The record is read before the handler for the cancel and after it
+  // `(s, dur)`. The record is read before the handler for the cancel and after it
   // for the check; a version that changed reschedules either way.
-  action setTimeoutIn(s: Setting, influences: bool, actionTaken: Action): bool = {
+  action setTimeoutIn(s: Setting, dur: int, influences: bool, actionTaken: Action): bool = {
     val cancelled = if (armed and influences) Empty else task
     val after = checked(s, cancelled, true)
+    val nextDur = effectiveDur(s, dur)
     all {
       alive,
       setting' = s,
+      configuredDur' = nextDur,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) nextDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       queued' = queued, delivered' = delivered, dropped' = dropped,
@@ -186,6 +248,9 @@ module receive_timeout {
       armed' = armed,
       alive,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) (if (after._2 > 0) configuredDur else scheduledDur) else NO_DUR,
+      configuredDur' = configuredDur,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting,
@@ -199,27 +264,65 @@ module receive_timeout {
   // nothing is cancelled, and the check schedules only when no task is set.
   action processNotInfluencing: bool = {
     val after = gatedCheck(armed, setting, task, false)
+    val nextScheduledDur = if (after._1 == Scheduled) (if (after._2 > 0) configuredDur else scheduledDur) else NO_DUR
     all {
       armed' = armed,
       alive,
       task' = after._1,
+      scheduledDur' = nextScheduledDur,
+      configuredDur' = configuredDur,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting,
       queued' = queued, delivered' = delivered, dropped' = dropped,
       fires' = fires, alive' = alive, restarts' = restarts,
-      checkedAndRemember(ProcessNotInfluencing),
+      settingUnchecked' = (after._1 == Scheduled and nextScheduledDur != configuredDur),
+      fireSenders' = fireSenders,
+      startupDeliveries' = startupDeliveries,
+      poisonPillSends' = poisonPillSends,
+      remember(ProcessNotInfluencing),
+    }
+  }
+
+  // A message classified by `isNotInfluence(kind)` (`MSG_REGULAR`, `MSG_IDENTIFY`,
+  // `MSG_NOT_INFLUENCE`, or `MSG_TIMER_NOT_INFLUENCE`).
+  action processClassified(kind: int): bool = processClassifiedWith(kind, not(isNotInfluence(kind)))
+
+  action processClassifiedWith(kind: int, influences: bool): bool = {
+    val after = gatedCheck(armed, setting, task, influences)
+    val nextScheduledDur = if (after._1 == Scheduled) (if (after._2 > 0) configuredDur else scheduledDur) else NO_DUR
+    all {
+      armed' = armed,
+      alive,
+      task' = after._1,
+      scheduledDur' = nextScheduledDur,
+      configuredDur' = configuredDur,
+      lastFiredDur' = lastFiredDur,
+      epoch' = epoch + after._2,
+      firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
+      setting' = setting,
+      queued' = queued, delivered' = delivered, dropped' = dropped,
+      fires' = fires, alive' = alive, restarts' = restarts,
+      settingUnchecked' = (after._1 == Scheduled and nextScheduledDur != configuredDur),
+      fireSenders' = fireSenders,
+      startupDeliveries' = startupDeliveries,
+      poisonPillSends' = poisonPillSends,
+      remember(ProcessClassified({ kind: kind })),
     }
   }
 
   // The scheduled deadline is reached: the task fires once, and its
-  // `ReceiveTimeout` goes into the mailbox.
-  action deadlineComes: bool = fireWith(NoSender)
+  // `ReceiveTimeout` goes into the mailbox carrying the scheduled duration.
+  action deadlineComes: bool = fireWith(NoSender, scheduledDur)
 
-  action fireWith(sender: Sender): bool = all {
+  action fireWith(sender: Sender, dur: int): bool = all {
     alive,
     task == Scheduled,
     task' = Fired,
+    configuredDur' = configuredDur,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = dur,
     queued' = queued + 1,
     fires' = fires + 1,
     firesThisEpoch' = firesThisEpoch + 1,
@@ -238,10 +341,14 @@ module receive_timeout {
   // deadline, and the mailbox are untouched.
   action childTerminated(change: bool, s: Setting): bool = {
     val newSetting = if (change) s else setting
+    val newDur = if (change) effectiveDur(s, SHORT_DUR) else configuredDur
     all {
       alive,
       setting' = newSetting,
-      settingUnchecked' = (settingUnchecked or newSetting != setting),
+      configuredDur' = newDur,
+      scheduledDur' = scheduledDur,
+      lastFiredDur' = lastFiredDur,
+      settingUnchecked' = (settingUnchecked or newSetting != setting or newDur != configuredDur),
       armed' = (armed or change),
       task' = task, epoch' = epoch, firesThisEpoch' = firesThisEpoch,
       queued' = queued, delivered' = delivered, dropped' = dropped,
@@ -264,6 +371,9 @@ module receive_timeout {
       queued' = queued - 1,
       delivered' = delivered + 1,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) configuredDur else NO_DUR,
+      configuredDur' = configuredDur,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting, dropped' = dropped, fires' = fires, alive' = alive, restarts' = restarts,
@@ -277,7 +387,10 @@ module receive_timeout {
     alive,
     alive' = false,
     setting' = Undefined,
+    configuredDur' = NO_DUR,
     task' = Empty,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = lastFiredDur,
     queued' = 0,
     dropped' = dropped + queued,
     delivered' = delivered, fires' = fires, epoch' = epoch, firesThisEpoch' = firesThisEpoch,
@@ -297,7 +410,10 @@ module receive_timeout {
     lastAction == Init,
     alive' = false,
     setting' = Undefined,
+    configuredDur' = NO_DUR,
     task' = Empty,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = NO_DUR,
     queued' = 0,
     delivered' = 0,
     dropped' = before + after,
@@ -323,7 +439,10 @@ module receive_timeout {
     lastAction == Init,
     alive' = true,
     setting' = Undefined,
+    configuredDur' = NO_DUR,
     task' = Empty,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = NO_DUR,
     queued' = 0,
     delivered' = 1,
     dropped' = 0,
@@ -352,12 +471,46 @@ module receive_timeout {
       alive,
       armed' = record,
       task' = recreated._1,
+      configuredDur' = configuredDur,
+      scheduledDur' = if (recreated._1 == Scheduled) configuredDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + failed._2 + recreated._2,
       firesThisEpoch' = if (failed._2 + recreated._2 > 0) 0 else firesThisEpoch,
       restarts' = restarts + 1,
       setting' = setting,
       queued' = queued, delivered' = delivered, dropped' = dropped, fires' = fires, alive' = alive,
       checkedAndRemember(Restart),
+    }
+  }
+
+  // A failing message followed by a restart whose `preStart` (called from
+  // `postRestart`) sets the receive timeout to `(s, dur)` (including for the
+  // first time); `finishRecreate` then runs `checkReceiveTimeout(true)`
+  // (ReceiveTimeoutSpec.scala:330-341).
+  action restartSettingTimeout(s: Setting, dur: int): bool =
+    restartSettingTimeoutWith(s, dur, true)
+
+  action restartSettingTimeoutWith(s: Setting, dur: int, checkInFinishRecreate: bool): bool = {
+    val failed = gatedCheck(armed, setting, task, true)
+    val nextDur = effectiveDur(s, dur)
+    val recreated = if (checkInFinishRecreate) checked(s, failed._1, true) else (failed._1, 0)
+    val nextScheduledDur =
+      if (recreated._1 == Scheduled)
+        (if (recreated._2 > 0) nextDur else scheduledDur)
+      else NO_DUR
+    all {
+      alive,
+      armed' = true,
+      setting' = s,
+      configuredDur' = nextDur,
+      task' = recreated._1,
+      scheduledDur' = nextScheduledDur,
+      lastFiredDur' = lastFiredDur,
+      epoch' = epoch + failed._2 + recreated._2,
+      firesThisEpoch' = if (failed._2 + recreated._2 > 0) 0 else firesThisEpoch,
+      restarts' = restarts + 1,
+      queued' = queued, delivered' = delivered, dropped' = dropped, fires' = fires, alive' = alive,
+      checkedAndRemember(RestartSettingTimeout({ s: s, dur: nextDur })),
     }
   }
 
@@ -372,6 +525,9 @@ module receive_timeout {
       delivered' = if (setting == Finite) delivered + 1 else delivered,
       armed' = armed,
       task' = after._1,
+      configuredDur' = configuredDur,
+      scheduledDur' = if (after._1 == Scheduled) configuredDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting, dropped' = dropped, fires' = fires, alive' = alive, restarts' = restarts,
@@ -384,6 +540,9 @@ module receive_timeout {
     alive,
     task == Scheduled,
     task' = Scheduled,
+    configuredDur' = configuredDur,
+    scheduledDur' = scheduledDur,
+    lastFiredDur' = scheduledDur,
     queued' = queued + 1,
     fires' = fires + 1,
     firesThisEpoch' = firesThisEpoch + 1,
@@ -403,12 +562,16 @@ module receive_timeout {
   // a setting that is not finite cancels the task at once.
   action childTerminatedBugChecks(change: bool, s: Setting): bool = {
     val newSetting = if (change) s else setting
+    val newDur = if (change) effectiveDur(s, SHORT_DUR) else configuredDur
     val after = checked(newSetting, Empty, true)
     all {
       alive,
       armed' = (armed or change),
       setting' = newSetting,
+      configuredDur' = newDur,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) newDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       queued' = queued, delivered' = delivered, dropped' = dropped,
@@ -420,7 +583,12 @@ module receive_timeout {
   // Negative control for I6, after the executor of #283
   // (`fire_due_receive_timeouts`): the firing names the actor itself as
   // the sender.
-  action deadlineComesBugSelfSender: bool = fireWith(SelfSender)
+  action deadlineComesBugSelfSender: bool = fireWith(SelfSender, scheduledDur)
+
+  // Negative control for GAP-RT-002: firing carries the wrong duration instead
+  // of the configured duration of the scheduled deadline.
+  action deadlineComesBugWrongDuration: bool =
+    fireWith(NoSender, if (scheduledDur == SHORT_DUR) LONG_DUR else SHORT_DUR)
 
   // Negative control for I2: a message that does not influence the
   // timeout cancels and reschedules like one that does.
@@ -430,6 +598,9 @@ module receive_timeout {
       alive,
       armed' = armed,
       task' = after._1,
+      configuredDur' = configuredDur,
+      scheduledDur' = if (after._1 == Scheduled) configuredDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting,
@@ -445,12 +616,72 @@ module receive_timeout {
     alive,
     armed' = true,
     setting' = s,
+    configuredDur' = effectiveDur(s, SHORT_DUR),
     task' = Empty,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = lastFiredDur,
     epoch' = epoch,
     firesThisEpoch' = firesThisEpoch,
     queued' = queued, delivered' = delivered, dropped' = dropped,
     fires' = fires, alive' = alive, restarts' = restarts,
     checkedAndRemember(SetTimeout({ s: s })),
+  }
+
+  // Negative control for EARS-RT-002 (GAP-RT-004): setting Undefined or
+  // Infinite mistakenly schedules a deadline, breaking scheduledOnlyWhenFinite.
+  action setTimeoutBugSchedulesNonFinite(s: Setting): bool = {
+    val after = if (s == Finite) checked(s, Empty, true) else (Scheduled, 1)
+    val nextDur = effectiveDur(s, SHORT_DUR)
+    all {
+      alive,
+      armed' = true,
+      setting' = s,
+      configuredDur' = nextDur,
+      task' = after._1,
+      scheduledDur' = if (s == Finite) nextDur else SHORT_DUR,
+      lastFiredDur' = lastFiredDur,
+      epoch' = epoch + after._2,
+      firesThisEpoch' = 0,
+      queued' = queued, delivered' = delivered, dropped' = dropped,
+      fires' = fires, alive' = alive, restarts' = restarts,
+      checkedAndRemember(SetTimeout({ s: s })),
+    }
+  }
+
+  // Negative control for EARS-RT-008 (GAP-RT-005): stopping forgets to cancel
+  // the scheduled deadline task, breaking stoppedHasNoDeadline.
+  action stopBugKeepsDeadline: bool = all {
+    alive,
+    alive' = false,
+    setting' = Undefined,
+    configuredDur' = NO_DUR,
+    task' = task,
+    scheduledDur' = scheduledDur,
+    lastFiredDur' = lastFiredDur,
+    queued' = 0,
+    dropped' = dropped + queued,
+    delivered' = delivered, fires' = fires, epoch' = epoch, firesThisEpoch' = firesThisEpoch,
+    restarts' = restarts,
+    armed' = false,
+    checkedAndRemember(Stop),
+  }
+
+  // Negative control for EARS-RT-008 (GAP-RT-005): stopping forgets to drop
+  // queued ReceiveTimeout messages, breaking droppedOnlyWhenStopped.
+  action stopBugKeepsQueued: bool = all {
+    alive,
+    alive' = false,
+    setting' = Undefined,
+    configuredDur' = NO_DUR,
+    task' = Empty,
+    scheduledDur' = NO_DUR,
+    lastFiredDur' = lastFiredDur,
+    queued' = queued,
+    dropped' = dropped,
+    delivered' = delivered, fires' = fires, epoch' = epoch, firesThisEpoch' = firesThisEpoch,
+    restarts' = restarts,
+    armed' = false,
+    checkedAndRemember(Stop),
   }
 
   // Negative control for I2, after #1802: a message that influences the
@@ -462,6 +693,9 @@ module receive_timeout {
       alive,
       armed' = armed,
       task' = after._1,
+      configuredDur' = configuredDur,
+      scheduledDur' = if (after._1 == Scheduled) (if (after._2 > 0) configuredDur else scheduledDur) else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       setting' = setting,
@@ -476,10 +710,14 @@ module receive_timeout {
   // a setting the handler changed reschedules only when no task is set.
   action setTimeoutNotInfluencingBugIgnoresVersion(s: Setting): bool = {
     val after = checked(s, task, false)
+    val nextDur = effectiveDur(s, SHORT_DUR)
     all {
       alive,
       setting' = s,
+      configuredDur' = nextDur,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) (if (after._2 > 0) nextDur else scheduledDur) else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       queued' = queued, delivered' = delivered, dropped' = dropped,
@@ -489,15 +727,48 @@ module receive_timeout {
     }
   }
 
+  // Negative control for GAP-RT-007: multiple changes in a
+  // `NotInfluenceReceiveTimeout` handler compare the final value against the
+  // pre-handler setting instead of comparing version, so changing Short -> Long
+  // -> Short fails to reschedule.
+  action setTimeoutMultiNotInfluencingBugComparesValue(
+    first: Setting,
+    firstDur: int,
+    second: Setting,
+    secondDur: int
+  ): bool = {
+    val d2 = effectiveDur(second, secondDur)
+    val valueChanged = (second != setting or d2 != configuredDur)
+    val after = checked(second, task, valueChanged)
+    all {
+      alive,
+      setting' = second,
+      configuredDur' = d2,
+      task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) (if (after._2 > 0) d2 else scheduledDur) else NO_DUR,
+      lastFiredDur' = lastFiredDur,
+      epoch' = epoch + after._2,
+      firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
+      queued' = queued, delivered' = delivered, dropped' = dropped,
+      fires' = fires, alive' = alive, restarts' = restarts,
+      armed' = true,
+      checkedAndRemember(SetTimeoutMultiNotInfluencing({ s: second, dur: d2 })),
+    }
+  }
+
   // Negative control for I3 under the record of #2322: the record is read
   // only before the handler, so a handler that sets the timeout for the
   // first time is not checked after it.
   action setTimeoutBugGateBefore(s: Setting): bool = {
     val after = if (armed) checked(s, Empty, true) else (task, 0)
+    val nextDur = effectiveDur(s, SHORT_DUR)
     all {
       alive,
       setting' = s,
+      configuredDur' = nextDur,
       task' = after._1,
+      scheduledDur' = if (after._1 == Scheduled) nextDur else NO_DUR,
+      lastFiredDur' = lastFiredDur,
       epoch' = epoch + after._2,
       firesThisEpoch' = if (after._2 > 0) 0 else firesThisEpoch,
       queued' = queued, delivered' = delivered, dropped' = dropped,
@@ -513,14 +784,22 @@ module receive_timeout {
     any {
       nondet s = Set(Undefined, Infinite, Finite).oneOf()
       setTimeout(s),
+      all { configuredDur == NO_DUR, setTimeoutWithDur(Finite, LONG_DUR) },
       nondet quiet = Set(Undefined, Infinite, Finite).oneOf()
       setTimeoutNotInfluencing(quiet),
+      all { setting == Finite and task == Scheduled, setTimeoutMultiNotInfluencing(Finite, LONG_DUR, Finite, SHORT_DUR) },
       processInfluencing,
       processNotInfluencing,
+      all {
+        task != Empty,
+        nondet kind = Set(MSG_IDENTIFY, MSG_TIMER_NOT_INFLUENCE).oneOf()
+        processClassified(kind),
+      },
       deadlineComes,
       processReceiveTimeout,
       stop,
       restart,
+      all { not(armed), restartSettingTimeout(Finite, SHORT_DUR) },
       nondet change = Bool.oneOf()
       nondet hookSetting = Set(Undefined, Infinite, Finite).oneOf()
       childTerminated(change, hookSetting),
@@ -565,13 +844,45 @@ module receive_timeout {
   val setTimeoutMatchesTask = match lastAction {
     | SetTimeout(a) =>
       if (a.s == Finite) task == Scheduled and epoch == prevEpoch + 1 else task == Empty
+    | SetTimeoutWithDur(a) =>
+      if (a.s == Finite) task == Scheduled and epoch == prevEpoch + 1 else task == Empty
     | SetTimeoutNotInfluencing(a) =>
       if (a.s == Finite) task == Scheduled and epoch == prevEpoch + 1 else task == Empty
+    | SetTimeoutMultiNotInfluencing(a) =>
+      if (a.s == Finite) task == Scheduled and epoch == prevEpoch + 1 else task == Empty
+    | _ => true
+  }
+  // GAP-RT-001 & GAP-RT-003: Identify, NotInfluenceReceiveTimeout, and
+  // timer-delivered NotInfluenceReceiveTimeout messages do not move a finite
+  // deadline; regular messages reschedule it (ReceiveTimeoutSpec.scala:84-88, 220-242).
+  val classifiedMessageMatchesInfluence = match lastAction {
+    | ProcessClassified(a) =>
+      if (isNotInfluence(a.kind))
+        (prevTask != Empty and setting == Finite) implies (task == prevTask and epoch == prevEpoch)
+      else
+        (setting == Finite) implies (task == Scheduled and epoch == prevEpoch + 1)
+    | _ => true
+  }
+  // GAP-RT-002: a scheduled task and its fired ReceiveTimeout carry the
+  // configured duration (ReceiveTimeoutSpec.scala:105-120).
+  val scheduledCarriesConfiguredDuration =
+    task == Scheduled implies (scheduledDur != NO_DUR and (settingUnchecked or scheduledDur == configuredDur))
+  val firedCarriesConfiguredDuration =
+    (lastAction == DeadlineComes) implies (lastFiredDur == prevScheduledDur and lastFiredDur != NO_DUR)
+  // GAP-RT-008: a timeout set in `preStart` during restart is scheduled by
+  // `finishRecreate` (FaultHandling.scala:287-291; ReceiveTimeoutSpec.scala:330-341).
+  val restartPreStartTimeoutScheduled = match lastAction {
+    | RestartSettingTimeout(a) =>
+      if (a.s == Finite)
+        armed and task == Scheduled and scheduledDur == a.dur and epoch > prevEpoch
+      else
+        task == Empty
     | _ => true
   }
   // I7: an actor the cell does not record as having set a timeout has no
   // setting and no task, so skipping its cancel and check changes nothing.
-  val unarmedHasNoState = not(armed) implies (setting == Undefined and task == Empty and not(settingUnchecked))
+  val unarmedHasNoState =
+    not(armed) implies (setting == Undefined and task == Empty and not(settingUnchecked) and configuredDur == NO_DUR and scheduledDur == NO_DUR)
   // A stopped actor has no deadline.
   val stoppedHasNoDeadline = alive or task == Empty
   // I5: a child's stop does not touch the parent's timeout: the hook
@@ -596,6 +907,10 @@ module receive_timeout {
     and notInfluencingKeepsDeadline
     and influencingReschedules
     and setTimeoutMatchesTask
+    and classifiedMessageMatchesInfluence
+    and scheduledCarriesConfiguredDuration
+    and firedCarriesConfiguredDuration
+    and restartPreStartTimeoutScheduled
     and stoppedHasNoDeadline
     and childTerminatedKeepsTask
     and receiveTimeoutHasNoSender
@@ -869,4 +1184,126 @@ module receive_timeout {
       .then(setTimeout(Finite))
       .then(processNotInfluencingBugCancels)
       .expect(not(notInfluencingKeepsDeadline))
+
+  // GAP-RT-001: Identify and NotInfluenceReceiveTimeout do not move a finite
+  // deadline; regular messages reschedule it (ReceiveTimeoutSpec.scala:84-88).
+  run classifyMessagesTest =
+    init
+      .then(setTimeout(Finite))
+      .then(processClassified(MSG_IDENTIFY))
+      .expect(task == Scheduled and epoch == 1 and invariant)
+      .then(processClassified(MSG_NOT_INFLUENCE))
+      .expect(task == Scheduled and epoch == 1 and invariant)
+      .then(processClassified(MSG_REGULAR))
+      .expect(task == Scheduled and epoch == 2 and invariant)
+
+  // Negative control for GAP-RT-001: Identify is misclassified as influencing.
+  run bugIdentifyInfluencesTimeoutTest =
+    init
+      .then(setTimeout(Finite))
+      .then(processClassifiedWith(MSG_IDENTIFY, true))
+      .expect(epoch == 2 and not(classifiedMessageMatchesInfluence) and not(invariant))
+
+  // GAP-RT-002: ReceiveTimeout carries the configured duration
+  // (ReceiveTimeoutSpec.scala:105-120).
+  run firedCarriesConfiguredDurationTest =
+    init
+      .then(setTimeoutWithDur(Finite, LONG_DUR))
+      .expect(task == Scheduled and configuredDur == LONG_DUR and scheduledDur == LONG_DUR and invariant)
+      .then(deadlineComes)
+      .expect(lastFiredDur == LONG_DUR and invariant)
+
+  // Negative control for GAP-RT-002: firing carries a different duration.
+  run bugFiredWrongDurationTest =
+    init
+      .then(setTimeoutWithDur(Finite, LONG_DUR))
+      .then(deadlineComesBugWrongDuration)
+      .expect(lastFiredDur == SHORT_DUR and not(firedCarriesConfiguredDuration) and not(invariant))
+
+  // GAP-RT-003: periodic NotInfluenceReceiveTimeout messages scheduled with
+  // Timers preserve the receive timeout deadline (ReceiveTimeoutSpec.scala:220-242).
+  run timerNotInfluencingKeepsDeadlineTest =
+    init
+      .then(setTimeoutWithDur(Finite, SHORT_DUR))
+      .then(processClassified(MSG_TIMER_NOT_INFLUENCE))
+      .expect(task == Scheduled and epoch == 1 and invariant)
+      .then(deadlineComes)
+      .expect(queued == 1 and lastFiredDur == SHORT_DUR and invariant)
+
+  // Negative control for GAP-RT-003: timer-delivered NotInfluenceReceiveTimeout
+  // cancels and reschedules the receive timeout.
+  run bugTimerNotInfluencingCancelsTest =
+    init
+      .then(setTimeout(Finite))
+      .then(processClassifiedWith(MSG_TIMER_NOT_INFLUENCE, true))
+      .expect(epoch == 2 and not(classifiedMessageMatchesInfluence) and not(invariant))
+
+  // Negative control for EARS-RT-002 (GAP-RT-004): non-finite setting schedules
+  // a deadline, violating scheduledOnlyWhenFinite.
+  run bugNonFiniteSchedulesTest =
+    init
+      .then(setTimeoutBugSchedulesNonFinite(Undefined))
+      .expect(task == Scheduled and not(scheduledOnlyWhenFinite) and not(invariant))
+
+  // Positive run for stop cancelling a scheduled task and dropping queued
+  // ReceiveTimeout messages (used by GAP-RT-005 mutants).
+  run stopCancelsAndDropsTest =
+    init
+      .then(setTimeout(Finite))
+      .then(deadlineComes)
+      .then(setTimeout(Finite))
+      .then(stop)
+      .expect(not(alive) and task == Empty and queued == 0 and dropped == 1 and invariant)
+
+  // Negative controls for EARS-RT-008 (GAP-RT-005).
+  run bugStopKeepsDeadlineTest =
+    init
+      .then(setTimeout(Finite))
+      .then(stopBugKeepsDeadline)
+      .expect(not(alive) and task == Scheduled and not(stoppedHasNoDeadline) and not(invariant))
+
+  run bugStopKeepsQueuedTest =
+    init
+      .then(setTimeout(Finite))
+      .then(deadlineComes)
+      .then(stopBugKeepsQueued)
+      .expect(not(alive) and queued == 1 and not(droppedOnlyWhenStopped) and not(invariant))
+
+  // GAP-RT-007: multiple reconfigurations within one NotInfluenceReceiveTimeout
+  // handler reschedule once using the last setting (ReceiveTimeoutSpec.scala:297-327).
+  run multiSetInNotInfluencingUsesLastTest =
+    init
+      .then(setTimeoutWithDur(Finite, SHORT_DUR))
+      .expect(task == Scheduled and scheduledDur == SHORT_DUR and epoch == 1 and invariant)
+      .then(setTimeoutMultiNotInfluencing(Finite, LONG_DUR, Finite, SHORT_DUR))
+      .expect(task == Scheduled and scheduledDur == SHORT_DUR and epoch == 2 and invariant)
+      .then(deadlineComes)
+      .expect(lastFiredDur == SHORT_DUR and invariant)
+
+  // Negative control for GAP-RT-007: comparing final value instead of version
+  // misses rescheduling when Short -> Long -> Short returns to Short.
+  run bugMultiSetComparesValueTest =
+    init
+      .then(setTimeoutWithDur(Finite, SHORT_DUR))
+      .then(setTimeoutMultiNotInfluencingBugComparesValue(Finite, LONG_DUR, Finite, SHORT_DUR))
+      .expect(epoch == 1 and not(setTimeoutMatchesTask) and not(invariant))
+
+  // GAP-RT-008: first-time timeout configuration in `preStart` on restart is
+  // scheduled during `finishRecreate` (#28266, ReceiveTimeoutSpec.scala:330-341).
+  run restartSchedulesPreStartTimeoutTest =
+    init
+      .then(restartSettingTimeout(Finite, SHORT_DUR))
+      .expect(armed and setting == Finite and task == Scheduled and scheduledDur == SHORT_DUR and epoch == 1 and invariant)
+
+  run restartPreStartTimeoutFiresTest =
+    restartSchedulesPreStartTimeoutTest
+      .then(deadlineComes)
+      .expect(queued == 1 and lastFiredDur == SHORT_DUR and invariant)
+
+  // Negative control for GAP-RT-008: skipping checkReceiveTimeout in
+  // `finishRecreate` leaves the preStart timeout unscheduled.
+  run bugRestartSkipsFinishRecreateCheckTest =
+    init
+      .then(restartSettingTimeoutWith(Finite, SHORT_DUR, false))
+      .expect(armed and setting == Finite and task == Empty and not(restartPreStartTimeoutScheduled) and not(invariant))
 }

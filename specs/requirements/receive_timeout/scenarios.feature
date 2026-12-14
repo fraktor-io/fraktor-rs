@@ -153,3 +153,35 @@
     前提 typed の behavior は通知 a で受信タイムアウトを設定している
     もし 停止の命令がメールボックスに積まれたまま期限が過ぎ、ReceiveTimeout がその後ろに積まれる
     ならば アクターは停止し、behavior は通知 a を受け取らない
+
+  @SCN-RT-022 @EARS-RT-003 @EARS-RT-004 @status:reverse-draft
+  シナリオ: Identify と NotInfluenceReceiveTimeout は期限を動かさず、通常メッセージは期限を予約し直す
+    前提 アクターセルに有限の受信タイムアウトが予約されている
+    もし Identify と NotInfluenceReceiveTimeout メッセージを設定変更なしで順に処理する
+    ならば 予約済みの期限と世代は変わらない
+    もし 通常メッセージを設定変更なしで処理する
+    ならば タイムアウトタスクは新しい世代の予約状態へ更新される
+
+  @SCN-RT-023 @EARS-RT-001 @EARS-RT-005 @status:reverse-draft
+  シナリオ: 発火した ReceiveTimeout は設定された有限タイムアウトの Duration を運ぶ
+    前提 アクターセルの受信タイムアウトは未指定である
+    もし 受信タイムアウトを特定の有限時間に設定し、予約された期限が到達する
+    ならば 発火した ReceiveTimeout は設定された有限時間と同じ Duration を保持する
+
+  @SCN-RT-024 @EARS-RT-004 @status:reverse-draft
+  シナリオ: Timers で定期送信された NotInfluenceReceiveTimeout メッセージは受信タイムアウトの期限を維持する
+    前提 アクターセルに有限の受信タイムアウトが予約されている
+    もし Timers 経由で送信された NotInfluenceReceiveTimeout メッセージを処理する
+    ならば 予約済みの期限と世代は変わらず、期限到達時に設定された Duration の ReceiveTimeout が積まれる
+
+  @SCN-RT-025 @EARS-RT-001 @status:reverse-draft
+  シナリオ: NotInfluenceReceiveTimeout ハンドラ内でタイムアウトを複数回変更しても最後の設定で 1 回だけ再予約される
+    前提 アクターセルに有限の受信タイムアウトが予約されている
+    もし 1 回の NotInfluenceReceiveTimeout ハンドラの中で受信タイムアウトを別の値へ変えてから元の有限時間へ戻す
+    ならば ハンドラの後の検査で最後の設定の Duration を持つ新しい世代の期限が予約される
+
+  @SCN-RT-026 @EARS-RT-001 @EARS-RT-009 @status:reverse-draft
+  シナリオ: 再起動の preStart で初めて設定した受信タイムアウトは finishRecreate の検査で即座に予約される
+    前提 アクターセルの受信タイムアウトは未指定でタスクは空である
+    もし アクターセルが失敗後に再起動し、再起動時の preStart で初めて有限の受信タイムアウトを設定する
+    ならば finishRecreate の検査で期限が予約され、期限到達時に設定された Duration の ReceiveTimeout が積まれる
