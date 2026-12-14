@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -81,7 +82,7 @@ class FakeGitHubClient:
         wf_name = Path(workflow_file).name
         route = (
             f"/repos/{REPO}/actions/workflows/{wf_name}/runs"
-            f"?event=pull_request&status=completed&head_sha={head_sha}&per_page=30"
+            f"?event=pull_request&head_sha={head_sha}&per_page=30"
         )
         self.json_routes[route] = {"workflow_runs": runs}
 
@@ -100,7 +101,7 @@ def make_run(
     *,
     event: str = "pull_request",
     status: str = "completed",
-    conclusion: str = "success",
+    conclusion: str | None = "success",
     repo: str = REPO,
     head_repo: str = REPO,
 ) -> dict[str, Any]:
@@ -632,6 +633,63 @@ class MergeGroupPreconditionTests(unittest.TestCase):
             repo.commit("add lean input symlink")
             with self.assertRaisesRegex(mgp.PreconditionError, "120000"):
                 mgp.snapshot_inputs(repo.root, "lean", "HEAD")
+
+
+class StatusIndexLagClient(FakeGitHubClient):
+    """Models the #328 omission: a runs query carrying ``status`` returns no runs."""
+
+    def __init__(self, workflow_file: str, runs: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.runs_path = f"/repos/{REPO}/actions/workflows/{Path(workflow_file).name}/runs"
+        self.runs = runs
+        self.run_queries: list[dict[str, list[str]]] = []
+
+    def get_json(self, path_or_url: str) -> Any:
+        parts = urllib.parse.urlsplit(path_or_url)
+        if parts.path != self.runs_path:
+            return super().get_json(path_or_url)
+        query = urllib.parse.parse_qs(parts.query)
+        self.run_queries.append(query)
+        return {"workflow_runs": [] if "status" in query else self.runs}
+
+
+class QualifyingRunsQueryTests(unittest.TestCase):
+    """Runs lookup must not filter by status server-side and must filter strictly client-side (#328)."""
+
+    HEAD = "a" * 40
+    WF = mgp.WORKFLOW_FILES["quint"]
+
+    def _qualifying_ids(self, client: StatusIndexLagClient) -> list[int]:
+        req = mgp.VerifyRequest(
+            root=Path("."),
+            kind="quint",
+            repo=REPO,
+            workflow_file=self.WF,
+            merge_group_head_ref="refs/heads/gh-readonly-queue/main/pr-328",
+            merge_group_base_sha="b" * 40,
+            merge_group_head_sha=self.HEAD,
+        )
+        pr = mgp.PullRequestInfo(number=328, head_sha=self.HEAD, head_repo_full_name=REPO)
+        return [run["id"] for run in mgp._qualifying_runs(client, req, pr)]
+
+    def test_runs_query_omits_status_parameter(self) -> None:
+        client = StatusIndexLagClient(self.WF, [make_run(8001, self.HEAD, self.WF)])
+        self.assertEqual([8001], self._qualifying_ids(client))
+        self.assertEqual(1, len(client.run_queries))
+        query = client.run_queries[0]
+        self.assertNotIn("status", query)
+        self.assertEqual({"event": ["pull_request"], "head_sha": [self.HEAD], "per_page": ["30"]}, query)
+
+    def test_only_completed_success_runs_qualify_from_mixed_response(self) -> None:
+        runs = [
+            make_run(8101, self.HEAD, self.WF, status="in_progress", conclusion=None),
+            make_run(8102, self.HEAD, self.WF, status="queued", conclusion=None),
+            make_run(8103, self.HEAD, self.WF, conclusion="failure"),
+            make_run(8104, self.HEAD, self.WF, conclusion="cancelled"),
+            make_run(8105, self.HEAD, self.WF, status="in_progress", conclusion="success"),
+            make_run(8106, self.HEAD, self.WF),
+        ]
+        self.assertEqual([8106], self._qualifying_ids(StatusIndexLagClient(self.WF, runs)))
 
 
 class WorkflowGateIntegrationTests(unittest.TestCase):
