@@ -110,7 +110,7 @@ flowchart TD
 - `--kind quint`: `*.qnt`、`quint-verify.json`、`quint-verify/`、`scripts/quint_*.py`、`scripts/mbt_registry.py`、事前条件スクリプト、`quint-verify.yml` を対象とします。
 - `--kind lean`: `tools/lean/`、ルートの `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`、`scripts/lean_*`、事前条件スクリプト、`lean-verify.yml`、`tools/lean/targets/*.json` に定義された `rust_paths`・`lean_paths`、さらに Git ツリーの blob から直接展開したローカル Cargo `path` 依存の推移閉包までを対象とします。
 
-照合はすべてフェイルクローズで動作します。ハッシュ不一致、同一リポジトリ PR アーティファクトの欠落、フォーク PR、JSON 破損、許可されないシンボリックリンク（mode `120000`）、GitHub API エラーのいずれが起きても終了コード 1 で停止し、最新 `main` へのリベースと PR CI の再実行を求めます。
+照合はすべてフェイルクローズで動作します。親コミット検証の失敗、許可されないシンボリックリンク（mode `120000`）、または GitHub API エラーは直ちに終了コード 1 で停止します。一方、候補 PR のアーティファクト照合では、`scripts/check_merge_group_precondition.py` がマージグループ内の検出済み PR をすべて検査し、欠落・対象外（フォーク PR など）・JSON 破損・ハッシュ不一致の候補を読み飛ばしながら、いずれかの同一リポジトリ PR の公式アーティファクトが現在のツリーと一致すれば通過させます。すべての候補を確認しても一致するアーティファクトが見つからない場合にのみ終了コード 1 で失敗します。同一リポジトリ PR の場合は最新 `main` へのリベースと PR CI の再実行で復旧できますが、フォーク PR はリベースして CI を再実行しても事前条件アーティファクトを記録できないため、フォーク PR のみを含むマージグループは検証に失敗し続けます。その場合はメンテナーが同一リポジトリの PR を作成またはミラーリングして復旧します。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
 
