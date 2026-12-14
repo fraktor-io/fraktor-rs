@@ -340,6 +340,11 @@ class FingerprintGateTests(unittest.TestCase):
         zero_float_ir["claims"][0]["evidence"]["line"] = 0.0
         self._assert_gate_error(zero_float_ir, "GATE_SCHEMA_VIOLATION")
 
+        near_int_raw = json.dumps(self._valid_ir(), ensure_ascii=False).replace(
+            '"line": 2', '"line": 1.99999999999999999', 1
+        )
+        self._assert_gate_error(near_int_raw, "GATE_SCHEMA_VIOLATION")
+
     def test_checks_evidence_against_verified_byte_snapshot_not_post_hash_disk_mutation(self) -> None:
         original_verify = fingerprint_gate._verify_sources
         en_disk_path = self.repo_root / self.en_rel

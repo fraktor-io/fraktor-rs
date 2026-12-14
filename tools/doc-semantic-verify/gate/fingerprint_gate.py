@@ -18,6 +18,7 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -56,9 +57,9 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def parse_json_no_duplicate_keys(raw_json: str) -> Any:
-    """Parse JSON text while rejecting any duplicate object key at any depth."""
+    """Parse JSON text while rejecting duplicate keys and preserving decimal precision."""
     try:
-        return json.loads(raw_json, object_pairs_hook=_reject_duplicate_keys)
+        return json.loads(raw_json, object_pairs_hook=_reject_duplicate_keys, parse_float=Decimal)
     except GateError:
         raise
     except json.JSONDecodeError as exc:
@@ -81,6 +82,8 @@ def _is_json_integer(value: Any) -> bool:
         return False
     if isinstance(value, int):
         return True
+    if isinstance(value, Decimal):
+        return value.is_finite() and value == value.to_integral_value()
     return isinstance(value, float) and math.isfinite(value) and value.is_integer()
 
 
@@ -249,12 +252,13 @@ def _verify_evidence_item(col_name: str, item: dict[str, Any], ctx: _EvidenceChe
     if norm_rel not in ctx.line_cache:
         ctx.line_cache[norm_rel] = _split_physical_lines(ctx.verified_bytes[norm_rel].decode("utf-8"))
     lines = ctx.line_cache[norm_rel]
-    line_no = int(evidence["line"])
-    if line_no < 1 or line_no > len(lines):
+    raw_line = evidence["line"]
+    if raw_line < 1 or raw_line > len(lines):
         raise GateError(
             "GATE_LINE_OUT_OF_RANGE",
-            f"{col_name}[{item['id']}]: line {line_no} out of range (1..{len(lines)}) in {evidence['file']!r}",
+            f"{col_name}[{item['id']}]: line {raw_line} out of range (1..{len(lines)}) in {evidence['file']!r}",
         )
+    line_no = int(raw_line)
     quote = evidence["quote"]
     if "\n" in quote or "\r" in quote or quote not in lines[line_no - 1]:
         raise GateError(
