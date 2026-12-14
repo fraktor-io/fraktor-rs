@@ -1,0 +1,181 @@
+name: Docs CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'merge_group'
+      && format('docs-ci-merge-group-{0}', github.event.merge_group.head_sha)
+      || github.event_name == 'pull_request' && github.run_attempt == '1'
+      && format('docs-ci-pr-{0}', github.event.pull_request.number)
+      || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+      && 'docs-ci-push-main'
+      || format('docs-ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  detect-doc-changes:
+    name: Detect doc changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run-website: ${{ steps.detect.outputs.run-website }}
+      run-semantic-verify: ${{ steps.detect.outputs.run-semantic-verify }}
+      docs-changed: ${{ steps.detect.outputs.docs-changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Detect docs CI target changes
+        id: detect
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          zero_sha="0000000000000000000000000000000000000000"
+          base=""
+          head="HEAD"
+          if [[ "$EVENT" == "pull_request" ]]; then
+            base="HEAD^1"
+            head="HEAD"
+          elif [[ "$EVENT" == "merge_group" ]]; then
+            base="$MERGE_GROUP_BASE_SHA"
+            head="${MERGE_GROUP_HEAD_SHA:-HEAD}"
+            if [[ -n "$base" && "$base" != "$zero_sha" ]] && ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base" || base=""
+            fi
+          elif [[ "$EVENT" == "push" ]]; then
+            base="$PUSH_BEFORE"
+            head="${PUSH_SHA:-HEAD}"
+            if [[ -n "$base" && "$base" != "$zero_sha" ]] && ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base" || base=""
+            fi
+          fi
+          python3 scripts/detect_docs_ci_changes.py --event "$EVENT" --base "$base" --head "$head" --github-output "$GITHUB_OUTPUT"
+
+  website-check:
+    name: Website check
+    needs: detect-doc-changes
+    if: ${{ !cancelled() && needs.detect-doc-changes.outputs.run-website == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Build and verify website
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f website/pyproject.toml && -f website/uv.lock ]]; then
+            uv sync --project website --frozen
+            export PATH="$PWD/website/.venv/bin:$PATH"
+          elif [[ -f website/pyproject.toml ]]; then
+            uv sync --project website
+            export PATH="$PWD/website/.venv/bin:$PATH"
+          elif [[ -f website/requirements.txt ]]; then
+            uv venv .venv-website
+            uv pip install --python .venv-website/bin/python -r website/requirements.txt
+            export PATH="$PWD/.venv-website/bin:$PATH"
+          fi
+          if [[ -f website/scripts/run_tests.sh ]]; then
+            bash website/scripts/run_tests.sh
+          fi
+          if [[ -f website/scripts/build_site.py ]]; then
+            python3 website/scripts/build_site.py --out website/.build/site
+          fi
+          if [[ -f website/scripts/verify_site.py ]]; then
+            python3 website/scripts/verify_site.py website/.build/site
+          fi
+      - name: Public hygiene check
+        run: python3 scripts/check_public_hygiene.py
+
+  doc-semantic-verify:
+    name: Doc semantic verify
+    needs: detect-doc-changes
+    if: ${{ !cancelled() && needs.detect-doc-changes.outputs.run-semantic-verify == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Run doc semantic verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f tools/doc-semantic-verify/scripts/run_tests.sh ]]; then
+            bash tools/doc-semantic-verify/scripts/run_tests.sh
+          fi
+      - name: Public hygiene check
+        run: python3 scripts/check_public_hygiene.py
+
+  gate:
+    name: Docs CI Gate
+    needs: [detect-doc-changes, website-check, doc-semantic-verify]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require Docs CI success
+        shell: bash
+        env:
+          DETECT_RESULT: ${{ needs.detect-doc-changes.result }}
+          RUN_WEBSITE: ${{ needs.detect-doc-changes.outputs.run-website }}
+          WEBSITE_RESULT: ${{ needs.website-check.result }}
+          RUN_SEMANTIC_VERIFY: ${{ needs.detect-doc-changes.outputs.run-semantic-verify }}
+          SEMANTIC_RESULT: ${{ needs.doc-semantic-verify.result }}
+        run: |
+          if [[ "$DETECT_RESULT" != success ]]; then
+            printf 'detect-doc-changes did not succeed: result=%s\n' "${DETECT_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$RUN_WEBSITE" == true ]]; then
+            if [[ "$WEBSITE_RESULT" != success ]]; then
+              printf 'website-check required but returned result=%s\n' "${WEBSITE_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          elif [[ "$RUN_WEBSITE" == false ]]; then
+            if [[ "$WEBSITE_RESULT" != skipped ]]; then
+              printf 'website-check expected skipped but returned result=%s\n' "${WEBSITE_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          else
+            printf 'Unexpected run-website output: %s\n' "${RUN_WEBSITE:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$RUN_SEMANTIC_VERIFY" == true ]]; then
+            if [[ "$SEMANTIC_RESULT" != success ]]; then
+              printf 'doc-semantic-verify required but returned result=%s\n' "${SEMANTIC_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          elif [[ "$RUN_SEMANTIC_VERIFY" == false ]]; then
+            if [[ "$SEMANTIC_RESULT" != skipped ]]; then
+              printf 'doc-semantic-verify expected skipped but returned result=%s\n' "${SEMANTIC_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          else
+            printf 'Unexpected run-semantic-verify output: %s\n' "${RUN_SEMANTIC_VERIFY:-<missing>}" >&2
+            exit 1
+          fi
+          printf 'Docs CI Gate passed: website=%s (%s), semantic-verify=%s (%s)\n' \
+            "$RUN_WEBSITE" "$WEBSITE_RESULT" "$RUN_SEMANTIC_VERIFY" "$SEMANTIC_RESULT"

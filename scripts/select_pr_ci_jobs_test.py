@@ -143,6 +143,11 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
             _only("embedded-link-check", "kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"),
         )
 
+    def test_mixed_stream_and_website_pr_skips_heavy_jobs_but_is_not_docs_only(self) -> None:
+        files = ["crates/fraktor-stream-kernel/src/lib.rs", "website/zensical.toml"]
+        self.assertFalse(mod.docs_only("pull_request", files))
+        self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
+
     def test_tool_specific_paths_run_owning_jobs(self) -> None:
         self.assertEqual(
             mod.select_pr_ci_jobs("pull_request", ["tools/no-std-reentry-verify/src/lib.rs"]), _only("no-std-reentry")
@@ -183,13 +188,18 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["docs/guide.md", path]), ALL_TRUE)
 
-    def test_non_pull_request_events_enable_all_six(self) -> None:
+    def test_non_pull_request_events_enable_all_six_when_not_docs_only(self) -> None:
         for event in ("merge_group", "push", "workflow_dispatch", ""):
+            with self.subTest(event=event):
+                self.assertEqual(mod.select_pr_ci_jobs(event, ["crates/fraktor-stream-kernel/src/lib.rs"]), ALL_TRUE)
+        for event in ("workflow_dispatch", ""):
             with self.subTest(event=event):
                 self.assertEqual(mod.select_pr_ci_jobs(event, ["docs/guide.md"]), ALL_TRUE)
 
     def test_non_main_base_ref_enables_all_six(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["docs/guide.md"], base_ref="release/1.0"), ALL_TRUE)
+        self.assertEqual(mod.select_pr_ci_jobs("merge_group", ["docs/guide.md"], base_ref="refs/heads/dev"), ALL_TRUE)
+        self.assertEqual(mod.select_pr_ci_jobs("push", ["docs/guide.md"], base_ref="refs/heads/dev"), ALL_TRUE)
 
     def test_none_or_empty_paths_enable_all_six(self) -> None:
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", None), ALL_TRUE)
@@ -207,17 +217,46 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
 
 
 class DocsOnlyTests(unittest.TestCase):
-    """A pull_request to main that changes only Markdown outside DOCS_ONLY_EXCLUDED is docs-only."""
+    """pull_request, merge_group, and push to main with exclusively docs-only paths skip heavy CI (#249)."""
 
-    def test_markdown_outside_the_excluded_places_is_docs_only_and_skips_all_six(self) -> None:
-        for paths in (
+    def test_docs_website_and_semantic_verify_paths_are_docs_only_across_supported_events(self) -> None:
+        path_sets = (
             ["README.md"],
             ["docs/design/ci-md-only-skip-design.md", "README.ja.md"],
             ["tools/syn-check/README.md"],
             ["scripts/issue-263/README.md", "benchmarks/actor-compare/README.md", "docs/guides/coding-rules.md"],
-        ):
-            self.assertTrue(mod.docs_only("pull_request", paths), paths)
-            self.assertEqual(mod.select_pr_ci_jobs("pull_request", paths), ALL_FALSE, paths)
+            [
+                "website/zensical.toml",
+                "website/scripts/build_site.py",
+                "website/assets/app.js",
+                "website/docs/index.md",
+            ],
+            [
+                "tools/doc-semantic-verify/claims.yaml",
+                "tools/doc-semantic-verify/schema.json",
+                "tools/doc-semantic-verify/verify.py",
+                "tools/doc-semantic-verify/Proof.lean",
+                "tools/doc-semantic-verify/scripts/run_tests.sh",
+            ],
+            [
+                "docs/guides/testing-and-verification.md",
+                "README.md",
+                "website/zensical.toml",
+                "tools/doc-semantic-verify/verify.py",
+            ],
+        )
+        event_refs = (
+            ("pull_request", "main"),
+            ("merge_group", "main"),
+            ("merge_group", "refs/heads/main"),
+            ("push", "main"),
+            ("push", "refs/heads/main"),
+        )
+        for event, base_ref in event_refs:
+            for paths in path_sets:
+                with self.subTest(event=event, base_ref=base_ref, paths=paths):
+                    self.assertTrue(mod.docs_only(event, paths, base_ref=base_ref))
+                    self.assertEqual(mod.select_pr_ci_jobs(event, paths, base_ref=base_ref), ALL_FALSE)
 
     def test_markdown_a_build_or_rust_test_may_read_is_not_docs_only(self) -> None:
         for path in (
@@ -228,22 +267,56 @@ class DocsOnlyTests(unittest.TestCase):
         ):
             self.assertFalse(mod.docs_only("pull_request", [path]), path)
 
-    def test_any_path_that_is_not_markdown_is_not_docs_only(self) -> None:
-        for paths in (
-            ["README.md", "crates/fraktor-actor/src/lib.rs"],
-            ["docs/design/x.md", "docs/design/x.tsv"],
-            ["README.md", "scripts/select_pr_ci_jobs.py"],
-            ["../outside.md"],
-            ["/abs/README.md"],
-        ):
-            self.assertFalse(mod.docs_only("pull_request", paths), paths)
+    def test_mixing_any_non_docs_path_fails_closed_across_all_three_events(self) -> None:
+        disallowed = (
+            "Cargo.toml",
+            "Cargo.lock",
+            ".gitignore",
+            "crates/fraktor-actor/src/lib.rs",
+            ".github/workflows/docs-ci.yml",
+            "scripts/select_pr_ci_jobs.py",
+            "tools/lean/Main.lean",
+            "tools/syn-check/src/main.rs",
+            "tools/license-headers/license_headers.py",
+            "docs/foo.rs",
+            "docs/design/x.tsv",
+            "tools/doc-semantic-verify/foo.qnt",
+            "website/foo.qnt",
+            "website/../Cargo.toml",
+            "../outside.md",
+            "/abs/README.md",
+            "",
+        )
+        event_refs = (("pull_request", "main"), ("merge_group", "refs/heads/main"), ("push", "refs/heads/main"))
+        for event, base_ref in event_refs:
+            for bad_path in disallowed:
+                paths = ["README.md", "website/zensical.toml", bad_path]
+                with self.subTest(event=event, bad_path=bad_path):
+                    self.assertFalse(mod.docs_only(event, paths, base_ref=base_ref))
+                    if event in ("merge_group", "push"):
+                        self.assertEqual(mod.select_pr_ci_jobs(event, paths, base_ref=base_ref), ALL_TRUE)
 
     def test_other_events_targets_and_unknown_changes_fail_closed(self) -> None:
-        for event in ("merge_group", "push", "workflow_dispatch", ""):
+        for event in ("workflow_dispatch", "schedule", ""):
             self.assertFalse(mod.docs_only(event, ["README.md"]), event)
-        self.assertFalse(mod.docs_only("pull_request", ["README.md"], base_ref="release"))
-        self.assertFalse(mod.docs_only("pull_request", None))
-        self.assertFalse(mod.docs_only("pull_request", []))
+            self.assertEqual(mod.select_pr_ci_jobs(event, ["README.md"]), ALL_TRUE, event)
+        for event, base_ref in (
+            ("pull_request", "release"),
+            ("pull_request", "refs/heads/dev"),
+            ("merge_group", "release"),
+            ("merge_group", "refs/heads/dev"),
+            ("push", "release"),
+            ("push", "refs/heads/dev"),
+        ):
+            self.assertFalse(mod.docs_only(event, ["README.md"], base_ref=base_ref), (event, base_ref))
+            self.assertEqual(
+                mod.select_pr_ci_jobs(event, ["README.md"], base_ref=base_ref), ALL_TRUE, (event, base_ref)
+            )
+        for event in ("pull_request", "merge_group", "push"):
+            self.assertFalse(mod.docs_only(event, None))
+            self.assertFalse(mod.docs_only(event, []))
+            self.assertEqual(mod.select_pr_ci_jobs(event, None), ALL_TRUE)
+            self.assertEqual(mod.select_pr_ci_jobs(event, []), ALL_TRUE)
 
     def test_cli_reports_docs_only_false_when_git_diff_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -378,37 +451,22 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
             _run_git(repo, "commit", "-q", "-m", "add doc")
             head_sha = _run_git(repo, "rev-parse", "HEAD")
 
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc = mod.main(
-                    [
-                        "--event",
-                        "pull_request",
-                        "--base-ref",
-                        "main",
-                        "--base",
-                        base_sha,
-                        "--head",
-                        head_sha,
-                        "--repo-root",
-                        str(repo),
-                    ]
-                )
-            self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True})
-
-            for bad_base in ("", mod.ZERO_SHA, "deadbeef" * 5):
-                with self.subTest(bad_base=bad_base):
+            for event, base_ref in (
+                ("pull_request", "main"),
+                ("merge_group", "refs/heads/main"),
+                ("push", "refs/heads/main"),
+            ):
+                with self.subTest(event=event, base_ref=base_ref):
                     buf = io.StringIO()
                     with redirect_stdout(buf):
                         rc = mod.main(
                             [
                                 "--event",
-                                "pull_request",
+                                event,
                                 "--base-ref",
-                                "main",
+                                base_ref,
                                 "--base",
-                                bad_base,
+                                base_sha,
                                 "--head",
                                 head_sha,
                                 "--repo-root",
@@ -416,7 +474,33 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                             ]
                         )
                     self.assertEqual(rc, 0)
-                    self.assertEqual(json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False})
+                    self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True})
+
+            for event, base_ref in (
+                ("pull_request", "main"),
+                ("merge_group", "refs/heads/main"),
+                ("push", "refs/heads/main"),
+            ):
+                for bad_base in ("", mod.ZERO_SHA, "deadbeef" * 5):
+                    with self.subTest(event=event, bad_base=bad_base):
+                        buf = io.StringIO()
+                        with redirect_stdout(buf):
+                            rc = mod.main(
+                                [
+                                    "--event",
+                                    event,
+                                    "--base-ref",
+                                    base_ref,
+                                    "--base",
+                                    bad_base,
+                                    "--head",
+                                    head_sha,
+                                    "--repo-root",
+                                    str(repo),
+                                ]
+                            )
+                        self.assertEqual(rc, 0)
+                        self.assertEqual(json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False})
 
     def test_cli_git_diff_reads_mbt_replay_from_head_not_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -496,11 +580,17 @@ NEEDS_SELECTOR = mod.ALL_JOBS | {*DOCS_SKIPPED_JOBS, "docs-check"}
 
 
 def _context(
-    event: str, outputs: dict[str, str] | None, jobs: str | None = None, docs_only: str | None = None
+    event: str,
+    outputs: dict[str, str] | None,
+    jobs: str | None = None,
+    docs_only: str | None = None,
+    ref: str = "refs/heads/main",
 ) -> dict[str, str | None]:
-    selector_succeeded = event == "pull_request" and outputs is not None
+    selector_events = event in ("pull_request", "merge_group") or (event == "push" and ref == "refs/heads/main")
+    selector_succeeded = selector_events and outputs is not None
     context: dict[str, str | None] = {
         "github.event_name": event,
+        "github.ref": ref,
         "inputs.jobs": jobs,
         "success()": "true" if selector_succeeded else "false",
         "always()": "true",
@@ -512,7 +602,7 @@ def _context(
 
 
 class CiWorkflowWiringTests(unittest.TestCase):
-    """ci.yml runs a heavy job unless the selector said false for a pull_request (#2281)."""
+    """ci.yml runs a heavy job unless the selector said false (#2281, #249)."""
 
     def setUp(self) -> None:
         self.jobs = _load("ci.yml")["jobs"]
@@ -520,11 +610,17 @@ class CiWorkflowWiringTests(unittest.TestCase):
     def _runs(self, job: str, context: dict[str, str | None]) -> bool:
         return evaluate_if(self.jobs[job]["if"], context)
 
-    def test_selector_runs_only_for_pull_request_and_exports_every_heavy_job(self) -> None:
+    def test_selector_runs_for_pr_merge_group_and_push_main_and_exports_every_heavy_job(self) -> None:
         selector = self.jobs[SELECTOR]
-        for event in ("pull_request", "merge_group", "push", "workflow_dispatch"):
-            context = {**_context(event, None, "all"), "success()": "true"}
-            self.assertEqual(evaluate_if(selector["if"], context), event == "pull_request")
+        for event, ref, expected in (
+            ("pull_request", "refs/pull/1/merge", True),
+            ("merge_group", "refs/heads/gh-readonly-queue/main/pr-1", True),
+            ("push", "refs/heads/main", True),
+            ("push", "refs/heads/dev", False),
+            ("workflow_dispatch", "refs/heads/main", False),
+        ):
+            context = {**_context(event, None, "all", ref=ref), "success()": "true"}
+            self.assertEqual(evaluate_if(selector["if"], context), expected, (event, ref))
         self.assertEqual(
             selector["outputs"],
             {job: f"${{{{ steps.select.outputs.{job} }}}}" for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY)},
@@ -532,7 +628,9 @@ class CiWorkflowWiringTests(unittest.TestCase):
         step = next(step for step in selector["steps"] if step.get("id") == "select")
         self.assertIs(step["continue-on-error"], True)
         self.assertIn("scripts/select_pr_ci_jobs.py", step["run"])
-        self.assertIn("--base HEAD^1 --head HEAD", step["run"])
+        self.assertIn('base="HEAD^1"', step["run"])
+        self.assertIn("MERGE_GROUP_BASE_SHA", step["env"])
+        self.assertIn("PUSH_BEFORE", step["env"])
         checkout = selector["steps"][0]
         self.assertEqual(checkout["with"]["fetch-depth"], 2)
 
@@ -564,45 +662,50 @@ class CiWorkflowWiringTests(unittest.TestCase):
             self.assertFalse(self._runs(job, {**_context("push", None), "cancelled()": "true"}), job)
             self.assertFalse(self._runs(job, _context("pull_request", all_false)), job)
 
-    def test_docs_only_pull_request_runs_docs_check_in_place_of_check(self) -> None:
+    def test_docs_only_runs_docs_check_and_skips_all_rust_and_quint_jobs_across_events(self) -> None:
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
-        context = _context("pull_request", all_false, docs_only="true")
-        self.assertTrue(self._runs("docs-check", context))
-        for job in (*DOCS_SKIPPED_JOBS, *mod.HEAVY_JOBS):
-            self.assertFalse(self._runs(job, context), job)
+        for event in ("pull_request", "merge_group", "push"):
+            context = _context(event, all_false, docs_only="true")
+            self.assertTrue(self._runs("docs-check", context), event)
+            for job in (*DOCS_SKIPPED_JOBS, *mod.HEAVY_JOBS):
+                self.assertFalse(self._runs(job, context), (event, job))
+            self.assertFalse(self._runs("quint", {**context, "needs.quint-parts.result": "skipped"}), event)
 
     def test_quint_runs_when_quint_parts_succeeded_even_after_a_skipped_selector(self) -> None:
-        # #2477: pr-ci-jobs is skipped outside pull_request, so success() is false there.
+        # #2477: pr-ci-jobs is skipped on workflow_dispatch (and non-main push), so success() is false there.
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
         for event, outputs, docs_only in (
-            ("merge_group", None, None),
-            ("push", None, None),
+            ("merge_group", ALL_TRUE_OUTPUTS, "false"),
+            ("push", ALL_TRUE_OUTPUTS, "false"),
             ("workflow_dispatch", None, None),
             ("pull_request", all_false, "false"),
         ):
             context = _context(event, outputs, "all", docs_only)
             self.assertTrue(self._runs("quint-parts", context), event)
             self.assertTrue(self._runs("quint", {**context, "needs.quint-parts.result": "success"}), event)
-        docs_only = _context("pull_request", all_false, docs_only="true")
-        self.assertFalse(self._runs("quint-parts", docs_only))
-        self.assertFalse(self._runs("quint", {**docs_only, "needs.quint-parts.result": "skipped"}))
+        for event in ("pull_request", "merge_group", "push"):
+            docs_only_ctx = _context(event, all_false, docs_only="true")
+            self.assertFalse(self._runs("quint-parts", docs_only_ctx), event)
+            self.assertFalse(self._runs("quint", {**docs_only_ctx, "needs.quint-parts.result": "skipped"}), event)
         self.assertFalse(
             self._runs(
                 "quint", {**_context("workflow_dispatch", None, "docs-check"), "needs.quint-parts.result": "skipped"}
             )
         )
 
-    def test_docs_check_runs_only_for_docs_only_pull_request_or_its_dispatch(self) -> None:
-        for docs_only in ("false", "", None):
-            context = _context("pull_request", ALL_TRUE_OUTPUTS, docs_only=docs_only)
-            self.assertFalse(self._runs("docs-check", context), docs_only)
-            for job in DOCS_SKIPPED_JOBS:
-                self.assertTrue(self._runs(job, context), (job, docs_only))
-        for event in ("merge_group", "push"):
-            self.assertFalse(self._runs("docs-check", _context(event, None)), event)
-            self.assertTrue(self._runs("check", _context(event, None)), event)
-            self.assertTrue(self._runs("fast-gates", _context(event, None)), event)
-            self.assertTrue(self._runs("quint-parts", _context(event, None)), event)
+    def test_docs_check_runs_only_for_docs_only_events_or_its_dispatch(self) -> None:
+        for event in ("pull_request", "merge_group", "push"):
+            for docs_only in ("false", "", None):
+                context = _context(event, ALL_TRUE_OUTPUTS, docs_only=docs_only)
+                self.assertFalse(self._runs("docs-check", context), (event, docs_only))
+                for job in ("check", "fast-gates", "quint-parts"):
+                    self.assertTrue(self._runs(job, context), (event, job, docs_only))
+                if event != "merge_group":
+                    for job in ("windows", "id-allocator"):
+                        self.assertTrue(self._runs(job, context), (event, job, docs_only))
+        self.assertFalse(
+            self._runs("docs-check", _context("push", ALL_TRUE_OUTPUTS, docs_only="true", ref="refs/heads/dev"))
+        )
         self.assertTrue(self._runs("docs-check", _context("workflow_dispatch", None, "docs-check")))
         self.assertFalse(self._runs("docs-check", _context("workflow_dispatch", None, "all")))
         self.assertFalse(self._runs("check", _context("workflow_dispatch", None, "docs-check")))
@@ -618,6 +721,11 @@ class CiWorkflowWiringTests(unittest.TestCase):
         last = docs_check["steps"][-1]
         self.assertEqual(last.get("id"), "fast_gates")
         self.assertIn("scripts/check_fast_gates.sh", last["run"])
+        check_mg = next(
+            step for step in self.jobs["check"]["steps"] if step.get("name") == "Verify merge group parents"
+        )
+        docs_mg = next(step for step in docs_check["steps"] if step.get("name") == "Verify merge group parents")
+        self.assertEqual(docs_mg, check_mg)
 
 
 ALL_TRUE_OUTPUTS = {job: "true" for job in mod.HEAVY_JOBS}
@@ -682,18 +790,20 @@ class FraktorCiGateTests(unittest.TestCase):
             self.assertEqual(self._exit_code("success", **skipped_check, DOCS_CHECK_RESULT=result), 1, result)
         self.assertEqual(self._exit_code("failure", **skipped_check, DOCS_CHECK_RESULT="success"), 1)
 
-    def test_docs_only_is_ignored_outside_pull_request_and_when_not_true(self) -> None:
+    def test_docs_only_is_ignored_for_other_events_and_when_not_true(self) -> None:
         skipped_check = {
             "CHECK_RESULT": "",
             "FAST_GATES_RESULT": "",
             "FULL_CHECK": "",
             "QUINT_SPECS": "",
+            "QUINT_RAN": "",
             "DOCS_CHECK_RESULT": "success",
         }
         self.assertEqual(
             self._exit_code("success", "merge_group", **skipped_check, DOCS_ONLY="true", PRECONDITION_RESULT="skipped"),
             1,
         )
+        self.assertEqual(self._exit_code("success", "push", **skipped_check, DOCS_ONLY="true"), 1)
         for docs_only in ("", "false", "TRUE"):
             self.assertEqual(self._exit_code("success", **skipped_check, DOCS_ONLY=docs_only), 1, docs_only)
 

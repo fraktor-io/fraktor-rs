@@ -1064,20 +1064,21 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
                 self.assertEqual(fast_gates[key], check[key])
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
-        # Negative control (#2477): without `!cancelled()` the job is skipped
-        # with pr-ci-jobs in every merge group and push to main. ci.result
-        # counts it as a pass, so only the gate's FAST_GATES_RESULT would see it.
+        # Negative control (#2477, #249): without `!cancelled()` the job is skipped
+        # whenever pr-ci-jobs is skipped (workflow_dispatch and non-main push).
         jobs = self.ci["jobs"]
         stripped = {
             **jobs,
             "fast-gates": {**jobs["fast-gates"], "if": jobs["fast-gates"]["if"].replace("!cancelled() && ", "")},
         }
         self.assertNotEqual(stripped["fast-gates"]["if"], jobs["fast-gates"]["if"])
-        for event_name in ("merge_group", "push"):
+        for event_name in ("workflow_dispatch", "push"):
             with self.subTest(event=event_name):
                 self.assertTrue(ci_job_runs(jobs, "fast-gates", event_name))
                 self.assertFalse(ci_job_runs(stripped, "fast-gates", event_name))
-        self.assertTrue(ci_job_runs(stripped, "fast-gates", "pull_request", "main"))
+        for event_name, base_ref in (("pull_request", "main"), ("merge_group", "")):
+            with self.subTest(event=event_name):
+                self.assertTrue(ci_job_runs(stripped, "fast-gates", event_name, base_ref))
 
     def test_the_fast_gates_result_is_the_last_step_wired_to_the_gate(self):
         job = self.ci["jobs"]["fast-gates"]

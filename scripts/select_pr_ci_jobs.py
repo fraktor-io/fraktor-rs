@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Select which of the 6 heavy PR CI jobs must run for a pull_request (#2281).
+"""Select which of the 6 heavy CI jobs must run and whether a change is docs-only (#2281, #249).
 
-Fail-closed by design: any non-pull_request event, non-main target branch,
+Fail-closed by design: any unsupported event, non-main target branch,
 missing/zero base SHA, git diff error, empty file list, or path outside the
 explicitly proven dependency table enables all 6 heavy jobs.
 
-It also reports docs-only: a pull_request that changes only Markdown outside
-DOCS_ONLY_EXCLUDED runs docs-check instead of check, quint, windows,
-id-allocator and the 6 heavy jobs (docs/design/ci-md-only-skip-design.md).
+It also reports docs-only: a pull_request, merge_group, or push targeting main
+that changes only allowed Markdown, website/**, or tools/doc-semantic-verify/**
+files (excluding *.qnt and DOCS_ONLY_EXCLUDED) runs docs-check instead of
+check, fast-gates, quint, windows, id-allocator, and the 6 heavy jobs
+(docs/design/ci-md-only-skip-design.md).
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ ALL_JOBS: frozenset[str] = frozenset(HEAVY_JOBS)
 KERNEL_SOURCE_JOBS: frozenset[str] = frozenset({"kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"})
 MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
+DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
+DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
 # Markdown that a build or a Rust test may read: workflows and templates sit
 # next to .github inputs, and crate or tool sources and tests can read a file
 # (tools/syn-check/tests/legacy_ui reads its RESULTS.md and SUMMARY.md).
@@ -92,6 +96,8 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
             "crates/fraktor-testkit-typed/*",
             "examples/*",
             "docs/*",
+            "website/*",
+            "tools/doc-semantic-verify/*",
             "specs/requirements/*",
             "ledger/*",
             "quint-verify/*",
@@ -157,20 +163,31 @@ def _all_true() -> dict[str, bool]:
     return {job: True for job in HEAVY_JOBS}
 
 
+def _normalize_base_ref(event: str, base_ref: str) -> str:
+    ref = base_ref.strip()
+    if event in ("merge_group", "push") and ref.startswith("refs/heads/"):
+        return ref.removeprefix("refs/heads/")
+    return ref
+
+
+def _is_docs_only_path(raw_path: str) -> bool:
+    """True when a single repository-relative path is allowed in a docs-only change."""
+    path = _normalize_path(raw_path)
+    if not path or path.startswith("/") or path.endswith("/") or ".." in path.split("/"):
+        return False
+    if path.endswith(".md") and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED):
+        return True
+    return path.startswith(DOCS_ONLY_PREFIXES) and not path.endswith(".qnt")
+
+
 def docs_only(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:
-    """True only for a pull_request to main whose every changed path is Markdown outside DOCS_ONLY_EXCLUDED."""
-    if event != "pull_request" or base_ref != "main" or paths is None:
+    """True only for pull_request, merge_group, or push to main with exclusively docs-only paths."""
+    if event not in DOCS_ONLY_EVENTS or _normalize_base_ref(event, base_ref) != "main" or paths is None:
         return False
-    normalized = [_normalize_path(path) for path in paths]
-    if not normalized:
+    path_list = list(paths)
+    if not path_list:
         return False
-    return all(
-        path.endswith(".md")
-        and not path.startswith("/")
-        and ".." not in path.split("/")
-        and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED)
-        for path in normalized
-    )
+    return all(_is_docs_only_path(path) for path in path_list)
 
 
 def select_pr_ci_jobs(
@@ -181,13 +198,15 @@ def select_pr_ci_jobs(
     read_file: Callable[[str], str | None] | None = None,
 ) -> dict[str, bool]:
     """Decide which of the 6 heavy jobs must run; fail-closed on any ambiguity."""
-    if event != "pull_request" or base_ref != "main" or paths is None:
+    if paths is None:
         return _all_true()
     path_list = list(paths)
     if not path_list:
         return _all_true()
     if docs_only(event, path_list, base_ref=base_ref):
         return {job: False for job in HEAVY_JOBS}
+    if event != "pull_request" or base_ref != "main":
+        return _all_true()
     required: set[str] = set()
     for path in path_list:
         required |= affected_jobs_for_path(path, read_file=read_file)
@@ -260,10 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--event",
         default=os.environ.get("GITHUB_EVENT_NAME", ""),
-        help="GitHub event name (only pull_request may skip unaffected jobs)",
+        help="GitHub event name (pull_request, merge_group, push may report docs-only; pull_request may skip heavy jobs)",
     )
     parser.add_argument(
-        "--base-ref", default=os.environ.get("GITHUB_BASE_REF", "main"), help="PR target branch name (default: main)"
+        "--base-ref",
+        default=os.environ.get("GITHUB_BASE_REF", "main"),
+        help="Target branch name or ref (default: main)",
     )
     parser.add_argument("--base", default="", help="Base commit SHA or ref for git diff")
     parser.add_argument("--head", default="HEAD", help="Head commit SHA or ref for git diff")
@@ -283,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     paths: list[str] | None
     if args.files is not None:
         paths = args.files
-    elif args.event != "pull_request" or args.base_ref != "main":
+    elif args.event not in DOCS_ONLY_EVENTS or _normalize_base_ref(args.event, args.base_ref) != "main":
         paths = None
     else:
         paths = git_changed_files(args.base, args.head, repo_root=args.repo_root)
