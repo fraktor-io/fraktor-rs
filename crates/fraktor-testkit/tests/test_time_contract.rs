@@ -116,7 +116,7 @@ fn the_default_time_factor_is_the_one_of_the_default_settings() {
   assert_eq!(spec.test_kit_settings().test_time_factor(), factor, "the spec must take the default factor");
   assert_eq!(
     spec.test_kit_settings().dilated(one_second()),
-    one_second().mul_f64(factor),
+    Duration::try_from_secs_f64(one_second().as_secs_f64() * factor).unwrap_or(Duration::MAX),
     "the spec must dilate by it"
   );
   spec.terminate();

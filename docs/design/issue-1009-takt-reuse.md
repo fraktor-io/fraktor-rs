@@ -1,100 +1,102 @@
-# #1009 旧 TAKT ワークフロー資産の再有効化（履歴）
+# #1009 Re-enabling Legacy TAKT Workflow Assets (Historical)
 
-> **[履歴 / 廃止済み]**: 本書が扱う旧 TAKT ワークフロー資産はコミット `35d4f952acb7` で削除済みであり、再利用可能な規約は [docs/guides/coding-rules.md](../guides/coding-rules.md) と [docs/guides/porting-rules.md](../guides/porting-rules.md) へ統合した。本文中の `legacy-workflow/` は解体前の旧資産を指す履歴表記であり、削除前の配置はコミット `20d5607d3744` で確認できる。
+English | [日本語](./issue-1009-takt-reuse.ja.md)
 
-2026-11-25 から、移植と修正を TAKT を使わずに進めてきた。そのあいだ `legacy-workflow/` は手入れされていない。この文書では、`legacy-workflow/` を takt 0.77.0 で読み込める状態に戻した中身と、その間に決まった運用の学びのうち反映したもの、反映しなかったものをまとめる。TAKT の運用を再開するかどうかは、この文書の範囲に入らない。
+> **[Historical / Retired]**: The legacy TAKT workflow assets described here were deleted in commit `35d4f952acb7`, and reusable conventions were consolidated into [docs/guides/coding-rules.md](../guides/coding-rules.md) and [docs/guides/porting-rules.md](../guides/porting-rules.md). References to `legacy-workflow/` below denote the pre-retirement layout, which can be inspected at commit `20d5607d3744`.
 
-照合した takt は、インストール済みの 0.77.0（タグ v0.77.0 = `ea758d8c7`）。読み込みの確かめ方は、`docs/decisions/takt-workflow-design.md` の「takt 0.77.0 への追従」にある。
+Since 2026-11-25, porting and fixes proceeded without TAKT, leaving `legacy-workflow/` unmaintained. This document records what was updated to make `legacy-workflow/` load cleanly on `takt 0.77.0`, along with which operational lessons learned in the meantime were incorporated or excluded. Whether to resume running TAKT is outside the scope of this document.
 
-## 棚卸し
+The verified TAKT version is the installed `0.77.0` (tag `v0.77.0` = `ea758d8c7`). Loading checks follow the `takt 0.77.0` update procedure in `docs/decisions/takt-workflow-design.md`.
 
-| ファイル | 役割 | 食い違い | 対応 |
+## Inventory
+
+| File | Role | Drift | Action |
 |---|---|---|---|
-| `legacy-workflow/.gitignore` | 版管理する範囲を許可リストで決める | 無し | そのまま |
-| `legacy-workflow/config.yaml` | project 設定（言語、同時数、system コマンドの許可、rate limit の切替先、merge、manager） | 同時数のコメントが 2026-11-13 の事情（#34）のまま。merge の説明が、Merge Queue と until の使い分けを書いていない | コメントを直した。値は変えていない |
-| `legacy-workflow/runtime.yaml` | provider の profile と assignment | 暫定の assignment のコメントが、codex の上限（2026-11-17 に回復の見込み）のまま | コメントを直した。opencode のモデル名が今も使えるかは確かめていない |
-| `legacy-workflow/workflows/fraktor-porting-ng.yaml` | ゴール単位の親。fraktor-port-node をゴールの完了まで繰り返す | 無し。参照先のスクリプトはある | そのまま |
-| `legacy-workflow/workflows/fraktor-port-node.yaml` | ノード1件の移植（triage から台帳の更新まで） | 無し。参照先の ledger/tools はあり、Rust のビルドの停止中の分岐（#817）も入っている | そのまま |
-| `legacy-workflow/workflows/merge-review-fix-simple-thread-gate.yaml` | takt_merge_goal_pr の until: merge で走る、マージ用の写し | 元が 0.75.0 の builtin で、0.77.0 の builtin と流れが違う（review は AI が競合を解いたときだけ）。予算の式が変わり、max_steps の根拠が古い。merge_pr は直接マージを試み、Merge Queue のある main ではキューに入れるだけで戻る。そのため「TAKT merged this PR」とコメントしたうえで、結果は prepared になっていた | 0.77.0 の builtin から写し直した。キューへの投入と、MERGED と閉じる issue の CLOSED の確認を足した（下の「マージの段」） |
-| `docs/guides/coding-rules.md` | コードの決まりの要約。workflow 全体の rule として全文がプロンプトに載る | #931 の crate の分割、試験専用の処理の禁止（オーナーの裁定）、`check_src_hygiene.py`、MBT の決まりが無い。cfg-std-forbid が「no_std は未決定」のまま | 書き足した（下の「反映した学び」） |
-| `docs/guides/porting-rules.md` | 移植の規約の要約。本文に載るのは先頭 2,000 字まで | 「各クレートは kernel と adaptor に分ける」が #931 の目標と食い違う。一時的なずれの扱いが無い | crate の行を rule への参照に替え、一時的なずれの行を足した。1,963 字 |
-| `legacy-workflow/facets/instructions/fraktor-triage.md` | triage の手順 | 無し。`pekko_baseline.py source-root`、`rollup.py --goal` はある | そのまま |
-| `legacy-workflow/facets/instructions/fraktor-port-test.md` | port-test の差分（write-tests-first を継承） | 「検証対象クレートの `tests/`」が、crate の分割（#931）の後にどこを指すかが書かれていない | actor のテストはバンドルの `crates/fraktor-actor/tests/` に置く、と書き足した（issue-931 §9.1） |
-| `legacy-workflow/facets/instructions/fraktor-classify-red.md` | verify_red が分類できないときの判断 | 無し | そのまま |
-| `legacy-workflow/facets/instructions/fraktor-review-equivalence.md` | 等価性レビューの差分（testing-review を継承） | 無し | そのまま |
-| `legacy-workflow/facets/instructions/fraktor-ledger-update.md` | 台帳の更新と完了の判定 | 無し。`pekko_baseline.py source-tag`、`check-ledger` はある | そのまま |
-| `legacy-workflow/facets/instructions/fraktor-loop-judge.md` ほか loop judge 3件 | 差し戻しの loop judge | 無し | そのまま |
-| `legacy-workflow/facets/output-contracts/*.md`（4件） | 報告の形 | 無し | そのまま |
-| `tools/merge-gate/review_threads_gate.py` | 未解決レビュースレッドの関門 | 無し | PR を探す状態を引数にした（既定は今までどおり open） |
-| `tools/merge-gate/merge_queue_gate.py`（新規） | キューへの投入と、MERGED と閉じる issue の CLOSED の確認 | － | 新しく置いた |
+| `legacy-workflow/.gitignore` | Allowlist controlling tracked workflow files | None | Kept as-is |
+| `legacy-workflow/config.yaml` | Project config (language, concurrency, allowed system commands, rate-limit fallback, merge, manager) | Concurrency comment still referenced 2026-11-13 constraints (#34); merge comments did not distinguish Merge Queue vs. `until` | Updated comments; values unchanged |
+| `legacy-workflow/runtime.yaml` | Provider profiles and assignments | Temporary assignment comment still mentioned Codex rate limit recovery (2026-11-17) | Updated comments; did not re-verify whether `opencode` model names remain active |
+| `legacy-workflow/workflows/fraktor-porting-ng.yaml` | Goal-level parent repeating `fraktor-port-node` until goal completion | None; referenced scripts exist | Kept as-is |
+| `legacy-workflow/workflows/fraktor-port-node.yaml` | Single-node porting workflow (triage through ledger update) | None; referenced `ledger/tools` exist and paused-Rust-build branch (#817) is present | Kept as-is |
+| `legacy-workflow/workflows/merge-review-fix-simple-thread-gate.yaml` | Merge workflow copy run by `takt_merge_goal_pr` with `until: merge` | Derived from `0.75.0` builtin, diverging from `0.77.0` (review runs only when AI resolves conflicts). Budget formula changed and `max_steps` rationale was stale. `merge_pr` attempted direct merge, which on a Merge-Queue-protected `main` only enqueued and returned, commenting "TAKT merged this PR" while ending in `prepared` | Re-copied from `0.77.0` builtin; added queue submission and verification of `MERGED` plus `CLOSED` on linked issues (see "Merge Stage" below) |
+| `docs/guides/coding-rules.md` | Coding rules summary injected in full as a workflow-wide rule | Missing #931 crate split, ban on test-only production logic (owner ruling), `check_src_hygiene.py`, and MBT rules; `cfg-std-forbid` still said `no_std` was undecided | Updated (see "Lessons Incorporated" below) |
+| `docs/guides/porting-rules.md` | Porting rules summary (first 2,000 chars injected inline) | "Split each crate into kernel and adaptor" conflicted with #931; temporary divergence handling was missing | Replaced crate line with rule reference and added temporary divergence line (1,963 chars) |
+| `legacy-workflow/facets/instructions/fraktor-triage.md` | Triage instructions | None; `pekko_baseline.py source-root` and `rollup.py --goal` exist | Kept as-is |
+| `legacy-workflow/facets/instructions/fraktor-port-test.md` | `port-test` overlay (inherits `write-tests-first`) | Did not state where "target crate's `tests/`" lives after #931 crate split | Added that actor tests go under bundle `crates/fraktor-actor/tests/` (`issue-931` §9.1) |
+| `legacy-workflow/facets/instructions/fraktor-classify-red.md` | Fallback judgment when `verify_red` cannot classify output | None | Kept as-is |
+| `legacy-workflow/facets/instructions/fraktor-review-equivalence.md` | Equivalence review overlay (inherits `testing-review`) | None | Kept as-is |
+| `legacy-workflow/facets/instructions/fraktor-ledger-update.md` | Ledger update and completion check | None; `pekko_baseline.py source-tag` and `check-ledger` exist | Kept as-is |
+| `legacy-workflow/facets/instructions/fraktor-loop-judge.md` and 3 other loop judges | Rejection loop judges | None | Kept as-is |
+| `legacy-workflow/facets/output-contracts/*.md` (4 files) | Output schemas | None | Kept as-is |
+| `tools/merge-gate/review_threads_gate.py` | Unresolved review-thread gate | None | Parameterized PR state filter (defaults to `open` as before) |
+| `tools/merge-gate/merge_queue_gate.py` (new) | Enqueue PR and verify `MERGED` plus `CLOSED` on linked issues | — | Added |
 
-## マージの段
+## Merge Stage
 
-takt 0.77.0 のソースで、次のことを確かめた。
+The following behavior was verified in the `takt 0.77.0` source:
 
-- `takt_merge_goal_pr` の `until` は引数で、手順は設定が選ぶ（`src/features/manager/mergeGoalPr.ts`）。`until: merge` は `merge.workflow`、`until: prepare` は `merge.prepare_workflow`（既定は builtin の merge-prepare で、マージの effect を持たない）。0.77.0 の `resolveConfigValue` をこのリポジトリで呼ぶと、`merge.workflow` は project の設定の `merge-review-fix-simple-thread-gate`、`prepareWorkflow` は `merge-prepare`、method は squash、concurrency は 2 になる。
-- `takt_check_goal_completion`（`src/infra/goals/integration.ts` の `checkGoalCompletion`）は、保存した PR が MERGED なら、その `mergeCommit` を採用先としてゴールを完了にする。squash でマージしても同じである。PR が CLOSED なら完了にしない。
-- takt はワークフローの後で PR を引き直し、MERGED でなければ、成功で終わっても結果を `prepared` にする（`src/features/merge/index.ts` の `fetchPrStatus`）。そのため、キューの待ちはワークフローの中、COMPLETE の前に置いた。
-- `merge_pr` は `gh pr merge <url> --squash --match-head-commit <HEAD>` を呼ぶ（`src/infra/github/pr.ts`）。Merge Queue を求めるブランチでは、gh は直接マージせず、auto-merge を入れるかキューに入れて戻る。
-- `wait` は、毎回すべての `system_inputs` を引き直す。そのため、投入と待ちを別の段にした。`command` の入力は文字列を埋め込めず、終了コードが 0 のときだけ `json` が付く。`when()` の `&&` と `||` は短絡するが、無い鍵を読むと失敗する。そのため、`status` はいつも終了コード 0 で、鍵のそろった JSON を出す。
-- `pr_status` はキューの状態と閉じる issue を持たないので、GraphQL で読む。キューの中の PR は `autoMergeRequest` が null で、`mergeQueueEntry` を持つ（#1005 と #1006 で、2026-12-04 に確かめた）。
+- `takt_merge_goal_pr` takes `until` as an argument and selects the workflow from config (`src/features/manager/mergeGoalPr.ts`): `until: merge` uses `merge.workflow` and `until: prepare` uses `merge.prepare_workflow` (defaulting to builtin `merge-prepare`, which performs no merge effect). Calling `0.77.0` `resolveConfigValue` in this repo resolves `merge.workflow` to `merge-review-fix-simple-thread-gate`, `prepareWorkflow` to `merge-prepare`, method to `squash`, and concurrency to `2`.
+- `takt_check_goal_completion` (`checkGoalCompletion` in `src/infra/goals/integration.ts`) marks a goal complete using the PR's `mergeCommit` whenever the stored PR is `MERGED` (including squash merges), and does not complete if `CLOSED`.
+- After the workflow finishes, TAKT re-fetches PR status and downgrades a successful run to `prepared` if the PR is not `MERGED` (`fetchPrStatus` in `src/features/merge/index.ts`). Therefore, waiting on the merge queue must happen inside the workflow before `COMPLETE`.
+- `merge_pr` runs `gh pr merge <url> --squash --match-head-commit <HEAD>` (`src/infra/github/pr.ts`). On branches requiring a Merge Queue, `gh` does not merge directly; it enables auto-merge or enqueues and returns.
+- `wait` re-evaluates all `system_inputs` on every tick, so enqueueing and waiting were separated into two steps. `command` inputs cannot interpolate strings and only attach `json` on exit code 0. `when()` short-circuits `&&` and `||` but fails if a missing key is read, so `status` always exits 0 and emits JSON with all keys present.
+- Because `pr_status` lacks queue state and closing-issue metadata, those fields are queried via GraphQL. Queued PRs have `autoMergeRequest: null` and a populated `mergeQueueEntry` (verified on #1005 and #1006 on 2026-12-04).
 
-段の流れ：wait_ci → check_review_threads（未解決 0 件）→ merge（`merge_queue_gate.py enqueue`：auto-merge と squash、HEAD を固定）→ wait_merge_queue（`merge_queue_gate.py status` を 2 分ごと、最大 3 時間）→ merged（COMPLETE）。
+Stage flow: `wait_ci` → `check_review_threads` (0 unresolved) → `merge` (`merge_queue_gate.py enqueue`: auto-merge + squash + pinned HEAD) → `wait_merge_queue` (`merge_queue_gate.py status` every 2 minutes, up to 3 hours) → `merged` (`COMPLETE`).
 
-| status の phase | 状態 | 次 |
+| `status` phase | State | Next Action |
 |---|---|---|
-| `done` | MERGED で、閉じる issue が1つ以上あり、すべて CLOSED | merged のコメントを残して COMPLETE |
-| `waiting` | キューの中、auto-merge がチェックを待っている、MERGED だが閉じる issue の CLOSED が未反映 | 待ち続ける |
-| `stopped` | OPEN のままキューにも auto-merge にも無い（キューから外れた）、マージされずに閉じた、Closes の対象が無いまま MERGED になった | コメントを残して ABORT |
-| `unknown` | 読めなかった | 待ち続ける（上限に達したら ABORT） |
-| （終了コードが 0 でない） | スクリプト自体が失敗した | 待たずに ABORT（`merge_queue_unfinished`） |
+| `done` | `MERGED`, with at least one closing issue and all `CLOSED` | Comment merged and `COMPLETE` |
+| `waiting` | In queue, auto-merge awaiting checks, or `MERGED` before closing issues reflect `CLOSED` | Keep waiting |
+| `stopped` | Still `OPEN` with neither queue entry nor auto-merge (dequeued), closed unmerged, or `MERGED` with no `Closes` target | Comment and `ABORT` |
+| `unknown` | Could not read state | Keep waiting (`ABORT` on limit) |
+| (non-zero exit code) | Script itself failed | Immediate `ABORT` (`merge_queue_unfinished`) |
 
-どの経路でも auto-merge は外さない。ABORT の後で PR がキューからマージされたときは、`takt_check_goal_completion` でゴールの完了を確かめる。
+Auto-merge is never disabled on any path. If a PR merges from the queue after an `ABORT`, confirm goal completion via `takt_check_goal_completion`.
 
-PR は、完了する issue を必ず Closes で閉じる。`enqueue` は、Closes の対象が無い PR をキューに入れず、理由をコメントして ABORT にする（項目の担当の裁定。黙って完了にすると、閉じ忘れた issue が残るため）。ゴールの PR の本文は、完成申請（`takt_complete_goal`）の summary から takt が作る（`src/infra/goals/pull-request.ts`）。manager に届く takt の instruction や policy は無いので、summary に `Closes #<issue>` を書くことは、`config.yaml` の merge の節と設計文書に書いた。issue を指定した pipeline の既定の本文は、`Closes #<N>` を自分で入れる（`src/infra/git/format.ts` の `buildPrBody`）。
+Every PR must close its target issue with `Closes`. `enqueue` refuses to queue any PR lacking a `Closes` target, comments the reason, and returns `ABORT` (maintainer decision; completing silently would leave unclosed issues behind). Goal PR bodies are generated from the `takt_complete_goal` summary (`src/infra/goals/pull-request.ts`). Because TAKT delivers no instruction or policy to the manager, the requirement to include `Closes #<issue>` in the summary is documented in the `merge` section of `config.yaml` and in design docs. Issue-targeted pipelines inject `Closes #<N>` automatically (`buildPrBody` in `src/infra/git/format.ts`).
 
-`merge_queue_gate.py` は `legacy-workflow/` の外の `tools/merge-gate/` に置いた。`legacy-workflow/` から呼ぶ関門の置き場で、既に `review_threads_gate.py` がある。置き場所は、項目の担当の承認を得ている。
+`merge_queue_gate.py` was placed in `tools/merge-gate/` outside `legacy-workflow/`, alongside the existing `review_threads_gate.py` gate invoked from `legacy-workflow/`. This location was approved by the maintainer.
 
-## 反映した学び
+## Lessons Incorporated
 
-学びは、プロンプトに全文が載る workflow の rule `fraktor-coding-rules` と、移植の規約 `fraktor-porting-rules` に1か所ずつ置いた。
+Each lesson was placed in a single location: either the workflow-wide rule `fraktor-coding-rules` (injected in full) or `fraktor-porting-rules`.
 
-| 学び | 置き場 | 一次資料 |
+| Lesson | Placement | Primary Source |
 |---|---|---|
-| 原典は Pekko v2.0.0。意味論を速さより優先する。写せるずれは伺わずに写す | 規約（既存の行のまま） | `docs/decisions/pekko-semantics-first.md`、fraktor-migration-intake |
-| 一時的なずれは issue を立て、`docs/pekko-differences.md` に足してから入れる | 規約 | `docs/pekko-differences.md` の4つの決まり |
-| crate の構成（目標の5つ）、Port & Adaptor の4つの原則、kernel と port の no_std | rule | `docs/design/issue-931-crate-split.md` の「目的」 |
-| 製品コードの試験専用の処理の禁止（test の真偽で変わる cfg も同じ、抑制しない） | rule（tests-location の次） | オーナーの裁定 2026-12-04（PR #995 の本文）、#958。許す宣言は、main の tests-location の例外（`tools/syn-check/notes/tests-location.md`）に合わせた。#995 が足す `mod <名前>_test;` と crate の根の `extern crate std;` は、#995 のマージの後に足す |
-| module-wiring の組み込みの例外は広げない | rule | `AGENTS.md`、`tools/syn-check/notes/module-wiring.md` |
-| `let _ =`、レビューの経過の語句、素の allow の禁止。kernel から adaptor を名指ししない | rule | `scripts/check_src_hygiene.py` |
-| 状態と順序の修正の Quint と MBT。1対1、壊した版の反例、各 action の到達、対応表、検査の大きさ、変異ごとの最初の食い違いの照合、修正前の失敗 | rule | bugfix-common、orca-work-principles の「Quint とモデルベーステスト」、#980 |
-| 試験を動かすときの2つの一覧の照合 | rule | `docs/design/ci-branch-run.md`、issue-931 §9.7 |
-| 秘密に見える値を文字のまま置かない | rule | fraktor-migration-intake の「担当の仕様に必ず入れる」 |
-| Apache-2.0 のヘッダー、MIT を含む式を書かない | rule | fraktor-migration-intake の「ライセンスヘッダー」 |
-| mktemp の下だけで消す、重い検査は同時に4本まで | rule | の仕様 |
-| PR はマージのためだけに使い、作ったら auto-merge を入れ、外さない。完了は MERGED と閉じる issue の CLOSED を確かめてから | マージの段（構造で守る） | bugfix-common の「公開とマージ」、orca-work-principles の「承認と反映」 |
-| 1つのブランチは、作ってからマージまで1つの担当が受け持つ | config.yaml の merge のコメント（until: merge の1つのタスクが通しで受け持つ） | fraktor-migration-intake の「ブランチの担当と並行作業」 |
+| Upstream is Pekko v2.0.0; prioritize semantics over speed; fix translatable divergences without asking | Porting rules (existing line) | `docs/decisions/pekko-semantics-first.md`, porting intake conventions |
+| Track temporary divergences in an issue and add to `docs/pekko-differences.md` before merging | Porting rules | Four rules in `docs/pekko-differences.md` |
+| Five-crate target architecture, four Port & Adaptor principles, `no_std` for `kernel` and `port` | Rule | "Purpose" in `docs/design/issue-931-crate-split.md` |
+| No test-only logic in production code (including `cfg(test)` behavior toggles; no suppressions) | Rule (after `tests-location`) | Owner ruling 2026-12-04 (PR #995 body), #958. Permitted declarations align with `tools/syn-check/notes/tests-location.md`. `mod <name>_test;` and crate-root `extern crate std;` from #995 follow after #995 merges |
+| Do not expand built-in `module-wiring` exceptions | Rule | `AGENTS.md`, `tools/syn-check/notes/module-wiring.md` |
+| Ban `let _ =`, review-progress phrases, bare `#[allow]`, and `kernel` references to `adaptor` | Rule | `scripts/check_src_hygiene.py` |
+| Quint and MBT for state/ordering fixes (1:1 mapping, broken-mutant counterexamples, action reachability, correspondence table, verification scope, first divergence per mutant, pre-fix failure) | Rule | Bug-fix and verification guidelines ("Quint and Model-Based Testing"), #980 |
+| Reconcile the two test lists when running tests | Rule | `docs/design/ci-branch-run.md`, `issue-931` §9.7 |
+| Never embed literal values resembling secrets | Rule | Porting intake conventions (secret handling) |
+| Apache-2.0 headers; never write SPDX expressions containing MIT | Rule | Porting intake conventions (license headers) |
+| Delete temporary files only under `mktemp`; cap heavy checks at 4 concurrent runs | Rule | Operational guidelines |
+| Use PRs strictly for merging, enable auto-merge and keep it on, and confirm `MERGED` plus `CLOSED` issues before completion | Merge stage (enforced structurally) | Publishing/merging and approval guidelines |
+| One branch is owned end-to-end from creation to merge | `config.yaml` merge comment (one `until: merge` task owns the branch end-to-end) | Porting intake conventions (branch ownership and parallel work) |
 
-要約と一次資料の食い違い：原典の読み方の `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>` は、Orca の担当の手元の作業ツリーに向けた手順である。TAKT のパイプラインは、`ledger/tools/pekko_baseline.py source-root` が基準の commit と照合した原典（`PEKKO_ORIGINAL_ROOT` か `pekko/`）を使うので、そちらを残した。
+Discrepancy between summary and primary sources: the upstream reading command `git -C <pekko-clone> show v2.0.0:<path>` targets local developer worktrees. Because TAKT pipelines read the commit-verified upstream via `ledger/tools/pekko_baseline.py source-root` (`PEKKO_ORIGINAL_ROOT` or `pekko/`), that path was kept.
 
-## 反映しなかったもの
+## Lessons Excluded
 
-| 学び | 理由 |
+| Lesson | Reason |
 |---|---|
-| PR の題と見出しを日本語にする、本文に Closes と Refs を書く | TAKT の step の agent は PR を作らない。ゴールの PR は takt が作り、本文は takt_complete_goal に渡す要約で決まる。決まりは PR を作る側（人と manager）が守る |
-| issue のラベル、積み残しを issue にする | step の agent は issue を作らない。報告に残した積み残しを issue にするのは、ゴールを持つ側である |
-| コミットでは issue を (#N) で書き、閉じる語を付けない | コミットは takt が作る（step では `allowGitCommit: false`）。takt のコミットのメッセージは、この資産では決められない |
-| 検証の PR を作らず、`probe/<issue>-<名前>` のブランチで CI を流す | step の agent は push も PR もしない。Rust のビルドが要るゲートは、停止中は `rust_build_paused` で ABORT する（#817） |
-| push を1回にまとめ、その前に main を取り込む。CI が緑になってから本文を触らない | push と同期は takt の sync_with_root と commit_and_push が行う |
-| 大きな仕事を MUST とそれ以外に分ける、同じ PR の読みを3回以上重ねない、迷ったら小さく試作する | ゴールを立てる側の判断である。差し戻しの上限は、既に loop_monitors（review 系 3 回、verify 系 5 回）が持つ |
-| Orca に固有の手順（項目、dispatch、orca のコマンド、運用担当への連絡） | TAKT の資産に入れない（仕様の指示） |
-| builtin の default と simple への rule の注入 | `all_steps.rules` は宣言したワークフローにしか届かない。builtin を写さない限り届かないので、今回は manager.workflows のままにした。届けるには写しを作る判断が要る |
+| Write PR titles/headings in Japanese and include `Closes` / `Refs` in PR bodies | TAKT step agents do not create PRs; TAKT creates goal PRs from the `takt_complete_goal` summary, so PR creators (humans and managers) enforce this |
+| Apply issue labels and file follow-up issues for leftovers | Step agents do not create issues; the goal owner files follow-ups from reports |
+| Reference issues as `(#N)` in commits without closing keywords | TAKT creates commits (`allowGitCommit: false` in steps), so these assets cannot control commit message format |
+| Run CI on `probe/<issue>-<name>` branches instead of opening probe PRs | Step agents neither push nor open PRs; gates requiring Rust builds abort with `rust_build_paused` while paused (#817) |
+| Batch into one push after syncing `main`; do not edit PR body after green CI | Pushing and syncing are handled by TAKT's `sync_with_root` and `commit_and_push` |
+| Split large work into MUST vs. optional, cap repeated PR reads at 3, prototype when unsure | Goal-planning decisions; rejection caps already exist in `loop_monitors` (3 for review, 5 for verify) |
+| External orchestration-specific procedures (task dispatch, dedicated CLI commands, operator notifications) | Excluded from TAKT assets (by specification) |
+| Inject rules into builtin `default` and `simple` workflows | `all_steps.rules` applies only to declared workflows and cannot reach builtins without copying them; kept `manager.workflows` as-is pending a decision to copy builtins |
 
-## 確かめたこと
+## Verification
 
-- 3つのワークフローと merge-prepare が、`language: ja` だけの隔離した全体設定で `takt workflow doctor` を通る。doctor が書いたのは、隔離した場所の `runtime.yaml`（`version: 1`）だけである。存在しない遷移先と、存在しない rule を入れた壊した版は、doctor が拒否する。
-- `merge-review-fix-simple-thread-gate.yaml` と 0.77.0 の builtin の差は、冒頭で宣言した (a)〜(h) だけである。写しは、builtin の本文に置き換えを当てる手順で作った。
-- `python3 tools/merge-gate/merge_queue_gate_test.py`（22件）と `python3 tools/merge-gate/review_threads_gate_test.py`（6件）が通る。gh と git はすべて差し替え、本物の PR をキューに入れない。応答は #1003、#1005、#995 を読み取りだけで記録したものを元にした。分類、投入、HEAD の照合、Closes の対象の確認、再開したときの投入に、変異を合わせて12通り入れ、どれも試験が落ちることを確かめた。この2つの試験は、今は CI の fast gates に入っていない（#1023）。
-- `merge_queue_gate.py status --repo fraktor-io/fraktor-rs --pr <N>` を読み取りだけで流し、#1003 と #1012 が `done`、#995 が `stopped` になった。
-- `uv run --with pyyaml python3 tools/takt-facets/knowledge_budget_test.py` が通る。`legacy-workflow/` を読む台帳の試験のうち cargo を使わないもの（`goal_complete_gate_test.py`、`relocate_nodes_test.py`）と、`pekko_baseline.py check-refs` も通る。
-- 実際のゴールを走らせての確かめ（キューへの投入から MERGED まで）は、していない。Rust のビルドを伴うワークフローも走らせていない。
+- All three workflows plus `merge-prepare` pass `takt workflow doctor` under an isolated global config containing only `language: ja`. `doctor` wrote only the isolated `runtime.yaml` (`version: 1`). Broken variants with nonexistent transitions or nonexistent rules were rejected by `doctor`.
+- Differences between `merge-review-fix-simple-thread-gate.yaml` and the `0.77.0` builtin are limited to items (a)–(h) declared in its header, produced by applying scripted replacements to the builtin body.
+- `python3 tools/merge-gate/merge_queue_gate_test.py` (22 tests) and `python3 tools/merge-gate/review_threads_gate_test.py` (6 tests) pass. All `gh` and `git` calls are mocked so no real PR is enqueued; fixtures were recorded read-only from #1003, #1005, and #995. Twelve mutations covering classification, enqueueing, HEAD matching, `Closes` verification, and resume enqueueing all failed the test suite. These two test files are not yet included in CI fast gates (#1023).
+- Read-only `merge_queue_gate.py status --repo fraktor-io/fraktor-rs --pr <N>` returned `done` for #1003 and #1012, and `stopped` for #995.
+- `uv run --with pyyaml python3 tools/takt-facets/knowledge_budget_test.py`, non-Cargo ledger tests reading `legacy-workflow/` (`goal_complete_gate_test.py`, `relocate_nodes_test.py`), and `pekko_baseline.py check-refs` all pass.
+- End-to-end execution of a real goal (enqueue through `MERGED`) and workflows requiring Rust builds were not run.
