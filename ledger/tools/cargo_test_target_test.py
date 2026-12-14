@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cargo_test_target import CargoTarget, resolve, scope_output
 from mixed_completion_test_fixture import CompletionTest
 from mixed_completion_test_workspace import MAIN, NODE, RESPONSE, UNFILLED, not_built, row, rust_tests, scala
+from verify_red import parse_passed
 from verify_red_test import write
 
 CONSOLIDATED_MANIFEST = """[package]
@@ -152,6 +153,12 @@ class ScopeOutputTest(unittest.TestCase):
         returncode, scoped = scope_output(101, output, "coroner_spec")
         self.assertEqual(returncode, 101)
         self.assertIn("test result: FAILED. 2 passed; 1 failed; 0 ignored;", scoped)
+
+    def test_multiple_summaries_report_the_module_count_once(self):
+        output = "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n\n"
+        returncode, scoped = scope_output(101, output + CONSOLIDATED_RUN, "coroner_spec")
+        self.assertEqual(returncode, 0)
+        self.assertEqual(parse_passed(scoped), 2)
 
     def test_build_failure_is_kept_as_is(self):
         output = "error[E0425]: cannot find value `missing` in this scope\n"
