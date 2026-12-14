@@ -58,9 +58,48 @@ UNREADABLE = [
     ("an interpolated name", _spec('    s"case $x" in {}\n'), "line 3:"),
     ("a loop of cases", _spec('    for (i <- 1 to 2) s"h $i" in {}\n'), "line 3:"),
     ("a helper that declares cases", _spec('    "x" in {}\n    def check(n: String) = n in {}\n'), "line 4:"),
-    ("a should heading", 'class S {\n  "A" should {\n    "x" in {}\n  }\n}\n', "line 2:"),
     ("a when heading", 'class S {\n  "A" when {\n    "x" in {}\n  }\n}\n', "line 2:"),
     ("a can heading", 'class S {\n  "A" can {\n    "x" in {}\n  }\n}\n', "line 2:"),
+    (
+        "a helper that declares a should heading",
+        _spec('    "x" in {}\n    def check(n: String) = n should {}\n'),
+        "line 4:",
+    ),
+    (
+        "a variable heading with another declaration on the same line",
+        'class S {\n  name should { "x" in pending }\n}\n',
+        "line 2:",
+    ),
+    (
+        "a multiline variable should heading with brace on next line",
+        'class S {\n  name should\n  {\n    "x" in {}\n  }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline identifier-led concatenated should heading",
+        'class S {\n  prefix +\n    name should {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline identifier-led concatenated must heading with string continuation",
+        'class S {\n  prefix +\n    " suffix" must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a three-line identifier-led concatenated heading",
+        'class S {\n  prefix +\n    middle +\n    name should {\n      "x" in {}\n    }\n}\n',
+        "line 4:",
+    ),
+    (
+        "a multiline ++ concatenated heading",
+        'class S {\n  "prefix" ++\n    "suffix" must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
+    (
+        "a multiline + continuation after a val binding",
+        'class S {\n  val result = "prefix" +\n    name must {\n      "x" in {}\n    }\n}\n',
+        "line 3:",
+    ),
     ("in assertAllStagesStopped", _spec('    "x" in assertAllStagesStopped {\n    }\n'), "line 3:"),
     ("in new Setup", _spec('    "x" in new Setup {\n    }\n'), "line 3:"),
     ("in pending", _spec('    "x" in pending\n'), "line 3:"),
@@ -100,7 +139,6 @@ UNREADABLE = [
         'class S {\n  "A " + suffix() should {\n    "x" in {}\n  }\n}\n',
         "line 2:",
     ),
-    ("a concatenated should heading", 'class S {\n  "A " + kind should {\n    "x" in {}\n  }\n}\n', "line 2:"),
     ("a multiline concatenated case name", _spec('    "prefix " +\n      "suffix" in {}\n'), "line 4:"),
     (
         "a multiline bare string followed by taggedAs in",
@@ -376,6 +414,134 @@ def test_scan_unreadable_specs_lists_unreadable_and_skips_readable() -> None:
     assert report[1] == ("MissingSpec.scala", "missing original source"), report
 
 
+MAILBOX_CONFIG_SPEC_SHAPE = """abstract class MailboxSpec {
+  def name: String
+
+  name should {
+    "create an unbounded mailbox" in {}
+    "dequeue what was enqueued properly for bounded mailboxes" in {}
+  }
+}
+
+class CustomMailboxSpec {
+  "Dispatcher configuration" must {
+    "support custom mailboxType" in {}
+  }
+}
+
+class SingleConsumerOnlyMailboxVerificationSpec {
+  "A SingleConsumerOnlyMailbox" should {
+    "support pathological ping-ponging for the unbounded case" in within(30.seconds) {
+      pathologicalPingPong("test-unbounded-dispatcher")
+    }
+
+    "support pathological ping-ponging for the bounded case" in within(30.seconds) {
+      pathologicalPingPong("test-bounded-dispatcher")
+    }
+  }
+}
+"""
+
+
+def test_variable_headings_and_should_blocks_in_mailbox_config_spec_shape() -> None:
+    """Issue #141: variable headings (``name should {``), ``should`` blocks, and ``in within(...) {``
+    cases are parsed cleanly, and in-scope literal bindings resolve variable headings."""
+    read = _read(MAILBOX_CONFIG_SPEC_SHAPE, require_heading=True)
+    assert read.unreadable is None, read
+    expected = {
+        ("name should", "create an unbounded mailbox"),
+        ("name should", "dequeue what was enqueued properly for bounded mailboxes"),
+        ("Dispatcher configuration must", "support custom mailboxType"),
+        ("A SingleConsumerOnlyMailbox should", "support pathological ping-ponging for the unbounded case"),
+        ("A SingleConsumerOnlyMailbox should", "support pathological ping-ponging for the bounded case"),
+    }
+    assert read.cases == expected, read
+
+    bound = (
+        "class ConcreteMailboxSpec {\n"
+        '  lazy val name = "The default mailbox implementation"\n'
+        "  name should {\n"
+        '    "create an unbounded mailbox" in {}\n'
+        "  }\n"
+        '  "A " + kind should {\n'
+        '    "handle concatenated should" in {}\n'
+        "  }\n"
+        "}\n"
+    )
+    bound_read = _read(bound, require_heading=True)
+    assert bound_read == (
+        {
+            ("The default mailbox implementation should", "create an unbounded mailbox"),
+            ('"A " + kind should', "handle concatenated should"),
+        },
+        None,
+    ), bound_read
+
+
+def test_real_pekko_mailbox_config_spec_reads_11_cases_when_present() -> None:
+    """When the v2.0.0 Pekko checkout is present, MailboxConfigSpec.scala reads all 11 cases."""
+    repo_root = Path(__file__).resolve().parents[2]
+    mailbox_spec = repo_root / "pekko/actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala"
+    if not mailbox_spec.is_file():
+        return
+    read = read_scala_cases(mailbox_spec, require_heading=True)
+    assert read.unreadable is None, read
+    assert len(read.cases) == 11, (len(read.cases), read.cases)
+    assert ("name should", "create an unbounded mailbox") in read.cases
+    assert ("name should", "dequeue what was enqueued properly for bounded mailboxes with pushTimeout") in read.cases
+    assert ("Dispatcher configuration must", "support custom mailboxType") in read.cases
+    assert (
+        "A SingleConsumerOnlyMailbox should",
+        "support pathological ping-ponging for the unbounded case",
+    ) in read.cases
+    assert (
+        "A SingleConsumerOnlyMailbox should",
+        "support pathological ping-ponging for the bounded case",
+    ) in read.cases
+
+
+def test_should_and_variable_heading_match_comment_attribution_and_case_string() -> None:
+    """Headings from MailboxConfigSpec match ledger_case_names one-line comment attribution."""
+    read = _read(MAILBOX_CONFIG_SPEC_SHAPE, require_heading=True)
+    assert read.unreadable is None, read
+    for case_str in (
+        "name should: create an unbounded mailbox",
+        "A SingleConsumerOnlyMailbox should: support pathological ping-ponging for the unbounded case",
+    ):
+        comment = ledger_case_names.case_from_comments([case_str])
+        assert comment == ledger_case_names.parse_case_string(case_str), (case_str, comment)
+        assert comment in read.cases, (comment, read.cases)
+
+
+def test_the_test_rejects_the_parser_from_before_141() -> None:
+    """Negative control: without variable heading, ``should``, and ``in within(...)`` support,
+    MailboxConfigSpec constructs are rejected as unreadable."""
+    orig_heading = ledger_scala_cases._SCALA_HEADING
+    orig_case = ledger_scala_cases._SCALA_CASE
+    orig_residual = ledger_scala_cases._SCALA_RESIDUAL
+    ledger_scala_cases._SCALA_HEADING = re.compile(
+        rf'^\s*("[^"]*"(?:\s*\+\s*{ledger_scala_cases._SCALA_HEADING_TERM})*)\s+(must)\s*\{{'
+    )
+    ledger_scala_cases._SCALA_CASE = re.compile(r'^\s*(?:it\s+should\s+)?"([^"]*)"(?:\s+taggedAs\b[^{]*?)?\s+in\s*\{')
+    ledger_scala_cases._SCALA_RESIDUAL = re.compile(r"\b(?:in|ignore|must)\s*\{")
+    try:
+        var_heading = 'abstract class S {\n  def name: String\n  name should {\n    "x" in {}\n  }\n}\n'
+        read_var = _read(var_heading, require_heading=True)
+        assert read_var.cases is None and "outside a heading" in read_var.unreadable, read_var
+
+        should_block = 'class S {\n  "A SingleConsumerOnlyMailbox" should {\n    "x" in {}\n  }\n}\n'
+        read_should = _read(should_block, require_heading=False)
+        assert read_should.cases is None and read_should.unreadable.startswith("line 2:"), read_should
+
+        within_case = _spec('    "x" in within(30.seconds) {\n    }\n')
+        read_within = _read(within_case, require_heading=True)
+        assert read_within.cases is None and read_within.unreadable.startswith("line 3:"), read_within
+    finally:
+        ledger_scala_cases._SCALA_HEADING = orig_heading
+        ledger_scala_cases._SCALA_CASE = orig_case
+        ledger_scala_cases._SCALA_RESIDUAL = orig_residual
+
+
 def test_the_test_rejects_the_parser_from_before_153() -> None:
     """Negative control: without concatenated-heading support, ActorModelSpec shape is unreadable."""
     orig_heading = ledger_scala_cases._SCALA_HEADING
@@ -423,6 +589,10 @@ def main() -> int:
         test_triple_quoted_binding_does_not_register_empty_string,
         test_non_literal_inner_binding_shadows_outer_and_restores_on_scope_exit,
         test_scan_unreadable_specs_lists_unreadable_and_skips_readable,
+        test_variable_headings_and_should_blocks_in_mailbox_config_spec_shape,
+        test_real_pekko_mailbox_config_spec_reads_11_cases_when_present,
+        test_should_and_variable_heading_match_comment_attribution_and_case_string,
+        test_the_test_rejects_the_parser_from_before_141,
         test_the_test_rejects_the_parser_from_before_153,
         test_the_test_rejects_the_parser_from_before_1846,
     ]
