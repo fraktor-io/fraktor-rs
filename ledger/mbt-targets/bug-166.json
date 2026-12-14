@@ -1,0 +1,18 @@
+{
+  "issue": 166,
+  "behavior": "actor_selection_from_string and actor_selection anchor unparseable strings and foreign-system addresses at /deadLetters and deliver messages sent through them to /deadLetters (Pekko v2.0.0 ActorRefProvider.scala:262-278,561-563)",
+  "spec": "crates/fraktor-actor/specs/selection_anchor.qnt",
+  "module": "selection_anchor",
+  "run": "selectionAnchorAllCasesTest",
+  "replay": "selection-anchor",
+  "evidence": {
+    "operation": "Pass relative paths, local addresses, foreign addresses, and unparseable strings to ActorSystem and ActorContext actor_selection_from_string, and observe the resulting anchor, path elements, and message delivery target",
+    "observation": "Foreign-system addresses and unparseable strings anchor at deadLetters and deliver messages as DeadLetter entries addressed to deadLetters; local addresses and relative paths anchor at rootGuardian or lookupRoot and deliver to the target actor",
+    "pending": {
+      "reach": "selection_anchor_matches_quint_spec replay runs in the CI quint job; CI run URL is not yet recorded",
+      "quint": "bugForeignAtRootViolatesInvariantTest verified via quint test that the mutant violates the invariant; CI run URL is not yet recorded",
+      "rust": "rust_rejects_foreign_address_anchored_at_root rejects bugSelectForeignAtRoot on anchor and delivered mismatch; CI run URL is not yet recorded",
+      "before_fix": "Before the fix, executor.actor_selection anchored foreign addresses at root_guardian, causing Fail First actor_selection_spec to fail on pekko://sys~tem@host:2552 with anchor ActorRef(1) (/) instead of deadLetters; CI run URL is not yet recorded"
+    }
+  }
+}

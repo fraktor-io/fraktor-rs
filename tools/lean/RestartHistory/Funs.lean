@@ -873,6 +873,151 @@ def actor.deploy_setting.DeploySettingString.name
     then ok actor.deploy_setting.DeploySetting.NotGiven
     else ok self
 
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:9-27:14
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.Insts.CoreCloneClone.clone
+  (self : actor.selection_anchor.SelectionAnchor) :
+  Result actor.selection_anchor.SelectionAnchor
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:9-27:14 -/
+@[reducible]
+def actor.selection_anchor.SelectionAnchor.Insts.CoreCloneClone :
+  core.clone.Clone actor.selection_anchor.SelectionAnchor := {
+  clone := actor.selection_anchor.SelectionAnchor.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:16-27:20 -/
+@[reducible]
+def actor.selection_anchor.SelectionAnchor.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.selection_anchor.SelectionAnchor := {
+  cloneInst := actor.selection_anchor.SelectionAnchor.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:22-27:27
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.Insts.CoreFmtDebug.fmt
+  (self : actor.selection_anchor.SelectionAnchor) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | actor.selection_anchor.SelectionAnchor.RootGuardian =>
+    core.fmt.Formatter.write_str f (toStr "RootGuardian")
+  | actor.selection_anchor.SelectionAnchor.LookupRoot =>
+    core.fmt.Formatter.write_str f (toStr "LookupRoot")
+  | actor.selection_anchor.SelectionAnchor.DeadLetters =>
+    core.fmt.Formatter.write_str f (toStr "DeadLetters")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:22-27:27 -/
+@[reducible]
+def actor.selection_anchor.SelectionAnchor.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.selection_anchor.SelectionAnchor := {
+  fmt := actor.selection_anchor.SelectionAnchor.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor> for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:29-27:38
+    Visibility: public -/
+def
+  actor.selection_anchor.SelectionAnchor.Insts.CoreCmpPartialEqSelectionAnchor.eq
+  (self : actor.selection_anchor.SelectionAnchor)
+  (other : actor.selection_anchor.SelectionAnchor) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor> for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def
+  actor.selection_anchor.SelectionAnchor.Insts.CoreCmpPartialEqSelectionAnchor
+  : core.cmp.PartialEq actor.selection_anchor.SelectionAnchor
+  actor.selection_anchor.SelectionAnchor := {
+  eq :=
+    actor.selection_anchor.SelectionAnchor.Insts.CoreCmpPartialEqSelectionAnchor.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.selection_anchor.SelectionAnchor.Insts.CoreCmpPartialEqSelectionAnchor
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:29-27:38 -/
+@[reducible]
+def actor.selection_anchor.SelectionAnchor.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq actor.selection_anchor.SelectionAnchor := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:40-27:42 -/
+@[reducible]
+impl_def actor.selection_anchor.SelectionAnchor.Insts.CoreCmpEq : core.cmp.Eq
+  actor.selection_anchor.SelectionAnchor := {
+  partialEqInst :=
+    actor.selection_anchor.SelectionAnchor.Insts.CoreCmpPartialEqSelectionAnchor
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.selection_anchor.SelectionAnchor.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::hash]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:44-27:48
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.Insts.CoreHashHash.hash
+  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
+  (self : actor.selection_anchor.SelectionAnchor) (state : __H) :
+  Result __H
+  := do
+  let self1 := read_discriminant self
+  Isize.Insts.CoreHashHash.hash corehashHasherInst self1 state
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 27:44-27:48 -/
+@[reducible]
+def actor.selection_anchor.SelectionAnchor.Insts.CoreHashHash : core.hash.Hash
+  actor.selection_anchor.SelectionAnchor := {
+  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
+    actor.selection_anchor.SelectionAnchor.Insts.CoreHashHash.hash
+    corehashHasherInst
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::for_relative]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 44:2-52:3
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.for_relative
+  (has_elements : Bool) (head_is_empty : Bool) :
+  Result actor.selection_anchor.SelectionAnchor
+  := do
+  if has_elements
+  then
+    if head_is_empty
+    then ok actor.selection_anchor.SelectionAnchor.RootGuardian
+    else ok actor.selection_anchor.SelectionAnchor.LookupRoot
+  else ok actor.selection_anchor.SelectionAnchor.DeadLetters
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::for_address_match]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 60:2-66:3
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.for_address_match
+  (is_local_address : Bool) :
+  Result actor.selection_anchor.SelectionAnchor
+  := do
+  if is_local_address
+  then ok actor.selection_anchor.SelectionAnchor.RootGuardian
+  else ok actor.selection_anchor.SelectionAnchor.DeadLetters
+
+/-- [fraktor_actor_kernel_domain::actor::selection_anchor::{fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::for_unparseable]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/selection_anchor.rs', lines 70:2-72:3
+    Visibility: public -/
+def actor.selection_anchor.SelectionAnchor.for_unparseable
+  : Result actor.selection_anchor.SelectionAnchor := do
+  ok actor.selection_anchor.SelectionAnchor.DeadLetters
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
     Visibility: public -/
