@@ -26,6 +26,7 @@ mod actor_system_extensions;
 mod actor_system_fsm_timers;
 mod actor_system_guardians;
 mod actor_system_selection;
+mod actor_system_startup;
 mod actor_system_value;
 mod async_drive;
 mod configuration;
