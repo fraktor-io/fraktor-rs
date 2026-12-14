@@ -1,6 +1,6 @@
 # GitHub Actions workflow architecture
 
-English | [日本語版](README.ja.md) | [`.github/` overview](../README.md)
+English | [日本語版](README.ja.md) | [`.github/` overview](../index.md)
 
 `fraktor-io/fraktor-rs` separates expensive verification from Merge Queue gating so pull requests merge quickly without weakening safety invariants.
 Heavy Rust builds, model-based testing (MBT), Quint model checking, and Lean 4 proofs run on `pull_request` and publish deterministic precondition artifacts.
@@ -164,7 +164,7 @@ Where jobs run across `X64` and `ARM64` or multiple shards, caches are isolated 
 
 ## Related references
 
-- [`.github/` directory overview](../README.md) ([日本語版](../README.ja.md))
+- [`.github/` directory overview](../index.md) ([日本語版](../index.ja.md))
 - [GitHub workflow guide](../../docs/guides/github-workflow.md) ([日本語版](../../docs/guides/github-workflow.ja.md))
 - [Pre-PR verification and enforcement](../../docs/guides/enforcement.md) ([日本語版](../../docs/guides/enforcement.ja.md))
 - [PR CI path-skip design](../../docs/design/ci-pr-path-skip-design.md)

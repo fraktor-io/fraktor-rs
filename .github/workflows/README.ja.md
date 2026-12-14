@@ -1,6 +1,6 @@
 # GitHub Actions ワークフロー設計
 
-[English](README.md) | 日本語 | [`.github/` ディレクトリ構成](../README.ja.md)
+[English](README.md) | 日本語 | [`.github/` ディレクトリ構成](../index.ja.md)
 
 `fraktor-io/fraktor-rs` では、負荷の高いビルドや検証を `pull_request` で実行し、マージキュー（`merge_group`）では事前条件フィンガープリントの照合だけを行う構成を採っています。
 Rust のビルド、モデルベーステスト（MBT）、Quint モデル検査、Lean 4 証明は `pull_request` で実行し、検証済みの決定的な事前条件アーティファクトを記録します。
@@ -161,7 +161,7 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 
 ## 関連ドキュメント
 
-- [`.github/` ディレクトリ構成](../README.ja.md)（[English](../README.md)）
+- [`.github/` ディレクトリ構成](../index.ja.md)（[English](../index.md)）
 - [GitHub 運用ガイド](../../docs/guides/github-workflow.ja.md)（[English](../../docs/guides/github-workflow.md)）
 - [PR 前検証と強制ルール](../../docs/guides/enforcement.ja.md)（[English](../../docs/guides/enforcement.md)）
 - [PR CI パススキップ設計](../../docs/design/ci-pr-path-skip-design.md)
