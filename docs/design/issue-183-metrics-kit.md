@@ -1,136 +1,138 @@
-# 設計：#183 testkit/metrics の MetricsKitSpec
+# Design: #183 testkit/metrics MetricsKitSpec
 
-[Issue #183](https://github.com/fraktor-io/fraktor-rs/issues/183) の設計の記録である。対象は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の testkit にある `MetricsKitSpec` の1ノードで、依存する issue は無い。この文書は第1段（設計だけ）であり、実装・テスト作成・台帳の更新は、設計レビューが通ってから第2段で行う。第2段では、進め方の変更（オーナーの指示、2026-11-26）により、テストは Claude Opus の担当が先に書いて red で置き、本設計に沿う実装だけがそのテストを通すために書かれる。テストの書き換え・弱め・削除はしない。
+English | [日本語](./issue-183-metrics-kit.ja.md)
 
-結論を先に書く。**数え直したケースは5件であり、issue と台帳の目安5件と一致する。5件すべてを移す設計であり、作らない・除外の提案はケース単位では無い。** 対応する本体は fraktor-rs に存在しない（§2）ため、`crates/fraktor-testkit` に `metrics_kit` モジュールを新しく足す。`fraktor-actor` は変更しない。複数スレッドの実行器・dispatcher が前提になるケースは5件の中に無い（§8）ため、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の段を待たずに進められる。
+This document records the design for [Issue #183](https://github.com/fraktor-io/fraktor-rs/issues/183). The target is the single `MetricsKitSpec` node in the testkit of Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), with no dependent issues. This document covers stage 1 (design only). Implementation, test authoring, and ledger updates happen in stage 2 after design review passes. In stage 2, following the process change (owner instruction, 2026-11-26), the Claude Opus assignee writes the tests first and places them in a red state, and only the implementation matching this design is written to make those tests pass. Tests are not rewritten, weakened, or deleted.
 
-進め方の規約は `docs/guides/porting-rules.md`、設計文書の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と、直近の第1段の前例である [issue-193-specs.md](issue-193-specs.md) に従う。判断の原則は [pekko-semantics-first.md](../decisions/pekko-semantics-first.md)（速さより Pekko の意味論を優先する）と [scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md)（Scala・Java の書き方と Rust の対応）を引く。設定を写す部分は HOCON の文字列ではなく型付きの入力にする（#154 の決定 D1 と、G0b の決定 E の前例）。
+Here is the conclusion first. **The recounted test cases total 5, matching the issue and ledger estimate of 5. This design ports all 5 cases, with no per-case exclusions or not-built proposals.** No corresponding implementation exists in fraktor-rs (§2), so we add a new `metrics_kit` module to `crates/fraktor-testkit`. `fraktor-actor` is not modified. None of the 5 cases depend on a multi-threaded executor or dispatcher (§8), so this work can proceed without waiting for [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234).
 
-## 1. 何を移植するか
+Process rules follow `docs/guides/porting-rules.md`. Design document precedents follow [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) from [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) and the most recent stage 1 precedent, [issue-193-specs.md](issue-193-specs.md). Decision principles cite [pekko-semantics-first.md](../decisions/pekko-semantics-first.md) (prioritize Pekko semantics over speed) and [scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md) (mapping Scala and Java idioms to Rust). Configuration uses typed inputs rather than HOCON strings (following decision D1 of #154 and decision E of G0b).
 
-### 件数の数え直し
+## 1. What to port
 
-原典 `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala`（89行）を1件ずつ数え直した。`AnyWordSpec` の `"MetricsKit" must { ... }` の中にある `in` ブロックが5件あり、目安の5件と一致する。台帳ノードは次の1件である。
+### Case recount
+
+We recounted each case in the upstream `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` (89 lines). Inside `"MetricsKit" must { ... }` of `AnyWordSpec`, there are 5 `in` blocks, matching the estimate of 5. The ledger node is:
 
 - id: `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala`
-- name: `testkit:MetricsKitSpec`、status: `unported`、`test_cases_approx: 5`、`cases.total` は未記録（null）
-- 移植先の見込み: crate は `fraktor-testkit`、テストファイルは `crates/fraktor-testkit/tests/metrics_kit_spec.rs`（ノード1件＝ファイル1件、冒頭に原典のパスを残す）
+- name: `testkit:MetricsKitSpec`, status: `unported`, `test_cases_approx: 5`, `cases.total` unrecorded (null)
+- Planned destination: crate `fraktor-testkit`, test file `crates/fraktor-testkit/tests/metrics_kit_spec.rs` (1 node = 1 file, keeping the upstream path at the top)
 
-原典の固定具（fixture）の振る舞いも移植の対象に含める。Spec は `MetricsKit` トレイトを混ぜ、`metricsConfig` として `ConfigFactory.load()` を返し、各ケースの後に `clearMetrics()` を呼び（`after`）、全ケースの後に `shutdownMetrics()` を呼ぶ（`afterAll`）。キーの起点は `MetricKey.fromString("metrics-kit")` である。
+Upstream fixture behavior is also in scope. The spec mixes in the `MetricsKit` trait, returns `ConfigFactory.load()` as `metricsConfig`, calls `clearMetrics()` after each case (`after`), and calls `shutdownMetrics()` after all cases (`afterAll`). The root key is `MetricKey.fromString("metrics-kit")`.
 
-### 対応表
+### Mapping table
 
-| # | 原典のケース | 移す先の Rust のテスト名 | 区分 |
+| # | Upstream case | Rust test name | Disposition |
 |:---|:---|:---|:---|
-| 1 | `allow measuring file descriptor usage` | `metrics_kit_allows_measuring_file_descriptor_usage` | 移す |
-| 2 | `allow to measure time, on known number of operations` | `metrics_kit_allows_measuring_time_on_known_number_of_operations` | 移す |
-| 3 | `allow to measure average value using Gauge, given multiple values` | `metrics_kit_allows_measuring_average_value_using_gauge_given_multiple_values` | 移す |
-| 4 | `measure values in histogram` | `metrics_kit_measures_values_in_histogram` | 移す |
-| 5 | `fail with human readable error when the histogram overflowed` | `metrics_kit_fails_with_human_readable_error_when_histogram_overflowed` | 移す |
+| 1 | `allow measuring file descriptor usage` | `metrics_kit_allows_measuring_file_descriptor_usage` | Port |
+| 2 | `allow to measure time, on known number of operations` | `metrics_kit_allows_measuring_time_on_known_number_of_operations` | Port |
+| 3 | `allow to measure average value using Gauge, given multiple values` | `metrics_kit_allows_measuring_average_value_using_gauge_given_multiple_values` | Port |
+| 4 | `measure values in histogram` | `metrics_kit_measures_values_in_histogram` | Port |
+| 5 | `fail with human readable error when the histogram overflowed` | `metrics_kit_fails_with_human_readable_error_when_histogram_overflowed` | Port |
 
-テスト名は原典の文を snake_case に写したもので、原典の名前は各テストの横にコメントで残す（既存の移植テストの慣例）。
+Test names convert the upstream description to snake_case, and the upstream name is preserved in a comment next to each test (following existing porting conventions).
 
-### ケースごとの要点
+### Key points per case
 
-**ケース1（ファイルディスクリプタ）。** `measureFileDescriptors(KitKey / "file-desc")` を呼ぶと、3つのゲージが登録される。登録キーは原典の生成規則どおりに決まる。接頭辞は引数のキーに `"file-descriptors"` を繋いだもの（`metrics-kit.file-desc.file-descriptors`）であり、`FileDescriptorMetricSet` が返す名前 `file-descriptors.open`・`file-descriptors.max`・`file-descriptors.ratio` をその接頭辞に繋ぎ、部品の整形（`.` を `-` にする）を通すため、実際に登録されるキーは `metrics-kit.file-desc.file-descriptors.file-descriptors-open`、`metrics-kit.file-desc.file-descriptors.file-descriptors-max`、`metrics-kit.file-desc.file-descriptors.file-descriptors-ratio` の3件である。検査は `registeredMetrics` のキーに `"file-descriptor"` を含むものが1件より多いこと（`> 0`）だけであり、ゲージの値そのものは検査しない。原典の値は JVM の `UnixOperatingSystemMXBean` から取る。Rust でもファイルディスクリプタは OS の概念として同じ振る舞いを作れるため、伺わずに移す（§2 のファイルディスクリプタの項）。登録されるキーが検査の対象なので、値の取得方法のプラットフォーム差はケースの成否に影響しないが、意味論を優先し、値も実際に読む設計にする。
+**Case 1 (file descriptors).** Calling `measureFileDescriptors(KitKey / "file-desc")` registers 3 gauges. Registration keys follow the upstream generation rules. The prefix appends `"file-descriptors"` to the argument key (`metrics-kit.file-desc.file-descriptors`), then appends the names returned by `FileDescriptorMetricSet` (`file-descriptors.open`, `file-descriptors.max`, `file-descriptors.ratio`) through key-part sanitization (replacing `.` with `-`). The actual registered keys are `metrics-kit.file-desc.file-descriptors.file-descriptors-open`, `metrics-kit.file-desc.file-descriptors.file-descriptors-max`, and `metrics-kit.file-desc.file-descriptors.file-descriptors-ratio`. The assertion checks only that `registeredMetrics` contains more than 0 keys (`> 0`) including `"file-descriptor"`; it does not inspect the gauge values themselves. Upstream reads values from JVM `UnixOperatingSystemMXBean`. Because file descriptors are an OS concept that Rust can provide with the same behavior, we port this without asking (§2 file descriptors). Since the assertion targets registered keys, platform differences in reading values do not affect pass/fail status, but we prioritize semantics and read the actual values.
 
-**ケース2（既知の操作回数の時間計測）。** `timedWithKnownOps(KitKey, ops = 10) { 2 + 2 }` である。明示の検査は無い。暗黙の検査は、(a) ブロックの戻り値がそのまま返ること、(b) 例外なく終わること、(c) キー `metrics-kit` に `KnownOpsInTimespanTimer` が登録され、`getCount` が `expectedOps`（10）を返すこと、(d) ブロックが例外で終わっても `finally` で `stop()` が呼ばれること、である。Rust のテストでは (a)〜(c) を明示の検査にし、経過時間の下限のようなタイミング依存の検査は足さない（原典もしていない。足すと不安定になる）。`stop()` は最初の1回だけが効き、2回目は `false` を返す一回限りのタイマーである。
+**Case 2 (timing a known number of operations).** This runs `timedWithKnownOps(KitKey, ops = 10) { 2 + 2 }`. There is no explicit assertion. The implicit assertions are: (a) the block return value is returned unchanged, (b) it completes without throwing, (c) `KnownOpsInTimespanTimer` is registered under key `metrics-kit` and `getCount` returns `expectedOps` (10), and (d) `stop()` runs in `finally` even if the block throws. The Rust test makes (a) through (c) explicit assertions and does not add timing-dependent checks such as a minimum elapsed duration (upstream does not either, and adding one causes flakiness). `stop()` is a one-shot timer where only the first call takes effect and subsequent calls return `false`.
 
-**ケース3（平均ゲージ）。** `averageGauge(KitKey / "avg-size")` に `add(List(1, 2, 3))` と `add(4)` を行い、`getValue` が `2.5` に等しいことを検査する。算術平均そのものであり、浮動小数点の近似は要らない（`(1+2+3+4) / 4 = 2.5` は `f64` で正確に表せる）。
+**Case 3 (averaging gauge).** On `averageGauge(KitKey / "avg-size")`, this calls `add(List(1, 2, 3))` and `add(4)` and asserts `getValue` equals `2.5`. This is an exact arithmetic mean and needs no floating-point tolerance (`(1+2+3+4) / 4 = 2.5` is exact in `f64`).
 
-**ケース4（ヒストグラムへの記録と報告）。** `hdrHistogram(KitKey / "hist", highestTrackableValue = 100.millis.toNanos, 4, "ns")` に、`1 to 11` の外側ループと `0L to 1579331` の内側ループで `update(i)` を呼び、最後にもう1回 `update(1579331)` を呼んでから `reportMetrics()` を呼ぶ。回数を数え直すと `11 × 1_579_332 + 1 = 17_372_653` 回の記録である。明示の検査は無く、暗黙の検査は、(a) すべての値が追跡可能な範囲内（最大 `1_579_331 < 100_000_000`）で溢れのエラーにならないこと、(b) 記録した件数が `17_372_653` になること、(c) `reportMetrics()` が例外なく終わること、である。回数を減らして移すことは移植を弱めるためしない。第2段では、このケースの実行時間を測って報告する。
+**Case 4 (histogram recording and reporting).** On `hdrHistogram(KitKey / "hist", highestTrackableValue = 100.millis.toNanos, 4, "ns")`, this runs an outer loop `1 to 11` and an inner loop `0L to 1579331` calling `update(i)`, calls `update(1579331)` one more time, and then calls `reportMetrics()`. Recounted, this is `11 × 1_579_332 + 1 = 17_372_653` recordings. There is no explicit assertion. The implicit assertions are: (a) every value is within trackable bounds (max `1_579_331 < 100_000_000`) and produces no overflow error, (b) the recorded count is `17_372_653`, and (c) `reportMetrics()` completes without error. We do not reduce the iteration count because that would weaken the port. In stage 2, we measure and report the runtime of this case.
 
-**ケース5（ヒストグラムの溢れ）。** ケース4と同じ設定のヒストグラムに `update(10.second.toNanos)`（`10_000_000_000`、追跡可能な最大値 `100_000_000` を超える）を呼び、`IllegalArgumentException` が投げられ、そのメッセージが `"can not be stored in this histogram"` を含むことを検査する。この値は、記録できる上限であるバケット上界（§4）も超えるため、原典でも Rust でも範囲外のエラーになる。なお、追跡可能な最大値に1を足した値（`100_000_001`）はバケット上界の内側であり、原典でもエラーにならない（§4）。原典のメッセージは `Given value $value can not be stored in this histogram (min: ${hist.getLowestDiscernibleValue}, max: ${hist.getHighestTrackableValue}})` であり、末尾の括弧が `}` になっているのは原典の字句の誤りである。検査される部分文字列は再現し、括弧の誤りは再現しない（§2 のエラーの項）。
+**Case 5 (histogram overflow).** On a histogram configured like case 4, this calls `update(10.second.toNanos)` (`10_000_000_000`, exceeding the highest trackable value `100_000_000`) and asserts that `IllegalArgumentException` is thrown with a message containing `"can not be stored in this histogram"`. This value also exceeds the recordable bucket upper bound (§4), so it fails as out-of-range in both upstream and Rust. Note that `highestTrackableValue + 1` (`100_000_001`) lies inside the bucket upper bound and does not error upstream either (§4). The upstream message is `Given value $value can not be stored in this histogram (min: ${hist.getLowestDiscernibleValue}, max: ${hist.getHighestTrackableValue}})`, where the trailing `}` is an upstream typo. We reproduce the checked substring and do not reproduce the closing-brace typo (§2 errors).
 
-## 2. 対応する本体がすでにあるか
+## 2. Does the corresponding implementation already exist?
 
-### 既存の実装の調査結果
+### Investigation of existing code
 
-この項は第1段（`b591452`）の時点の調査の記録である。いまは第2段の実装がマージ済みであり、`crates/fraktor-testkit/src/metrics_kit.rs` と `metrics_kit/` の13ファイルがあり、`crates/fraktor-testkit/Cargo.toml` 9〜15行（ed9fba5）の依存は `fraktor-actor`、`spin`、`hdrhistogram = "=7.6.0"`（`default-features = false`）、unix 限定の `libc` である。
+This section records the investigation at stage 1 (`b591452`). The stage 2 implementation is now merged: `crates/fraktor-testkit/src/metrics_kit.rs` and 13 files under `metrics_kit/` exist, and `crates/fraktor-testkit/Cargo.toml` lines 9 to 15 (ed9fba5) depend on `fraktor-actor`, `spin`, `hdrhistogram = "=7.6.0"` (`default-features = false`), and unix-only `libc`.
 
-- 第1段の時点では、`crates/fraktor-testkit` には計測に関わるモジュールは無かった。既存のモジュールは `coroner`、`default_timeout`、`event_filter`、`fraktorspec`、`implicit_sender`、`manual_scheduler`、`test_actors`、`test_kit`、`test_kit_extension` であり、レジストリ、ゲージ、ヒストグラム、タイマーのいずれも持たない。
-- `crates/fraktor-actor` の中を `metric`、`histogram`、`gauge` で検索しても、計測に関わる実装は無い（一致するのは `kernel/version` の文字列だけである）。
-- ワークスペースの依存にも Codahale Metrics や HdrHistogram に相当するものは無かった。`crates/fraktor-testkit/Cargo.toml` の依存は `fraktor-actor` だけだった。
+- At stage 1, `crates/fraktor-testkit` had no metrics modules. Existing modules were `coroner`, `default_timeout`, `event_filter`, `fraktorspec`, `implicit_sender`, `manual_scheduler`, `test_actors`, `test_kit`, and `test_kit_extension`, with no registry, gauge, histogram, or timer.
+- Searching `crates/fraktor-actor` for `metric`, `histogram`, and `gauge` returned no metrics implementation (only a string in `kernel/version`).
+- Workspace dependencies included nothing equivalent to Codahale Metrics or HdrHistogram. `crates/fraktor-testkit/Cargo.toml` depended only on `fraktor-actor`.
 
-したがって、第1段の時点では、5件すべてについて本体の新規追加が要った。原典で対応するファイルは、testkit の本体（`src/main`）ではなく、テスト側（`src/test`）の `org.apache.pekko.testkit.metrics` パッケージに置かれた `private[pekko]` の内部ユーティリティ一式である（`MetricsKit.scala`、`MetricsKitOps.scala`、`MetricKeyDSL.scala`、`AveragingGauge.scala`、`HdrHistogram.scala`、`KnownOpsInTimespanTimer.scala`、`FileDescriptorMetricSet.scala`、`MemoryUsageSnapshotting.scala`、`reporter/PekkoConsoleReporter.scala`）。外部ライブラリへの依存は、Codahale／Dropwizard Metrics（レジストリ、カウンタ、ゲージ、レポーターの枠組み）と HdrHistogram（Java 版、値の分布の記録）である。
+Therefore, at stage 1, all 5 cases required adding new implementation code. The corresponding upstream files live not in testkit main (`src/main`) but in test sources (`src/test`) as a suite of `private[pekko]` internal utilities in package `org.apache.pekko.testkit.metrics` (`MetricsKit.scala`, `MetricsKitOps.scala`, `MetricKeyDSL.scala`, `AveragingGauge.scala`, `HdrHistogram.scala`, `KnownOpsInTimespanTimer.scala`, `FileDescriptorMetricSet.scala`, `MemoryUsageSnapshotting.scala`, `reporter/PekkoConsoleReporter.scala`). External dependencies were Codahale/Dropwizard Metrics (registry, counter, gauge, and reporter framework) and HdrHistogram (Java edition, value distribution recording).
 
-### 新しく足すもの（ファイルの配置）
+### Additions (file layout)
 
-配置は `crates/fraktor-testkit` の既存の慣例（モジュール1件＝フォルダ、型1件＝ファイル1件）に従う。CI の `syn-check` の `type-per-file` 決まり（1ファイルに置く `pub` の struct / enum / trait は1つまで）にも従い、設定の3型は3ファイルに分ける。`metrics_kit.rs` は `mod` 宣言と、直属の親としての `pub use` による再エクスポートだけを行う（`module-wiring` の決まり）。新しい `.rs` ファイルには、自作のものも含めて、既存ファイルと同じ Apache-2.0 のヘッダー（SPDX 行と Pekko 由来の表記）を付ける。
+The layout follows existing `crates/fraktor-testkit` conventions (1 module = 1 folder, 1 type = 1 file). To comply with the CI `syn-check` `type-per-file` rule (at most one `pub` struct, enum, or trait per file), the 3 configuration types are split into 3 files. `metrics_kit.rs` contains only `mod` declarations and direct-parent `pub use` re-exports (the `module-wiring` rule). All new `.rs` files, including newly written ones, carry the same Apache-2.0 header (SPDX line and Pekko origin notice) as existing files.
 
-| ファイル | 中身 |
+| File | Contents |
 |:---|:---|
-| `crates/fraktor-testkit/src/metrics_kit.rs` | モジュールの宣言と再エクスポート |
-| `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit`（レジストリとレポーターを持つ本体） |
-| `.../metrics_kit/metric_key.rs` | `MetricKey`（検証ではなく整形だけをするキー） |
-| `.../metrics_kit/metric.rs` | `Metric`（登録される計測の列挙） |
-| `.../metrics_kit/metrics_error.rs` | `MetricsError`（種類の衝突、ヒストグラムの範囲外、設定の不正） |
-| `.../metrics_kit/averaging_gauge.rs` | `AveragingGauge`（算術平均のゲージ） |
-| `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram`（値の分布の記録） |
-| `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer`（既知の操作回数の一回限りのタイマー） |
-| `.../metrics_kit/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet`（開数・上限・比率の3つのゲージを返す） |
-| `.../metrics_kit/file_descriptor_gauge.rs` | `FileDescriptorGauge`（OS から値を読むゲージ） |
-| `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue`（取得に成功した値） |
-| `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings`（型付きの設定。公開型はこの1つだけ） |
-| `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |
-| `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings`（公開型はこの1つだけ） |
-| `.../metrics_kit/console_reporter.rs` | `ConsoleReporter`（報告の整形と出力） |
-| `crates/fraktor-testkit/specs/console_reporter.qnt` | 定期報告スレッドのライフサイクルの Quint 仕様（§6） |
-| `crates/fraktor-testkit/tests/metrics_kit_spec.rs` | 原典5件の移植（冒頭に原典のパスを残す） |
-| `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` | PBT（§5。原典外で、台帳の件数に含めない） |
+| `crates/fraktor-testkit/src/metrics_kit.rs` | Module declarations and re-exports |
+| `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit` (core struct holding registry and reporter) |
+| `.../metrics_kit/metric_key.rs` | `MetricKey` (sanitizing key without validation errors) |
+| `.../metrics_kit/metric.rs` | `Metric` (enum of registered metrics) |
+| `.../metrics_kit/metrics_error.rs` | `MetricsError` (kind conflict, histogram out-of-range, invalid settings) |
+| `.../metrics_kit/averaging_gauge.rs` | `AveragingGauge` (arithmetic mean gauge) |
+| `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram` (value distribution recorder) |
+| `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer` (one-shot timer for known operation count) |
+| `.../metrics_kit/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet` (returns 3 gauges: open, max, ratio) |
+| `.../metrics_kit/file_descriptor_gauge.rs` | `FileDescriptorGauge` (gauge reading values from OS) |
+| `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue` (successfully read value) |
+| `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings` (typed settings; sole public type) |
+| `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind` (sole public type) |
+| `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings` (sole public type) |
+| `.../metrics_kit/console_reporter.rs` | `ConsoleReporter` (report formatting and output) |
+| `crates/fraktor-testkit/specs/console_reporter.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |
+| `crates/fraktor-testkit/tests/metrics_kit_spec.rs` | Port of the 5 upstream cases (retains upstream path at the top) |
+| `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` | PBT (§5; non-upstream, excluded from ledger counts) |
 
-### 公開 API の形
+### Public API shape
 
-原典の `MetricsKit` はトレイトであり、テストクラスに混ぜて使う。Rust では、対応表のとおり `MetricsKit` を所有する構造体とし、テストはこれをフィールドに持つ。登録した計測はレジストリと利用者の両方から触るため、各計測は `Arc` で共有するハンドル型にする（原典でも同じオブジェクトがレジストリと戻り値の両方に現れる）。
+Upstream `MetricsKit` is a trait mixed into test classes. In Rust, following the correspondence table, `MetricsKit` is an owned struct held as a field by tests. Because both the registry and callers access registered metrics, each metric is a handle type backed by `Arc` (upstream likewise exposes the same object in both the registry and return values).
 
 ```rust
-// metric_key.rs — 原典 MetricKeyDSL.MetricKey
+// metric_key.rs (upstream MetricKeyDSL.MetricKey)
 pub struct MetricKey { path: String }
 impl MetricKey {
-  pub fn from_string(root: &str) -> Self;        // 原典 MetricKey.fromString
-  pub fn child(&self, part: &str) -> Self;       // 原典の演算子 /
+  pub fn from_string(root: &str) -> Self;        // upstream MetricKey.fromString
+  pub fn child(&self, part: &str) -> Self;       // upstream operator /
   pub fn as_str(&self) -> &str;
 }
-impl core::fmt::Display for MetricKey;           // 原典 toString = path
+impl core::fmt::Display for MetricKey;           // upstream toString = path
 
-// averaging_gauge.rs — 原典 AveragingGauge（LongAdder の和と個数）
+// averaging_gauge.rs (upstream AveragingGauge: LongAdder sum and count)
 #[derive(Clone)]
-pub struct AveragingGauge { /* Arc<AtomicI64 の和, AtomicI64 の個数> */ }
+pub struct AveragingGauge { /* Arc<AtomicI64 sum, AtomicI64 count> */ }
 impl AveragingGauge {
   pub fn new() -> Self;
-  pub fn add(&self, value: i64);                 // 原典 add(Long)
-  pub fn add_slice(&self, values: &[i64]);       // 原典 add(Seq[Long])
-  pub fn value(&self) -> f64;                    // 原典 getValue（個数 0 では NaN、§3）
+  pub fn add(&self, value: i64);                 // upstream add(Long)
+  pub fn add_slice(&self, values: &[i64]);       // upstream add(Seq[Long])
+  pub fn value(&self) -> f64;                    // upstream getValue (NaN when count is 0, §3)
 }
-impl Default for AveragingGauge;                 // new と同じ値
+impl Default for AveragingGauge;                 // same as new
 
-// hdr_histogram.rs — 原典 HdrHistogram（単位は表示専用の文字列）
+// hdr_histogram.rs (upstream HdrHistogram; unit is display-only string)
 #[derive(Clone)]
-pub struct HdrHistogram { /* Arc<Mutex<hdrhistogram::Histogram<u64>>> と unit と範囲 */ }
+pub struct HdrHistogram { /* Arc<Mutex<hdrhistogram::Histogram<u64>>>, unit, and range */ }
 impl HdrHistogram {
   pub fn new(highest_trackable_value: i64, number_of_significant_value_digits: u8, unit: &str)
     -> Result<Self, MetricsError>;
-  pub fn update(&self, value: i64) -> Result<(), MetricsError>;            // 原典 update
+  pub fn update(&self, value: i64) -> Result<(), MetricsError>;            // upstream update
   pub fn update_with_count(&self, value: i64, count: i64) -> Result<(), MetricsError>;
   pub fn count(&self) -> u64;
   pub fn unit(&self) -> &str;
-  pub fn min(&self) -> u64;                       // 原典 getData.getMinValue。空では 0
-  pub fn max(&self) -> u64;                       // 原典 getData.getMaxValue。空では 0
+  pub fn min(&self) -> u64;                       // upstream getData.getMinValue (0 when empty)
+  pub fn max(&self) -> u64;                       // upstream getData.getMaxValue (0 when empty)
 }
 
-// known_ops_in_timespan_timer.rs — 原典 KnownOpsInTimespanTimer
+// known_ops_in_timespan_timer.rs (upstream KnownOpsInTimespanTimer)
 #[derive(Clone)]
-pub struct KnownOpsInTimespanTimer { /* Arc<開始時刻 Instant, 停止時刻 Mutex<Option<Instant>>> */ }
+pub struct KnownOpsInTimespanTimer { /* Arc<start Instant, stop Mutex<Option<Instant>>> */ }
 impl KnownOpsInTimespanTimer {
-  pub fn new(expected_ops: i64) -> Self;         // 構築時に計測を始める
-  pub fn stop(&self) -> bool;                    // 最初の1回だけ true
-  pub fn count(&self) -> i64;                    // 常に expected_ops
-  pub fn elapsed(&self) -> i64;                  // 符号付き ns（§3 の I5）
+  pub fn new(expected_ops: i64) -> Self;         // starts timing on construction
+  pub fn stop(&self) -> bool;                    // true only on the first call
+  pub fn count(&self) -> i64;                    // always expected_ops
+  pub fn elapsed(&self) -> i64;                  // signed ns (§3 I5)
   pub fn avg_duration_nanos(&self) -> i64;       // ns/op
   pub fn ops_per_second(&self) -> f64;           // op/s
 }
 
-// metric.rs — 登録される計測。値はレジストリと状態を共有するハンドル
+// metric.rs (registered metric; values are handles sharing state with the registry)
 #[derive(Clone)]
 pub enum Metric {
   AveragingGauge(AveragingGauge),
@@ -149,214 +151,215 @@ impl FileDescriptorGauge {
   pub fn value(&self) -> std::io::Result<FileDescriptorValue>;
 }
 
-// metrics_kit_value.rs — 原典 MetricsKit と MetricsKitOps のうち、5件が使う範囲
-// レジストリは定期報告スレッドと共有するため Arc<Mutex<...>> で持ち、公開メソッドは &self で受ける。
-// このファイルの公開型は MetricsKit の1つだけであり、停止ガード等の補助型は公開しない。
-pub struct MetricsKit { /* shared: Arc<MetricsKitShared>（registry: Mutex<BTreeMap<String, Metric>>、
-                           停止フラグと Condvar、レポーター） */ }
+// metrics_kit_value.rs (subset of upstream MetricsKit and MetricsKitOps used by the 5 cases)
+// Because the registry is shared with the periodic reporter thread via Arc<Mutex<...>>,
+// public methods take &self.
+// MetricsKit is the sole public type in this file; helper types like stop guards stay private.
+pub struct MetricsKit { /* shared: Arc<MetricsKitShared> (registry: Mutex<BTreeMap<String, Metric>>,
+                           stop flag and Condvar, reporter) */ }
 impl MetricsKit {
-  pub fn new(settings: MetricsKitSettings) -> Self;   // 原典 metricsConfig の型付きの置き換え。出力先は標準出力
+  pub fn new(settings: MetricsKitSettings) -> Self;   // typed replacement for upstream metricsConfig; writes to stdout
   pub fn with_output(settings: MetricsKitSettings, output: Box<dyn Write + Send>) -> Self;
-                                                      // テストから報告の出力先を差し替えるための構築子
-  pub fn registered_metrics(&self) -> BTreeMap<String, Metric>;  // 原典 registeredMetrics。
-                                                      // 借用は返さず、ロックを取って複製したスナップショットを返す
+                                                      // constructor for replacing report output in tests
+  pub fn registered_metrics(&self) -> BTreeMap<String, Metric>;  // upstream registeredMetrics;
+                                                      // locks and returns a cloned snapshot rather than a borrow
   pub fn average_gauge(&self, key: &MetricKey) -> Result<AveragingGauge, MetricsError>;
   pub fn timed_with_known_ops<T>(&self, key: &MetricKey, ops: i64, run: impl FnOnce() -> T)
     -> Result<T, MetricsError>;
   pub fn hdr_histogram(&self, key: &MetricKey, highest_trackable_value: i64,
     number_of_significant_value_digits: u8, unit: &str) -> Result<HdrHistogram, MetricsError>;
   pub fn measure_file_descriptors(&self, key: &MetricKey) -> Result<(), MetricsError>;
-  pub fn report_metrics(&self) -> std::io::Result<()>; // 原典 reportMetrics
-  pub fn report_and_clear_metrics(&self);        // 原典 reportAndClearMetrics
-  pub fn clear_metrics(&self);                   // 原典 clearMetrics(MetricFilter.ALL) の範囲
-  pub fn shutdown_metrics(&self);                // 原典 shutdownMetrics。冪等。定期報告スレッドに停止を求め、
-                                                      // スレッドが終わるまで待つ。停止を求める前に始まった報告は
-                                                      // 戻る前に終わりうる（§2「停止の境界」）
+  pub fn report_metrics(&self) -> std::io::Result<()>; // upstream reportMetrics
+  pub fn report_and_clear_metrics(&self);        // upstream reportAndClearMetrics
+  pub fn clear_metrics(&self);                   // covers upstream clearMetrics(MetricFilter.ALL)
+  pub fn shutdown_metrics(&self);                // upstream shutdownMetrics; idempotent; requests stop on the
+                                                      // periodic reporter thread and waits until it finishes;
+                                                      // a report started before stop may finish before return (§2 "Shutdown boundary")
 }
-impl Drop for MetricsKit;                        // shutdown_metrics 未呼出でも定期報告スレッドを止めて接合する
+impl Drop for MetricsKit;                        // stops and joins the periodic reporter thread even if shutdown_metrics was not called
 ```
 
-`Metric` の平均ゲージ・ヒストグラム・タイマーの列挙子、`HdrHistogram::min` と `HdrHistogram::max`、`impl Default for AveragingGauge` は、テストの担当が足した面である（§12 の末尾）。テストは `registered_metrics()` の値を `let Metric::KnownOpsInTimespanTimer(timer) = ... else { ... }` の形で取り出し、列挙子を網羅する `match` は書かない。このため、`Metric::FileDescriptorGauge` の追加時にこの取り出し方は変わらなかった。ファイルディスクリプタの公開 API の変更は [#454 の設計](issue-454-file-descriptor-gauge.md) を参照。
+The `Metric` variants for averaging gauge, histogram, and timer, `HdrHistogram::min` and `HdrHistogram::max`, and `impl Default for AveragingGauge` were added by the test assignee (end of §12). Tests extract values from `registered_metrics()` using `let Metric::KnownOpsInTimespanTimer(timer) = ... else { ... }` rather than exhaustive `match` expressions, so adding `Metric::FileDescriptorGauge` did not require changing those extractions. For public API changes to file descriptor gauges, see [the #454 design](issue-454-file-descriptor-gauge.md).
 
-設計上の判断を6点書く。
+Here are 6 design decisions.
 
-1. **例外は `Result` で表す。** 原典は種類の衝突とヒストグラムの溢れを `IllegalArgumentException` で表す。対応表（`Throwable` の扱い）と既存の移植の慣例に従い、公開 API は `Result<_, MetricsError>` を返す。ケース5の検査は、返ったエラーの `Display` が `"can not be stored in this histogram"` を含むことに写る。メッセージの文面は `Given value {value} can not be stored in this histogram (min: {lowest_discernible_value}, max: {highest_trackable_value})` とし、原典の末尾の括弧の誤り（`}`）は再現しない。検査される部分文字列は変わらない。
-2. **`timed_with_known_ops` の `finally` は、ドロップするガードで表す。** Rust では、クロージャがパニックするとスタックの巻き戻しでその後のコードは実行されないため、明示の呼び出し順序だけでは `finally` を保証できない。そこで、`metrics_kit_value.rs` の中だけに置く非公開の RAII ガード（タイマーへの参照を持ち、`Drop` で `stop()` を呼ぶ）を使い、ガードを `run()` の呼び出しの前から関数の終わりまでのスコープに置く。通常の戻りでもパニックの伝播中でも、スコープを抜けるときに必ず `stop()` が呼ばれる。ガードは `Drop` に頼るため、クロージャに `UnwindSafe` の制約は課さない。パニック時に止まることは単体テストで確かめる対象として §10 に挙げる。
-3. **キーの `/` は名前付きのメソッド `child` にする。** Scala の演算子 DSL を Rust の `Div` 実装で真似ることはしない。キーの整形規則そのものは原典どおりに写す（§4）。
-4. **登録キーの生成規則はメソッドごとに原典どおりにする。** `hdr_histogram` は、引数のキーに `"hdr-histogram"` を繋いだキー（例：`metrics-kit.hist.hdr-histogram`）で登録する（原典 `MetricsKitOps.scala` の `(key / "hdr-histogram")`）。そのため、同じキーで `average_gauge` と `hdr_histogram` を両方呼んでも衝突しない。`measure_file_descriptors` は、引数のキーに `"file-descriptors"` を繋いだ接頭辞の下に、`file-descriptors.open`・`file-descriptors.max`・`file-descriptors.ratio` を繋いで整形した3キーで登録する（ケース1の項の実例を参照）。同じキーでの再呼出は、同種でも再利用せずエラーにする。原典の `registerAll`（`MetricRegistry.java` 595〜603行）は1件ずつ `register` を呼び、`register` は既存の名前なら `IllegalArgumentException("A metric named " + name + " already exists")` を投げる（164〜169行）からである。`getOrRegister` を使う他の3つのメソッド（`average_gauge`・`timed_with_known_ops`・`hdr_histogram`）とはここが違う（I2）。原典は1件ずつ登録するため、途中のキーが衝突すると、それより前に登録したキーは残る（全か無かではない）。当初の Rust 実装（`metrics_kit_value.rs` 282〜298行（ed9fba5））は事前の全件検査で全か無かとしていたが、#351 で原典どおり `open` → `max` → `ratio` の順に 1 件ずつ登録し、衝突時点で `"A metric named <key> already exists"` を返して中断する（先行登録分は残る）振る舞いへ揃えた（I8）。
-5. **`hdr_histogram` の再取得では導出キーを先に照合する。** 同種なら引数を検証せず既存ハンドルを返す。空きなら要求側を構築して登録する。異種では診断のために要求側を構築するので、不正な引数による構築エラーが先に届く（`MetricsKit.scala` 165〜175行、`HdrHistogram.scala` 34行）。Rust 側の変更点は [#452 の設計](issue-452-metric-kind-conflict.md) に従う。
-6. **異種の要求で構築に成功したら型付きの衝突エラーを返す。** `MetricsError::KindConflict { key, existing, requested }` の existing は登録済みの種類を保持する。三つの登録メソッドでは候補の具体型が要求型に一致するため、Was と expected はともに requested を表示する。
+1. **Represent exceptions with `Result`.** Upstream uses `IllegalArgumentException` for kind conflicts and histogram overflow. Following the correspondence table (`Throwable` handling) and existing porting conventions, public APIs return `Result<_, MetricsError>`. Case 5 checks that the returned error's `Display` output contains `"can not be stored in this histogram"`. The message text is `Given value {value} can not be stored in this histogram (min: {lowest_discernible_value}, max: {highest_trackable_value})`, omitting the upstream trailing `}` typo. The asserted substring is unchanged.
+2. **Represent `timed_with_known_ops`'s `finally` with a drop guard.** In Rust, if a closure panics, stack unwinding skips subsequent code, so explicit call ordering cannot guarantee `finally`. We use a private RAII guard inside `metrics_kit_value.rs` that holds a reference to the timer and calls `stop()` in `Drop`, placed in scope from before `run()` until function exit. Whether returning normally or unwinding from a panic, leaving the scope always calls `stop()`. Because the guard relies on `Drop`, it imposes no `UnwindSafe` bound on the closure. Stopping on panic is listed in §10 for unit testing.
+3. **Map key `/` to a named `child` method.** We do not mimic Scala's operator DSL by implementing Rust's `Div` trait. Key sanitization rules match upstream exactly (§4).
+4. **Match upstream registration key generation rules per method.** `hdr_histogram` registers under the argument key joined with `"hdr-histogram"` (for example, `metrics-kit.hist.hdr-histogram`, matching upstream `MetricsKitOps.scala` `(key / "hdr-histogram")`). Calling both `average_gauge` and `hdr_histogram` with the same key therefore does not collide. `measure_file_descriptors` registers 3 sanitized keys by joining `file-descriptors.open`, `file-descriptors.max`, and `file-descriptors.ratio` under the argument key joined with `"file-descriptors"` (see the concrete example under case 1). Calling it again with the same key returns an error even for the same kind rather than reusing existing gauges, because upstream `registerAll` (`MetricRegistry.java` lines 595 to 603) calls `register` one entry at a time and `register` throws `IllegalArgumentException("A metric named " + name + " already exists")` for any existing name (lines 164 to 169). This differs from the other 3 methods (`average_gauge`, `timed_with_known_ops`, `hdr_histogram`) which use `getOrRegister` (I2). Because upstream registers one by one, a collision partway leaves earlier keys registered (not all-or-nothing). The initial Rust implementation (`metrics_kit_value.rs` lines 282 to 298 (ed9fba5)) pre-checked all keys for all-or-nothing behavior, but #351 aligned it with upstream: register `open`, `max`, and `ratio` one by one and abort on collision with `"A metric named <key> already exists"`, leaving previously registered gauges in place (I8).
+5. **Look up the derived key first when retrieving `hdr_histogram`.** If the existing metric has the same kind, return the existing handle without validating arguments. If absent, construct and register the requested histogram. If a different kind exists, construct the requested histogram for diagnostics, so invalid arguments fail with a construction error first (`MetricsKit.scala` lines 165 to 175, `HdrHistogram.scala` line 34). Rust changes follow [the #452 design](issue-452-metric-kind-conflict.md).
+6. **Return a typed conflict error when construction succeeds on a kind mismatch.** `MetricsError::KindConflict { key, existing, requested }` stores the registered kind in `existing`. In all three registration methods, the candidate concrete type matches the requested type, so both `Was` and `expected` display `requested`.
 
-### 設定（HOCON を写す部分）
+### Configuration (replacing HOCON)
 
-原典の Spec は `ConfigFactory.load()` で設定を読み、`MetricsKitSettings` が `pekko.test.metrics.reporters`、`pekko.test.metrics.reporter.console.scheduled-report-interval`、`pekko.test.metrics.reporter.console.verbose` を読む。既定値は testkit 本体の `reference.conf` ではなく、テスト側の `src/test/resources/reference.conf` にだけある（reporters は `[console]`、scheduled-report-interval は `0 ms`、verbose は `false`）。HOCON のパーサーは作らず、#154 の決定 D1 と G0b の決定 E の前例どおり型付きの入力にする。
+The upstream spec loads settings via `ConfigFactory.load()`, and `MetricsKitSettings` reads `pekko.test.metrics.reporters`, `pekko.test.metrics.reporter.console.scheduled-report-interval`, and `pekko.test.metrics.reporter.console.verbose`. Defaults live only in test resources (`src/test/resources/reference.conf`), not in testkit main `reference.conf` (reporters is `[console]`, scheduled-report-interval is `0 ms`, verbose is `false`). We do not build a HOCON parser; following #154 decision D1 and G0b decision E, we use typed inputs.
 
 ```rust
 pub struct MetricsKitSettings {
-  pub reporters: Vec<MetricsReporterKind>,       // 既定は [Console]
+  pub reporters: Vec<MetricsReporterKind>,       // default: [Console]
   pub console: ConsoleReporterSettings,
 }
 pub enum MetricsReporterKind { Console }
 pub struct ConsoleReporterSettings {
-  pub scheduled_report_interval: core::time::Duration,  // 既定は 0（定期報告をしない）
-  pub verbose: bool,                                    // 既定は false
+  pub scheduled_report_interval: core::time::Duration,  // default: 0 (no periodic reporting)
+  pub verbose: bool,                                    // default: false
 }
-impl Default for MetricsKitSettings;  // 上のテスト側 reference.conf の値を写す
+impl Default for MetricsKitSettings;  // mirrors test-side reference.conf defaults above
 ```
 
-なお、このコード片は3型の形をまとめて示したものであり、実際の配置はファイル表のとおり3ファイルに分ける（`type-per-file`）。
+This snippet shows all 3 types together for illustration; actual placement splits them across 3 files as listed in the file table (`type-per-file`).
 
-`reporters` の意味は原典の `settings.Reporters.contains("console")` どおりにする。`Console` が重複して入っていてもレポーターは最大で1台だけ作り、空の場合は0台であり、その場合の `report_metrics()` は何もしない。`verbose` が `true` のときは、報告に百分位の分布（原典 `PekkoConsoleReporter` の `outputPercentileDistribution` 相当）を含め、`false` のときは含めない。タイマーの報告の時間の整形には、`crates/fraktor-actor` に実装済みの `PrettyDurationInput`（`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`）を再利用する。
+`reporters` follows upstream `settings.Reporters.contains("console")`. Duplicate `Console` entries still create at most 1 reporter, and an empty list creates 0 reporters so `report_metrics()` does nothing. When `verbose` is `true`, reports include the percentile distribution (corresponding to upstream `PekkoConsoleReporter`'s `outputPercentileDistribution`); when `false`, they omit it. Timer report duration formatting reuses `PrettyDurationInput` (`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`) already implemented in `crates/fraktor-actor`.
 
-この置き換えで表せなくなるのは、HOCON の文字列としての不正（型の違う値、存在しないキーへの文字列指定）であり、それらは移植では作れない入力として §4 に書く。なお、原典の設定には graphite レポーターの項目もあるが、`MetricsKit.initMetricReporters` が作るのは console だけであり、graphite は設定だけの死んだ表面であるため作らない。これはケースの除外ではなく、原典でも動かない表面を作らない判断である。
+What this replacement cannot represent is malformed HOCON text (wrong value types or string values for nonexistent keys); those are documented in §4 as unrepresentable inputs. Upstream configuration also contains graphite reporter keys, but `MetricsKit.initMetricReporters` only instantiates the console reporter, making graphite dead configuration. We do not implement it. This is not a case exclusion, only a decision not to add dead API that does not run upstream either.
 
-### ヒストグラムの実装方法（新しい依存）
+### Histogram implementation (new dependency)
 
-値の分布の記録（バケットとサブバケットによる対数階級の集計）は、Java の HdrHistogram ライブラリの振る舞いである。Rust で同じ振る舞いを作る方法を2つ比べ、**方法 A を推奨する**。
+Recording value distributions (logarithmic bucket and sub-bucket aggregation) is provided by the Java HdrHistogram library. We compared two approaches for Rust and **recommend Option A**.
 
-- **方法 A（推奨）: `hdrhistogram` クレートを `fraktor-testkit` の依存に足す。** このクレートは Gil Tene の HdrHistogram の Rust 移植であり、記録・件数・最小・最大・百分位の意味論が原典の基になった Java 版と対応する。既定の機能（直列化など）は外し（`default-features = false`）、同期版も使わず、こちらで `Mutex` で包む。エラーの型が違うため、範囲外の記録が返したエラーは §2 の判断1の `MetricsError` に翻訳し、Pekko の文面を作る。依存を足すのは std 前提の testkit だけであり、`fraktor-actor` の kernel の no_std には触らない。
-- **方法 B: バケット集計を自前で実装する。** 依存は増えないが、Java 版 HdrHistogram の添字計算（バケット幅、サブバケットの半分ずらし、百分位の丸め）をすべて写すことになり、分量と誤りの余地がこの issue の大きさ（size 1）を超える。方法 A がレビューで採られない場合の代替として残す。
+- **Option A (recommended): add the `hdrhistogram` crate as a dependency of `fraktor-testkit`.** This crate is a Rust port of Gil Tene's HdrHistogram, whose semantics for recording, counts, min, max, and percentiles correspond to the Java version used upstream. We disable default features such as serialization (`default-features = false`), skip the sync wrapper, and wrap it in our own `Mutex`. Because error types differ, out-of-range recording errors are translated to `MetricsError` (decision 1 in §2) with the Pekko message text. The dependency is added only to std-based testkit and does not affect `fraktor-actor` kernel `no_std`.
+- **Option B: implement bucket aggregation in-house.** This adds no dependencies, but porting all Java HdrHistogram index math (bucket widths, sub-bucket half-shifts, percentile rounding) exceeds the scope and risk budget of this size-1 issue. Kept only as a fallback if Option A is rejected in review.
 
-原典の5ケースは百分位を検査しない（ケース4も件数と溢れが無いことだけである）。第2段では、原典の入力列に対する件数・最小・最大を単体テストで固定した。百分位と平均と分布は、#299 で報告の出力の形として原典と完全に一致させる（§2「ヒストグラムの値の求め方」、§15 の R15〜R19・R21）。クレートの `iter_quantiles` は原典と一致しないため、分布と百分位と平均は `iter_recorded()` の列から原典の規則で求める。
+The 5 upstream cases do not assert percentiles (case 4 checks only counts and lack of overflow). Stage 2 locked count, min, and max for the upstream input sequence in unit tests. In #299, percentiles, mean, and distributions are matched exactly to upstream as report output (§2 "Computing histogram values", §15 R15 to R19 and R21). Because the crate's `iter_quantiles` does not match upstream, distributions, percentiles, and mean are computed from `iter_recorded()` using upstream rules.
 
-### ファイルディスクリプタ
+### File descriptors
 
-原典は `UnixOperatingSystemMXBean` のメソッドハンドルで開いている数と上限と比率を取る（`FileDescriptorMetricSet.scala` 35〜40・48〜63行）。値を作るのは JVM である。#340 で macOS 上の JVM（Java 26）を動かして挙動を確かめた（2026-11-28）。Rust では unix 系に限り、次のように原典と同じ値を取る設計にする。
+Upstream reads open count, max limit, and ratio via method handles on `UnixOperatingSystemMXBean` (`FileDescriptorMetricSet.scala` lines 35 to 40 and 48 to 63). The JVM produces these values. In #340 we verified behavior on macOS using JVM Java 26 (2026-11-28). On unix platforms, Rust matches upstream values as follows.
 
-- **開いている数。** Linux では `/proc/self/fd` の要素数を優先し、読めない場合は `/dev/fd` の要素数に落とす（最小のコンテナ環境でも安定させるため）。原典の JVM は、読み取りのために自分が開いたディスクリプタを数に入れない。Rust の `read_dir` は、開いたディレクトリのディスクリプタも1本として数える。そこで要素数から1を引き（`saturating_sub(1)`。要素には自分の1本が必ず入るので、0にはならない）、同じプロセスで原典と同じ数にする。#299 の実装でこの控除を反映した（PR #354）。
-- **上限。** `getrlimit(RLIMIT_NOFILE)` が要るため、`fraktor-testkit` に unix 限定で `libc` 依存を足す。これも testkit だけの依存であり、kernel の no_std には触らない。原典の JVM も、`getrlimit(RLIMIT_NOFILE)` の soft（`rlim_cur`）を返す。無制限の特別扱いは無い。Pekko の振る舞いは「soft を返す」ことであり、fraktor はそれを写す（`file_descriptor_gauge.rs` 77〜95行（ed9fba5）の `rlim_cur`）。
-  - **原典の JVM は起動時に `-XX:+MaxFDLimit` で soft を上げるので、同じ環境でも値が違う。** JVM は起動時に既定で有効な `-XX:+MaxFDLimit` によりプロセスの soft 上限を引き上げるため、soft が 1024 の環境でも、soft が無制限の環境でも、原典の値は 1048576 になった（macOS で実測。`-XX:-MaxFDLimit` を付けたときだけ、soft そのもの（1024、または `9223372036854775807`）が返った）。この書き換えは JVM が自分のプロセスに対して行うことで、Pekko の振る舞いではない。
-  - **fraktor のライブラリはプロセスの rlimit を書き換えない。** `setrlimit` は呼ばない。テストのプロセスの soft がそのまま値になる。
-  - **無制限の値。** `RLIM_INFINITY` は macOS では `2^63 - 1`（`9223372036854775807`）、Linux では `u64::MAX` である。ただし Linux のカーネルは `RLIMIT_NOFILE` に `nr_open`（既定 1048576）を超える値を許さないので、Linux では無制限にならない。公開ゲージは上限を `FileDescriptorValue::Max(u64)` で返し、報告には10進の整数で書く。macOS の無制限では `9223372036854775807` と書き、原典の `Long` の `%s`（`-XX:-MaxFDLimit` のとき）と同じ文字列になる。`i64` への素朴な変換はしない。#528 で公開ゲージも `2^63 - 1` を正確に返すようになった（#353）。
-- **比率。** 開いている数を上限で割った `f64` である（`FileDescriptorRatioGauge.java` 43〜45行の `Ratio.of(open, max)` と、`RatioGauge.java` 41〜47行の `numerator / d`。分母が0・`NaN`・無限なら `NaN`）。報告では `Double.toString` の規則で書く（§2「書式の規則」）。比率が 0.001 未満のときは指数表記になる。原典の JVM で確かめた例は、`4.0 / 1048576.0` が `3.814697265625E-6`、`42.0 / 1048576.0` が `4.00543212890625E-5`、`4.0 / 9223372036854775807.0` が `4.336808689942018E-19` である。Rust の `{}` の十進（`0.000003814697265625`）は使わない。
-- **試験。** テストは、そのプロセスで `libc::getrlimit(RLIMIT_NOFILE)` を呼んで soft を読み、報告の上限の値の行がその10進と一致することを確かめる。1048576 のような数を決め打ちしない（§15 の R6w）。
-- **台帳。** JVM の環境の違いとして記録し、移植済みに数える（§7）。
+- **Open count.** On Linux, prefer counting entries in `/proc/self/fd`, falling back to `/dev/fd` if unreadable (for stability in minimal containers). Upstream JVM excludes the descriptor it opens to perform the read. Rust `read_dir` includes the open directory descriptor as 1 entry. We therefore subtract 1 (`saturating_sub(1)`, which never underflows because the directory's own entry is always present) to match upstream in the same process. This deduction was implemented in #299 (PR #354).
+- **Max limit.** Reading `getrlimit(RLIMIT_NOFILE)` requires a unix-only `libc` dependency in `fraktor-testkit`. This dependency is also confined to testkit and does not affect kernel `no_std`. Upstream JVM returns the soft limit (`rlim_cur`) from `getrlimit(RLIMIT_NOFILE)` with no special handling for unlimited. Pekko's behavior is to return the soft limit, and fraktor mirrors that (`file_descriptor_gauge.rs` lines 77 to 95 (ed9fba5), `rlim_cur`).
+  - **Upstream JVM raises soft limit at startup via `-XX:+MaxFDLimit`, so values differ in the same environment.** Because the JVM enables `-XX:+MaxFDLimit` by default at startup, upstream reported 1048576 both when soft was 1024 and when soft was unlimited (measured on macOS; only with `-XX:-MaxFDLimit` did it return the actual soft limit 1024 or `9223372036854775807`). Raising the limit is JVM process initialization, not Pekko behavior.
+  - **The fraktor library does not modify process rlimits.** It never calls `setrlimit`. The test process's soft limit is returned directly.
+  - **Unlimited values.** `RLIM_INFINITY` is `2^63 - 1` (`9223372036854775807`) on macOS and `u64::MAX` on Linux. On Linux, the kernel disallows `RLIMIT_NOFILE` values above `nr_open` (default 1048576), so Linux does not reach unlimited. The public gauge returns `FileDescriptorValue::Max(u64)` and formats it as a decimal integer in reports. For macOS unlimited, this prints `9223372036854775807`, matching upstream `Long` `%s` under `-XX:-MaxFDLimit`. We do not naively cast to `i64`. In #528, the public gauge also returns `2^63 - 1` accurately (#353).
+- **Ratio.** This is `open / max` as `f64` (`FileDescriptorRatioGauge.java` lines 43 to 45 `Ratio.of(open, max)` and `RatioGauge.java` lines 41 to 47 `numerator / d`; `NaN` if the denominator is 0, `NaN`, or infinite). Reports format it using `Double.toString` rules (§2 "Formatting rules"). Ratios below 0.001 use scientific notation. Examples verified on upstream JVM: `4.0 / 1048576.0` formats as `3.814697265625E-6`, `42.0 / 1048576.0` as `4.00543212890625E-5`, and `4.0 / 9223372036854775807.0` as `4.336808689942018E-19`. Rust `{}` decimal formatting (`0.000003814697265625`) is not used.
+- **Testing.** Tests call `libc::getrlimit(RLIMIT_NOFILE)` in the same process to read the soft limit and verify that the reported max line matches that decimal value. We do not hardcode numbers like 1048576 (§15 R6w).
+- **Ledger.** Record this as a JVM environment difference and count the node as ported (§7).
 
-unix でないプラットフォーム（CI の Windows を含む）でも、3つのゲージの登録は行い、ケース1はスキップしない。原典のケース1も Windows でスキップせず通る（登録だけを検査し、ゲージの値は呼ばないためであり、値を読む側を止めるのは別ファイルの `FileDescriptorMetricSetSpec` だけである）。非 Unix の開数と上限は `Err(Unsupported)`、比率は `Ok(FileDescriptorValue::Ratio(f64::NAN))` になる。Unix では要求した値の取得に失敗すると、その `io::Error` を返す。比率は開数、上限の順で読み、最初の取得失敗を返す。両方の取得に成功し、上限が0なら比率は `NaN` になる。CI は Linux と Windows を動かしており（macOS は無い）、`fraktor-actor` の dev-dependencies 経由で Windows でも `fraktor-testkit` がビルドと lint の対象になるため、非 unix の分岐も警告ゼロで通る形にする。
+On non-unix platforms (including Windows CI), the 3 gauges are still registered and case 1 is not skipped. Upstream case 1 also passes on Windows without skipping (it checks registration only and never reads gauge values; only the separate `FileDescriptorMetricSetSpec` skips reading values). On non-unix, open and max return `Err(Unsupported)` and ratio returns `Ok(FileDescriptorValue::Ratio(f64::NAN))`. On unix, if reading a requested value fails, that `io::Error` is returned. Ratio reads open then max, returning the first failure; if both succeed and max is 0, ratio is `NaN`. Because CI runs Linux and Windows (no macOS) and `fraktor-actor` dev-dependencies build and lint `fraktor-testkit` on Windows as well, the non-unix branch compiles with zero warnings.
 
-### レポーターと報告の形
+### Reporter and report format
 
-#### 行番号の書き方
+#### Line number notation
 
-本項では、原典の行は「ファイル名 N行」と書き、Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の行番号である。ファイル名を省かない。リポジトリの行は「`パス` N行（ed9fba5）」と書き、`origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の行番号である。このブランチは ed9fba5 の上に、設計の文書と `docs/design/issue-299/` と `crates/fraktor-testkit/specs/console_reporter.qnt` だけを足したものなので（`git diff --name-only ed9fba5` で確かめる）、Rust のコードの行は ed9fba5 と同じである。ただし、PR #354 の枝では本番のコードも変わったので、§17 の改訂で足した文は、その枝の行を「`パス` N行（ff00fe4）」と書く。前の改訂の「（ed9fba5）」の行は書き換えない。原典のファイルは次のとおりである。
+In this section, upstream lines are written as "filename line N" and refer to Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`), always including the filename. Repository lines are written as "`path` line N (ed9fba5)" and refer to `origin/main` commit `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`. Because that branch only added design docs, `docs/design/issue-299/`, and `crates/fraktor-testkit/specs/console_reporter.qnt` on top of ed9fba5 (verifiable with `git diff --name-only ed9fba5`), Rust line numbers matched ed9fba5. On the PR #354 branch, production code changed too, so additions in the §17 revision cite "`path` line N (ff00fe4)" without rewriting earlier `(ed9fba5)` citations. Upstream files are:
 
-| 略さない名前 | 置き場所 |
+| Full name | Location |
 |:---|:---|
-| `PekkoConsoleReporter.scala` | `testkit/src/test/scala/org/apache/pekko/testkit/metrics/reporter/`（Pekko v2.0.0） |
-| `KnownOpsInTimespanTimer.scala`・`FileDescriptorMetricSet.scala`・`FileDescriptorMetricSetSpec.scala`・`MetricsKit.scala`・`MetricsKitOps.scala`・`HdrHistogram.scala` | `testkit/src/test/scala/org/apache/pekko/testkit/metrics/`（Pekko v2.0.0） |
-| `PrettyDuration.scala` | `actor/src/main/scala/org/apache/pekko/util/`（Pekko v2.0.0） |
-| `Dependencies.scala` | `project/`（Pekko v2.0.0）。metrics-core 4.2.40、HdrHistogram 2.2.2、Scala 2.13.18 と 3.3.9（45〜48行。既定は先頭の 2.13.18、58行） |
-| `AbstractHistogram.java`・`PercentileIterator.java`・`AbstractHistogramIterator.java` | HdrHistogram 2.2.2 の sources jar の `org/HdrHistogram/` |
-| `MetricRegistry.java`・`RatioGauge.java`・`ScheduledReporter.java` | metrics-core 4.2.40 の sources jar の `com/codahale/metrics/` |
-| `FileDescriptorRatioGauge.java` | metrics-jvm 4.2.40 の sources jar の `com/codahale/metrics/jvm/` |
+| `PekkoConsoleReporter.scala` | `testkit/src/test/scala/org/apache/pekko/testkit/metrics/reporter/` (Pekko v2.0.0) |
+| `KnownOpsInTimespanTimer.scala`, `FileDescriptorMetricSet.scala`, `FileDescriptorMetricSetSpec.scala`, `MetricsKit.scala`, `MetricsKitOps.scala`, `HdrHistogram.scala` | `testkit/src/test/scala/org/apache/pekko/testkit/metrics/` (Pekko v2.0.0) |
+| `PrettyDuration.scala` | `actor/src/main/scala/org/apache/pekko/util/` (Pekko v2.0.0) |
+| `Dependencies.scala` | `project/` (Pekko v2.0.0): metrics-core 4.2.40, HdrHistogram 2.2.2, Scala 2.13.18 and 3.3.9 (lines 45 to 48; default is first entry 2.13.18, line 58) |
+| `AbstractHistogram.java`, `PercentileIterator.java`, `AbstractHistogramIterator.java` | `org/HdrHistogram/` in HdrHistogram 2.2.2 sources jar |
+| `MetricRegistry.java`, `RatioGauge.java`, `ScheduledReporter.java` | `com/codahale/metrics/` in metrics-core 4.2.40 sources jar |
+| `FileDescriptorRatioGauge.java` | `com/codahale/metrics/jvm/` in metrics-jvm 4.2.40 sources jar |
 
-#### 出力の例の導き方
+#### Deriving example outputs
 
-本項の出力の例は、すべて原典のコードを動かして得たものである。手順はスクリプト `docs/design/issue-299/derive-console-reporter-examples.sh` に置いた。スクリプトは、Pekko v2.0.0 の `PekkoConsoleReporter.scala`・`AveragingGauge.scala`・`HdrHistogram.scala`・`KnownOpsInTimespanTimer.scala`・`FileDescriptorMetricSet.scala`・`PrettyDuration.scala` と、`MetricsKit.scala` 203〜217行の `PekkoMetricRegistry` を `git show v2.0.0:<path>` で取り出し、Maven Central から取った jar（Scala 2.13.18 のコンパイラ、metrics-core と metrics-jvm 4.2.40、HdrHistogram 2.2.2、slf4j-api 1.7.36。`.sha1` で照合する）で、駆動のプログラム `docs/design/issue-299/ConsoleReporterExamples.scala` と一緒にコンパイルして動かす。出力は `docs/design/issue-299/console-reporter-examples.expected` と比べ、一致すれば `the output matches console-reporter-examples.expected` と出して 0 で終わる。`--print` を付けると比べずに出力だけを出す。2回の `java` の実行は、どちらもロケールを en-US に固定する（`-Duser.language=en -Duser.country=US` と、FORMAT の区分を決める `-Duser.language.format=en -Duser.country.format=US`）。原典の `"...".format` は JVM の既定の FORMAT のロケールを使うので、固定しないとドイツ語のロケールの機械では `mean = 10,09 ns` のように `,` が出て、`.` で書いた `.expected` と食い違う（§2「書式の規則」の `Locale` の行）。`JAVA_TOOL_OPTIONS` でドイツ語のロケールを与えても、固定した版は一致し、固定しない前の版は `mean = 789666,04 ns` と `stddev = 455913,92` で食い違うことを確かめた（2026-11-28）。`MetricsKit.scala` の残りは scalatest と設定のライブラリを要し、報告の形には関わらないため取り込まない。駆動のプログラムは、原典のコンストラクタが受ける `OperatingSystemMXBean`（`FileDescriptorMetricSet.scala` 31行）に代わりの Bean を渡してファイルディスクリプタの値を決め、`KnownOpsInTimespanTimer` の `elapsedTime`（`KnownOpsInTimespanTimer.scala` 42行、`def`）を上書きして経過時間を決める。`avgDuration` と `opsPerSecond` は原典の定義（44・46行）のまま `elapsedTime` から計算される。
+All output examples in this section were produced by running upstream code. The script lives at `docs/design/issue-299/derive-console-reporter-examples.sh`. It extracts Pekko v2.0.0 `PekkoConsoleReporter.scala`, `AveragingGauge.scala`, `HdrHistogram.scala`, `KnownOpsInTimespanTimer.scala`, `FileDescriptorMetricSet.scala`, `PrettyDuration.scala`, and `PekkoMetricRegistry` from `MetricsKit.scala` lines 203 to 217 via `git show v2.0.0:<path>`, downloads jars from Maven Central (Scala 2.13.18 compiler, metrics-core and metrics-jvm 4.2.40, HdrHistogram 2.2.2, slf4j-api 1.7.36, verified by `.sha1`), and compiles and runs them with the driver `docs/design/issue-299/ConsoleReporterExamples.scala`. It compares stdout against `docs/design/issue-299/console-reporter-examples.expected`, printing `the output matches console-reporter-examples.expected` and exiting 0 on match. Passing `--print` prints output without comparing. Both `java` runs pin locale to en-US (`-Duser.language=en -Duser.country=US` plus `-Duser.language.format=en -Duser.country.format=US` for the FORMAT category). Because upstream `"...".format` uses the JVM default FORMAT locale, omitting the pin on a German-locale machine prints commas such as `mean = 10,09 ns` and mismatches `.expected` (§2 "Formatting rules", `Locale` row). Even with a German locale set in `JAVA_TOOL_OPTIONS`, the pinned script matched while the unpinned version diverged with `mean = 789666,04 ns` and `stddev = 455913,92` (verified 2026-11-28). The rest of `MetricsKit.scala` requires scalatest and config libraries and does not affect report formatting, so it is excluded. The driver supplies a stub `OperatingSystemMXBean` to the constructor (`FileDescriptorMetricSet.scala` line 31) to fix file descriptor values, and overrides `elapsedTime` on `KnownOpsInTimespanTimer` (`KnownOpsInTimespanTimer.scala` line 42, `def`) to fix elapsed time. `avgDuration` and `opsPerSecond` compute from `elapsedTime` using upstream definitions (lines 44 and 46).
 
-`PekkoConsoleReporter.scala` 152行の `data.outputPercentileDistribution(output, 1)` は、`AbstractHistogram.java` 1737〜1740行の `(PrintStream, Double outputValueUnitScalingRatio)` 版に解決される（`1` は `Double` の比 1.0。`int` を取る版は 1752〜1756行の3引数だけである）。この版は刻みを既定の 5（半距離あたり5本）にして 1769行の版を呼ぶ。
+`data.outputPercentileDistribution(output, 1)` at `PekkoConsoleReporter.scala` line 152 resolves to the `(PrintStream, Double outputValueUnitScalingRatio)` overload at `AbstractHistogram.java` lines 1737 to 1740 (`1` is `Double` scaling ratio 1.0; the `int` overload at lines 1752 to 1756 takes 3 arguments). This overload defaults ticks per half-distance to 5 and delegates to line 1769.
 
-この改訂では Java 26 の JVM で動かし、出力は `.expected` と一致した（2026-11-28）。§17 の改訂で、百分位の順位と分布の末尾の桁を確かめる4つの節（`=== HdrHistogram: 999 1s and one 2, the 99.9% rank at 1000` から `=== HdrHistogram: 0 significant digits, verbose` まで）を `=== class names` の前に足した。前からある節の行番号は変わらない。足した後も、Java 26 で一致した（2026-11-28）。
+In this revision, running on Java 26 JVM matched `.expected` (2026-11-28). The §17 revision inserted 4 sections verifying percentile ranks and distribution footer digits (`=== HdrHistogram: 999 1s and one 2, the 99.9% rank at 1000` through `=== HdrHistogram: 0 significant digits, verbose`) before `=== class names`. Line numbers of earlier sections did not change, and Java 26 still matched after the addition (2026-11-28).
 
-#### 原典の構造と Rust の対応
+#### Upstream structure and Rust mapping
 
-原典の `report`（`PekkoConsoleReporter.scala` 38〜60行）は、8つの種類を固定の順に印字する。標準の5種類（ゲージ、カウンタ、ヒストグラム、メーター、タイマー、46〜51行）と、独自の3種類（`KnownOpsInTimespanTimer`、`HdrHistogram`、`AveragingGauge`、53〜56行）である。1つの種類について `printMetrics`（`PekkoConsoleReporter.scala` 62〜71行）は、空でなければ（63行）見出しを1行出し（64行）、項目ごとに `"  " + key` の行（66行）と値の行を出し、種類の終わりに空行を1つ出す（69行）。空の種類は見出しも空行も出さない（63行の `if (metrics.nonEmpty)`）。報告の最後にもう1つ空行を出して flush する（58〜59行）。したがって、空のレジストリの報告は改行1つだけになり、空でない報告の末尾には空行が2つ続く。
+Upstream `report` (`PekkoConsoleReporter.scala` lines 38 to 60) prints 8 categories in fixed order: 5 standard categories (gauges, counters, histograms, meters, timers, lines 46 to 51) and 3 custom categories (`KnownOpsInTimespanTimer`, `HdrHistogram`, `AveragingGauge`, lines 53 to 56). For each category, `printMetrics` (`PekkoConsoleReporter.scala` lines 62 to 71) does nothing if empty (line 63); otherwise it prints a 1-line banner (line 64), prints `"  " + key` (line 66) and value lines for each entry, and prints 1 blank line after the category (line 69). Empty categories produce neither banner nor blank line (line 63 `if (metrics.nonEmpty)`). At the end of the report, it prints one more blank line and flushes (lines 58 to 59). Thus an empty registry emits a single newline, and a non-empty report ends with 2 blank lines.
 
-見出しは `printWithBanner`（`PekkoConsoleReporter.scala` 159〜168行）が作る。`s = "-- " + simpleName(...)` を出し、空白を1つ出し、`-` を `ConsoleWidth - s.length - 1` 個（`ConsoleWidth = 80`、36行）出して改行する。名前の長さを `n` とすると `-` は `76 - n` 個で、改行を除いた行の長さは80になる（`n` が76を超えると `-` は0個で、行は80を超える）。`simpleName`（171〜175行）は実行時クラスの完全名の最後の `.` の後ろを取る。名前は、種類ではなく、その種類の先頭の項目の実行時クラスから取る（64行の `metrics.head._2.getClass`）。
+Banners are produced by `printWithBanner` (`PekkoConsoleReporter.scala` lines 159 to 168). It writes `s = "-- " + simpleName(...)`, a space, `ConsoleWidth - s.length - 1` hyphens (`ConsoleWidth = 80`, line 36), and a newline. For a name of length `n`, there are `76 - n` hyphens, making the line 80 characters excluding the newline (if `n > 76`, 0 hyphens are written and the line exceeds 80). `simpleName` (lines 171 to 175) takes the substring after the last `.` of the runtime class's full name. The name comes from the runtime class of the first entry in that category, not the category itself (line 64 `metrics.head._2.getClass`).
 
-Rust の `Metric`（`crates/fraktor-testkit/src/metrics_kit/metric.rs` 23〜32行（ed9fba5））は4つの列挙子だけを持つ。原典の8つの種類のうち、Rust が印字するのは次の4つであり、この順に出す。
+Rust's `Metric` (`crates/fraktor-testkit/src/metrics_kit/metric.rs` lines 23 to 32 (ed9fba5)) has only 4 variants. Of the 8 upstream categories, Rust prints the following 4 in this order:
 
-| 順 | 原典の種類 | 入る Rust の列挙子 | 原典の行 |
+| Order | Upstream category | Included Rust variants | Upstream lines |
 |:---|:---|:---|:---|
-| 1 | ゲージ（標準） | `AveragingGauge` と `FileDescriptorGauge` | `PekkoConsoleReporter.scala` 47行、`printGauge` 85〜87行 |
-| 2 | `KnownOpsInTimespanTimer` | `KnownOpsInTimespanTimer` | `PekkoConsoleReporter.scala` 54行、128〜136行 |
-| 3 | `HdrHistogram` | `HdrHistogram` | `PekkoConsoleReporter.scala` 55行、138〜153行 |
-| 4 | `AveragingGauge` | `AveragingGauge` | `PekkoConsoleReporter.scala` 56行、155〜157行 |
+| 1 | Gauges (standard) | `AveragingGauge` and `FileDescriptorGauge` | `PekkoConsoleReporter.scala` line 47, `printGauge` lines 85 to 87 |
+| 2 | `KnownOpsInTimespanTimer` | `KnownOpsInTimespanTimer` | `PekkoConsoleReporter.scala` line 54, lines 128 to 136 |
+| 3 | `HdrHistogram` | `HdrHistogram` | `PekkoConsoleReporter.scala` line 55, lines 138 to 153 |
+| 4 | `AveragingGauge` | `AveragingGauge` | `PekkoConsoleReporter.scala` line 56, lines 155 to 157 |
 
-- **`AveragingGauge` は2回出る。** 原典の `AveragingGauge` は `Gauge[Double]` でもある（`AveragingGauge.scala` の `extends Gauge[Double]`）ため、ゲージの種類（`value = ...`）と `AveragingGauge` の種類（`avg = ...`）の両方に現れる。
-- **ファイルディスクリプタの3つはゲージの種類にだけ出る。** 原典では3つとも `Gauge` であり（`FileDescriptorMetricSet.scala` 35〜40行）、独自の種類には入らない。
-- **カウンタ、Codahale のヒストグラム、メーター、タイマーは出さない。** Rust のレジストリにこれらの種類が無いため、原典で空の種類を出さない規則（63行）と同じ結果になる。
+- **`AveragingGauge` appears twice.** Upstream `AveragingGauge` also extends `Gauge[Double]` (`AveragingGauge.scala`), so it appears in both the gauge category (`value = ...`) and the `AveragingGauge` category (`avg = ...`).
+- **The 3 file descriptor metrics appear only in the gauge category.** Upstream defines all 3 as `Gauge` (`FileDescriptorMetricSet.scala` lines 35 to 40), not in a custom category.
+- **Counters, Codahale histograms, meters, and timers are omitted.** Because the Rust registry does not contain those categories, omitting them matches upstream's empty-category rule (line 63).
 
-#### 見出しの名前（問い1の決定）
+#### Banner names (decision on question 1)
 
-見出しの名前は原典の規則（`PekkoConsoleReporter.scala` 64行、171〜175行）どおり、その種類の先頭の項目の実行時クラスの名前にする。原典の実行時クラスは、Pekko の既定の Scala 2.13.18 でコンパイルした `FileDescriptorMetricSet.scala` から確かめた（`.expected` の `=== class names`）。
+Banner names follow the upstream rule (`PekkoConsoleReporter.scala` line 64, lines 171 to 175): the runtime class name of the first entry in the category. Upstream runtime class names were verified from `FileDescriptorMetricSet.scala` compiled with Pekko's default Scala 2.13.18 (`=== class names` in `.expected`).
 
-| Rust の項目 | 原典の実行時クラス | 見出しの名前 |
+| Rust entry | Upstream runtime class | Banner name |
 |:---|:---|:---|
 | `Metric::AveragingGauge` | `org.apache.pekko.testkit.metrics.AveragingGauge` | `AveragingGauge` |
-| 開数の `FileDescriptorGauge` | `FileDescriptorMetricSet.scala` 35行の無名クラス `...FileDescriptorMetricSet$$anon$1` | `FileDescriptorMetricSet$$anon$1` |
-| 上限の `FileDescriptorGauge` | 38行の無名クラス `...FileDescriptorMetricSet$$anon$2` | `FileDescriptorMetricSet$$anon$2` |
-| 比率の `FileDescriptorGauge` | 40行の `com.codahale.metrics.jvm.FileDescriptorRatioGauge` | `FileDescriptorRatioGauge` |
+| Open `FileDescriptorGauge` | Anonymous class at `FileDescriptorMetricSet.scala` line 35: `...FileDescriptorMetricSet$$anon$1` | `FileDescriptorMetricSet$$anon$1` |
+| Max `FileDescriptorGauge` | Anonymous class at line 38: `...FileDescriptorMetricSet$$anon$2` | `FileDescriptorMetricSet$$anon$2` |
+| Ratio `FileDescriptorGauge` | `com.codahale.metrics.jvm.FileDescriptorRatioGauge` at line 40 | `FileDescriptorRatioGauge` |
 | `Metric::KnownOpsInTimespanTimer` | `...KnownOpsInTimespanTimer` | `KnownOpsInTimespanTimer` |
 | `Metric::HdrHistogram` | `...HdrHistogram` | `HdrHistogram` |
 
-ゲージの種類はキー順であるため、ファイルディスクリプタの3つだけなら先頭は `...file-descriptors-max` で、見出しは `-- FileDescriptorMetricSet$$anon$2 ` に `-` 45個が続く。前の版の問い1の案A（`-- FileDescriptorGauge`）は原典に無い名前なので採らない。Rust で同じ名前を作れるため、問い1はこれで閉じる。
+Because the gauge category is sorted by key, when only the 3 file descriptor gauges are present, the first entry is `...file-descriptors-max`, so the banner is `-- FileDescriptorMetricSet$$anon$2 ` followed by 45 hyphens. Option A from the earlier draft (`-- FileDescriptorGauge`) does not exist upstream and is rejected. Because Rust can emit the exact upstream names, question 1 is closed.
 
-#### 種類ごとの行
+#### Lines per category
 
-値の行は、原典の書式文字列をそのまま写す。空白の数は原典の文字列のとおりである。
+Value lines copy upstream format strings verbatim, including exact leading space counts.
 
-**ゲージ**（`PekkoConsoleReporter.scala` 85〜87行）: `             value = {値}`（`value` の前に空白13）。`{値}` は `getValue` を `%s` で書いたものである。
+**Gauge** (`PekkoConsoleReporter.scala` lines 85 to 87): `             value = {value}` (13 spaces before `value`). `{value}` is `getValue` formatted with `%s`.
 
-| 項目 | 原典の値 | `%s` の結果 | 原典の行 |
+| Entry | Upstream value | `%s` result | Upstream lines |
 |:---|:---|:---|:---|
-| `AveragingGauge` | `Double`（和 / 個数） | `Double.toString`（`2.5`、`2.0`、`1.0E-4`、`NaN`） | `AveragingGauge.scala` の `getValue` |
-| 開数・上限（unix） | `Long` | 10進の整数（`42`、`1024`） | `FileDescriptorMetricSet.scala` 35〜39行、55〜63行 |
-| 開数・上限（非 unix） | 値は返らず、`getValue` が `ClassCastException` を投げる | 値の行は出ない（下の「非 unix のファイルディスクリプタ」） | `FileDescriptorMetricSet.scala` 48〜53行、61〜63行 |
-| 比率（unix） | `Double`（開数 / 上限。上限が0なら `NaN`） | `Double.toString`（`0.041015625`。0.001 未満は `3.814697265625E-6` のような指数表記） | `FileDescriptorRatioGauge.java` 43〜45行、`RatioGauge.java` 41〜47行 |
-| 比率（非 unix） | `Double.NaN` | `NaN` | `FileDescriptorRatioGauge.java` 46〜47行、`RatioGauge.java` 43〜44行 |
+| `AveragingGauge` | `Double` (sum / count) | `Double.toString` (`2.5`, `2.0`, `1.0E-4`, `NaN`) | `AveragingGauge.scala` `getValue` |
+| Open, max (unix) | `Long` | Decimal integer (`42`, `1024`) | `FileDescriptorMetricSet.scala` lines 35 to 39, 55 to 63 |
+| Open, max (non-unix) | No value; `getValue` throws `ClassCastException` | No value line (see "Non-unix file descriptors" below) | `FileDescriptorMetricSet.scala` lines 48 to 53, 61 to 63 |
+| Ratio (unix) | `Double` (open / max; `NaN` if max is 0) | `Double.toString` (`0.041015625`; below 0.001 uses scientific notation like `3.814697265625E-6`) | `FileDescriptorRatioGauge.java` lines 43 to 45, `RatioGauge.java` lines 41 to 47 |
+| Ratio (non-unix) | `Double.NaN` | `NaN` | `FileDescriptorRatioGauge.java` lines 46 to 47, `RatioGauge.java` lines 43 to 44 |
 
-**`KnownOpsInTimespanTimer`**（`PekkoConsoleReporter.scala` 128〜136行）: 4行。
+**`KnownOpsInTimespanTimer`** (`PekkoConsoleReporter.scala` lines 128 to 136): 4 lines.
 
 ```
-               ops = {getCount を %d}
-              time = {elapsedTime ナノ秒の PrettyDuration}
-             ops/s = {opsPerSecond を %2.2f}
-               avg = {avgDuration ナノ秒の PrettyDuration}
+               ops = {getCount as %d}
+              time = {PrettyDuration of elapsedTime ns}
+             ops/s = {opsPerSecond as %2.2f}
+               avg = {PrettyDuration of avgDuration ns}
 ```
 
-値の定義は `KnownOpsInTimespanTimer.scala` 29〜46行である。`elapsedTime = stopTime.get - startTime`（42行）で、未停止では `stopTime` が0なので `0 - startTime`（`startTime = System.nanoTime`、29行）になる。`avgDuration = (elapsedTime.toDouble / expectedOps).toLong`（44行）、`opsPerSecond = expectedOps.toDouble / (elapsedTime.toDouble / 1_000_000_000)`（46行）である。`PrettyDuration` は `PrettyDuration.scala` 42〜61行で、`chooseUnit`（63〜73行）が日・時・分・秒・ミリ・マイクロのうち変換した値が0より大きい最初の単位を選び、どれも0以下ならナノ秒にする。値は `%.4g` を `Locale.ROOT` で書き（51〜55行）、単位は `ns`・`μs`・`ms`・`s`・`min`・`h`・`d`（75〜83行）である。したがって負のナノ秒は常に `ns` で、`%.4g` の指数表記になりうる。
+Values are defined in `KnownOpsInTimespanTimer.scala` lines 29 to 46. `elapsedTime = stopTime.get - startTime` (line 42), so before stop (`stopTime` is 0) it evaluates to `0 - startTime` (`startTime = System.nanoTime`, line 29). `avgDuration = (elapsedTime.toDouble / expectedOps).toLong` (line 44), and `opsPerSecond = expectedOps.toDouble / (elapsedTime.toDouble / 1_000_000_000)` (line 46). `PrettyDuration` (`PrettyDuration.scala` lines 42 to 61) calls `chooseUnit` (lines 63 to 73), picking the first unit among days, hours, minutes, seconds, milliseconds, and microseconds whose converted value is greater than 0, or nanoseconds if all are 0 or less. The number uses `%.4g` with `Locale.ROOT` (lines 51 to 55), and units are `ns`, `μs`, `ms`, `s`, `min`, `h`, `d` (lines 75 to 83). Negative nanoseconds therefore always use `ns` and may use `%.4g` scientific notation.
 
-原典で確かめた値（`.expected` の `=== timers`）:
+Values verified against upstream (`=== timers` in `.expected`):
 
-| 操作回数 | 経過（ns） | `time` | `ops/s` | `avg` |
+| Ops | Elapsed (ns) | `time` | `ops/s` | `avg` |
 |---:|---:|:---|:---|:---|
 | 10 | 1,234,567 | `1.235 ms` | `8100.01` | `123.5 μs` |
 | 10 | 0 | `0.000 ns` | `Infinity` | `0.000 ns` |
-| 10 | −123,456,789,012,345（未停止） | `-1.235e+14 ns` | `-0.00` | `-1.235e+13 ns` |
-| 0 | 1,000 | `1.000 μs` | `0.00` | `1.068e+05 d`（`avgDuration` が `Long.MaxValue`） |
+| 10 | −123,456,789,012,345 (unstopped) | `-1.235e+14 ns` | `-0.00` | `-1.235e+13 ns` |
+| 0 | 1,000 | `1.000 μs` | `0.00` | `1.068e+05 d` (`avgDuration` is `Long.MaxValue`) |
 | 0 | 0 | `0.000 ns` | `NaN` | `0.000 ns` |
-| 0 | −123,456,789,012,345 | `-1.235e+14 ns` | `-0.00` | 行は出ない。`avgDuration` が `Long.MinValue` になり、`.nanos` が `IllegalArgumentException` を投げる（`scala.concurrent.duration.FiniteDuration` は ±(2^63−1) ns まで） |
+| 0 | −123,456,789,012,345 | `-1.235e+14 ns` | `-0.00` | No line; `avgDuration` is `Long.MinValue` and `.nanos` throws `IllegalArgumentException` (`scala.concurrent.duration.FiniteDuration` range is ±(2^63−1) ns) |
 
-**`HdrHistogram`**（`PekkoConsoleReporter.scala` 138〜153行）: 9行。`count` と `median` は出さない（それがあるのは Codahale のヒストグラム用の `printHistogram`、89〜102行）。
+**`HdrHistogram`** (`PekkoConsoleReporter.scala` lines 138 to 153): 9 lines. `count` and `median` are not printed (those belong to `printHistogram` for Codahale histograms, lines 89 to 102).
 
 ```
-               min = {getMinValue を %d} {単位}
-               max = {getMaxValue を %d} {単位}
-              mean = {getMean を %2.2f} {単位}
-            stddev = {getStdDeviation を %2.2f}
-              75% <= {getValueAtPercentile(75.0) を %d} {単位}
-              95% <= {getValueAtPercentile(95.0) を %d} {単位}
-              98% <= {getValueAtPercentile(98.0) を %d} {単位}
-              99% <= {getValueAtPercentile(99.0) を %d} {単位}
-            99.9% <= {getValueAtPercentile(99.9) を %d} {単位}
+               min = {getMinValue as %d} {unit}
+               max = {getMaxValue as %d} {unit}
+              mean = {getMean as %2.2f} {unit}
+            stddev = {getStdDeviation as %2.2f}
+              75% <= {getValueAtPercentile(75.0) as %d} {unit}
+              95% <= {getValueAtPercentile(95.0) as %d} {unit}
+              98% <= {getValueAtPercentile(98.0) as %d} {unit}
+              99% <= {getValueAtPercentile(99.0) as %d} {unit}
+            99.9% <= {getValueAtPercentile(99.9) as %d} {unit}
 ```
 
-`stddev` だけ単位を付けない（144行）。`verbose` が `true` のときは、この9行の後ろに百分位の分布を続ける（151〜152行）。
+Only `stddev` omits the unit (line 144). When `verbose` is `true`, the percentile distribution follows these 9 lines (lines 151 to 152).
 
-**`AveragingGauge`**（`PekkoConsoleReporter.scala` 155〜157行）: `                avg = {getValue を %2.2f}`（`avg` の前に空白16）。
+**`AveragingGauge`** (`PekkoConsoleReporter.scala` lines 155 to 157): `                avg = {getValue as %2.2f}` (16 spaces before `avg`).
 
-#### 改行
+#### Line endings
 
-原典の行の終わりは、`%n`（`PekkoConsoleReporter.scala` 74〜157行の各行）と `println`（58・66・69・167行）であり、どちらも JVM の `line.separator`（Windows では CRLF、他では LF）である。百分位の分布だけは `AbstractHistogram.java` 1777・1789・1790・1825〜1831行の書式が `\n` を直に書くため、どのプラットフォームでも LF である。スクリプトは `-Dline.separator=$'\r\n'` で同じ報告を動かし、この混ざり方を確かめた（`.expected` の `=== crlf:` の節。CR を `<CR>` と書いている）。
+Upstream line endings use `%n` (`PekkoConsoleReporter.scala` lines 74 to 157) and `println` (lines 58, 66, 69, 167), both emitting JVM `line.separator` (CRLF on Windows, LF elsewhere). Only the percentile distribution hardcodes `\n` (`AbstractHistogram.java` lines 1777, 1789, 1790, 1825 to 1831), emitting LF on all platforms. The script ran the same report with `-Dline.separator=$'\r\n'` to confirm this mix (`=== crlf:` section in `.expected`, where CR is rendered as `<CR>`).
 
-Rust も同じにする。報告の行の区切りは `cfg(windows)` で `"\r\n"`、それ以外で `"\n"` とし、分布の表の行（見出し・空行・各行・`#[` の3行）は常に `"\n"` とする。CI の `windows-latest` で動くテストは、期待の文字列をこの区切りで組み立てる。
+Rust matches this. Report line separators use `"\r\n"` under `cfg(windows)` and `"\n"` elsewhere, while distribution table lines (header, blank line, data rows, and the 3 `#[` lines) always use `"\n"`. Tests on CI `windows-latest` build expected strings with these separators.
 
-#### 出力の例
+#### Output examples
 
-`.expected` から2つを抜き出す。どちらも報告の末尾には空行が2つ続く（ここでは省く）。
+Two examples excerpted from `.expected` (both end with 2 blank lines, omitted here).
 
-ゲージの種類と `AveragingGauge` の種類（`metrics-kit.avg-size` に 1, 2, 3, 4 を足した平均ゲージと、開数42・上限1024のファイルディスクリプタの3つ。`=== gauges: averaging gauge and file descriptors 42/1024`）。ゲージの見出しが `-- AveragingGauge` なのは、キー順の先頭が平均ゲージだからである。
+Gauge and `AveragingGauge` categories (`metrics-kit.avg-size` with 1, 2, 3, 4 added, plus the 3 file descriptor gauges with open 42 and max 1024; `=== gauges: averaging gauge and file descriptors 42/1024`). The gauge banner is `-- AveragingGauge` because the averaging gauge is first in key order.
 
 ```
 -- AveragingGauge --------------------------------------------------------------
@@ -374,7 +377,7 @@ Rust も同じにする。報告の行の区切りは `cfg(windows)` で `"\r\n"
                 avg = 2.50
 ```
 
-`HdrHistogram`（0〜4 を1回ずつ、最大 100,000,000、4桁、単位 `ns`、`verbose = true`。`=== HdrHistogram: 0..4, verbose`）。
+`HdrHistogram` (0 to 4 recorded once each, max 100,000,000, 4 significant digits, unit `ns`, `verbose = true`; `=== HdrHistogram: 0..4, verbose`).
 
 ```
 -- HdrHistogram ----------------------------------------------------------------
@@ -410,634 +413,632 @@ Rust も同じにする。報告の行の区切りは `cfg(windows)` で `"\r\n"
 #[Buckets =           13, SubBuckets     =        32768]
 ```
 
-#### キーの順序
+#### Key ordering
 
-- **標準のゲージはキー順である。** `ScheduledReporter.report()` が渡す `getGauges(filter)` は、`MetricRegistry.java` 533〜542行で `TreeMap` に入れて返す。順は `String.compareTo`、すなわち UTF-16 の符号単位の辞書順である。
-- **独自の3種類はキー順ではない。** `PekkoMetricRegistry.filterFor`（`MetricsKit.scala` 212〜216行）は `MetricRegistry.getMetrics`（`MetricRegistry.java` 606〜608行、`ConcurrentHashMap` を包んだ `Map`）をそのまま辿るため、ハッシュ表の並びになる。`.expected` の `=== averaging gauges` の `avg` の節は `b-tiny`・`a-empty`・`c-quarter`・`e-eighth`・`d-whole` の順で、キー順ではないことを確かめた。原典のテストも文書もこの順を約束していない。
+- **Standard gauges are sorted by key.** `getGauges(filter)` passed by `ScheduledReporter.report()` copies entries into a `TreeMap` (`MetricRegistry.java` lines 533 to 542). Order is `String.compareTo`, which is UTF-16 code unit lexicographical order.
+- **The 3 custom categories are not sorted by key.** `PekkoMetricRegistry.filterFor` (`MetricsKit.scala` lines 212 to 216) iterates `MetricRegistry.getMetrics` (`MetricRegistry.java` lines 606 to 608, a wrapper around `ConcurrentHashMap`), yielding hash-table order. In `.expected`, the `avg` section of `=== averaging gauges` came out as `b-tiny`, `a-empty`, `c-quarter`, `e-eighth`, `d-whole`, confirming it is not key-sorted. Neither upstream tests nor docs promise a specific order here.
 
-Rust では4つの種類のすべてをキー順に出す。オーナー指示（項目の並びはキー順）に従い、原典が約束していない順をキー順に確定させる選択であり、`pekko-semantics-first.md` の「許している範囲の中で選べる振る舞いを狭めることはずれにしない」に当たる。比較は UTF-16 の符号単位で行う。Rust の `BTreeMap` は UTF-8 のバイト順なので、U+10000 以上の文字と U+E000〜U+FFFF の文字が混ざると順が変わる（Java では U+1F600 が U+E000 より先、UTF-8 では逆。`.expected` の `=== key order` で確かめた）。そのため、種類に分けた後に UTF-16 の符号単位で並べ直す。
+Rust outputs all 4 categories in key order. Following the owner's instruction (entries ordered by key), narrowing an unspecified order to key order falls under `pekko-semantics-first.md`'s rule that narrowing allowed behavior is not a divergence. Comparison uses UTF-16 code units. Because Rust `BTreeMap` uses UTF-8 byte order, mixing characters above U+10000 with U+E000 to U+FFFF reverses order (in Java U+1F600 precedes U+E000; in UTF-8 it is reversed, confirmed by `=== key order` in `.expected`). Entries are therefore re-sorted by UTF-16 code units after grouping by category.
 
-#### 書式の規則
+#### Formatting rules
 
-| 書式 | 原典の結果 | Rust の作り方 |
+| Format | Upstream result | Rust implementation |
 |:---|:---|:---|
-| `%d` | 10進、桁区切りなし | `i64`・`u64` の `Display` |
-| `%s` の `Double` | `Double.toString`：`1e-3 <= abs(v) < 1e7` は小数、外は `1.0E-4` のような指数表記、整数値にも `.0`、`NaN`・`Infinity`・`-Infinity` | 同じ規則の関数を testkit に置く。最短の桁は Rust のもの（下の違いの表の2行目） |
-| `%2.2f`・`%12.4f`・`%2.12f`・`%14.2f` | `Double.toString` の最短桁を HALF_UP で丸める（`0.125` は `0.13`、`1.125` は `1.13`）。負は `-` を付け、`-0.0` と負の小さい値は `-0.00`。`NaN`・`Infinity`・`-Infinity` はその綴り。幅は右寄せ | 最短桁を HALF_UP で丸める関数を1つ置き、幅は右寄せで埋める。Rust の `{:.2}` は2進の正確な値を偶数丸めする（`0.125` が `0.12`）ので使わない |
-| `%.4g`（`PrettyDuration`） | 最短桁を HALF_UP で4桁に丸め、丸めた後の指数が −4 以上 4 未満なら小数、外なら `1.235e+14` の形。負は `-` を付ける | 正のナノ秒は `fraktor_actor::kernel::pretty_duration::PrettyDurationInput::Finite(..).pretty()` を使う（同じ規則）。0以下は `fraktor-actor` の `pretty_duration_format::format_g`（`pub(crate)` で非負だけを受ける）と同じ作りの関数を testkit に置き、負の値は `-` と絶対値の書式で書く。単位は常に `ns` |
-| `Locale` | `PekkoConsoleReporter.scala` の `"...".format` は JVM の既定のロケール、分布は `Locale.US`（`AbstractHistogram.java` 1796・1802・1824〜1831行）、`PrettyDuration` は `Locale.ROOT` | 常に `.`（下の違いの表の3行目） |
+| `%d` | Decimal, no grouping separators | `Display` for `i64` and `u64` |
+| `%s` for `Double` | `Double.toString`: decimal for `1e-3 <= abs(v) < 1e7`, scientific notation such as `1.0E-4` outside that range, `.0` on whole numbers, `NaN`, `Infinity`, `-Infinity` | Dedicated function in testkit with the same rules; shortest digits use Rust's algorithm (row 1 of the differences table below) |
+| `%2.2f`, `%12.4f`, `%2.12f`, `%14.2f` | Rounds `Double.toString` shortest digits with HALF_UP (`0.125` becomes `0.13`, `1.125` becomes `1.13`); negative gets `-`, `-0.0` and small negatives become `-0.00`; `NaN`, `Infinity`, `-Infinity` keep those spellings; right-aligned width | Single function rounding shortest digits with HALF_UP and right-aligning to width; do not use Rust `{:.2}`, which rounds exact binary values to even (`0.125` becomes `0.12`) |
+| `%.4g` (`PrettyDuration`) | Rounds shortest digits with HALF_UP to 4 significant digits; decimal if rounded exponent is in [-4, 4), otherwise `1.235e+14`; negative gets `-` | Positive nanoseconds use `fraktor_actor::kernel::pretty_duration::PrettyDurationInput::Finite(..).pretty()` (same rules); 0 and negative use a testkit function matching `fraktor-actor`'s `pretty_duration_format::format_g` (which is `pub(crate)` and non-negative only), formatting negatives as `-` plus absolute value with unit `ns` |
+| `Locale` | `"...".format` in `PekkoConsoleReporter.scala` uses JVM default locale; distribution uses `Locale.US` (`AbstractHistogram.java` lines 1796, 1802, 1824 to 1831); `PrettyDuration` uses `Locale.ROOT` | Always `.` (row 2 of the differences table below) |
 
-#### ヒストグラムの値の求め方
+#### Computing histogram values
 
-- **百分位の9行。** `getValueAtPercentile`（`AbstractHistogram.java` 1432〜1454行）は、要求百分位を1ulp下げ（1435〜1436行）、`ceil(p × 全件数 / 100)`（1439〜1440行、1未満は1、1442行）を数え、累積件数がそれ**以上**になった最初の添字の値を返す（1446行の `>=`）。`p` が0なら階級の下端（`lowestEquivalentValue`）、それ以外は上端（`highestEquivalentValue`）である（1448〜1450行）。0〜4 の5件で 75% は、`ceil(3.75)` = 4 件目の値 3 になる。
-  - **順位の式（原典の計算の順のまま写す）。** 原典は次の3つの段で数える。Rust もこの順のとおりに計算する。
-    1. 1436行：`requestedPercentile = Math.min(Math.max(Math.nextAfter(percentile, Double.NEGATIVE_INFINITY), 0.0D), 100.0D)`。1 ulp 下げてから、0〜100 に収める。
-    2. 1439〜1440行：`(long) Math.ceil((requestedPercentile * getTotalCount()) / 100.0D)`。百分位に全件数を**掛けてから** 100 で**割り**、切り上げる。
-    3. 1442行：1 未満は 1 にする。
-  - Rust の対応は `f64::next_down`（1 ulp 下げ。`Math.nextAfter(x, NEGATIVE_INFINITY)` と同じ）、`clamp(0.0, 100.0)`、`(p * total as f64) / 100.0` の `ceil`、`max(1.0)` である。`(p / 100.0) * total` のように割ってから掛ける順にしない。
-  - ff00fe4 の本番（`console_reporter.rs` 318行（ff00fe4））は `((percentile / 100.0) * self.total as f64).ceil().max(1.0)` で、1 ulp の補正が無く、計算の順も逆である。原典と違う値が出る。
-    - 例：値 1 を999件と値 2 を1件入れると、原典は `99.9% <= 1 ns`、本番は `99.9% <= 2 ns` を出す。
-  - **どの形が原典とずれるか。** 全件数 n を動かし（いまの本番の形は 1〜10^6、ほかの2つの形は 1〜10^8）、報告に出る5つの百分位（75・95・98・99・99.9）について、Python で3つの形を原典の式と比べた（2026-11-28）。
-    - いまの本番の形 `ceil((p / 100) × n)`：99.9 で 991 件ずれる（n = 1000・2000・3000……）。
-    - 順だけ直して 1 ulp を下げない形 `ceil((p × n) / 100)`：99.9 で 4198 件ずれる（最初は n = 41000。原典の順位 40959 に対し 40960）。
-    - 1 ulp を下げて順を直さない形 `ceil((nextAfter(p) / 100) × n)`：ずれは 0 件。そのため、この形と原典の違いはテストでは捕まえられない。順は、テストではなく上の式で決める。
-    - どの形も、75・95・98・99 のずれは 0 件だった。
-    - 捕まえる入力は §15 の R24（n = 1000）と R25（n = 41000）である。
-- **原典と同じ振る舞い（直さない）。一つの値の件数が 2^53 前後になると、詳細表示の分布の表が終わらない。** 原典と同じ所で止まるので、原典とのずれではない（PR #354 のレビューのスレッド PRRT_kwDOVqFd6869BW72 への答え。直さないのは運用担当の決め、2026-11-28）。
-  - HdrHistogram 2.2.2 の `PercentileIterator` では、次の百分位を `percentileLevelToIterateTo += 100.0 / percentileReportingTicks` で進める（`PercentileIterator.java` 78〜82行）。100 のすぐ手前では、この足す量が `double` の刻みより小さくなるので、百分位が進まなくなる。
-  - 一方、累積の百分率 `(100.0 * totalCountToCurrentIndex) / arrayTotalCount`（89行）は 100.0 に丸まる。そのため、90行の `>=` は同じ添字で真のままになり、同じ行が出続ける。
-  - レビューの読み手が、有効数字4で `updateWithCount(1, 2^53)` と `update(2)` を入れた入力で確かめた。原典の JVM（`PekkoConsoleReporter` 経由）は 20 秒で終わらず、百分位は 99.99999999999996 で止まった。fraktor（ff00fe4）も同じ百分位の行を繰り返した。詳細表示なしなら、どちらも終わる。
-  - 有限で終わらせると原典に無い振る舞いになる。入れるときは、issue を立てて `docs/pekko-differences.md` に足してから設計する。
-- **`mean` と `stddev`。** `getMean`（1385〜1397行）は各階級の中点（`medianEquivalentValue`）× 件数の和を全件数で割る。`getStdDeviation`（1404〜1418行）は同じ中点からの偏差の二乗 × 件数の和を全件数で割った平方根である。どちらも全件数0では0。
-- **分布の表。** 見出しは `%12s %14s %10s %14s\n\n`（1777行）、行は `%12.{桁}f %2.12f %10d %14.2f\n`、100%の行は `%12.{桁}f %2.12f %10d\n`（1789〜1790行）、末尾の3行は 1824〜1832行である。`{桁}` は有効数字の桁数。
-  - 末尾の3行の書式は次のとおりである。`Mean`・`StdDeviation`・`Max` の小数の桁も、データの行と同じく有効数字の桁数である。4 に決め打ちしない。
-    - 1824〜1827行：`#[Mean    = %12.{桁}f, StdDeviation   = %12.{桁}f]\n`
-    - 1828〜1830行：`#[Max     = %12.{桁}f, Total count    = %12d]\n`
-    - 1831〜1832行：`#[Buckets = %12d, SubBuckets     = %12d]\n`
-  - `{桁}` が0なら、Java の `%12.0f` は小数点を出さない（HALF_UP で整数に丸める）。たとえば 384.1667 は `         384` になる。
-  - 有効数字5で値が大きいと、幅 12 をはみ出す（例：`#[Max     = 1000003.00000`）。原典も同じようにはみ出すので、そのまま写す。
-  - 原典を動かして得た例は `.expected` の `=== HdrHistogram: 5 significant digits, verbose` と `=== HdrHistogram: 0 significant digits, verbose` の節にある。
-  - ff00fe4 の本番（`console_reporter.rs` 376〜379行（ff00fe4））は、`Mean`・`StdDeviation`・`Max` を `format_fixed(.., 4, 12)` で4桁に決め打ちしているので、有効数字が4以外のときは原典と違う。データの行は既に `snapshot.sigfig()` の桁で書いている。各行の値は `valueIteratedTo / 1.0`（1797行）、百分位は `percentileLevelIteratedTo / 100`（1798行）、累積件数（1799行）、`1/(1 − 百分位/100)`（1800行）である。
-- **分布の刻み。** `PercentileIterator.java` の刻みは、`percentileLevelToIterateTo` に `100 / (5 × 2^(floor(log2(100 / (100 − 現在の百分位))) + 1))` を足して進む（78〜82行）。各値の添字で、`100 × 累積件数 / 全件数 >= 次の百分位` であれば（`PercentileIterator.java` 86〜91行。件数0の添字は飛ばす）その添字の値の上端（`AbstractHistogramIterator.java` 133〜135行）で行を出し、同じ添字のまま次の百分位を試す（`AbstractHistogramIterator.java` 75〜98行）。全件数を数え終えた後に、同じ値で百分位100の行をもう1つ出して止まる（`PercentileIterator.java` 50〜58行）。
+- **The 9 percentile lines.** `getValueAtPercentile` (`AbstractHistogram.java` lines 1432 to 1454) steps the requested percentile down by 1 ulp (lines 1435 to 1436), computes `ceil(p × totalCount / 100)` (lines 1439 to 1440, clamped to at least 1 at line 1442), and returns the value at the first index whose cumulative count is **greater than or equal to** that rank (`>=` at line 1446). When `p` is 0 it returns `lowestEquivalentValue`, otherwise `highestEquivalentValue` (lines 1448 to 1450). For the 5 values 0 to 4, 75% gives `ceil(3.75) = 4`th value, which is 3.
+  - **Rank formula (matching upstream evaluation order).** Upstream computes the rank in 3 steps, and Rust follows the same order:
+    1. Line 1436: `requestedPercentile = Math.min(Math.max(Math.nextAfter(percentile, Double.NEGATIVE_INFINITY), 0.0D), 100.0D)`. Step down 1 ulp, then clamp to 0..100.
+    2. Lines 1439 to 1440: `(long) Math.ceil((requestedPercentile * getTotalCount()) / 100.0D)`. **Multiply** percentile by total count first, then **divide** by 100, then take `ceil`.
+    3. Line 1442: clamp values below 1 to 1.
+  - In Rust this is `f64::next_down` (1 ulp down, matching `Math.nextAfter(x, NEGATIVE_INFINITY)`), `clamp(0.0, 100.0)`, `((p * total as f64) / 100.0).ceil().max(1.0)`. Do not divide before multiplying (`(p / 100.0) * total`).
+  - Production code at ff00fe4 (`console_reporter.rs` line 318 (ff00fe4)) used `((percentile / 100.0) * self.total as f64).ceil().max(1.0)`, missing the 1 ulp step and reversing the order, which disagrees with upstream.
+    - Example: with 999 counts of value 1 and 1 count of value 2, upstream prints `99.9% <= 1 ns`, while ff00fe4 printed `99.9% <= 2 ns`.
+  - **Which formulas diverge from upstream.** Sweeping total count `n` in Python (1 to 10^6 for the ff00fe4 form, 1 to 10^8 for the other two) across all 5 reported percentiles (75, 95, 98, 99, 99.9) on 2026-11-28 showed:
+    - Current ff00fe4 form `ceil((p / 100) × n)`: 991 mismatches at 99.9% (`n = 1000, 2000, 3000, ...`).
+    - Fixed order without 1 ulp step `ceil((p × n) / 100)`: 4198 mismatches at 99.9% (first at `n = 41000`: upstream rank 40959 vs 40960).
+    - 1 ulp step with reversed order `ceil((nextAfter(p) / 100) × n)`: 0 mismatches, so tests cannot distinguish it from upstream; evaluation order is fixed by the formula above rather than tests.
+    - All forms had 0 mismatches at 75, 95, 98, and 99.
+    - Inputs that catch these bugs are R24 (`n = 1000`) and R25 (`n = 41000`) in §15.
+- **Upstream-matching behavior (not fixed): when a single value's count nears 2^53, the verbose distribution table does not terminate.** Because upstream hangs at the same point, this is not a divergence (answer to PR #354 review thread PRRT_kwDOVqFd6869BW72; decision not to fix made by operations, 2026-11-28).
+  - In HdrHistogram 2.2.2 `PercentileIterator`, the next percentile advances via `percentileLevelToIterateTo += 100.0 / percentileReportingTicks` (`PercentileIterator.java` lines 78 to 82). Just below 100, the increment falls below 1 ulp of `double`, so the percentile stops advancing.
+  - Meanwhile, cumulative percentage `(100.0 * totalCountToCurrentIndex) / arrayTotalCount` (line 89) rounds to 100.0, keeping `>=` at line 90 true on the same index and emitting the same row forever.
+  - A reviewer verified this with sigfig 4, `updateWithCount(1, 2^53)`, and `update(2)`: upstream JVM via `PekkoConsoleReporter` did not finish within 20 seconds, stuck at percentile 99.99999999999996, and fraktor (ff00fe4) repeated the same row. Non-verbose reporting finishes in both.
+  - Forcing finite termination would introduce non-upstream behavior; if ever added, it must be opened as a separate issue and recorded in `docs/pekko-differences.md` before design.
+- **`mean` and `stddev`.** `getMean` (lines 1385 to 1397) sums each bucket's midpoint (`medianEquivalentValue`) times its count, divided by total count. `getStdDeviation` (lines 1404 to 1418) is the square root of the sum of squared deviations from the mean times count, divided by total count. Both return 0 when total count is 0.
+- **Distribution table.** Header format is `%12s %14s %10s %14s\n\n` (line 1777); data rows are `%12.{sigfig}f %2.12f %10d %14.2f\n`; the 100% row is `%12.{sigfig}f %2.12f %10d\n` (lines 1789 to 1790); footer lines are lines 1824 to 1832. `{sigfig}` is the number of significant value digits.
+  - Footer line formats use `{sigfig}` decimal places for `Mean`, `StdDeviation`, and `Max`, just like data rows (never hardcoded to 4):
+    - Lines 1824 to 1827: `#[Mean    = %12.{sigfig}f, StdDeviation   = %12.{sigfig}f]\n`
+    - Lines 1828 to 1830: `#[Max     = %12.{sigfig}f, Total count    = %12d]\n`
+    - Lines 1831 to 1832: `#[Buckets = %12d, SubBuckets     = %12d]\n`
+  - When `{sigfig}` is 0, Java `%12.0f` prints no decimal point (HALF_UP integer rounding). For example, 384.1667 becomes `         384`.
+  - With 5 significant digits and large values, output overflows width 12 (for example, `#[Max     = 1000003.00000`). Upstream overflows identically, so we keep it as-is.
+  - Examples verified against upstream live in `.expected` under `=== HdrHistogram: 5 significant digits, verbose` and `=== HdrHistogram: 0 significant digits, verbose`.
+  - Production code at ff00fe4 (`console_reporter.rs` lines 376 to 379 (ff00fe4)) hardcoded `format_fixed(.., 4, 12)` for `Mean`, `StdDeviation`, and `Max`, diverging from upstream whenever sigfig is not 4 (data rows already used `snapshot.sigfig()`). Each row outputs `valueIteratedTo / 1.0` (line 1797), `percentileLevelIteratedTo / 100` (line 1798), cumulative count (line 1799), and `1/(1 - percentile/100)` (line 1800).
+- **Distribution step progression.** `PercentileIterator.java` advances `percentileLevelToIterateTo` by `100 / (5 × 2^(floor(log2(100 / (100 - currentPercentile))) + 1))` (lines 78 to 82). At each non-zero index, while `100 × cumulativeCount / totalCount >= nextPercentile` (`PercentileIterator.java` lines 86 to 91; zero-count indices are skipped), it emits a row with that index's upper equivalent value (`AbstractHistogramIterator.java` lines 133 to 135) and tests the next percentile on the same index (`AbstractHistogramIterator.java` lines 75 to 98). After counting all entries, it emits one final 100% row with the same value and stops (`PercentileIterator.java` lines 50 to 58).
 
-Rust の `hdrhistogram` 7.6.0 の `iter_quantiles(5)` は、この刻みと値が原典と一致しない。0〜4 の5件で実測すると、クレートは14行、原典は15行であり、百分位 0.6 の行（原典は値2・累積3、クレートは値3・累積4）、0.8 の行（原典は値3・累積4、クレートは値4・累積5）が違い、原典の 0.825 の行がクレートには無い。そのため分布はクレートの `iter_quantiles` を使わず、`iter_recorded()` の（値、件数）の列から上の規則で組み立てる。`value_at_percentile` も使わず同じ累積から求め、`mean` と `stddev` も上の式で求める。
+Rust `hdrhistogram` 7.6.0's `iter_quantiles(5)` does not match upstream steps or values. Measured on 0 to 4 (5 values), the crate emits 14 rows vs upstream's 15: percentile 0.6 differs (upstream value 2, count 3; crate value 3, count 4), percentile 0.8 differs (upstream value 3, count 4; crate value 4, count 5), and upstream's 0.825 row is missing. Therefore, we do not use `iter_quantiles` or `value_at_percentile`; we construct the distribution, percentiles, mean, and stddev from `iter_recorded()` using the upstream rules above.
 
-`iter_recorded()` の1歩は、件数が0でない1つの添字である。各歩の `IterationValue` から次の2つだけを使う（hdrhistogram 7.6.0 の `src/iterators/mod.rs`）。
+Each step of `iter_recorded()` visits one non-zero index. We use only two methods from `IterationValue` (`hdrhistogram` 7.6.0 `src/iterators/mod.rs`):
 
-- **値** は `value_iterated_to()`（114行）である。`iter_recorded()` では、その添字の値の階級の上端（`highest_equivalent(value_for(index))`、226〜228行）になる。原典の `AbstractHistogramIterator` の `valueIteratedTo` と同じく上端である。百分位の9行と分布の表の値には、これをそのまま使う。`mean` と `stddev` には、この値から `median_equivalent(...)` で中点を取って使う（原典 `getMean` 1385〜1397行の `medianEquivalentValue`）。
-- **件数** は `count_at_value()`（137行）、すなわちその添字の件数である。分布の表の `TotalCount` と百分位の判定は、これを先頭から足した累積の件数を使う。`count_since_last_iteration()`（142行）は使わない。
+- **Value:** `value_iterated_to()` (line 114), which returns the bucket upper equivalent value (`highest_equivalent(value_for(index))`, lines 226 to 228), matching upstream `AbstractHistogramIterator`'s `valueIteratedTo`. Use this directly for the 9 percentile lines and distribution rows. For `mean` and `stddev`, take `median_equivalent(...)` from this value (matching upstream `getMean` lines 1385 to 1397 `medianEquivalentValue`).
+- **Count:** `count_at_value()` (line 137), the count at that index. Distribution `TotalCount` and percentile checks accumulate this from the start. Do not use `count_since_last_iteration()` (line 142).
 
-原典は `getData` でヒストグラムを複製してから読む（`HdrHistogram.scala` 58行）。Rust も同じにし、`Mutex` の中では `hdrhistogram::Histogram` を複製するだけにして、読み取りと出力は複製の上で行う。そのため `HdrHistogram` に非公開の `with_snapshot`（複製を渡して閉包を呼ぶ）を置き、いまの `report_values` と `PERCENTILES`（`crates/fraktor-testkit/src/metrics_kit/hdr_histogram.rs` 27行、165〜173行（ed9fba5））は置き換える。`min`・`max`・`unit`・`count` の公開メソッドはそのまま残す。
+Upstream clones the histogram in `getData` before reading (`HdrHistogram.scala` line 58). Rust does the same: clone `hdrhistogram::Histogram` inside the `Mutex` and perform all reading and formatting on the clone. We add a private `with_snapshot` helper on `HdrHistogram` (passing the clone to a closure) and replace the existing `report_values` and `PERCENTILES` (`crates/fraktor-testkit/src/metrics_kit/hdr_histogram.rs` line 27, lines 165 to 173 (ed9fba5)). Public methods `min`, `max`, `unit`, and `count` stay unchanged.
 
-#### 未停止のタイマー（問い2の決定）
+#### Unstopped timers (decision on question 2)
 
-公開 API とコンソールは #337 で同じ符号付き経過値と計算式を使う。タイマーが停止するまで、経過値は構築時に決まった値を保つ。
+Public APIs and console reporting share the same signed elapsed value and formulas as of #337. Until a timer stops, its elapsed value stays fixed at the value determined at construction.
 
-- **開始時刻の読み。** 原典の `startTime` は `System.nanoTime` の値であり、その起点は Java の契約で「固定だが任意」である。Rust の `Instant` は数値を取り出せないため、`KnownOpsInTimespanTimer` に構築時の `SystemTime::now()` の `UNIX_EPOCH` からのナノ秒（`i64`）を非公開で持たせ、未停止の報告の `elapsedTime` を `0 - その値` とする。`duration_since(UNIX_EPOCH)` の `as_nanos()` は `u128` なので、`i64` へは `i64::try_from(..).unwrap_or(i64::MAX)` で飽和させる（`as i64` は上位を切り捨てて負や小さい値になるので使わない）。`UNIX_EPOCH` より前の時計（`duration_since` が `Err`）は0とする。`i64::MAX` ナノ秒は 2262-04-11 に当たるので、飽和はそれ以降に起きる。2026年の値は約 1.8×10^18 であり、`time = -1.8xxe+18 ns`、`ops/s = -0.00`、操作回数が10なら `avg = -1.8xxe+17 ns` になる。指数が18になるのは、値が 10^18（2001-09-09）以上で飽和の前（2262-04-11）までの間である。数字は原典でも機械の時計で変わるので、テストは構築の前後に読んだ時計から期待の範囲を決める（§15 の R13）。
-- **停止後の経過。** 単調時計 `Instant` の差を ns に換算し、先に `i64::MAX` に飽和させてから平均・処理率を計算する。原典の Long 減算は上限で折り返すため、上限を超えると符号も異なる。
-- **`avg` が `i64::MIN` になる場合**（負の経過で操作回数0の場合など。経過が −MAX で1件、または MAX で −1件でも f64 の丸めで MIN になる）。原典は `IllegalArgumentException` で報告が止まる（上の表の最後の行）。Rust は `ops/s` の行まで書いてから `ConsoleReporter::report` が `Err`（`io::ErrorKind::InvalidInput`）を返す。`as i64` の変換は Java の `toLong` と同じく飽和し、`NaN` は0になる。
-- **採取の単位。** 各 getter は呼び出しごとに経過値を一度読む。並行する停止を挟む複数の getter は別の状態を読みうる。一方、同一報告内の同じタイマーの各行は一組の件数・経過値から計算する。Pekko は行ごとに getter を呼ぶ。
+- **Reading start time.** Upstream `startTime` is `System.nanoTime`, whose origin is fixed but arbitrary by Java's contract. Because Rust `Instant` does not expose a numeric timestamp, `KnownOpsInTimespanTimer` stores a private `i64` count of nanoseconds since `UNIX_EPOCH` from `SystemTime::now()` at construction, and unstopped `elapsedTime` is `0 - that_value`. Because `duration_since(UNIX_EPOCH)` returns `u128` for `as_nanos()`, convert to `i64` with `i64::try_from(..).unwrap_or(i64::MAX)` (do not use `as i64`, which truncates high bits into negative or small values). Clocks before `UNIX_EPOCH` (`duration_since` returning `Err`) use 0. `i64::MAX` nanoseconds corresponds to 2262-04-11, so saturation only occurs after that date. In 2026, the value is around 1.8×10^18, giving `time = -1.8xxe+18 ns`, `ops/s = -0.00`, and for 10 ops `avg = -1.8xxe+17 ns`. Exponent 18 holds between 10^18 (2001-09-09) and saturation (2262-04-11). Because digits depend on the machine clock upstream too, tests bound expected values from clock readings taken before and after construction (§15 R13).
+- **Elapsed time after stop.** Convert the monotonic `Instant` difference to nanoseconds, saturate to `i64::MAX` first, and then compute average and throughput. Upstream `Long` subtraction wraps on overflow, so signs can differ above the limit.
+- **When `avg` is `i64::MIN`** (for example, negative elapsed with 0 ops, or elapsed `-MAX` with 1 op, or `MAX` with -1 op due to `f64` rounding). Upstream aborts reporting with `IllegalArgumentException` (last row of the timer table above). Rust writes through the `ops/s` line and then returns `Err` (`io::ErrorKind::InvalidInput`) from `ConsoleReporter::report`. `as i64` saturates like Java `toLong`, and `NaN` becomes 0.
+- **Sampling unit.** Each getter reads the elapsed value once per call, so multiple getter calls across a concurrent stop can observe different states. Within a single report, all lines for the same timer are computed from one `(count, elapsed)` pair, whereas Pekko calls each getter per line.
 
-#### 非 unix のファイルディスクリプタ
+#### Non-unix file descriptors
 
-原典の開数と上限のゲージは、`UnixOperatingSystemMXBean` のメソッドハンドルを `(Object)Object` の形に変えて呼ぶ（`FileDescriptorMetricSet.scala` 48〜53行、61〜63行）。`com.sun.management.UnixOperatingSystemMXBean` は Windows の JVM でもクラスとして存在するため `findVirtual` は成功する。Windows の OS Bean はこのインタフェースを実装しないため、`invokeExact` の引数の型変換で `ClassCastException` が投げられる。スクリプトで、`UnixOperatingSystemMXBean` を実装しない Bean を渡して確かめた（`.expected` の `=== gauges: file descriptors on a non-unix bean`）。報告は見出しと先頭の項目のキーの行まで出て、`getValue` の例外が `report` から外へ出る。比率のゲージは `FileDescriptorRatioGauge.java` 43〜47行で `NaN` を返すので、比率だけなら `value = NaN` が出る（`=== gauges: the ratio alone on a non-unix bean`）。原典の `FileDescriptorMetricSetSpec.scala` 31〜32行も、Bean が `UnixOperatingSystemMXBean` でなければ値の検査を `cancel` する。
+Upstream open and max gauges invoke `UnixOperatingSystemMXBean` method handles adapted to `(Object)Object` (`FileDescriptorMetricSet.scala` lines 48 to 53 and 61 to 63). Because `com.sun.management.UnixOperatingSystemMXBean` exists as a class on Windows JVMs too, `findVirtual` succeeds, but the Windows OS bean does not implement it, so `invokeExact` throws `ClassCastException` on argument conversion. We verified this in the script by passing a bean that does not implement `UnixOperatingSystemMXBean` (`=== gauges: file descriptors on a non-unix bean` in `.expected`): the report prints the banner and the first entry's key line, and then the exception from `getValue` propagates out of `report`. The ratio gauge returns `NaN` (`FileDescriptorRatioGauge.java` lines 43 to 47), so reporting only ratio prints `value = NaN` (`=== gauges: the ratio alone on a non-unix bean`). Upstream `FileDescriptorMetricSetSpec.scala` lines 31 to 32 also calls `cancel` when the bean is not `UnixOperatingSystemMXBean`.
 
-Rust は報告をこれに合わせる。開数と上限の読みが無い（非 unix）とき、そのゲージの値の行は書かず、`ConsoleReporter::report` は `Err`（`io::ErrorKind::Unsupported`）を返す。それまでに書いた見出しとキーの行はそのまま残る。比率の読みは非 unix でも `NaN` であり、比率の項目まで書き進んだとき（比率だけを報告するとき）は `value = NaN` と書く。3つがそろっているときは、キー順の先頭の上限（`...-max`）で止まるので、比率の行は出ない（`.expected` 39〜42行、§15 の R6）。
+Rust matches this reporting behavior. When open or max reading is unavailable (non-unix), no value line is written and `ConsoleReporter::report` returns `Err` (`io::ErrorKind::Unsupported`), leaving the already-written banner and key line in the output. Ratio still reads as `NaN` on non-unix and writes `value = NaN` if reporting reaches the ratio entry (when reporting ratio alone). When all 3 gauges are registered, reporting stops at the first key (`...-max`), so the ratio line is not written (`.expected` lines 39 to 42, §15 R6).
 
-#338 の差は PR #528 で解消した。公開ゲージは非 Unix の開数・上限の取得失敗を `Err(Unsupported)` で返す。手動の `report_metrics()` もこの失敗で報告が止まれば同じエラーを返す（§2「報告の失敗の扱い」）。
+The #338 gap was resolved in PR #528: public gauges return `Err(Unsupported)` for non-unix open/max failures, and manual `report_metrics()` returns that same error if reporting stops on it (§2 "Handling report failures").
 
-#### 報告の作りと、確かめる口
+#### Report architecture and test seams
 
-報告を「読む」と「書く」の2段に分ける。
+Reporting is split into two stages: "read" and "write".
 
-1. **読む。** `ConsoleReporter::report` は、受け取った写像の各項目から、印字に要る値だけを持つ非公開の読み（次の形）を作る。計測値を読むためのロック、OS、時計へのアクセスはこの段で行う。ヒストグラムは `with_snapshot` の複製を持つ。ファイルディスクリプタの取得に失敗した場合は、見出し名と元のエラーを保持する。
-2. **書く。** 読みの列と `verbose` と行の区切りだけを受ける非公開の関数が、種類に分け、UTF-16 の順に並べ、見出しと行を書く。取得失敗に達したら、該当キーの行を書き終えた時点で元のエラーを一度だけ取り出す。値と後続の行は書かず、flush にも進まない。先に書き込みが失敗すれば、そのエラーで報告が止まる。
+1. **Read.** `ConsoleReporter::report` converts each map entry into a private reading (shown below) containing only values needed for printing. All locks, OS calls, and clock reads happen here. Histograms hold a `with_snapshot` clone. If reading a file descriptor fails, the reading retains the banner name and original error.
+2. **Write.** A private function taking only the slice of readings, `verbose`, and line separator groups entries by category, sorts by UTF-16 order, and writes banners and lines. Upon reaching a failed reading, after writing its key line it takes the original error once and returns it without writing the value line, subsequent lines, or flushing. If an earlier write fails, reporting stops with that write error.
 
 ```rust
-// 非公開（pub(crate) 以下）。名前と置き場所は実装の担当が syn-check の決まりに従って決める。
+// Private (pub(crate) or narrower). Names and locations follow syn-check rules.
 enum MetricReading {
-  AveragingGauge { value: f64 },                           // 見出し AveragingGauge
+  AveragingGauge { value: f64 },                           // banner AveragingGauge
   FileDescriptor(FileDescriptorReading),
-  KnownOpsInTimespanTimer { ops: i64, elapsed_nanos: i64 }, // 未停止は 0 - 開始時刻の読み
+  KnownOpsInTimespanTimer { ops: i64, elapsed_nanos: i64 }, // unstopped: 0 - start reading
   HdrHistogram { snapshot: hdrhistogram::Histogram<u64>, unit: String },
 }
 enum FileDescriptorReading {
-  Open(Option<u64>),   // 見出し FileDescriptorMetricSet$$anon$1。テストでは None で非 Unix 相当を作れる
-  Max(Option<u64>),    // 見出し FileDescriptorMetricSet$$anon$2
-  Ratio(f64),          // 見出し FileDescriptorRatioGauge
+  Open(Option<u64>),   // banner FileDescriptorMetricSet$$anon$1; tests pass None for non-unix
+  Max(Option<u64>),    // banner FileDescriptorMetricSet$$anon$2
+  Ratio(f64),          // banner FileDescriptorRatioGauge
   Failed { banner_name: &'static str, error: std::sync::Mutex<Option<io::Error>> },
 }
 fn render(readings: &[(String, MetricReading)], verbose: bool, line_separator: &str,
   output: &mut dyn Write) -> io::Result<()>;
 ```
 
-これに伴い、`FileDescriptorGauge` に種類と値を返す非公開の口（例: `pub(crate) fn reading(&self) -> FileDescriptorReading`）を足す。タイマーの報告には公開の `elapsed()` で採取した符号付きナノ秒を使う。`FileDescriptorKind`（`file_descriptor_gauge.rs` 21〜25行（ed9fba5））と `Metric::FileDescriptorGauge` の公開の形は変えない。
+Accordingly, `FileDescriptorGauge` gains a private method returning its kind and reading (for example, `pub(crate) fn reading(&self) -> FileDescriptorReading`). Timer reporting uses signed nanoseconds sampled via public `elapsed()`. The public shapes of `FileDescriptorKind` (`file_descriptor_gauge.rs` lines 21 to 25 (ed9fba5)) and `Metric::FileDescriptorGauge` do not change.
 
-確かめる口は2つになる。
+There are two test seams:
 
-- **単体テスト**（`console_reporter.rs` に `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` を置く、このクレートの慣例の形）は、読みを手で作って `render` を呼ぶ。ファイルディスクリプタの値（42・1024・0.041015625、非 unix の `None`）とタイマーの経過時間（0、1,234,567、負の値）を注入でき、期待の文字列を完全一致で比べられる。区切りも `"\n"` と `"\r\n"` の両方を渡せる。
-- **結合テスト**（`crates/fraktor-testkit/tests/` の新しいファイル）は、公開の `ConsoleReporter::new(verbose)` と `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>`（`console_reporter.rs` 38・49行（ed9fba5））と `Vec<u8>` で動かす。値が入力で決まる `AveragingGauge` と `HdrHistogram` は完全一致で比べる。OS と時計を読む項目は、テストが同じ値を自分で読んで期待を決める。ファイルディスクリプタの上限はテストが読んだ `getrlimit` の soft と完全一致、開数と比率は形で比べる（R6w）。止めたタイマーの `time` と `avg` は公開の `elapsed()`・`avg_duration_nanos()` から `PrettyDurationInput` で作った文字列と完全一致、`ops/s` は形と差で比べる（R14）。止めていないタイマーは、構築の前後に読んだ時計から決めた範囲で比べる（R13）。
+- **Unit tests** (`#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` in `console_reporter.rs`, following crate convention) construct readings directly and call `render`. This injects file descriptor values (42, 1024, 0.041015625, non-unix `None`), timer elapsed values (0, 1,234,567, negatives), and both `"\n"` and `"\r\n"` separators for exact string comparison.
+- **Integration tests** (a new file under `crates/fraktor-testkit/tests/`) run public `ConsoleReporter::new(verbose)` and `report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>` (`console_reporter.rs` lines 38 and 49 (ed9fba5)) into a `Vec<u8>`. Deterministic `AveragingGauge` and `HdrHistogram` outputs are compared for exact equality. OS- and clock-dependent entries compute expectations from the test's own readings: file descriptor max matches `getrlimit` soft exactly while open and ratio match format patterns (R6w); stopped timer `time` and `avg` match `PrettyDurationInput` strings built from public `elapsed()` and `avg_duration_nanos()` while `ops/s` checks format and tolerance (R14); unstopped timers check ranges from clocks read before and after construction (R13).
 
-`with_output` は `MetricsKit` 側に既にあり（`metrics_kit_value.rs` 168行（ed9fba5））、`ConsoleReporter` には足さない。
+`with_output` already exists on `MetricsKit` (`metrics_kit_value.rs` line 168 (ed9fba5)) and is not added to `ConsoleReporter`.
 
-#### 原典と違う点
+#### Differences from upstream
 
-Rust で同じにできないもの、または直すのに公開 API の判断が要るもの。
+Items that cannot be made identical in Rust or require public API decisions:
 
-| 違い | 理由 | 原典の行 |
+| Difference | Reason | Upstream lines |
 |:---|:---|:---|
-| `Double.toString` の最短の桁 | Rust 側で同じ規則を実装するが、最短の桁は Rust のものを使う。JDK 19 以降は同じ最短表現で、JDK 18 以前は同じ値でも桁が増えることがある。JDK の版による差であり、Rust で一つに決める | `AveragingGauge.scala` の `getValue`、`PekkoConsoleReporter.scala` 86行 |
-| `Locale` | 原典の `"...".format` は JVM の既定のロケールを使うため、小数点が `,` のロケールでは Pekko も `,` を出す。Rust は常に `.` である。CI のロケールでは差は出ない | `PekkoConsoleReporter.scala` 74〜157行 |
-| タイマーの開始時計・停止差分・採取単位 | 未停止の既定時計は Unix epoch、停止後は派生計算前に飽和。Pekko は任意原点と Long の折り返しを使う。並行停止時の報告の読みも異なる（§2「未停止のタイマー」、#337） | `KnownOpsInTimespanTimer.scala:29-46`、`PekkoConsoleReporter.scala:132-135` |
-| ファイルディスクリプタの上限の値（JVM の環境の違い） | Pekko の振る舞いは soft を返すことであり、Rust はそれを写す。原典の JVM は起動時に `-XX:+MaxFDLimit` でプロセスの soft を上げるので、同じ環境でも値が違う（soft が 1024 や無制限でも 1048576 になる）。これは JVM が自分のプロセスにすることで、ライブラリはプロセスの rlimit を書き換えない（#340、2026-11-28）。直さない | `FileDescriptorMetricSet.scala` 51〜53・58〜59行 |
-| `measure_file_descriptors` の衝突 | 原典の `registerAll` は1件ずつ登録するため、途中のキーが衝突すると先行登録分が残り、文面は `A metric named <key> already exists` になる。以前の Rust 実装は事前の全件検査で全か無か（旧 I8）としていた（#351）。#351 で原典どおり `open` → `max` → `ratio` の順に 1 件ずつ登録し、衝突時点で先行登録分を残したまま `"A metric named <key> already exists"` を返すよう修正した（原典の `MetricsPrefix` 経由の反復順は `mutable.HashMap` のハッシュ順で決定的でないため、fraktor は `FileDescriptorMetricSet` の定義順を採る） | `MetricsKitOps.scala:105-106`、`FileDescriptorMetricSet.scala:34-40`、`MetricRegistry.java` 164〜169・595〜603行 |
-| `hdr_histogram` の種類の衝突と不正な引数 | 原典は種類の衝突でも構築するので、引数が不正なら構築子の例外が先に出る。以前の Rust 実装は検証前に `KindConflict` を返していた（#352）。[#452](issue-452-metric-kind-conflict.md) で要求側の構築を先に行うようにした | `MetricsKit.scala` 165〜175行、`MetricsKitOps.scala` 59〜66行、`HdrHistogram.scala` 34行 |
-| `report_and_clear_metrics` の write・flush 失敗後の登録 | Pekko は通常の出力エラーを `PrintStream` が吸収し、報告が正常に戻ると計測を消す。Rust は write の失敗で出力を打ち切り、write・flush の各失敗後に登録を復元する。次の報告にも計測が出る。PR #528 が現行の復元を検査している。この差は #530 で扱う | `MetricsKit.scala` 96〜99・108〜111行、`PekkoConsoleReporter.scala` 28・58〜59行 |
-| 報告中の同名・同型ゲージの取得 | Pekko は既存のゲージを返す。Rust は報告前に登録を取り出すため、新しいゲージを作る。旧ゲージに11を入れ、報告中に同じ名前と型で取得したゲージに33を加えると、Pekko では両方が22、Rust では旧11・新33になる。この差は #531 で扱う | `MetricsKit.scala` 165〜175行、`MetricsKitOps.scala` 38行 |
-| 停止のときの最後の報告 | 原典の `ScheduledReporter.stop()` は、`start` 済み（`scheduledFuture != null`）なら最後に `report()` を1回呼ぶ。そのため、定期報告を有効にした kit では、停止のたびに報告が1つ多く出る。Rust の `shutdown_metrics()` とドロップは出さない。この PR（#299）では扱わず、#364 で扱う（§6 の停止の手順にも報告の段が要る） | metrics-core 4.2.40 `ScheduledReporter.java` 218〜252行（最後の報告は 223〜230行）、`MetricsKit.scala` 161〜163行 |
+| `Double.toString` shortest digits | Rust implements the same rules, using Rust's shortest-digit algorithm. JDK 19+ uses the same shortest representation, while JDK 18 and earlier can emit extra digits. This varies by JDK version, so Rust fixes one representation. | `AveragingGauge.scala` `getValue`, `PekkoConsoleReporter.scala` line 86 |
+| `Locale` | Upstream `"...".format` uses the JVM default locale, so comma-decimal locales print `,`. Rust always prints `.`. No difference occurs in CI locales. | `PekkoConsoleReporter.scala` lines 74 to 157 |
+| Timer start clock, stop diff, sampling unit | Unstopped default clock is Unix epoch; post-stop diffs saturate before derived calculations. Pekko uses an arbitrary origin and wrapping `Long`. Concurrent-stop report reads also differ (§2 "Unstopped timers", #337). | `KnownOpsInTimespanTimer.scala:29-46`, `PekkoConsoleReporter.scala:132-135` |
+| File descriptor max limit (JVM environment difference) | Pekko's behavior is returning soft, which Rust mirrors. Upstream JVM raises soft at startup via `-XX:+MaxFDLimit`, so values differ in the same environment (1048576 even when soft is 1024 or unlimited). That is JVM process behavior, and our library does not modify process rlimits (#340, 2026-11-28). Not changed. | `FileDescriptorMetricSet.scala` lines 51 to 53, 58 to 59 |
+| `measure_file_descriptors` collision | Upstream `registerAll` registers one by one, leaving earlier keys on mid-way collision with `"A metric named <key> already exists"`. Earlier Rust pre-checked all keys for all-or-nothing (old I8, #351). #351 changed Rust to register `open`, `max`, `ratio` one by one and return `"A metric named <key> already exists"` while keeping earlier registrations (upstream iteration via `MetricsPrefix` uses non-deterministic `mutable.HashMap` order, so fraktor uses `FileDescriptorMetricSet` definition order). | `MetricsKitOps.scala:105-106`, `FileDescriptorMetricSet.scala:34-40`, `MetricRegistry.java` lines 164 to 169, 595 to 603 |
+| `hdr_histogram` kind conflict with invalid arguments | Upstream evaluates and constructs the requested metric even on kind conflict, so invalid arguments fail with a construction error first. Earlier Rust returned `KindConflict` before validation (#352). [#452](issue-452-metric-kind-conflict.md) changed Rust to construct the requested metric first. | `MetricsKit.scala` lines 165 to 175, `MetricsKitOps.scala` lines 59 to 66, `HdrHistogram.scala` line 34 |
+| `report_and_clear_metrics` registry after write/flush failure | Pekko's `PrintStream` swallows normal output errors and clears metrics once reporting returns. Rust aborts output on write failure and restores metrics after write or flush failure so they appear in the next report. PR #528 tests the current restoration behavior. Tracked in #530. | `MetricsKit.scala` lines 96 to 99, 108 to 111, `PekkoConsoleReporter.scala` lines 28, 58 to 59 |
+| Retrieving same-name, same-kind gauge during report | Pekko returns the existing gauge. Rust drains the registry before reporting, so a new gauge is created. Adding 11 to the old gauge and 33 to a gauge retrieved during reporting yields 22 for both in Pekko vs 11 (old) and 33 (new) in Rust. Tracked in #531. | `MetricsKit.scala` lines 165 to 175, `MetricsKitOps.scala` line 38 |
+| Final report on shutdown | Upstream `ScheduledReporter.stop()` calls `report()` one final time if already started (`scheduledFuture != null`), producing one extra report on stop when periodic reporting is enabled. Rust `shutdown_metrics()` and `Drop` do not. Out of scope for #299; tracked in #364 (will also add a report step to §6 shutdown transitions). | metrics-core 4.2.40 `ScheduledReporter.java` lines 218 to 252 (final report lines 223 to 230), `MetricsKit.scala` lines 161 to 163 |
 
-PR #354 で報告の整数表記と見出しを原典に合わせ、列挙用のディスクリプタ1本を開数から除いた。PR #528 では、公開ゲージも開数と上限を整数で返し（#353）、公開ゲージと手動報告が取得失敗を返すようにした（#338）。
+PR #354 aligned reported integer formatting and banners with upstream and deducted the 1 directory-listing descriptor from open count. PR #528 also updated public gauges to return integer open/max values (#353) and propagated acquisition failures from public gauges and manual reports (#338).
 
-#### 定期報告スレッド
+#### Periodic reporter thread
 
-定期報告（Console レポーターが有効であり、かつ `scheduled_report_interval` が 0 より大きい場合）は標準ライブラリのスレッドで回す。これはアクターの dispatcher ではなく、レポーター自身のスレッドであり、[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) の実行器とは無関係である（§8）。既定値では間隔が 0 のためスレッドは起動しない。スレッドと本体は、レジストリ・停止フラグ・出力先を含む共有状態を `Arc` で共有し、レジストリは `Mutex<BTreeMap<String, Metric>>` とする。スレッドの待ちは `thread::sleep` ではなく、停止フラグと対になった `Condvar::wait_timeout_while`（述語は「フラグが立っていない」）とし、`shutdown_metrics()` が呼ばれたら長い間隔の途中でも即座に目覚めて終わる。スレッドはフラグの確認のために停止ロックを取るが、報告はロックを解放してから行うため、報告の途中でも停止側はフラグを立てられる。`shutdown_metrics()` は冪等であり（2回目以降は何もしない）、呼ばれないまま `MetricsKit` がドロップされた場合も、`Drop` が同じ停止手順（停止ロックの中でフラグを立て、解放して Condvar で起こし、ハンドルの状態を見て、スレッドを接合するか接合の完了を待つ）を行うため、スレッドは残らない。このライフサイクルは状態遷移であるため、Quint で検査する（§6）。テストから出力を差し替えられるよう、出力先は `with_output` 構築子で `Box<dyn Write + Send>` を受け取り、`new` では標準出力にする。
+Periodic reporting (when the Console reporter is enabled and `scheduled_report_interval` is greater than 0) runs on a standard-library thread. This is the reporter's own thread, not an actor dispatcher, and is unrelated to [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) (§8). With the default interval of 0, no thread starts. The thread and `MetricsKit` share state via `Arc`, holding the registry (`Mutex<BTreeMap<String, Metric>>`), stop flag, and output sink. Waiting uses `Condvar::wait_timeout_while` paired with the stop flag (predicate: flag not set) instead of `thread::sleep`, so `shutdown_metrics()` wakes the thread immediately even mid-interval. The thread locks the stop mutex only to check the flag and releases it before reporting, so callers can set the flag during an active report. `shutdown_metrics()` is idempotent (subsequent calls do nothing), and `Drop` runs the same stop sequence (lock stop mutex, set flag, unlock and notify Condvar, inspect handle state, join or wait for join) so no thread leaks even if `shutdown_metrics()` was never called. Because this lifecycle is a concurrent state machine, we check it in Quint (§6). To let tests swap output, `with_output` accepts `Box<dyn Write + Send>`, while `new` writes to stdout.
 
-#### 停止の境界
+#### Shutdown boundary
 
-停止の保証の境界は、停止フラグを立てた時点ではなく、`shutdown_metrics()`（または `Drop` の停止手順）が戻った時点である。スレッドは報告の前に停止フラグを読むため、停止要求の直前に始まっていた報告は、停止手順が戻る前に完了することがある。戻った後に新しい報告が始まることはない。並行して `shutdown_metrics()` を呼んだ場合も、全ての呼び出しがスレッドの終了を待ってから戻る（接合中の呼び出しは完了を待つ）。
+The shutdown guarantee takes effect when `shutdown_metrics()` (or `Drop`) returns, not when the stop flag is set. Because the thread reads the stop flag before reporting, a report that began just before the stop request may finish before shutdown returns. No new report starts after shutdown returns. When multiple threads call `shutdown_metrics()` concurrently, every caller waits until the reporter thread has exited before returning (non-joiners wait for the join to finish).
 
-#### 出力のロックの契約
+#### Output lock contract
 
-報告は2つのロックをこの順に取る。
+Reporting acquires two locks in this order:
 
-1. **出力の `Mutex`。** `MetricsKit` が持つ `output: Mutex<Box<dyn Write + Send>>`（`metrics_kit_value.rs` 43行（ed9fba5））を、`report_snapshot`（64〜70行、取るのは68行）が報告の間だけ取る。報告スレッドの報告も、呼び出し側の `report_metrics()` と `report_and_clear_metrics()` も同じ口を通る。呼び出し側がこの `Mutex` を外から持つ口は無い。
-2. **書き手のロック。** 出力の `Mutex` の中で、書き手（`Write`）の呼び出しが取るロックである。呼び出しは、各 `write` と、報告の最後の `flush`（`console_reporter.rs` 156行（ff00fe4））である。`flush` だけで取る書き手もあるので、`write` に限らない（レビューの読み手が、`write` では取らず `flush` で共有の `Mutex` を取る書き手で確かめた。その `Mutex` を持ったまま `report_metrics()` を呼ぶと、報告スレッドが無くても戻らない）。
-   - `MetricsKit::new` の書き手は標準出力である。`Stdout` の `write` と `flush` は再入できる `StdoutLock` を取る。どのスレッドも `std::io::stdout().lock()` で同じロックを持てる。
-   - `with_output` に渡す書き手は、呼び出し側も持てるロックを取ることがある。既存のテストの `CapturedOutput` は `Arc<Mutex<Vec<u8>>>` で、この `Mutex` は再入できない。
-   - ロックを取らない書き手もある（いつも失敗する書き手など）。
+1. **The output `Mutex`.** `MetricsKit`'s `output: Mutex<Box<dyn Write + Send>>` (`metrics_kit_value.rs` line 43 (ed9fba5)) is locked by `report_snapshot` (lines 64 to 70, acquired at line 68) for the duration of a report. Reporter thread reports, `report_metrics()`, and `report_and_clear_metrics()` all go through this lock. Callers have no external access to it.
+2. **The writer's lock.** Any lock acquired inside `Write` methods while holding the output `Mutex`, covering every `write` and the final `flush` (`console_reporter.rs` line 156 (ff00fe4)). Some writers lock only in `flush` rather than `write` (a reviewer verified with a writer locking a shared `Mutex` only in `flush`: calling `report_metrics()` while holding that `Mutex` hung even without a reporter thread).
+   - `MetricsKit::new` writes to stdout. `Stdout::write` and `flush` acquire the reentrant `StdoutLock`, which any thread can also hold via `std::io::stdout().lock()`.
+   - Writers passed to `with_output` may lock a mutex callers also hold. Existing test helper `CapturedOutput` uses `Arc<Mutex<Vec<u8>>>`, which is non-reentrant.
+   - Some writers take no lock (such as an always-failing writer).
 
-あるスレッドが書き手のロックを持ったまま次のどれかを呼ぶと、行き詰まり**うる**。必ず行き詰まるわけではなく、そのときの報告スレッドの位置と、書き手のロックの種類による。
+If a thread calls any of the following while holding the writer's lock, it **can** deadlock depending on the reporter thread's position and whether the writer's lock is reentrant:
 
-- **`shutdown_metrics()` を呼ぶか、kit をドロップする。**
-  - 行き詰まるのは、報告スレッドが報告の途中にあるとき（フラグを読んだ後で、出力の `Mutex` を持って、またはこれから持って書き手のロックを待つとき）である。報告スレッドは書き手のロックを待ち、停止の手順はスレッドの終了を待つ。
-  - 報告スレッドが待機中なら、スレッドはフラグを見て報告せずに終わるので、停止は戻る。報告スレッドが無いとき（Console が無いか、間隔が0）も、すぐ戻る。
-- **`report_metrics()` か `report_and_clear_metrics()` を呼ぶ。** 停止とは関係なく起きる。
-  - 報告スレッドがそのとき出力の `Mutex` を持って書き手のロックを待っていれば、行き詰まる。呼び出し側は書き手のロックを持って出力の `Mutex` を待つので、ロックの順が逆になる。
-  - 書き手のロックが再入できない場合は、Console が有効なら、報告スレッドの有無によらず必ず行き詰まる。呼び出し側が自分を待つからである。
-  - 再入できる `StdoutLock` で、報告スレッドが書き手のロックを待っていなければ、戻る。
+- **Calling `shutdown_metrics()` or dropping the kit.**
+  - Deadlocks if the reporter thread is mid-report (after reading the flag and holding or about to acquire the output `Mutex` to wait on the writer's lock): the reporter waits for the writer's lock while shutdown waits for the reporter thread.
+  - Returns if the reporter thread is waiting (it sees the flag and exits without reporting) or if no reporter thread exists (no Console reporter or interval is 0).
+- **Calling `report_metrics()` or `report_and_clear_metrics()`.** This occurs independently of shutdown.
+  - Deadlocks if the reporter thread currently holds the output `Mutex` and waits on the writer's lock (inverted lock order).
+  - Always deadlocks for a non-reentrant writer lock when Console is enabled, with or without a reporter thread (self-deadlock).
+  - Returns for reentrant `StdoutLock` if the reporter thread is not waiting on the writer's lock.
 
-レビューの読み手が実測で確かめた（2026-11-28）。`StdoutLock` を持ったまま、Console があり間隔が0の kit で `report_metrics()`・`shutdown_metrics()`・ドロップを呼ぶと、どれも戻った。間隔 3600 秒でスレッドが待機中のときの `shutdown_metrics()` も戻った。
+A reviewer confirmed this empirically (2026-11-28): while holding `StdoutLock`, `report_metrics()`, `shutdown_metrics()`, and drop all returned on a Console kit with interval 0, and `shutdown_metrics()` also returned when a 3600-second reporter thread was waiting.
 
-別のスレッドが書き手のロックを持っているだけなら、そのスレッドが手放すまで遅れるだけで、行き詰まりにはならない。ただし、遅れで済むのは、そのスレッドが停止や報告の完了を待たずにロックを手放せる場合に限る。そのスレッドが、停止や報告をしているスレッドを待つ（`join`、チャネル、`Condvar` など）と、待ちの輪になる。これはこの kit の外の待ちなので、kit の側では防げない。呼び出し側が避けるものとして、契約の外に置く。
+If a different thread holds the writer's lock, it only delays reporting until that thread releases the lock, provided that thread can release the lock without waiting for shutdown or report completion. If that thread waits on the thread running shutdown or reporting (via `join`, channel, `Condvar`, etc.), a wait cycle forms; because that wait is external to the kit, the kit cannot prevent it and callers must avoid it.
 
-書き手の呼び出しの中から同じ kit を呼び返すことも、行き詰まりうる。書き手の `write` と `flush` は報告の中で呼ばれ、そのとき報告は出力の `Mutex` を持っているからである。
+Re-entering the same kit from inside a writer callback can also deadlock because `write` and `flush` run while holding the output `Mutex`:
 
-- **停止かドロップを呼ぶ。** 停止の手順は報告スレッドの終了を待つ。そのとき報告スレッドが出力の `Mutex` を待っていれば、待ちの輪になる。
-  - レビューの読み手が確かめた。間隔 1 ms の kit で、名前 `manual` のスレッドから `report_metrics()` を呼び、その最初の `write` で 30 ms 待ってから同じ kit の `shutdown_metrics()` を呼ぶと、3秒待っても戻らなかった。
-  - 報告スレッド自身の書き込みから停止を呼ぶと、スレッドが自分を接合することになる。
-- **`report_metrics()` か `report_and_clear_metrics()` を呼ぶ。** 出力の `Mutex` は再入できないので、同じスレッドが自分を待つ（コードを読んで確かめた。走らせてはいない）。
-- **登録はよい。** 登録（§15 の R12）はレジストリの `Mutex` しか取らず、出力の `Mutex` に関わらない。
+- **Calling shutdown or drop.** Shutdown waits for the reporter thread; if the reporter thread is waiting on the output `Mutex`, a wait cycle forms.
+  - Confirmed by a reviewer: on a 1 ms interval kit, calling `report_metrics()` from a thread named `manual`, sleeping 30 ms in its first `write`, and then calling `shutdown_metrics()` on the same kit did not return after 3 seconds.
+  - Calling shutdown from the reporter thread's own write causes the thread to join itself.
+- **Calling `report_metrics()` or `report_and_clear_metrics()`.** Because the output `Mutex` is non-reentrant, the thread waits on itself (verified by code inspection, not run).
+- **Registering metrics is allowed.** Registration (§15 R12) locks only the registry `Mutex`, not the output `Mutex`.
 
-そのため契約は次の2つとする。
+Therefore the contract consists of two rules:
 
-1. **「書き手のロックを持っているスレッドは、そのロックを手放してから、`shutdown_metrics()`・kit のドロップ・`report_metrics()`・`report_and_clear_metrics()` を呼ぶ」。** 書き手のロックとは、`new` では `StdoutLock`、`with_output` では渡した書き手が `write` と `flush` の中で取るロックである。別のスレッドが持つことは禁じない（kit の外の待ちは上のとおり）。
-2. **「書き手の呼び出し（`write`・`flush`）の中から、同じ kit の `shutdown_metrics()`・ドロップ・`report_metrics()`・`report_and_clear_metrics()` を呼ばない」。** 同じ kit への登録はよい。
+1. **A thread holding the writer's lock must release it before calling `shutdown_metrics()`, dropping the kit, `report_metrics()`, or `report_and_clear_metrics()`.** The writer's lock is `StdoutLock` for `new` and any lock acquired in `write` or `flush` for `with_output`. Another thread holding it is not forbidden (external waits are excluded as above).
+2. **Do not call `shutdown_metrics()`, drop the kit, `report_metrics()`, or `report_and_clear_metrics()` on the same kit from inside the writer's `write` or `flush`.** Registering metrics on the same kit is allowed.
 
-ed9fba5 の本番の文書（`metrics_kit_value.rs` 149〜154行（ed9fba5））の「no `StdoutLock` may be held while `shutdown_metrics` runs or the kit is dropped」は、この契約と3点で違っていた。どのスレッドにも禁じているので広すぎる。`report_metrics()` と `report_and_clear_metrics()` が入っていない。`with_output` の書き手のロックが入っていない。
+Production rustdoc at ed9fba5 (`metrics_kit_value.rs` lines 149 to 154 (ed9fba5)) stated "no `StdoutLock` may be held while `shutdown_metrics` runs or the kit is dropped", which diverged in 3 ways: forbidding all threads was too broad, `report_metrics()` and `report_and_clear_metrics()` were missing, and `with_output` writer locks were missing.
 
-ff00fe4 の本番の文書（`metrics_kit_value.rs` 149〜160・173〜175行（ff00fe4））は、この3点を直した。それでも、次の4点が契約と違う。
+Production rustdoc at ff00fe4 (`metrics_kit_value.rs` lines 149 to 160 and 173 to 175 (ff00fe4)) fixed those 3 points, but 4 discrepancies remained:
 
-- 書き手のロックを「`write` の中で取るロック」とだけ書き、`flush` が無い。
-- 「so a thread that holds the writer's lock across one of those calls deadlocks」と、必ず行き詰まるように書いている。
-- 「Another thread holding the writer's lock does not deadlock; that only delays …」に、そのスレッドが停止や報告を待つ場合の但し書きが無い。
-- 2つ目の契約（書き手の呼び出しの中からの停止・ドロップ・報告）が無い。
+- It described the writer's lock only as locked in `write`, omitting `flush`.
+- It wrote "so a thread that holds the writer's lock across one of those calls deadlocks" as an unconditional guarantee.
+- "Another thread holding the writer's lock does not deadlock; that only delays ..." lacked the caveat about waiting on shutdown or reporting.
+- The second contract rule (no shutdown, drop, or report from inside writer callbacks) was missing.
 
-本番の文書の直しは、本番の担当へ申し送る（§15 の末尾）。
+Updating production rustdoc is handed off to the production assignee (end of §15).
 
-1つ目の契約と、それを守る限り待ちの輪ができないことは、`console_reporter.qnt` で検査する（§6）。
+The first rule and the absence of wait cycles under it are checked in `console_reporter.qnt` (§6):
 
-- 出力の `Mutex` は `outputMutex`、書き手のロックは `writerLock`、書き手の種類は `writer`（`NoSharedLock`・`ReentrantLock`・`PlainLock`）である。
-- 契約は `beginShutdown`・`beginDrop`・`beginReport` のガードで、不変条件 `noStopOrReportHoldsTheWriter` で表す。
-- 行き詰まりは、ガードとは別に定義した待ちの輪 `deadlocked` と、不変条件 `noDeadlock` で表す。
-- `write` と `flush` は、どちらも同じ `writerLock` を通る1回の書き込みにまとめた（§6 (d)）。
+- The output `Mutex` is `outputMutex`, the writer's lock is `writerLock`, and the writer kind is `writer` (`NoSharedLock`, `ReentrantLock`, `PlainLock`).
+- The contract is expressed by guards on `beginShutdown`, `beginDrop`, and `beginReport`, and by invariant `noStopOrReportHoldsTheWriter`.
+- Deadlock is defined independently of the guards as wait-cycle predicate `deadlocked` and invariant `noDeadlock`.
+- `write` and `flush` are collapsed into one write step passing through `writerLock` (§6 (d)).
 
-2つ目の契約（書き手の呼び出しからの再入）と、kit の外の待ちは、モデルに無い（§6 (d)）。
+The second rule (re-entry from writer callbacks) and waits external to the kit are outside the model (§6 (d)).
 
-#### 報告の失敗の扱い
+#### Handling report failures
 
-`ConsoleReporter::report` はファイルディスクリプタの取得、write、flush、整形（タイマーの `avg` が `i64::MIN` のとき）のうち、報告を止めた原因の `io::Error` を返す。手動の `report_metrics()` は、報告を止めた原因がファイルディスクリプタの取得失敗なら元の `Err` を返す。write・flush・整形で報告が止まった場合や、レポーターが無効な場合は `Ok(())` を返す。手動報告では計測は登録されたまま残る。定期報告はその回に失敗しても次の周期に進む。
+`ConsoleReporter::report` returns the `io::Error` that stopped reporting among file descriptor acquisition, write, flush, or formatting (when timer `avg` is `i64::MIN`). Manual `report_metrics()` returns the original `Err` when reporting stopped on file descriptor acquisition failure; it returns `Ok(())` if reporting stopped on write, flush, or formatting, or if no reporter is enabled. Manual reporting keeps all registered metrics. Periodic reporting continues to the next interval after a failed report.
 
-`report_and_clear_metrics()` は、レジストリから報告対象を取り出して出力する。flush まで成功すると、出力のロックを解放してからレジストリの `Mutex` を取り、そこにある計測をすべて消す。このロックを取るまでに登録された計測も消える。レポーターが無効な場合は出力せず、同じ手順で消す。
+`report_and_clear_metrics()` drains the registry and writes the report. If flushing succeeds, it releases the output lock, locks the registry `Mutex`, and clears all metrics currently in the registry (including any registered before that lock was acquired). When no reporter is enabled, it skips output and clears in the same way.
 
-取得・write・flush・整形のいずれかで報告に失敗した場合は、取り出した計測のうち、同じキーで再登録されていないものをレジストリに戻す。報告中の新しい登録はそのまま残る。出力の途中で失敗した場合、既に出力された行が再報告で重複することがある。消去と復元の手順はテストで確かめる（§6、§15）。
+If reporting fails on acquisition, write, flush, or formatting, any drained metrics whose keys were not re-registered are restored to the registry, preserving new registrations made during reporting. On a mid-output failure, already-written lines may repeat on the next report. Clearing and restoration are verified by tests (§6, §15).
 
-### no_std の判断
+### `no_std` decision
 
-`fraktor-testkit` は no_std のクレートではない（`#![no_std]` を持たず、スレッドと時刻と標準入出力を使うテスト支援専用のクレートである）。原典の metrics も、ファイルディスクリプタ、実時間（`System.nanoTime`）、標準出力への報告という std と OS の機能に依存する内部ユーティリティであり、actor の kernel に属さない。したがって新しいモジュールは `fraktor-testkit` の中で std を使い、`fraktor-actor` の kernel（`core` と `alloc` だけ）の no_std は変更によって影響を受けない。時刻は port 越しにせず `std::time::Instant` を直接使う。これは kernel の規約（Clock や Scheduler の port）ではなく、testkit の既存の実装（実時間を直接読む `TestLatch` など）と同じ扱いである。
+`fraktor-testkit` is not a `no_std` crate (it has no `#![no_std]` and uses threads, time, and stdio strictly for test support). Upstream metrics are likewise internal utilities depending on std and OS features (file descriptors, wall/monotonic time via `System.nanoTime`, stdout reporting) and do not belong to actor kernel. The new module therefore uses `std` inside `fraktor-testkit`, leaving `fraktor-actor` kernel (`core` and `alloc` only) `no_std` unaffected. Time uses `std::time::Instant` directly rather than a port, matching existing testkit utilities such as `TestLatch` rather than kernel Clock/Scheduler ports.
 
-## 3. 守る性質（不変条件）
+## 3. Invariants to preserve
 
-- **I1（キーの整形の一貫性）。** `MetricKey` のパスは、生成（`from_string`）と連結（`child`）のどちらでも、原典の `sanitizeMetricKeyPart` を通した部品だけから組み立てる。整形の順序は原典どおりで、先に `"..."` を `"…"`（U+2026）に置き、次に `"."` を `"-"` に、`]`・`[`・`(`・`)`・`<`・`>` を `"|"` に、空白を `"-"` に、`"/"` を `"-"` に置く。ここでいう空白は原典の `.replaceAll(" ", "-")` どおり ASCII の半角スペース（U+0020）だけであり、タブ・改行・全角スペース（U+3000）は置換しない（`char::is_whitespace()` で広く解釈しない）。
-- **I2（レジストリの一意性）。** 1つのキーに登録できる計測は1つだけである。原典の `getOrRegister`（`MetricsKit.scala` 165〜175行）を使う `average_gauge`・`timed_with_known_ops`・`hdr_histogram` では、同じキーで同じ種類を再び求めると、既存のハンドルが返り、状態は共有される。同じキーで違う種類を求めると、要求側を一度構築する。失敗なら構築エラーをそのまま返し、成功なら `MetricsError::KindConflict` を返す。どちらも登録済みのハンドルとその状態を保つ（[#452 の設計](issue-452-metric-kind-conflict.md)）。原典の `registerAll` を使う `measure_file_descriptors` は再利用せず、3キーのどれかが既存なら、種類によらず `MetricsError::InvalidArgument` になる（§2 の判断4、I8）。
-- **I3（平均の定義）。** `AveragingGauge::value` は、加えられたすべての値の合計を個数で割ったものに等しい。一括の加算（`add_slice`）は、要素ごとの加算と同じ結果になる。個数が 0 のときは原典どおり `NaN` である（`0.0 / 0.0`。原典の `LongAdder` の和と個数でも同じになる）。
-- **I4（ヒストグラムの件数と記録できる範囲）。** 成功した `update` の回数と `count` は常に等しい。範囲外の値で失敗した `update` は件数を変えない。記録できる値の下限は `0` である。上限は、構築時に決めた追跡可能な最大値そのものではなく、対数バケットの上界（その最大値を含むバケットの等価階級の上限）である。これは原典の Java 版 HdrHistogram と、方法 A の `hdrhistogram` クレートの両方に共通する振る舞いであり、たとえば最大値 `100_000_000`・有効数字4桁では、記録できる上限は `134_217_727`（`2^27 - 1`）であり、`100_000_001` も記録でき、`134_217_728` から範囲外のエラーになる。追跡可能な最大値で厳密に弾く狭めはしない（原典準拠）。
-- **I5（タイマーの一回限り）。** クローン間で停止状態を共有し、最初の `stop()` が時刻を固定して true、以後は false を返す。件数は常に expected_ops。3つの getter は停止前後とも数値を返す。未停止の開始時計が epoch 以前の場合と停止差分がゼロの場合はどちらも経過値が 0 になる。停止状態は符号やゼロだけでは判定できない。
-- **I6（消去の完全性）。** `clear_metrics` の後はレジストリが空になり、同じキーで新しい計測を作り直せる（原典の `after { clearMetrics() }` がケース間の干渉を断つ前提である）。
-- **I8（ファイルディスクリプタの逐次登録）。** `measure_file_descriptors` は `open` → `max` → `ratio` の順に 1 件ずつ登録する（#351 で旧「全か無か」から原典どおりへ変更）。既存キーと衝突した時点で `MetricsError::InvalidArgument`（`"A metric named <key> already exists"`）を返して中断し、衝突より前に登録されたゲージはレジストリに残る。同種であっても再利用しない（§2 の判断4）。
-- **I7（報告の無害性）。** `report_metrics` はレジストリを変えない。消去まで含めるのは `report_and_clear_metrics` だけである。報告が有効かどうか（`reportMetricsEnabled`）は原典では常時 `true` のフックであり、Rust では設定の表面にせず、メソッドを呼ぶかどうかで表す。
+- **I1 (key sanitization consistency).** `MetricKey` paths are built strictly from parts passed through upstream `sanitizeMetricKeyPart` in both `from_string` and `child`. Sanitization order matches upstream: replace `"..."` with `"…"` (U+2026), then `"."` with `"-"`, `]`, `[`, `(`, `)`, `<`, `>` with `"|"`, space with `"-"`, and `"/"` with `"-"`. Space means only ASCII space (U+0020) as in upstream `.replaceAll(" ", "-")`; tabs, newlines, and full-width spaces (U+3000) are not replaced (do not use `char::is_whitespace()`).
+- **I2 (registry uniqueness).** At most one metric is registered per key. For `average_gauge`, `timed_with_known_ops`, and `hdr_histogram` (using upstream `getOrRegister`, `MetricsKit.scala` lines 165 to 175), requesting the same key and kind returns the existing handle with shared state. Requesting a different kind for an existing key constructs the requested metric once: if construction fails, return that error; if it succeeds, return `MetricsError::KindConflict`. In both cases the registered handle and state stay intact ([the #452 design](issue-452-metric-kind-conflict.md)). `measure_file_descriptors` (using upstream `registerAll`) never reuses keys and returns `MetricsError::InvalidArgument` if any of its 3 keys already exists regardless of kind (§2 decision 4, I8).
+- **I3 (average definition).** `AveragingGauge::value` equals the sum of all added values divided by count. Bulk addition (`add_slice`) matches element-by-element addition. Count 0 returns `NaN` as upstream (`0.0 / 0.0`, matching upstream `LongAdder` sum and count).
+- **I4 (histogram count and recordable range).** `count` always equals the number of successful `update` calls; failed out-of-range `update` calls do not change `count`. Minimum recordable value is `0`. Maximum recordable value is the logarithmic bucket upper bound (highest equivalent value of the bucket containing `highest_trackable_value`), not `highest_trackable_value` itself. Both Java HdrHistogram and Rust `hdrhistogram` behave this way: for max `100_000_000` and 4 significant digits, the recordable upper bound is `134_217_727` (`2^27 - 1`), so `100_000_001` succeeds and `134_217_728` errors. We do not artificially reject values above `highest_trackable_value` (upstream compliance).
+- **I5 (one-shot timer).** Clones share stopped state; the first `stop()` fixes the stop time and returns `true`, and all subsequent calls return `false`. `count` always equals `expected_ops`. All 3 getters return numeric values both before and after stop. Both an unstopped timer constructed at/before Unix epoch and a stopped timer with zero diff yield elapsed 0, so stopped state cannot be inferred from sign or zero alone.
+- **I6 (complete clearing).** After `clear_metrics`, the registry is empty and new metrics can be created under the same keys (required by upstream `after { clearMetrics() }` to isolate test cases).
+- **I8 (sequential file descriptor registration).** `measure_file_descriptors` registers `open`, `max`, and `ratio` one by one (#351 changed this from old all-or-nothing to match upstream). On collision with an existing key, it returns `MetricsError::InvalidArgument` (`"A metric named <key> already exists"`) and stops, leaving gauges registered prior to the collision in the registry. Existing keys are never reused even if the kind matches (§2 decision 4).
+- **I7 (non-destructive reporting).** `report_metrics` does not modify the registry; only `report_and_clear_metrics` clears it. Upstream `reportMetricsEnabled` is an always-`true` hook, so Rust omits it from settings and represents it by whether the caller invokes the method.
 
-## 4. 壊しうる入力
+## 4. Potentially breaking inputs
 
-- **空文字のキー。** `MetricKey::from_string("")` は空のパスのキーを作る（原典も例外にしない）。空の部品を `child("")` で繋ぐと、パスは末尾に `"."` が付いた形になる。例外にせず原典どおりに写し、PBT の入力に含める。
-- **ドットとワイルドカード状の連続。** `".."` は `"--"` に、`"...."` は `"…-"` になる（先に `"..."` が置換されるため）。キー自体にワイルドカードの意味は無い。原典で正規表現を使うのは報告の絞り込み（`.*\.mem\..*` など）だけであり、本設計の範囲（全体の消去と全体の報告）では絞り込みを作らないため、連続するワイルドカードを解釈する入力は存在しない。この点は調べた結果として書く。
-- **極端な長さのキー。** 長さの上限は設けない（原典にも無い）。メモリの確保はキーの長さに比例するだけで、添字計算には使わない。
-- **ヒストグラムの境界値。** 記録できる上限はバケット上界である（I4）。最大値 `100_000_000`・有効数字4桁の構成では、`134_217_727` は記録でき、`134_217_728` は範囲外のエラーになり、追跡可能な最大値に1を足した `100_000_001` は記録できる。負の値は範囲外のエラーになる（原典では Java 版 HdrHistogram の `ArrayIndexOutOfBoundsException` を包んで同じ文面のエラーになる経路である）。有効数字の桁数が 0 から 5 の範囲を出る場合と、最大値が最小の識別可能な値の2倍未満の場合は、構築時に型付きのエラーにする（原典の Java 版の構築子の検査に対応する）。
-- **ヒストグラムの極端な最大値。** バケットは対数階級であるため、`i64::MAX` 級の最大値で構築しても内部の配列は小さく（64ビット環境では数 MB 程度）、構築は成功する。生成エラーとして翻訳するのは、有効数字の範囲外など、クレートが型付きで返す構築の失敗だけであり、メモリ確保の失敗（abort）はエラーの対象にしない。
-- **`update_with_count` の個数。** 個数が負の場合は型付きのエラーにし、件数は変えない。個数が 0 の場合は何も記録しない成功（no-op）とする。個数が正の場合、記録の前に値の範囲と、現在の件数との加算が溢れないことを検査し、失敗する場合は1件も記録せずにエラーを返す。
-- **タイマーの境界値。** 停止前後とも平均は浮動小数点で経過 ns を件数で割り、ゼロ方向に切り捨てて i64 に飽和させる。0件では経過が負なら MIN、正なら MAX、0 なら 0。処理率は件数を経過秒で割り、経過が 0 なら件数に応じて正負の無限大または NaN になる。
-- **平均ゲージの溢れ。** 和は `AtomicI64` の `fetch_add` で加え、溢れは原典の `LongAdder` と同じく回り込む（wrapping）意味論にする。デバッグ構築でもパニックさせない。一括の加算（`add_slice`）の内部の合計も、`sum()` ではなく `fold(0i64, i64::wrapping_add)` で求める（`i64::MAX` を含む列でもパニックしない）。
-- **設定で表せない入力。** HOCON の文字列としての不正（数値の場所に文字列を書くなど）は、型付きの設定にした時点で作れない。これは移植の忠実さの判断として、#154 の D1 の前例と同じ扱いである。
+- **Empty key strings.** `MetricKey::from_string("")` produces an empty path (upstream does not throw). Joining an empty part via `child("")` appends `"."`. We mirror upstream without error and include this in PBT.
+- **Dots and wildcard-like sequences.** `".."` becomes `"--"`, and `"...."` becomes `"…-"` (because `"..."` is replaced first). Keys themselves carry no wildcard semantics. Upstream uses regexes only for filtered reporting (such as `.*\.mem\..*`), which is outside this design's scope (full clear and full report), so no input interprets repeated wildcards. Recorded as an investigated finding.
+- **Very long keys.** No length cap is enforced (upstream has none). Memory allocation scales linearly with key length and is not used for indexing.
+- **Histogram boundary values.** The recordable limit is the bucket upper bound (I4). For max `100_000_000` and 4 significant digits, `134_217_727` succeeds, `134_217_728` fails as out-of-range, and `100_000_001` succeeds. Negative values fail as out-of-range (matching upstream wrapping of Java HdrHistogram's `ArrayIndexOutOfBoundsException` into the same message). Significant digits outside 0..=5 or max less than twice the lowest discernible value return a typed construction error (matching Java constructor checks).
+- **Extreme histogram max values.** Because buckets are logarithmic, constructing with `i64::MAX`-scale max values allocates only a few MB on 64-bit platforms and succeeds. Only typed crate construction failures (such as invalid significant digits) map to construction errors; OOM aborts are not modeled as errors.
+- **`update_with_count` counts.** Negative counts return a typed error without changing count. Zero count succeeds as a no-op. Positive counts check both value range and count-addition overflow before recording, returning an error with zero entries recorded on failure.
+- **Timer boundary values.** Both before and after stop, average divides elapsed nanoseconds by count in floating point, truncating toward zero and saturating to `i64`. With 0 ops, negative elapsed yields `MIN`, positive yields `MAX`, and 0 yields `0`. Throughput divides count by elapsed seconds, yielding positive/negative infinity or `NaN` when elapsed is 0 depending on count.
+- **Averaging gauge overflow.** Sum uses `AtomicI64::fetch_add` with wrapping semantics matching upstream `LongAdder`, never panicking even in debug builds. Internal summation in `add_slice` uses `fold(0i64, i64::wrapping_add)` rather than `sum()` so slices containing `i64::MAX` do not panic.
+- **Inputs unrepresentable in typed settings.** Invalid HOCON text (such as a string in a numeric field) cannot be constructed with typed settings, following #154 decision D1.
 
-## 5. PBT を足すか
+## 5. Whether to add PBT
 
-**足す。** 対象は `crates/fraktor-testkit/tests/metrics_kit_property_test.rs` とし、原典外のテストとして台帳の件数には含めない。ワークスペースには proptest の依存が無いため、[issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) の前例どおり、固定の種の SplitMix64 で入力を作る手製の性質テストにし、失敗時に種を出す。
+**Yes.** Target file is `crates/fraktor-testkit/tests/metrics_kit_property_test.rs`, excluded from ledger counts as non-upstream tests. Because the workspace has no `proptest` dependency, we write deterministic hand-rolled property tests driven by a fixed-seed SplitMix64 generator that prints its seed on failure, following [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md).
 
-- **P1（キーの整形）。** 任意の文字列について、`from_string` で作った単一部品のキーのパスは `"."`、半角スペース（U+0020）、`"/"`、`[`、`]`、`(`、`)`、`<`、`>` を含まない。`child` で連結したパスには部品の区切りとして `"."` が入るため、この性質は単一部品にだけ主張し、連結したパスについては「各部品が整形済みである」ことを主張する。整形は冪等である（整形した文字列をもう一度整形しても変わらない）。
-- **P2（平均）。** 任意の値の列について、一括の加算と要素ごとの加算で `value` が一致し、参照実装（列の合計を `i64` の回り込む加算で求めて個数で割る値）と一致する。空の列では `NaN` である。
-- **P3（ヒストグラム）。** バケット上界以下の値だけを記録したとき `count` は記録回数に等しく、最小と最大は記録した値の最小と最大の階級の中にある。バケット上界を超える値を混ぜたとき、失敗した回数だけ `count` が記録の試行回数より少なくなる。追跡可能な最大値を超えてバケット上界以下の値は、失敗ではなく記録される。
-- **P4（レジストリ）。** `average_gauge`・`timed_with_known_ops`・`hdr_histogram` で、同じキーへの同じ種類の再取得は状態を共有する（片方への加算がもう片方から見える）。`measure_file_descriptors` は対象にしない（I2）。消去の後は再取得で新しい状態になる。違う種類の再取得は常にエラーになり、既存の登録は壊れない。
-- **P5（タイマー）。** `stop` を何回呼んでも `true` は最大で1回だけであり、`count` は常に入力した操作回数に等しい。
-- **P6（ファイルディスクリプタのキー）。** 空のレジストリ（または対象のキー配下）に対して `measure_file_descriptors` を呼んだ後は、そのキーから導かれる3キーがちょうど登録される。プラットフォームは限定しない（非 unix でも登録はされる）。
+- **P1 (key sanitization).** For any string, a single-part key from `from_string` contains no `"."`, ASCII space (U+0020), `"/"`, `[`, `]`, `(`, `)`, `<`, or `>`. Because `child` inserts `"."` as a separator, this property applies to single parts, and joined paths assert that each part is sanitized. Sanitization is idempotent.
+- **P2 (average).** For any slice of values, bulk addition matches element-wise addition and matches a reference implementation (wrapping `i64` sum divided by length). Empty slices yield `NaN`.
+- **P3 (histogram).** Recording values at or below the bucket upper bound yields `count` equal to the number of recordings, with `min` and `max` in the equivalence classes of the recorded minimum and maximum. Mixing in values above the bucket upper bound reduces `count` by the number of failed calls. Values between `highest_trackable_value` and the bucket upper bound succeed.
+- **P4 (registry).** For `average_gauge`, `timed_with_known_ops`, and `hdr_histogram`, re-requesting the same key and kind shares state (updates on one handle are visible on the other). `measure_file_descriptors` is excluded (I2). After clearing, re-requesting produces fresh state. Requesting a different kind always errors without corrupting existing registrations.
+- **P5 (timer).** Calling `stop` any number of times returns `true` at most once, and `count` always equals the input op count.
+- **P6 (file descriptor keys).** Calling `measure_file_descriptors` on an empty registry (or unused key prefix) registers exactly the 3 derived keys. Applies on all platforms (non-unix still registers them).
 
-## 6. Quint を書くかどうか
+## 6. Whether to write Quint
 
-**定期報告スレッドのライフサイクルについて書く。** 対象は `crates/fraktor-testkit/specs/console_reporter.qnt` である。モデルは1つの状態列挙ではなく、次の3つの状態と、報告の段階（`Print`）と、停止フラグ・停止ロック・出力の `Mutex`・書き手のロックで表す（出力のロックは 2026-11-28 に足し、同じ日の3回目の改訂で2つのロックに分けた。下の「`console_reporter.qnt` の見直し」）。
+**Yes, for the periodic reporter thread lifecycle.** Target file is `crates/fraktor-testkit/specs/console_reporter.qnt`. Rather than a single state enum, the model tracks 3 state variables, a report phase (`Print`), a stop flag, a stop lock, the output `Mutex`, and the writer's lock (the output lock was added on 2026-11-28 and split into two locks in the 3rd revision on the same day; see "Revising `console_reporter.qnt`" below).
 
-- スレッドの状態 `Thread`：`NotStarted`（未起動）・`Waiting`（待機中）・`Reporting`（報告中）・`Finished`（終了）。スレッドが起動するのは、Console レポーターが有効であること（`console`）と、間隔が正であること（`positiveInterval`）の両方が成り立つときだけであり、この2つの条件は分けて持つ。
-- ハンドルの状態 `Handle`：`Running`・`Joining`・`Joined`。実装の `ReporterThreadState`（`Running`・`Joining`・`Finished`）に対応し、実装の `Finished` をモデルでは `Joined` と呼ぶ。
-- 停止の呼び出し側の状態 `Call`：`Idle`・`Flagging`・`Flagged`・`Joiner`・`WaitingForTheJoin`・`Returned`。`shutdown_metrics()` の呼び出しと `Drop` のどちらも、この同じ遷移を通る。
-- 報告の段階 `Print`：`NoPrint`・`WantsTheOutput`（出力の `Mutex` を待つ）・`HasTheOutput`（`Mutex` を持って書く）。報告スレッドと、`report_metrics()`・`report_and_clear_metrics()` を呼ぶ呼び出し側が持つ。
+- Thread state `Thread`: `NotStarted`, `Waiting`, `Reporting`, `Finished`. The thread starts only when both `console` (Console reporter enabled) and `positiveInterval` hold; these two flags are tracked separately.
+- Handle state `Handle`: `Running`, `Joining`, `Joined`. Maps to implementation `ReporterThreadState` (`Running`, `Joining`, `Finished`), naming `Finished` as `Joined` in the model.
+- Shutdown caller state `Call`: `Idle`, `Flagging`, `Flagged`, `Joiner`, `WaitingForTheJoin`, `Returned`. Both `shutdown_metrics()` and `Drop` follow this transition.
+- Report phase `Print`: `NoPrint`, `WantsTheOutput` (waiting for output `Mutex`), `HasTheOutput` (holding `Mutex` and writing). Tracked for both the reporter thread and callers invoking `report_metrics()` or `report_and_clear_metrics()`.
 
-停止のロックは、停止フラグ（`stopFlag`）の読み書きの間だけ保持する。報告スレッドはロックを解放してから報告するため、報告の途中でも停止側はフラグを立てて接合へ進める。停止手順は、ロックを取り、フラグを立て、ロックを解放して起こし、ハンドルの状態を見る、という順序でそろえる。最初に `Running` を見つけた呼び出しが `Joiner` として接合し、`Joining` を見つけた呼び出しは `WaitingForTheJoin` として完了を待ち、`Joined` を見つけた呼び出しはそのまま `Returned` になる。停止の保証の境界は、フラグを立てた時点ではなく、呼び出しが戻った時点であり、不変条件 `noReportOnceACallReturned`（呼び出しが戻った後は、報告は走っておらず新しく始まることもない）で表す。ほかの不変条件は、`threadOnlyWithConsoleAndInterval`（Console と間隔の条件が無ければスレッドは起動せず報告も無い）、`flagOnlyAfterAStopBegins`、`leavesOnlyOnTheFlag`（スレッドはフラグが立ったときにだけ終わる）、`stopLockOnlyAroundTheFlag`（ロックはフラグの読み書きの間だけ）、`oneJoinerAtATime`、`joinedAtMostOnce`、`nothingRunsAfterTheDrop`、`noStopOrReportHoldsTheWriter`（停止や報告の中のスレッドは書き手のロックを持たない）、`theOutputIsHeldOnlyToPrint`、`noDeadlock`（待ちの輪が無い）である。あわせて、`shutdown_metrics()` の冪等性、ドロップ時の停止、長い待機の途中での停止要求による即時の終了をモデル化する。なお、以前の版が挙げた「停止要求済み」という状態はモデルには無い。停止要求は `stopFlag` と `Call` の遷移で表す。定期報告スレッドは、待ちと時間とロックと停止要求が絡む並行の状態遷移であり、`fraktor-testkit` の既存の Quint 仕様 `watch_handle.qnt`（監視スレッド）と同型であるため、検査の対象にする。
+The stop lock is held only while reading or writing `stopFlag`. Because the reporter thread releases the stop lock before reporting, shutdown callers can set the flag and proceed to join mid-report. Shutdown always locks, sets the flag, unlocks and notifies, and inspects the handle state. The first caller observing `Running` becomes `Joiner`; callers observing `Joining` enter `WaitingForTheJoin`; callers observing `Joined` go directly to `Returned`. The shutdown guarantee boundary is when a call returns (not when the flag is set), expressed by invariant `noReportOnceACallReturned` (once a call has returned, no report is running or starts). Other invariants are `threadOnlyWithConsoleAndInterval`, `flagOnlyAfterAStopBegins`, `leavesOnlyOnTheFlag`, `stopLockOnlyAroundTheFlag`, `oneJoinerAtATime`, `joinedAtMostOnce`, `nothingRunsAfterTheDrop`, `noStopOrReportHoldsTheWriter`, `theOutputIsHeldOnlyToPrint`, and `noDeadlock`. The model also covers `shutdown_metrics()` idempotency, stop on drop, and immediate wake from long waits. There is no "stop requested" thread state as mentioned in earlier drafts; stop requests are represented by `stopFlag` and `Call` transitions. Because this lifecycle involves concurrent waits, locks, and shutdown synchronization isomorphic to existing `watch_handle.qnt` in `fraktor-testkit`, it warrants Quint verification.
 
-書かない部分も明記する。タイマーの「計測中→停止済み」の2状態は、停止が一回限りである性質を I5 と P5 で直接に確かめられるため Quint にはしない。レジストリの登録・取得・消去は写像の意味論であり、順序の interleaving をモデル化しても得られる検査が増えないため Quint にはしない。
+Exclusions from Quint: the timer's two-state "running -> stopped" transition is directly verified by I5 and P5, and registry insert/get/clear has map semantics where modeling interleavings adds no verification value.
 
-出力の形（§2）も Quint にはしない。§2 の「報告の作りと、確かめる口」のとおり、報告は「読む」と「書く」に分かれる。取得に成功した読みの出力は、読みの列と `verbose` と行の区切りで決まる。「書く」の段（非公開の `render`）は、取得に失敗した読みのエラーを一度だけ取り出す。「読む」の段は、ヒストグラムの `Mutex` の中の複製、OS のファイルディスクリプタ、時計を読むため、呼ぶたびに値が変わりうる。取得失敗時の出力位置とエラーの引き渡しはテストで確かめる。並び順と書式は §15 のテストが確かめる。単体テストは非公開の `render` を読みから直接に呼び、結合テストは公開の `ConsoleReporter::report` と `MetricsKit` を通す（§15 の「口」の列）。
+Report formatting (§2) is also excluded from Quint. As described in §2 "Report architecture and test seams", reporting splits into "read" and "write". Output for successful readings is deterministic from the reading list, `verbose`, and line separator. The "write" stage (private `render`) extracts a failed reading's error once. The "read" stage clones histograms under a `Mutex` and reads OS file descriptors and clocks, which can vary per call. Failure output position, error propagation, ordering, and formatting are verified by §15 tests (unit tests calling `render` directly and integration tests calling public `ConsoleReporter::report` and `MetricsKit`).
 
-`report_and_clear_metrics()` はテストで確かめる。報告対象を取り出して出力し、成功時はレジストリのロック内で全件を消す。失敗時は `or_insert` で取り出した計測を戻し、その間の同名再登録を残す（§2「報告の失敗の扱い」）。R12 は最初の書き込みの中で同じ `MetricsKit` に登録し、報告から戻った直後のレジストリを調べる。別のテストでは、最初の flush の途中で別キーの登録を済ませ、復帰直後のレジストリと次回報告の出力を調べる。
+`report_and_clear_metrics()` is verified by tests: it drains targets, writes output, clears all metrics under the registry lock on success, and restores drained metrics via `or_insert` on failure while preserving concurrent re-registrations (§2 "Handling report failures"). R12 registers on the same `MetricsKit` during the first `write` and checks the registry right after return. Another test registers a different key during the first `flush` and checks both the registry right after return and the next report's output.
 
-#### `console_reporter.qnt` の見直し（2026-11-28、3回目の改訂で作り直した）
+#### Revising `console_reporter.qnt` (rebuilt in the 3rd revision, 2026-11-28)
 
-quint-modeling の見直しの手順で読み、次の4つを確かめた。quint は 0.32.0（`package-lock.json` の版）である。再現の手順は `docs/design/issue-299/check-console-reporter-qnt.sh` に置いた。要るコマンドは bash、npm（先に `npm ci`）、python3（壊した版を書く）、jq（(b) の数え上げ）である。スクリプトは最初に python3 と jq があるかを確かめ、無ければその名前を出して止まる（`PATH` から jq を外して、`jq is required but not found on PATH` で止まることを確かめた）。リポジトリの根で動かすと、(0) の検査、(a) の13版、(a') の2版、(b) の数え上げをして、すべて通れば `all checks passed` を出して0で終わる（このホストで約2分20秒）。壊した版は一時ディレクトリに作り、`crates/*/specs` には置かない（`scripts/quint-check-specs.sh` がそこを調べるため）。
+Reviewed under the quint-modeling checklist with Quint 0.32.0 (version pinned in `package-lock.json`). Reproduction lives in `docs/design/issue-299/check-console-reporter-qnt.sh`, requiring bash, npm (after `npm ci`), python3 (to generate mutated specs), and jq (to count actions in (b)). The script checks for python3 and jq up front and exits naming the missing tool (verified by removing jq from `PATH`, stopping with `jq is required but not found on PATH`). Run from repo root, it executes check (0), 13 mutations in (a), 2 mutations in (a'), and action counting in (b), printing `all checks passed` and exiting 0 (about 2 minutes 20 seconds on this host). Mutated specs are written to a temporary directory, never under `crates/*/specs` (which `scripts/quint-check-specs.sh` scans).
 
-**前の版の何が違っていたか。** 2回目の改訂の版（16d1afc）には、次の3つの問題があった。
+**What was wrong in the prior version (2nd revision, 16d1afc).**
 
-1. **本番の2つのロックを1つに写していた。** `outputLock` は、出力の `Mutex`（`metrics_kit_value.rs` 43行（ed9fba5））と呼び出し側の `StdoutLock` を1つにまとめていた。そのため、`with_output` の書き手がロックを取らない場合も、呼び出し側の `StdoutLock` が報告を止めることになっていた。また、呼び出し側の `report_metrics()` の中のロックの順（出力の `Mutex`、次に書き手のロック）が無かった。
-2. **ガードが本番の文書の契約と違っていた。** `beginShutdown` は `HeldBy(c)` だけを、`beginDrop` は `HeldBy(Drop)` だけを見ていた。本番の文書（149〜154行）は、どのスレッドにも `StdoutLock` を禁じている。どちらが正しいかは §2「出力のロックの契約」で決めた。
-3. **行き詰まりを検査していなかった。** `noStopHoldsTheOutput` はガードが保つ状態を言い直しただけであり、行き詰まりそのものは定義されていなかった。また、`releaseTheOutput` のガードは `outputLock == HeldBy(c)` だけだったので、接合を待って止まっているスレッドも手放せた。
+1. **Collapsed 2 production locks into 1.** `outputLock` merged the output `Mutex` (`metrics_kit_value.rs` line 43 (ed9fba5)) and caller `StdoutLock`, falsely blocking lock-free `with_output` writers when callers held `StdoutLock` and omitting the lock order inside `report_metrics()` (output `Mutex`, then writer lock).
+2. **Guards disagreed with production doc contract.** `beginShutdown` checked only `HeldBy(c)` and `beginDrop` only `HeldBy(Drop)`, while production docs (lines 149 to 154) forbade `StdoutLock` on any thread. The right contract was settled in §2 "Output lock contract".
+3. **Did not test for deadlock.** `noStopHoldsTheOutput` merely restated the guard, with no deadlock definition, and `releaseTheOutput` checked only `outputLock == HeldBy(c)`, letting blocked joining threads release the lock.
 
-レビューの反例（`initWith(true, true)` → `construct` → `wakeToReport` → `holdTheOutput("A")` → `beginDrop` → `setTheFlag("D")` → `lookAtTheThread("D")`）は、前の版では不変条件に違反しない。これを新しい版で読み直した。ロックを持つ A がドロップする D と別のスレッドなら、A は止まっていないので手放せ、ドロップは遅れるだけである（run `aHolderOtherThanTheDropperOnlyDelaysTheDropTest`）。ドロップするスレッド自身がロックを持っていれば、行き詰まりになる（run `theDropperHoldingTheWriterDeadlocksTest`、契約を外した場合）。前の版では、この2つの区別がつかなかった。
+The reviewer's counterexample (`initWith(true, true)` -> `construct` -> `wakeToReport` -> `holdTheOutput("A")` -> `beginDrop` -> `setTheFlag("D")` -> `lookAtTheThread("D")`) did not violate the old invariant. Re-analyzed in the rebuilt model: if lock holder A is a different thread from dropper D, A is not blocked and can release, so drop is only delayed (run `aHolderOtherThanTheDropperOnlyDelaysTheDropTest`). If the dropper itself holds the lock, it deadlocks (run `theDropperHoldingTheWriterDeadlocksTest` with contract disabled). The old model could not distinguish these two cases.
 
-**直したこと。**
+**Fixes made.**
 
-- 出力の `Mutex` を `outputMutex`、書き手のロックを `writerLock` に分けた。書き手の種類を `writer` で選ぶ。`NoSharedLock` はロックを取らない書き手、`ReentrantLock` は `StdoutLock`（`new`）、`PlainLock` は共有のバッファの `Mutex` のように再入できないロックである。
-- 報告の段階 `printing`（`NoPrint`・`WantsTheOutput`・`HasTheOutput`）を、報告スレッドと呼び出し側の両方に持たせた。呼び出し側の報告 `beginReport`（`report_metrics()` と `report_and_clear_metrics()`）を足した。報告は `takeTheOutput`（出力の `Mutex` を取る）、`finishPrinting`（書き手のロックを通して書き、`Mutex` を返す）の順に進む。前の版の `startPrinting`・`finishReport` はこの2つに置き換えた。
-- 契約のガードを `contract implies writerLock != HeldBy(c)` の形にし、`beginShutdown`・`beginDrop`・`beginReport` に置いた。`contract` は既定の `init` では真であり、契約を外した場合の行き詰まりを示す run だけが偽で始める。
-- `holdTheWriter`・`releaseTheWriter` は、止まっていないスレッド（`isFree`：停止の中でも報告の中でもない）だけができる。
-- 行き詰まりを、ガードとは別に、待ちの関係 `waitsFor` の輪 `deadlocked` として定義した。待ちの関係は次の4つである。出力の `Mutex` を待つ報告は、その持ち主を待つ。`Mutex` を持って書けない報告は、書き手のロックの持ち主を待つ。再入できないロックでは自分自身も持ち主になりうる。接合する呼び出しは、終わっていない報告スレッドを待つ。接合の完了を待つ呼び出しは、接合する呼び出しを待つ。スレッドは4本なので、関係を4回たどれば、すべての輪が見つかる。
-- 不変条件は11個になった。`noStopHoldsTheOutput` は `noStopOrReportHoldsTheWriter` に、`theThreadHoldsTheOutputOnlyToPrint` は `theOutputIsHeldOnlyToPrint` に置き換え、`noDeadlock`（`not(deadlocked)`）を足した。
-- run は36個である（すべて名前が `Test` で終わる。§17 の改訂で33個から1つを置き換え、3つを足した。下の (a')）。待ちの状態に実際に至ること（`waitsFor` が空でない状態）を確かめる run と、契約を外すと輪ができることを確かめる run 4つを含む。後者は、ドロップするスレッドが持つ場合、停止するスレッドが持つ場合、報告スレッドが `Mutex` を持つ間に `StdoutLock` を持つスレッドが報告する場合、再入できないロックを持つスレッドが報告する場合である。そのため `deadlocked` が空の定義ではないことも、`quint test` で確かめられる。
-- `quint typecheck`、`quint test`（36 passing。§17 の改訂の前は 33 passing）、`quint run --invariant=invariant --max-steps=20 --max-samples=10000`（違反なし）を通した。`scripts/quint-check-specs.sh` も通る。
+- Split locks into `outputMutex` and `writerLock`, parameterized by `writer` (`NoSharedLock`, `ReentrantLock` for `StdoutLock` in `new`, `PlainLock` for non-reentrant shared-buffer `Mutex`).
+- Added `printing` (`NoPrint`, `WantsTheOutput`, `HasTheOutput`) for both reporter thread and callers, plus `beginReport` (`report_metrics()` and `report_and_clear_metrics()`). Reporting proceeds through `takeTheOutput` (acquire output `Mutex`) and `finishPrinting` (write through writer lock, release `Mutex`), replacing `startPrinting` and `finishReport`.
+- Guarded `beginShutdown`, `beginDrop`, and `beginReport` with `contract implies writerLock != HeldBy(c)`. `contract` defaults to `true` in `init` and is `false` only in runs demonstrating deadlock without the contract.
+- Restricted `holdTheWriter` and `releaseTheWriter` to unblocked threads (`isFree`: neither in shutdown nor reporting).
+- Defined deadlock independently of guards as a cycle `deadlocked` in wait relation `waitsFor`: a report waiting on `outputMutex` waits for its owner; a report holding `outputMutex` that cannot write waits for `writerLock`'s owner (including itself for non-reentrant locks); a joiner waits for an unfinished reporter thread; a waiter for join waits for the joiner. With 4 threads, traversing 4 hops finds every cycle.
+- Expanded to 11 invariants: replaced `noStopHoldsTheOutput` with `noStopOrReportHoldsTheWriter` and `theThreadHoldsTheOutputOnlyToPrint` with `theOutputIsHeldOnlyToPrint`, and added `noDeadlock` (`not(deadlocked)`).
+- 36 runs (all ending in `Test`; §17 replaced 1 and added 3 to the earlier 33; see (a') below), including runs verifying non-empty `waitsFor` states and 4 runs demonstrating cycles when `contract` is disabled (dropper holds lock, shutdown caller holds lock, caller holding `StdoutLock` reports while reporter holds `outputMutex`, caller holding non-reentrant lock reports), proving via `quint test` that `deadlocked` is non-vacuous.
+- Passed `quint typecheck`, `quint test` (36 passing; 33 before §17), `quint run --invariant=invariant --max-steps=20 --max-samples=10000` (0 violations), and `scripts/quint-check-specs.sh`.
 
-**(a) わざと壊した版。** 1か所だけを変えた版を13作り、狙った不変条件だけを `quint run --invariant=<名前> --max-steps=20 --max-samples=10000 --seed=0x2a` で調べた。スクリプトは、それぞれの版について、変更が1か所に当たったこと、型が通ること、壊していない仕様が同じ種で違反しないこと、壊した版が `[violation]` を出すことを確かめる。13版すべてが違反を返した。
+**(a) Intentional mutations.** We created 13 single-edit mutations and checked each target invariant via `quint run --invariant=<name> --max-steps=20 --max-samples=10000 --seed=0x2a`. The script verifies each edit hits exactly 1 site, typechecks, passes unmutated with the same seed, and prints `[violation]` when mutated. All 13 violated.
 
-| 不変条件 | 変えた箇所 | 結果 |
+| Invariant | Mutation | Result |
 |:---|:---|:---|
-| `threadOnlyWithConsoleAndInterval` | `construct` で `if (console and positiveInterval)` を `if (console)` にする | 違反 |
-| `flagOnlyAfterAStopBegins` | `lookAtTheThread` で `Joined => Returned` を `Joined => Idle` にする | 違反 |
-| `leavesOnlyOnTheFlag` | `wakeToStop` のガード `stopFlag` を外す | 違反 |
-| `stopLockOnlyAroundTheFlag` | `setTheFlag` で停止ロックを返さない（`stopLock' = stopLock`） | 違反 |
-| `noReportOnceACallReturned` | `joinReturn` のガード `thread == Finished` を外す | 違反 |
-| `oneJoinerAtATime` | `lookAtTheThread` でハンドルを `Running` のままにする | 違反 |
-| `joinedAtMostOnce` | `joinReturn` でハンドルを `Joined` ではなく `Running` に戻す | 違反 |
-| `nothingRunsAfterTheDrop` | `beginDrop` のガード「停止中・報告中の呼び出しが無い」を外す | 違反 |
-| `noDeadlock` | `beginShutdown` の契約のガードを外す | 違反 |
-| `noDeadlock` | `beginDrop` の契約のガードを外す | 違反 |
-| `noDeadlock` | `beginReport` の契約のガードを外す | 違反 |
-| `noStopOrReportHoldsTheWriter` | `holdTheWriter` のガード `isFree(c)` を外す | 違反 |
-| `theOutputIsHeldOnlyToPrint` | `finishPrinting` で出力の `Mutex` を返さない | 違反 |
+| `threadOnlyWithConsoleAndInterval` | Change `if (console and positiveInterval)` to `if (console)` in `construct` | Violated |
+| `flagOnlyAfterAStopBegins` | Change `Joined => Returned` to `Joined => Idle` in `lookAtTheThread` | Violated |
+| `leavesOnlyOnTheFlag` | Remove guard `stopFlag` from `wakeToStop` | Violated |
+| `stopLockOnlyAroundTheFlag` | Do not release stop lock in `setTheFlag` (`stopLock' = stopLock`) | Violated |
+| `noReportOnceACallReturned` | Remove guard `thread == Finished` from `joinReturn` | Violated |
+| `oneJoinerAtATime` | Leave handle `Running` in `lookAtTheThread` | Violated |
+| `joinedAtMostOnce` | Reset handle to `Running` instead of `Joined` in `joinReturn` | Violated |
+| `nothingRunsAfterTheDrop` | Remove "no active stop/report call" guard from `beginDrop` | Violated |
+| `noDeadlock` | Remove contract guard from `beginShutdown` | Violated |
+| `noDeadlock` | Remove contract guard from `beginDrop` | Violated |
+| `noDeadlock` | Remove contract guard from `beginReport` | Violated |
+| `noStopOrReportHoldsTheWriter` | Remove guard `isFree(c)` from `holdTheWriter` | Violated |
+| `theOutputIsHeldOnlyToPrint` | Do not release output `Mutex` in `finishPrinting` | Violated |
 
-契約のガードを外した3版は、`noDeadlock` に違反する。つまり、ガードの言い直しではない不変条件で、契約が要ることを確かめられる。
+The 3 contract-guard removals all violate `noDeadlock`, confirming that the contract is enforced by an independent invariant rather than a restatement of the guard.
 
-**(a') 不変条件では見えないガードの、わざと壊した版。** 報告スレッドの目覚め（`wakeToStop` と `wakeToReport`）は、停止ロックが空いていること（`stopLock == Free`）をガードに持つ。このガードを外した版は、どの不変条件にも違反しない（どちらも `quint run --invariant=invariant` で違反なし）。理由は、壊した版が至る状態は、壊していない仕様でも2つの歩みの順を入れ替えれば至れるからである。
+**(a') Intentional mutations for guards invisible to state invariants.** Reporter wake actions (`wakeToStop` and `wakeToReport`) guard on `stopLock == Free`. Removing either guard violates no state invariant (`quint run --invariant=invariant` passes) because every state reachable in the mutated spec is also reachable in the unmutated spec by swapping two steps:
 
-- `wakeToStop` の場合：「B が停止ロックを取る → スレッドが抜ける」で至る状態に、壊していない仕様でも「スレッドが抜ける → B が停止ロックを取る」で至れる。
-- `wakeToReport` の場合：「A が停止ロックを取る → スレッドが報告を始める」で至る状態に、「スレッドが報告を始める → A が停止ロックを取る」で至れる。
+- `wakeToStop`: "B locks stopLock -> thread exits" reaches the same state as "thread exits -> B locks stopLock".
+- `wakeToReport`: "A locks stopLock -> thread starts reporting" reaches the same state as "thread starts reporting -> A locks stopLock".
 
-状態の不変条件では捕まえられないので、名前を決めた run で捕まえる。スクリプトの (a') は、それぞれの版について、変更が1か所に当たったこと、型が通ること、壊していない仕様でその run が通ること（`quint test --match`）、壊した版でその run が落ちることを確かめる。2版とも落ちた。
+Because state invariants cannot catch these, named runs catch them. Part (a') of the script verifies 1-site edit, typecheck, pass unmutated (`quint test --match`), and failure when mutated. Both mutations failed.
 
-| ガード | 変えた箇所 | 捕まえる run | 結果 |
+| Guard | Mutation | Catching run | Result |
 |:---|:---|:---|:---|
-| `wakeToStop` の `stopLock == Free` | 外す | `theThreadCannotWakeToStopWhileTheStopLockIsHeldTest` | 落ちる |
-| `wakeToReport` の `stopLock == Free` | 外す | `theThreadCannotWakeToReportWhileTheStopLockIsHeldTest` | 落ちる |
+| `stopLock == Free` in `wakeToStop` | Remove | `theThreadCannotWakeToStopWhileTheStopLockIsHeldTest` | Failed |
+| `stopLock == Free` in `wakeToReport` | Remove | `theThreadCannotWakeToReportWhileTheStopLockIsHeldTest` | Failed |
 
-前の版の `theThreadCannotWakeWhileTheStopLockIsHeldTest` は、フラグが立つ前に `wakeToStop` を試していた。そのため、フラグのガード `stopFlag` で先に落ち、停止ロックのガードを外しても通っていた（PR #354 のレビューのスレッド PRRT_kwDOVqFd6869BW7x）。
+The earlier `theThreadCannotWakeWhileTheStopLockIsHeldTest` attempted `wakeToStop` before `stopFlag` was set, so it failed on `stopFlag` first and still passed when the stop-lock guard was removed (PR #354 thread PRRT_kwDOVqFd6869BW7x).
 
-新しい run は、A がフラグを立てて停止ロックを返し、B が停止ロックを取った状態で `wakeToStop` を試す。フラグは立っているので、止めるのは停止ロックのガードだけである。対になる正の run `theThreadWakesToStopOnceTheStopLockIsFreeTest` は、B が停止ロックを返した後に同じ歩みが通ることを確かめる。`wakeToReport` にも、同じ形の負の run と正の run（`theThreadWakesToReportOnceTheStopLockIsFreeTest`）を置いた。
+The new run has A set the flag and release the stop lock, then B acquire the stop lock before testing `wakeToStop`, isolating the stop-lock guard. Its positive counterpart `theThreadWakesToStopOnceTheStopLockIsFreeTest` checks that the same step succeeds once B releases the lock. `wakeToReport` has matching negative and positive runs (`theThreadWakesToReportOnceTheStopLockIsFreeTest`).
 
-**(b) 各 action が起きること。** `quint run --mbt --max-steps=20 --max-samples=1000 --n-traces=1000 --seed=0x1` の1000本の実行で、`mbt::actionTaken` を数えた。14の action すべてが1回以上起きた（括弧の中は起きた実行の本数）: `construct` 1000、`wakeToReport` 125、`takeTheOutput` 328、`finishPrinting` 326、`wakeToStop` 239、`beginShutdown` 541、`beginReport` 280、`beginDrop` 850、`setTheFlag` 999、`lookAtTheThread` 995、`joinReturn` 226、`waitReturn` 18、`holdTheWriter` 682、`releaseTheWriter` 682。§17 の改訂の後に数え直し、同じ本数だった（変えたのは run だけで、action は変えていない）。
+**(b) Action coverage.** Across 1,000 traces of `quint run --mbt --max-steps=20 --max-samples=1000 --n-traces=1000 --seed=0x1`, counting `mbt::actionTaken` showed all 14 actions fired at least once (trace counts in parentheses): `construct` (1000), `wakeToReport` (125), `takeTheOutput` (328), `finishPrinting` (326), `wakeToStop` (239), `beginShutdown` (541), `beginReport` (280), `beginDrop` (850), `setTheFlag` (999), `lookAtTheThread` (995), `joinReturn` (226), `waitReturn` (18), `holdTheWriter` (682), `releaseTheWriter` (682). Recounting after §17 produced identical counts (only runs changed, not actions).
 
-**(c) 状態と action と本番の対応。** 行は `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs`（ed9fba5）である。
+**(c) Correspondence between model and production code.** Lines refer to `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs` (ed9fba5).
 
-| モデル | 本番 |
+| Model | Production |
 |:---|:---|
-| `console`・`positiveInterval` | `with_output` の `has_console` と `scheduled_report_interval > Duration::ZERO`（169・180行） |
-| `writer` | `new`（163〜165行）の書き手 `std::io::stdout()` は `ReentrantLock`。`with_output`（168行）は渡した書き手による。共有のバッファの `Mutex` を取るもの（`metrics_kit_edge_case_test.rs` 41〜64行（ed9fba5）の `CapturedOutput`）は `PlainLock`、ロックを取らないもの（`metrics_kit_review_followup_test.rs` 53〜63行（ed9fba5）の `FailingOutput`）は `NoSharedLock` |
-| `contract` | この設計の契約（§2「出力のロックの契約」）。本番のコードは検査しない。いまの本番の rustdoc（149〜154行）は違う文面であり、直しは申し送った |
-| `thread` | 報告スレッドの閉包（182〜193行）。`Waiting` は `wait_timeout_while` の中、`Reporting` は `report_once`（192行）の中、`Finished` は `break`（189行）の後 |
-| `handle` | `ReporterThreadState`（31〜38行）。モデルの `Joined` は本番の `Finished` |
-| `stopFlag`・`stopLock` | `stop_requested: Mutex<bool>`（46行）とそのロック |
-| `outputMutex` | `output: Mutex<Box<dyn Write + Send>>`（43行）のロック。取るのは `report_snapshot` の68行で、69行の `report` から戻ると返る |
-| `writerLock` | 書き手が `write` と `flush` の中で取るロック。`Stdout` では `StdoutLock`、`CapturedOutput` では `bytes` の `Mutex`。呼び出し側も同じロックを持てる |
-| `printing` | `report_snapshot`（64〜70行）の中の位置。`WantsTheOutput` は68行の `lock()` の待ち、`HasTheOutput` は69行の `report` の中 |
-| `calls` | `stop_reporter_thread`（93〜118行）の中の位置。`Flagging` は95〜96行、`Flagged` は98行の後、`Joiner` は107〜110行、`WaitingForTheJoin` は104行、`Returned` は102・114行 |
-| `construct` | `with_output`（168〜197行） |
-| `wakeToReport`・`wakeToStop` | 183〜191行（フラグを読んで報告へ進むか抜ける） |
-| `beginReport` | `report_metrics`（305〜307行）と `report_and_clear_metrics`（315〜320行）から `report_snapshot` に入るところ。Console レポーターが無ければ65〜67行で何も取らずに戻るので、モデルでは `console` のときだけ起きる |
-| `takeTheOutput`・`finishPrinting` | 68行の出力の `Mutex` の取得と、69行の `report` の書き込み（各 `write` と最後の `flush` が書き手のロックを通る）から戻って `Mutex` を返すまで |
-| `holdTheWriter`・`releaseTheWriter` | 呼び出し側が `std::io::stdout().lock()` や共有のバッファの `Mutex` を取って返すこと（本番のコードには無い） |
-| `beginShutdown`・`beginDrop` | `shutdown_metrics`（334〜336行）と `Drop::drop`（339〜343行）から `stop_reporter_thread` に入るところ |
-| `setTheFlag`・`lookAtTheThread`・`joinReturn`・`waitReturn` | 95〜98行、99〜108行、110〜114行、104行の待ちからの戻り |
-| `beginShutdown`・`beginDrop`・`beginReport` の契約のガード | この設計の契約。本番のコードは検査しない |
-| `waitsFor`・`deadlocked` | 本番には無い。スレッドがどのロックやどのスレッドの終わりを待つかを、上の対応から定義したもの |
+| `console`, `positiveInterval` | `has_console` and `scheduled_report_interval > Duration::ZERO` in `with_output` (lines 169, 180) |
+| `writer` | `std::io::stdout()` in `new` (lines 163 to 165) is `ReentrantLock`; `with_output` (line 168) depends on the passed writer: shared-buffer `Mutex` (`CapturedOutput`, `metrics_kit_edge_case_test.rs` lines 41 to 64 (ed9fba5)) is `PlainLock`, lock-free (`FailingOutput`, `metrics_kit_review_followup_test.rs` lines 53 to 63 (ed9fba5)) is `NoSharedLock` |
+| `contract` | Contract in §2 "Output lock contract"; not checked by production code; production rustdoc (lines 149 to 154) differs and is queued for update |
+| `thread` | Reporter thread closure (lines 182 to 193): `Waiting` in `wait_timeout_while`, `Reporting` in `report_once` (line 192), `Finished` after `break` (line 189) |
+| `handle` | `ReporterThreadState` (lines 31 to 38); model `Joined` is production `Finished` |
+| `stopFlag`, `stopLock` | `stop_requested: Mutex<bool>` (line 46) and its lock |
+| `outputMutex` | Lock on `output: Mutex<Box<dyn Write + Send>>` (line 43), acquired at `report_snapshot` line 68 and released when `report` at line 69 returns |
+| `writerLock` | Lock taken by writer in `write` and `flush` (`StdoutLock` for `Stdout`, `bytes` `Mutex` for `CapturedOutput`), which callers can also hold |
+| `printing` | Position in `report_snapshot` (lines 64 to 70): `WantsTheOutput` waiting on `lock()` at line 68, `HasTheOutput` inside `report` at line 69 |
+| `calls` | Position in `stop_reporter_thread` (lines 93 to 118): `Flagging` lines 95 to 96, `Flagged` after line 98, `Joiner` lines 107 to 110, `WaitingForTheJoin` line 104, `Returned` lines 102, 114 |
+| `construct` | `with_output` (lines 168 to 197) |
+| `wakeToReport`, `wakeToStop` | Lines 183 to 191 (read flag and either report or break) |
+| `beginReport` | Entry into `report_snapshot` from `report_metrics` (lines 305 to 307) and `report_and_clear_metrics` (lines 315 to 320); with no Console reporter, lines 65 to 67 return without locking, so the model enables it only when `console` is true |
+| `takeTheOutput`, `finishPrinting` | Acquiring output `Mutex` at line 68, and returning from `report` at line 69 (every `write` and final `flush` passes through writer lock) to release `Mutex` |
+| `holdTheWriter`, `releaseTheWriter` | Caller acquiring and releasing `std::io::stdout().lock()` or shared-buffer `Mutex` (outside production code) |
+| `beginShutdown`, `beginDrop` | Entry into `stop_reporter_thread` from `shutdown_metrics` (lines 334 to 336) and `Drop::drop` (lines 339 to 343) |
+| `setTheFlag`, `lookAtTheThread`, `joinReturn`, `waitReturn` | Lines 95 to 98, 99 to 108, 110 to 114, and returning from wait at line 104 |
+| Contract guards on `beginShutdown`, `beginDrop`, `beginReport` | Contract of this design; not enforced in production code |
+| `waitsFor`, `deadlocked` | Not in production code; defines lock/thread wait edges from the mapping above |
 
-**(d) 検査の大きさと、見られないもの。** スレッドは、`shutdown_metrics` と `report_metrics` を呼ぶ2本（A、B）、ドロップする1本（D）、報告スレッド（T）である。報告スレッドの報告は3回まで、`shutdown_metrics` の呼び出しは合わせて4回まで、呼び出し側の報告は合わせて2回まで、呼び出し側が書き手のロックを取るのは2回までで、1本の実行は20歩まで、10,000本の無作為の実行である（`scripts/quint-check-specs.sh` と同じ）。全探索ではなく、違反が無かったことは「調べた実行の中に反例が無かった」という意味である。
+**(d) Verification scope and blind spots.** The model has 4 threads: two callers invoking `shutdown_metrics` and `report_metrics` (A, B), one dropper (D), and the reporter thread (T). Bounds are up to 3 thread reports, 4 total `shutdown_metrics` calls, 2 total caller reports, 2 writer-lock acquisitions, 20 steps per trace, and 10,000 random traces (matching `scripts/quint-check-specs.sh`). Because this is random simulation rather than exhaustive search, zero violations means no counterexample was found within sampled traces.
 
-`noDeadlock` が見るのは、この4本のスレッドの間の待ちの輪である。停止ロックと報告スレッドの状態のロック（`reporter_thread`、99〜108行）は待ちの関係に入れていない。どちらも持ち主が止まらずに手放すからである（停止ロックを持つのは `Flagging` の呼び出しだけで、`setTheFlag` は常にできる。`reporter_thread` は接合の前に109行で手放す）。
+`noDeadlock` inspects wait cycles among these 4 threads. The stop lock and `reporter_thread` state lock (lines 99 to 108) are omitted from wait edges because their holders never block before releasing them (only `Flagging` holds the stop lock and `setTheFlag` is always enabled; `reporter_thread` is released at line 109 before joining).
 
-モデルが見られないものは次のとおりである。
+What the model cannot see:
 
-- 報告の中身とレジストリ（§2 の `render` と §15 のテストの対象）。`report_and_clear_metrics` の取り出しと戻し（テストの対象）。
-- 報告スレッドの中のパニックと、ロックの poisoning（本番は `expect` で落ちる）。
-- `Condvar` の見かけの目覚め（`wait_timeout_while` の述語が吸収するため、モデルでは目覚めを1つの action にまとめた）。間隔の長さ（時間はモデルに無い）。`thread::spawn` の失敗。
-- 1回の報告の書き込みは、書き手のロックを1回通るものとしてまとめた。本番は `write` のたびと最後の `flush` で取って返すので、呼び出しの合間に別のスレッドがロックを取れる。ただし、それで増えるのは遅れだけで、待ちの輪は増えない。`flush` だけでロックを取る書き手も、同じ `writerLock` を1回通るものとして表せる。
-- 書き手の呼び出し（`write`・`flush`）が同じ kit を呼び返すこと。§2「出力のロックの契約」の2つ目の契約であり、モデルに無い。
-  - 登録（R12）は出力の `Mutex` と関わらないので問題ない。
-  - 呼び出し側の報告の `write` から停止を呼ぶと、その呼び出しは出力の `Mutex` を持ったまま報告スレッドの終了を待つ。報告スレッドが出力の `Mutex` を待っていれば輪になる（レビューの読み手が実測した）。
-  - 報告スレッドの `write` から停止を呼ぶと、スレッドが自分を接合する。
-  - `write` から報告を呼ぶと、再入できない出力の `Mutex` を同じスレッドが待つ。
-  - モデルに入れるなら、報告の中（`HasTheOutput`）から停止や報告に入る action と、その待ちの関係が要る。この改訂では入れず、契約の文と本番の文書で扱う。
-- kit の外の待ち。たとえば、書き手のロックを持つ別のスレッドが、停止するスレッドを待つ場合である（§2「出力のロックの契約」では、呼び出し側が避けるものとして契約の外に置いた）。
-- 停止のときの最後の報告（§2「原典と違う点」、#364）。いまのモデルの停止の手順には報告の段が無い。#364 で原典どおりに最後の報告を足すときは、停止の手順の中に報告の段（出力の `Mutex` と書き手のロックを通るもの）を足し、`noReportOnceACallReturned` と待ちの輪を見直す。
-- 生存性。「いずれ戻る」は不変条件では表せない。止まっていないスレッドが書き手のロックを手放さないまま、いつまでも動かない場合は、遅れが終わらない。これは行き詰まり（待ちの輪）とは別であり、モデルの外である。
+- Report contents and registry state (covered by §2 `render` and §15 tests), and `report_and_clear_metrics` drain/restore (covered by tests).
+- Panics inside the reporter thread and lock poisoning (production calls `expect`).
+- `Condvar` spurious wakeups (absorbed by `wait_timeout_while` predicate, collapsed into one wake action), interval duration (no time in model), and `thread::spawn` failure.
+- All writes in one report are collapsed into a single `writerLock` pass. Production acquires and releases on each `write` and final `flush`, allowing other threads between calls, which adds only delay rather than new wait cycles. Writers locking only in `flush` also map to one `writerLock` pass.
+- Writer callbacks (`write`, `flush`) calling back into the same kit (rule 2 of §2 "Output lock contract", outside the model):
+  - Registration (R12) does not touch output `Mutex` and is safe.
+  - Calling shutdown from a caller report's `write` holds output `Mutex` while waiting for the reporter thread; if the reporter waits on output `Mutex`, a cycle forms (measured by reviewer).
+  - Calling shutdown from the reporter thread's `write` causes self-join.
+  - Calling report from `write` blocks the same thread on non-reentrant output `Mutex`.
+  - Modeling this would require shutdown/report actions from `HasTheOutput` and corresponding wait edges; deferred in favor of the contract and production docs.
+- External waits outside the kit, such as another thread holding the writer lock while waiting on a thread performing shutdown (excluded from contract in §2 "Output lock contract" as caller responsibility).
+- Final report on shutdown (§2 "Differences from upstream", #364). Current shutdown transitions have no report step; when #364 adds it, shutdown must include a report step through `outputMutex` and `writerLock`, and `noReportOnceACallReturned` and wait cycles must be revisited.
+- Liveness. "Eventually returns" cannot be expressed as a safety invariant. An unblocked thread that never releases the writer lock causes unbounded delay, distinct from a wait-cycle deadlock and outside the model.
 
-**設計とテストの項目との読み直し。** `.qnt` を直した後に、§2「停止の境界」「出力のロックの契約」と §15 を読み直した。§2 の1つ目の契約の文は、3つのガードと `noStopOrReportHoldsTheWriter` と同じことを言う（書き手のロックに `flush` を足しても、モデルの `writerLock` は同じである）。2つ目の契約（書き手の呼び出しからの再入）はモデルに無く、上の「見られないもの」に書いた。契約を守る限り待ちの輪ができないことは `noDeadlock` が言う。§15 の項目は、出力のロックの契約をテストに求めていない。行き詰まりをテストで起こすと、テストが止まるためである。§15 が使う書き手は、`Vec<u8>`（ロックを取らない）、いつも失敗する書き手、R12 の登録する書き手であり、どれもテストの中でロックを持ったまま停止や報告をしない。食い違いは無い。
+**Re-checking design and tests against the model.** After revising `.qnt`, we re-read §2 ("Shutdown boundary", "Output lock contract") and §15. Rule 1 of §2 matches the 3 guards and `noStopOrReportHoldsTheWriter` (including `flush` leaves `writerLock` unchanged). Rule 2 (writer re-entry) is outside the model and listed in blind spots above. `noDeadlock` proves no wait cycles form under the contract. §15 tests do not test deadlock because triggering one hangs the test; §15 writers (`Vec<u8>`, always-failing writer, R12 registering writer) never call shutdown or report while holding a lock. No discrepancies remain.
 
-## 7. 台帳の見込みと、区分の提案
+## 7. Ledger expectations and disposition proposals
 
-第1段では台帳（`ledger/nodes.yaml`）を触らない（第1段の前例どおり）。第2段の見込みは次のとおりである（実装はマージ済みであり、いまの台帳の状態は下の「この issue（#299）の台帳への影響」に書く）。
+Stage 1 does not touch the ledger (`ledger/nodes.yaml`), following stage 1 precedents. Stage 2 expectations were as follows (implementation is now merged; current ledger state is recorded under "Ledger impact of this issue (#299)" below).
 
-- 対象ノード `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` を、`cases.total: 5`、`ported: 5`、`passing: 5`、`rust.crate: fraktor-testkit`、`rust.test_file: crates/fraktor-testkit/tests/metrics_kit_spec.rs` として green にする見込みである。
-- ノードの `goal` は、第1段の設計を書いた時点（`b591452`）では null だった。周囲の testkit のノードは `G0b` に属しているため、第2段では台帳の決まりに従って goal の帰属を確認してから書くとしていた。第2段の後の `ed9fba5` の `ledger/nodes.yaml` では、対象ノード（33460〜33486行）の33485行が `goal: G0issue183` である。
-- **ケース単位の除外（`cases.excluded`）と作らない区分（`cases.not_built`）の提案は無い。** 5件すべてを移す。区分は人間だけが決めるものであり、本設計は提案すら要らないという判断である。
-- 5件が使わない原典の表面は、この issue の範囲の外として作らない。対象は、`counter`、通常の `histogram`（Codahale の蓄積型）、`measureMemory`、`measureGc`、`gc`（`System.gc()` の委譲）、メモリと GC とファイルディスクリプタに絞った報告である。これらは JVM の管理 Bean とガベージコレクションに固有のものを含むが、ケースの除外ではないため、人間の承認を要する提案としては上げない。将来に別の Spec が必要としたときに、その issue で扱う。
+- Target node `testkit/src/test/scala/org/apache/pekko/testkit/metrics/MetricsKitSpec.scala` was expected to become green with `cases.total: 5`, `ported: 5`, `passing: 5`, `rust.crate: fraktor-testkit`, and `rust.test_file: crates/fraktor-testkit/tests/metrics_kit_spec.rs`.
+- The node's `goal` was null at stage 1 (`b591452`). Because neighboring testkit nodes belong to `G0b`, stage 2 planned to confirm goal assignment per ledger rules. After stage 2, in `ed9fba5` `ledger/nodes.yaml` (lines 33460 to 33486), line 33485 is `goal: G0issue183`.
+- **No per-case exclusions (`cases.excluded`) or not-built proposals (`cases.not_built`).** All 5 cases are ported. Dispositions are human decisions only, and this design does not even need a proposal.
+- Upstream APIs unused by the 5 cases are out of scope for this issue: `counter`, standard `histogram` (Codahale accumulating histogram), `measureMemory`, `measureGc`, `gc` (delegating to `System.gc()`), and filtered reporting for memory, GC, and file descriptors. While some of these involve JVM management beans and garbage collection, omitting unused APIs is not a case exclusion and needs no approval; future specs requiring them will address them in their own issues.
 
-### この issue（#299）の台帳への影響
+### Ledger impact of this issue (#299)
 
-行番号は `origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` の `ledger/nodes.yaml` である。
+Line numbers refer to `ledger/nodes.yaml` at `origin/main` `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d`.
 
-- **`cases` は動かない。** 対象ノード（33460〜33486行）は `total: 5`、`ported: 5`、`passing: 5` のままである。出力の形を確かめるテストは原典の5ケースの検査ではなく、原典外の単体テストだからである。
-- **`verified_against: v2.0.0` は付いたままである。** 対象ノードの33486行に既にあり、付け直しも書き換えもしない。
-- **ファイルディスクリプタの上限の値は、JVM の環境の違いとして記録し、移植済みに数える（オーナー決定、#340、2026-11-28）。** 原典の JVM は HotSpot の `MaxFDLimit` でプロセスの soft を上げるので、同じ環境でも原典と fraktor の値が違うことがある（§2「ファイルディスクリプタ」）。Pekko の振る舞い（soft を返す）は写しているので、ノードは移植済み（`cases` の5件、green）のまま数える。台帳のノードには、この種の違いを持つ欄が無い（`ledger/README.md`）。そのため記録はこの設計の §2「ファイルディスクリプタ」と「原典と違う点」の表に置き、ノードの値は変えない。
-- したがって第2段で `ledger/nodes.yaml` を触る必要は無い。
+- **`cases` does not change.** Target node (lines 33460 to 33486) remains `total: 5`, `ported: 5`, `passing: 5`, because report-format tests are non-upstream unit/integration tests rather than the 5 upstream spec cases.
+- **`verified_against: v2.0.0` remains attached.** Already present at line 33486 and neither re-added nor modified.
+- **File descriptor max limit is recorded as a JVM environment difference and counted as ported (owner decision, #340, 2026-11-28).** Upstream JVM raises process soft limit via HotSpot `MaxFDLimit`, so values can differ in the same environment (§2 "File descriptors"). Because Pekko's behavior (returning soft) is ported, the node stays ported (5 cases, green). Because `ledger/nodes.yaml` has no field for this kind of difference (`ledger/README.md`), it is documented in §2 "File descriptors" and "Differences from upstream" without altering node values.
+- Therefore stage 2 does not need to modify `ledger/nodes.yaml`.
 
-## 8. 複数スレッドの実行器・dispatcher との関係
+## 8. Relationship to multi-threaded executor and dispatcher
 
-5件を1件ずつ確かめた結果、**[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)（1つの ActorSystem を複数のスレッドで回す実行器。段の issue は #250〜#260）の前提になるケースは無い。** 根拠は、原典の `MetricsKit` が ActorSystem を起動しない設計であること（原典のコメントにも、計測対象が ActorSystem を必要としない場合があるため拡張にしなかったと書かれている）、5件すべてが単一スレッドの同期の呼び出しで完結すること、である。レポーターの定期報告だけがスレッドを使うが、これはレポーター自身の標準ライブラリのスレッドであり、アクターの dispatcher ではない。そのライフサイクルは §6 の Quint で検査するが、実行器の段を前提にはしない。したがって「#234 の段X の後」に分けるケースは無く、5件すべてを先に進められる。
+Checking all 5 cases individually confirmed **none depend on [Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234) (multi-threaded executor running a single ActorSystem; staged issues #250 to #260).** Upstream `MetricsKit` is intentionally designed without starting an `ActorSystem` (upstream comments note it is not an extension because measured code may not need an `ActorSystem`), and all 5 cases complete synchronously on a single thread. Only periodic console reporting spawns a thread, which is the reporter's own std thread rather than an actor dispatcher. Its lifecycle is checked in §6 Quint without depending on executor stages. Thus no case waits on any stage of #234, and all 5 can proceed immediately.
 
-## 9. 影響
+## 9. Impact
 
-- 変更は `crates/fraktor-testkit` の追加だけであり、既存の公開 API は変えない。`fraktor-actor` は変更せず、kernel の no_std は維持される。
-- 新しい依存は2件の提案を含む（`hdrhistogram` と、unix 限定の `libc`）。どちらも `fraktor-testkit` のみに足す。第2段では、依存を足した後の CI と同じ検査を通す。検査の列挙は、`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、台帳の Python テストに加え、新規 `.rs` ファイルのライセンスヘッダーの検査（`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`）、kernel の no_std の検査（`cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`）、`syn-check`（`type-per-file` を含む）、`npm run check:aislop`、および §6 の Quint の検査である。
-- ケース4は約1,737万回の記録を行うため、テスト全体の実行時間が延びる。第2段では所要時間を測り、CI の制限に触れる場合は回数を減らさず、テストの分割ではなく報告として上げる。
+- Changes only add code to `crates/fraktor-testkit` without altering existing public APIs. `fraktor-actor` is untouched and kernel `no_std` is preserved.
+- Two new dependencies are proposed (`hdrhistogram` and unix-only `libc`), both confined to `fraktor-testkit`. Stage 2 runs all CI checks after adding them: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, ledger Python tests, license header checks on new `.rs` files (`license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv`), kernel `no_std` check (`cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf`), `syn-check` (including `type-per-file`), `npm run check:aislop`, and §6 Quint checks.
+- Case 4 performs roughly 17.37 million recordings, increasing test suite runtime. Stage 2 measures runtime and reports it if it approaches CI limits, without reducing counts or splitting the test.
 
-## 10. 第2段の進め方（設計レビューが通ってから）
+## 10. Stage 2 workflow (after design review passes)
 
-1. Claude Opus の担当が、本設計の対応表どおりに `metrics_kit_spec.rs` の5件と PBT を書き、red を確認してブランチに置く（進め方の変更、2026-11-26）。
-2. 実装は red のテストを通す範囲だけを書き、テストは書き換えない。テストが誤りだと思った場合は、実装でごまかさず、判断の依頼として運用担当へ上げる。
-3. あわせて、原典外の単体テストとして、タイマーのパニック時の停止（`catch_unwind` の後にタイマーが停止済みであり、2回目の `stop()` が `false` を返すこと）、種類の衝突のエラー、ヒストグラムの境界値（最大値 `100_000_000`・有効数字4桁で、バケット上界ちょうどの `134_217_727` と追跡可能な最大値+1 の `100_000_001` は記録でき、バケット上界+1 の `134_217_728` と負の値は範囲外のエラーになること。I4・§4）、`update_with_count` の負の個数と 0 の個数、未停止のタイマーの `elapsed()` が構築時の読みで固定され、平均・処理率がその値から求まること、ファイルディスクリプタ登録の衝突時にレジストリが変わらないことを固定する。
-4. 台帳の対象ノードを green に更新し、`ledger/tools` の検査を通す。Quint は §6 の `console_reporter.qnt` を書き、Quint の検査を通す。
-5. CI と同じ検査をすべて流し、PR をドラフトから外す。マージはしない。
+1. The Claude Opus assignee writes the 5 cases in `metrics_kit_spec.rs` and the PBT matching the mapping table, verifies they are red, and commits them to the branch (process change, 2026-11-26).
+2. Implementation writes only what is needed to pass the red tests and never edits the tests. Any suspected test error is escalated to operations rather than worked around in implementation.
+3. Add non-upstream unit tests locking down: timer stop on panic (after `catch_unwind`, timer is stopped and a second `stop()` returns `false`); kind conflict errors; histogram boundary values (max `100_000_000` with 4 significant digits: bucket upper bound `134_217_727` and `highest_trackable_value + 1` = `100_000_001` succeed, while `134_217_728` and negative values fail as out-of-range; I4, §4); negative and zero counts in `update_with_count`; unstopped timer `elapsed()` fixed at construction reading with average and throughput derived from it; and unchanged registry on file descriptor registration collision.
+4. Update the target ledger node to green and pass `ledger/tools` checks. Write `console_reporter.qnt` per §6 and pass Quint checks.
+5. Run all CI checks and mark the PR ready for review. Do not merge.
 
-### #452 の Rust 独自の回帰テスト
+### Rust-specific regression tests for #452
 
-`metrics_kit_edge_case_test.rs` の4件で異種衝突を検査する。うち2件は `latency.hdr-histogram` にゲージを登録し、基底キー `latency` でヒストグラムを要求する。有効桁が6なら構築時の `InvalidArgument` が返る。有効桁が2なら `KindConflict` に導出キーと既存・要求の種類が残り、Was と expected はともに `HdrHistogram` になる。両方で登録キーと元のゲージの状態共有を確かめる。
+Four tests in `metrics_kit_edge_case_test.rs` verify kind conflicts. Two register a gauge at `latency.hdr-histogram` and request a histogram at base key `latency`: with 6 significant digits, construction fails with `InvalidArgument`; with 2 significant digits, `KindConflict` reports the derived key and existing/requested kinds, with both `Was` and `expected` displaying `HdrHistogram`. Both verify the registered key and preserved state of the original gauge.
 
-残り2件はタイマー要求とゲージ要求の衝突メッセージを全文で照合する。タイマーの衝突では利用者のクロージャが走らないことも確かめる。同種のヒストグラムを不正引数で再取得する経路は既存のテストが単位と計数の共有を検査する。移植台帳の `MetricsKitSpec` は原典の5例を数え、total / ported / passing は 5 / 5 / 5 のままとする。
+The other two match the full conflict message for timer and gauge requests, and verify the user closure does not run on a timer conflict. Existing tests cover re-retrieving a same-kind histogram with invalid arguments and verifying shared unit and counts. The ledger entry for `MetricsKitSpec` counts the 5 upstream examples and keeps total / ported / passing at 5 / 5 / 5.
 
-## 11. 第1段で動かしたコマンドと結果
+## 11. Commands run and results in stage 1
 
-- Mac mini の専用フォルダ `~/muse-work/fraktor-rs-183` に `git@github.com:fraktor-io/fraktor-rs.git` を clone し、main（`b591452`）から作業ブランチを切った。
-- 原典は、同じ Mac mini にある Pekko v2.0.0 の取得済みコピー（`~/muse-work/pekko-v2.0.0`）で `MetricsKitSpec.scala` と metrics パッケージの全ファイルを読んだ。
-- Rust のビルドとテストは、第1段（設計のみ）では実行していない。
+- Cloned `git@github.com:fraktor-io/fraktor-rs.git` into dedicated Mac mini folder `~/muse-work/fraktor-rs-183` and branched from main (`b591452`).
+- Read `MetricsKitSpec.scala` and all files in the metrics package from the local Pekko v2.0.0 checkout (`~/muse-work/pekko-v2.0.0`) on the same Mac mini.
+- Rust build and tests were not executed during stage 1 (design only).
 
-## 12. 設計レビューへの回答表
+## 12. Design review response table
 
-独立レビュー（判定は要修正、高5件・中4件・低3件）への回答である。各指摘を一次情報（原典のソース、`hdrhistogram` クレートについてレビュー担当が行った実測の記述、リポジトリの決まりと CI の構成）で裏取りしたうえで、直す・別件・採らないのいずれかにした。採らなかった指摘は無い。
+Responses to independent review (verdict: changes requested; 5 high, 4 medium, 3 low). Every finding was verified against primary sources (upstream source, reviewer measurements on `hdrhistogram`, repository rules, and CI setup) and marked Fix, Separate issue, or Decline. Zero findings were declined.
 
-| 指摘 | 対応 | 理由と直した場所 |
+| Finding | Action | Reason and updated section |
 |:---|:---|:---|
-| 高-1 ヒストグラムの上限・溢れ仕様がクレートと原典と矛盾する | 直す | レビュー担当の実測（`record(100_000_001)` が成功し、範囲外になるのはバケット上界 `134_217_728` から）を受け入れ、原典の Java 版も同じ仕組みであることを確かめた。記録できる上限はバケット上界であることを I4・§1 のケース5・§4・P3・§10 に明記し、境界テストをバケット上界ちょうど／バケット上界+1 と原典の `10_000_000_000` に改めた。追跡可能な最大値で厳密に弾く狭めは、原典準拠を優先して採らない。`update_with_count` の負の個数（エラー）・0 の個数（no-op）・件数の加算の溢れ（事前検査して記録しない）を §4 に定義し、`i64::MAX` 級の最大値でも構築が成功する事実に合わせて §4 の説明を直した。 |
-| 高-2 `measure_file_descriptors` と `hdr_histogram` の登録キーの誤り | 直す | 原典 `MetricsKitOps.scala` で、接頭辞が引数のキーに `"file-descriptors"` を繋いだものであること、`hdrHistogram` が `(key / "hdr-histogram")` で登録することを確かめた。ケース1の実際に登録される3キーを全文で書き、登録キーの生成規則を §2 の判断4・§5 の P6 に明記した。 |
-| 高-3 `timed_with_known_ops` のパニック時の停止が Rust と矛盾する | 直す | Rust ではパニックの巻き戻し中に後続のコードは実行されず、明示の呼び出し順序では保証できない指摘が正しい。非公開の RAII ガードの `Drop` で `stop()` を呼ぶ形に §2 の判断2を書き換え、`UnwindSafe` の制約を課さないことと、パニック時の停止を単体テストで固定することを §10 に書いた。 |
-| 高-4 定期報告スレッドと公開 API・Quint 不採用判断の矛盾 | 直す | レジストリを `Arc<Mutex<BTreeMap<String, Metric>>>` の共有にし、`registered_metrics` は借用ではなく複製したスナップショットを返す形に改めた。`with_output` 構築子、`Condvar::wait_timeout` による即時の停止、`shutdown_metrics` の冪等性、`Drop` での停止手順を §2 に明記した。定期報告スレッドのライフサイクルは並行の状態遷移であり既存の `watch_handle.qnt` と同型であるため、§6 を「`console_reporter.qnt` を書く」に改めた。 |
-| 高-5 ファイル配置が `syn-check`（`type-per-file`）に違反する | 直す | リポジトリの決まり（1ファイルに `pub` の型は1つまで）と CI の `syn-check` の実行を確かめた。設定の3型を `metrics_kit_settings.rs`・`metrics_reporter_kind.rs`・`console_reporter_settings.rs` の3ファイルに分け、`metrics_kit.rs` から再エクスポートする形に §2 のファイル表を直し、`file_descriptor_metric_set.rs` の公開型が `FileDescriptorMetricSet` の1つだけであることも明記した。 |
-| 中-1 ファイルディスクリプタの重複登録・原子性、`RLIM_INFINITY`、Windows CI と P6 の不整合 | 直す | 原典の `registerAll` の意味（再呼出は同種でもエラー）を確かめ、3キーの事前全件検査による原子性を判断4と I8 に書いた。上限は `u64` のまま扱い `RLIM_INFINITY` を負の値にしないこと、Linux では `/proc/self/fd` を優先することを §2 に書いた。CI は Linux と Windows であり macOS は無いこと、Windows でもケース1をスキップしないこと、非 unix の値の表現（`Option<u64>` の `None`、比率は `NaN`）を §2 に確定させ、P6 の unix 限定を外して空のレジストリ前提に直した。 |
-| 中-2 `elapsed()` の未停止時の仕様の欠落 | 直す | 原典の `elapsedTime` は未停止では負の値になり、`Duration` では表せないことを確かめた。未停止では `elapsed()`・`avg_duration_nanos()`・`ops_per_second()` のいずれも `None` を返す形に公開 API と I5 を改めた。 |
-| 中-3 `MetricKey` 整形の「空白」の範囲と P1 の対象 | 直す | 原典の置換は半角スペース（U+0020）だけであることを確かめ、I1 に明記した。P1 は `from_string` の単一部品にだけ主張し、連結したパスは部品ごとに整形済みである主張に直した。 |
-| 中-4 `add_slice` の加算溢れと P2 の参照実装 | 直す | `add_slice` の内部の合計と P2 の参照実装のどちらも `i64` の回り込む加算（`fold(0i64, i64::wrapping_add)`）で定義することを §4 と P2 に明記した。 |
-| 低-1 `reporters` の重複・空、`verbose` の百分位分布、`PrettyDuration` の再利用 | 直す | 原典の `contains("console")` の意味（重複してもレポーターは最大1台、空なら0台で報告は何もしない）、`verbose` が `true` のとき百分位の分布を含めること、タイマーの報告の整形に実装済みの `PrettyDurationInput` を再利用することを §2 の設定の項に書いた。 |
-| 低-2 第2段の CI 検証チェックリストの補完 | 直す | §9 の検査の列挙に、ライセンスヘッダーの検査、kernel の no_std の検査、`syn-check`、`npm run check:aislop`、Quint の検査を足した。 |
-| 低-3 `hdr_histogram` の既存キー再取得と引数検証の順序 | 直す | 原典の `getOrRegister` の遅延評価の意味を確かめ、導出したキーで先にレジストリを照会し、同種の既存ハンドルがあれば引数を検証せずに返すことを §2 の判断5に明記した。 |
+| High-1 Histogram upper bound and overflow spec contradicts crate and upstream | Fix | Accepted reviewer measurement (`record(100_000_001)` succeeds; out-of-range starts at bucket upper bound `134_217_728`) and confirmed Java HdrHistogram works identically. Documented bucket upper bound in I4, §1 case 5, §4, P3, and §10, and updated boundary tests to bucket upper bound, upper bound + 1, and upstream `10_000_000_000`. Rejected tightening to `highest_trackable_value` to preserve upstream compliance. Defined negative count (error), zero count (no-op), and count-addition overflow pre-check in §4, and corrected §4 for `i64::MAX`-scale max construction succeeding. |
+| High-2 Wrong registration keys for `measure_file_descriptors` and `hdr_histogram` | Fix | Confirmed in upstream `MetricsKitOps.scala` that `measure_file_descriptors` prefixes with `"file-descriptors"` and `hdrHistogram` registers under `(key / "hdr-histogram")`. Wrote out all 3 full keys in case 1 and documented key rules in §2 decision 4 and §5 P6. |
+| High-3 Panic-time stop for `timed_with_known_ops` contradicts Rust unwinding | Fix | Reviewer was right that explicit post-call code does not run during Rust panic unwinding. Rewrote §2 decision 2 to use a private RAII drop guard calling `stop()` in `Drop` without imposing `UnwindSafe`, and added panic-stop unit testing to §10. |
+| High-4 Contradiction between periodic reporter thread, public API, and skipping Quint | Fix | Changed registry to shared `Arc<Mutex<BTreeMap<String, Metric>>>` and `registered_metrics` to return a cloned snapshot instead of a borrow. Documented `with_output`, `Condvar::wait_timeout` immediate wake, `shutdown_metrics` idempotency, and `Drop` shutdown in §2. Changed §6 to write `console_reporter.qnt` because the lifecycle is a concurrent state machine isomorphic to `watch_handle.qnt`. |
+| High-5 File layout violates `syn-check` (`type-per-file`) | Fix | Verified repository rule (max 1 `pub` type per file) and CI `syn-check`. Split the 3 settings types into `metrics_kit_settings.rs`, `metrics_reporter_kind.rs`, and `console_reporter_settings.rs` re-exported from `metrics_kit.rs`, and noted `FileDescriptorMetricSet` is the sole public type in `file_descriptor_metric_set.rs`. |
+| Med-1 File descriptor duplicate registration, atomicity, `RLIM_INFINITY`, Windows CI vs P6 | Fix | Confirmed upstream `registerAll` errors even on same-kind re-registration; documented pre-check atomicity in decision 4 and I8. Kept max as `u64` so `RLIM_INFINITY` is not negative, and prioritized `/proc/self/fd` on Linux in §2. Noted CI runs Linux and Windows (no macOS), case 1 is not skipped on Windows, non-unix uses `Option<u64>` `None` and `NaN` ratio in §2, and updated P6 to drop unix-only restriction and assume an empty registry. |
+| Med-2 Missing unstopped `elapsed()` specification | Fix | Confirmed upstream `elapsedTime` is negative when unstopped and cannot fit in `Duration`. Updated public API and I5 so `elapsed()`, `avg_duration_nanos()`, and `ops_per_second()` return `None` when unstopped. |
+| Med-3 Scope of "whitespace" in `MetricKey` sanitization and P1 | Fix | Confirmed upstream replaces only ASCII space (U+0020) and stated this in I1. Scoped P1 to single parts from `from_string` and asserted per-part sanitization for joined paths. |
+| Med-4 `add_slice` sum overflow and P2 reference implementation | Fix | Specified wrapping `i64` addition (`fold(0i64, i64::wrapping_add)`) for both `add_slice` internals and the P2 reference in §4 and P2. |
+| Low-1 Duplicate/empty `reporters`, `verbose` percentile distribution, `PrettyDuration` reuse | Fix | Documented upstream `contains("console")` semantics (at most 1 reporter even with duplicates, 0 when empty), `verbose` percentile distribution, and reuse of `PrettyDurationInput` in §2 configuration. |
+| Low-2 Incomplete stage 2 CI verification checklist | Fix | Added license headers, kernel `no_std`, `syn-check`, `npm run check:aislop`, and Quint checks to §9. |
+| Low-3 Existing-key lookup vs argument validation order in `hdr_histogram` | Fix | Verified lazy evaluation in upstream `getOrRegister` and documented in §2 decision 5 that lookup happens first and returns an existing same-kind handle without validating arguments. |
 
-内訳は、直す12件、別件0件、採らない0件である。新しい依存2件（`hdrhistogram` を `default-features = false` で、`libc` を unix 限定で）の採用は妥当であるというレビューの結論に従い、§2 の依存の設計は維持した。
+Summary: 12 Fixed, 0 Separate issue, 0 Declined. Following review confirmation that the 2 new dependencies (`hdrhistogram` with `default-features = false`, unix-only `libc`) are appropriate, §2 dependency design stayed unchanged.
 
-テストの担当が足した面：`Metric` の列挙子 `AveragingGauge`・`HdrHistogram`・`KnownOpsInTimespanTimer`（`#[derive(Clone)]`。ファイルディスクリプタの列挙子は実装の担当が決める）、`HdrHistogram::min` と `HdrHistogram::max`（原典 `getMinValue`・`getMaxValue`、空では 0）、`impl Default for AveragingGauge`（`new` と同じ値）。理由：ケース2の暗黙の検査（登録されたタイマーの件数と停止）と P3 の最小・最大を書くため。また、引数の無い `new` には `Default` が無いと clippy の `new_without_default` が `-D warnings` で落ちるため（運用判断、2026-11-27）。
+Additions by the test assignee: `Metric` variants `AveragingGauge`, `HdrHistogram`, and `KnownOpsInTimespanTimer` (`#[derive(Clone)]`; file descriptor variant left to implementation), `HdrHistogram::min` and `HdrHistogram::max` (upstream `getMinValue`/`getMaxValue`, 0 when empty), and `impl Default for AveragingGauge` (same as `new`). Reasons: asserting case 2's implicit timer count/stop and P3's min/max, plus satisfying clippy's `new_without_default` under `-D warnings` (operations decision, 2026-11-27).
 
-追記（テストの担当による `console_reporter.qnt` のモデルの作り直しへの追従）：上記の回答表は当時の対応の記録であり、書き換えない。作り直し後のモデルでは、状態は `Thread`・`Handle`・`Call` の3つに分かれ、「停止要求済み」という状態は無く、停止の保証の境界は不変条件 `noReportOnceACallReturned` で表される。§6 の記述は、作り直し後の状態と遷移に合わせて直した。高-4 の理由に書いた `Condvar::wait_timeout` は当時の設計文面であり、実装は述語つきの `wait_timeout_while` であるため、§2 の記述は実態にそろえた。
+Addendum (following the test assignee's rebuild of `console_reporter.qnt`): the response table above is a historical record and is not rewritten. In the rebuilt model, state splits into `Thread`, `Handle`, and `Call`, with no "stop requested" state, and the shutdown boundary is expressed by invariant `noReportOnceACallReturned`. §6 was updated to match. High-4's mention of `Condvar::wait_timeout` reflects the design wording at that time; implementation uses predicate-based `wait_timeout_while`, so §2 was aligned to match reality.
 
-## 13. 改訂（2026-11-28）
+## 13. Revision (2026-11-28)
 
-issue #299 のオーナーの点検（2026-11-27）の重い指摘「コンソールの出力の形が原典と違う」に合わせ、§2 の「レポーターと報告の形」を原典 `PekkoConsoleReporter` の出力の形に書き直した。コンソールの出力は利用者の目に触れる振る舞いであり、`pekko-semantics-first.md` により原典の意味論を優先するためである。行番号は `origin/main` の `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` と Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）のものである。
+Following the owner's major finding in issue #299 inspection (2026-11-27) that console output format differed from upstream, we rewrote §2 "Reporter and report format" to match upstream `PekkoConsoleReporter`. Console output is user-visible behavior, so `pekko-semantics-first.md` prioritizes upstream semantics. Line numbers refer to `origin/main` `ed9fba5d5bb071c6ac32373e2d50b871d087bb3d` and Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`).
 
-変えた点は次のとおりである。
+Summary of changes:
 
-- 種類ごとの見出し（80桁のバナー）、種類の順、1項目1行の書式、キーの順序、空行の位置を、原典の行（`PekkoConsoleReporter.scala` 38〜175行）に対応づけて書いた。
-- 原典のコードと、原典が使う Dropwizard 4.2.40 と HdrHistogram 2.2.2 のコードから出力の例を作って載せた。`HdrHistogram` の9行と百分位の分布は、原典が使う HdrHistogram 2.2.2 を JVM（Java 26）で動かして確かめた。Rust 側は `hdrhistogram` 7.6.0 で同じ入力を記録して比べた。（3回目の改訂で直した文。もとの文は「値と件数が一致し、違ったのは12桁の百分位の2行だけ」だったが、下の追記と §2 のとおり、クレートの `iter_quantiles(5)` は行の数も値も件数も原典と違う。）原典と同じになるのは、§2 の再構成（`iter_recorded()` の列から原典の刻みの規則で組み立てたもの）と、HALF_UP で丸める書式の関数を合わせたものである（§2「ヒストグラムの値の求め方」「書式の規則」）。
-  - 追記（§14 の改訂）：ここで「一致」と書いたのは、§2 の独自の再構成（`iter_recorded()` の列から原典の刻みの規則で組み立てたもの）の値と件数である。クレートの `iter_quantiles(5)` そのものは一致しない。0〜4 の5件で、クレートは14行、原典は15行であり、百分位 0.6 と 0.8 の行の値と件数が違い、0.825 の行がクレートに無い（§2「ヒストグラムの値の求め方」）。原典の刻みは `PercentileIterator.java` 78〜91行、表の書式は `AbstractHistogram.java` 1789〜1790行である。
-- JVM の書式のうち Rust で同じにできるもの（`%d`、HALF_UP の固定小数、`NaN`・`Infinity`、UTF-16 順）は同じにし、できないものだけを違いとして1行ずつ挙げた。
-- red のテストの担当のための面（`report` で足りるか、確かめる項目）を書いた。
-- 出力の形は Quint にしない理由を §6 に1段落で足した。
-- §7 に、台帳の `cases` と `verified_against` が動かないことを書いた。
-- 出力の形を確かめるテストは原典外であるため、台帳の件数と `verified_against` を変えない。
+- Mapped per-category banners (80-column width), category order, per-entry formats, key order, and blank lines to upstream lines (`PekkoConsoleReporter.scala` lines 38 to 175).
+- Generated and included output examples from upstream code with Dropwizard 4.2.40 and HdrHistogram 2.2.2. Verified the 9 `HdrHistogram` lines and percentile distribution on Java 26 JVM against `hdrhistogram` 7.6.0 in Rust. (Corrected in the 3rd revision; the original sentence claimed "values and counts matched and only two 12-digit percentile lines differed", but as noted below and in §2, the crate's `iter_quantiles(5)` differs in row count, values, and counts.) Exact upstream match comes from combining our §2 reconstruction from `iter_recorded()` with HALF_UP formatting (§2 "Computing histogram values", "Formatting rules").
+  - Addendum (§14 revision): "matched" referred to our §2 reconstruction from `iter_recorded()`, not `iter_quantiles(5)`. On 0 to 4 (5 values), the crate emits 14 rows vs upstream's 15, differs on 0.6 and 0.8, and lacks 0.825 (§2 "Computing histogram values"). Upstream steps are in `PercentileIterator.java` lines 78 to 91 and table format in `AbstractHistogram.java` lines 1789 to 1790.
+- Matched every JVM formatting rule achievable in Rust (`%d`, HALF_UP fixed decimals, `NaN`/`Infinity`, UTF-16 order) and listed only irreducible differences row by row.
+- Specified seams and checks for the red-test assignee.
+- Added a paragraph in §6 explaining why output formatting is not modeled in Quint.
+- Noted in §7 that ledger `cases` and `verified_against` do not change because format tests are non-upstream.
 
-issue #299 の「あわせて」の2点は、PR #306（`68a48a7`、コミット `0992b1e`）でマージ済みである。設計し直さない。
+The two "also" items from issue #299 were already merged in PR #306 (`68a48a7`, commit `0992b1e`) and are not redesigned:
 
-- 中：`metrics_kit_value.rs` の複製してから retain する形を `mem::take` にする — 済み。`0992b1e`
-- 中：hdrhistogram の推移の依存（byteorder（Unlicense OR MIT）、num-traits、autocfg）を `docs/design/issue-206-license-policy.md` §4.3 に記録する — 済み。`0992b1e`
+- Medium: replace clone-then-retain in `metrics_kit_value.rs` with `mem::take` (done in `0992b1e`).
+- Medium: record transitive dependencies of `hdrhistogram` (`byteorder` Unlicense OR MIT, `num-traits`, `autocfg`) in `docs/design/issue-206-license-policy.md` §4.3 (done in `0992b1e`).
 
-§12 は前のレビューの記録であり、書き換えない。
+§12 is a prior review record and is not rewritten.
 
-## 14. 改訂（2026-11-28、2回目）：§2 のレビューへの対応
+## 14. Revision (2026-11-28, round 2): addressing §2 review
 
-§13 の改訂に対する別のレビューの一覧を、1件ずつ原典と実測で確かめてから直した。直した場所は §2「レポーターと報告の形」（書き直し）、§3 の I5、§6（出力の形の段落と `console_reporter.qnt` の見直し）、§7、§13 の追記、`crates/fraktor-testkit/specs/console_reporter.qnt`、新しい `docs/design/issue-299/`（出力の例を原典から導くスクリプト・駆動のプログラム・期待の出力）である。方針は `pekko-semantics-first.md` とオーナー決定（2026-11-28）による。Rust で同じ振る舞いを作れるものは原典どおりにし、直すのに公開 API の判断が要るものは §2「原典と違う点」に書いて報告に上げた。
+Verified every item from a separate review of §13 against upstream sources and measurements, then updated §2 "Reporter and report format" (rewritten), §3 I5, §6 (output format paragraph and `console_reporter.qnt` review), §7, §13 addendum, `crates/fraktor-testkit/specs/console_reporter.qnt`, and new `docs/design/issue-299/` (derivation script, driver, expected output). Policy followed `pekko-semantics-first.md` and owner decision (2026-11-28): match upstream wherever Rust can, and report public-API-gated differences in §2 "Differences from upstream".
 
-| 指摘 | 対応 | 確かめたことと直した場所 |
+| Finding | Action | Verification and updated section |
 |:---|:---|:---|
-| 1-1 §2 の「以上」と「超える」の矛盾 | 採る | `AbstractHistogram.java` 1446行は `>=`。0〜4 の5件の 75% は3（`.expected` でも3）。§2「ヒストグラムの値の求め方」を「以上」にそろえた |
-| 1-2 タイマーの4行と I5 と問い2 が両立しない | 採る | `KnownOpsInTimespanTimer.scala` 42〜46行と `PekkoConsoleReporter.scala` 128〜136行で、原典は未停止でも4行を出す。問い2を原典どおり（負の値を出す）に決め、I5 は公開の口の性質に限った（§2「未停止のタイマー」、§3） |
-| 1-3 §13 の「一致」と §2 の「1刻みずれる」 | 採る | クレートの `iter_quantiles(5)` を実測し、14行対15行、0.6 と 0.8 の行の値と件数が違い 0.825 の行が無いことを確かめた。§2 を実測どおりに書き、§13 に追記した |
-| 1-4 非 unix の値は NaN ではない | 採る（例外の種類は訂正） | 原典は非 unix で値を返さず例外を投げる。ただし例外は `NoSuchMethodException` ではなく `ClassCastException` である。`UnixOperatingSystemMXBean` は Windows の JVM でもクラスとして存在するため `findVirtual` は成功し、`invokeExact` の引数の型変換で落ちる。スクリプトで確かめた。関わる行は `FileDescriptorMetricSet.scala` 35〜40・48〜53・61〜63行、`FileDescriptorMetricSetSpec.scala` 31〜32行（§2「非 unix のファイルディスクリプタ」） |
-| 1-5 §7 の「goal は null」 | 採る | ed9fba5 の `ledger/nodes.yaml` 33485行は `goal: G0issue183`。§7 を時点つきの記述に直した |
-| 1-6 行番号の宣言が原典とリポジトリを区別しない | 採る | §2 の冒頭に書き方を定め、原典はファイル名つき、リポジトリは「（ed9fba5）」つきに書き分けた |
-| 2-1 出力の例の導き方が無い | 採る | `docs/design/issue-299/derive-console-reporter-examples.sh` を置いた（§2「出力の例の導き方」）。152行の呼び出しが2引数の `Double` 版（1737〜1740行）で刻みが5であることも書いた |
-| 2-2 ファイルディスクリプタの3つを報告側が区別する口が無い | 採る | 非公開の読み `FileDescriptorReading` と `FileDescriptorGauge` の非公開の口を設計した。公開の形は変えない（§2「報告の作りと、確かめる口」） |
-| 2-3 改行 | 採る | 原典は `%n`・`println` が `line.separator`、分布の表だけ `\n`。`-Dline.separator=$'\r\n'` で確かめた。Rust は `cfg(windows)` で CRLF、表は常に LF（§2「改行」） |
-| 2-4 未停止のタイマーの期待の文字列 | 採る | §2「未停止のタイマー」と §15 の R10・R11・R13 |
-| 3-1 ファイルディスクリプタの値を注入する口が無い | 採る | 読みを手で作って `render` を呼ぶ単体テストの口にした（§2、§15 の R3〜R7） |
-| 3-2 item 4 の入力と、空の種類の見出しを出さない項目が無い | 採る | §15 の R20（入力つき）と R22 |
-| 3-3 問い1が未決のまま例を固定している | 採る | 原典の規則（`PekkoConsoleReporter.scala` 64・171〜175行）で決め、原典の実行時クラスの名前を Scala 2.13.18 のコンパイル結果で確かめた（§2「見出しの名前」） |
-| 3-4 item 13 の `ops/s` と `time`・`avg` の書式 | 採る | 経過0で `Infinity`、`%.4g` の指数表記を実測した。§15 の R10 は完全一致、R14 は1つの述語にした |
-| 3-5 未停止のタイマーを確かめる項目が無い | 採る | §15 の R10・R11・R13 |
-| 4-1 §6 の「同じ入力なら同じ文字列」が §2 と食い違う | 採る | 報告を「読む」と「書く」に分け、決定的なのは「書く」だけと §6 に書いた |
-| 4-2 `report_and_clear_metrics` を Quint とテストのどちらで見るか | 採る | テストで見る（§6、§15 の R12）。当時は、原典と違い報告中の登録が残ることを §2「原典と違う点」に記録した。#339 で報告成功時の消去を原典に合わせた（`MetricsKit.scala` 96〜99行） |
-| 4-3 出力のロックと停止の順序が Quint に無い | 採る | `outputLock` と不変条件 `noStopHoldsTheOutput` を足した（§6） |
+| 1-1 Contradiction between `>=` and `>` in §2 | Accept | `AbstractHistogram.java` line 1446 uses `>=`; 75% of 0..4 is 3 (also 3 in `.expected`). Aligned §2 "Computing histogram values" to `>=`. |
+| 1-2 Timer 4 lines conflict with I5 and question 2 | Accept | `KnownOpsInTimespanTimer.scala` lines 42 to 46 and `PekkoConsoleReporter.scala` lines 128 to 136 print all 4 lines even when unstopped. Resolved question 2 to match upstream (negative values) and scoped I5 to the public API (§2 "Unstopped timers", §3). |
+| 1-3 Contradiction between §13 "matched" and §2 "off by 1 step" | Accept | Measured crate `iter_quantiles(5)`: 14 vs 15 rows, differing at 0.6 and 0.8, missing 0.825. Updated §2 and added §13 addendum. |
+| 1-4 Non-unix values are not NaN | Accept (exception type corrected) | Upstream throws rather than returning a value on non-unix, but throws `ClassCastException`, not `NoSuchMethodException`, because `UnixOperatingSystemMXBean` exists on Windows JVMs so `findVirtual` succeeds and `invokeExact` fails on cast. Verified by script. Lines: `FileDescriptorMetricSet.scala` lines 35 to 40, 48 to 53, 61 to 63; `FileDescriptorMetricSetSpec.scala` lines 31 to 32 (§2 "Non-unix file descriptors"). |
+| 1-5 §7 claims `goal` is null | Accept | In ed9fba5 `ledger/nodes.yaml` line 33485 is `goal: G0issue183`. Dated the §7 statement. |
+| 1-6 Line-number notation fails to distinguish upstream vs repo | Accept | Defined notation at the start of §2: upstream includes filename, repo includes `(ed9fba5)`. |
+| 2-1 No reproducible derivation for output examples | Accept | Added `docs/design/issue-299/derive-console-reporter-examples.sh` (§2 "Deriving example outputs") and documented line 152's 2-arg `Double` overload (lines 1737 to 1740, ticks = 5). |
+| 2-2 Reporter cannot distinguish the 3 file descriptor gauges | Accept | Designed private `FileDescriptorReading` and private accessor on `FileDescriptorGauge` without changing public types (§2 "Report architecture and test seams"). |
+| 2-3 Line endings | Accept | Verified with `-Dline.separator=$'\r\n'` that `%n`/`println` use `line.separator` while the distribution table uses `\n`. Rust uses CRLF on `cfg(windows)` and always LF for the table (§2 "Line endings"). |
+| 2-4 Expected strings for unstopped timers | Accept | Added to §2 "Unstopped timers" and §15 R10, R11, R13. |
+| 3-1 No seam to inject file descriptor values | Accept | Added unit-test seam calling `render` directly with constructed readings (§2, §15 R3 to R7). |
+| 3-2 Missing inputs for item 4 and empty-category omission check | Accept | Added §15 R20 (with inputs) and R22. |
+| 3-3 Question 1 left undecided while fixing examples | Accept | Decided per upstream rule (`PekkoConsoleReporter.scala` lines 64, 171 to 175) and verified runtime class names compiled under Scala 2.13.18 (§2 "Banner names"). |
+| 3-4 Item 13 `ops/s`, `time`, and `avg` formatting | Accept | Measured `Infinity` at 0 elapsed and `%.4g` scientific notation. Made R10 exact match and R14 a single predicate in §15. |
+| 3-5 Missing tests for unstopped timers | Accept | Added §15 R10, R11, R13. |
+| 4-1 §6 "same input yields same string" conflicts with §2 | Accept | Split reporting into "read" and "write"; clarified in §6 that only "write" is deterministic. |
+| 4-2 Whether `report_and_clear_metrics` is checked in Quint or tests | Accept | Checked in tests (§6, §15 R12). Initially recorded concurrent-registration retention in §2 "Differences from upstream"; #339 aligned clearing on success with upstream (`MetricsKit.scala` lines 96 to 99). |
+| 4-3 Output lock and shutdown order missing from Quint | Accept | Added `outputLock` and `noStopHoldsTheOutput` (§6). |
 
-採らなかった指摘は無い。1-4 だけは、指摘の結論（非 unix では値が返らない）を採り、例外の種類と行番号を一次情報で直した。
+Zero findings were declined. On 1-4, we accepted the conclusion (non-unix returns no value) while correcting the exception type and line numbers from primary sources.
 
-## 15. テストの担当への申し送り
+## 15. Handoff to the test assignee
 
-置き場所は2つである。単体テストは `crates/fraktor-testkit/src/metrics_kit/console_reporter_test.rs`（`console_reporter.rs` に `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;`）で、非公開の読みを手で作って `render` を呼ぶ。結合テストは `crates/fraktor-testkit/tests/console_reporter_output_test.rs` で、公開の `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)` を呼ぶ。どちらも原典外のテストであり、台帳の5ケースに数えない（§7）。
+Tests live in two places: unit tests in `crates/fraktor-testkit/src/metrics_kit/console_reporter_test.rs` (wired via `#[cfg(test)] #[path = "console_reporter_test.rs"] mod tests;` in `console_reporter.rs`) calling `render` with constructed readings, and integration tests in `crates/fraktor-testkit/tests/console_reporter_output_test.rs` calling public `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)`. Both are non-upstream tests and excluded from the 5 ledger cases (§7).
 
-共通の約束を先に書く。
+Common conventions:
 
-- `NL` は結合テストでは `if cfg!(windows) { "\r\n" } else { "\n" }`、単体テストでは `render` に渡した区切りである。単体テスト（R2〜R7、R10、R11、R20）は区切り `"\n"` で `render` を呼ぶ。`"\r\n"` を渡すのは R21 だけである。単体テストの `verbose` は、R21 が `true`、ほかは `false` である（R15 の読みを使う R21 だけが分布を出す）。百分位の分布の表の行（見出し・その後の空行・各行・`#[` の3行）は常に `"\n"` である。
-- 期待の文字列の元は `docs/design/issue-299/console-reporter-examples.expected` の節（`=== ` の行の名前で引く）である。そこから次の3点だけを差し替える。(1) 独自の3種類（タイマー、ヒストグラム、平均ゲージ）の項目の順をキー順にする（原典はハッシュ順、Rust はキー順。§2「キーの順序」）。(2) タイマーの見出しを `-- KnownOpsInTimespanTimer ` と `-` 53個にする（`.expected` には駆動のプログラムの無名の子クラスの名前が出ている）。(3) 行の区切りを `NL` にする。
-- 見出しの `-` の数は `76 - 名前の長さ` である。`AveragingGauge` は62個、`FileDescriptorMetricSet$$anon$1` と `$$anon$2` は45個、`FileDescriptorRatioGauge` は52個、`KnownOpsInTimespanTimer` は53個、`HdrHistogram` は64個。どれも改行を除いて80文字である。
-- 表の「red」は、いまの実装（`console_reporter.rs` 49〜77行（ed9fba5）の `key: gauge value=...` の形）で落ちる項目である。「緑のまま」はいまの性質を固定する項目である。
+- `NL` is `if cfg!(windows) { "\r\n" } else { "\n" }` in integration tests, and the separator passed to `render` in unit tests. Unit tests (R2 to R7, R10, R11, R20) pass `"\n"`; only R21 passes `"\r\n"`. Unit tests use `verbose = false` except R21 (`true`, using R15 readings). Percentile distribution lines (header, blank line, rows, 3 `#[` lines) always use `"\n"`.
+- Expected strings come from sections in `docs/design/issue-299/console-reporter-examples.expected` (indexed by `=== ` headers), with exactly 3 substitutions: (1) sort the 3 custom categories (timer, histogram, averaging gauge) by key order (upstream uses hash order, Rust uses key order; §2 "Key ordering"); (2) replace the timer banner with `-- KnownOpsInTimespanTimer ` plus 53 hyphens (`.expected` shows the driver's anonymous subclass name); (3) use `NL` for line endings.
+- Banner hyphen count is `76 - name.len()`: 62 for `AveragingGauge`, 45 for `FileDescriptorMetricSet$$anon$1` and `$$anon$2`, 52 for `FileDescriptorRatioGauge`, 53 for `KnownOpsInTimespanTimer`, and 64 for `HdrHistogram` (all 80 characters excluding newline).
+- In the "Now" column, "red" fails on the current implementation (`console_reporter.rs` lines 49 to 77 (ed9fba5), `key: gauge value=...`), and "stays green" locks existing behavior.
 
-| # | 口 | 入力 | 期待 | いま |
+| # | Seam | Input | Expected | Now |
 |:---|:---|:---|:---|:---|
-| R1 | 結合 | 空の `BTreeMap` | 出力は `NL` ちょうど | red |
-| R2 | 単体 | 区切り `\"\n\"`、`verbose = false`。キー `k` に次の読みを1つだけ置いて、6回 `render` する。(1) `AveragingGauge { value: 2.5 }`、(2) `FileDescriptor(Open(Some(42)))`、(3) `FileDescriptor(Max(Some(1024)))`、(4) `FileDescriptor(Ratio(0.5))`、(5) `KnownOpsInTimespanTimer { ops: 10, elapsed_nanos: 1234567 }`、(6) 5 を1件記録したヒストグラムの `HdrHistogram { snapshot, unit: \"ns\" }` | 出力の1行目は順に、`-- AveragingGauge ` と `-` 62個、`-- FileDescriptorMetricSet$$anon$1 ` と `-` 45個、`-- FileDescriptorMetricSet$$anon$2 ` と `-` 45個、`-- FileDescriptorRatioGauge ` と `-` 52個、`-- KnownOpsInTimespanTimer ` と `-` 53個、`-- HdrHistogram ` と `-` 64個。どれも80文字 | red |
-| R3 | 単体 | `metrics-kit.avg-size` に `AveragingGauge { value: 2.5 }`、`metrics-kit.file-desc.file-descriptors.file-descriptors-{max,open,ratio}` に `Max(Some(1024))`・`Open(Some(42))`・`Ratio(0.041015625)` | `.expected` の `=== gauges: averaging gauge and file descriptors 42/1024` の節（15行。末尾は空行2つ） | red |
-| R4 | 単体 | R3 からファイルディスクリプタの3つだけ | `=== gauges: file descriptors only` の節。見出しは `-- FileDescriptorMetricSet$$anon$2 ` と `-` 45個 | red |
-| R5 | 単体 | `Max(Some(0))`・`Open(Some(42))`・`Ratio(f64::NAN)` | `=== gauges: file descriptors with limit 0` の節（`value = 0`、`value = NaN`） | red |
-| R6 | 単体 | `Max(None)`・`Open(None)`・`Ratio(f64::NAN)`（非 unix） | 書かれたのは見出しの1行と `  metrics-kit.file-desc.file-descriptors.file-descriptors-max` + `NL` だけで、`render` は `Err`（`io::ErrorKind::Unsupported`）を返す | red |
-| R6w | 結合 | `MetricsKit::measure_file_descriptors(&MetricKey::from_string(\"metrics-kit\").child(\"file-desc\"))` の後の `registered_metrics()` を `ConsoleReporter::new(false)` で `report`。`cfg(unix)` では、テストが同じプロセスで `libc::getrlimit(libc::RLIMIT_NOFILE, ..)` を呼んで soft（`rlim_cur`）を読む（前提：`getrlimit` が0を返し、`/proc/self/fd` か `/dev/fd` の `read_dir` が成功すること。崩れていたら前提の崩れとして `panic!` する） | `cfg(windows)`: R6 と同じ出力と `Err`（`Unsupported`）。`cfg(unix)`: `Ok`。1行目は `-- FileDescriptorMetricSet$$anon$2 ` と `-` 45個。2〜7行目はキー順に `...-max`・`...-open`・`...-ratio` のキーと値の行。上限の値の行は `             value = ` の後がテストの読んだ soft の10進とちょうど一致する（1048576 のような数を決め打ちしない）。開数の値の行は `             value = ` の後が `^[0-9]+$`。比率の値の行は `             value = ` の後が `Double.toString` の形の `^[0-9]+\.[0-9]+(E-?[0-9]+)?$` で、`NaN` ではない（上限が大きいと `4.00543212890625E-5` のような指数表記になる。§2「ファイルディスクリプタ」） | red |
-| R7 | 単体 | `...-ratio` に `Ratio(f64::NAN)` だけ | `=== gauges: the ratio alone on a non-unix bean` の節。見出しは `-- FileDescriptorRatioGauge ` と `-` 52個 | red |
-| R8 | 結合 | `metrics-kit.a-empty`（何も足さない）、`b-tiny`（0 を9999個と 1）、`c-quarter`（0 を3個と 25）、`d-whole`（0 と 4）、`e-eighth`（0 を7個と 1）の `AveragingGauge` | ゲージの節は `.expected` の `=== averaging gauges` と同じ（`NaN`、`1.0E-4`、`6.25`、`2.0`、`0.125`）。平均ゲージの節はキー順で `avg = NaN`、`avg = 0.00`、`avg = 6.25`、`avg = 2.00`、`avg = 0.13` | red |
-| R9 | 結合 | キーは `MetricKey::from_string(\"metrics-kit\").child(\"\u{E000}\")` と `MetricKey::from_string(\"metrics-kit\").child(\"\u{1F600}\")`（`from_string(\"metrics-kit.\u{E000}\")` は `.` を `-` に整形するので使わない。I1）。前者に 1、後者に 2 を足した `AveragingGauge` を `average_gauge` で作り、`ConsoleReporter::new(false)` で `report` | 2つの節のどちらも U+1F600 のキーが先（ゲージの節は `.expected` の `=== key order` の節（75〜88行）のゲージの部分（76〜80行）と同じ。平均ゲージの節もキー順で U+1F600 が先） | red |
-| R10 | 単体 | タイマーの読み `(ops, elapsed_nanos)` を `metrics-kit.t1-ms` (10, 1234567)、`t2-zero` (10, 0)、`t3-unstopped` (10, −123456789012345)、`t4-no-ops` (0, 1000)、`t5-no-ops-zero` (0, 0) | キー順に、`=== timers` の節の各4行（例: `              time = 1.235 ms`、`             ops/s = 8100.01`、`               avg = 123.5 μs`、`             ops/s = Infinity`、`              time = -1.235e+14 ns`、`             ops/s = -0.00`、`               avg = -1.235e+13 ns`、`               avg = 1.068e+05 d`、`             ops/s = NaN`）。見出しは `-- KnownOpsInTimespanTimer ` と `-` 53個 | red |
-| R11 | 単体 | `metrics-kit.t6-unstopped-no-ops` に (0, −123456789012345) | 見出し、キー、`               ops = 0`、`              time = -1.235e+14 ns`、`             ops/s = -0.00` まで書き、`render` は `Err`（`io::ErrorKind::InvalidInput`）を返す（`=== a timer whose avg is Long.MinValue`） | red |
-| R12 | 結合 | 設定は `MetricsKitSettings::default()`（`scheduled_report_interval` が0なので定期報告のスレッドは起動しない）。kit は `Arc::new_cyclic(\|weak\| MetricsKit::with_output(settings, Box::new(RegisteringOutput { kit: weak.clone(), registered: false, bytes })))` で作る（`Weak<MetricsKit>` を構築の前に得る）。`RegisteringOutput` の `write` は、最初の呼び出しだけ `kit.upgrade()` で得た kit に `average_gauge(&MetricKey::from_string(\"metrics-kit\").child(\"late\"))` を呼び、`buf` を `bytes` に足す。先に `metrics-kit.avg-size` を登録してから `report_and_clear_metrics()` | 後の `registered_metrics()` は空。最初の write で登録した `metrics-kit.late` も消える。kit への参照は `Weak` で持たせ、循環させない | 緑のまま |
-| R13 | 結合 | `b` = 構築の直前の `SystemTime::now().duration_since(UNIX_EPOCH)` のナノ秒、`KnownOpsInTimespanTimer::new(10)`、`a` = 構築の直後の同じ値（前提：`10^18 <= b <= a <= i64::MAX`、すなわち 2001-09-09 から 2262-04-11 の間。外れたら前提の崩れとして `panic!` する）。止めずに `Metric::KnownOpsInTimespanTimer` で `ConsoleReporter::new(false)` の `report` | 4行が `               ops = 10`、`time` の行、`             ops/s = -0.00`、`avg` の行。`time` の行は `^              time = -([1-9]\.[0-9]{3})e\+18 ns$` に合い、取り出した `-m × 10^18` を `t` とすると `-a - 5×10^14 <= t <= -b + 5×10^14`（4桁に丸めた幅）。`avg` の行は `^               avg = -([1-9]\.[0-9]{3})e\+17 ns$` に合い、`-m × 10^17` を `v` とすると `-a/10 - 5×10^13 <= v <= -b/10 + 5×10^13` | red |
-| R14 | 結合 | `KnownOpsInTimespanTimer::new(10)` を `stop()` してから `ConsoleReporter::new(false)` で `report` | 4行が `               ops = 10`、`time`、`ops/s`、`avg` の順。`time` の行は `              time = ` の後が `PrettyDurationInput::Finite(Duration::from_nanos(timer.elapsed() as u64)).pretty()`（`fraktor_actor::kernel::pretty_duration::PrettyDurationInput`）とちょうど一致する。`avg` の行は `               avg = ` の後が `PrettyDurationInput::Finite(Duration::from_nanos(timer.avg_duration_nanos() as u64)).pretty()` とちょうど一致する（`ops` が10で経過が非負なので `avg` は非負）。単位は `ns`・`μs`・`ms`・`s`・`min`・`h`・`d` のどれでもよく、`1000 μs`（999.96 μs の4桁）や `1.068e+05 d` の形も含む。`ops/s` の行は `             ops/s = ` の後が `^([0-9]+\.[0-9]{2}\|Infinity)$` に合い、数なら `timer.ops_per_second()` との差が 0.005 以下 | red |
-| R15 | 結合 | `HdrHistogram::new(100_000_000, 4, "ns")` に 0〜4 を1回ずつ、`verbose = true` | `=== HdrHistogram: 0..4, verbose` の節。9行と、分布の見出し・空行・15行・`#[` の3行。分布の部分の区切りは常に `"\n"`、それ以外は `NL` | red |
-| R16 | 結合 | R15 と同じで `verbose = false` | 9行だけで、`       Value     Percentile TotalCount 1/(1-Percentile)` の行が無い。`count` と `median` の行も無く、`stddev` の行に単位が無い | red |
-| R17 | 結合 | 空の `HdrHistogram`、`verbose = true` | `=== HdrHistogram: empty, verbose` の節（`min = 0 ns` … `99.9% <= 0 ns`、分布は見出し・空行・`#[` の3行だけ） | red |
-| R18 | 結合 | 1 を7件と 2 を1件 | `=== HdrHistogram: seven 1s and one 2` の節（`mean = 1.13 ns`、`stddev = 0.33`、`75% <= 1 ns`、`95% <= 2 ns`） | red |
-| R19 | 結合 | ケース4の入力（0〜1,579,331 を11回と 1,579,331）、`verbose = false` | `=== HdrHistogram: case 4 input, not verbose` の節（`max = 1579391 ns`、`mean = 789666.04 ns`、`stddev = 455913.92`、`75% <= 1184511 ns` …）。約1,737万回の記録のため、このファイルで1本だけにする | red |
-| R20 | 単体 | `metrics-kit.avg-size` に `AveragingGauge { value: 2.5 }`、`metrics-kit.hist.hdr-histogram` に 5 を1件のヒストグラム、`metrics-kit.timer` に (10, 1234567) | 種類の順がゲージ、タイマー、ヒストグラム、平均ゲージ。`=== kinds in order` の節と同じ（タイマーの見出しだけ差し替え） | red |
-| R21 | 単体 | R15 の読みを区切り `"\r\n"` で `render` | `=== crlf: HdrHistogram 0..4, verbose` の節の `<CR>` を `"\r"` にしたもの | red |
-| R22 | 結合 | `HdrHistogram` だけを登録 | `-- ` で始まる行がちょうど1つ（`-- HdrHistogram`）で、`-- AveragingGauge`・`-- KnownOpsInTimespanTimer`・`-- FileDescriptor` で始まる行が無い。出力の末尾は `NL` + `NL` | red |
-| R23 | 結合 | いつも失敗する `Write` | `report` は `Err` を返す | 緑のまま |
-| R24 | 結合 | `HdrHistogram::new(100_000_000, 4, "ns")` に `update_with_count(1, 999)` と `update_with_count(2, 1)`（全件数 1000）、`verbose = false` | `=== HdrHistogram: 999 1s and one 2, the 99.9% rank at 1000` の節と完全一致。要の行は `            99.9% <= 1 ns`（順位は 999。§2「ヒストグラムの値の求め方」の順位の式） | red（ff00fe4 は `99.9% <= 2 ns`） |
-| R25 | 結合 | 同じ構築子に `update_with_count(1, 40959)` と `update_with_count(2, 41)`（全件数 41000）、`verbose = false` | `=== HdrHistogram: 40959 1s and 41 2s, the 99.9% rank at 41000` の節と完全一致。要の行は `            99.9% <= 1 ns`（順位は 40959）。R24 は通るが 1 ulp を下げていない形（`ceil((p × n) / 100)`、順位 40960）を、この項目が捕まえる | red（ff00fe4 は `99.9% <= 2 ns`） |
-| R26 | 結合 | `HdrHistogram::new(100_000_000, 5, "ns")` に `update_with_count(0, 2)` と `update_with_count(1, 1)`、`verbose = true` | `=== HdrHistogram: 5 significant digits, verbose` の節と完全一致。要の行は `#[Mean    =      0.33333, StdDeviation   =      0.47140]` と `#[Max     =      1.00000, Total count    =            3]`（小数5桁） | red（ff00fe4 は小数4桁の `0.3333`・`0.4714`・`1.0000`。データの行は一致する） |
-| R27 | 結合 | `HdrHistogram::new(100_000_000, 0, "ns")` に `update_with_count(0, 2)`、`update_with_count(1, 1)`、`update_with_count(1000, 3)`、`verbose = true` | `=== HdrHistogram: 0 significant digits, verbose` の節と完全一致。要の行は `#[Mean    =          384, StdDeviation   =          384]` と `#[Max     =         1023, Total count    =            6]`（小数点が無い） | red（ff00fe4 は `384.1667`・`383.8335`・`1023.0000`） |
+| R1 | Integration | Empty `BTreeMap` | Output is exactly `NL` | red |
+| R2 | Unit | Separator `"\n"`, `verbose = false`. Place 1 reading at key `k` and call `render` 6 times: (1) `AveragingGauge { value: 2.5 }`, (2) `FileDescriptor(Open(Some(42)))`, (3) `FileDescriptor(Max(Some(1024)))`, (4) `FileDescriptor(Ratio(0.5))`, (5) `KnownOpsInTimespanTimer { ops: 10, elapsed_nanos: 1234567 }`, (6) `HdrHistogram { snapshot, unit: "ns" }` with one 5 recorded | First line is respectively: `-- AveragingGauge ` + 62 `-`, `-- FileDescriptorMetricSet$$anon$1 ` + 45 `-`, `-- FileDescriptorMetricSet$$anon$2 ` + 45 `-`, `-- FileDescriptorRatioGauge ` + 52 `-`, `-- KnownOpsInTimespanTimer ` + 53 `-`, `-- HdrHistogram ` + 64 `-` (each 80 chars) | red |
+| R3 | Unit | `metrics-kit.avg-size` = `AveragingGauge { value: 2.5 }`, `metrics-kit.file-desc.file-descriptors.file-descriptors-{max,open,ratio}` = `Max(Some(1024))`, `Open(Some(42))`, `Ratio(0.041015625)` | `.expected` section `=== gauges: averaging gauge and file descriptors 42/1024` (15 lines, 2 trailing blank lines) | red |
+| R4 | Unit | Only the 3 file descriptor entries from R3 | `=== gauges: file descriptors only`; banner is `-- FileDescriptorMetricSet$$anon$2 ` + 45 `-` | red |
+| R5 | Unit | `Max(Some(0))`, `Open(Some(42))`, `Ratio(f64::NAN)` | `=== gauges: file descriptors with limit 0` (`value = 0`, `value = NaN`) | red |
+| R6 | Unit | `Max(None)`, `Open(None)`, `Ratio(f64::NAN)` (non-unix) | Output contains only banner line and `  metrics-kit.file-desc.file-descriptors.file-descriptors-max` + `NL`; `render` returns `Err(io::ErrorKind::Unsupported)` | red |
+| R6w | Integration | `registered_metrics()` after `MetricsKit::measure_file_descriptors(&MetricKey::from_string("metrics-kit").child("file-desc"))`, reported with `ConsoleReporter::new(false)`. On `cfg(unix)`, read soft (`rlim_cur`) via `libc::getrlimit(libc::RLIMIT_NOFILE, ..)` (precondition: `getrlimit` returns 0 and `/proc/self/fd` or `/dev/fd` `read_dir` succeeds; `panic!` if violated) | `cfg(windows)`: same output and `Err(Unsupported)` as R6. `cfg(unix)`: `Ok`; line 1 is `-- FileDescriptorMetricSet$$anon$2 ` + 45 `-`; lines 2 to 7 are key/value lines in order `...-max`, `...-open`, `...-ratio`; max value after `             value = ` matches soft decimal exactly (never hardcode 1048576); open value matches `^[0-9]+$`; ratio value matches `Double.toString` `^[0-9]+\.[0-9]+(E-?[0-9]+)?$` and is not `NaN` (large limits produce scientific notation like `4.00543212890625E-5`; §2 "File descriptors") | red |
+| R7 | Unit | Only `...-ratio` = `Ratio(f64::NAN)` | `=== gauges: the ratio alone on a non-unix bean`; banner is `-- FileDescriptorRatioGauge ` + 52 `-` | red |
+| R8 | Integration | `AveragingGauge` entries: `metrics-kit.a-empty` (none), `b-tiny` (9999 zeros + 1), `c-quarter` (3 zeros + 25), `d-whole` (0 + 4), `e-eighth` (7 zeros + 1) | Gauge section matches `.expected` `=== averaging gauges` (`NaN`, `1.0E-4`, `6.25`, `2.0`, `0.125`); `AveragingGauge` section in key order prints `avg = NaN`, `avg = 0.00`, `avg = 6.25`, `avg = 2.00`, `avg = 0.13` | red |
+| R9 | Integration | Keys `MetricKey::from_string("metrics-kit").child("\u{E000}")` (value 1) and `MetricKey::from_string("metrics-kit").child("\u{1F600}")` (value 2) (do not use `from_string("metrics-kit.\u{E000}")` because `.` sanitizes to `-`; I1), created via `average_gauge` and reported with `ConsoleReporter::new(false)` | Both sections place U+1F600 before U+E000 (gauge section matches lines 76 to 80 of `.expected` `=== key order` lines 75 to 88; `AveragingGauge` section also places U+1F600 first) | red |
+| R10 | Unit | Timer readings `(ops, elapsed_nanos)`: `metrics-kit.t1-ms` (10, 1234567), `t2-zero` (10, 0), `t3-unstopped` (10, -123456789012345), `t4-no-ops` (0, 1000), `t5-no-ops-zero` (0, 0) | In key order, matching each 4-line block in `=== timers` (e.g. `              time = 1.235 ms`, `             ops/s = 8100.01`, `               avg = 123.5 μs`, `             ops/s = Infinity`, `              time = -1.235e+14 ns`, `             ops/s = -0.00`, `               avg = -1.235e+13 ns`, `               avg = 1.068e+05 d`, `             ops/s = NaN`); banner is `-- KnownOpsInTimespanTimer ` + 53 `-` | red |
+| R11 | Unit | `metrics-kit.t6-unstopped-no-ops` with (0, -123456789012345) | Writes banner, key, `               ops = 0`, `              time = -1.235e+14 ns`, `             ops/s = -0.00`, then `render` returns `Err(io::ErrorKind::InvalidInput)` (`=== a timer whose avg is Long.MinValue`) | red |
+| R12 | Integration | `MetricsKitSettings::default()` (interval 0, no periodic thread). Construct kit via `Arc::new_cyclic(\|weak\| MetricsKit::with_output(settings, Box::new(RegisteringOutput { kit: weak.clone(), registered: false, bytes })))`. On first `write`, `RegisteringOutput` upgrades `weak`, calls `average_gauge(&MetricKey::from_string("metrics-kit").child("late"))`, and appends `buf` to `bytes`. Register `metrics-kit.avg-size` first, then call `report_and_clear_metrics()` | `registered_metrics()` is empty afterward, including `metrics-kit.late`. Uses `Weak` to avoid reference cycles | stays green |
+| R13 | Integration | `b` = `SystemTime::now().duration_since(UNIX_EPOCH)` ns before `KnownOpsInTimespanTimer::new(10)`, `a` = same after (precondition: `10^18 <= b <= a <= i64::MAX`, i.e., 2001-09-09 to 2262-04-11; `panic!` if outside). Report unstopped timer with `ConsoleReporter::new(false)` | 4 lines: `               ops = 10`, `time`, `             ops/s = -0.00`, `avg`. `time` matches `^              time = -([1-9]\.[0-9]{3})e\+18 ns$` with `-m × 10^18` in `[-a - 5×10^14, -b + 5×10^14]` (4-digit rounding band); `avg` matches `^               avg = -([1-9]\.[0-9]{3})e\+17 ns$` with `-m × 10^17` in `[-a/10 - 5×10^13, -b/10 + 5×10^13]` | red |
+| R14 | Integration | `KnownOpsInTimespanTimer::new(10)`, call `stop()`, report with `ConsoleReporter::new(false)` | 4 lines in order: `               ops = 10`, `time`, `ops/s`, `avg`. `time` after `              time = ` equals `PrettyDurationInput::Finite(Duration::from_nanos(timer.elapsed() as u64)).pretty()`; `avg` after `               avg = ` equals `PrettyDurationInput::Finite(Duration::from_nanos(timer.avg_duration_nanos() as u64)).pretty()` (non-negative since ops=10 and elapsed>=0; allows all units `ns`/`μs`/`ms`/`s`/`min`/`h`/`d` plus forms like `1000 μs` and `1.068e+05 d`). `ops/s` after `             ops/s = ` matches `^([0-9]+\.[0-9]{2}\|Infinity)$`, and if numeric is within 0.005 of `timer.ops_per_second()` | red |
+| R15 | Integration | `HdrHistogram::new(100_000_000, 4, "ns")` with 0..=4 recorded once each, `verbose = true` | `=== HdrHistogram: 0..4, verbose`: 9 lines plus header, blank line, 15 rows, and 3 `#[` lines; distribution uses `"\n"`, rest uses `NL` | red |
+| R16 | Integration | Same as R15 with `verbose = false` | Only the 9 lines; no `       Value     Percentile TotalCount 1/(1-Percentile)`, no `count` or `median`, no unit on `stddev` | red |
+| R17 | Integration | Empty `HdrHistogram`, `verbose = true` | `=== HdrHistogram: empty, verbose` (`min = 0 ns` ... `99.9% <= 0 ns`; distribution has only header, blank line, and 3 `#[` lines) | red |
+| R18 | Integration | Seven 1s and one 2 | `=== HdrHistogram: seven 1s and one 2` (`mean = 1.13 ns`, `stddev = 0.33`, `75% <= 1 ns`, `95% <= 2 ns`) | red |
+| R19 | Integration | Case 4 input (0..=1,579,331 eleven times plus 1,579,331), `verbose = false` | `=== HdrHistogram: case 4 input, not verbose` (`max = 1579391 ns`, `mean = 789666.04 ns`, `stddev = 455913.92`, `75% <= 1184511 ns`, ...). Keep to 1 test in this file because of ~17.37M recordings | red |
+| R20 | Unit | `metrics-kit.avg-size` = `AveragingGauge { value: 2.5 }`, `metrics-kit.hist.hdr-histogram` = histogram with one 5, `metrics-kit.timer` = (10, 1234567) | Category order is gauge, timer, histogram, averaging gauge; matches `=== kinds in order` (with timer banner substituted) | red |
+| R21 | Unit | R15 readings rendered with separator `"\r\n"` | `=== crlf: HdrHistogram 0..4, verbose` with `<CR>` replaced by `"\r"` | red |
+| R22 | Integration | Register only `HdrHistogram` | Exactly one line starts with `-- ` (`-- HdrHistogram`), none start with `-- AveragingGauge`, `-- KnownOpsInTimespanTimer`, or `-- FileDescriptor`; output ends with `NL` + `NL` | red |
+| R23 | Integration | Always-failing `Write` | `report` returns `Err` | stays green |
+| R24 | Integration | `HdrHistogram::new(100_000_000, 4, "ns")` with `update_with_count(1, 999)` and `update_with_count(2, 1)` (total 1000), `verbose = false` | Exact match to `=== HdrHistogram: 999 1s and one 2, the 99.9% rank at 1000`; key line is `            99.9% <= 1 ns` (rank 999; §2 "Computing histogram values") | red (ff00fe4 prints `99.9% <= 2 ns`) |
+| R25 | Integration | Same constructor with `update_with_count(1, 40959)` and `update_with_count(2, 41)` (total 41000), `verbose = false` | Exact match to `=== HdrHistogram: 40959 1s and 41 2s, the 99.9% rank at 41000`; key line is `            99.9% <= 1 ns` (rank 40959); catches `ceil((p × n) / 100)` without the 1 ulp step (rank 40960) even when R24 passes | red (ff00fe4 prints `99.9% <= 2 ns`) |
+| R26 | Integration | `HdrHistogram::new(100_000_000, 5, "ns")` with `update_with_count(0, 2)` and `update_with_count(1, 1)`, `verbose = true` | Exact match to `=== HdrHistogram: 5 significant digits, verbose`; key lines are `#[Mean    =      0.33333, StdDeviation   =      0.47140]` and `#[Max     =      1.00000, Total count    =            3]` (5 decimals) | red (ff00fe4 prints 4 decimals `0.3333`, `0.4714`, `1.0000`; data rows match) |
+| R27 | Integration | `HdrHistogram::new(100_000_000, 0, "ns")` with `update_with_count(0, 2)`, `update_with_count(1, 1)`, `update_with_count(1000, 3)`, `verbose = true` | Exact match to `=== HdrHistogram: 0 significant digits, verbose`; key lines are `#[Mean    =          384, StdDeviation   =          384]` and `#[Max     =         1023, Total count    =            6]` (no decimal point) | red (ff00fe4 prints `384.1667`, `383.8335`, `1023.0000`) |
 
-R24〜R27 の「いま」は、ff00fe4 の本番に対するものである（ほかの行の「いま」は ed9fba5 に対するもの）。期待の節は、どれも原典を動かして得たものである（§2「出力の例の導き方」）。
+In R24 to R27, "Now" refers to ff00fe4 production code (all other rows refer to ed9fba5). Every expected section was produced by running upstream (§2 "Deriving example outputs").
 
-百分位の順位は、R24 と R25 の2つで捕まえる。R24 は、いまの本番の形（1 ulp の補正が無く、割ってから掛ける）で落ちる。R25 は、順だけ直して 1 ulp を下げない形でも落ちる。1 ulp を下げて割ってから掛ける形は、全件数 1〜10^8 のどれでも原典と同じ順位になる。そのため、この形を捕まえる入力は無い。計算の順は、テストではなく §2 の式で決める。
+Percentile rank is caught by R24 and R25: R24 fails on the ff00fe4 form (no 1 ulp step, divide before multiply), and R25 fails even if order is fixed without the 1 ulp step. Stepping down 1 ulp while dividing before multiplying matches upstream across all total counts 1 to 10^8, so no test distinguishes it; evaluation order is fixed by the §2 formula.
 
-書式の関数（`Double.toString`、HALF_UP の固定小数、負を受ける `%.4g`）は、上の項目の期待の文字列で決まる。別に関数だけを確かめる項目を足すなら、`0.125` の2桁が `0.13`、`-0.0` の2桁が `-0.00`、`f64::INFINITY` の2桁が `Infinity`、`1.0e-4` の `Double.toString` が `1.0E-4`、`2.0` が `2.0`、−1.23456789012345e14 の4桁の `%g` が `-1.235e+14` を入れる。ファイルディスクリプタの比率の `Double.toString` では、`4.0 / 1048576.0` が `3.814697265625E-6`、`42.0 / 1048576.0` が `4.00543212890625E-5`、`4.0 / 9223372036854775807.0` が `4.336808689942018E-19` を入れる（原典の JVM で確かめた値。§2「ファイルディスクリプタ」）。上限の読み `Max(Some(9223372036854775807))` の値の行は `             value = 9223372036854775807` である。
+Formatting helpers (`Double.toString`, HALF_UP fixed decimals, negative-supporting `%.4g`) are constrained by the expected outputs above. Additional direct unit tests should include: `0.125` at 2 decimals -> `0.13`, `-0.0` at 2 decimals -> `-0.00`, `f64::INFINITY` at 2 decimals -> `Infinity`, `Double.toString` for `1.0e-4` -> `1.0E-4` and `2.0` -> `2.0`, 4-digit `%g` for `-1.23456789012345e14` -> `-1.235e+14`, file descriptor ratios `4.0 / 1048576.0` -> `3.814697265625E-6`, `42.0 / 1048576.0` -> `4.00543212890625E-5`, `4.0 / 9223372036854775807.0` -> `4.336808689942018E-19` (verified on upstream JVM, §2 "File descriptors"), and `Max(Some(9223372036854775807))` -> `             value = 9223372036854775807`.
 
-既存のテストとの関係。`metrics_kit_edge_case_test.rs` の `an_unstopped_timer_has_no_elapsed_time`（公開の口が `None`）と、`metrics_kit_review_followup_test.rs` の `report_and_clear_keeps_the_metrics_when_the_output_fails` は、この設計でも変わらない。報告の文字列の中身を確かめている既存のテストは、`output.text().matches("metrics-kit.avg-size")` のようにキーの文字列だけを見ているので、形が変わっても落ちない見込みである（第2段で確かめる）。
+Impact on existing tests: `metrics_kit_edge_case_test.rs` (`an_unstopped_timer_has_no_elapsed_time`, public API returning `None`) and `metrics_kit_review_followup_test.rs` (`report_and_clear_keeps_the_metrics_when_the_output_fails`) remain unchanged. Existing tests inspecting report text only match key names such as `output.text().matches("metrics-kit.avg-size")`, so they are expected to keep passing (verified in stage 2).
 
-### 本番の担当への申し送り
+### Handoff to the production assignee
 
-#299 の設計の3回目の改訂で、本番コードと rustdoc の担当（muse）に申し送った事項を記す。当時の申し送りに公開型の変更は含まれていなかった。
+Items handed off to the production code and rustdoc assignee (muse) in the 3rd revision of #299 (no public type changes were included at that time):
 
-1. **出力のロックの契約の rustdoc。** §17 の改訂で、§2「出力のロックの契約」を直した。ff00fe4 の `metrics_kit_value.rs` の文書（`MetricsKit` の 149〜160行と `with_output` の 173〜175行（ff00fe4））を、それに合わせる。直すのは次の4点である（PR #354 のレビューのスレッド PRRT_kwDOVqFd6869BRNB・BW75・BW77・BW78・BW8A に当たる）。
-   - 書き手のロックを、`write` だけでなく `flush` でも取るロックとする（報告は最後に `flush` を呼ぶ。`console_reporter.rs` 156行（ff00fe4））。
-   - 「deadlocks」を「can deadlock」にし、条件を書く。停止・ドロップは、報告スレッドが報告の途中で書き手のロックを待っていれば行き詰まる。報告は、報告スレッドが出力のロックを持って書き手のロックを待っていれば行き詰まる。再入できない書き手のロックなら、報告は必ず行き詰まる。
-   - 「Another thread holding the writer's lock does not deadlock; that only delays …」に条件を付ける。そのスレッドが停止や報告の完了を待たずにロックを手放せる限り、遅れるだけである。そのスレッドが停止や報告をしているスレッドを待てば、待ちの輪になる。この待ちは kit の外のものなので、呼び出し側が避ける。
-   - 2つ目の契約を足す。書き手の `write` と `flush` の中から、同じ kit の `shutdown_metrics`・ドロップ・`report_metrics`・`report_and_clear_metrics` を呼ばない。同じ kit への登録はよい。`with_output` の文書にも書く。
-   - `report_metrics`・`report_and_clear_metrics`・`shutdown_metrics` の文書の、契約への参照（313・326・348行（ff00fe4））は、そのまま残す。
-2. **ファイルディスクリプタの開数。** #299 の申し送りでは、`read_dir` の要素数から列挙用の1本を引くよう求めた。PR #354 で反映済み。PR #528 で公開ゲージの開数の型も `u64` になった。
-3. **未停止のタイマーの開始時刻の読み。** これから足す非公開の読みでは、`as_nanos()` から `i64` へ `i64::try_from(..).unwrap_or(i64::MAX)` で飽和させる（§2「未停止のタイマー」）。
-4. **百分位の順位（§17 の改訂で足した）。** `console_reporter.rs` 318行（ff00fe4）の `value_at_percentile` の順位を、§2「ヒストグラムの値の求め方」の順位の式にする。`percentile.next_down().clamp(0.0, 100.0)` に全件数を掛けてから 100 で割り、`ceil` し、`max(1.0)` を取る。R24・R25 が red から緑になる。原典と同じ、`p` が0のときに階級の下端を返す分岐（`AbstractHistogram.java` 1448〜1450行）は、報告の5つの百分位では通らない（PR #354 のレビューのスレッド PRRT_kwDOVqFd6869BRLz・BWlp・BW70 に当たる）。
-5. **分布の末尾の桁（§17 の改訂で足した）。** `console_reporter.rs` 376〜379行（ff00fe4）で、`Mean`・`StdDeviation`・`Max` の桁を4ではなく `snapshot.sigfig() as usize` にする（データの行と同じ）。桁が0のときは、小数点を出さずに HALF_UP で整数に丸める。`format_fixed(.., 0, 12)` がそう書くかも確かめる。R26・R27 が red から緑になる（スレッド PRRT_kwDOVqFd6869BRMV に当たる）。
+1. **Output lock contract rustdoc.** In §17, §2 "Output lock contract" was revised. Align `metrics_kit_value.rs` docs (`MetricsKit` lines 149 to 160 and `with_output` lines 173 to 175 (ff00fe4)) on these 4 points (PR #354 threads PRRT_kwDOVqFd6869BRNB, BW75, BW77, BW78, BW8A):
+   - Define the writer's lock as acquired in both `write` and `flush` (`console_reporter.rs` line 156 (ff00fe4)).
+   - Change "deadlocks" to "can deadlock" and state the conditions: shutdown/drop deadlocks if the reporter thread is mid-report waiting on the writer's lock; report deadlocks if the reporter thread holds output `Mutex` while waiting on the writer's lock; non-reentrant writer locks always deadlock on report.
+   - Qualify "Another thread holding the writer's lock does not deadlock; that only delays ..." with the condition that the other thread can release the lock without waiting on shutdown or report completion (otherwise an external wait cycle forms, which callers must avoid).
+   - Add the second contract rule: do not call `shutdown_metrics`, drop, `report_metrics`, or `report_and_clear_metrics` on the same kit from inside `write` or `flush` (registration is allowed). Document this on `with_output` too.
+   - Keep existing contract references on `report_metrics`, `report_and_clear_metrics`, and `shutdown_metrics` (lines 313, 326, 348 (ff00fe4)).
+2. **File descriptor open count.** #299 handoff requested subtracting 1 directory-listing descriptor from `read_dir` count. Applied in PR #354; PR #528 also changed public gauge open count to `u64`.
+3. **Unstopped timer start reading.** Saturate `as_nanos()` to `i64` via `i64::try_from(..).unwrap_or(i64::MAX)` (§2 "Unstopped timers").
+4. **Percentile rank (added in §17).** Update `value_at_percentile` at `console_reporter.rs` line 318 (ff00fe4) to the §2 formula: `((percentile.next_down().clamp(0.0, 100.0) * total) / 100.0).ceil().max(1.0)`. Turns R24 and R25 green. The upstream `p == 0` lower-bound branch (`AbstractHistogram.java` lines 1448 to 1450) is not reached by the 5 reported percentiles (PR #354 threads PRRT_kwDOVqFd6869BRLz, BWlp, BW70).
+5. **Distribution footer digits (added in §17).** Update `console_reporter.rs` lines 376 to 379 (ff00fe4) to format `Mean`, `StdDeviation`, and `Max` with `snapshot.sigfig() as usize` instead of 4 (matching data rows). At 0 digits, round HALF_UP to an integer with no decimal point, and verify `format_fixed(.., 0, 12)` behaves that way. Turns R26 and R27 green (thread PRRT_kwDOVqFd6869BRMV).
 
+## 16. Revision (2026-11-28, round 3): adversarial review and #340
 
-## 16. 改訂（2026-11-28、3回目）：敵対的な読みと #340 への対応
+Verified every finding from an adversarial review (DS41F, 2026-11-28) of the 77c2acf design and `.qnt` against upstream, production code, and measurements, then applied fixes along with #340 results and owner decisions (#340 comment, 2026-11-28). Table line numbers refer to 77c2acf (shifted by this revision). §12 and §14 are historical records and are not rewritten.
 
-77c2acf の設計と `.qnt` に対する敵対的な読み（DS41F、2026-11-28）を、1件ずつ原典・本番のコード・実測で確かめてから直した。あわせて #340 の結果とオーナー決定（#340 のコメント、2026-11-28）を入れた。表の行番号は 77c2acf のものである（この改訂で行がずれた）。§12 と §14 は前の改訂の記録であり、書き換えない。
-
-| 指摘 | 対応 | 確かめたことと直した場所 |
+| Finding | Action | Verification and updated section |
 |:---|:---|:---|
-| 1-1 §10 の境界値が「記録できる」と読める | 採る | I4・§4 と同じく、`134_217_727` と `100_000_001` は記録でき、`134_217_728` と負の値は範囲外と書き分けた（§10 の 3.） |
-| 1-2 百分位の「参考値」と R15〜R19 の完全一致 | 採る | 204行を、#299 で百分位を原典と完全に一致させる文に直した（§2「ヒストグラムの実装方法」） |
-| 1-3 I2・P4 と measure_file_descriptors の再呼出 | 採る | 原典 `MetricsKitOps.scala` 38・47・64〜66行は `getOrRegister`、106行は `registerAll`。I2・P4 を `getOrRegister` の3メソッドに限り、`measure_file_descriptors` は種類によらず `InvalidArgument`（`metrics_kit_value.rs` 288〜291行）と書いた |
-| 1-4 「registerAll と同じく一括」と I8 の全か無か | 採る | `MetricRegistry.java` 595〜603行は1件ずつ `register`（164〜169行）。判断4と I8 を原典どおりの説明に直し、全か無かを「原典と違う点」に足した。直すには既存のテスト（`measuring_file_descriptors_registers_all_or_nothing`）を変えるので、設計には書かず報告に上げた |
-| 1-5 §13 の「2行だけ」 | 採る | 文を置き換え、もとの文を括弧で残した（§13） |
-| 1-6 判断5の「種類が違う場合にも検証と構築と登録」 | 一部を採る | 原典 `MetricsKit.scala` 170〜172行は、種類の衝突のメッセージのために名前渡しの `metric` を評価し、`HdrHistogram.scala` 34行は構築のときに Java の `Histogram` を作るので、衝突でも構築（検証）はする。誤りは「登録」だけである。判断5を原典どおりに直した。当時の本番（263〜273行）は衝突時に検証を省き、原典と異なるエラーを返していた。この差を報告し、後に #452 で修正した |
-| 1-7 §6 の「単体テストが render で」 | 採る | 単体と結合の両方の口で確かめると直した（§6） |
-| 1-8 §2 の「計測のモジュールは無い」「依存は fraktor-actor だけ」 | 採る | 第1段（b591452）の記録と明記し、いまの13ファイルと `Cargo.toml` 9〜15行の依存を書いた |
-| 1-9 220行の HEAD 74cff4c | 採る | HEAD の SHA は書かず、「ed9fba5 の上に文書と `.qnt` だけ」を `git diff --name-only ed9fba5` で確かめる形にした |
-| 1-10 251〜253行のファイル名の省略 | 採る | `PekkoConsoleReporter.scala` を足した |
-| 1-11 433行の「比率は NaN と書く」 | 採る | 比率まで書き進んだときだけと限り、3つでは上限で止まることを書いた（`.expected` 39〜42行） |
-| 1-12 158行の「即座に止める」 | 採る | 停止を求めて終わるまで待つ、と境界の節に合わせた |
-| 2-1 開始時刻の i64 と「2286年」 | 採る | `i64::MAX` ナノ秒は 2262-04-11。`i64::try_from` で飽和させ、指数18の範囲を 2001-09-09〜2262-04-11 と書いた（§2「未停止のタイマー」、R13） |
-| 2-2 `iter_recorded()` の値と件数 | 採る | `value_iterated_to()`（上端）と `count_at_value()` を使い、中点は `median_equivalent` と書いた（hdrhistogram 7.6.0 `src/iterators/mod.rs` 114・137・226〜228行） |
-| 2-3 出力のロックの契約は誰に対してか | 採る | `.qnt` の待ちの輪で確かめた。行き詰まるのは、書き手のロックを持つスレッド自身が停止・ドロップ・報告をする場合だけで、別のスレッドが持つのは遅れだけである。494行の「停止する呼び出し側」が近いが報告が抜けており、本番の文書（149〜154行）は全員に禁じて広すぎる。正しい契約を §2「出力のロックの契約」に書き、本番の文書の直しを申し送った |
-| 2-4 R6w の unix 側が OS の読み取りの成功を前提にする | 採る | 前提（`getrlimit` と `read_dir` の成功）をテストが確かめて `panic!` する形にした（R6w） |
-| 2-5 `with_output` の書き手と `StdoutLock` | 採る | 書き手のロックを `new` の `StdoutLock` と `with_output` の書き手のロックに分けて契約に書き、`.qnt` の `writer` にした |
-| 2-6 R14 が `d` と指数表記を落とす | 採る | `PrettyDuration.scala` 75〜83行は `d` を持つ。JVM で `%.4g` の 999.96 が `1000`、`1.0e5` が `1.000e+05` になることを確かめ、R14 を公開の `PrettyDurationInput` との一致に直した |
-| 3-1 R9 のキーの作り方 | 採る | `from_string("metrics-kit").child(..)` と書いた |
-| 3-2 単体テストの区切り | 採る | 共通の約束に、単体は `"\n"`、R21 だけ `"\r\n"` と書いた |
-| 3-3 R12 の `Weak` の注入と間隔0 | 採る | `Arc::new_cyclic` と `MetricsKitSettings::default()` を書いた |
-| 3-4 R6w の期待が OS で変わる | 採る | 上限はテストが読んだ soft と一致、開数と比率は形、とした |
-| 3-5 R13 の期待が時計に依存 | 採る | 構築の前後の時計から期待の範囲を決める形にした |
-| 3-6 R14 の述語 | 採る | 2-6 と同じ |
-| 3-7 R2 の読みの入力 | 採る | 6つの読みと、名前ごとの1行目を書いた |
-| 4-(a) 壊した版 | 採る | 作り直したモデルで13版を作り、すべて違反した。スクリプトを置いた（§6） |
-| 4-(b) 各 action | 採る | 14の action の本数を数え直した（§6） |
-| 4-(c) `outputLock` が2つのロックを1つに写す | 採る | `outputMutex` と `writerLock` に分け、書き手の種類を `writer` にした。対応表を作り直した（§6） |
-| 4-(d) 行き詰まりを検査していない、反例 | 採る（反例は一部訂正） | 行き詰まりを待ちの輪 `deadlocked` として定義し、`noDeadlock` を足した。止まっているスレッドはロックを手放せない形にした。反例そのものは、A と D が別のスレッドなら A が手放せるので遅れであり、D 自身が持つときに行き詰まる。どちらも run にした（§6） |
-| 5-1〜5-5 回答表と本文の食い違い | 採る | 1-5、1-9・1-10、2-1、2-3・4、1-7 の直しで本文を回答表に合わせた |
+| 1-1 §10 boundary wording reads as all recordable | Accept | Distinguished `134_217_727` and `100_000_001` (recordable) from `134_217_728` and negatives (out-of-range), matching I4 and §4 (§10 item 3). |
+| 1-2 "Reference values" for percentiles vs exact match in R15 to R19 | Accept | Updated line 204 to state #299 matches upstream percentiles exactly (§2 "Histogram implementation"). |
+| 1-3 I2/P4 vs `measure_file_descriptors` re-invocation | Accept | Upstream `MetricsKitOps.scala` lines 38, 47, 64 to 66 use `getOrRegister` while line 106 uses `registerAll`. Scoped I2 and P4 to those 3 methods and noted `measure_file_descriptors` returns `InvalidArgument` regardless of kind (`metrics_kit_value.rs` lines 288 to 291). |
+| 1-4 "Atomic like `registerAll`" vs all-or-nothing I8 | Accept | `MetricRegistry.java` lines 595 to 603 register one by one (lines 164 to 169). Fixed decision 4 and I8 to match upstream and logged all-or-nothing in "Differences from upstream". Changing it alters existing test `measuring_file_descriptors_registers_all_or_nothing`, so escalated rather than changing in design. |
+| 1-5 §13 "only 2 lines differed" | Accept | Replaced sentence and preserved prior wording in parentheses (§13). |
+| 1-6 Decision 5 "validates, constructs, and registers even on kind mismatch" | Partial accept | Upstream `MetricsKit.scala` lines 170 to 172 evaluate by-name `metric` for the conflict message and `HdrHistogram.scala` line 34 constructs Java `Histogram`, so construction/validation happens, only "registration" was wrong. Fixed decision 5; noted production code (lines 263 to 273) skipped validation on conflict and diverged, later fixed in #452. |
+| 1-7 §6 "unit tests via `render`" | Accept | Clarified verification uses both unit and integration seams (§6). |
+| 1-8 §2 "no metrics module" and "only depends on `fraktor-actor`" | Accept | Labeled as stage 1 (`b591452`) record and listed the current 13 files and `Cargo.toml` lines 9 to 15 dependencies. |
+| 1-9 Line 220 HEAD 74cff4c | Accept | Removed HEAD SHA and described it as docs + `.qnt` on top of ed9fba5 verifiable via `git diff --name-only ed9fba5`. |
+| 1-10 Omitted filenames at lines 251 to 253 | Accept | Added `PekkoConsoleReporter.scala`. |
+| 1-11 Line 433 "ratio prints NaN" | Accept | Clarified this holds only if reporting reaches ratio; with all 3 gauges it stops at max (`.expected` lines 39 to 42). |
+| 1-12 Line 158 "stops immediately" | Accept | Aligned with shutdown boundary section: requests stop and waits until finished. |
+| 2-1 Start time `i64` and "year 2286" | Accept | `i64::MAX` ns is 2262-04-11; saturated with `i64::try_from` and fixed exponent-18 window to 2001-09-09..2262-04-11 (§2 "Unstopped timers", R13). |
+| 2-2 `iter_recorded()` value and count | Accept | Specified `value_iterated_to()` (upper bound), `count_at_value()`, and `median_equivalent` for midpoint (`hdrhistogram` 7.6.0 `src/iterators/mod.rs` lines 114, 137, 226 to 228). |
+| 2-3 Who the output lock contract applies to | Accept | Verified with `.qnt` wait cycles: deadlock occurs only when the thread holding the writer lock calls stop/drop/report itself; another thread holding it only delays. Updated §2 "Output lock contract" and queued production doc fixes. |
+| 2-4 R6w unix assumes OS reads succeed | Accept | Made `getrlimit` and `read_dir` success explicit preconditions that `panic!` if violated (R6w). |
+| 2-5 `with_output` writer vs `StdoutLock` | Accept | Split writer lock into `StdoutLock` (`new`) and passed writer lock (`with_output`) in contract and `.qnt` `writer`. |
+| 2-6 R14 omits `d` and scientific notation | Accept | `PrettyDuration.scala` lines 75 to 83 include `d`; verified JVM `%.4g` outputs `1000` for 999.96 and `1.000e+05` for `1.0e5`; aligned R14 to public `PrettyDurationInput`. |
+| 3-1 R9 key construction | Accept | Specified `from_string("metrics-kit").child(..)`. |
+| 3-2 Unit-test separator | Accept | Stated in common conventions: unit tests use `"\n"`, only R21 uses `"\r\n"`. |
+| 3-3 R12 `Weak` injection and interval 0 | Accept | Specified `Arc::new_cyclic` and `MetricsKitSettings::default()`. |
+| 3-4 R6w OS-dependent expectations | Accept | Matched max against `getrlimit` soft and checked open/ratio by regex format. |
+| 3-5 R13 clock-dependent expectations | Accept | Computed bounds from clocks read before and after construction. |
+| 3-6 R14 predicate | Accept | Same as 2-6. |
+| 3-7 R2 reading inputs | Accept | Listed all 6 readings and expected first lines. |
+| 4-(a) Mutated specs | Accept | Built 13 mutations on the rebuilt model; all violated; added script (§6). |
+| 4-(b) Action coverage | Accept | Recounted all 14 actions (§6). |
+| 4-(c) `outputLock` conflating 2 locks | Accept | Split into `outputMutex` and `writerLock` with `writer` kind and rebuilt mapping table (§6). |
+| 4-(d) Missing deadlock check and counterexample | Accept (counterexample partially corrected) | Defined `deadlocked` wait cycles and `noDeadlock`; blocked threads cannot release locks. For the counterexample, if A and D are different threads A can release (delay only); deadlock occurs when D itself holds the lock. Both are tested as runs (§6). |
+| 5-1 to 5-5 Mismatches between response table and body | Accept | Synced body with response table via 1-5, 1-9, 1-10, 2-1, 2-3, 2-4, 1-7. |
 
-#340 から入れたこと（オーナー決定の条件の (1)〜(4) と書式）。
+Items incorporated from #340 (owner decision conditions (1) to (4) and formatting):
 
-- (1) 「原典の JVM は HotSpot の `MaxFDLimit` で soft を上げるので、同じ環境でも値が違う。Pekko の振る舞いは soft を返すことで、それは写している」を §2「ファイルディスクリプタ」と「原典と違う点」に書いた。210〜212行の `u64::MAX` の前提を、macOS の `2^63 - 1` と Linux では無制限にできないことに直した。210行の開数は、原典が読み取りの1本を数えないので1を引くと直した（本番は申し送り）。
-- (2) ライブラリはプロセスの rlimit を書き換えない、と書いた。
-- (3) 試験はその環境の `getrlimit` の soft と一致を確かめ、数を決め打ちしない（R6w）。
-- (4) 台帳は JVM の環境の違いとして記録し、移植済みに数える（§7）。
-- 比率が 0.001 未満のときは、原典どおり `Double.toString` の指数表記にする（§2「ファイルディスクリプタ」、書式の例は §15）。
+- (1) Documented in §2 "File descriptors" and "Differences from upstream" that upstream JVM raises soft via HotSpot `MaxFDLimit` while Pekko's behavior is returning soft (which Rust mirrors). Corrected lines 210 to 212 `u64::MAX` assumption to macOS `2^63 - 1` and Linux disallowing unlimited. Corrected line 210 open count to subtract 1 directory-listing descriptor (handed off to production).
+- (2) Stated that the library never modifies process rlimits.
+- (3) Tests verify exact equality against process `getrlimit` soft without hardcoding numbers (R6w).
+- (4) Ledger records this as a JVM environment difference and counts the node as ported (§7).
+- Ratios below 0.001 use `Double.toString` scientific notation (§2 "File descriptors", examples in §15).
 
-読みに無かったが、`.qnt` を作り直して見つかったこともある。書き手のロックを持つスレッドが `report_metrics()` を呼ぶと、停止が無くても、報告スレッドとの間でロックの順が逆になって行き詰まる。前の版の §6 (d) は、これを「`StdoutLock` は再入できる」として範囲の外に置いていたが、誤りだった。契約に `report_metrics()` と `report_and_clear_metrics()` を足した（§2「出力のロックの契約」）。
+One additional finding surfaced while rebuilding `.qnt`: a thread holding the writer lock that calls `report_metrics()` can deadlock with the reporter thread via inverted lock order even without shutdown. Earlier §6 (d) mistakenly excluded this assuming `StdoutLock` reentrancy prevented it. Added `report_metrics()` and `report_and_clear_metrics()` to the contract (§2 "Output lock contract").
 
-## 17. 改訂（2026-11-28、4回目）：PR #354 のレビューのスレッドへの対応
+## 17. Revision (2026-11-28, round 4): addressing PR #354 review threads
 
-PR #354（枝 `j5ik2o/issue-299-console-reporter`、ff00fe4 に main の ad9d351 を取り込んだもの）の未解決スレッド15件を、Opus の読み手が原典と実測で読んだ（15件中14件が当たる）。この改訂では、そのうち設計・`.qnt`・スクリプトの分を直した。テストと本番のコードは書かず、§15 に申し送った。§12〜§16 は前の改訂の記録であり、書き換えない。スレッドの番号は GitHub の issue の番号と紛れるので、PRRT の ID で書く。
+An Opus reviewer checked all 15 unresolved threads on PR #354 (branch `j5ik2o/issue-299-console-reporter`, ff00fe4 with main ad9d351 merged in) against upstream and measurements (14 of 15 valid). This revision fixes the design, `.qnt`, and script portions and hands off test and production changes in §15. §12 to §16 are prior records and are not rewritten. Threads are cited by PRRT ID to avoid confusion with GitHub issue numbers.
 
-| スレッド | 当否 | 対応 | 直した場所 |
+| Thread | Validity | Action | Updated location |
 |:---|:---|:---|:---|
-| PRRT_kwDOVqFd6869BRLz（Devin、99.9% の順位） | 当たる | 原典の順位の式（1 ulp 下げ、掛けてから割る、1 未満は1）を原典の行つきで書いた | §2「ヒストグラムの値の求め方」、§15 の R24・R25、本番の申し送り4 |
-| PRRT_kwDOVqFd6869BRMV（Devin、分布の末尾の桁） | 当たる（指摘より広い。有効数字4以外はすべて違う） | 末尾の3行の書式を原典の行つきで書いた | §2「ヒストグラムの値の求め方」、§15 の R26・R27、本番の申し送り5 |
-| PRRT_kwDOVqFd6869BRNB（Devin、別スレッドの外の待ち） | 当たる | 設計には但し書きがあった。遅れで済む条件を明確にした | §2「出力のロックの契約」、本番の申し送り1 |
-| PRRT_kwDOVqFd6869BRNj（Devin、開数の −1 の検査が弱い） | 当たる | テストの担当の分。この改訂では直さない | ― |
-| PRRT_kwDOVqFd6869BWlp（Cursor、1 ulp） | 根は当たる。75〜99% もずれるという部分は外れる | PRRT_kwDOVqFd6869BRLz と同じ。全件数 1〜10^6 の総当たりで、ずれるのは 99.9% だけ | §2「ヒストグラムの値の求め方」 |
-| PRRT_kwDOVqFd6869BW7x（CodeRabbit、`.qnt` の run のガードの順） | 当たる | run を、フラグを立てた後で停止ロックを持つ形に置き換えた。対になる正の run と、`wakeToReport` の同じ形の2つを足した。壊した版の (a') を足した | `console_reporter.qnt`、§6 (a')、`check-console-reporter-qnt.sh` |
-| PRRT_kwDOVqFd6869BW70（CodeRabbit、1 ulp） | 当たる | PRRT_kwDOVqFd6869BRLz と同じ | 同上 |
-| PRRT_kwDOVqFd6869BW72（CodeRabbit、2^53 件で終わらない） | 事実は当たる。原典も同じに止まるので、直す対象としては当たらない | 直さない（運用担当の決め）。原典と同じ振る舞いとして書いた | §2「ヒストグラムの値の求め方」 |
-| PRRT_kwDOVqFd6869BW75（CodeRabbit、`flush` のロック） | 当たる | 書き手のロックを `write` と `flush` で取るロックにした | §2「出力のロックの契約」、§6 (c)(d)、`.qnt` のコメント、本番の申し送り1 |
-| PRRT_kwDOVqFd6869BW77（CodeRabbit、「必ず行き詰まる」） | 当たる | 「行き詰まりうる」とし、行き詰まる条件と戻る場合を書いた | §2「出力のロックの契約」、本番の申し送り1 |
-| PRRT_kwDOVqFd6869BW78（CodeRabbit、「遅れるだけ」） | 当たる | PRRT_kwDOVqFd6869BRNB と同じ | 同上 |
-| PRRT_kwDOVqFd6869BW8A（CodeRabbit、書き手からの再入） | 当たる | 2つ目の契約（書き手の呼び出しの中から同じ kit の停止・ドロップ・報告を呼ばない。登録はよい）を足した。モデルには無いことを書いた | §2「出力のロックの契約」、§6 (d)、`.qnt` の冒頭のコメント、本番の申し送り1 |
-| PRRT_kwDOVqFd6869BW8D（CodeRabbit、ops/s の許容） | 当たる | テストの担当の分。この改訂では直さない | ― |
-| PRRT_kwDOVqFd6869BW8F（CodeRabbit、python3 と jq） | 当たる | スクリプトの冒頭で python3 と jq を確かめ、要るコマンドを書いた | `check-console-reporter-qnt.sh`、§6 |
-| PRRT_kwDOVqFd6869BW8H（CodeRabbit、JVM のロケール） | 当たる | 2回の `java` の実行でロケールを en-US に固定した（FORMAT の区分の鍵も） | `derive-console-reporter-examples.sh`、§2「出力の例の導き方」 |
+| PRRT_kwDOVqFd6869BRLz (Devin, 99.9% rank) | Valid | Documented upstream rank formula (1 ulp down, multiply then divide, min 1) with upstream lines | §2 "Computing histogram values", §15 R24/R25, production handoff 4 |
+| PRRT_kwDOVqFd6869BRMV (Devin, distribution footer digits) | Valid (broader than reported: all sigfig != 4 differ) | Documented 3 footer formats with upstream lines | §2 "Computing histogram values", §15 R26/R27, production handoff 5 |
+| PRRT_kwDOVqFd6869BRNB (Devin, external wait by another thread) | Valid | Clarified condition for delay-only in design | §2 "Output lock contract", production handoff 1 |
+| PRRT_kwDOVqFd6869BRNj (Devin, weak test for open count -1) | Valid | Test assignee scope; not changed in this revision | - |
+| PRRT_kwDOVqFd6869BWlp (Cursor, 1 ulp) | Core valid; claim that 75 to 99% also differ is false | Same as PRRT_kwDOVqFd6869BRLz; exhaustive sweep 1..10^6 shows only 99.9% differs | §2 "Computing histogram values" |
+| PRRT_kwDOVqFd6869BW7x (CodeRabbit, `.qnt` run guard order) | Valid | Replaced run to hold stop lock after flag is set; added positive counterpart and two matching runs for `wakeToReport`; added (a') mutation checks | `console_reporter.qnt`, §6 (a'), `check-console-reporter-qnt.sh` |
+| PRRT_kwDOVqFd6869BW70 (CodeRabbit, 1 ulp) | Valid | Same as PRRT_kwDOVqFd6869BRLz | Same as above |
+| PRRT_kwDOVqFd6869BW72 (CodeRabbit, infinite loop at 2^53) | Factually true; not a bug to fix since upstream behaves identically | Not fixed (operations decision); documented as upstream-matching behavior | §2 "Computing histogram values" |
+| PRRT_kwDOVqFd6869BW75 (CodeRabbit, `flush` lock) | Valid | Included both `write` and `flush` in writer lock definition | §2 "Output lock contract", §6 (c)(d), `.qnt` comments, production handoff 1 |
+| PRRT_kwDOVqFd6869BW77 (CodeRabbit, "always deadlocks") | Valid | Changed to "can deadlock" with exact conditions and returning cases | §2 "Output lock contract", production handoff 1 |
+| PRRT_kwDOVqFd6869BW78 (CodeRabbit, "only delays") | Valid | Same as PRRT_kwDOVqFd6869BRNB | Same as above |
+| PRRT_kwDOVqFd6869BW8A (CodeRabbit, writer callback re-entry) | Valid | Added second contract rule (no stop/drop/report on same kit from writer callbacks; registration allowed) and noted it is outside the model | §2 "Output lock contract", §6 (d), `.qnt` top comment, production handoff 1 |
+| PRRT_kwDOVqFd6869BW8D (CodeRabbit, `ops/s` tolerance) | Valid | Test assignee scope; not changed in this revision | - |
+| PRRT_kwDOVqFd6869BW8F (CodeRabbit, python3 and jq) | Valid | Added upfront python3 and jq checks and documented required commands | `check-console-reporter-qnt.sh`, §6 |
+| PRRT_kwDOVqFd6869BW8H (CodeRabbit, JVM locale) | Valid | Pinned en-US locale (including FORMAT category) in both `java` invocations | `derive-console-reporter-examples.sh`, §2 "Deriving example outputs" |
 
-スレッドには無い差が1つ見つかった。停止のときの最後の報告（原典の `ScheduledReporter.stop()` は `start` 済みなら最後に1回報告する）である。§2「原典と違う点」の表に1行足した。この PR では扱わず、#364 で扱う。
+One additional difference outside the threads was found: upstream `ScheduledReporter.stop()` performs one final `report()` if already started. Added a row to §2 "Differences from upstream"; out of scope for this PR and tracked in #364.
 
-`.qnt` を直した後に、オーナーの決まりの (a)〜(d) を確かめ直した（`docs/design/issue-299/check-console-reporter-qnt.sh`、quint 0.32.0、2026-11-28）。
+After updating `.qnt`, re-verified owner checklist (a) to (d) (`docs/design/issue-299/check-console-reporter-qnt.sh`, Quint 0.32.0, 2026-11-28):
 
-- (0) `quint typecheck` は通り、`quint test` は 36 passing、`quint run --invariant=invariant`（20歩、10,000本、種 0x2a）は違反なし。
-- (a) 13の壊した版が、どれも狙った不変条件に違反した。前の版から変わっていない。
-- (a') 停止ロックのガードを外した2版は、どの不変条件にも違反しない（2つの歩みの順の入れ替えで至れる状態だからである）。名前を決めた run が、2版とも落ちた。
-- (b) 14の action の本数は、前の版と同じだった（action は変えていない）。
-- (c) 対応表の `writerLock` と `takeTheOutput`・`finishPrinting` の行に `flush` を足した。ほかは変わらない。
-- (d) 見られないものに、書き手の呼び出しからの再入（2つ目の契約）と、#364 の最後の報告を足した。
-- `scripts/quint-check-specs.sh` も通した。
+- (0) `quint typecheck` passed, `quint test` 36 passing, `quint run --invariant=invariant` (20 steps, 10,000 samples, seed 0x2a) 0 violations.
+- (a) All 13 mutations violated their target invariant (unchanged).
+- (a') Both stop-lock guard mutations violated no state invariants (reachable by swapping two steps), and both failed their dedicated runs.
+- (b) All 14 action counts matched the prior run (actions unchanged).
+- (c) Added `flush` to `writerLock` and `takeTheOutput`/`finishPrinting` rows in the correspondence table; rest unchanged.
+- (d) Added writer callback re-entry (rule 2) and #364 final report to blind spots.
+- `scripts/quint-check-specs.sh` also passed.
