@@ -79,8 +79,10 @@
 //   succeed the breaker inline: with a call timeout the failure is judged and
 //   counted first (the promise's callback runs inside `tryFailure`, :828-834, :848-849),
 //   without one the listener runs before `callFails` (:818-820):
-//   `completeFailReentrant`. Their runs fix where the listener re-enters;
-//   `step` leaves them out to keep the Apalache check within its time budget.
+//   `completeFailReentrant`. `step` includes `completeReentrant` via
+//   `completeInStep`; `completeFailReentrant` is verified by its dedicated runs
+//   (`reentrantSucceedAfterTimedFailureTest`,
+//   `reentrantSucceedBeforeUntimedFailureTest`, and `bugNotifiesFailureFirstTest`).
 // - Clock read: `Open._enter` reads `System.nanoTime` once the breaker is
 //   open and before it schedules the reset (:1052-1055), so the time left a
 //   refusal reports counts from the instant the reset was scheduled. The
@@ -208,19 +210,57 @@ module circuit_breaker {
 
   pure def tripsAt(count: int, maxFailures: int): bool = count == maxFailures
 
-  pure def callSucceeds(b: Breaker, origin: Phase): Breaker = match origin {
-    | Closed => { ...b, failureCount: 0 }
-    | HalfOpen => transition(b, HalfOpen, Closed)
-    | Open => b
+  // Applies a call success or failure outcome in one flat record update so
+  // Apalache avoids nested record-level ITE trees across `callFails`/`enter`.
+  pure def applyOutcome(
+    b: Breaker,
+    isFail: bool,
+    origin: Phase,
+    nextNow: int,
+    stall: int,
+    resetCountAfter: bool,
+  ): Breaker = {
+    val closing = not(isFail) and origin == HalfOpen and b.phase == HalfOpen
+    val nextCount =
+      if (isFail) (if (origin == Closed) b.failureCount + 1 else b.failureCount)
+      else if (origin == Closed) 0
+      else if (closing) (if (b.mode == KeepCountOnClose) b.failureCount else 0)
+      else b.failureCount
+    val tripping =
+      isFail and (
+        (origin == Closed and b.phase == Closed and tripsAt(nextCount, b.maxFailures))
+        or (origin == HalfOpen and b.phase == HalfOpen)
+      )
+    val refused = b.currentResetTimeout > b.resetLimit
+    val overflows = not(refused) and b.backoffOverflows
+    val failed = refused or overflows
+    val quiet = failed and b.mode != NotifiesQuietOpen
+    { ...b,
+      phase: if (tripping) Open else if (closing) Closed else b.phase,
+      failureCount: if (resetCountAfter) 0 else nextCount,
+      resetTimerArmed: if (tripping) (not(refused) or b.mode == ArmsRefusedReset) else b.resetTimerArmed,
+      scheduledResetTimeout: if (tripping and not(refused)) b.currentResetTimeout else b.scheduledResetTimeout,
+      resetRefusals: if (tripping and refused) b.resetRefusals + 1 else b.resetRefusals,
+      backoffOverflowReports: if (tripping and overflows) b.backoffOverflowReports + 1 else b.backoffOverflowReports,
+      currentResetTimeout:
+        if (tripping) (
+          if (failed) b.currentResetTimeout
+          else advanceResetTimeout(b.currentResetTimeout, b.currentResetTimeout * b.backoffFactor, b.maxResetTimeout)
+        ) else if (closing) b.baseResetTimeout
+        else b.currentResetTimeout,
+      opens: if (tripping and not(quiet)) b.opens + 1 else b.opens,
+      closes: if (closing) b.closes + 1 else b.closes,
+      now: nextNow,
+      openedAt: if (tripping) (if (b.mode == StampsBeforeTransition) nextNow - stall else nextNow) else b.openedAt,
+      enteredAt: if (tripping) nextNow else b.enteredAt,
+    }
   }
 
-  pure def callFails(b: Breaker, origin: Phase): Breaker = match origin {
-    | Closed =>
-      val counted = { ...b, failureCount: b.failureCount + 1 }
-      if (tripsAt(counted.failureCount, b.maxFailures)) transition(counted, Closed, Open) else counted
-    | HalfOpen => transition(b, HalfOpen, Open)
-    | Open => b
-  }
+  pure def callSucceeds(b: Breaker, origin: Phase): Breaker =
+    applyOutcome(b, false, origin, b.now, 0, false)
+
+  pure def callFails(b: Breaker, origin: Phase): Breaker =
+    applyOutcome(b, true, origin, b.now, b.stall, false)
 
   // Whether a call made in `phase` runs: Closed always, half-open only while
   // the probe is available, Open never.
@@ -261,33 +301,35 @@ module circuit_breaker {
     { ...b, calls: b.calls.replaceAt(i, { ...call, settles: call.settles + 1, timerArmed: false }) }
   }
 
-  // The body completes call `i`: `isErr` is its own failure, `defined` the
-  // verdict of `defineFailureFn`.
-  pure def completeBody(b: Breaker, i: int, isErr: bool, defined: bool): Breaker = {
+  // Unified completion helper covering both normal body completion and
+  // reentrant success-listener failure without duplicating `applyOutcome`.
+  pure def completeBodyChoice(b: Breaker, i: int, isErr: bool, defined: bool, reentrant: bool): Breaker = {
     val origin = b.calls[i].origin
     val settled = settle(b, i)
-    if (not(b.hasCallTimeout))
-      if (isErr) callFails({ ...settled, failureNotes: settled.failureNotes + 1 }, origin)
-      else callSucceeds({ ...settled, successNotes: settled.successNotes + 1 }, origin)
-    else {
-      val noted = if (isErr) { ...settled, failureNotes: settled.failureNotes + 1 } else settled
-      if (defined) callFails(noted, origin)
-      else callSucceeds({ ...noted, successNotes: noted.successNotes + 1 }, origin)
+    val judgedFail = b.hasCallTimeout and defined
+    val isFail = if (reentrant) true else (if (b.hasCallTimeout) defined else isErr)
+    val outcomeOrigin = if (reentrant and not(judgedFail)) b.phase else origin
+    val resetAfter = reentrant and not(judgedFail) and origin == Closed
+    val addSuccess = if (reentrant) not(judgedFail) else not(isFail)
+    val addFailure = not(reentrant) and isErr
+    val noted = {
+      ...settled,
+      failureNotes: if (addFailure) settled.failureNotes + 1 else settled.failureNotes,
+      successNotes: if (addSuccess) settled.successNotes + 1 else settled.successNotes,
     }
+    applyOutcome(noted, isFail, outcomeOrigin, noted.now, 0, resetAfter)
   }
+
+  // The body completes call `i`: `isErr` is its own failure, `defined` the
+  // verdict of `defineFailureFn`.
+  pure def completeBody(b: Breaker, i: int, isErr: bool, defined: bool): Breaker =
+    completeBodyChoice(b, i, isErr, defined, false)
 
   // The body of call `i` succeeds, and a success listener fails the breaker
   // inline before the call's own success is applied. A success judged as a
   // failure notifies no success listener.
-  pure def completeBodyReentrant(b: Breaker, i: int, defined: bool): Breaker = {
-    val origin = b.calls[i].origin
-    val settled = settle(b, i)
-    if (b.hasCallTimeout and defined) callFails(settled, origin)
-    else {
-      val noted = { ...settled, successNotes: settled.successNotes + 1 }
-      callSucceeds(callFails(noted, noted.phase), origin)
-    }
-  }
+  pure def completeBodyReentrant(b: Breaker, i: int, defined: bool): Breaker =
+    completeBodyChoice(b, i, false, defined, true)
 
   // The body of call `i` fails, and a failure listener succeeds the breaker
   // inline. With a call timer the failure is judged and counted before the
@@ -316,9 +358,12 @@ module circuit_breaker {
   pure def completeTimeout(b: Breaker, i: int, defined: bool): Breaker = {
     val origin = b.calls[i].origin
     val settled = settle(b, i)
-    val noted = { ...settled, timeoutNotes: settled.timeoutNotes + 1 }
-    if (defined) callFails(noted, origin)
-    else callSucceeds({ ...noted, successNotes: noted.successNotes + 1 }, origin)
+    val noted = {
+      ...settled,
+      timeoutNotes: settled.timeoutNotes + 1,
+      successNotes: if (defined) settled.successNotes else settled.successNotes + 1,
+    }
+    applyOutcome(noted, defined, origin, noted.now, 0, false)
   }
 
   pure def initialBreaker(
@@ -490,17 +535,25 @@ module circuit_breaker {
   // taking the lock.
   action manualFailStalled(d: int): bool = all {
     d > 0,
-    val stalled = { ...cb, now: cb.now + d, stall: d }
-    cb' = { ...callFails(stalled, stalled.phase), stall: 0 },
+    cb' = applyOutcome(cb, true, cb.phase, cb.now + d, d, false),
+  }
+
+  action completeInStep(i: int, isErr: bool, defined: bool, reentrant: bool): bool = all {
+    0 <= i,
+    i < cb.calls.length(),
+    cb.calls[i].alive,
+    cb.calls[i].settles == 0 or (not(reentrant) and cb.mode == DoubleSettle and cb.calls[i].settles == 1),
+    cb' = completeBodyChoice(cb, i, isErr, defined, reentrant),
   }
 
   action step = {
     nondet i = 0.to(MAX_CALLS - 1).oneOf()
     nondet isErr = Set(true, false).oneOf()
     nondet defined = Set(true, false).oneOf()
+    nondet reentrant = Set(true, false).oneOf()
     any {
       invoke,
-      complete(i, isErr, defined),
+      completeInStep(i, isErr, defined, reentrant),
       timeout(i, defined),
       dropCall(i),
       resetTimerFires,
