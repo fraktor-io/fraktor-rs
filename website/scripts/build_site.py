@@ -177,6 +177,16 @@ def run_zensical_build(zensical_bin: str, config_file: Path) -> None:
     )
 
 
+def _ensure_disjoint_dirs(out_dir: Path, work_dir: Path) -> None:
+    resolved_out = out_dir.resolve()
+    resolved_work = work_dir.resolve()
+    if resolved_out.is_relative_to(resolved_work) or resolved_work.is_relative_to(resolved_out):
+        raise ValueError(
+            f"Output directory {resolved_out} and working directory {resolved_work} must not overlap; "
+            "choose sibling directories"
+        )
+
+
 def build_site(
     docs_src: Path,
     config_path: Path,
@@ -186,6 +196,7 @@ def build_site(
     zensical_bin: str = "zensical",
 ) -> dict[str, float]:
     """Stage EN and JA trees, build both with Zensical, and assemble the merged site."""
+    _ensure_disjoint_dirs(out_dir, work_dir)
     base_config_text = config_path.read_text(encoding="utf-8")
     if out_dir.exists():
         shutil.rmtree(out_dir)

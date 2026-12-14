@@ -12,6 +12,9 @@ REF_LINK_DEF_RE = re.compile(
 )
 FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]|$)")
+LIST_ITEM_RE = re.compile(r"^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)")
+LINK_WHITESPACE = " \t\n\r"
+INDENTED_CODE_WIDTH = 4
 
 
 def normalize_rel_path(rel_dir: Path, target: str) -> str:
@@ -87,7 +90,7 @@ def _find_matching_bracket(text: str, open_idx: int) -> int | None:
 
 def _skip_optional_title(text: str, pos: int) -> int | None:
     length = len(text)
-    while pos < length and text[pos] in " \t":
+    while pos < length and text[pos] in LINK_WHITESPACE:
         pos += 1
     if pos >= length:
         return None
@@ -105,7 +108,7 @@ def _skip_optional_title(text: str, pos: int) -> int | None:
             continue
         if ch == closer:
             idx += 1
-            while idx < length and text[idx] in " \t":
+            while idx < length and text[idx] in LINK_WHITESPACE:
                 idx += 1
             return idx if idx < length and text[idx] == ")" else None
         idx += 1
@@ -115,7 +118,7 @@ def _skip_optional_title(text: str, pos: int) -> int | None:
 def _parse_inline_destination(segment: str, open_paren: int) -> tuple[str, str, str, str, int] | None:
     length = len(segment)
     idx = open_paren + 1
-    while idx < length and segment[idx] in " \t":
+    while idx < length and segment[idx] in LINK_WHITESPACE:
         idx += 1
     if idx >= length:
         return None
@@ -222,11 +225,20 @@ def _mask_inline_code(block: str) -> tuple[str, list[str]]:
     out: list[str] = []
     spans: list[str] = []
     pos = 0
+    span_end = 0
     length = len(block)
 
     while pos < length:
         if block[pos] != "`":
             out.append(block[pos])
+            pos += 1
+            continue
+
+        backslashes = 0
+        while pos - backslashes - 1 >= span_end and block[pos - backslashes - 1] == "\\":
+            backslashes += 1
+        if backslashes % 2 == 1:
+            out.append("`")
             pos += 1
             continue
 
@@ -257,6 +269,7 @@ def _mask_inline_code(block: str) -> tuple[str, list[str]]:
             spans.append(block[pos : close_start + run_len])
             out.append(token)
             pos = close_start + run_len
+            span_end = pos
 
     return "".join(out), spans
 
@@ -269,8 +282,24 @@ def _rewrite_prose_block(block: str, rel_dir: Path, lang: str) -> str:
     return rewritten
 
 
-def _is_indented_code_line(line: str) -> bool:
-    return line.strip() != "" and line.startswith(("    ", "\t"))
+def _column_width(text: str) -> int:
+    width = 0
+    for ch in text:
+        width += INDENTED_CODE_WIDTH - width % INDENTED_CODE_WIDTH if ch == "\t" else 1
+    return width
+
+
+def _indent_width(line: str) -> int:
+    return _column_width(line[: len(line) - len(line.lstrip(" \t"))])
+
+
+def _list_code_indent(line: str) -> int | None:
+    """Return the indent at which indented code starts inside the list item opened by `line`."""
+    match = LIST_ITEM_RE.match(line)
+    if match is None:
+        return None
+    content_indent = _column_width(line[: match.end()])
+    return max(content_indent, INDENTED_CODE_WIDTH) + INDENTED_CODE_WIDTH
 
 
 def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
@@ -284,6 +313,7 @@ def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
     fence_len = 0
     in_indented_code = False
     prev_was_blank = True
+    list_code_indent: int | None = None
 
     def flush_prose() -> None:
         if prose_lines:
@@ -311,7 +341,9 @@ def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
             prev_was_blank = True
             continue
 
-        if _is_indented_code_line(line) and (prev_was_blank or in_indented_code):
+        indent = _indent_width(line)
+        code_indent = list_code_indent if list_code_indent is not None else INDENTED_CODE_WIDTH
+        if indent >= code_indent and (prev_was_blank or in_indented_code):
             flush_prose()
             in_indented_code = True
             out_chunks.append(line)
@@ -319,6 +351,11 @@ def rewrite_markdown_links(text: str, rel_dir: Path, lang: str) -> str:
             continue
 
         in_indented_code = False
+        item_code_indent = _list_code_indent(line)
+        if item_code_indent is not None:
+            list_code_indent = item_code_indent
+        elif prev_was_blank and indent == 0:
+            list_code_indent = None
         fence_match = FENCE_RE.match(line)
         if fence_match is not None:
             flush_prose()

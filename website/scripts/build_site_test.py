@@ -213,6 +213,50 @@ class RewriteMarkdownLinksTests(unittest.TestCase):
         same_paragraph = "`start\n[Home](index.ja.md)\nend`\n"
         self.assertEqual(build_site.rewrite_markdown_links(same_paragraph, Path("."), "ja"), same_paragraph)
 
+    def test_accepts_line_breaks_before_link_titles(self) -> None:
+        space_only = '[Home](index.ja.md "Home")\n'
+        self.assertEqual(build_site.rewrite_markdown_links(space_only, Path("."), "ja"), '[Home](index.md "Home")\n')
+
+        line_break = '[Home](index.ja.md\n "Home")\n'
+        self.assertEqual(build_site.rewrite_markdown_links(line_break, Path("."), "ja"), '[Home](index.md\n "Home")\n')
+
+        crlf_break = '[Home](<index.ja.md>\r\n"Home"\r\n)\r\n'
+        self.assertEqual(
+            build_site.rewrite_markdown_links(crlf_break, Path("."), "ja"), '[Home](<index.md>\r\n"Home"\r\n)\r\n'
+        )
+
+    def test_does_not_open_code_spans_at_escaped_backticks(self) -> None:
+        escaped = "\\` [Home](index.ja.md) `literal`\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(escaped, Path("."), "ja"), "\\` [Home](index.md) `literal`\n"
+        )
+
+        escaped_backslash = "\\\\`[Home](index.ja.md)`\n"
+        self.assertEqual(build_site.rewrite_markdown_links(escaped_backslash, Path("."), "ja"), escaped_backslash)
+
+        backslash_inside_span = "`a\\` [Home](index.ja.md)\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(backslash_inside_span, Path("."), "ja"), "`a\\` [Home](index.md)\n"
+        )
+
+    def test_rewrites_list_continuation_paragraphs_but_protects_indented_code(self) -> None:
+        bullet = "- Item\n\n    [Home](index.ja.md)\n"
+        self.assertEqual(build_site.rewrite_markdown_links(bullet, Path("."), "ja"), "- Item\n\n    [Home](index.md)\n")
+
+        ordered = "1. Item\n\n    [Home](index.ja.md)\n"
+        self.assertEqual(
+            build_site.rewrite_markdown_links(ordered, Path("."), "ja"), "1. Item\n\n    [Home](index.md)\n"
+        )
+
+        top_level = "    [Home](index.ja.md)\n"
+        self.assertEqual(build_site.rewrite_markdown_links(top_level, Path("."), "ja"), top_level)
+
+        code_in_item = "- Item\n\n        [Home](index.ja.md)\n"
+        self.assertEqual(build_site.rewrite_markdown_links(code_in_item, Path("."), "ja"), code_in_item)
+
+        after_list = "- Item\n\nParagraph\n\n    [Home](index.ja.md)\n"
+        self.assertEqual(build_site.rewrite_markdown_links(after_list, Path("."), "ja"), after_list)
+
 
 class LocaleConfigTests(unittest.TestCase):
     def test_render_locale_config_sets_ja_url_language_and_nav(self) -> None:
@@ -322,6 +366,59 @@ class WhitelistStagingTests(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 build_site.stage_locale_docs(docs_src, root / "staged", "en")
+
+    def test_build_site_rejects_overlapping_out_and_work_dirs_before_touching_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs_src = root / "docs"
+            docs_src.mkdir()
+            (docs_src / "index.md").write_text("# Home\n", encoding="utf-8")
+            (docs_src / "index.ja.md").write_text("# ホーム\n", encoding="utf-8")
+            cfg = root / "zensical.toml"
+            cfg.write_text(BASE_CONFIG, encoding="utf-8")
+            out_dir = root / "website" / ".build"
+            sentinel = out_dir / "keep.txt"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_text("keep\n", encoding="utf-8")
+
+            cases = [
+                (out_dir, out_dir / "work"),
+                (out_dir / "work" / "site", out_dir / "work"),
+                (out_dir, out_dir),
+                (out_dir, root / "website" / "." / ".build" / "work"),
+            ]
+            for case_out, case_work in cases:
+                with self.subTest(out_dir=case_out, work_dir=case_work):
+                    with mock.patch.object(build_site, "run_zensical_build") as run_mock:
+                        with self.assertRaises(ValueError):
+                            build_site.build_site(
+                                docs_src=docs_src, config_path=cfg, out_dir=case_out, work_dir=case_work
+                            )
+                        run_mock.assert_not_called()
+                    self.assertTrue(sentinel.is_file())
+                    self.assertFalse((out_dir / "work").exists())
+
+    def test_build_site_allows_sibling_out_and_work_dirs(self) -> None:
+        def fake_build(_zensical_bin: str, config_file: Path) -> None:
+            site = config_file.parent / "site"
+            site.mkdir()
+            (site / "index.html").write_text("<h1>ok</h1>", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs_src = root / "docs"
+            docs_src.mkdir()
+            (docs_src / "index.md").write_text("# Home\n", encoding="utf-8")
+            (docs_src / "index.ja.md").write_text("# ホーム\n", encoding="utf-8")
+            cfg = root / "zensical.toml"
+            cfg.write_text(BASE_CONFIG, encoding="utf-8")
+            out_dir = root / ".build" / "site"
+            work_dir = root / ".build" / "work"
+
+            with mock.patch.object(build_site, "run_zensical_build", side_effect=fake_build):
+                build_site.build_site(docs_src=docs_src, config_path=cfg, out_dir=out_dir, work_dir=work_dir)
+            self.assertTrue((out_dir / "index.html").is_file())
+            self.assertTrue((out_dir / "ja" / "index.html").is_file())
 
     def test_mount_api_docs_copies_into_api_subdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
