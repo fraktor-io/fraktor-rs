@@ -2108,5 +2108,32 @@ class ExecutionHostLinkCheckRunners(unittest.TestCase):
         self.assertNotIn("macos-15", load("ci.yml")["jobs"]["execution-host-link-check"]["strategy"]["matrix"]["os"])
 
 
+class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
+    """ci.yml push paths-ignore keeps *.qnt included and docs-ci.yml runs docs-hygiene fail-closed (#249)."""
+
+    def test_ci_push_paths_ignore_keeps_quint_specs_and_pr_has_no_path_filter(self):
+        on = load("ci.yml")["on"]
+        self.assertNotIn("paths", on["pull_request"] or {})
+        self.assertNotIn("paths-ignore", on["pull_request"] or {})
+        ignored = (on["push"] or {}).get("paths-ignore") or []
+        self.assertIn("!**/*.qnt", ignored)
+        self.assertEqual(ignored[-1], "!**/*.qnt")
+
+    def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
+        workflow = load("docs-ci.yml")
+        jobs = workflow["jobs"]
+        self.assertIn("run_docs_hygiene", jobs["detect-doc-changes"]["outputs"])
+        hygiene = jobs["docs-hygiene"]
+        self.assertEqual(hygiene["runs-on"], "ubuntu-latest")
+        self.assertEqual(hygiene["needs"], "detect-doc-changes")
+        self.assertIn("needs.detect-doc-changes.outputs.run_docs_hygiene == 'true'", hygiene["if"])
+        self.assertTrue(any("scripts/check_public_hygiene.py" in str(step.get("run", "")) for step in hygiene["steps"]))
+        gate = jobs["gate"]
+        self.assertIn("docs-hygiene", gate["needs"])
+        env = gate["steps"][0]["env"]
+        self.assertEqual(env["RUN_HYGIENE"], "${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}")
+        self.assertEqual(env["HYGIENE_RESULT"], "${{ needs.docs-hygiene.result }}")
+
+
 if __name__ == "__main__":
     unittest.main()

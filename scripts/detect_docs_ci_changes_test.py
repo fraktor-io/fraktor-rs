@@ -40,48 +40,68 @@ def _run_git(repo: Path, *args: str) -> str:
 
 
 class DetectDocsCiChangesTests(unittest.TestCase):
-    def test_rust_only_pr_and_merge_group_skip_both_jobs(self) -> None:
+    def test_rust_only_pr_and_merge_group_skip_all_jobs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
             for event in ("pull_request", "merge_group"):
                 result = mod.detect_docs_ci_changes(event, ["crates/fraktor-actor/src/lib.rs"], repo_root=root)
                 self.assertEqual(
-                    result, {"run-website": False, "run-semantic-verify": False, "docs-changed": False}, event
+                    result,
+                    {
+                        "run-website": False,
+                        "run-semantic-verify": False,
+                        "run_docs_hygiene": False,
+                        "docs-changed": False,
+                    },
+                    event,
                 )
 
-    def test_website_non_docs_change_runs_only_website_check(self) -> None:
+    def test_website_non_docs_change_runs_website_and_hygiene(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
             result = mod.detect_docs_ci_changes("pull_request", ["website/zensical.toml"], repo_root=root)
-            self.assertEqual(result, {"run-website": True, "run-semantic-verify": False, "docs-changed": True})
+            self.assertEqual(
+                result,
+                {"run-website": True, "run-semantic-verify": False, "run_docs_hygiene": True, "docs-changed": True},
+            )
 
-    def test_website_docs_change_runs_both_website_and_semantic_verify(self) -> None:
+    def test_website_docs_change_runs_website_semantic_verify_and_hygiene(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
             result = mod.detect_docs_ci_changes("pull_request", ["website/docs/index.md"], repo_root=root)
-            self.assertEqual(result, {"run-website": True, "run-semantic-verify": True, "docs-changed": True})
+            self.assertEqual(
+                result,
+                {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
+            )
 
-    def test_semantic_verify_change_runs_only_semantic_verify(self) -> None:
+    def test_semantic_verify_change_runs_semantic_verify_and_hygiene(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
             result = mod.detect_docs_ci_changes(
                 "merge_group", ["tools/doc-semantic-verify/claims.yaml"], repo_root=root
             )
-            self.assertEqual(result, {"run-website": False, "run-semantic-verify": True, "docs-changed": True})
+            self.assertEqual(
+                result,
+                {"run-website": False, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
+            )
 
-    def test_meta_paths_run_both_jobs_when_targets_exist(self) -> None:
+    def test_meta_paths_run_all_jobs_when_targets_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
             for path in (".github/workflows/docs-ci.yml", "scripts/detect_docs_ci_changes.py"):
                 result = mod.detect_docs_ci_changes("pull_request", [path], repo_root=root)
-                self.assertEqual(result, {"run-website": True, "run-semantic-verify": True, "docs-changed": True}, path)
+                self.assertEqual(
+                    result,
+                    {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
+                    path,
+                )
 
-    def test_missing_target_entrypoints_keep_downstream_jobs_false(self) -> None:
+    def test_missing_target_entrypoints_still_run_docs_hygiene_for_docs_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for event in ("pull_request", "merge_group", "push", "workflow_dispatch"):
@@ -89,34 +109,70 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                     event, ["website/docs/index.md", "tools/doc-semantic-verify/claims.yaml"], repo_root=root
                 )
                 self.assertEqual(
-                    result, {"run-website": False, "run-semantic-verify": False, "docs-changed": True}, event
+                    result,
+                    {
+                        "run-website": False,
+                        "run-semantic-verify": False,
+                        "run_docs_hygiene": True,
+                        "docs-changed": True,
+                    },
+                    event,
                 )
+
+    def test_docs_hygiene_on_push_for_readme_docs_rust_and_missing_sha(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Without website/semantic entrypoints, README.md and docs/foo.md pushes still run docs-hygiene.
+            for path in ("README.md", "docs/foo.md"):
+                self.assertEqual(
+                    mod.detect_docs_ci_changes("push", [path], repo_root=root),
+                    {
+                        "run-website": False,
+                        "run-semantic-verify": False,
+                        "run_docs_hygiene": True,
+                        "docs-changed": True,
+                    },
+                    path,
+                )
+            # Pure Rust push skips docs-hygiene.
+            self.assertEqual(
+                mod.detect_docs_ci_changes("push", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                {"run-website": False, "run-semantic-verify": False, "run_docs_hygiene": False, "docs-changed": False},
+            )
+            # Missing SHA / diff failure fails closed to run_docs_hygiene=True.
+            self.assertEqual(
+                mod.detect_docs_ci_changes("push", None, repo_root=root),
+                {"run-website": False, "run-semantic-verify": False, "run_docs_hygiene": True, "docs-changed": True},
+            )
 
     def test_push_and_workflow_dispatch_run_all_present_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
-            for event in ("push", "workflow_dispatch"):
-                result = mod.detect_docs_ci_changes(event, ["crates/fraktor-actor/src/lib.rs"], repo_root=root)
-                self.assertEqual(
-                    result, {"run-website": True, "run-semantic-verify": True, "docs-changed": True}, event
-                )
+            self.assertEqual(
+                mod.detect_docs_ci_changes("push", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": False, "docs-changed": True},
+            )
+            self.assertEqual(
+                mod.detect_docs_ci_changes("workflow_dispatch", ["crates/fraktor-actor/src/lib.rs"], repo_root=root),
+                {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
+            )
 
     def test_diff_error_or_invalid_path_fails_closed_when_targets_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _create_targets(root)
-            for event in ("pull_request", "merge_group", "unknown_event"):
-                self.assertEqual(
-                    mod.detect_docs_ci_changes(event, None, repo_root=root),
-                    {"run-website": True, "run-semantic-verify": True, "docs-changed": True},
-                    event,
-                )
+            expected = {
+                "run-website": True,
+                "run-semantic-verify": True,
+                "run_docs_hygiene": True,
+                "docs-changed": True,
+            }
+            for event in ("pull_request", "merge_group", "push", "unknown_event"):
+                self.assertEqual(mod.detect_docs_ci_changes(event, None, repo_root=root), expected, event)
             for bad_path in ("../escape.md", "/abs/path.md", ""):
                 self.assertEqual(
-                    mod.detect_docs_ci_changes("pull_request", [bad_path], repo_root=root),
-                    {"run-website": True, "run-semantic-verify": True, "docs-changed": True},
-                    bad_path,
+                    mod.detect_docs_ci_changes("pull_request", [bad_path], repo_root=root), expected, bad_path
                 )
 
     def test_cli_writes_github_output_and_handles_git_diff_and_errors(self) -> None:
@@ -154,11 +210,12 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads(buf.getvalue()), {"run-website": True, "run-semantic-verify": False, "docs-changed": True}
+                json.loads(buf.getvalue()),
+                {"run-website": True, "run-semantic-verify": False, "run_docs_hygiene": True, "docs-changed": True},
             )
             self.assertEqual(
                 out_file.read_text(encoding="utf-8").splitlines(),
-                ["run-website=true", "run-semantic-verify=false", "docs-changed=true"],
+                ["run-website=true", "run-semantic-verify=false", "run_docs_hygiene=true", "docs-changed=true"],
             )
 
             # Missing base fails closed when targets exist.
@@ -169,7 +226,8 @@ class DetectDocsCiChangesTests(unittest.TestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertEqual(
-                json.loads(buf.getvalue()), {"run-website": True, "run-semantic-verify": True, "docs-changed": True}
+                json.loads(buf.getvalue()),
+                {"run-website": True, "run-semantic-verify": True, "run_docs_hygiene": True, "docs-changed": True},
             )
 
 
@@ -232,12 +290,15 @@ class DocsCiWorkflowTests(unittest.TestCase):
     def test_docs_ci_gate_accepts_expected_states_and_rejects_failures(self) -> None:
         gate = self.jobs["gate"]
         self.assertEqual(gate["name"], "Docs CI Gate")
+        self.assertEqual(gate["needs"], ["detect-doc-changes", "docs-hygiene", "website-check", "doc-semantic-verify"])
         script = gate["steps"][0]["run"]
 
         def run_gate(**env_overrides: str) -> int:
             env = {
                 **os.environ,
                 "DETECT_RESULT": "success",
+                "RUN_HYGIENE": "false",
+                "HYGIENE_RESULT": "skipped",
                 "RUN_WEBSITE": "false",
                 "WEBSITE_RESULT": "skipped",
                 "RUN_SEMANTIC_VERIFY": "false",
@@ -246,21 +307,31 @@ class DocsCiWorkflowTests(unittest.TestCase):
             }
             return subprocess.run(["bash", "-e", "-c", script], check=False, env=env, capture_output=True).returncode
 
-        # Rust-only PR: both downstream jobs skipped.
+        # Rust-only PR: all downstream jobs skipped.
         self.assertEqual(run_gate(), 0)
+        # Docs hygiene only (e.g., README.md / docs/foo.md when website/semantic targets are absent).
+        self.assertEqual(run_gate(RUN_HYGIENE="true", HYGIENE_RESULT="success"), 0)
         # Website only.
         self.assertEqual(run_gate(RUN_WEBSITE="true", WEBSITE_RESULT="success"), 0)
         # Semantic verify only.
         self.assertEqual(run_gate(RUN_SEMANTIC_VERIFY="true", SEMANTIC_RESULT="success"), 0)
-        # Both ran and succeeded.
+        # All ran and succeeded.
         self.assertEqual(
             run_gate(
-                RUN_WEBSITE="true", WEBSITE_RESULT="success", RUN_SEMANTIC_VERIFY="true", SEMANTIC_RESULT="success"
+                RUN_HYGIENE="true",
+                HYGIENE_RESULT="success",
+                RUN_WEBSITE="true",
+                WEBSITE_RESULT="success",
+                RUN_SEMANTIC_VERIFY="true",
+                SEMANTIC_RESULT="success",
             ),
             0,
         )
         # Negative controls: detect failed, required job skipped/failed, or missing output.
         self.assertEqual(run_gate(DETECT_RESULT="failure"), 1)
+        self.assertEqual(run_gate(RUN_HYGIENE="true", HYGIENE_RESULT="skipped"), 1)
+        self.assertEqual(run_gate(RUN_HYGIENE="true", HYGIENE_RESULT="failure"), 1)
+        self.assertEqual(run_gate(RUN_HYGIENE=""), 1)
         self.assertEqual(run_gate(RUN_WEBSITE="true", WEBSITE_RESULT="skipped"), 1)
         self.assertEqual(run_gate(RUN_WEBSITE="true", WEBSITE_RESULT="failure"), 1)
         self.assertEqual(run_gate(RUN_SEMANTIC_VERIFY="true", SEMANTIC_RESULT="skipped"), 1)

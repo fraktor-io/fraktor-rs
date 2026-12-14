@@ -32,6 +32,7 @@ jobs:
     outputs:
       run-website: ${{ steps.detect.outputs.run-website }}
       run-semantic-verify: ${{ steps.detect.outputs.run-semantic-verify }}
+      run_docs_hygiene: ${{ steps.detect.outputs.run_docs_hygiene }}
       docs-changed: ${{ steps.detect.outputs.docs-changed }}
     steps:
       - uses: actions/checkout@v6
@@ -68,6 +69,19 @@ jobs:
             fi
           fi
           python3 scripts/detect_docs_ci_changes.py --event "$EVENT" --base "$base" --head "$head" --github-output "$GITHUB_OUTPUT"
+
+  docs-hygiene:
+    name: Docs public hygiene
+    needs: detect-doc-changes
+    if: ${{ !cancelled() && needs.detect-doc-changes.outputs.run_docs_hygiene == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Public hygiene check
+        run: python3 scripts/check_public_hygiene.py
 
   website-check:
     name: Website check
@@ -130,7 +144,7 @@ jobs:
 
   gate:
     name: Docs CI Gate
-    needs: [detect-doc-changes, website-check, doc-semantic-verify]
+    needs: [detect-doc-changes, docs-hygiene, website-check, doc-semantic-verify]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -140,6 +154,8 @@ jobs:
         shell: bash
         env:
           DETECT_RESULT: ${{ needs.detect-doc-changes.result }}
+          RUN_HYGIENE: ${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}
+          HYGIENE_RESULT: ${{ needs.docs-hygiene.result }}
           RUN_WEBSITE: ${{ needs.detect-doc-changes.outputs.run-website }}
           WEBSITE_RESULT: ${{ needs.website-check.result }}
           RUN_SEMANTIC_VERIFY: ${{ needs.detect-doc-changes.outputs.run-semantic-verify }}
@@ -147,6 +163,20 @@ jobs:
         run: |
           if [[ "$DETECT_RESULT" != success ]]; then
             printf 'detect-doc-changes did not succeed: result=%s\n' "${DETECT_RESULT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$RUN_HYGIENE" == true ]]; then
+            if [[ "$HYGIENE_RESULT" != success ]]; then
+              printf 'docs-hygiene required but returned result=%s\n' "${HYGIENE_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          elif [[ "$RUN_HYGIENE" == false ]]; then
+            if [[ "$HYGIENE_RESULT" != skipped ]]; then
+              printf 'docs-hygiene expected skipped but returned result=%s\n' "${HYGIENE_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+          else
+            printf 'Unexpected run_docs_hygiene output: %s\n' "${RUN_HYGIENE:-<missing>}" >&2
             exit 1
           fi
           if [[ "$RUN_WEBSITE" == true ]]; then
@@ -177,5 +207,5 @@ jobs:
             printf 'Unexpected run-semantic-verify output: %s\n' "${RUN_SEMANTIC_VERIFY:-<missing>}" >&2
             exit 1
           fi
-          printf 'Docs CI Gate passed: website=%s (%s), semantic-verify=%s (%s)\n' \
-            "$RUN_WEBSITE" "$WEBSITE_RESULT" "$RUN_SEMANTIC_VERIFY" "$SEMANTIC_RESULT"
+          printf 'Docs CI Gate passed: hygiene=%s (%s), website=%s (%s), semantic-verify=%s (%s)\n' \
+            "$RUN_HYGIENE" "$HYGIENE_RESULT" "$RUN_WEBSITE" "$WEBSITE_RESULT" "$RUN_SEMANTIC_VERIFY" "$SEMANTIC_RESULT"

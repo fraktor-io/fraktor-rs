@@ -24,9 +24,9 @@ WEBSITE_ENTRYPOINT = Path("website/scripts/build_site.py")
 SEMANTIC_VERIFY_ENTRYPOINT = Path("tools/doc-semantic-verify/scripts/run_tests.sh")
 
 META_PATHS: frozenset[str] = frozenset({".github/workflows/docs-ci.yml", "scripts/detect_docs_ci_changes.py"})
-DIFF_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group"})
-FULL_EVENTS: frozenset[str] = frozenset({"push", "workflow_dispatch"})
-OUTPUT_KEYS: tuple[str, ...] = ("run-website", "run-semantic-verify", "docs-changed")
+DIFF_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
+FULL_EVENTS: frozenset[str] = frozenset({"workflow_dispatch"})
+OUTPUT_KEYS: tuple[str, ...] = ("run-website", "run-semantic-verify", "run_docs_hygiene", "docs-changed")
 
 
 def _normalize_path(raw: str) -> str:
@@ -40,11 +40,24 @@ def _is_valid_rel_path(path: str) -> bool:
     return bool(path) and not path.startswith("/") and ".." not in path.split("/")
 
 
+def _is_docs_hygiene_path(path: str) -> bool:
+    return (
+        path.startswith(("docs/", "website/", "tools/doc-semantic-verify/"))
+        or path.endswith(".md")
+        or path in META_PATHS
+    )
+
+
 def detect_docs_ci_changes(event: str, paths: Iterable[str] | None, *, repo_root: Path = ROOT) -> dict[str, bool]:
     """Decide which Docs CI jobs must run; fail-closed on diff errors when targets exist."""
     has_website = (repo_root / WEBSITE_ENTRYPOINT).is_file()
     has_semantic_verify = (repo_root / SEMANTIC_VERIFY_ENTRYPOINT).is_file()
-    fail_closed = {"run-website": has_website, "run-semantic-verify": has_semantic_verify, "docs-changed": True}
+    fail_closed = {
+        "run-website": has_website,
+        "run-semantic-verify": has_semantic_verify,
+        "run_docs_hygiene": True,
+        "docs-changed": True,
+    }
 
     if event in FULL_EVENTS:
         return fail_closed
@@ -59,12 +72,21 @@ def detect_docs_ci_changes(event: str, paths: Iterable[str] | None, *, repo_root
     semantic_touched = any(
         path.startswith(("tools/doc-semantic-verify/", "website/docs/")) or path in META_PATHS for path in normalized
     )
-    docs_touched = website_touched or semantic_touched or any(path.endswith(".md") for path in normalized)
+    docs_hygiene_touched = any(_is_docs_hygiene_path(path) for path in normalized)
+
+    if event == "push":
+        return {
+            "run-website": has_website,
+            "run-semantic-verify": has_semantic_verify,
+            "run_docs_hygiene": docs_hygiene_touched,
+            "docs-changed": docs_hygiene_touched or has_website or has_semantic_verify,
+        }
 
     return {
         "run-website": website_touched and has_website,
         "run-semantic-verify": semantic_touched and has_semantic_verify,
-        "docs-changed": docs_touched,
+        "run_docs_hygiene": docs_hygiene_touched,
+        "docs-changed": docs_hygiene_touched,
     }
 
 

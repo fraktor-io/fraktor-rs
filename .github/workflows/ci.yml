@@ -23,6 +23,7 @@ on:
       - 'CHANGELOG.md'
       - 'CHANGELOG.ja.md'
       - 'SECURITY.md'
+      - '!**/*.qnt'
   workflow_call:
     outputs:
       check-result:
