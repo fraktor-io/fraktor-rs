@@ -1,0 +1,5 @@
+[dead-letter-listener] DeadLetter to (stopped-worker) with message: order-1
+[all-dead-letter-listener] AllDeadLetters::DeadLetter to (stopped-worker) message=order-1
+[all-dead-letter-listener] AllDeadLetters::Dropped to (stopped-worker) message=drop-1 reason=mailbox full
+[all-dead-letter-listener] AllDeadLetters::SuppressedDeadLetter to (stopped-worker) message=heartbeat-1
+[all-dead-letter-listener] AllDeadLetters::UnhandledMessage to (unhandled-worker) message=<moved>
