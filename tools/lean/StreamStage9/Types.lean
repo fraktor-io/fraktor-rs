@@ -97,6 +97,16 @@ inductive actor_interop.completion_strategy_kind.CompletionStrategyKind where
 | Draining : actor_interop.completion_strategy_kind.CompletionStrategyKind
 | Immediately : actor_interop.completion_strategy_kind.CompletionStrategyKind
 
+/-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome]
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 22:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_interop.ask_reply_outcome.AskReplyOutcome where
+| Reply : actor_interop.ask_reply_outcome.AskReplyOutcome
+| Failure : actor_interop.ask_reply_outcome.AskReplyOutcome
+| Timeout : actor_interop.ask_reply_outcome.AskReplyOutcome
+| WrongType : actor_interop.ask_reply_outcome.AskReplyOutcome
+
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer]
     Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 23:0-25:1
     Visibility: public -/
@@ -150,5 +160,13 @@ structure actor_interop.terminal_signal.TerminalSignal where
 inductive actor_interop.terminated_routing.TerminatedRouting where
 | UnwatchAndDeliver : actor_interop.terminated_routing.TerminatedRouting
 | Drop : actor_interop.terminated_routing.TerminatedRouting
+
+/-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind]
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 22:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_interop.watched_stage_kind.WatchedStageKind where
+| Watch : actor_interop.watched_stage_kind.WatchedStageKind
+| Ask : actor_interop.watched_stage_kind.WatchedStageKind
 
 end fraktor_stream_kernel_domain

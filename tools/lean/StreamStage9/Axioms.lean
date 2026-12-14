@@ -20,3 +20,7 @@ import StreamStage9
 #print axioms StreamStage9.Proofs.sink_sends_only_with_ack_credit
 #print axioms StreamStage9.Proofs.sink_finishes_on_ack_only_when_drained
 #print axioms StreamStage9.Proofs.terminal_signal_sent_at_most_once
+#print axioms StreamStage9.Proofs.ask_reply_timeout_and_failure_fail_fast_under_stop
+#print axioms StreamStage9.Proofs.ask_reply_wrong_type_does_not_fail_fast
+#print axioms StreamStage9.Proofs.ask_reply_stop_never_skips
+#print axioms StreamStage9.Proofs.watched_stage_renamed_for_ask_is_ask

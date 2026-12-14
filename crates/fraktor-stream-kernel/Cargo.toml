@@ -11,7 +11,7 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [dependencies]
-fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel", features = ["blocking-api"] }
 fraktor-actor-port = { path = "../fraktor-actor-port" }
 fraktor-stream-kernel-domain = { path = "../fraktor-stream-kernel-domain" }
 fraktor-stream-port = { path = "../fraktor-stream-port" }

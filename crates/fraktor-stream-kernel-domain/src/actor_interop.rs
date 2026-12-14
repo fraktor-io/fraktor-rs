@@ -22,6 +22,7 @@ mod ack_gate_admission;
 mod ack_push;
 mod actor_ref_element_decision;
 mod actor_ref_message_class;
+mod ask_reply_outcome;
 mod backpressure_sink_buffer;
 mod completion_strategy_kind;
 mod draining_completion;
@@ -32,6 +33,7 @@ mod stage_actor_dispatch;
 mod tell_outcome;
 mod terminal_signal;
 mod terminated_routing;
+mod watched_stage_kind;
 
 #[cfg(test)]
 #[path = "actor_interop_test.rs"]
@@ -42,6 +44,7 @@ pub use ack_gate_admission::AckGateAdmission;
 pub use ack_push::AckPush;
 pub use actor_ref_element_decision::ActorRefElementDecision;
 pub use actor_ref_message_class::ActorRefMessageClass;
+pub use ask_reply_outcome::AskReplyOutcome;
 pub use backpressure_sink_buffer::BackpressureSinkBuffer;
 pub use completion_strategy_kind::CompletionStrategyKind;
 pub use draining_completion::DrainingCompletion;
@@ -52,3 +55,4 @@ pub use stage_actor_dispatch::StageActorDispatch;
 pub use tell_outcome::TellOutcome;
 pub use terminal_signal::TerminalSignal;
 pub use terminated_routing::TerminatedRouting;
+pub use watched_stage_kind::WatchedStageKind;

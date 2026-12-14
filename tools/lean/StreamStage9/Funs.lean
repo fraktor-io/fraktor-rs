@@ -324,6 +324,65 @@ def actor_interop.actor_ref_message_class.ActorRefMessageClass.classify
         ok
           actor_interop.actor_ref_message_class.ActorRefMessageClass.CompleteImmediately
 
+/-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::classify]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 37:2-47:3
+    Visibility: public -/
+def actor_interop.ask_reply_outcome.AskReplyOutcome.classify
+  (is_status_failure : Bool) (is_timeout : Bool) (type_matches : Bool) :
+  Result actor_interop.ask_reply_outcome.AskReplyOutcome
+  := do
+  if is_timeout
+  then ok actor_interop.ask_reply_outcome.AskReplyOutcome.Timeout
+  else
+    if is_status_failure
+    then ok actor_interop.ask_reply_outcome.AskReplyOutcome.Failure
+    else
+      if type_matches
+      then ok actor_interop.ask_reply_outcome.AskReplyOutcome.Reply
+      else ok actor_interop.ask_reply_outcome.AskReplyOutcome.WrongType
+
+/-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::is_failure]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 51:2-53:3
+    Visibility: public -/
+def actor_interop.ask_reply_outcome.AskReplyOutcome.is_failure
+  (self : actor_interop.ask_reply_outcome.AskReplyOutcome) : Result Bool := do
+  let b ←
+    match self with
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Reply => ok true
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Failure => ok false
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Timeout => ok false
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.WrongType => ok false
+  ok (¬ b)
+
+/-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::fails_fast]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 62:2-64:3
+    Visibility: public -/
+def actor_interop.ask_reply_outcome.AskReplyOutcome.fails_fast
+  (self : actor_interop.ask_reply_outcome.AskReplyOutcome)
+  (stop_on_failure : Bool) :
+  Result Bool
+  := do
+  if stop_on_failure
+  then
+    match self with
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Reply => ok false
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Failure => ok true
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.Timeout => ok true
+    | actor_interop.ask_reply_outcome.AskReplyOutcome.WrongType => ok false
+  else ok false
+
+/-- [fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::{fraktor_stream_kernel_domain::actor_interop::ask_reply_outcome::AskReplyOutcome}::skips_on_head]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/ask_reply_outcome.rs', lines 70:2-72:3
+    Visibility: public -/
+def actor_interop.ask_reply_outcome.AskReplyOutcome.skips_on_head
+  (self : actor_interop.ask_reply_outcome.AskReplyOutcome)
+  (stop_on_failure : Bool) :
+  Result Bool
+  := do
+  if stop_on_failure
+  then ok false
+  else actor_interop.ask_reply_outcome.AskReplyOutcome.is_failure self
+
 /-- [fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::{fraktor_stream_kernel_domain::actor_interop::backpressure_sink_buffer::BackpressureSinkBuffer}::validate]:
     Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/backpressure_sink_buffer.rs', lines 30:2-36:3
     Visibility: public -/
@@ -499,5 +558,40 @@ def actor_interop.terminated_routing.TerminatedRouting.route
   if watching
   then ok actor_interop.terminated_routing.TerminatedRouting.UnwatchAndDeliver
   else ok actor_interop.terminated_routing.TerminatedRouting.Drop
+
+/-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::for_ask]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 32:2-38:3
+    Visibility: public -/
+def actor_interop.watched_stage_kind.WatchedStageKind.for_ask
+  (is_ask : Bool) :
+  Result actor_interop.watched_stage_kind.WatchedStageKind
+  := do
+  if is_ask
+  then ok actor_interop.watched_stage_kind.WatchedStageKind.Ask
+  else ok actor_interop.watched_stage_kind.WatchedStageKind.Watch
+
+/-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::renamed_for_ask]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 43:2-47:3
+    Visibility: public -/
+def actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask
+  (self : actor_interop.watched_stage_kind.WatchedStageKind) :
+  Result actor_interop.watched_stage_kind.WatchedStageKind
+  := do
+  match self with
+  | actor_interop.watched_stage_kind.WatchedStageKind.Watch =>
+    ok actor_interop.watched_stage_kind.WatchedStageKind.Ask
+  | actor_interop.watched_stage_kind.WatchedStageKind.Ask =>
+    ok actor_interop.watched_stage_kind.WatchedStageKind.Ask
+
+/-- [fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::{fraktor_stream_kernel_domain::actor_interop::watched_stage_kind::WatchedStageKind}::is_ask]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/watched_stage_kind.rs', lines 51:2-53:3
+    Visibility: public -/
+def actor_interop.watched_stage_kind.WatchedStageKind.is_ask
+  (self : actor_interop.watched_stage_kind.WatchedStageKind) :
+  Result Bool
+  := do
+  match self with
+  | actor_interop.watched_stage_kind.WatchedStageKind.Watch => ok false
+  | actor_interop.watched_stage_kind.WatchedStageKind.Ask => ok true
 
 end fraktor_stream_kernel_domain

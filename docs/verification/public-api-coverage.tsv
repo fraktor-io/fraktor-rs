@@ -585,6 +585,7 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Att
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::aborted_shell_count(&self) -> usize	gap-stream-runtime
@@ -708,6 +709,10 @@ pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecisio
 pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::dropped_from_buffer(self, used: u32) -> u32	stream-actor-ref-source
 pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision::fails_stage(self) -> bool	stream-actor-ref-source
 pub const fn fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::classify(failure_matched: bool, completion: Option<CompletionStrategyKind>) -> Self	stream-actor-ref-source
+pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::classify(is_status_failure: bool, is_timeout: bool, type_matches: bool) -> Self	stream-ask-watch
+pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::fails_fast(self, stop_on_failure: bool) -> bool	stream-ask-watch
+pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::is_failure(self) -> bool	stream-ask-watch
+pub const fn fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::skips_on_head(self, stop_on_failure: bool) -> bool	stream-ask-watch
 pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::finishes_on_upstream_finish(len: u32) -> bool	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::max(self) -> u32	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::on_ack(self, len: u32, upstream_finished: bool) -> SinkAckStep	stream-actor-ref-sink
@@ -723,6 +728,9 @@ pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::is_sig
 pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::new() -> Self	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::TerminalSignal::signal(&mut self)	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::route(watching: bool) -> Self	stream-stage-actor
+pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::for_ask(is_ask: bool) -> Self	stream-ask-watch
+pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::is_ask(self) -> bool	stream-ask-watch
+pub const fn fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::renamed_for_ask(self) -> Self	stream-ask-watch
 pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_invoke(self) -> AsyncInvokeDecision	stream-async-slots
 pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_start(self) -> Self	stream-async-slots
 pub const fn fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::on_stop(self) -> Self	stream-async-slots
@@ -1259,12 +1267,14 @@ pub enum fraktor_stream_kernel_domain::actor_interop::AckGate	stream-actor-ref-b
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
 pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision	stream-actor-ref-source
 pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass	stream-actor-ref-source
+pub enum fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome	stream-ask-watch
 pub enum fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind	stream-actor-ref-source
 pub enum fraktor_stream_kernel_domain::actor_interop::NumericAck	stream-numeric-ack
 pub enum fraktor_stream_kernel_domain::actor_interop::SinkAckStep	stream-actor-ref-sink
 pub enum fraktor_stream_kernel_domain::actor_interop::StageActorDispatch	stream-stage-actor
 pub enum fraktor_stream_kernel_domain::actor_interop::TellOutcome	stream-stage-actor
 pub enum fraktor_stream_kernel_domain::actor_interop::TerminatedRouting	stream-stage-actor
+pub enum fraktor_stream_kernel_domain::actor_interop::WatchedStageKind	stream-ask-watch
 pub enum fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase	data-value
 pub enum fraktor_stream_kernel_domain::async_slots::AsyncInvokeDecision	data-value
 pub enum fraktor_stream_kernel_domain::async_slots::HeadSlot	data-value
@@ -3679,6 +3689,9 @@ pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSink::new(target: A
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::new(completion_matcher: CompletionMatcher, failure_matcher: FailureMatcher, buffer_size: u32, overflow_strategy: OverflowStrategy) -> Self	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::try_create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefSource::with_attributes(mut self, attributes: Attributes) -> Self	stream-actor-ref-source
+pub fn fraktor_stream_kernel::kernel::actor_interop::AskStage::new(parallelism: i32, target: ActorRef, timeout: Timeout) -> Self	stream-ask-watch
+pub fn fraktor_stream_kernel::kernel::actor_interop::AskStage::simple(target: ActorRef, timeout: Timeout) -> Self	stream-ask-watch
+pub fn fraktor_stream_kernel::kernel::actor_interop::AskStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-ask-watch
 pub fn fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher::empty() -> Self	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher::matches(&self, message: &Message) -> Option<CompletionStrategy>	stream-actor-ref-source
 pub fn fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher::new(matcher: impl Fn(&Message) -> Option<CompletionStrategy> + Send + Sync + 'static) -> Self	stream-actor-ref-source
@@ -3890,6 +3903,9 @@ pub fn fraktor_stream_kernel::kernel::error::StreamError::from_panic_payload(pay
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_protocol(error: PortProtocolError) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::same_instance(&self, other: &Self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError::new(message: impl Into<String>) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::for_kind(kind: WatchedStageKind, target: ActorRef) -> Self	stream-ask-watch
+pub fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::new(watching_stage_name: impl Into<String>, target: ActorRef) -> Self	stream-ask-watch
+pub fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::watching_stage_name(&self) -> &str	stream-ask-watch
 pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitch::abort(&self, error: StreamError)	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitch::shutdown(&self)	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::shared(name: impl Into<String>) -> SharedKillSwitch	stream-kill-switch
@@ -5744,6 +5760,10 @@ pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::CompleteD
 pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::CompleteImmediately	stream-actor-ref-source
 pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::Element	stream-actor-ref-source
 pub fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass::Failure	stream-actor-ref-source
+pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Failure	stream-ask-watch
+pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Reply	stream-ask-watch
+pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Timeout	stream-ask-watch
+pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::WrongType	stream-ask-watch
 pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Draining	stream-actor-ref-source
 pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Immediately	stream-actor-ref-source
 pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Double(u64)	stream-numeric-ack
@@ -5762,6 +5782,8 @@ pub fraktor_stream_kernel_domain::actor_interop::TellOutcome::Queued	stream-stag
 pub fraktor_stream_kernel_domain::actor_interop::TellOutcome::QueuedAndScheduleDrain	stream-stage-actor
 pub fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::Drop	stream-stage-actor
 pub fraktor_stream_kernel_domain::actor_interop::TerminatedRouting::UnwatchAndDeliver	stream-stage-actor
+pub fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::Ask	stream-ask-watch
+pub fraktor_stream_kernel_domain::actor_interop::WatchedStageKind::Watch	stream-ask-watch
 pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::PreStart	data-value
 pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::Running	data-value
 pub fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase::Stopped	data-value
@@ -6761,6 +6783,7 @@ pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSin
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSource<T>	stream-actor-ref-source
+pub struct fraktor_stream_kernel::kernel::actor_interop::AskStage<In, Out>	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::actor_interop::CompletionMatcher	stream-actor-ref-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::FailureMatcher	stream-actor-ref-source
 pub struct fraktor_stream_kernel::kernel::attributes::AsyncBoundaryAttribute	gap-stream-runtime
@@ -6811,6 +6834,7 @@ pub struct fraktor_stream_kernel::kernel::error::SpecViolationError	gap-stream-r
 pub struct fraktor_stream_kernel::kernel::error::StreamDetachedError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::StreamError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::flow_control::KillSwitches	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	stream-map-async

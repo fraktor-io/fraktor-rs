@@ -30,7 +30,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::SinkStage,
+  operators::{FlowStage, SinkStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
@@ -113,6 +113,7 @@ impl<T: Send + 'static> InHandler for ProbeDownstream<T> {
 pub(crate) struct ActorStreamProbe<S, T> {
   interpreter: GraphInterpreter,
   supervisor: StreamSupervisor,
+  downstream_stage: usize,
   upstream: Shared<VecDeque<Signal<()>>>,
   signals: Shared<VecDeque<Signal<T>>>,
   demand: Shared<u64>,
@@ -150,6 +151,47 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
     Self::run(vec![source, logic], supervisor, upstream, Arc::new(Mutex::new(VecDeque::new())), Arc::new(Mutex::new(0)))
   }
 
+  /// `TestSource.probe ~> flow ~> TestSink.probe`.
+  pub(crate) fn flow(
+    supervisor: &StreamSupervisor,
+    flow: Box<dyn FlowStage<Mat = NotUsed>>,
+    attributes: &Attributes,
+  ) -> Self {
+    let upstream = Arc::new(Mutex::new(VecDeque::new()));
+    let mut source = StageLogic::new(vec![], vec![0]);
+    source.set_label("upstream");
+    source.set_out_handler(0, Box::new(ProbeUpstream { log: upstream.clone() }));
+    let env = MaterializationEnv::empty().with_supervisor(supervisor.clone());
+    let (logic, _) = flow.create_logic_and_materialized_value(0, 1, &CreateContext::new(attributes, &env)).unwrap();
+    let signals = Arc::new(Mutex::new(VecDeque::new()));
+    let demand = Arc::new(Mutex::new(0));
+    let mut sink = StageLogic::new(vec![1], vec![]);
+    sink.set_label("downstream");
+    sink.set_in_handler(0, Box::new(ProbeDownstream { signals: signals.clone(), demand: demand.clone() }));
+    let abort_signals = signals.clone();
+    sink.set_boundary_abort(move |error| {
+      lock(&abort_signals).push_back(Signal::Error(error));
+    });
+    let mut interpreter = GraphInterpreter::new(
+      vec![source, logic, sink],
+      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
+    )
+    .with_supervisor(supervisor.clone());
+    interpreter.init();
+    interpreter.execute(EVENT_LIMIT);
+    let mut probe = Self {
+      interpreter,
+      supervisor: supervisor.clone(),
+      downstream_stage: 2,
+      upstream,
+      signals,
+      demand,
+      _upstream: PhantomData,
+    };
+    probe.pump();
+    probe
+  }
+
   fn run(
     stages: Vec<StageLogic>,
     supervisor: &StreamSupervisor,
@@ -161,8 +203,15 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
       .with_supervisor(supervisor.clone());
     interpreter.init();
     interpreter.execute(EVENT_LIMIT);
-    let mut probe =
-      Self { interpreter, supervisor: supervisor.clone(), upstream, signals, demand, _upstream: PhantomData };
+    let mut probe = Self {
+      interpreter,
+      supervisor: supervisor.clone(),
+      downstream_stage: 1,
+      upstream,
+      signals,
+      demand,
+      _upstream: PhantomData,
+    };
     probe.pump();
     probe
   }
@@ -186,7 +235,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
   pub(crate) fn request(&mut self, n: u64) -> &mut Self {
     self.pump();
     *lock(&self.demand) += n;
-    self.interpreter.with_stage_context(1, |cx| {
+    self.interpreter.with_stage_context(self.downstream_stage, |cx| {
       let inlet = InletId::new(0);
       if !cx.has_been_pulled(inlet) && !cx.is_closed_in(inlet) {
         cx.pull(inlet).expect("downstream pull");
@@ -198,7 +247,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
 
   pub(crate) fn cancel(&mut self) -> &mut Self {
     self.pump();
-    self.interpreter.with_stage_context(1, |cx| cx.cancel(InletId::new(0), None));
+    self.interpreter.with_stage_context(self.downstream_stage, |cx| cx.cancel(InletId::new(0), None));
     self.pump();
     self
   }
