@@ -17,7 +17,7 @@ PEKKO_BASELINE_FILE で別の基準ファイルを指せる（テスト用）。
     #   --list-unverified を付けると、現行タグで未照合のノードを列挙する
     #   --pekko pekko を付けると、現行の原典にノードのファイルがあるかも数える
 
-    # 現役の経路（.takt、原典準備、台帳ツール、CI）に過去の基準タグと commit が残っていないか
+    # 現役の経路（原典準備、台帳ツール、CI）に過去の基準タグと commit が残っていないか
     python3 ledger/tools/pekko_baseline.py check-refs
 
 台帳の規則（`docs/decisions/ledger-schema-draft.md` の verified_against）:
@@ -48,7 +48,6 @@ FIELD = "verified_against"
 
 # 現役の経路。ここに過去の基準タグや commit が書かれていたら、旧原典を使う経路が残っている。
 ACTIVE_PATHS = (
-    ".takt",
     ".github/workflows",
     "tools/pekko-source",
     "ledger/tools",
@@ -307,7 +306,7 @@ def cmd_check_ledger(args) -> int:
 def _active_files(root: Path) -> list[Path]:
     """現役の経路のうち、git が扱うファイル（追跡済みと、無視されない未追跡）を返す。
 
-    .takt/runs/ など git が無視する生成物（過去の run の記録）は対象にしない。
+    git が無視する生成物（過去の run の記録など）は対象にしない。
     """
     proc = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *ACTIVE_PATHS],

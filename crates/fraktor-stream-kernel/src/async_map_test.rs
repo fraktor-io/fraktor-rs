@@ -191,7 +191,7 @@ fn map_async(
       | Some(level) => stage.with_failure_log_level(level),
       | None => stage,
     };
-    stage.build_stage_logic(0, 1)
+    stage.build_stage_logic(0, 1).0
   }
 }
 
@@ -206,7 +206,7 @@ fn map_async_unordered(
       | Some(level) => stage.with_failure_log_level(level),
       | None => stage,
     };
-    stage.build_stage_logic(0, 1)
+    stage.build_stage_logic(0, 1).0
   }
 }
 

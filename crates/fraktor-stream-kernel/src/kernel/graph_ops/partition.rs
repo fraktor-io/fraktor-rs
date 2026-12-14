@@ -32,9 +32,10 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 type Partitioner<T> = Arc<dyn Fn(&T) -> Result<i64, StreamError> + Send + Sync>;
@@ -217,6 +218,7 @@ impl<T: Send + 'static> OutHandler for PartitionOutHandler<T> {
 
 impl<T: Send + 'static> GraphStage for Partition<T> {
   type Shape = UniformFanOutShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -230,18 +232,24 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
     UniformFanOutShape::new(Inlet::new(stage, 0), (0..self.output_ports).map(|port| Outlet::new(stage, port)).collect())
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let ports = JunctionConfigError::port_count(self.output_ports).unwrap_or(u32::MAX);
     let state =
       Arc::new(LockCell::new(PartitionState::<T> { downstreams: PartitionDownstreams::new(ports), pending: None }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Partition");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(
       0,
       Box::new(PartitionInHandler {
         output_ports: self.output_ports,
-        partitioner: self.partitioner,
-        decider: self.decider,
+        partitioner: self.partitioner.clone(),
+        decider: self.decider.clone(),
         state: state.clone(),
       }),
     );
@@ -251,6 +259,6 @@ impl<T: Send + 'static> GraphStage for Partition<T> {
         Box::new(PartitionOutHandler { index, eager_cancel: self.eager_cancel, state: state.clone() }),
       );
     }
-    logic
+    Ok((logic, NotUsed))
   }
 }

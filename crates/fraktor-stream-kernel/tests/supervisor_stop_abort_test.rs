@@ -53,7 +53,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{FlowStage, OverflowStrategy, RecoverStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
 };
 use support::{ActorStreamProbe, TestSystem, TestTime};
@@ -218,11 +218,14 @@ fn internal_stages_only_receive_post_stop_and_recover_cannot_swallow_abort() {
   });
 
   let rc = recover_called.clone();
-  let mut recover = Box::new(RecoverStage::new(move |_| {
+  let env = MaterializationEnv::empty();
+  let mut recover = RecoverStage::new(move |_| {
     rc.store(true, Ordering::SeqCst);
     Some(42_i32)
-  }))
-  .create_logic(0, 1, &Attributes::none());
+  })
+  .create_logic_and_materialized_value(0, 1, &CreateContext::new(&Attributes::none(), &env))
+  .unwrap()
+  .0;
   let rps = recover_post_stop.clone();
   recover.set_post_stop(move || {
     rps.fetch_add(1, Ordering::SeqCst);

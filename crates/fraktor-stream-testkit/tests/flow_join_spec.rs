@@ -20,7 +20,10 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{Broadcast, Concat, FlowShape, GraphDsl, GraphFlow, Interleave, Merge};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{Broadcast, Concat, FlowShape, GraphDsl, GraphFlow, Interleave, Merge},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphVecSource, InterpreterTestEvent,
 };
@@ -30,12 +33,12 @@ const TRAVELER: &str = "lonely traveler";
 type Travel = &'static str;
 type EventLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
 
-fn run_cycle<M: 'static>(flow: GraphFlow<Travel, Travel, M>, events: EventLog) -> (GraphInterpreterSpecKit, M) {
+fn run_cycle<M: Send + 'static>(flow: GraphFlow<Travel, Travel, M>, events: EventLog) -> (GraphInterpreterSpecKit, M) {
   let mut builder = GraphDsl::new();
   let cycle = flow.join(GraphFlow::identity());
   let ((), mat) = cycle.add_to(&mut builder).unwrap();
-  let (stages, connections) = builder.build_parts().unwrap();
-  (GraphInterpreterSpecKit::new(stages, connections, events), mat)
+  let (interpreter, mat) = builder.build(mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  (GraphInterpreterSpecKit::from_interpreter(interpreter, events), mat)
 }
 
 fn expect_traveler(kit: &mut GraphInterpreterSpecKit) {
@@ -46,7 +49,7 @@ fn expect_traveler(kit: &mut GraphInterpreterSpecKit) {
 fn allow_for_merge_cycle() {
   let events = EventLog::default();
   let log = events.clone();
-  let flow = GraphFlow::new(move |b, _attrs| {
+  let flow = GraphFlow::new(move |b| {
     let source = b.add(GraphVecSource::new([TRAVELER]));
     let merge = b.add(Merge::new(2, false).unwrap());
     let broadcast = b.add(Broadcast::new(2, true).unwrap());
@@ -54,7 +57,9 @@ fn allow_for_merge_cycle() {
     b.connect(source, merge.in_port(0))?;
     b.connect(merge.outlet(), broadcast.inlet())?;
     b.connect(broadcast.out(0), sink)?;
-    Ok((FlowShape::new(merge.in_port(1), broadcast.out(1)), sink.stage()))
+    let empty = b.not_used();
+    let mat = b.map(empty, move |_| sink.stage())?;
+    Ok((FlowShape::new(merge.in_port(1), broadcast.out(1)), mat))
   });
   let (mut kit, sink) = run_cycle(flow, events);
   kit.request_downstream(sink, LIMIT);
@@ -67,7 +72,7 @@ fn allow_for_merge_cycle() {
 fn allow_for_concat_cycle() {
   let events = EventLog::default();
   let log = events.clone();
-  let flow = GraphFlow::new(move |b, _attrs| {
+  let flow = GraphFlow::new(move |b| {
     let source = b.add(GraphSourceProbe::new("source", log.clone()));
     let concat = b.add_with_detached_inputs(Concat::new(2).unwrap())?;
     let broadcast = b.add(Broadcast::new(2, true).unwrap());
@@ -75,7 +80,9 @@ fn allow_for_concat_cycle() {
     b.connect(source, concat.in_port(0))?;
     b.connect(concat.outlet(), broadcast.inlet())?;
     b.connect(broadcast.out(0), sink)?;
-    Ok((FlowShape::new(concat.in_port(1), broadcast.out(1)), (source.stage(), sink.stage())))
+    let empty = b.not_used();
+    let mat = b.map(empty, move |_| (source.stage(), sink.stage()))?;
+    Ok((FlowShape::new(concat.in_port(1), broadcast.out(1)), mat))
   });
   let (mut kit, (source, sink)) = run_cycle(flow, events);
   kit.request_downstream(sink, LIMIT);
@@ -91,7 +98,7 @@ fn allow_for_concat_cycle() {
 fn allow_for_interleave_cycle() {
   let events = EventLog::default();
   let log = events.clone();
-  let flow = GraphFlow::new(move |b, _attrs| {
+  let flow = GraphFlow::new(move |b| {
     let source = b.add(GraphVecSource::new([TRAVELER]));
     let interleave = b.add_with_detached_inputs(Interleave::new(2, 1, false).unwrap())?;
     let broadcast = b.add(Broadcast::new(2, true).unwrap());
@@ -99,7 +106,9 @@ fn allow_for_interleave_cycle() {
     b.connect(source, interleave.in_port(0))?;
     b.connect(interleave.outlet(), broadcast.inlet())?;
     b.connect(broadcast.out(0), sink)?;
-    Ok((FlowShape::new(interleave.in_port(1), broadcast.out(1)), sink.stage()))
+    let empty = b.not_used();
+    let mat = b.map(empty, move |_| sink.stage())?;
+    Ok((FlowShape::new(interleave.in_port(1), broadcast.out(1)), mat))
   });
   let (mut kit, sink) = run_cycle(flow, events);
   kit.request_downstream(sink, LIMIT);

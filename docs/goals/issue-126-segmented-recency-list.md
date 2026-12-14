@@ -23,7 +23,7 @@ write_tests の作業フェーズは 07:41:16Z に終わり、テスト1ファ�
 
 ### 手順上の例外（PR #127 のレビューで指摘）
 
-- 台帳の状態遷移の規約（`.takt/facets/knowledge/fraktor-porting-rules.md` L12–13）は `unported → red → green` の順を求める。このノードの台帳は、`2c7be2c` で `unported` から直接 `green` になった。製品編集前の compile-red は `b2f336b` で実測し本書に記録したが、台帳の `status: red` は書いていない。verify-red を通る TAKT の経路を途中で離れたためである。
+- 台帳の状態遷移の規約（`docs/guides/porting-rules.md` L12–13）は `unported → red → green` の順を求める。このノードの台帳は、`2c7be2c` で `unported` から直接 `green` になった。製品編集前の compile-red は `b2f336b` で実測し本書に記録したが、台帳の `status: red` は書いていない。verify-red を通る TAKT の経路を途中で離れたためである。
 - ゴール発行手順（`ledger/README.md` L28–33）は、発行前に対象ノードの `goal:` 行だけを変更してタグ付けすることを求める。`G0issue126` のタグは、`green` と同じ `2c7be2c` で初めて台帳に入った。TAKT ゴール `12612e6c-bba8-411d-b1cf-c4cc863d7126` の発行前に台帳のタグ付けをしていなかった。
 - 既に push した履歴は書き換えず、上の2点を例外としてここに記録する。最終状態（`goal: G0issue126`、`status: green`、原典4・移植4・成功4・除外0）は規約どおりで、`check_needs.py` と `rollup.py` で確かめている。
 - 等価性レビューの手順（`docs/decisions/takt-workflow-design.md` §2.6）は、実装者と別系統のモデルによるレビューを求める。TAKT の equivalence-review を通らなかったため、レビュー指摘への修正の push 後に、別系統のモデルによる読み取り専用のレビューを別に行った。結果は「等価性レビュー」節の「独立レビュー」に記録する。
@@ -51,7 +51,7 @@ write_tests の作業フェーズは 07:41:16Z に終わり、テスト1ファ�
 
 `update_limits` で変えた上限は、次の上限超過の削除だけでなく、それより前に起きる昇格にも効く。昇格先の段は、その時点の上限で超過分を降格する。原典も同じで、`promote` が呼ぶ `adjust` は `limits` をそのつど読む。
 
-型とモジュールの名前は原典の `SegmentedRecencyList` のままにした。命名規則 product-surface-naming（`.takt/workflows/rules/fraktor-coding-rules.md` L62–66）が禁じるのは移植元のプロジェクト名 Pekko を製品表面に使うことで、原典のクラス名は対象外と判断した。#124 の `RecencyList` と同じ判断である。
+型とモジュールの名前は原典の `SegmentedRecencyList` のままにした。命名規則 product-surface-naming（`docs/guides/coding-rules.md` L62–66）が禁じるのは移植元のプロジェクト名 Pekko を製品表面に使うことで、原典のクラス名は対象外と判断した。#124 の `RecencyList` と同じ判断である。
 
 | 原典 | 移植 |
 |:---|:---|

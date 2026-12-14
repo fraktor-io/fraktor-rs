@@ -1,0 +1,3 @@
+{
+"sharedUserFnCountsAcrossRunsTest":[{"action":"init","st":{"fnCalls":0,"out0":0,"out1":0,"registered":0,"run0Done":false,"run1Done":false,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":0,"val1":0}},{"action":"sharedFnRun0","st":{"fnCalls":1,"out0":0,"out1":0,"registered":0,"run0Done":false,"run1Done":false,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":1,"val1":0}},{"action":"sharedFnRun1","st":{"fnCalls":2,"out0":0,"out1":0,"registered":0,"run0Done":false,"run1Done":false,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":1,"val1":1}}]
+}

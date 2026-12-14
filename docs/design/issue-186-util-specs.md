@@ -4,7 +4,7 @@
 
 初版（`7befa66`）への独立レビュー（2026-11-26、判定は要修正、高2件・中5件・低4件）を受けて全文を直した。初版は書き込みの途中で本文が切れ、§4以降が欠けていた（レビューの H1）。この版は全文を入れ直し、各指摘への対応を §7 の表にまとめた。
 
-原典は Pekko v2.0.0（`9fbd2283`）の `actor-tests/src/test/scala/org/apache/pekko/util/` の3つの Spec と、それが使う本体（`PrettyDuration` は `actor/src/main/scala/org/apache/pekko/util/PrettyDuration.scala`、`Glob` は同 `Glob.scala`、`Switch` は同 `LockUtil.scala` の中の `class Switch`、`Glob` の照合相手である `Helpers.makePattern` は同 `Helpers.scala`）である。移植の規約は `.takt/facets/knowledge/fraktor-porting-rules.md` と `.takt/workflows/rules/fraktor-coding-rules.md`、形式の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と `docs/goals/issue-177-frequency-sketch.md` である。
+原典は Pekko v2.0.0（`9fbd2283`）の `actor-tests/src/test/scala/org/apache/pekko/util/` の3つの Spec と、それが使う本体（`PrettyDuration` は `actor/src/main/scala/org/apache/pekko/util/PrettyDuration.scala`、`Glob` は同 `Glob.scala`、`Switch` は同 `LockUtil.scala` の中の `class Switch`、`Glob` の照合相手である `Helpers.makePattern` は同 `Helpers.scala`）である。移植の規約は `docs/guides/porting-rules.md` と `docs/guides/coding-rules.md`、形式の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の [issue-177-frequency-sketch.md](issue-177-frequency-sketch.md) と `docs/goals/issue-177-frequency-sketch.md` である。
 
 ## 0. 件数の数え直し（目安との差）
 
@@ -77,7 +77,7 @@
 
 ## 2. 本体の有無と、新しく足す公開 API
 
-3つの本体はどれも fraktor-rs に無い。レビューでも `crates/fraktor-actor/src` を再検索し、重なりが無いことを確認済みである。したがって3つとも新規に足す。公開 API は、このリポジトリの決まり（`.takt/workflows/rules/fraktor-coding-rules.md`：振る舞いは型の `impl` に置くこと、ドメインの値は専用の型にすること）に従い、自由関数と生の基本型で組み立てない（レビューの M3）。置き場所は既存の平らな構成に合わせて `kernel` の直下に3モジュールを作る。既存の公開 API には触れない（追加だけ）。
+3つの本体はどれも fraktor-rs に無い。レビューでも `crates/fraktor-actor/src` を再検索し、重なりが無いことを確認済みである。したがって3つとも新規に足す。公開 API は、このリポジトリの決まり（`docs/guides/coding-rules.md`：振る舞いは型の `impl` に置くこと、ドメインの値は専用の型にすること）に従い、自由関数と生の基本型で組み立てない（レビューの M3）。置き場所は既存の平らな構成に合わせて `kernel` の直下に3モジュールを作る。既存の公開 API には触れない（追加だけ）。
 
 | ファイル | 中身 |
 |:---|:---|

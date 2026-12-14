@@ -16,12 +16,24 @@
 
 //! A source operator wired into a linear island by its outlet connection.
 
-use alloc::boxed::Box;
+use crate::kernel::{
+  error::StreamError,
+  stage::{CreateContext, StageLogic},
+};
 
-use crate::kernel::{attributes::Attributes, stage::StageLogic};
+/// A reusable stage blueprint with one outlet and no inlet (`GraphStage[SourceShape[T]]`).
+pub trait SourceStage: Send + Sync + 'static {
+  /// Value materialized alongside each [`StageLogic`].
+  type Mat: Send + 'static;
 
-/// A stage with one outlet and no inlet (`GraphStage[SourceShape[T]]`).
-pub trait SourceStage: Send {
-  /// Creates the stage logic wired to `out_conn` under `inherited` attributes.
-  fn create_logic(self: Box<Self>, out_conn: usize, inherited: &Attributes) -> StageLogic;
+  /// Creates fresh stage logic and materialized value wired to `out_conn`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StreamError`] if the stage cannot be materialized in `cx`.
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError>;
 }

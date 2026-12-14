@@ -1,0 +1,3 @@
+{
+"runIsolationTest":[{"action":"init","st":{"doubleTake":false,"downstreamSawSide":false,"nextId":1,"pc":0,"regEnvA":0,"regEnvB":0,"rootA":0,"rootB":0,"runAStarted":false,"runBStarted":false,"s0Full":false,"s1Full":false,"s2Full":false,"sideRan":false}},{"action":"materializeRunA","st":{"doubleTake":false,"downstreamSawSide":false,"nextId":2,"pc":0,"regEnvA":1,"regEnvB":0,"rootA":1,"rootB":0,"runAStarted":true,"runBStarted":false,"s0Full":false,"s1Full":false,"s2Full":false,"sideRan":false}},{"action":"materializeRunB","st":{"doubleTake":false,"downstreamSawSide":false,"nextId":3,"pc":0,"regEnvA":1,"regEnvB":1,"rootA":1,"rootB":2,"runAStarted":true,"runBStarted":true,"s0Full":false,"s1Full":false,"s2Full":false,"sideRan":false}}]
+}

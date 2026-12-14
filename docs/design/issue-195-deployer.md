@@ -9,7 +9,7 @@
 - ルーター側は [RouterConfig.scala](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala) の `RouterConfig`／`Pool`、各プールの `Config` コンストラクタ（`RoundRobinPool`、`RandomPool`、`ScatterGatherFirstCompletedPool`、`ConsistentHashingPool`）、[Resizer.scala](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/routing/Resizer.scala) の `DefaultResizer` と `Resizer.fromConfig`
 - 既定値は `actor/src/main/resources/reference.conf` の `pekko.actor.deployment.default`（`router = "from-code"`、`nr-of-instances = 1`、`within = 5 seconds`、`virtual-nodes-factor = 10`、`resizer { enabled = off, lower-bound = 1, upper-bound = 10, pressure-threshold = 1, rampup-rate = 0.2, backoff-threshold = 0.3, backoff-rate = 0.1, messages-per-resize = 10 }`）と `pekko.actor.router.type-mapping` である
 
-移植の規約は `.takt/facets/knowledge/fraktor-porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の `docs/design/issue-177-frequency-sketch.md` と `docs/goals/issue-177-frequency-sketch.md`、および直近の `docs/design/issue-192-specs.md`（特に HOCON を型付きの入力に写す忠実さの判断 E1／E2）である。方針は `docs/decisions/pekko-semantics-first.md`（速さより Pekko の意味論を優先する。JVM・Scala に固有の振る舞いは1件ずつオーナーに伺う）に従う。
+移植の規約は `docs/guides/porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の `docs/design/issue-177-frequency-sketch.md` と `docs/goals/issue-177-frequency-sketch.md`、および直近の `docs/design/issue-192-specs.md`（特に HOCON を型付きの入力に写す忠実さの判断 E1／E2）である。方針は `docs/decisions/pekko-semantics-first.md`（速さより Pekko の意味論を優先する。JVM・Scala に固有の振る舞いは1件ずつオーナーに伺う）に従う。
 
 作業場所は Mac mini の `~/muse-work/fraktor-rs-195`、ブランチは `main` から切った `j5ik2o/issue-195-deployer` である。ほかのボットやワーカーの作業フォルダでは流さず、書き込みもしない。
 

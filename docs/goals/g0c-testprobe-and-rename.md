@@ -44,11 +44,11 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 ## 承認済みの判断（2026-11-13）
 
 - **A. 改名の時点**: 改名は G0c の移植が終わった後の、最後のタスクで行う。manager はタスクを積むとき
-  main の作業ツリーにある `.takt/config.yaml` でワークフロー名を照合するので、ゴールの途中で
+  main の作業ツリーにある `legacy-workflow/config.yaml` でワークフロー名を照合するので、ゴールの途中で
   ワークフロー名を変えると、新しい名前のタスクを main への反映まで積めないためである。
 - **B. 台帳の例外**: PekkoSpec ノード（G0b のノード）の `rust.test_file` 欄だけを、G0c の
   write_scope に例外として加える。改名でファイルのパスが変わるためである。
-- **C. 改名の範囲**: `.takt/facets/` の instruction ファイルと knowledge のファイル名も対象に含める。
+- **C. 改名の範囲**: `legacy-workflow/facets/` の instruction ファイルと knowledge のファイル名も対象に含める。
   ドキュメントコメントの「Mirrors `org.apache.pekko...`」のような原典の対応を示す記述は、事実の
   記述なので対象外とする。
 - **D. 次のゴール**: 次のゴールは G0c とし、改名は G0c に含める。
@@ -66,14 +66,14 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 - **設定キーの接頭辞**: `pekko.` → `fraktor.`。たとえば TestKitSettings のドキュメントにある
   `pekko.test.default-timeout` などである。現時点で設定体系はなく、キーはドキュメントにしか現れない
 - **ワークフロー名**: `pekko-porting-ng` → `fraktor-porting-ng`、`pekko-port-node` → `fraktor-port-node`。
-  ファイル名、`name`、`call` の参照、`.takt/config.yaml` の `manager.workflows`、
-  `.takt/runtime.yaml` のステップキー（`pekko-port-node/classify-red` など）を追随させる
-- **規則ファイル**: `.takt/workflows/rules/pekko-coding-rules.md` → `fraktor-coding-rules.md`。
+  ファイル名、`name`、`call` の参照、`legacy-workflow/config.yaml` の `manager.workflows`、
+  `legacy-workflow/runtime.yaml` のステップキー（`pekko-port-node/classify-red` など）を追随させる
+- **規則ファイル**: `legacy-workflow/workflows/rules/pekko-coding-rules.md` → `fraktor-coding-rules.md`。
   命名ルール「製品表面（型、モジュール、ファイル、公開 API、設定キー、ワークフローと facet の名前）
   には移植元の名前を使わない」を追記する。原典テストのデータ文字列、台帳のノード ID、原典の対応を示す
   ドキュメントコメントは例外とする
-- **facet**: `.takt/facets/instructions/pekko-*.md`（8 件）→ `fraktor-*.md`。
-  `.takt/facets/knowledge/pekko-porting-rules.md` → `fraktor-porting-rules.md`。
+- **facet**: `legacy-workflow/facets/instructions/pekko-*.md`（8 件）→ `fraktor-*.md`。
+  `legacy-workflow/facets/knowledge/pekko-porting-rules.md` → `fraktor-porting-rules.md`。
   ワークフローと output-contracts からの参照も追随させる
 - **設計文書の参照**: `docs/decisions/takt-workflow-design.md` の名前の参照
 
@@ -101,7 +101,7 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
   - ワークスペース直下の `Cargo.toml` と `Cargo.lock`
   - `ledger/nodes.yaml`。対象 2 ノードの欄と、PekkoSpec ノードの `rust.test_file` 欄（判断 B の例外）だけ
 - 改名の段（上記に加えて）:
-  - `.takt/workflows/**`、`.takt/facets/**`、`.takt/config.yaml`、`.takt/runtime.yaml`
+  - `legacy-workflow/workflows/**`、`legacy-workflow/facets/**`、`legacy-workflow/config.yaml`、`legacy-workflow/runtime.yaml`
   - `docs/decisions/takt-workflow-design.md`
 
 範囲外の変更が要るときは、止めて報告する。
@@ -117,15 +117,15 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
 - AC7: 2 ノードの `cases.total` が実数で記録され、`rust.crate` と `rust.test_file` も記録されている。
   PekkoSpec ノードの `rust.test_file` は改名後のパスを指す
 - AC8: 改名が済んでいる。次の 5 つで確かめる
-  - `git ls-files crates .takt | grep -i pekko` が何も返さない
+  - `git ls-files crates legacy-workflow | grep -i pekko` が何も返さない
   - `git grep -n -E '\b(struct|trait|enum|mod|type|fn)\s+\w*[Pp]ekko' -- crates` が何も返さない
   - `git grep -n -E '\buse\b.*[Pp]ekko' -- crates` が何も返さない
   - `git grep -n 'pekko\.test\.' -- crates` が何も返さない
-  - `git grep -n -E 'pekko-(porting|port-node|coding-rules|classify-red|ledger-update|loop-judge|port-test|review-equivalence|triage|verify-green-loop-judge|verify-red-loop-judge)' -- .takt docs/decisions` が何も返さない
-- AC9: `.takt/config.yaml` の `manager.workflows` に `fraktor-porting-ng` があり、ワークフロー
+  - `git grep -n -E 'pekko-(porting|port-node|coding-rules|classify-red|ledger-update|loop-judge|port-test|review-equivalence|triage|verify-green-loop-judge|verify-red-loop-judge)' -- legacy-workflow docs/decisions` が何も返さない
+- AC9: `legacy-workflow/config.yaml` の `manager.workflows` に `fraktor-porting-ng` があり、ワークフロー
   `fraktor-porting-ng` と、その呼び先の `fraktor-port-node` がどちらも解決できる。
   `fraktor-coding-rules.md` に命名ルールが追記されている
-- AC10: ワークフロー内の機械検証と等価性レビュー、`.takt/workflows/rules/` の規則の検査を通っている。
+- AC10: ワークフロー内の機械検証と等価性レビュー、`legacy-workflow/workflows/rules/` の規則の検査を通っている。
   `cargo clippy --workspace --all-targets -- -D warnings` と `cargo fmt --all --check` が通る
 - AC11: 成果はドラフト PR と 6 項目の完了報告で提出し、そこで止まる。次のゴールには着手しない
 
@@ -136,13 +136,13 @@ requires: [G0b]（PR #21 が main に入り、`rollup.py --goal G0b` が exit 0 
   最小限の仕組みは、run の設計判断に任せる）
 - typed、HOCON などの設定体系、ログ
 - 台帳スキーマの変更。ノードを do_not_port にすること、ケースの除外、kind の変更
-- `ledger/tools/` の変更。改名の段より前に `.takt/` を変更すること
+- `ledger/tools/` の変更。改名の段より前に `legacy-workflow/` を変更すること
 - 旧 fraktor-rs からのコードの持ち込み
 
 ## provider
 
 基盤ゴールなのでクラウド（論点19）。実効並行は 1 本。codex の使用量上限（2026-11-17 回復見込み）中は
-`.takt/runtime.yaml` の assignment `interim-claude` を使う。
+`legacy-workflow/runtime.yaml` の assignment `interim-claude` を使う。
 
 ## 発行時の台帳前処理（人間が行う）
 
@@ -169,6 +169,6 @@ cargo test -p fraktor-testkit
 cargo test -p fraktor-actor
 for g in G0a G0b G0c; do uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal $g; done
 uv run --with pyyaml python3 ledger/tools/check_needs.py --ledger ledger/nodes.yaml --capabilities ledger/capabilities.yaml --goal G0c
-git ls-files crates .takt | grep -i pekko
+git ls-files crates legacy-workflow | grep -i pekko
 git diff --stat ledger/nodes.yaml
 ```

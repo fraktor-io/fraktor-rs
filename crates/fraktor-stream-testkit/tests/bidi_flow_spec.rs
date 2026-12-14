@@ -21,29 +21,31 @@ extern crate fraktor_actor;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   graph_ops::{BidiFlow, Broadcast, FlowShape, GraphDsl, GraphFlow, GraphFragment, Merge},
+  stage::MaterializationEnv,
+  traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::{GraphSeqResult, GraphSeqSink, GraphVecSource};
 
-fn bidi() -> BidiFlow<i32, i64, Vec<u8>, String, ()> {
+fn bidi() -> BidiFlow<i32, i64, Vec<u8>, String, NotUsed> {
   BidiFlow::from_flows(GraphFlow::from_fn(|x| i64::from(x) + 2), GraphFlow::from_fn(|x| String::from_utf8(x).unwrap()))
 }
 
-fn inverse() -> BidiFlow<i64, i32, String, Vec<u8>, ()> {
+fn inverse() -> BidiFlow<i64, i32, String, Vec<u8>, NotUsed> {
   BidiFlow::from_flows(GraphFlow::from_fn(|x| i32::try_from(x).unwrap() + 2), GraphFlow::from_fn(String::into_bytes))
 }
 
-fn run<I: Send + 'static, O: Clone + Send + 'static, M: 'static>(
+fn run<I: Clone + Send + Sync + 'static, O: Clone + Send + 'static, M: Send + 'static>(
   flow: GraphFlow<I, O, M>,
   input: Vec<I>,
 ) -> (Vec<O>, M) {
   let mut b = GraphDsl::new();
   let (shape, mat) = flow.add_to(&mut b).unwrap();
   let source = b.add(GraphVecSource::new(input));
-  let sink = GraphSeqSink::new();
-  let target = b.add(sink.clone());
+  let (target, sink_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(source, shape.inlet()).unwrap();
   b.connect(shape.outlet(), target).unwrap();
-  let mut graph = b.build().unwrap();
+  let both = b.combine(sink_mat, mat, |sink, m| (sink, m)).unwrap();
+  let (mut graph, (sink, mat)) = b.build(both).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(10_000);
   assert_eq!(sink.terminal(), Some(Ok(())));
@@ -54,18 +56,21 @@ fn run<I: Send + 'static, O: Clone + Send + 'static, M: 'static>(
 #[test]
 fn work_top_bottom_in_isolation() {
   let mut b = GraphDsl::new();
-  let (shape, ()) = bidi().add_to(&mut b).unwrap();
-  let (left, ()) = GraphFragment::from_stage(GraphVecSource::new([1])).add_to(&mut b).unwrap();
-  let (right, ()) = GraphFragment::from_stage(GraphVecSource::new([b"Hello World".to_vec()])).add_to(&mut b).unwrap();
-  let top_sink = GraphSeqSink::new();
-  let bottom_sink = GraphSeqSink::new();
-  let top = b.add(top_sink.clone());
-  let bottom = b.add(bottom_sink.clone());
+  let (shape, bidi_mat) = bidi().add_to(&mut b).unwrap();
+  b.discard(bidi_mat).unwrap();
+  let (left, left_mat) = GraphFragment::from_stage(GraphVecSource::new([1])).add_to(&mut b).unwrap();
+  b.discard(left_mat).unwrap();
+  let (right, right_mat) =
+    GraphFragment::from_stage(GraphVecSource::new([b"Hello World".to_vec()])).add_to(&mut b).unwrap();
+  b.discard(right_mat).unwrap();
+  let (top, top_mat) = b.add_mat(GraphSeqSink::new());
+  let (bottom, bottom_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(left, shape.top().inlet()).unwrap();
   b.connect(shape.top().outlet(), top).unwrap();
   b.connect(right, shape.bottom().inlet()).unwrap();
   b.connect(shape.bottom().outlet(), bottom).unwrap();
-  let mut graph = b.build().unwrap();
+  let both = b.combine(top_mat, bottom_mat, |t, bt| (t, bt)).unwrap();
+  let (mut graph, (top_sink, bottom_sink)) = b.build(both).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(100);
   assert!(graph.is_completed());
@@ -97,15 +102,15 @@ fn work_when_reversed() {
   assert_eq!(run(flow, vec![1, 2, 3]).0, ["5", "6", "7"]);
 }
 
-type MaterializedBidi = BidiFlow<i32, i64, Vec<u8>, String, GraphSeqSink<i32>>;
+type MaterializedBidi = BidiFlow<i32, i64, Vec<u8>, String, GraphSeqResult<i32>>;
 
 fn bidi_mat() -> MaterializedBidi {
-  BidiFlow::new(|b, _attrs| {
+  BidiFlow::new(|b| {
     let source = b.add(GraphVecSource::new([42]));
-    let observation = GraphSeqSink::new();
-    let sink = b.add(observation.clone());
+    let (sink, observation) = b.add_mat(GraphSeqSink::new());
     b.connect(source, sink)?;
-    let (shape, ()) = bidi().add_to(b)?;
+    let (shape, bidi_mat) = bidi().add_to(b)?;
+    b.discard(bidi_mat)?;
     Ok((shape, observation))
   })
 }
@@ -114,10 +119,10 @@ fn bidi_mat() -> MaterializedBidi {
 fn materialize_to_its_value() {
   let left = GraphFlow::from_fn(|x: String| x.parse::<i32>().unwrap());
   let right = GraphFlow::from_fn(|x: i64| format!("Hello {x}").into_bytes());
-  let closed = left.join_bidi_mat(bidi_mat(), |(), mat| mat).join_mat(right, |mat, ()| mat);
+  let closed = left.join_bidi_mat(bidi_mat(), |NotUsed, mat| mat).join_mat(right, |mat, NotUsed| mat);
   let mut b = GraphDsl::new();
-  let ((), observation) = closed.add_to(&mut b).unwrap();
-  let mut graph = b.build().unwrap();
+  let ((), observation_mat) = closed.add_to(&mut b).unwrap();
+  let (mut graph, observation) = b.build(observation_mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(100);
   assert_eq!(observation.elements(), [42]);
@@ -125,30 +130,29 @@ fn materialize_to_its_value() {
 
 #[test]
 fn combine_materialization_values() {
-  let left = GraphFlow::new(|b, _attrs| {
+  let left = GraphFlow::new(|b| {
     let source = b.add(GraphVecSource::new([1]));
     let broadcast = b.add(Broadcast::new(2, false).unwrap());
     let merge = b.add(Merge::new(2, false).unwrap());
-    let observation = GraphSeqSink::new();
-    let sink = b.add(observation.clone());
-    let (flow, ()) = GraphFlow::from_fn(|x: String| x.parse::<i32>().unwrap()).add_to(b)?;
+    let (sink, observation) = b.add_mat(GraphSeqSink::new());
+    let (flow, flow_mat) = GraphFlow::from_fn(|x: String| x.parse::<i32>().unwrap()).add_to(b)?;
+    b.discard(flow_mat)?;
     b.connect(source, broadcast.inlet())?;
     b.connect(broadcast.out(0), sink)?;
     b.connect(broadcast.out(1), merge.in_port(0))?;
     b.connect(flow.outlet(), merge.in_port(1))?;
     Ok((FlowShape::new(flow.inlet(), merge.outlet()), observation))
   });
-  let right = GraphFlow::new(|b, _attrs| {
+  let right = GraphFlow::new(|b| {
     let source = b.add(GraphVecSource::new([b"10".to_vec()]));
-    let observation = GraphSeqSink::<i64>::new();
-    let sink = b.add(observation.clone());
+    let (sink, observation) = b.add_mat(GraphSeqSink::<i64>::new());
     Ok((FlowShape::new(sink, source), observation))
   });
 
   let closed = left.join_bidi_mat(bidi_mat(), |l, m| (l, m)).join_mat(right, |lm, r| (lm, r));
   let mut b = GraphDsl::new();
-  let ((), ((l, m), r)) = closed.add_to(&mut b).unwrap();
-  let mut graph = b.build().unwrap();
+  let ((), root) = closed.add_to(&mut b).unwrap();
+  let (mut graph, ((l, m), r)) = b.build(root).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(100);
   assert!(graph.is_completed());
@@ -169,28 +173,26 @@ fn suitably_override_attribute_handling_methods() {
 #[test]
 fn semi_shortcuted_atop_with_identity_still_works() {
   let no_mat = BidiFlow::from_flows(
-    GraphFlow::identity().map_materialized_value(|()| "top"),
-    GraphFlow::identity().map_materialized_value(|()| "bottom"),
+    GraphFlow::identity().map_materialized_value(|NotUsed| "top"),
+    GraphFlow::identity().map_materialized_value(|NotUsed| "bottom"),
   )
   .join(GraphFlow::identity());
-  assert_eq!(run(no_mat, vec![1]), (vec![1], ()));
+  assert_eq!(run(no_mat, vec![1]), (vec![1], NotUsed));
 
-  let pipe = || {
-    BidiFlow::from_flows(GraphFlow::from_fn(|x: i64| x + 1), GraphFlow::from_fn(|x: i64| x + 1))
-      .map_materialized_value(|()| "bidi-matval")
-  };
-  let identity = BidiFlow::<i64, i64, i64, i64, ()>::identity;
+  let pipe = BidiFlow::from_flows(GraphFlow::from_fn(|x: i64| x + 1), GraphFlow::from_fn(|x: i64| x + 1))
+    .map_materialized_value(|NotUsed| "bidi-matval");
+  let identity = BidiFlow::<i64, i64, i64, i64, NotUsed>::identity();
   let verify = |flow| run(flow, vec![1, 2]);
-  let keep_left = identity().atop_mat(pipe(), |empty, _| empty).join(GraphFlow::identity());
-  assert_eq!(run(keep_left, vec![1, 2]), (vec![3, 4], ()));
-  let keep_none = identity().atop_mat(pipe(), |_, _| ()).join(GraphFlow::identity());
-  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], ()));
-  let keep_right = identity().atop_mat(pipe(), |_, mat| mat).join(GraphFlow::identity());
+  let keep_left = identity.clone().atop_mat(pipe.clone(), |empty, _| empty).join(GraphFlow::identity());
+  assert_eq!(run(keep_left, vec![1, 2]), (vec![3, 4], NotUsed));
+  let keep_none = identity.clone().atop_mat(pipe.clone(), |_, _| NotUsed).join(GraphFlow::identity());
+  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], NotUsed));
+  let keep_right = identity.clone().atop_mat(pipe.clone(), |_, mat| mat).join(GraphFlow::identity());
   assert_eq!(verify(keep_right), (vec![3, 4], "bidi-matval"));
-  let keep_left = pipe().atop_mat(identity(), |mat, _| mat).join(GraphFlow::identity());
+  let keep_left = pipe.clone().atop_mat(identity.clone(), |mat, _| mat).join(GraphFlow::identity());
   assert_eq!(verify(keep_left), (vec![3, 4], "bidi-matval"));
-  let keep_none = pipe().atop_mat(identity(), |_, _| ()).join(GraphFlow::identity());
-  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], ()));
-  let keep_right = pipe().atop_mat(identity(), |_, empty| empty).join(GraphFlow::identity());
-  assert_eq!(run(keep_right, vec![1, 2]), (vec![3, 4], ()));
+  let keep_none = pipe.clone().atop_mat(identity.clone(), |_, _| NotUsed).join(GraphFlow::identity());
+  assert_eq!(run(keep_none, vec![1, 2]), (vec![3, 4], NotUsed));
+  let keep_right = pipe.atop_mat(identity, |_, empty| empty).join(GraphFlow::identity());
+  assert_eq!(run(keep_right, vec![1, 2]), (vec![3, 4], NotUsed));
 }

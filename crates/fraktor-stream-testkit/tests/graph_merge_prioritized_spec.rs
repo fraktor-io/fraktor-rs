@@ -24,7 +24,10 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{GraphDsl, Inlet, MergePrioritized, Outlet};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{GraphDsl, Inlet, MergePrioritized, Outlet},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
   GraphVecSource, InterpreterTestEvent,
@@ -88,8 +91,8 @@ fn three_source_merge(sources: [Vec<i32>; 3], priorities: &[u64], take: usize) -
   }
   let probe = b.add(GraphSinkProbe::<i32>::new("probe", log.clone()));
   b.connect(merge.outlet(), probe).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   kit.step_all();
   let mut collected = Vec::with_capacity(take);
   for _ in 0..take {

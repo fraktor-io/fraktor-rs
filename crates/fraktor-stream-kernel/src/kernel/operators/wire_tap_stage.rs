@@ -25,11 +25,13 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type TapFn<T> = Box<dyn FnMut(&T) + Send>;
+type TapFn<T> = Arc<dyn Fn(&T) + Send + Sync>;
 
 /// Passes each element to a side-effect procedure without letting its failure fail the stream.
 ///
@@ -40,11 +42,18 @@ pub struct WireTapStage<T> {
   attributes: Attributes,
 }
 
+impl<T> Clone for WireTapStage<T> {
+  fn clone(&self) -> Self {
+    Self { f: self.f.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<T: Send + 'static> WireTapStage<T> {
-  /// Creates a `wireTap(f)` operator.
+  /// Creates a reusable `wireTap(f)` operator.
   #[must_use]
-  pub fn new(f: impl FnMut(&T) + Send + 'static) -> Self {
-    Self { f: Box::new(f), attributes: Attributes::none() }
+  pub fn new(f: impl Fn(&T) + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn(&T) + Send + Sync> = Box::new(f);
+    Self { f: Arc::from(boxed), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` to this operator.
@@ -63,7 +72,7 @@ struct WireTapInHandler<T> {
 impl<T: Send + 'static> InHandler for WireTapInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
-    if let Some(f) = self.f.as_mut() {
+    if let Some(f) = self.f.as_ref() {
       // `wireTap(f)` is `wireTap(Sink.foreach(f))`: `Resume`/`Restart` keep the tap, `Stop`
       // detaches only the tap branch and the main flow goes on. A panicking decider fails the tap
       // branch like `Stop`, so it also only detaches the tap.
@@ -83,13 +92,23 @@ impl<T: Send + 'static> InHandler for WireTapInHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for WireTapStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("wireTap");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    logic.set_in_handler(0, Box::new(WireTapInHandler { f: Some(self.f), decider: effective.supervision_decider() }));
+    logic.set_in_handler(
+      0,
+      Box::new(WireTapInHandler { f: Some(self.f.clone()), decider: effective.supervision_decider() }),
+    );
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

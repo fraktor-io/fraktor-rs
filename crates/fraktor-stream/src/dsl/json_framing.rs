@@ -16,7 +16,9 @@
 
 //! `scaladsl.JsonFraming` (`JsonFraming.scala:30-110`).
 
-use fraktor_stream_kernel::kernel::{framing::JsonObjectScannerStage, operators::FlowStage};
+use std::sync::Arc;
+
+use fraktor_stream_kernel::kernel::{framing::JsonObjectScannerStage, operators::FlowStage, traversal::NotUsed};
 
 /// JSON object framing.
 pub struct JsonFraming;
@@ -25,7 +27,7 @@ impl JsonFraming {
   /// Emits each top-level JSON object, failing on objects longer than `maximum_object_length`
   /// (`JsonFraming.objectScanner`).
   #[must_use]
-  pub fn object_scanner(maximum_object_length: i32) -> Box<dyn FlowStage> {
-    Box::new(JsonObjectScannerStage::new(maximum_object_length))
+  pub fn object_scanner(maximum_object_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(JsonObjectScannerStage::new(maximum_object_length))
   }
 }

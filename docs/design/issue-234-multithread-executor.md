@@ -345,7 +345,7 @@ id と世代だけで決める。宛先を探す線形の検索（§2.2 の 1）
 
 - 「Arc / Rc は … ホットパス（cell / mailbox / ref / 配送）には置かない」（「原則として言語化」の節）
 - スレッド境界を越える送信端の Arc は認めるが、「『境界』に閉じ込められ、シャード内のホットパスには入らない」（「それでも Arc / Rc が残る場所」の節）
-- 移植の規約の要約（`.takt/facets/knowledge/fraktor-porting-rules.md` の「所有権モデル（accepted）」）も、
+- 移植の規約の要約（`docs/guides/porting-rules.md` の「所有権モデル（accepted）」）も、
   「ActorRef は id＋世代番号の値」「親子・DeathWatch・購読は … 所有テーブル／登録表」としている。矛盾したら決定文書が優先する
 
 Arc を置いてよいのは、メールボックスの入れ物（`Arc<Mailbox>`）だけで、予算はアクター 1 つに Arc 1 つである。対象は、
@@ -1127,7 +1127,7 @@ D1 は、オーナーが (A) に決めた（条件 2 つ。§9.1）。D2 は、�
 | 速さより Pekko の意味論を優先する | オーナー | 新しい決定 `docs/decisions/pekko-semantics-first.md`。§7.5 を「測って報告する。止めるのは正しさの条件だけ」に書き直した。§3.4 と所有権モデルの決定文書の条件 5 も同じ。§6 の完了条件を「測って報告する」に替えた |
 | #206 のライセンスの記録 | オーナー | §7.4 に、`portable-atomic` と `portable-atomic-util` を足す追記の案を書いた。#206 の文書そのものは書き換えていない |
 
-`.takt/facets/knowledge/fraktor-porting-rules.md` への 1 行は、別の PR #239 で入れるので、この PR では触らない。
+`docs/guides/porting-rules.md` への 1 行は、別の PR #239 で入れるので、この PR では触らない。
 
 ### 11.5 再レビュー 3 の指摘とオーナー承認条件の処理
 

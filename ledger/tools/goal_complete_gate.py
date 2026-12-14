@@ -42,7 +42,7 @@ def context_directory(response: str) -> str | None:
     """応答ファイルの3階層上を context ディレクトリとして返す。名前の確認も行う。
 
     `<context>/system-commands/<uuid>/response.txt` の3階層上が `<context>`。
-    ここを超えて遡らない（`.takt/runs` や別 run を拾わない）。
+    ここを超えて遡らない（`.fraktor-state/runs` や別 run を拾わない）。
     """
     base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(response))))
     return base if os.path.basename(base) == "context" else None

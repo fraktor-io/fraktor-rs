@@ -47,7 +47,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{FlowStage, MapStage, OverflowStrategy},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, StageContext, StageLogic},
 };
 use support::{ActorProbe, TestSystem};
 
@@ -139,7 +139,8 @@ impl Probe {
         calls.fetch_add(1, Ordering::SeqCst);
         value + 1
       });
-      stages.push(Box::new(map).create_logic(0, 1, &attrs));
+      let env = MaterializationEnv::empty();
+      stages.push(map.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env)).unwrap().0);
       connections.push(Connection::new(Some((1, 0)), Some((2, 0))));
     }
     let sink = stages.len();

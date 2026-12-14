@@ -42,7 +42,7 @@ verify_red.py は「直前の port-test 応答」から node/crate/test_file を
   AG-MARK-GREEN mark_green は status: green・cases.total/ported/passing・triage.reason
                （null/空のときだけ `already_green: `）を書き、既存の人間の理由は上書きしない
   AG-RESULT    already_green の判定結果（node/original_cases/passed/excluded/reason）を
-               `.takt/already-green-result.json` へ書く（already_green でなければ classification のみ）。
+               `.fraktor-state/already-green-result.json` へ書く（already_green でなければ classification のみ）。
                書込みに失敗したときは前回の結果を削除して終了コード 1 で失敗し、古い結果を
                record-already-green に読ませない
   AG-RECORD    record_already_green.py は result JSON が already_green のときだけ台帳の
@@ -73,7 +73,6 @@ RECORD_ALREADY_GREEN = TOOLS / "record_already_green.py"
 ROLLUP = TOOLS / "rollup.py"
 CHECK_NEEDS = TOOLS / "check_needs.py"
 REPO = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO / ".takt" / "workflows" / "fraktor-port-node.yaml"
 
 NODE_ID = "actor-tests/src/test/java/org/apache/pekko/actor/AddressTest.java"
 SCALA_NODE_ID = "actor-tests/src/test/scala/org/apache/pekko/actor/AddressSpec.scala"
@@ -478,7 +477,7 @@ def test_same_name_in_excluded_and_not_built_is_not_already_green():
 
 
 def test_already_green_writes_result_file():
-    """already_green の判定結果を `.takt/already-green-result.json` へ書く（AG-RESULT）。"""
+    """already_green の判定結果を `.fraktor-state/already-green-result.json` へ書く（AG-RESULT）。"""
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         scenario = make_scenario(
@@ -491,7 +490,7 @@ def test_already_green_writes_result_file():
         )
         result = run_verify_red(scenario)
         assert result["classification"] == "already_green", result
-        saved = json.loads((root / ".takt" / "already-green-result.json").read_text(encoding="utf-8"))
+        saved = json.loads((root / ".fraktor-state" / "already-green-result.json").read_text(encoding="utf-8"))
         assert saved["classification"] == "already_green", saved
         assert saved["node"] == NODE_ID, saved
         assert saved["original_cases"] == 2 and saved["passed"] == 2, saved
@@ -514,7 +513,7 @@ def test_non_already_green_result_file_has_no_reason():
         )
         result = run_verify_red(scenario)
         assert result["classification"] == "expected_assertion", result
-        saved = json.loads((root / ".takt" / "already-green-result.json").read_text(encoding="utf-8"))
+        saved = json.loads((root / ".fraktor-state" / "already-green-result.json").read_text(encoding="utf-8"))
         assert saved["classification"] == "expected_assertion", saved
         assert saved["node"] == NODE_ID, saved
         print("1b. non-already_green result file:", saved["classification"])
@@ -626,25 +625,6 @@ def test_rust_build_pause_stops_before_cargo():
     print("5b. paused → rust_build_paused without cargo; not paused → reaches the cargo stub")
 
 
-def test_workflow_aborts_when_rust_build_is_paused():
-    """verify_red と verify_green は、停止中の結果を、ABORT 以外へ進む規則より前で ABORT にする（issue #817）。
-
-    verify_red はいつもある classification で受ける。when() は無い鍵を読むと失敗するため。
-    """
-    import yaml
-
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    conditions = {
-        "verify_red": 'when(context.verify_red.result.json.classification == "rust_build_paused")',
-        "verify_green": "when(context.verify_green.result.json.rust_build_paused == true)",
-    }
-    for name, condition in conditions.items():
-        rules = next(s for s in doc["steps"] if s["name"] == name)["rules"]
-        index = next(i for i, r in enumerate(rules) if r["condition"] == condition)
-        assert all(r["next"] == "ABORT" for r in rules[: index + 1]), rules
-    print("5c. workflow aborts verify_red and verify_green on rust_build_paused")
-
-
 def test_expected_assertion_marks_red():
     """アサーションで落ちる → expected_assertion、status: red。"""
     with tempfile.TemporaryDirectory() as temporary:
@@ -716,55 +696,6 @@ def test_already_green_leaves_ledger_untouched():
         assert set(node["cases"].keys()) == {"total", "ported", "passing", "excluded"}, node["cases"]
         assert set(node["triage"].keys()) == {"kind", "reason"}, node["triage"]
         print("8. already_green leaves ledger untouched:", node["status"])
-
-
-def test_workflow_has_already_green_branch_to_verify_green():
-    """workflow の verify_red に already_green → verify_green の分岐があり、既存分岐も残る。
-
-    already_green が equivalence-review へ直行すると verify_green の機械ゲートを迂回する。
-    遷移先は verify_green であり、verify_green は equivalence-review へ進む。
-    """
-    import yaml
-
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    verify = next(s for s in doc["steps"] if s["name"] == "verify_red")
-    conditions = [r["condition"] for r in verify["rules"]]
-    target = [c for c in conditions if "already_green" in c]
-    assert target, conditions
-    ag_rule = next(r for r in verify["rules"] if "already_green" in r["condition"])
-    assert ag_rule.get("next") == "verify_green", ag_rule
-    assert ag_rule.get("next") != "equivalence-review", ag_rule
-    joined = "\n".join(conditions)
-    for expected in ("expected_compile_error", "expected_assertion", "unexpected_pass", "unclassifiable"):
-        assert expected in joined, (expected, conditions)
-    # fallback の when(true) → ABORT も残す
-    assert any(r["condition"] == "when(true)" and r.get("next") == "ABORT" for r in verify["rules"]), verify["rules"]
-    # verify_green は all_pass で equivalence-review へ進む（機械ゲートを迂回しない）
-    vg = next(s for s in doc["steps"] if s["name"] == "verify_green")
-    assert any(r.get("next") == "equivalence-review" for r in vg["rules"]), vg["rules"]
-    # equivalence-review の通過後は record-already-green → ledger-update へ進む
-    eq = next(s for s in doc["steps"] if s["name"] == "equivalence-review")
-    assert any(r.get("next") == "record-already-green" for r in eq["rules"]), eq["rules"]
-    rec = next(s for s in doc["steps"] if s["name"] == "record-already-green")
-    assert rec.get("kind") == "system", rec
-    assert any(r.get("next") == "ledger-update" for r in rec["rules"]), rec["rules"]
-    # record-already-green は ledger-update の直前（台帳を緑にしてから完了判定へ渡す）
-    names = [s["name"] for s in doc["steps"]]
-    assert names.index("record-already-green") + 1 == names.index("ledger-update"), names
-    print("9. workflow already_green →", ag_rule["next"], "(record → ledger-update)")
-
-
-def test_verify_red_loop_monitor_matches_send_back_paths():
-    """応答保存と任意の分類を除いて、5 回の red 差し戻しを数える。"""
-    import yaml
-
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    cycles = [m["cycle"] for m in doc["loop_monitors"]]
-    assert ["port-test", "verify_red"] in cycles, cycles
-    vr = next(m for m in doc["loop_monitors"] if m["cycle"] == ["port-test", "verify_red"])
-    assert vr.get("ignore_steps") == ["save-port-test-response", "classify-red"], vr
-    assert vr.get("threshold") == 5, vr
-    print("10. verify_red loop monitor matches both send-back paths")
 
 
 def test_already_green_reason_returned_in_output():
@@ -947,7 +878,7 @@ def test_mark_green_preserves_human_reason():
 
 def _stamp_provenance(root: Path, baseline: Path) -> None:
     """手で書いた判定結果に、用意した原典での verify_red が書く出所を足す。"""
-    result_path = root / ".takt" / "already-green-result.json"
+    result_path = root / ".fraktor-state" / "already-green-result.json"
     if not result_path.exists():
         return
     values = dict(line.split("=", 1) for line in baseline.read_text(encoding="utf-8").splitlines())
@@ -1005,7 +936,7 @@ def test_record_already_green_writes_green_and_reason():
         root = Path(temporary)
         write(root / "ledger" / "nodes.yaml", ledger_yaml([case_block(NODE_ID, None, None, None)]))
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps(
                 {
                     "classification": "already_green",
@@ -1052,7 +983,7 @@ def test_record_already_green_keeps_a_column_zero_comment_inside_the_node():
             write(root / "ledger" / "nodes.yaml", original)
             before = yaml.safe_load(original)
             write(
-                root / ".takt" / "already-green-result.json",
+                root / ".fraktor-state" / "already-green-result.json",
                 json.dumps(
                     {
                         "classification": "already_green",
@@ -1104,7 +1035,7 @@ def _record_both_ways(root: Path) -> dict[str, tuple[dict, str]]:
         write(root / TEST_FILE, "\n")
     baseline = prepare_baseline_source(root, current=True)
     _stamp_provenance(root, baseline)
-    result_json = (root / ".takt" / "already-green-result.json").read_text(encoding="utf-8")
+    result_json = (root / ".fraktor-state" / "already-green-result.json").read_text(encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "PEKKO_ORIGINAL_ROOT"}
     env["PEKKO_BASELINE_FILE"] = str(baseline)
     outcomes = {}
@@ -1113,7 +1044,7 @@ def _record_both_ways(root: Path) -> dict[str, tuple[dict, str]]:
         ("without yaml", [sys.executable, "-c", NO_YAML_LAUNCH, str(RECORD_ALREADY_GREEN)]),
     ):
         write(root / "ledger" / "nodes.yaml", original)
-        write(root / ".takt" / "already-green-result.json", result_json)
+        write(root / ".fraktor-state" / "already-green-result.json", result_json)
         proc = subprocess.run(command, cwd=str(root), env=env, capture_output=True, text=True, check=False)
         assert proc.returncode == 0, (label, proc.stdout, proc.stderr)
         outcomes[label] = (json.loads(proc.stdout), (root / "ledger" / "nodes.yaml").read_text(encoding="utf-8"))
@@ -1122,7 +1053,7 @@ def _record_both_ways(root: Path) -> dict[str, tuple[dict, str]]:
 
 def _green_result_json(root: Path) -> None:
     write(
-        root / ".takt" / "already-green-result.json",
+        root / ".fraktor-state" / "already-green-result.json",
         json.dumps(
             {
                 "classification": "already_green",
@@ -1191,7 +1122,7 @@ def test_record_already_green_refuses_a_source_that_is_not_the_current_baseline(
         root = Path(temporary)
         write(root / "ledger" / "nodes.yaml", ledger_yaml([case_block(NODE_ID, None, None, None)]))
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps(
                 {
                     "classification": "already_green",
@@ -1248,7 +1179,7 @@ def test_modified_tracked_original_is_rejected_by_verify_red():
         assert (root / "pekko" / NODE_ID).read_text(encoding="utf-8") == java_original(1), (
             "the user's change to the source must be kept"
         )
-        saved = json.loads((root / ".takt" / "already-green-result.json").read_text(encoding="utf-8"))
+        saved = json.loads((root / ".fraktor-state" / "already-green-result.json").read_text(encoding="utf-8"))
         assert saved["classification"] == "source_rejected", saved
         record = _run_record_already_green(root, prepare=False)
         assert record["source_ok"] is False and record["recorded"] is False, record
@@ -1341,7 +1272,7 @@ def test_recorder_rejects_an_old_result_without_provenance():
             "excluded": 0,
             "reason": "already_green: 旧原典で数えたケース数 1 と通過ケース数 1 が一致",
         }
-        write(root / ".takt" / "already-green-result.json", json.dumps(old_result, ensure_ascii=False))
+        write(root / ".fraktor-state" / "already-green-result.json", json.dumps(old_result, ensure_ascii=False))
         before = (root / "ledger" / "nodes.yaml").read_text(encoding="utf-8")
         # 同じ root/pekko を、変更のない現行の基準の原典として用意し直す
         record = _run_record_already_green(root, stamp=False)
@@ -1354,13 +1285,13 @@ def test_recorder_rejects_an_old_result_without_provenance():
             {"source_tag": BASELINE_TAG, "source_commit": 1, "source_root": "y"},
         ):
             write(
-                root / ".takt" / "already-green-result.json", json.dumps({**old_result, **broken}, ensure_ascii=False)
+                root / ".fraktor-state" / "already-green-result.json", json.dumps({**old_result, **broken}, ensure_ascii=False)
             )
             record = _run_record_already_green(root, prepare=False)
             assert record["source_ok"] is False and record["recorded"] is False, (broken, record)
         # 出所が別の commit（同じタグ名）を指す結果も拒否する
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps(
                 {
                     **old_result,
@@ -1377,29 +1308,6 @@ def test_recorder_rejects_an_old_result_without_provenance():
         print("13m. old result without provenance → recorder refuses and asks to re-run verify_red")
 
 
-def test_workflow_stops_before_ledger_update_when_the_source_is_rejected():
-    """source_rejected は verify_red の when(true) で ABORT、source_ok が false なら ledger-update へ進まない。"""
-    import yaml
-
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    steps = {s["name"]: s for s in doc["steps"]}
-    verify_rules = steps["verify_red"]["rules"]
-    assert not any("source_rejected" in r["condition"] and r.get("next") != "ABORT" for r in verify_rules), verify_rules
-    assert verify_rules[-1] == {"condition": "when(true)", "next": "ABORT"}, verify_rules
-    rec_rules = steps["record-already-green"]["rules"]
-    assert rec_rules == [
-        {"condition": "when(context.record-already-green.result.json.ledger_rejected == true)", "next": "ABORT"},
-        {"condition": "when(context.record-already-green.result.json.source_ok == true)", "next": "ledger-update"},
-        {"condition": "when(true)", "next": "ABORT"},
-    ], rec_rules
-    # ledger-update へ入る遷移は record-already-green の source_ok だけ
-    into_ledger_update = [
-        (name, r) for name, step in steps.items() for r in step.get("rules", []) if r.get("next") == "ledger-update"
-    ]
-    assert [name for name, _ in into_ledger_update] == ["record-already-green"], into_ledger_update
-    print("13l. rejected source never reaches ledger-update")
-
-
 def test_record_already_green_preserves_human_reason():
     """result JSON が already_green でも、人間が書いた既存の triage.reason は上書きしない。"""
     with tempfile.TemporaryDirectory() as temporary:
@@ -1409,7 +1317,7 @@ def test_record_already_green_preserves_human_reason():
         )
         write(root / "ledger" / "nodes.yaml", nodes_yaml)
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps(
                 {
                     "classification": "already_green",
@@ -1435,7 +1343,7 @@ def test_record_already_green_skips_when_not_already_green():
         root = Path(temporary)
         write(root / "ledger" / "nodes.yaml", ledger_yaml([case_block(NODE_ID, None, None, None)]))
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps({"classification": "expected_assertion", "node": NODE_ID}, ensure_ascii=False),
         )
         before = (root / "ledger" / "nodes.yaml").read_text(encoding="utf-8")
@@ -2271,7 +2179,7 @@ def test_stale_result_is_removed_when_write_fails():
             original_cases=1,
             with_original=True,
         )
-        result_path = root / ".takt" / "already-green-result.json"
+        result_path = root / ".fraktor-state" / "already-green-result.json"
         write(
             result_path,
             json.dumps(
@@ -2287,7 +2195,7 @@ def test_stale_result_is_removed_when_write_fails():
             ),
         )
         # 結果の書込みだけを失敗させる（write_result の open("w") で OSError を送出する）。
-        # .takt を書込み不可にしても一部のファイルシステムでは通ってしまうため、
+        # .fraktor-state を書込み不可にしても一部のファイルシステムでは通ってしまうため、
         # open を差し替えて書込み失敗を確実に再現する。
         import builtins
         import importlib
@@ -2339,8 +2247,8 @@ def test_main_exits_nonzero_when_result_cannot_be_written():
             original_cases=1,
             with_original=True,
         )
-        # .takt の代わりに同名の通常ファイルを置き、makedirs/open を確実に失敗させる
-        (root / ".takt").write_text("not a directory", encoding="utf-8")
+        # .fraktor-state の代わりに同名の通常ファイルを置き、makedirs/open を確実に失敗させる
+        (root / ".fraktor-state").write_text("not a directory", encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, str(VERIFY_RED)],
             cwd=str(root),
@@ -2430,18 +2338,6 @@ def test_recorder_without_yaml_ignores_other_rows_exceptions():
         assert node_entry(root, "S.scala")["status"] == "green"
 
 
-def test_workflow_installs_pyyaml_for_recorder():
-    import yaml
-
-    steps = {step["name"]: step for step in yaml.safe_load(WORKFLOW.read_text())["steps"]}
-    (command,) = (
-        item["command"] for item in steps["record-already-green"]["system_inputs"] if item.get("as") == "result"
-    )
-    assert command.split() == ["uv", "run", "--with", "pyyaml", "python3", "ledger/tools/record_already_green.py"], (
-        command
-    )
-
-
 def _assert_valid_ledger(scenario):
     proc = subprocess.run(
         [sys.executable, str(TOOLS / "pekko_baseline.py"), "check-ledger"],
@@ -2487,7 +2383,7 @@ def test_recorder_rejects_added_cases_outside_test_file():
         )
         prepare_baseline_source(root)
         write(
-            root / ".takt" / "already-green-result.json",
+            root / ".fraktor-state" / "already-green-result.json",
             json.dumps(
                 {
                     "classification": "already_green",
@@ -2608,18 +2504,6 @@ def test_verify_red_accepts_node_with_unregistered_main_file():
         data["nodes"][0]["rust"]["test_file"] = None
         _save_nodes(root, data)
         _verify_already_green(scenario)
-
-
-def test_workflow_aborts_on_ledger_rejection():
-    import yaml
-
-    steps = {step["name"]: step for step in yaml.safe_load(WORKFLOW.read_text())["steps"]}
-    failures = []
-    for name in ("verify_green", "record-already-green"):
-        first = steps[name]["rules"][0]
-        if first != {"condition": f"when(context.{name}.result.json.ledger_rejected == true)", "next": "ABORT"}:
-            failures.append((name, first))
-    assert not failures, failures
 
 
 def test_recorder_without_yaml_rejects_column0_alias_and_broken_ledger():
@@ -2746,7 +2630,6 @@ def main() -> int:
         test_verify_red_without_yaml_rejects_broken_ledger_and_alias,
         test_verify_red_and_recorder_reject_target_lineage_violation,
         test_verify_red_ignores_unrelated_retired_lineage_problem,
-        test_workflow_installs_pyyaml_for_recorder,
         test_recorder_rejects_added_tests_not_counted,
         test_recorder_rejects_added_cases_outside_test_file,
         test_recorder_rejects_missing_target,
@@ -2758,7 +2641,6 @@ def main() -> int:
         test_recorder_rejects_unreadable_ledger,
         test_verify_red_accepts_node_with_unregistered_main_file,
         test_recorder_rechecks_outside_cases,
-        test_workflow_aborts_on_ledger_rejection,
         test_already_green_when_ported_and_satisfied,
         test_already_green_with_approved_not_built,
         test_unapproved_not_built_is_not_already_green,
@@ -2771,12 +2653,9 @@ def main() -> int:
         test_unexpected_pass_when_zero_cases_pass,
         test_expected_compile_error_marks_red,
         test_rust_build_pause_stops_before_cargo,
-        test_workflow_aborts_when_rust_build_is_paused,
         test_expected_assertion_marks_red,
         test_mark_red_only_touches_status_line,
         test_already_green_leaves_ledger_untouched,
-        test_workflow_has_already_green_branch_to_verify_green,
-        test_verify_red_loop_monitor_matches_send_back_paths,
         test_already_green_reason_returned_in_output,
         test_existing_non_null_reason_is_preserved,
         test_mark_green_persists_green_and_reason,
@@ -2792,7 +2671,6 @@ def main() -> int:
         test_recorder_rejects_a_source_modified_after_verify_red,
         test_recorder_rejects_a_different_source_root_than_verify_red,
         test_recorder_rejects_an_old_result_without_provenance,
-        test_workflow_stops_before_ledger_update_when_the_source_is_rejected,
         test_record_already_green_preserves_human_reason,
         test_record_already_green_skips_when_not_already_green,
         test_record_already_green_without_result_file,

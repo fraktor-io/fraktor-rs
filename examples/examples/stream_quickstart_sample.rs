@@ -115,7 +115,7 @@ fn run_vec_with_flow(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Resul
     .map_err(|err| io::Error::other(format!("flow materialization failed: {err}")))?;
 
   let subscriber = CollectingSubscriber::new(transform);
-  let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(Sink::as_publisher(false), mat);
+  let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), mat);
   publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
 
   subscriber.request(2);
@@ -130,7 +130,7 @@ fn run_vec_with_flow(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Resul
 fn run_failing_source(mat: &StreamMaterializer, out: &mut dyn Write) -> io::Result<()> {
   let subscriber = CollectingSubscriber::new(Box::new(|value: i32| value));
   let source = Source::from_vec_then_fail(vec![7_i32, 8], StreamError::from_message("upstream boom"));
-  let () = source.run_with(Sink::from_subscriber(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>), mat);
+  let () = source.run_with(&Sink::from_subscriber(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>), mat);
 
   subscriber.request(4);
   let (items, completed, error) = subscriber.snapshot();

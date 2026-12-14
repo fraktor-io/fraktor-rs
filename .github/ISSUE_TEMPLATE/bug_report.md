@@ -1,32 +1,36 @@
 ---
-name: 不具合報告
-about: 不具合の報告（bug ラベル）
+name: Bug Report
+about: Report a bug (adds the bug label)
 labels: ["bug"]
 ---
 
-# 起票のきっかけ
-（Quint の反例／原典との照合／レビュー指摘／既知不具合の再現 など）
+# Trigger
+(Quint counterexample / upstream Pekko v2.0.0 comparison / review finding / known bug reproduction, etc.)
 
-# 再現手順
-（1. 2. 3. …）
+# Reproduction Steps
+1.
+2.
+3.
 
-# 期待される動作
-# 実際の動作
+# Expected Behavior
 
-# 影響範囲
-（保存済みデータ・公開 API・守りに触れるか、既に起きている被害）
+# Actual Behavior
 
-# 受け入れ条件
-- [ ] 〜のとき、〜が返る
+# Impact
+(Persisted data, public API, invariants/safety, or observed impact)
 
-# やらないこと
+# Acceptance Criteria
+- [ ] Given ..., returns ...
 
-# 検証方法・完了の証拠
-- コマンド: `...`
+# Out of Scope
 
-# 制約
+# Verification & Evidence
+- Command: `...`
 
-# 未然に防げなかった理由（シフトレフト）
-- 網を逃れた原因の 4 分類（①仕様の中間状態・異常遷移漏れ／②純粋判定の未分離・Lean 証明不足／③MBT 配線漏れ／④Quint・Lean の外）：
-- いちばん早く捕まえられた段（設計／Spec／Quint／静的検査／試験の強さ／レビュー／CI・運用）：
-- その段に何があれば捕まったか・足す検査（①〜③は同一 PR で `.qnt`・`*-domain`＋Lean 4・実経路 MBT へ還流。直す PR の本文にも同じ見出しで `段 #N:` と `足す検査 #N:` を書く。`docs/design/bug-shift-left.md`・`docs/guides/testing-and-verification.md`）：
+# Constraints
+(All PRs and commit messages must be in English using Conventional Commits; no OpenJDK/GPL/LGPL/AGPL code or dependencies.)
+
+# Why This Was Not Caught Earlier (Shift-Left)
+- Escape cause category (1: missing spec intermediate/abnormal transition / 2: unseparated pure logic or missing Lean proof / 3: missing MBT wiring / 4: outside Quint & Lean):
+- Earliest stage that could have caught it (Design / Spec / Quint / Static Check / Test Strength / Review / CI & Ops):
+- Check to add at that stage (categories 1–3 must feed back into `.qnt`, `*-domain` + Lean 4, or real-path MBT in the fixing PR; see `docs/design/bug-shift-left.md` and `docs/guides/testing-and-verification.md`):

@@ -41,8 +41,9 @@ use crate::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::SinkStage,
   shape::OutletId,
-  stage::{OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
+  traversal::NotUsed,
 };
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem, DeadLetter},
@@ -197,7 +198,7 @@ impl Harness {
     let message_adapter = |_self_ref: &ActorRef, value: i64| Message::new(value);
     let on_init = |_self_ref: &ActorRef| Message::new("start");
     let on_complete = Message::new("done");
-    let sink: Box<dyn SinkStage> = if selected_ack {
+    let sink: Box<dyn SinkStage<Mat = NotUsed>> = if selected_ack {
       Box::new(ActorRefBackpressureSink::<i64>::new_with_ack_type::<ConfiguredAck, ReturnedAck>(
         target.reference(),
         message_adapter,
@@ -223,7 +224,8 @@ impl Harness {
     let cancellations = Arc::new(Mutex::new(Vec::new()));
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(Upstream { pulled: pulled.clone(), cancellations: cancellations.clone() }));
-    let logic = sink.create_logic(0, &attributes);
+    let env = MaterializationEnv::empty().with_supervisor(supervisor.clone());
+    let (logic, _) = sink.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).unwrap();
     let mut interpreter =
       GraphInterpreter::new(vec![upstream, logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
         .with_supervisor(supervisor);

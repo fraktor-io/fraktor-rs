@@ -27,13 +27,16 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 /// Decompresses zstd frames into chunks of at most `max_bytes_per_chunk` bytes; it fails with
 /// `Truncated zstd stream` when the input ends inside a frame.
+#[derive(Clone)]
 pub struct ZstdDecompressorStage {
-  context: Box<dyn ZstdDecompressContextPort>,
+  factory: Arc<dyn ZstdCodecFactoryPort>,
   max_bytes_per_chunk: usize,
   window_log_max: i32,
   dictionary: Option<Vec<u8>>,
@@ -41,16 +44,19 @@ pub struct ZstdDecompressorStage {
 }
 
 impl ZstdDecompressorStage {
-  /// A decoder with `settings`; the dictionary bytes are copied here, so each materialization
-  /// loads its own copy into its own context.
+  /// A reusable decoder with `settings`; each materialization allocates its own zstd context and
+  /// loads the dictionary into it.
   ///
   /// # Errors
   /// Returns `IllegalArgumentError` for a dictionary slice outside the dictionary or an unpaired
   /// offset and length (`ZstdDecompressor.dictionaryBytes`).
-  pub fn new(factory: &dyn ZstdCodecFactoryPort, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError> {
+  pub fn new(
+    factory: Arc<dyn ZstdCodecFactoryPort>,
+    settings: &ZstdDecompressionSettings,
+  ) -> Result<Self, StreamError> {
     let dictionary = settings.dictionary().map(dictionary_bytes).transpose()?;
     Ok(Self {
-      context: factory.new_decompress_context(),
+      factory,
       max_bytes_per_chunk: settings.max_bytes_per_chunk() as usize,
       window_log_max: settings.window_log_max(),
       dictionary,
@@ -167,14 +173,21 @@ impl OutHandler for ZstdDecoderOutHandler {
 }
 
 impl FlowStage for ZstdDecompressorStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
-    let Self { mut context, max_bytes_per_chunk, window_log_max, dictionary, .. } = *self;
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let mut context = self.factory.new_decompress_context();
     let setup = (|| {
-      if window_log_max != 0 {
-        codec_call(|| context.set_window_log_max(window_log_max))?;
+      if self.window_log_max != 0 {
+        codec_call(|| context.set_window_log_max(self.window_log_max))?;
       }
-      if let Some(dictionary) = &dictionary {
+      if let Some(dictionary) = &self.dictionary {
         codec_call(|| context.load_dictionary(dictionary))?;
       }
       Ok::<(), StreamError>(())
@@ -189,7 +202,7 @@ impl FlowStage for ZstdDecompressorStage {
     let state = SharedCore::new(
       ZstdDecoderState {
         context: if setup_failure.is_none() { Some(context) } else { None },
-        output: vec![0; max_bytes_per_chunk],
+        output: vec![0; self.max_bytes_per_chunk],
         input: Vec::new(),
         input_offset: 0,
         fragments: VecDeque::new(),
@@ -210,6 +223,6 @@ impl FlowStage for ZstdDecompressorStage {
     logic.set_in_handler(0, Box::new(ZstdDecoderInHandler { state: state.clone() }));
     logic.set_out_handler(0, Box::new(ZstdDecoderOutHandler { state: state.clone() }));
     logic.set_post_stop_fallible(move || state.run(|state| StreamError::catching(|| state.close())));
-    logic
+    Ok((logic, NotUsed))
   }
 }

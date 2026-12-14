@@ -25,11 +25,13 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
-type RecoverWithFn<T> = Box<dyn FnMut(&StreamError) -> Option<RecoverSource<T>> + Send>;
+type BoxedRecoverWithFn<T> = Box<dyn Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync>;
+type RecoverWithFn<T> = Arc<dyn Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync>;
 type SwitchedIter<T> = Box<dyn Iterator<Item = Result<T, StreamError>> + Send>;
 
 /// Switches to an alternative source on a matching upstream failure, at most `max_retries`
@@ -40,10 +42,16 @@ pub struct RecoverWithStage<T> {
   attributes: Attributes,
 }
 
+impl<T> Clone for RecoverWithStage<T> {
+  fn clone(&self) -> Self {
+    Self { max_retries: self.max_retries, pf: self.pf.clone(), attributes: self.attributes.clone() }
+  }
+}
+
 impl<T: Send + 'static> RecoverWithStage<T> {
   /// `recoverWith(pf)`: unlimited retries (`Flow.scala:1084`).
   #[must_use]
-  pub fn new(pf: impl FnMut(&StreamError) -> Option<RecoverSource<T>> + Send + 'static) -> Self {
+  pub fn new(pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static) -> Self {
     Self::with_retries(-1, pf)
   }
 
@@ -51,9 +59,10 @@ impl<T: Send + 'static> RecoverWithStage<T> {
   #[must_use]
   pub fn with_retries(
     max_retries: i32,
-    pf: impl FnMut(&StreamError) -> Option<RecoverSource<T>> + Send + 'static,
+    pf: impl Fn(&StreamError) -> Option<RecoverSource<T>> + Send + Sync + 'static,
   ) -> Self {
-    Self { max_retries, pf: Box::new(pf), attributes: Attributes::none() }
+    let boxed: BoxedRecoverWithFn<T> = Box::new(pf);
+    Self { max_retries, pf: Arc::from(boxed), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` to this operator.
@@ -90,7 +99,7 @@ impl<T: Send + 'static> RecoverWithCore<T> {
         cx.fail_stage(error);
         return Ok(());
       }
-      let pf = &mut self.pf;
+      let pf = &self.pf;
       let source = match StreamError::catching(|| pf(&error)) {
         | Ok(Some(source)) => source,
         | Ok(None) => {
@@ -102,7 +111,14 @@ impl<T: Send + 'static> RecoverWithCore<T> {
           return Ok(());
         },
       };
-      match source.into_kind() {
+      let kind = match source.materialize_kind() {
+        | Ok(kind) => kind,
+        | Err(panic) => {
+          cx.fail_stage(panic);
+          return Ok(());
+        },
+      };
+      match kind {
         | RecoverSourceKind::Empty => {
           cx.complete_stage();
           return Ok(());
@@ -235,16 +251,27 @@ impl<T: Send + 'static> OutHandler for RecoverWithOutHandler<T> {
 }
 
 impl<T: Send + 'static> FlowStage for RecoverWithStage<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
-    let core =
-      RecoverWithCore { pf: self.pf, budget: RecoverWithBudget::new(self.max_retries), switched: None, peeked: None };
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let core = RecoverWithCore {
+      pf: self.pf.clone(),
+      budget: RecoverWithBudget::new(self.max_retries),
+      switched: None,
+      peeked: None,
+    };
     let shared: SharedCore<T> = Arc::new(LockCell::new(Some(core)));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("recoverWith");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(RecoverWithInHandler { shared: shared.clone() }));
     logic.set_out_handler(0, Box::new(RecoverWithOutHandler { shared }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

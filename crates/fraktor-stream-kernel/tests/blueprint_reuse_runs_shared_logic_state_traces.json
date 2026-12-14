@@ -1,0 +1,3 @@
+{
+"twoThrottleRunsIndependentTest":[{"action":"init","st":{"fnCalls":0,"out0":0,"out1":0,"registered":0,"run0Done":false,"run1Done":false,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":0,"val1":0}},{"action":"throttleRun0Emit","st":{"fnCalls":0,"out0":1,"out1":0,"registered":0,"run0Done":true,"run1Done":false,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":0,"val1":0}},{"action":"throttleRun1Emit","st":{"fnCalls":0,"out0":1,"out1":0,"registered":0,"run0Done":true,"run1Done":true,"startedAlive":false,"switchStopped":false,"unstartedAlive":false,"val0":0,"val1":0}}]
+}

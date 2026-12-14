@@ -45,7 +45,7 @@ use fraktor_stream_kernel::kernel::{
   io::{FileSinkStage, FileSourceStage, IoOperationIncompleteError, IoResultFuture},
   operators::{SinkStage, SourceStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::file_io::{ChunkRead, DispatcherSelection};
 use fraktor_stream_port::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions, IoErrorKind, PortIoError};
@@ -168,10 +168,11 @@ struct SourceRun {
 
 impl SourceRun {
   fn new(stage: FileSourceStage, read_ahead: u32) -> Self {
-    let result = stage.io_result();
     let received = Arc::new(Mutex::new(Received::default()));
     let attributes = Attributes::input_buffer(read_ahead, read_ahead).unwrap();
-    let source = Box::new(stage).create_logic(0, &attributes);
+    let env = MaterializationEnv::empty();
+    let cx = CreateContext::new(&attributes, &env);
+    let (source, result) = stage.create_logic_and_materialized_value(0, &cx).expect("file source logic");
     let mut collector = StageLogic::new(vec![0], vec![]);
     collector.set_in_handler(0, Box::new(Collector(received.clone())));
     let mut interpreter =
@@ -213,10 +214,12 @@ struct SinkRun {
 
 impl SinkRun {
   fn new(stage: FileSinkStage) -> Self {
-    let result = stage.io_result();
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(Silent));
-    let sink = Box::new(stage).create_logic(0, &Attributes::none());
+    let env = MaterializationEnv::empty();
+    let attrs = Attributes::none();
+    let cx = CreateContext::new(&attrs, &env);
+    let (sink, result) = stage.create_logic_and_materialized_value(0, &cx).expect("file sink logic");
     let mut interpreter =
       GraphInterpreter::new(vec![upstream, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
     interpreter.init();

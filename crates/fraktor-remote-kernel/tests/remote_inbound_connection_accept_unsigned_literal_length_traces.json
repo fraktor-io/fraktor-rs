@@ -1,0 +1,3 @@
+{
+"bugAcceptUnsignedLiteralLengthTest":[{"action":"init","conn":{"closed":false,"delivered":0,"dropped":0,"peerKnown":false,"replies":[]}},{"action":"receiveHandshake(controlStream)","conn":{"closed":false,"delivered":0,"dropped":0,"peerKnown":true,"replies":[1]}},{"action":"receiveUserWith(32768, false)","conn":{"closed":false,"delivered":1,"dropped":0,"peerKnown":true,"replies":[1]}}]
+}

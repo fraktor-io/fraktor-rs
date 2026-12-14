@@ -1,49 +1,37 @@
-# Pekko v1.7.1 事実層の補遺（再計測）
+# Pekko v1.7.1 Fact-Layer Supplement (Recount)
 
-この補遺は、凍結スナップショットに無い値を足す。凍結済みのファイル（`ledger.yaml`、`summary.md`、
-`module-deps.dot`、`brief.md`、`cover-memo.md`、`PROVENANCE.md`）は書き換えていない。
-baseline の値と食い違う点も、ここに書くだけで、元のファイルは直さない。
+English | [日本語](supplement-recount.ja.md)
 
-- 作成日は 2026-11-11 である
-- 根拠は `docs/decisions/fable-graph-model-proposal.md` の承認論点 18 である
-- この補遺は元の配布物（`fable-input-fraktor-restart.zip`）に含まれない。`PROVENANCE.md` の
-  ファイル対応表の対象外であり、来歴はこのファイルの「来歴」の節が持つ
+This supplement adds measurements absent from the frozen snapshot. None of the frozen files (`ledger.yaml`, `summary.md`, `module-deps.dot`, `brief.md`, `cover-memo.md`, `PROVENANCE.md`) were modified.
+Discrepancies with baseline values are documented here without altering the original files.
 
-## この補遺の値は近似である
+- Created: 2026-11-11
+- Basis: approval item 18 in `docs/decisions/fable-graph-model-proposal.md`
+- This supplement is not part of the original archive (`fable-input-fraktor-restart.zip`). It is outside the file mapping table in `PROVENANCE.md`; its origin is recorded in the Provenance section below.
 
-ここにある値は、すべて正規表現による機械的な数え直しである。コンパイルも意味解析もしていない。
-LLM がコードを読んで数えた値は無い。
+## Values in this supplement are approximations
 
-- 能力の有無は存在判定である。「そのファイルに、正規表現に一致する文字列が 1 回以上あるか」
-  だけを見る
-- コメント、文字列リテラル、import 文の中の一致も数える
-- 継承した基底クラスやヘルパを経由した利用は見えない。ファイルが能力を使っていても、
-  そのファイルに文字列が無ければ「使っていない」と数える
-- 判定の単位はファイルである。どのテストケースがその能力を使うかは分からない
-- `taggedAs` つきのケースは、ケース名の文字列、`taggedAs`、`in` が同じ行にある書き方だけを
-  数える。ほかの書き方は拾えないので、ケース数は下限である
-- 「abstract class か trait だけを宣言する」は、ファイル内の宣言の形だけで判定した
-- 層の分類は、上の存在判定の上に立つ。層なしと数えたファイルが、実際には ActorSystem を
-  使う可能性が残る
+Every value here comes from mechanical regex recounting. No compilation, semantic analysis, or LLM code reading was performed.
 
-したがって、ここにある値は triage の下ごしらえである。ノードの状態、種別、ケース単位の除外を
-決める根拠にはならない。それらは triage と人間の判断で決める。
+- Capability detection is presence-based: whether a regex matches at least once in the file.
+- Matches inside comments, string literals, and import statements are counted.
+- Usage inherited through base classes or helpers is invisible. A file that uses a capability indirectly is counted as not using it.
+- Granularity is per file. Individual test cases using a capability are not identified.
+- `taggedAs` cases count only lines where the case-name string, `taggedAs`, and `in` appear on the same line. Other layouts are missed, so the count is a lower bound.
+- "Declares only `abstract class` or `trait`" is judged strictly from declaration syntax in the file.
+- Layer classification rests on the presence checks above. A file classified as layer-none may still use `ActorSystem` indirectly.
 
-## 手法
+Accordingly, these figures are triage preparation only. They do not decide node status, node kind, or per-case exclusions; those are decided through triage and human judgment.
 
-- 対象は、baseline の `ledger.yaml` が挙げるテストクラスファイル 1,262 件である
-- baseline の TestKit 使用頻度は、モジュールのテストソース全体を数えている。この補遺は
-  テストクラスファイルだけを数える。対象が違うので、同じ名前の能力でも値は一致しない。
-  たとえば `TestProbe` は baseline で 1,756 回、この補遺で 1,717 回である
-- ケース数は、まず baseline と同じ 3 種の書き方（`"..." in`、`test("`、`@Test`）で数え直し、
-  baseline の値を再現できることを確かめた。そのうえで `"..." taggedAs ... in` を別に数えた
-- 能力の正規表現は、2 章の表にすべて載せた
-- baseline の TestKit 一覧（11 項目）との対応は次のとおりである。`expectMsg`、`expectMsgPF`、
-  `expectMsgType`、`expectMsgAnyOf` の 4 項目は、この補遺では `expectMsg*` にまとめた。
-  `expectMsg*` は `expectMsgAllOf` や `expectMsgClass` も含む。`testActorRef` は `TestActorRef` に、
-  `TestKit(identifier)` は `TestKit` に対応する
+## Methodology
 
-## 再現方法
+- Scope: the 1,262 test class files listed in the baseline `ledger.yaml`.
+- The baseline TestKit frequencies count occurrences across all test sources in each module. This supplement counts test class files only, so figures differ even for identically named capabilities (for example, `TestProbe` is 1,756 in the baseline versus 1,717 here).
+- Case counts first reproduced the baseline's three patterns (`"..." in`, `test("`, `@Test`) to confirm exact reproducibility, then counted `"..." taggedAs ... in` separately.
+- All capability regular expressions appear in the table in section 2.
+- Correspondence to the 11 baseline TestKit items: `expectMsg`, `expectMsgPF`, `expectMsgType`, and `expectMsgAnyOf` are grouped under `expectMsg*` (which also covers `expectMsgAllOf` and `expectMsgClass`); `testActorRef` corresponds to `TestActorRef`; `TestKit(identifier)` corresponds to `TestKit`.
+
+## Reproduction
 
 ```sh
 git clone --depth 1 --branch v1.7.1 https://github.com/apache/pekko.git <checkout>
@@ -51,46 +39,45 @@ python3 ledger/tools/recount_supplement.py \
   --baseline docs/baseline/pekko-v1.7.1/ledger.yaml --pekko <checkout> --markdown
 ```
 
-「以下は生成物」の行より下は、このコマンドの出力そのままである。次のコマンドが何も出さなければ、
-生成物と一致している。
+`ledger/tools/recount_supplement.py --markdown` emits the Japanese report preserved in [supplement-recount.ja.md](supplement-recount.ja.md). The tables below are the English translation of that generated output. To verify the Japanese output matches the generator verbatim (expecting empty diff):
 
 ```sh
-diff <(sed '1,/^<!-- 以下は生成物 -->$/d' docs/baseline/pekko-v1.7.1/supplement-recount.md) \
+diff <(sed '1,/^<!-- 以下は生成物 -->$/d' docs/baseline/pekko-v1.7.1/supplement-recount.ja.md) \
      <(python3 ledger/tools/recount_supplement.py \
          --baseline docs/baseline/pekko-v1.7.1/ledger.yaml --pekko <checkout> --markdown)
 ```
 
-`--baseline` は JSON も受ける。PyYAML が無い環境での変換方法は、スクリプトの docstring にある。
+`--baseline` also accepts JSON. See the script docstring for converting without PyYAML.
 
-## 来歴
+## Provenance
 
-| 項目 | 値 |
+| Field | Value |
 |---|---|
-| Pekko | `https://github.com/apache/pekko.git` のタグ `v1.7.1`、コミット `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`（shallow clone） |
-| baseline の台帳 | `ledger.yaml`、SHA-256 `f0ab69cb1c7093eeb369cb6a299719f63f09cdf560bf918f8a5a8afad0a401bd`（`PROVENANCE.md` の値と一致） |
-| スクリプト | `ledger/tools/recount_supplement.py`（この補遺と同じコミットの版） |
-| 実行日 | 2026-11-11 |
-| 実行環境 | macOS、Python 3.15.2 |
-| 作成者 | Fable（外部モデル）。承認論点 18 に基づく人間の指示で作成した |
-| 独立した検証 | この補遺の作成時点では受けていない |
+| Pekko | `https://github.com/apache/pekko.git`, tag `v1.7.1`, commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` (shallow clone) |
+| Baseline ledger | `ledger.yaml`, SHA-256 `f0ab69cb1c7093eeb369cb6a299719f63f09cdf560bf918f8a5a8afad0a401bd` (matches `PROVENANCE.md`) |
+| Script | `ledger/tools/recount_supplement.py` (version in the same commit as this supplement) |
+| Run date | 2026-11-11 |
+| Environment | macOS, Python 3.15.2 |
+| Author | Fable (external model), generated under human instruction per approval item 18 |
+| Independent verification | Not yet performed at creation time |
 
-<!-- 以下は生成物 -->
-## 要点
+<!-- Generated output (translated from supplement-recount.ja.md) -->
+## Summary points
 
-- 台帳のケース数は、1,262 ファイル中 1,262 ファイルで再現できた。
-- 台帳は `taggedAs` つきのケースを数えていない。該当は 35 ファイル、314 ケースである。台帳の合計 7,561 に足すと 7,875 になる。
-- 台帳でケース数が 0 の 184 ファイルのうち、14 ファイルは `taggedAs` つきのケースだけを持つ（198 ケース）。
-- `EventFilter` 系は baseline の TestKit 一覧に無い。116 ファイルに 471 箇所ある。
-- typed の `expectMessage` 系は baseline の TestKit 一覧に無い。155 ファイルに 1,745 箇所ある。
-- stream の testkit 系は baseline の TestKit 一覧に無い。194 ファイルに 1,996 箇所ある。
+- Baseline ledger case counts were reproduced for 1,262 of 1,262 files.
+- The baseline ledger omits `taggedAs` cases: 35 files containing 314 cases. Adding them to the ledger total of 7,561 yields 7,875.
+- Of the 184 files with 0 cases in the ledger, 14 contain only `taggedAs` cases (198 cases).
+- The `EventFilter` family is absent from the baseline TestKit list: 471 occurrences across 116 files.
+- The typed `expectMessage` family is absent from the baseline TestKit list: 1,745 occurrences across 155 files.
+- The stream testkit family is absent from the baseline TestKit list: 1,996 occurrences across 194 files.
 
-## 1. ケース数
+## 1. Case counts
 
-### モジュール別
+### By module
 
-`taggedAs` つきのケースを持つモジュールだけを挙げる。合計の行は全モジュールの値である。
+Only modules with `taggedAs` cases are listed. The Total row covers all modules.
 
-| モジュール | 台帳のケース数 | `taggedAs` つき | 和 |
+| Module | Ledger cases | With `taggedAs` | Sum |
 |---|---|---|---|
 | `actor-tests` | 1,363 | 152 | 1,515 |
 | `stream-tests` | 2,526 | 72 | 2,598 |
@@ -102,20 +89,20 @@ diff <(sed '1,/^<!-- 以下は生成物 -->$/d' docs/baseline/pekko-v1.7.1/suppl
 | `cluster-metrics` | 54 | 2 | 56 |
 | `cluster-sharding` | 190 | 1 | 191 |
 | `testkit` | 81 | 1 | 82 |
-| 合計 | 7,561 | 314 | 7,875 |
+| Total | 7,561 | 314 | 7,875 |
 
-### タグ別
+### By tag
 
-1 つのケースに複数のタグが付く場合は、タグごとに数える。
+Cases carrying multiple tags are counted once per tag.
 
-| タグ | ケース数 |
+| Tag | Cases |
 |---|---|
-| TimingTest | 271 |
-| LongRunningTest | 43 |
+| `TimingTest` | 271 |
+| `LongRunningTest` | 43 |
 
-### `taggedAs` つきのケースを持つファイル
+### Files containing `taggedAs` cases
 
-| ファイル | 台帳のケース数 | `taggedAs` つき |
+| File | Ledger cases | With `taggedAs` |
 |---|---|---|
 | `actor-tests/src/test/scala/org/apache/pekko/pattern/CircuitBreakerSpec.scala` | 0 | 63 |
 | `stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala` | 0 | 38 |
@@ -153,16 +140,16 @@ diff <(sed '1,/^<!-- 以下は生成物 -->$/d' docs/baseline/pekko-v1.7.1/suppl
 | `stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowThrottleSpec.scala` | 22 | 1 |
 | `testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala` | 2 | 1 |
 
-### 台帳でケース数が 0 のファイルの内訳
+### Breakdown of files with 0 cases in the ledger
 
-| 内訳 | ファイル数 |
+| Category | Files |
 |---|---|
-| `taggedAs` つきのケースだけを持つ | 14 |
-| abstract class か trait だけを宣言する | 13 |
-| その他 | 157 |
-| 合計 | 184 |
+| Only `taggedAs` cases | 14 |
+| Declares only `abstract class` or `trait` | 13 |
+| Other | 157 |
+| Total | 184 |
 
-abstract class か trait だけを宣言するファイルは次のとおりである。`fixture` の候補だが、種別を変えるには人間の承認が要る。
+The files declaring only `abstract class` or `trait` are listed below. They are candidates for `fixture`, but changing node kind requires human approval.
 
 - `cluster-sharding-typed/src/test/scala/docs/org/apache/pekko/cluster/sharding/typed/ShardingCompileOnlySpec.scala`
 - `docs/src/test/java/jdocs/persistence/PersistenceMultiDocTest.java`
@@ -170,7 +157,7 @@ abstract class か trait だけを宣言するファイルは次のとおりで�
 - `docs/src/test/scala/docs/persistence/PersistenceMultiDocSpec.scala`
 - `docs/src/test/scala/docs/stream/cookbook/RecipeSpec.scala`
 - `persistence-typed-tests/src/test/scala/docs/org/apache/pekko/persistence/typed/ReplicatedEventSourcingCompileOnlySpec.scala`
-- `persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/ReplicationBaseSpec.scala`
+- `persistence-typed-tests/src/test/scala/docs/org/apache/pekko/persistence/typed/ReplicationBaseSpec.scala`
 - `remote-tests/src/test/scala/org/apache/pekko/remote/testkit/STMultiNodeSpec.scala`
 - `remote/src/test/scala/org/apache/pekko/remote/NetworkFailureSpec.scala`
 - `remote/src/test/scala/org/apache/pekko/remote/artery/ArteryMultiNodeSpec.scala`
@@ -178,57 +165,57 @@ abstract class か trait だけを宣言するファイルは次のとおりで�
 - `testkit/src/test/scala/org/apache/pekko/testkit/AbstractSpec.scala`
 - `testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpec.scala`
 
-## 2. TestKit の能力
+## 2. TestKit capabilities
 
-### 能力ごとの出現
+### Occurrences by capability
 
-ファイル数は、その正規表現に 1 回以上一致したファイルの数である。「baseline の一覧」は、baseline の TestKit 一覧（11 項目）にその能力があるかどうかを示す。
+Files is the count of files matching the regex at least once. "In baseline list" indicates whether the capability appears in the 11-item baseline TestKit list.
 
-| 分類 | 能力 | 正規表現 | ファイル数 | 出現回数 | baseline の一覧 |
+| Category | Capability | Regex | Files | Occurrences | In baseline list |
 |---|---|---|---|---|---|
-| 基底 fixture | extends PekkoSpec | `extends\s+PekkoSpec\b` | 340 | 359 | なし |
-| 基底 fixture | extends StreamSpec | `extends\s+StreamSpec\b` | 186 | 187 | なし |
-| 基底 fixture | ActorTestKit 系 | `\b(ScalaTestWithActorTestKit\|ActorTestKit)\b` | 186 | 431 | なし |
-| classic | PekkoSpec | `\bPekkoSpec\b` | 393 | 779 | なし |
-| classic | TestKit | `\bTestKit(Base)?\b` | 113 | 557 | あり |
-| classic | testActor | `\btestActor\b` | 157 | 805 | なし |
-| classic | ImplicitSender | `\bImplicitSender\b` | 171 | 297 | なし |
-| classic | DefaultTimeout | `\bDefaultTimeout\b` | 71 | 126 | なし |
-| classic | expectMsg* | `\bexpectMsg\w*\b` | 310 | 3,235 | あり |
-| classic | expectNoMessage | `\bexpectNoMessage\b` | 249 | 973 | あり |
-| classic | TestProbe | `\bTestProbe\b` | 280 | 1,717 | あり |
-| classic | expectTerminated | `\bexpectTerminated\b` | 130 | 348 | なし |
-| classic | lastSender | `\blastSender\b` | 29 | 110 | なし |
-| classic | EventFilter | `\b(EventFilter\|filterEvents\|filterException)\b` | 116 | 471 | なし |
-| classic | TestLatch | `\bTestLatch\b` | 43 | 211 | あり |
-| classic | within | `\bwithin\(` | 58 | 182 | あり |
-| classic | awaitAssert | `\bawaitAssert\b` | 86 | 278 | なし |
-| classic | awaitCond | `\bawaitCond\b` | 39 | 124 | なし |
-| classic | fishForMessage | `\bfishForMessage\b` | 18 | 34 | なし |
-| classic | receiveWhile | `\breceiveWhile\b` | 16 | 23 | なし |
-| classic | receiveN | `\breceiveN\b` | 33 | 82 | なし |
-| classic | receiveOne | `\breceiveOne\b` | 4 | 4 | なし |
-| classic | ignoreMsg | `\bignoreMsg\b` | 6 | 9 | なし |
-| classic | TestActorRef | `\bTestActorRef\b` | 9 | 87 | あり |
-| classic | TestFSMRef | `\bTestFSMRef\b` | 3 | 16 | なし |
-| classic | CallingThreadDispatcher | `\bCallingThreadDispatcher\b` | 7 | 16 | なし |
-| classic | TestBarrier | `\bTestBarrier\b` | 1 | 1 | あり |
-| classic | setAutoPilot | `\bsetAutoPilot\b` | 3 | 3 | なし |
-| typed | expectMessage 系 (typed) | `\bexpectMessage(Type\|Class)?\b` | 155 | 1,745 | なし |
-| typed | receiveMessage 系 (typed) | `\breceiveMessages?\b` | 131 | 736 | なし |
-| typed | BehaviorTestKit | `\bBehaviorTestKit\b` | 11 | 127 | なし |
-| typed | TestInbox | `\bTestInbox\b` | 17 | 116 | なし |
-| typed | LoggingTestKit 系 | `\b(LoggingTestKit\|LoggingEventFilter)\b` | 40 | 276 | なし |
-| typed | LogCapturing | `\bLogCapturing\b` | 212 | 435 | なし |
-| typed | ManualTime | `\bManualTime\b` | 2 | 8 | なし |
-| stream | stream testkit (TestSubscriber/TestPublisher/TestSink/TestSource) | `\b(TestSubscriber\|TestPublisher\|TestSink\|TestSource)\b` | 194 | 1,996 | なし |
-| その他 | Java 直列化 (JavaSerializer/ObjectOutputStream/ObjectInputStream) | `\b(JavaSerializer\|ObjectOutputStream\|ObjectInputStream)\b` | 10 | 63 | なし |
+| Base fixture | `extends PekkoSpec` | `extends\s+PekkoSpec\b` | 340 | 359 | No |
+| Base fixture | `extends StreamSpec` | `extends\s+StreamSpec\b` | 186 | 187 | No |
+| Base fixture | `ActorTestKit` family | `\b(ScalaTestWithActorTestKit\|ActorTestKit)\b` | 186 | 431 | No |
+| classic | `PekkoSpec` | `\bPekkoSpec\b` | 393 | 779 | No |
+| classic | `TestKit` | `\bTestKit(Base)?\b` | 113 | 557 | Yes |
+| classic | `testActor` | `\btestActor\b` | 157 | 805 | No |
+| classic | `ImplicitSender` | `\bImplicitSender\b` | 171 | 297 | No |
+| classic | `DefaultTimeout` | `\bDefaultTimeout\b` | 71 | 126 | No |
+| classic | `expectMsg*` | `\bexpectMsg\w*\b` | 310 | 3,235 | Yes |
+| classic | `expectNoMessage` | `\bexpectNoMessage\b` | 249 | 973 | Yes |
+| classic | `TestProbe` | `\bTestProbe\b` | 280 | 1,717 | Yes |
+| classic | `expectTerminated` | `\bexpectTerminated\b` | 130 | 348 | No |
+| classic | `lastSender` | `\blastSender\b` | 29 | 110 | No |
+| classic | `EventFilter` | `\b(EventFilter\|filterEvents\|filterException)\b` | 116 | 471 | No |
+| classic | `TestLatch` | `\bTestLatch\b` | 43 | 211 | Yes |
+| classic | `within` | `\bwithin\(` | 58 | 182 | Yes |
+| classic | `awaitAssert` | `\bawaitAssert\b` | 86 | 278 | No |
+| classic | `awaitCond` | `\bawaitCond\b` | 39 | 124 | No |
+| classic | `fishForMessage` | `\bfishForMessage\b` | 18 | 34 | No |
+| classic | `receiveWhile` | `\breceiveWhile\b` | 16 | 23 | No |
+| classic | `receiveN` | `\breceiveN\b` | 33 | 82 | No |
+| classic | `receiveOne` | `\breceiveOne\b` | 4 | 4 | No |
+| classic | `ignoreMsg` | `\bignoreMsg\b` | 6 | 9 | No |
+| classic | `TestActorRef` | `\bTestActorRef\b` | 9 | 87 | Yes |
+| classic | `TestFSMRef` | `\bTestFSMRef\b` | 3 | 16 | No |
+| classic | `CallingThreadDispatcher` | `\bCallingThreadDispatcher\b` | 7 | 16 | No |
+| classic | `TestBarrier` | `\bTestBarrier\b` | 1 | 1 | Yes |
+| classic | `setAutoPilot` | `\bsetAutoPilot\b` | 3 | 3 | No |
+| typed | `expectMessage` family (typed) | `\bexpectMessage(Type\|Class)?\b` | 155 | 1,745 | No |
+| typed | `receiveMessage` family (typed) | `\breceiveMessages?\b` | 131 | 736 | No |
+| typed | `BehaviorTestKit` | `\bBehaviorTestKit\b` | 11 | 127 | No |
+| typed | `TestInbox` | `\bTestInbox\b` | 17 | 116 | No |
+| typed | `LoggingTestKit` family | `\b(LoggingTestKit\|LoggingEventFilter)\b` | 40 | 276 | No |
+| typed | `LogCapturing` | `\bLogCapturing\b` | 212 | 435 | No |
+| typed | `ManualTime` | `\bManualTime\b` | 2 | 8 | No |
+| stream | stream testkit (`TestSubscriber`/`TestPublisher`/`TestSink`/`TestSource`) | `\b(TestSubscriber\|TestPublisher\|TestSink\|TestSource)\b` | 194 | 1,996 | No |
+| Other | Java serialization (`JavaSerializer`/`ObjectOutputStream`/`ObjectInputStream`) | `\b(JavaSerializer\|ObjectOutputStream\|ObjectInputStream)\b` | 10 | 63 | No |
 
-### モジュール別のファイル数
+### File counts by module
 
-値は、その能力に 1 回以上一致したファイルの数である。
+Values show the number of files matching each capability at least once.
 
-| モジュール | ファイル数 | PekkoSpec 継承 | StreamSpec 継承 | ActorTestKit 系 | EventFilter 系 | testActor | expectTerminated | expectMessage 系 | stream testkit |
+| Module | Files | `extends PekkoSpec` | `extends StreamSpec` | `ActorTestKit` family | `EventFilter` family | `testActor` | `expectTerminated` | `expectMessage` family | stream testkit |
 |---|---|---|---|---|---|---|---|---|---|
 | `actor-testkit-typed` | 23 | 0 | 0 | 13 | 0 | 0 | 2 | 15 | 0 |
 | `actor-tests` | 177 | 114 | 0 | 0 | 41 | 43 | 25 | 0 | 0 |
@@ -263,27 +250,27 @@ abstract class か trait だけを宣言するファイルは次のとおりで�
 | `stream-typed-tests` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | `testkit` | 15 | 7 | 0 | 0 | 3 | 6 | 1 | 0 | 0 |
 
-## 3. テスト基盤の層
+## 3. Test infrastructure layers
 
-層は classic の TestKit の能力だけで定義する。層の番号は、ファイルが参照する能力のうち最も高い層である。
+Layers are defined solely by classic TestKit capabilities. A file's layer number is the highest layer among the capabilities it references.
 
-- 層なしは、ActorSystem、TestKit、TestProbe、ActorTestKit、StreamSpec などを 1 つも参照しないファイルである。
-- 層 1 の能力は、`PekkoSpec`、`TestKit`、`testActor`、`ImplicitSender`、`DefaultTimeout`、`expectMsg*`、`expectNoMessage`、`TestProbe`、`expectTerminated`、`lastSender` である。
-- 層 2 の能力は、`EventFilter`、`TestLatch`、`within`、`awaitAssert`、`awaitCond`、`fishForMessage`、`receiveWhile`、`receiveN`、`receiveOne`、`ignoreMsg` である。
-- 層 3 の能力は、`TestActorRef`、`TestFSMRef`、`CallingThreadDispatcher`、`TestBarrier`、`setAutoPilot` である。
+- Layer none: files referencing none of `ActorSystem`, `TestKit`, `TestProbe`, `ActorTestKit`, `StreamSpec`, or related fixtures.
+- Layer 1 capabilities: `PekkoSpec`, `TestKit`, `testActor`, `ImplicitSender`, `DefaultTimeout`, `expectMsg*`, `expectNoMessage`, `TestProbe`, `expectTerminated`, `lastSender`.
+- Layer 2 capabilities: `EventFilter`, `TestLatch`, `within`, `awaitAssert`, `awaitCond`, `fishForMessage`, `receiveWhile`, `receiveN`, `receiveOne`, `ignoreMsg`.
+- Layer 3 capabilities: `TestActorRef`, `TestFSMRef`, `CallingThreadDispatcher`, `TestBarrier`, `setAutoPilot`.
 
-| 対象 | ファイル数 | 層なし | 層 1 | 層 2 | 層 3 |
+| Scope | Files | Layer none | Layer 1 | Layer 2 | Layer 3 |
 |---|---|---|---|---|---|
-| actor-tests | 177 | 47（405） | 64（377） | 58（484） | 8（97） |
-| actor-tests のパッケージ actor | 49 | 4（37） | 17（82） | 26（232） | 2（13） |
-| actor-tests のパッケージ util | 32 | 26（289） | 6（38） | 0（0） | 0（0） |
-| testkit | 15 | 2（9） | 6（12） | 3（15） | 4（45） |
+| `actor-tests` | 177 | 47 (405) | 64 (377) | 58 (484) | 8 (97) |
+| `actor-tests` package `actor` | 49 | 4 (37) | 17 (82) | 26 (232) | 2 (13) |
+| `actor-tests` package `util` | 32 | 26 (289) | 6 (38) | 0 (0) | 0 (0) |
+| `testkit` | 15 | 2 (9) | 6 (12) | 3 (15) | 4 (45) |
 
-括弧の中は台帳のケース数である。docs 以外の全体では、層なしは 244 ファイル（1,221 ケース）である。
+Parenthesized numbers are ledger case counts. Excluding `docs`, layer none totals 244 files (1,221 cases).
 
-## 4. Java 直列化を参照するファイル
+## 4. Files referencing Java serialization
 
-| ファイル | 出現回数 |
+| File | Occurrences |
 |---|---|
 | `actor-tests/src/test/scala/org/apache/pekko/actor/ActorRefSpec.scala` | 11 |
 | `actor-tests/src/test/scala/org/apache/pekko/actor/TypedActorSpec.scala` | 10 |
@@ -295,4 +282,3 @@ abstract class か trait だけを宣言するファイルは次のとおりで�
 | `remote/src/test/scala/org/apache/pekko/remote/serialization/AllowJavaSerializationOffSpec.scala` | 5 |
 | `remote/src/test/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala` | 1 |
 | `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala` | 1 |
-

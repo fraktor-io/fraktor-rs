@@ -27,8 +27,9 @@ use std::{collections::BTreeMap, fmt};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{Broadcast, GraphDsl, GraphStage, Merge, Outlet, UniformFanInShape, UniformFanOutShape},
-  stage::{OutHandler, StageContext, StageLogic},
+  graph_ops::{Broadcast, FlowShape, GraphDsl, GraphStage, Merge, Outlet, UniformFanInShape, UniformFanOutShape},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_kernel_domain::graph_ops::{GraphBuildStatus, GraphWiringError};
 use serde::Deserialize;
@@ -57,6 +58,7 @@ struct SourceStage;
 
 impl GraphStage for SourceStage {
   type Shape = Outlet<i32>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     0
@@ -70,10 +72,15 @@ impl GraphStage for SourceStage {
     Outlet::new(stage, 0)
   }
 
-  fn create_logic(self, _in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), out_connections);
     logic.set_out_handler(0, Box::new(IdleSource));
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
@@ -100,10 +107,6 @@ impl Topology {
     let mut b = GraphDsl::new();
     let merge = b.add(Merge::<i32>::new(2, false).unwrap());
     let bcast = b.add(Broadcast::<i32>::new(2, false).unwrap());
-    b.expose_inlet(merge.in_port(1));
-    b.expose_outlet(bcast.out(1));
-    b.expose_outlet(merge.outlet());
-    b.expose_inlet(bcast.inlet());
     let mut topology = Self {
       builder: Some(b),
       merge,
@@ -151,7 +154,13 @@ impl Topology {
       },
       | "finalizeGraph" | "bugAllowUnwiredInternalPort" => {
         self.observe();
-        let built = self.builder.take().expect("builder not finalized").build_partial();
+        let mut b = self.builder.take().expect("builder not finalized");
+        let root = b.not_used();
+        let shape = (
+          FlowShape::new(self.merge.in_port(1), self.bcast.out(1)),
+          FlowShape::new(self.bcast.inlet(), self.merge.outlet()),
+        );
+        let built = b.build_partial(shape, root);
         self.status = if built.is_ok() { GraphBuildStatus::Built } else { GraphBuildStatus::Rejected };
       },
       | "idle" => {},

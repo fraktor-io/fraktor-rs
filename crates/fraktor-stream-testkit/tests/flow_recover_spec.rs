@@ -18,8 +18,9 @@
 
 extern crate fraktor_actor;
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, sync::Arc};
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -50,7 +51,7 @@ fn throw_at(at: i32) -> MapStage<i32, i32> {
   MapStage::try_new(move |a: i32| if a == at { Err(TestException("ex")) } else { Ok(a) })
 }
 
-fn ops(stages: Vec<Box<dyn FlowStage>>) -> Vec<Box<dyn FlowStage>> {
+fn ops(stages: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
   stages
 }
 
@@ -58,7 +59,7 @@ fn ops(stages: Vec<Box<dyn FlowStage>>) -> Vec<Box<dyn FlowStage>> {
 fn recover_when_there_is_a_handler() {
   LinearStreamProbe::<i32, i32>::from_elements(
     (1..=4).collect(),
-    ops(vec![Box::new(throw_at(3)), Box::new(RecoverStage::new(|_| Some(0)))]),
+    ops(vec![Arc::new(throw_at(3)), Arc::new(RecoverStage::new(|_| Some(0)))]),
   )
   .request_next(1)
   .request_next(2)
@@ -72,8 +73,8 @@ fn failed_stream_if_handler_is_not_for_such_exception_type() {
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     (1..=3).collect(),
     ops(vec![
-      Box::new(throw_at(2)),
-      Box::new(RecoverStage::new(|e: &StreamError| e.downcast_ref::<IndexOutOfBoundsException>().map(|_| 0))),
+      Arc::new(throw_at(2)),
+      Arc::new(RecoverStage::new(|e: &StreamError| e.downcast_ref::<IndexOutOfBoundsException>().map(|_| 0))),
     ]),
   );
   probe.request_next(1).request(1);
@@ -84,7 +85,7 @@ fn failed_stream_if_handler_is_not_for_such_exception_type() {
 fn not_influence_stream_when_there_is_no_exceptions() {
   LinearStreamProbe::<i32, i32>::from_elements(
     (1..=3).collect(),
-    ops(vec![Box::new(MapStage::new(|a: i32| a)), Box::new(RecoverStage::new(|_| Some(0)))]),
+    ops(vec![Arc::new(MapStage::new(|a: i32| a)), Arc::new(RecoverStage::new(|_| Some(0)))]),
   )
   .request(3)
   .expect_next_n(1..=3)
@@ -93,7 +94,7 @@ fn not_influence_stream_when_there_is_no_exceptions() {
 
 #[test]
 fn finish_stream_if_it_is_empty() {
-  LinearStreamProbe::<i32, i32>::from_elements(Vec::new(), ops(vec![Box::new(RecoverStage::new(|_| Some(0)))]))
+  LinearStreamProbe::<i32, i32>::from_elements(Vec::new(), ops(vec![Arc::new(RecoverStage::new(|_| Some(0)))]))
     .request(1)
     .expect_complete();
 }
@@ -106,7 +107,7 @@ fn not_log_error_when_exception_is_thrown_from_recover_block() {
   });
   let mut probe = LinearStreamProbe::<i32, i32>::scripted(
     vec![Err(StreamError::from_error(IllegalStateException("expected illegal state")))],
-    ops(vec![Box::new(recover)]),
+    ops(vec![Arc::new(recover)]),
     &Attributes::none(),
   );
   assert_eq!(probe.expect_error().to_string(), "quite intuitive");

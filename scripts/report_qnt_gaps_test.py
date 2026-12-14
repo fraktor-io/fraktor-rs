@@ -537,6 +537,157 @@ class EvidencePolicyTests(unittest.TestCase):
                     self.assertIn("libtest のフィルタで外れる", result.stdout)
                     self.assertIn(f"`{missing}`。`cargo test --features std`", gate_result.stderr)
 
+    def test_sharded_quint_selection_checks_only_owned_replays(self):
+        self.replays[FATAL_SPEC] = {
+            "kernel-a": {
+                "source": "tools/kernel-source-tests/src/a.rs",
+                "manifest": "tools/kernel-source-tests/Cargo.toml",
+                "target": "kernel_source_tests",
+                "test": "a_mbt_test::one",
+                "job": "quint",
+                "step": "quint-connect MBT",
+            },
+            "kernel-b": {
+                "source": "tools/kernel-source-tests/src/b.rs",
+                "manifest": "tools/kernel-source-tests/Cargo.toml",
+                "target": "kernel_source_tests",
+                "test": "b_mbt_test::two",
+                "job": "quint",
+                "step": "quint-connect MBT",
+            },
+            "testkit-r": {
+                "source": "crates/fraktor-testkit/src/t.rs",
+                "package": "fraktor-testkit",
+                "target": "fraktor_testkit",
+                "test": "tk_mbt_test::one",
+                "job": "quint",
+                "step": "quint-connect MBT",
+            },
+            "actor-r": {
+                "source": "crates/fraktor-actor/tests/actor_selection_ask_mbt.rs",
+                "package": "fraktor-actor",
+                "target": "actor_selection_ask_mbt",
+                "test": "ask_one",
+                "job": "quint",
+                "step": "ActorSelection ask and resolve_one MBT",
+            },
+        }
+        self.write(REPLAYS, self.replays)
+        self.targets = {
+            f"t-{rid}": {
+                "issue": 168,
+                "behavior": f"replay {rid}",
+                "spec": FATAL_SPEC,
+                "module": "fatal_stop_unwind",
+                "replay": rid,
+            }
+            for rid in self.replays[FATAL_SPEC]
+        }
+        pool = ["a_mbt_test::one", "b_mbt_test::two"]
+        owners = {"fraktor-testkit": 1, "fraktor-actor": 3}
+
+        def write_shard_lists(shard_num, *, selected_kernel, shard_pool=pool, include_testkit=None, include_actor=None):
+            lists_dir = self.root / f"lists-shard-{shard_num}"
+            if lists_dir.exists():
+                shutil.rmtree(lists_dir)
+            kernel_rec = {
+                "job": "quint",
+                "step": "quint-connect MBT",
+                "command": ["cargo", "test"],
+                "error": None,
+                "shard": [shard_num, 3],
+                "unit_owners": owners,
+                "binaries": [
+                    {
+                        "package": "kernel-source-tests",
+                        "manifest": "tools/kernel-source-tests/Cargo.toml",
+                        "target": "kernel_source_tests",
+                        "listed": True,
+                        "mode": "ignored",
+                        "compiled": shard_pool,
+                        "ignored": shard_pool,
+                        "shard": [shard_num, 3],
+                        "shard_pool": shard_pool,
+                        "selected": selected_kernel,
+                    }
+                ],
+            }
+            self.write(f"lists-shard-{shard_num}/kernel.json", kernel_rec)
+            if include_testkit is None:
+                include_testkit = shard_num == 1
+            if include_testkit:
+                self.write(
+                    f"lists-shard-{shard_num}/testkit.json",
+                    {
+                        "job": "quint",
+                        "step": "quint-connect MBT",
+                        "command": ["cargo", "test", "-p", "fraktor-testkit"],
+                        "error": None,
+                        "binaries": [
+                            {
+                                "package": "fraktor-testkit",
+                                "manifest": "crates/fraktor-testkit/Cargo.toml",
+                                "target": "fraktor_testkit",
+                                "listed": True,
+                                "mode": "ignored",
+                                "compiled": ["tk_mbt_test::one"],
+                                "ignored": ["tk_mbt_test::one"],
+                                "selected": ["tk_mbt_test::one"],
+                            }
+                        ],
+                    },
+                )
+            if include_actor is None:
+                include_actor = shard_num == 3
+            if include_actor:
+                self.write(
+                    f"lists-shard-{shard_num}/actor.json",
+                    {
+                        "job": "quint",
+                        "step": "ActorSelection ask and resolve_one MBT",
+                        "command": ["cargo", "test", "-p", "fraktor-actor"],
+                        "error": None,
+                        "binaries": [
+                            {
+                                "package": "fraktor-actor",
+                                "manifest": "crates/fraktor-actor/Cargo.toml",
+                                "target": "actor_selection_ask_mbt",
+                                "listed": True,
+                                "mode": "ignored",
+                                "compiled": ["ask_one"],
+                                "ignored": ["ask_one"],
+                                "selected": ["ask_one"],
+                            }
+                        ],
+                    },
+                )
+            return str(lists_dir)
+
+        for shard_num, expected_kernel in ((1, ["a_mbt_test::one"]), (2, ["b_mbt_test::two"]), (3, [])):
+            with self.subTest(shard=shard_num):
+                lists_dir = write_shard_lists(shard_num, selected_kernel=expected_kernel)
+                result = self.report("--enforce", "--selection-job", "quint", "--lists", lists_dir)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("## 必須化候補で選ばれない再生 (0)", result.stdout)
+
+        # Negative control 1: dropping an owned kernel replay fails shard 1.
+        lists_dir = write_shard_lists(1, selected_kernel=[])
+        result = self.report("--enforce", "--selection-job", "quint", "--lists", lists_dir)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("`kernel-a`", result.stdout)
+
+        # Negative control 2: missing a kernel replay from shard_pool fails shard 1.
+        lists_dir = write_shard_lists(1, selected_kernel=["a_mbt_test::one"], shard_pool=["a_mbt_test::one"])
+        result = self.report("--enforce", "--selection-job", "quint", "--lists", lists_dir)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("`kernel-b`", result.stdout)
+
+        # Negative control 3: dropping an owned unsharded suite fails shard 3.
+        lists_dir = write_shard_lists(3, selected_kernel=[], include_actor=False)
+        result = self.report("--enforce", "--selection-job", "quint", "--lists", lists_dir)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("`actor-r`", result.stdout)
+
     def test_pr_time_pending_evidence_passes_and_rejects_regression_or_missing_structure(self):
         target = self.targets["bug-983"]
         orig = json.loads(json.dumps(target["evidence"]))

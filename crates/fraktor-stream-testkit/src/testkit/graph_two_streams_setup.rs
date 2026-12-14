@@ -18,7 +18,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{GraphDsl, Inlet, Outlet};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{GraphDsl, Inlet, Outlet},
+  stage::MaterializationEnv,
+};
 
 use super::{GraphInterpreterSpecKit, GraphSinkProbe, GraphTwoStreamsPublisher, InterpreterTestEvent};
 
@@ -53,8 +56,9 @@ impl GraphTwoStreamsSetup {
     b.connect(left_out, left_in).expect("wire left");
     b.connect(right_out, right_in).expect("wire right");
     b.connect(out, subscriber).expect("wire subscriber");
-    let (stages, connections) = b.build_parts().expect("closed two-stream graph");
-    let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+    let closed = b.build_closed().expect("closed two-stream graph");
+    let (interpreter, _) = closed.materialize(&MaterializationEnv::empty()).expect("materialize two-stream graph");
+    let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
     kit.step_all();
     Self { kit, subscriber: subscriber.stage() }
   }

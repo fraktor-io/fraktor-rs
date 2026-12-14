@@ -1,48 +1,50 @@
-# Pekko 厳密分析：ツールと手順（Fable へのインプット）
+# Rigorous Pekko Analysis: Tools and Procedure (Input to Fable)
 
-目的：fraktor-rs 再実装の「実装戦略グラフモデル」の**事実層**を作る。
-Pekko のコードを機械的・再実行可能に分析し、台帳とグラフの素材を生成する。
-グラフの判断層（粒度・ゴール分割・順序ポリシー）の設計は、この分析結果を前提に別途行う。
+English | [日本語](brief.ja.md)
 
-## 前提として先に決めること
+Goal: build the **fact layer** of the implementation strategy graph model for reimplementing `fraktor-rs`.
+Analyze the Pekko codebase mechanically and reproducibly to produce raw materials for the ledger and dependency graph.
+The graph's decision layer (granularity, goal splitting, and ordering policy) is designed separately on top of these results.
 
-- **基準タグの固定**：移植対象とする Pekko のバージョン（タグ）を1つ決める。ここがずれると台帳全体がずれる
-- **対象範囲**：全モジュールか、コア（actor / testkit 等）から始めるか
+## Decisions required up front
 
-## ツール
+- **Fix the baseline tag**: pick a single Apache Pekko version tag as the porting target. If this shifts, the entire ledger shifts.
+- **Target scope**: decide whether to cover all modules or start with the core (`actor`, `testkit`, and related modules).
 
-| ツール | 役割 | 得られるもの |
+## Tools
+
+| Tool | Role | Output |
 |---|---|---|
-| sbt（+ sbt-dependency-graph） | モジュール構造の抽出 | プロジェクト一覧、モジュール依存グラフ（宣言どおりで正確） |
-| SemanticDB（scalac プラグイン） | 意味情報の生成 | 定義・参照・型をコンパイラ精度で記録したデータ。参照解析の土台 |
-| SCIP + scip-java | 参照グラフ化 | SemanticDB から SCIP インデックスを生成し、シンボル単位の定義／参照関係を機械的に走査可能にする。sbt 対応。自動インデックスは Scala 2.13 のみ（Pekko 主軸は 2.13 なので可。Scala 3 側は SemanticDB を直接読む） |
-| Scalafix（自作ルール） | 意味を伴う抽出 | SemanticDB 上でルールを実行。「賢い grep」の置き換え。抽出ロジック自体が再実行可能な資産になる |
-| sbt テスト探索 + ソース走査 | テストの棚卸し | テストクラス一覧、テスト件数、規模 |
+| `sbt` (+ `sbt-dependency-graph`) | Module structure extraction | Project list and declared module dependency graph |
+| SemanticDB (`scalac` plugin) | Semantic metadata generation | Compiler-accurate definitions, references, and types for reference analysis |
+| SCIP + `scip-java` | Reference graph construction | SCIP index from SemanticDB for mechanical symbol-level definition and reference traversal. Supports `sbt`. Auto-indexing covers Scala 2.13 only (sufficient since Pekko centers on 2.13; read SemanticDB directly for Scala 3). |
+| Scalafix (custom rules) | Semantic extraction | Rules executed on SemanticDB as a replacement for ad-hoc grep. The extraction logic itself becomes a rerunnable asset. |
+| `sbt` test discovery + source scanning | Test inventory | Test class list, test case counts, and sizes |
 
-※ REA（morluto/rea）のようなリバースエンジニアリング系は使わない。ソースがない対象向けであり、今回はソースがあり決定論的抽出が要るため方向が逆。
+Note: reverse-engineering tools such as REA (`morluto/rea`) do not apply here. Those target closed-source codebases, whereas here the source is available and deterministic extraction is required.
 
-## 手順
+## Procedure
 
-1. **基準タグで取得とビルド**：固定したタグで Pekko を clone し、SemanticDB 生成を有効化してコンパイル（テストコード側も対象にする）
-2. **モジュール依存の抽出**：sbt からプロジェクト一覧と依存関係を出力し、モジュール依存グラフを作る
-3. **テストの棚卸し**：モジュールごとにテストクラス・テスト件数・行数を集計する
-4. **参照グラフの抽出**：SCIP インデックスから「テストクラス → 参照する実装シンボル」を引き、テストと実装の対応表を作る
-5. **TestKit 使用実態の集計**：Scalafix ルール／走査で、どのテストがどの TestKit 機能（TestProbe、expectMsg 系、ラッチ等）を使うかを数える。TestKit 基盤の実装優先度はこの頻度で決まる
-6. **前提フラグの検出**：時間依存、スレッド前提、ランダム性など、移植時に読み替えが要るテストに印を付ける（triage の下ごしらえ）
-7. **台帳への整形**：抽出結果を台帳（YAML/JSON）に落とす。分析はスクリプト化し、基準タグを変えたら再生成できる状態にする
-8. **グラフビューの生成**：台帳から DOT を生成し、依存と進捗を図で確認できるようにする（正は台帳、グラフはビュー）
+1. **Fetch and build at the baseline tag**: clone Pekko at the fixed tag and compile with SemanticDB generation enabled, including test sources.
+2. **Extract module dependencies**: export the project list and dependencies from `sbt` to build the module dependency graph.
+3. **Inventory tests**: tally test classes, test case counts, and line counts per module.
+4. **Extract the reference graph**: query the SCIP index to map each test class to its referenced implementation symbols and produce a test-to-implementation table.
+5. **Tally TestKit usage**: run Scalafix rules or scans to count which tests use which TestKit features (`TestProbe`, `expectMsg` family, latches, and similar utilities). These frequencies set the implementation priority for the TestKit foundation.
+6. **Detect assumption flags**: mark tests with time dependencies, threading assumptions, or randomness that require adaptation during porting (preparation for triage).
+7. **Format into the ledger**: write extracted data into YAML or JSON ledger files. Script the entire analysis so changing the baseline tag regenerates the ledger.
+8. **Generate graph views**: emit DOT files from the ledger to inspect dependencies and progress visually. The ledger is authoritative; the graph is a view.
 
-## 台帳のノード（案）
+## Candidate ledger nodes
 
-- モジュール
-- テストクラス（所属モジュール、テスト件数、規模）
-- 参照する実装シンボル／モジュール（実装依存）
-- 必要な TestKit 機能（テスト基盤依存）
-- 前提フラグ（時間依存など）
-- 状態（未移植 / 移植済み red / green / 移植しない）← 実行フェーズで更新
+- Modules
+- Test classes (owning module, test case count, size)
+- Referenced implementation symbols and modules (implementation dependencies)
+- Required TestKit features (test infrastructure dependencies)
+- Assumption flags (time dependence and similar traits)
+- Status (`unported`, `red`, `green`, `do_not_port`), updated during execution
 
-## この分析で取れないもの（判断層として Fable／人間が担う）
+## What this analysis cannot capture (owned by Fable and humans in the decision layer)
 
-- 順序保証など実行時意味論の強さ、テストの意図
-- 「移植しない」の最終判断（理由は台帳に記録する）
-- ノード粒度、ゴールへの切り方、実行順序ポリシー、合格率のロールアップ定義
+- Strength of runtime semantics such as ordering guarantees, and the underlying intent of each test
+- Final `do_not_port` decisions (recorded with rationale in the ledger)
+- Node granularity, goal slicing, execution ordering policy, and pass-rate rollup definitions
