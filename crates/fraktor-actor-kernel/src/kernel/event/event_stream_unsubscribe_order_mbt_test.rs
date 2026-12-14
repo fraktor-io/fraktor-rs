@@ -67,7 +67,7 @@ use crate::kernel::{
   event::EventClass,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt, ChannelBoundary},
+  tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
 use std::io;
@@ -266,11 +266,12 @@ fn rust_rejects_traces_that_publish_the_removal_before_the_unregister() {
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(
+  assert_all_rejected([rejected_as_named_with_start(
     "stepBugPublishFirst",
     EventStreamUnsubscribeOrderDriver::default(),
     None,
     |model, rust| model.watched != rust.watched,
+    |step| step.nondet_picks.get("failing0").is_some(),
     |observed| run_test(observed, config),
   )]);
 }

@@ -39,7 +39,7 @@ use serde::Deserialize;
 use super::super::Switch;
 use crate::kernel::{
   sync::Arc,
-  tests::{assert_rejects_mutants, pick_bool, run_mbt, TraceMutant},
+  tests::{assert_rejects_mutants_with_start, pick_bool, run_mbt, TraceMutant},
 };
 
 use core::result;
@@ -325,10 +325,9 @@ type Mutant = TraceMutant<'static, SwitchState>;
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn switch_mbt_rejects_each_mutant() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_with_start(
     "switch_mbt",
     "../../crates/fraktor-actor/specs/switch.qnt",
-    None,
     ("0x2a03", 50, 25),
     &[
       // A failing action leaves the switch flipped.
@@ -361,6 +360,7 @@ fn switch_mbt_rejects_each_mutant() {
         differs: |model, rust| model.has_owner != rust.has_owner,
       },
     ],
+    |step| matches!(step.action_taken.as_str(), "init" | "initOff"),
     SwitchDriver::default,
   );
 }

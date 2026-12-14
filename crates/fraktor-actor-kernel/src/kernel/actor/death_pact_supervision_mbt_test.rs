@@ -76,7 +76,7 @@ use crate::kernel::{
   event::EventClass,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_enum, pick_i64, rejected_as_named, run_mbt, ChannelBoundary},
+  tests::{assert_all_rejected, pick_enum, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
 use crate::kernel::actor::supervision;
@@ -509,9 +509,14 @@ fn assert_rust_rejects(init: &str, differs: fn(&DeathPactState, &DeathPactState)
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(init, DeathPactDriver::default(), None, differs, |observed| {
-    run_test(observed, config)
-  })]);
+  assert_all_rejected([rejected_as_named_with_start(
+    init,
+    DeathPactDriver::default(),
+    None,
+    differs,
+    |step| matches!(step.action_taken.as_str(), "init" | "initCurrentBug" | "initDefaultRestartsDeathPact"),
+    |observed| run_test(observed, config),
+  )]);
 }
 
 #[test]

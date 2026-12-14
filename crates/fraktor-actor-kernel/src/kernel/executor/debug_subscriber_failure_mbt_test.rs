@@ -71,7 +71,7 @@ use crate::kernel::{
   event::EventClass,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_bool, rejected_as_named, run_mbt, ChannelBoundary, UnwindCatcher},
+  tests::{assert_all_rejected, pick_bool, rejected_as_named_with_start, run_mbt, ChannelBoundary, UnwindCatcher},
 };
 
 use crate::kernel::actor::supervision::ActorError;
@@ -310,11 +310,12 @@ fn rust_rejects_traces_where_the_debug_subscriber_failure_escapes() {
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(
+  assert_all_rejected([rejected_as_named_with_start(
     "stepBugUncaught",
     DebugSubscriberFailureDriver::default(),
     None,
     |model, rust| model.escaped != rust.escaped,
+    |step| step.nondet_picks.get("failing0").is_some(),
     |observed| run_test(observed, config),
   )]);
 }
@@ -334,11 +335,12 @@ fn rust_rejects_traces_where_the_actors_own_log_failure_is_dropped() {
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(
+  assert_all_rejected([rejected_as_named_with_start(
     "stepBugOverCaught",
     DebugSubscriberFailureDriver::default(),
     None,
     |model, rust| model.restarts != rust.restarts,
+    |step| step.nondet_picks.get("failing0").is_some(),
     |observed| run_test(observed, config),
   )]);
 }

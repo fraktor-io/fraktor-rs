@@ -69,7 +69,7 @@ use crate::kernel::{
   executor::Executor,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_bool, rejected_as_named, run_mbt, ChannelBoundary},
+  tests::{assert_all_rejected, pick_bool, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
 use std::io;
@@ -184,11 +184,11 @@ impl Driver for UnsubscriberTurnOrderDriver {
   type State = UnsubscriberTurnOrderState;
 
   fn step(&mut self, step: &Step) -> Result {
+    if step.nondet_picks.get("watchedAtStart").is_some() {
+      self.world = Some(World::new(pick_bool(step, "watchedAtStart")?));
+      return Ok(());
+    }
     match step.action_taken.as_str() {
-      | "init" => {
-        self.world = Some(World::new(pick_bool(step, "watchedAtStart")?));
-        Ok(())
-      },
       | "registerAgain" => self.register_again(),
       | "take" => self.take(),
       | "targetDies" | "bugTargetDies" => self.target_dies(),
@@ -227,11 +227,12 @@ fn rust_rejects_traces_that_handle_the_terminated_at_once() {
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(
+  assert_all_rejected([rejected_as_named_with_start(
     "stepBugImmediateTerminated",
     UnsubscriberTurnOrderDriver::default(),
     None,
     |model, rust| model.log != rust.log,
+    |step| step.nondet_picks.get("watchedAtStart").is_some(),
     |observed| run_test(observed, config),
   )]);
 }
