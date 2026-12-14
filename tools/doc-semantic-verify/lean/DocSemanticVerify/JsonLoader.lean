@@ -195,13 +195,19 @@ instance : FromJson DocumentPairIR where
     if sourcesArr.isEmpty then
       throw "DocumentPairIR: 'sources' must contain at least one source document"
     let claimsArr ← j.getObjValAs? (Array SemanticClaim) "claims"
+    let claims := claimsArr.toList
+    let mut seenClaimIds : List String := []
+    for c in claims do
+      if seenClaimIds.contains c.id then
+        throw s!"DocumentPairIR: duplicate claim id '{c.id}'"
+      seenClaimIds := c.id :: seenClaimIds
     let hierarchyEdges ← getOptionalList (α := HierarchyEdge) j "hierarchy_edges"
     let parityWarnings ← getOptionalList (α := ParityWarning) j "parity_warnings"
     let droppedDiagnostics ← getOptionalList (α := DroppedDiagnostic) j "dropped_diagnostics"
     .ok {
       schemaVersion
       sources := sourcesArr.toList
-      claims := claimsArr.toList
+      claims
       hierarchyEdges
       parityWarnings
       droppedDiagnostics

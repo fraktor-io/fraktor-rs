@@ -90,10 +90,18 @@ class ProofHygieneAndContractTests(unittest.TestCase):
             (lean_dir / "BadOmega.lean").write_text(
                 "/- omega in block comment is fine -/\ntheorem u : 1 = 1 := by\n  omega\n", encoding="utf-8"
             )
+            (lean_dir / "CharLiteralQuote.lean").write_text(
+                "theorem checked : True := True.intro\n"
+                "def quote : Char := '\"'\n"
+                "theorem unchecked : True := by\n"
+                "  sorry\n",
+                encoding="utf-8",
+            )
             errors = check_lean_proofs.check_sorry_and_omega(lean_dir)
-            self.assertEqual(len(errors), 2)
+            self.assertEqual(len(errors), 3)
             self.assertTrue(any("BadSorry.lean:3" in e and "`sorry`" in e for e in errors))
             self.assertTrue(any("BadOmega.lean:3" in e and "`omega`" in e for e in errors))
+            self.assertTrue(any("CharLiteralQuote.lean:4" in e and "`sorry`" in e for e in errors))
 
     def test_detects_disallowed_axiom_in_print_axioms_output(self) -> None:
         good_output = (
@@ -162,6 +170,9 @@ class ProofHygieneAndContractTests(unittest.TestCase):
             (lean_dir / "Decls.lean").write_text(
                 """namespace DocSemanticVerify
 theorem plain_thm : True := by trivial
+theorem checked : True := by trivial
+theorem checked' : True := by trivial
+lemma checked_lemma' : True := by trivial
 @[simp] theorem simp_thm : True := by trivial
 @[simp, ext] protected theorem simp_protected_thm : True := by trivial
 protected theorem protected_thm : True := by trivial
@@ -193,6 +204,9 @@ end DocSemanticVerify
                         "DocSemanticVerify.public_lemma",
                         "DocSemanticVerify.prot_noncomp_lemma",
                         "DocSemanticVerify.attr_with_private_name",
+                        "DocSemanticVerify.checked",
+                        "DocSemanticVerify.checked'",
+                        "DocSemanticVerify.checked_lemma'",
                         "DocSemanticVerify.multiline_attr_thm",
                     ]
                 ),
@@ -202,8 +216,12 @@ end DocSemanticVerify
         theorems = check_lean_proofs.discover_theorems(LEAN_DIR)
         self.assertGreater(len(theorems), 0)
         captured_probe: list[str] = []
+        invoked_cmds: list[list[str]] = []
 
         def fake_run_ok(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            invoked_cmds.append(cmd)
+            if "build" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
             probe_path = Path(cmd[-1])
             captured_probe.append(probe_path.read_text(encoding="utf-8"))
             stdout = "\n".join(f"'{name}' depends on axioms: [propext, Quot.sound]" for name in theorems) + "\n"
@@ -211,12 +229,28 @@ end DocSemanticVerify
 
         with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_ok):
             self.assertEqual(check_lean_proofs.check_axioms(LEAN_DIR), [])
+        self.assertEqual(len(invoked_cmds), 2)
+        self.assertIn("build", invoked_cmds[0])
+        self.assertIn("env", invoked_cmds[1])
         self.assertEqual(len(captured_probe), 1)
         self.assertIn("import DocSemanticVerify", captured_probe[0])
         for name in theorems:
             self.assertIn(f"#print axioms {name}", captured_probe[0])
 
+        build_fail_cmds: list[list[str]] = []
+
+        def fake_run_build_fail(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            build_fail_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="build broken")
+
+        with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_build_fail):
+            build_errors = check_lean_proofs.check_axioms(LEAN_DIR)
+        self.assertEqual(len(build_fail_cmds), 1)
+        self.assertTrue(any("lake build" in err for err in build_errors))
+
         def fake_run_bad_axiom(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            if "build" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
             stdout = f"'{theorems[0]}' depends on axioms: [propext, sorryAx]\n"
             return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
 
@@ -227,7 +261,7 @@ end DocSemanticVerify
         with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=FileNotFoundError("lake not found")):
             missing_errors = check_lean_proofs.check_axioms(LEAN_DIR)
         self.assertEqual(len(missing_errors), 1)
-        self.assertIn("lake env lean", missing_errors[0])
+        self.assertTrue("lake build" in missing_errors[0] or "lake env lean" in missing_errors[0])
 
     def test_check_lean_proofs_main_runs_axioms_and_fails_closed(self) -> None:
         theorems = check_lean_proofs.discover_theorems(LEAN_DIR)
@@ -710,6 +744,36 @@ class LeanKernelCliTests(unittest.TestCase):
         self.assertEqual(payload["contradictions"][0]["kind"], "DISJOINT_CONFLICT")
         self.assertEqual(len(payload["parity_warnings"]), 1)
         self.assertEqual(payload["parity_warnings"][0]["claim_id"], "shared_id")
+
+    def test_duplicate_claim_ids_return_fromjson_error(self) -> None:
+        c1 = _make_claim(
+            "dup_id",
+            "en",
+            "actor_kernel",
+            "depends_on",
+            "std_library",
+            "AFF",
+            "MUST_NOT",
+            "website/docs/common/architecture.md",
+            10,
+            "`fraktor-actor-kernel` must not depend on `std`.",
+        )
+        c2 = _make_claim(
+            "dup_id",
+            "en",
+            "cell_local_state",
+            "resets",
+            "incarnation_state",
+            "AFF",
+            "ASSERT",
+            "website/docs/common/architecture.md",
+            40,
+            "`CellLocalState` resets incarnation state.",
+        )
+        proc = self._run_kernel(_base_bilingual_ir([c1, c2]))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("FROMJSON_ERROR", proc.stderr)
+        self.assertIn("dup_id", proc.stderr)
 
     def test_live_check_axioms_and_main_succeed(self) -> None:
         if shutil.which("lake") is None:

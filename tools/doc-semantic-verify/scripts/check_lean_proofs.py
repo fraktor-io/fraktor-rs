@@ -43,11 +43,12 @@ CONTRACT_ENUMS: tuple[str, ...] = (
 )
 
 SKIP_DIR_NAMES: frozenset[str] = frozenset({".lake", ".aeneas"})
-IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_']*\b")
+IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_']*(?![A-Za-z0-9_'])")
+CHAR_LITERAL_RE = re.compile(r"'(?:\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)|[^'\\\n])'")
 ATTR_BLOCK_RE = re.compile(r"@\[[^\]]*\]")
 THEOREM_RE = re.compile(
     r"^[ \t]*((?:(?:@\[[^\]]*\]|(?:private|protected|noncomputable|unsafe|partial|scoped|local)\b)[ \t]*)*)"
-    r"(?:theorem|lemma)[ \t]+([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)\b",
+    r"(?:theorem|lemma)[ \t]+([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)(?![A-Za-z0-9_'])",
     re.MULTILINE,
 )
 AXIOMS_LIST_RE = re.compile(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
@@ -104,6 +105,15 @@ def mask_lean_source(text: str, *, mask_strings: bool = True) -> str:
             block_depth = 1
             out.extend((" ", " "))
             idx += 2
+        elif ch == "'" and not (idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] in ("_", "'"))):
+            char_match = CHAR_LITERAL_RE.match(text, idx)
+            if char_match:
+                span = char_match.end() - idx
+                out.append(" " * span if mask_strings else char_match.group(0))
+                idx = char_match.end()
+            else:
+                out.append(ch)
+                idx += 1
         elif ch == '"':
             in_string = True
             out.append(" " if mask_strings else ch)
@@ -184,10 +194,21 @@ def parse_print_axioms_output(stdout: str, expected_theorems: list[str]) -> list
     return errors
 
 
+def _has_lean_heavy_queue_ticket() -> bool:
+    ticket = os.environ.get("HEAVY_QUEUE_HELD")
+    if not ticket:
+        return False
+    ticket_path = Path(ticket)
+    started_path = Path(f"{ticket}.started")
+    if not (ticket_path.is_file() and started_path.is_file()):
+        return False
+    text = ticket_path.read_text(encoding="utf-8", errors="ignore")
+    return '"kind": "lean"' in text or '"exclusive": true' in text
+
+
 def _build_lean_command(lean_cmd: list[str]) -> list[str]:
     in_ci = os.environ.get("CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true"
-    in_queue = bool(os.environ.get("HEAVY_QUEUE_HELD")) or os.environ.get("HEAVY_QUEUE_ACTIVE") == "1"
-    if in_ci or in_queue:
+    if in_ci or _has_lean_heavy_queue_ticket():
         return lean_cmd
     hq = shutil.which("heavy-queue")
     if hq:
@@ -196,10 +217,19 @@ def _build_lean_command(lean_cmd: list[str]) -> list[str]:
 
 
 def check_axioms(lean_dir: Path) -> list[str]:
-    """Run `lake env lean` on a generated `#print axioms` probe and enforce ALLOWED_AXIOMS."""
+    """Build the Lean library, run `lake env lean` on a `#print axioms` probe, and enforce ALLOWED_AXIOMS."""
     theorems = discover_theorems(lean_dir)
     if not theorems:
         return ["no public theorems found to verify axioms"]
+
+    try:
+        build_cmd = _build_lean_command(["lake", "build"])
+        build_proc = subprocess.run(build_cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+    except FileNotFoundError as exc:
+        return [f"`lake build` failed before axiom probe: {exc}"]
+    if build_proc.returncode != 0:
+        detail = (build_proc.stderr or build_proc.stdout).strip()
+        return [f"`lake build` failed before axiom probe (exit {build_proc.returncode}): {detail}"]
 
     probe_lines = ["import DocSemanticVerify", ""] + [f"#print axioms {name}" for name in theorems]
     with tempfile.NamedTemporaryFile("w", suffix=".lean", encoding="utf-8", delete=False) as handle:

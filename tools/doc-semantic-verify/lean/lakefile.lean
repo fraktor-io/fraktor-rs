@@ -9,7 +9,6 @@ while allowing CI environments (`GITHUB_ACTIONS=true` or `CI=true`). -/
 target heavyQueueGuard : Unit := do
   if (← IO.getEnv "GITHUB_ACTIONS") == some "true" then return .pure ()
   if (← IO.getEnv "CI") == some "true" then return .pure ()
-  if (← IO.getEnv "HEAVY_QUEUE_ACTIVE") == some "1" then return .pure ()
   if let some ticket := ← IO.getEnv "HEAVY_QUEUE_HELD" then
     if (← System.FilePath.pathExists ticket) && (← System.FilePath.pathExists (ticket ++ ".started")) then
       let text ← IO.FS.readFile ticket
