@@ -124,6 +124,14 @@ name = "actor_system_lifecycle_status_mbt_test"
 path = "tests/actor_system_lifecycle_status_mbt_test.rs"
 
 [[test]]
+name = "actor_system_name_mbt_test"
+path = "tests/actor_system_name_mbt_test.rs"
+
+[[test]]
+name = "actor_system_scope_termination_mbt_test"
+path = "tests/actor_system_scope_termination_mbt_test.rs"
+
+[[test]]
 name = "actor_timers_mbt_test"
 path = "tests/actor_timers_mbt_test.rs"
 

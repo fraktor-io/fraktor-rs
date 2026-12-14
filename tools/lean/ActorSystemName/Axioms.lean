@@ -1,0 +1,12 @@
+import HeavyQueueGuard
+import ActorSystemName.Proofs
+
+#print axioms ActorSystemName.Proofs.empty_rejected
+#print axioms ActorSystemName.Proofs.leading_hyphen_rejected
+#print axioms ActorSystemName.Proofs.leading_underscore_rejected
+#print axioms ActorSystemName.Proofs.leading_other_rejected
+#print axioms ActorSystemName.Proofs.invalid_inner_rejected
+#print axioms ActorSystemName.Proofs.valid_single_accepted
+#print axioms ActorSystemName.Proofs.valid_iff_head_alnum_and_tail_inner
+#print axioms ActorSystemName.Proofs.append_inner_preserves_valid
+#print axioms ActorSystemName.Proofs.rust_check_matches_spec
