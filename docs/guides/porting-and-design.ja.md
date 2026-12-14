@@ -87,12 +87,12 @@
   - 機械検査の `scripts/check_crate_dependencies.py` の許可リスト（`ALLOWED`）はワークスペース内部 crate（`fraktor-*` / path 依存）間の依存方向を対象とし、外部 crate は `fraktor-actor-kernel-domain` の全面禁止および `port` / `kernel` 系のロギングファサード禁止を除き対象外である。
   - OS や実行環境に依存する機能は port のトレイトで定義し、adaptor で実装する。たとえば乱数は kernel から port 経由で取得する。実装のない環境に合わせて固定値に置き換えない。
   - 出どころ：オーナー（2026-12-04・2026-12-05、#931、`docs/design/issue-931-crate-split.md`、`docs/design/actor-typed-plan.md`）
-- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-kernel-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.md#1-位置づけと対象範囲)
+- **ドメインオブジェクトの配置**。actor kernel のドメインプリミティブとエンティティは `fraktor-actor-kernel-domain` に置き、データの不変条件と判定を型に持たせる。移設はドメインプリミティブから始める。ドメインサービスを新設する場合は、先にオーナーの承認を得る。ドメインオブジェクトの追加・移設と同じ PR に証明を添える。[Lean 4 の対象範囲](lean-aeneas.ja.md#1-位置づけと対象範囲)
 - **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
 - **試験専用の処理・迂回コードの禁止**：
   - `kernel`・`port`・`adaptor`・`testkit` を含む製品コードに、試験専用の実行処理や迂回コードを置かない。試験だけが読む公開 API、試験専用の Cargo feature、実行の途中で止めるためだけの型引数も追加しない。
   - 試験の実装は独立した試験ファイルに置く。本体ファイルの `#[cfg(test)]` は、その試験ファイルを参照するモジュール宣言に使う。差し替えや観測は試験ファイル内か、本番の port を通じて行う。[Rust 構造規約](coding-rules.ja.md)・[PR #1022](https://github.com/fraktor-io/fraktor-rs/pull/1022)
-  - 並行処理の途中に試験用の停止処理を置けない場合の MBT は、[観測可能な境界での照合](testing-and-verification.md#観測可能な境界で並行処理を照合する)に従う。
+  - 並行処理の途中に試験用の停止処理を置けない場合の MBT は、[観測可能な境界での照合](testing-and-verification.ja.md#観測可能な境界で並行処理を照合する)に従う。
 - **`lib` 内試験の同期プリミティブ**：
   - `fraktor-actor` 等の `lib` 内の単体試験（`*_mbt_test.rs` 等）で Mutex が必要な場合、`std::sync::Mutex` を使うと `syn-check` の `cfg-std-forbid` に抵触するため `spin::Mutex` を使う。
   - 出どころ：開発記録（2026-12-04、#718・#843）

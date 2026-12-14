@@ -8,8 +8,8 @@
 ## 1. Issue の作成と管理
 
 - **テンプレート厳守**：
-  - 不具合は [.github/ISSUE_TEMPLATE/bug_report.md](../../.github/ISSUE_TEMPLATE/bug_report.md) の見出し（`起票のきっかけ`／`再現手順`／`期待される動作`／`実際の動作`／`影響範囲`／`受け入れ条件`／`やらないこと`／`検証方法・完了の証拠`／`制約`／`未然に防げなかった理由（シフトレフト）`）を、この名前と順で使う。
-  - 機能追加・改善・試験・設計・文書は [.github/ISSUE_TEMPLATE/enhancement_request.md](../../.github/ISSUE_TEMPLATE/enhancement_request.md) の見出し（`起票のきっかけ`／`背景・目的`／`受け入れ条件`／`やらないこと`／`検証方法・完了の証拠`／`制約`）を、この名前と順で使う。
+  - 不具合は [.github/ISSUE_TEMPLATE/bug_report.md](../../.github/ISSUE_TEMPLATE/bug_report.md) の現行見出し（`Trigger` / `Reproduction Steps` / `Expected Behavior` / `Actual Behavior` / `Impact` / `Acceptance Criteria` / `Out of Scope` / `Verification & Evidence` / `Constraints` / `Why This Was Not Caught Earlier (Shift-Left)`）を、この名前と順で使う。
+  - 機能追加・改善・試験・設計・文書は [.github/ISSUE_TEMPLATE/enhancement_request.md](../../.github/ISSUE_TEMPLATE/enhancement_request.md) の現行見出し（`Trigger` / `Background & Motivation` / `Acceptance Criteria` / `Out of Scope` / `Verification & Evidence` / `Constraints`）を、この名前と順で使う。
   - 独自の見出しに置き換えない。書く内容が無い見出しは「（なし）」とする。起票後に `gh issue view` で見出しを確認する。
   - 出どころ：オーナー（2026-12-05「issueはテンプレートに沿って作れ。以後」、2026-12-06「issue作るときにテンプレートを無視しないで」）
 - **ラベル必須**：
@@ -34,17 +34,17 @@
 
 ## 2. PR の作成・言語・コミット
 
-- **日本語原則**：
-  - PR のタイトル・見出し・説明・ドラフト・コメント・レビュー・返信は日本語で書く（コード識別子・コマンド・出力・URL・原文引用は元の表記のまま）。見出しは「変更の理由」「変更内容」「検証」「影響範囲」などを使い、`Why`・`What changed`・`Verification`・`Blast Radius` 等の英文固定見出しを使わない。
-  - なお Rust の doc コメント（`///`・`//!`）は英語（`syn-check` `rustdoc`）。
-  - 出どころ：オーナー（2026-11-28「日本語にしろ」、2026-12-04、オーナー承認）
+- **英語原則（`AGENTS.md`）**：
+  - PR のタイトル・見出し・説明・ドラフト・コメント・レビュー・返信は 100% 英語で書く（[AGENTS.md](../../AGENTS.md#repository-language-commit-and-pull-request-rules)）。コード識別子・コマンド・出力・URL・原文引用は元の表記のままにする（なお、リポジトリ全体の英語化前は日本語運用だった）。
+  - Rust の doc コメント（`///`・`//!`）も英語で書く（`syn-check` `rustdoc`）。
+  - 出どころ：オーナー（2026-11-28・2026-12-04、`AGENTS.md` で英語規約へ更新）
 - **PR の目的と draft**：
   - PR はマージするためだけに作る。検証（probe・RED・計測・試験）のための PR は作らない。
   - マージされて困る変更や保留中の PR は draft のままにし、ready（draft 解除）にしない。
   - 出どころ：オーナー（2026-12-04「マージされて困るものは、draft解除するな」「検証のためにPRを使うな」）
 - **本文は `gh pr create` 時点で書き切る**：
   - PR 作成後に本文を編集すると、CI の起動や必須チェックの rollup に影響することがある（#1210・#1221・#1251）。修正が必要なら次の push の前に行い、CI が緑になった後に本文を触らない。編集によって CI が始まらなくなった場合は、本文を触らず新しい HEAD を 1 回 push する。
-  - `Bug PR MBT evidence` がシフトレフトの書式で失敗した場合は、[バグ修正 PR の書式](testing-and-verification.md#4-バグのシフトレフト)に沿って本文を直す。PR がマージキューに入っていなければ、その HEAD の失敗した run を `gh run rerun <run> --failed` で実行し直す。
+  - `Bug PR MBT evidence` がシフトレフトの書式で失敗した場合は、[バグ修正 PR の書式](testing-and-verification.ja.md#4-バグのシフトレフト)に沿って本文を直す。PR がマージキューに入っていなければ、その HEAD の失敗した run を `gh run rerun <run> --failed` で実行し直す。
   - 出どころ：開発記録（2026-11-28・2026-12-05、#785・#1210・#1221）
 - **コミットメッセージとコードコメント**：
   - コミットメッセージでは issue 番号を `(#N)` の形にし、`Closes` 等の閉じる語を付けない（閉じる指定は PR 本文の `Closes #<N>` に書く）。
@@ -62,8 +62,8 @@
   - GitHub のブランチ保護で会話の解決を必須にしている。修正を push する前にスレッドを解決すると、古い HEAD のままマージキューに入り、修正が漏れた状態で squash される（#1258・#1298・#1321）。必ず push してから返信・解決する。
   - 出どころ：開発事故からの再発防止（2026-12-06、#1340）
 - **解決するスレッドへの返信形式**：
-  - 直した場合は `対応済み` で始め、最初の文に push 済みの修正コミットの SHA を書く。続く文で修正内容と検証結果を説明する。
-  - 説明だけで済む場合は `確認しました` で始める。別 issue に切り出した場合は番号を添える。
+  - 直した場合は英語の修正語（`Fixed`・`Resolved`・`Addressed`・`Updated`・`Implemented`・`Applied`）で始め、最初の文に push 済みの修正コミットの SHA を書く。続く文で修正内容と検証結果を英語で説明する（旧形式の日本語語句はチェッカー側で後方互換として許容されるのみで、新規返信には使わない）。
+  - 説明だけで済む場合は英語の説明語（`Acknowledged`・`Confirmed`・`Verified`・`Explained`・`Kept as-is`・`No change`・`Out of scope`・`Deferred`）で始める（旧形式の `確認しました` はチェッカーの後方互換のみ）。別 issue に切り出した場合は番号を添える。
   - 出どころ：CI 導入（2026-12-07・#1484、`scripts/check_thread_fix_commits.py`）
 - **ボットの要約・トップレベルコメントへの返信**：
   - CodeRabbit・Cursor Bugbot 等のレビュー本文や要約も展開して、対象の HEAD と指摘を確認する。行スレッドがなくても、修正を push した後に元の指摘へのリンクと修正の SHA を添えて返信する。
@@ -111,7 +111,7 @@
 
 ## 6. ローカル検査と作業環境の衛生
 
-- **PR 前のローカル検査**。新しい PR を作る前に `bash scripts/check_pr.sh` を実行する。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。`check_pr.sh` が軽量ゲートと Rust の検査を遠隔またはローカルで実行し、その後に Quint と Lean の対象を検証する。[PR 前の検査](enforcement.md#pr-前の検査)
+- **PR 前のローカル検査**。新しい PR を作る前に `bash scripts/check_pr.sh` を実行する。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。`check_pr.sh` が軽量ゲートと Rust の検査を遠隔またはローカルで実行し、その後に Quint と Lean の対象を検証する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
 - **開いている PR の修正**。push 前に、変更箇所に絞った `cargo test`、変更した仕様の `quint test`、変更した証明の Lean ターゲットなど、該当する試験を実行する。差分の `check_fast_gates.sh` も通す。PR 全体の検査は更新後の CI で確認する。
 - **重い処理は `heavy-queue run` で包む**：
   - `cargo` のビルドと試験、Quint（`typecheck`/`test`/`run`）、aislop、Docker ビルドは `heavy-queue run -- <コマンド>` で実行する（性能計測・ベンチは `--exclusive`）。Lean（`lake build`・`lake env lean`・Charon・Aeneas）は `tools/lean/scripts/build.sh`（内部で `heavy-queue run --kind lean --`）、`check_pr.sh` の Lean の段の `lake build` と公理の監査は `heavy-queue-lean-verify`（遠隔の機械で流し、使えないときは自分で `heavy-queue run --kind lean` に戻る。Charon・Aeneas の再抽出は Mac の `build.sh`）、`quint verify`（Apalache）は `heavy-queue-quint-verify --`（フォールバック時は `heavy-queue run --kind apalache -- timeout 300 ...`）を使う。順番待ちの外で重い処理を裏で流しっぱなしにしない。

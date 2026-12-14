@@ -62,7 +62,7 @@ The authoritative reference for per-layer MBT definitions (Plan B), acceptance c
   - For every negative control (mutation representing pre-fix behavior), assert the exact first diverging action and state difference. Simply observing "failed somewhere" does not qualify as rejection.
   - Source: Development rules (#980, `docs/guides/coding-rules.md`).
 - **PR body MBT evidence / exemption notation**:
-  - List one line per closed `bug` issue in the PR body: either citing the MBT target/run/test ID, or stating the exemption reason for stateless text/value-only fixes (#877 category C) backed by a normal regression test.
+  - List one line per closed `bug` issue in the PR body using the exact format accepted by `scripts/bug_pr_mbt.py`: `MBT #N: <target ID, run, or test name>` when MBT applies, or `MBT Exempt #N: <reason>` for stateless text/value-only fixes (#877 category C) backed by a normal regression test.
   - Source: CI rules (#877, `.github/workflows/bug-pr-mbt.yml`).
 - **One file per registry entry**:
   - Add new entries as one file each under `ledger/mbt-targets/<ID>.json`, `mbt-replays/<replay-ID>.json`, and `quint-verify/<spec>.json`. Monolithic files (such as `mbt-targets.json`) are deprecated (#1417); do not append to them.
@@ -93,7 +93,7 @@ For taxonomy, types, and checker details, see [Bug Shift-Left Definition](../des
 - When filing a bug in Quint-modeled behavior, test a mutation reproducing the failure against the target `.qnt` and record the result in the issue. If no invariant breaks or no spec exists, add the missing spec coverage to the acceptance criteria, and include a negative control proving the invariant catches the failure in the fix PR.
 - Stateless text/value-only fixes without state transitions or decision logic are exempt from the 4-category feedback loop and verified with normal regression tests. Bugs outside Quint and Lean follow Principle 3 in §4.1; `unsafe` synchronization bugs are verified with Miri.
 - Every PR closing a `bug` issue must identify the earliest stage that could have caught the bug (design, spec, Quint, static analysis, test strength, review, or CI/ops) and add a check at that stage in the same PR or file a follow-up issue rather than merely patching the symptom.
-- Format the PR body shift-left section per [scripts/bug_pr_shift_left.py](../../scripts/bug_pr_shift_left.py), specifying per closed bug the earliest catching stage and either the added check path/follow-up issue or a reason for not adding a check.
+- Place a `## Shift-Left Analysis` section in the PR body. For each closed bug `#N`, write a `Stage #N:` line naming exactly one stage (`Design`, `Spec`, `Quint`, `Static Analysis`, `Test Strength`, `Review`, or `CI/Ops`), and on a separate line write `Added check #N:` with the backtick-quoted file path from the PR diff or a follow-up issue number (or `Reason not added #N:` with the rationale if no check is added). See [scripts/bug_pr_shift_left.py](../../scripts/bug_pr_shift_left.py).
   - Source: Owner (2026-12-06).
 
 ## 4.1. Three Principles for Feeding Bugs Back into Quint, Lean 4, MBT, and Static Analysis
