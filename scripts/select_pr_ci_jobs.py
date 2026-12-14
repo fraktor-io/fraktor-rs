@@ -52,7 +52,8 @@ DOCS_ONLY_EXCLUDED: tuple[str, ...] = (".github/*", "crates/*", "tools/*/src/*",
 # Dependencies are verified directly from workspace and tools/*/Cargo.toml,
 # tools/kernel-source-tests/src/kernel_src symlink, and include_str! reads:
 # - tools/no-std-reentry-verify -> fraktor-actor-adaptor-std, fraktor-actor-kernel,
-#   fraktor-actor-kernel-domain, fraktor-actor-port, fraktor-actor-typed
+#   fraktor-actor-kernel-domain, fraktor-actor-port, fraktor-actor-typed,
+#   fraktor-stream-kernel, fraktor-stream-kernel-domain, fraktor-stream-port
 # - tools/kernel-source-tests -> fraktor-actor-kernel (symlink),
 #   fraktor-actor-kernel-domain, fraktor-actor-port, tools/kernel-test-host,
 #   crates/fraktor-actor/tests/*.json (include_str!)
@@ -77,8 +78,16 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # fraktor-actor/tests/*.json fixtures are include_str!-ed by kernel tests.
     (("crates/fraktor-actor/tests/*",), KERNEL_SOURCE_JOBS | frozenset({"embedded-link-check"})),
     (("crates/fraktor-actor/*",), frozenset({"embedded-link-check"})),
-    # fraktor-actor-typed is a direct dependency of tools/no-std-reentry-verify.
-    (("crates/fraktor-actor-typed/*",), frozenset({"no-std-reentry"})),
+    # Direct and transitive dependencies of tools/no-std-reentry-verify.
+    (
+        (
+            "crates/fraktor-actor-typed/*",
+            "crates/fraktor-stream-kernel/*",
+            "crates/fraktor-stream-kernel-domain/*",
+            "crates/fraktor-stream-port/*",
+        ),
+        frozenset({"no-std-reentry"}),
+    ),
     # Standalone verification tools mapped to their owning heavy jobs.
     (("tools/no-std-reentry-verify/*",), frozenset({"no-std-reentry"})),
     (("tools/kernel-source-tests/*", "tools/kernel-test-host/*"), KERNEL_SOURCE_JOBS),
@@ -89,8 +98,6 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # Proven independent crates, examples, docs, and metadata.
     (
         (
-            "crates/fraktor-stream-kernel/*",
-            "crates/fraktor-stream-kernel-domain/*",
             "crates/fraktor-stream-testkit/*",
             "crates/fraktor-stream-typed/*",
             "crates/fraktor-testkit/*",

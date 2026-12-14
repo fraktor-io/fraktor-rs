@@ -21,6 +21,7 @@ mod actor_ref_backpressure_sink;
 mod actor_ref_backpressure_source;
 mod actor_ref_sink;
 mod actor_ref_source;
+#[cfg(feature = "blocking-api")]
 mod ask_stage;
 mod backpressure_sink_core;
 mod backpressure_source_core;
@@ -36,6 +37,7 @@ pub use actor_ref_backpressure_sink::ActorRefBackpressureSink;
 pub use actor_ref_backpressure_source::ActorRefBackpressureSource;
 pub use actor_ref_sink::ActorRefSink;
 pub use actor_ref_source::ActorRefSource;
+#[cfg(feature = "blocking-api")]
 pub use ask_stage::AskStage;
 use backpressure_sink_core::BackpressureSinkCore;
 use backpressure_source_core::BackpressureSourceCore;

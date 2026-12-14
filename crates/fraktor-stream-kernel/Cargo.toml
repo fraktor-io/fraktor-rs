@@ -10,8 +10,13 @@ exclude = ["**/*.qnt"]
 [lints]
 workspace = true
 
+[features]
+# `AskStage` (`Flow::ask`) delegates to `fraktor-actor-kernel`'s ask pattern,
+# which requires the linked deadline timer (`blocking-api`, #396).
+blocking-api = ["fraktor-actor-kernel/blocking-api"]
+
 [dependencies]
-fraktor-actor-kernel = { path = "../fraktor-actor-kernel", features = ["blocking-api"] }
+fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
 fraktor-actor-port = { path = "../fraktor-actor-port" }
 fraktor-stream-kernel-domain = { path = "../fraktor-stream-kernel-domain" }
 fraktor-stream-port = { path = "../fraktor-stream-port" }
@@ -26,3 +31,7 @@ critical-section = { version = "1.2", features = ["std"] }
 fraktor-actor = { path = "../fraktor-actor" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+[[test]]
+name = "flow_ask_spec"
+required-features = ["blocking-api"]

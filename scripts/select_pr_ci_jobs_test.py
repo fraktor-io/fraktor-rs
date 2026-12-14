@@ -98,12 +98,19 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_stream_crates_and_lean_only_skips_all_six(self) -> None:
         files = [
-            "crates/fraktor-stream-kernel/src/lib.rs",
-            "crates/fraktor-stream-kernel-domain/src/attributes.rs",
             "crates/fraktor-stream-testkit/src/lib.rs",
+            "crates/fraktor-stream-typed/src/lib.rs",
             "tools/lean/StreamDomain/Proofs.lean",
         ]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
+
+    def test_stream_kernel_runs_no_std_reentry_and_skips_other_five(self) -> None:
+        # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-stream-kernel.
+        files = [
+            "crates/fraktor-stream-kernel/src/lib.rs",
+            "crates/fraktor-stream-kernel-domain/src/attributes.rs",
+        ]
+        self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_six(self) -> None:
         files = ["crates/fraktor-testkit-typed/src/logging_test_kit/logging_event.rs"]
@@ -144,7 +151,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         )
 
     def test_mixed_stream_and_website_pr_skips_heavy_jobs_but_is_not_docs_only(self) -> None:
-        files = ["crates/fraktor-stream-kernel/src/lib.rs", "website/zensical.toml"]
+        files = ["crates/fraktor-stream-testkit/src/lib.rs", "website/zensical.toml"]
         self.assertFalse(mod.docs_only("pull_request", files))
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
