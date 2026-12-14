@@ -1,63 +1,65 @@
-# system_termination.qnt に、駆動の区間と、その中から系を呼ぶ再入を足す（#1288）
+# Adding Execution Regions and System Reentrancy to `system_termination.qnt` (#1288)
 
-#1265 の続きである。#1265 の手の型（区間・外部の呼び出し・再入を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く。`docs/design/issue-1265-qnt-lock-reentry-panic.md`）を、`crates/fraktor-actor/specs/system_termination.qnt` に当てる。製品のコードは変えない。
+English | [日本語](./issue-1288-system-termination-reentry.ja.md)
 
-## 対象の bug
+This work continues #1265. It applies the pattern from #1265 (splitting execution regions, external calls, and reentrancy into separate actions, and placing the pre-fix behavior as a bug action excluded from `step`; see `docs/design/issue-1265-qnt-lock-reentry-panic.md`) to `crates/fraktor-actor/specs/system_termination.qnt`. Production code is unchanged.
 
-#688（std で受信中の同じスレッドから系に再入する）と #708（受信の中から呼んだ `terminate()` を外側の run の終わりまで延ばす。`docs/design/issue-708-terminate-from-receive.md`）である。#708 の前は、受信の中から呼んだ `terminate()` がその場で系を最後まで止め、呼んだアクターの `postStop` が走らず、終了の future が受信の途中で完了した。#689（no_std の再入）は同じ区間の再入を no_std で許したもので、振る舞いの形は #688 と同じである。
+## Target bugs
 
-`terminate_from_receive.qnt`（#708）は受信と `terminate()` だけを持つ小さな仕様で、終了の順序・終了 callback・登録を持たない。この PR は、それらを持つ `system_termination.qnt` に区間と再入を足し、終了の順序と callback の中での再入を同じ仕様で確かめる。`terminate_from_receive.qnt` とその再生は変えない。
+The target bugs are #688 (reentering the system from the same thread while receiving under `std`) and #708 (deferring `terminate()` called inside `receive` until the end of the outer run; see `docs/design/issue-708-terminate-from-receive.md`). Before #708, calling `terminate()` inside `receive` stopped the system immediately, skipped `postStop` on the calling actor, and completed the termination future mid-receive. Issue #689 (`no_std` reentrancy) allows reentrancy in the same region under `no_std` and shares the behavioral shape of #688.
 
-## 原典との対応
+`terminate_from_receive.qnt` (#708) is a small spec covering only `receive` and `terminate()`. It does not model shutdown ordering, termination callbacks, or callback registration. This PR adds execution regions and reentrancy to `system_termination.qnt`, which models those behaviors, so shutdown ordering and callback reentrancy are verified in a single spec. `terminate_from_receive.qnt` and its replay remain unchanged.
 
-- `terminate()` は `terminating` を立てて `finalTerminate()` を呼び、`finalTerminate()` は user guardian を止めるだけである（`ActorSystem.scala:1120-1148`）。止める指示は system message の `Terminate` として呼んだアクターに届き、今の受信のあとで処理される（`dispatch/Mailbox.scala:287-290`）。そのため、受信の中で呼んだ終了は、受信が戻ってから走る。
-- `registerOnTermination` は `TerminationCallbacks.add` に渡る。root が止まり終えると `ref` が `null` になり、以後の `add` は `RejectedExecutionException` で拒まれる（`ActorSystem.scala:1335-1363`）。callback は root が止まり終えた後に走るので、callback の中からの登録は拒まれる。
+## Upstream correspondence
 
-fraktor では、受信は系の駆動が実行許可（permit）を持つ間に走り、受信の中からの呼び出しはその permit を使い回す（#688）。受信の中の `terminate()` は `terminate_system` で予約だけを残し（`termination_reserved`）、最外の run の終わりの `settle_after_run` が予約を消費する（#708）。系の終了 callback は permit を返した後に走り（`with_permit` の `run_system_termination_callbacks`）、登録はその前に閉じている（`close_and_take`）。
+- `terminate()` sets `terminating` and calls `finalTerminate()`, which only stops the user guardian (`ActorSystem.scala:1120-1148`). The stop directive arrives at the calling actor as a `Terminate` system message and is processed after the current receive finishes (`dispatch/Mailbox.scala:287-290`). As a result, termination triggered inside `receive` runs after `receive` returns.
+- `registerOnTermination` delegates to `TerminationCallbacks.add`. Once the root guardian finishes stopping, `ref` becomes `null`, and subsequent `add` calls fail with `RejectedExecutionException` (`ActorSystem.scala:1335-1363`). Because callbacks run after the root guardian stops, registering a callback from inside a callback is rejected.
 
-## 足した状態と action
+In fraktor, `receive` executes while the system driver holds an execution permit, and calls made inside `receive` reuse that permit (#688). Calling `terminate()` inside `receive` only records a reservation in `terminate_system` (`termination_reserved`), and `settle_after_run` at the end of the outermost run consumes that reservation (#708). System termination callbacks run after the permit is released (`run_system_termination_callbacks` in `with_permit`), and registration is closed beforehand (`close_and_take`).
 
-状態：`region`（利用者のコードの呼び出しのうち、今走っているもの。`"none"`・`"receive"`・`"callbacks"`）と `reserved`（受信の中の `terminate()` が残した予約）。
+## Added state and actions
 
-| 手 | action | `step` |
+State variables: `region` (which user-code call is currently running: `"none"`, `"receive"`, or `"callbacks"`) and `reserved` (a reservation left by `terminate()` inside `receive`).
+
+| Step | Action | In `step` |
 |---|---|---|
-| 駆動が葉のアクターに受信させる（区間の開始） | `drive` | 入る |
-| 受信の中からの `terminate()`（予約して戻る） | `reenterTerminate` | 入る |
-| 受信の中からの `terminate()` がその場で終了を始める（修正前） | `reenterTerminateBugAtOnce` | 入らない |
-| 受信の中・callback の中からの `registerOnTermination` | `reenterRegister(c)` | 入る |
-| callback の中からの登録を受け付ける（壊した形） | `reenterRegisterBugAccepted(c)` | 入らない |
-| 受信が戻る（区間の終了） | `release` | 入る |
-| 駆動が予約を消費して終了を始める | `settleReserved` | 入る |
-| callback が戻る（callback の区間の終了） | `callbacksReturn` | 入る |
+| Driver dispatches a receive on the leaf actor (region start) | `drive` | Yes |
+| `terminate()` inside `receive` (reserves and returns) | `reenterTerminate` | Yes |
+| `terminate()` inside `receive` starts shutdown immediately (pre-fix) | `reenterTerminateBugAtOnce` | No |
+| `registerOnTermination` inside `receive` or callbacks | `reenterRegister(c)` | Yes |
+| Registration inside a callback is accepted (broken variant) | `reenterRegisterBugAccepted(c)` | No |
+| `receive` returns (region end) | `release` | Yes |
+| Driver consumes the reservation and starts shutdown | `settleReserved` | Yes |
+| Callbacks return (callback region end) | `callbacksReturn` | Yes |
 
-`runCallbacks` は callback の区間を開く。`completeWhenTerminated` は区間の外でだけ取れる。外からの入力（`request`・`registerCallback`）も区間の外でだけ取れる。登録の中身は `register(c)` にまとめ、`registerCallback(c)` は区間の外、`reenterRegister(c)` は区間の中から呼ぶ。名前は #1265 の設計の `drive`・`release` にそろえた。
+`runCallbacks` opens the callback region. `completeWhenTerminated` is enabled only outside any region. External inputs (`request`, `registerCallback`) are also enabled only outside any region. Registration logic is shared in `register(c)`, with `registerCallback(c)` called outside a region and `reenterRegister(c)` called inside a region. Action names `drive` and `release` match the #1265 design.
 
-## 不変条件
+## Invariants
 
-`invariant` に次を足した。
+The following conditions were added to `invariant`:
 
-- `endAfterTheReceive`：受信の区間の間は終了が始まっていない。受信を記録した run では、終了の記録（`postStop`、各アクターの終了、`whenTerminated`）は `receiveReturns` の後にある。
-- `registrationClosedInCallbacks`：callback が始まった後は、受け付けた callback がすべて走っている。callback の中からの登録を受け付けると破れる。
-- `region` の値、`callbacks` の区間は callback が走った後だけ、予約は終了が始まる前だけ。
+- `endAfterTheReceive`: Shutdown does not start while inside the receive region. In any run that records a receive, shutdown records (`postStop`, each actor's termination, and `whenTerminated`) appear after `receiveReturns`.
+- `registrationClosedInCallbacks`: Once callbacks start, every accepted callback has run. Accepting a registration inside a callback violates this invariant.
+- Valid `region` values, the `callbacks` region occurs only after callbacks have run, and `reserved` is set only before shutdown begins.
 
-既存の `invariant` は `0.to(i - 1)` を使うので `quint verify`（Apalache）が受け付けない。そこで受信の区間の部分を `receiveReentryInvariant` に分け、`quint-verify.json` に載せた（`max_steps` 6、full は 8）。手元では 8 段で違反なし（約36秒）、`reenterTerminate` を修正前の形にした写しは2段目で違反を返した。
+Because the existing `invariant` uses `0.to(i - 1)`, `quint verify` (Apalache) rejects it. The receive-region portion was extracted into `receiveReentryInvariant` and registered in `quint-verify.json` (`max_steps` 6, full 8). Locally, 8 steps passed with no violations (about 36 seconds), while a copy with `reenterTerminate` switched to the pre-fix behavior failed at step 2.
 
-callback の区間は `runCallbacks` までに13段かかる。`registrationClosedInCallbacks` を 14 段で `quint verify` にかけると、手元で15分たっても終わらなかった。そのためこの不変条件は `quint verify` に載せず、run `registerFromACallbackTest`（`quint test`）と、CI の `quint run --invariant=invariant` のシミュレーションで確かめる。callback の中の登録を受け付ける写しは、20段・10000本のシミュレーションで毎回すぐ違反を返した（手元で3回）。
+Reaching `runCallbacks` for the callback region takes 13 steps. Running `quint verify` on `registrationClosedInCallbacks` at 14 steps did not finish within 15 minutes locally. That invariant is therefore omitted from `quint verify` and checked via the `registerFromACallbackTest` run (`quint test`) and CI simulation (`quint run --invariant=invariant`). A copy that accepts registration inside a callback violated the invariant immediately across 3 local runs of 10,000 traces at 20 steps.
 
-## run
+## Runs
 
-- `terminateFromReceiveTest`：callback を1つ登録し、葉の受信の中で別の callback を登録して `terminate()` を呼ぶ。受信が戻ってから終了が進み、callback が逆順に走り、最後に走る callback の中からの登録は拒まれる。
-- `terminateAtOnceInTheReceiveTest`：`reenterTerminateBugAtOnce` で、受信の中で終了が始まり、`postStop` が受信の戻りより先に記録されることを `expect(not(endAfterTheReceive) and not(invariant))` で示す。
-- `registerFromACallbackTest`：`reenterRegisterBugAccepted` で callback の中からの登録を受け付けると、`expect(not(registrationClosedInCallbacks) and not(invariant))` で破れることを示す。
+- `terminateFromReceiveTest`: Registers one callback, then inside the leaf actor's receive registers another callback and calls `terminate()`. Shutdown proceeds after `receive` returns, callbacks run in reverse order, and registration inside the last callback is rejected.
+- `terminateAtOnceInTheReceiveTest`: Uses `reenterTerminateBugAtOnce` to show that shutdown starts inside `receive` and `postStop` is recorded before `receiveReturns`, asserted with `expect(not(endAfterTheReceive) and not(invariant))`.
+- `registerFromACallbackTest`: Uses `reenterRegisterBugAccepted` to show that accepting registration inside a callback fails, asserted with `expect(not(registrationClosedInCallbacks) and not(invariant))`.
 
-既存の run には、`runCallbacks` の後に `callbacksReturn` を足した。
+`callbacksReturn` was added after `runCallbacks` in existing runs.
 
-## 再生と負の対照
+## Replay and negative controls
 
-再生は `crates/fraktor-actor/tests/system_termination_mbt_test.rs` である。
+Replay lives in `crates/fraktor-actor/tests/system_termination_mbt_test.rs`.
 
-- `drive` は入力で、葉に1通送り、系を `WeakActorSystem` で駆動する。葉の受信は、run の `drive` と `release` の間にある `reenterRegister` と `reenterTerminate` を順に呼ぶ（`terminate()` は試験が共有する `ActorSystem` を取って呼ぶ）。`runCallbacks` と `callbacksReturn` の間の `reenterRegister` は、最初に登録した callback（最後に走る）が呼ぶ。区間の中の手と終了の手は系自身の仕事なので、入力の前と run の終わりで比べる。
-- 負の対照 `terminate_at_once_in_the_receive`：`reenterTerminate` を修正前の形に替え、`release` を終了の後に動かした変異。変異は `postStop` を `receiveReturns` より先に期待し、実装は受信の戻りの後に `postStop` を記録するので、run の終わりで記録が食い違い、再生が退ける。
-- 負の対照 `register_from_a_callback`：callback の中からの登録を受け付ける変異。実装は拒んで `refused:cbC` を記録するので、再生が退ける。
+- `drive` sends one message to the leaf actor and drives the system through `WeakActorSystem`. The leaf actor's receive invokes `reenterRegister` and `reenterTerminate` in the order they appear between `drive` and `release` in the run (`terminate()` obtains and calls the shared `ActorSystem`). Any `reenterRegister` between `runCallbacks` and `callbacksReturn` is invoked by the first registered callback (which runs last). Steps inside the region and shutdown steps are driven by the system itself, so state is compared before inputs and at the end of the run.
+- Negative control `terminate_at_once_in_the_receive`: Replaces `reenterTerminate` with the pre-fix action and moves `release` after shutdown. The mutant expects `postStop` before `receiveReturns`, while the implementation records `postStop` after `receiveReturns`, so the replay rejects it on log mismatch at the end of the run.
+- Negative control `register_from_a_callback`: Accepts registration inside a callback. The implementation rejects it and records `refused:cbC`, so the replay rejects the mutant.
 
-修正前（#708 の前）の実装では、受信の中の `terminate()` がその場で系を止め、葉の `postStop` が走らないので、正の再生は run の終わりで記録が食い違って落ちる。この PR は製品のコードを変えないので、修正前の形での確かめは負の対照の変異が担う。
+In the pre-fix implementation (before #708), `terminate()` inside `receive` stopped the system immediately without running `postStop` on the leaf actor, causing the positive replay to fail at the end of the run due to log mismatch. Because this PR does not change production code, the negative-control mutants cover the pre-fix check.

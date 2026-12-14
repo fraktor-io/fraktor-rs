@@ -1,47 +1,49 @@
-# 任意の anchor から作る公開の `ActorSelection(anchorRef, path)`（#1306）
+# Public `ActorSelection(anchorRef, path)` from an Arbitrary Anchor (#1306)
 
-- 対象 issue: [#1306](https://github.com/fraktor-io/fraktor-rs/issues/1306)（#1269 から切り出し）
-- 原典: Apache Pekko `v2.0.0`
-- 移すケース: `ActorSelectionSpec.scala` の未移植の6件（send messages directly、send messages with correct sender、drop messages which cannot be delivered、compare equally、print nicely、have a stringly serializable path）。forward to selection は移植済み。
+English | [日本語](./issue-1306-actor-selection-from-anchor.ja.md)
 
-## 1. 原典の根拠
+- Target issue: [#1306](https://github.com/fraktor-io/fraktor-rs/issues/1306) (split out from #1269)
+- Upstream: Apache Pekko `v2.0.0`
+- Cases to port: 6 unported cases in `ActorSelectionSpec.scala` (send messages directly, send messages with correct sender, drop messages which cannot be delivered, compare equally, print nicely, have a stringly serializable path). Forward to selection is already ported.
 
-| 項目 | 原典 | 振る舞い |
+## 1. Upstream basis
+
+| Item | Upstream | Behavior |
 |---|---|---|
-| `ActorSelection.apply(anchorRef, path: String)` | `actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:180` | `path.split("/+")` を要素の版に渡す |
-| `ActorSelection.apply(anchorRef, elements: Iterable[String])` | 同 `:188-201` | 空の要素を捨て、`?` か `*` を含めば `SelectChildPattern`、`..` は `SelectParent`、ほかは `SelectChildName`。`ActorSystem` も `ActorContext` も取らない |
-| `deliverSelection` | 同 `:208-262` | 要素が空なら `anchor.tell`。`..` は `getParent`、子は anchor のセルから引く。ワイルドカードで広がった後の未解決は dead letters に送らない |
-| `InternalActorRef.getParent` | `actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala`（`LocalActorRef.getParent = actorCell.parent`） | 止まったアクターも、自分を作った親を返す。後から同じパスにできた別の世代は返さない |
+| `ActorSelection.apply(anchorRef, path: String)` | `actor/src/main/scala/org/apache/pekko/actor/ActorSelection.scala:180` | Passes `path.split("/+")` to the elements overload. |
+| `ActorSelection.apply(anchorRef, elements: Iterable[String])` | Same `:188-201` | Drops empty elements, maps elements containing `?` or `*` to `SelectChildPattern`, `..` to `SelectParent`, and all others to `SelectChildName`. Takes neither `ActorSystem` nor `ActorContext`. |
+| `deliverSelection` | Same `:208-262` | If elements are empty, calls `anchor.tell`. `..` uses `getParent`, and children are looked up from the anchor's cell. Unresolved paths after wildcard expansion are not sent to dead letters. |
+| `InternalActorRef.getParent` | `actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala` (`LocalActorRef.getParent = actorCell.parent`) | Even a stopped actor returns the parent that created it. It never returns a newer incarnation created later at the same path. |
 
-## 2. 設計
+## 2. Design
 
-### 2.1 公開の口
+### 2.1 Public API
 
-`ActorSelection::from_path(anchor: ActorRef, path: &str)` と `ActorSelection::from_elements(anchor, elements: impl IntoIterator<Item = impl AsRef<str>>)`。`from_path` は `/` で分けて `from_elements` に渡す。空の要素を捨てるので、`/+` で分けたのと同じ要素の列になる。
+`ActorSelection::from_path(anchor: ActorRef, path: &str)` and `ActorSelection::from_elements(anchor, elements: impl IntoIterator<Item = impl AsRef<str>>)`. `from_path` splits on `/` and delegates to `from_elements`. Dropping empty elements produces the same element sequence as splitting on `/+`.
 
-### 2.2 anchor から系の表を引く
+### 2.2 Looking up system tables from the anchor
 
-原典の anchor（`InternalActorRef`）は自分の provider を持つ。fraktor では #1681 が入れた `ActorRef::system_tables()` で、anchor の行き先（mailbox の executor、boundary の gate、dead letters の持ち主、router の head）から系の `SharedTables` を弱参照で引き、`SharedTables::anchored_selection` で選択を作る。系の文字列のパスの選択と同じ作り方なので、boundary・gate・dead letters・木の弱参照は系のものになる。
+In upstream, an anchor (`InternalActorRef`) holds its own provider. In fraktor, `ActorRef::system_tables()` (added in #1681) obtains a weak reference to the system's `SharedTables` from the anchor's target (mailbox executor, boundary gate, dead-letters owner, or router head), and `SharedTables::anchored_selection` constructs the selection. Because this uses the same construction path as string-path selection on the system, the boundary, gate, dead letters, and weak tree reference all belong to that system.
 
-- `ActorRef` にも `SharedTables` にも状態は足さない。選択が持つのは弱参照だけなので、系の寿命を延ばさない。
-- 表が引けないとき（系が終わった、表を持たない参照）は、何もしない boundary と閉じた gate で作る。等価・ハッシュ・表示・`to_serialization_format` は原典どおりに動き、空のパスの送信は anchor に直接届く。
+- No state is added to `ActorRef` or `SharedTables`. The selection holds only weak references, so it never extends system lifetime.
+- When tables cannot be resolved (the system has terminated, or the ref has no tables), the selection is built with a no-op boundary and a closed gate. Equality, hashing, display, and `to_serialization_format` still behave as in upstream, and an empty-path send delivers directly to the anchor.
 
-### 2.3 止まった anchor の `..`
+### 2.3 `..` on a stopped anchor
 
-`ActorTree::parent_of` はパスで親を引くので、止まった anchor の親が作り直されていると、後の世代を返していた。原典の `getParent` は作った親を返し、それが止まっていれば dead letters に行く。参照は作られたときに作った親の鍵（識別子と世代）を持ち（`ActorRef::with_parent`）、`parent_of` はパスで引いた参照がその鍵と一致するときだけ親と認める（#1952）。
+Because `ActorTree::parent_of` previously looked up the parent by path, recreating the parent of a stopped anchor caused `parent_of` to return the newer incarnation. Upstream `getParent` returns the parent that created the actor, and routes to dead letters if that parent has stopped. Each ref now stores the creating parent's key (ID and incarnation) at creation time (`ActorRef::with_parent`), and `parent_of` accepts the ref at the parent path only when it matches that key (#1952).
 
-はじめは識別子の大小（親が子より先に作られる）で判定していたが、識別子はパスの予約より前に割り当てるので、多スレッドで作成と停止が重なるとすり抜けた。#1952 で作った親の鍵との一致に替えた。
+Initially this check compared ID ordering (since a parent is created before its child), but because IDs are allocated before path reservation, concurrent creation and termination across threads could slip past the check. Issue #1952 replaced it with an exact key match against the creating parent.
 
-### 2.4 何もいない anchor
+### 2.4 Empty anchor
 
-`resolve_actor_ref` が何もいないパスに返す空の参照と dead letters は、原典の `EmptyLocalActorRef`（`DeadLetterActorRef` もその子）に当たる。セルを持たないので walk せず、`specialHandle` が選択を DeadLetter にする（Identify なら `ActorIdentity(None)` を返す）。空でないパスの選択は、anchor のパスを受け手にした未解決として dead letters に送る（`ActorRef::is_empty_local`）。
+The empty ref returned by `resolve_actor_ref` for a nonexistent path, along with dead letters, corresponds to upstream `EmptyLocalActorRef` (`DeadLetterActorRef` is its subclass). Because it has no cell, it does not walk the tree; `specialHandle` turns the selection into a `DeadLetter` (or replies `ActorIdentity(None)` for `Identify`). A selection with a non-empty path is sent to dead letters as unresolved with the anchor's path as recipient (`ActorRef::is_empty_local`).
 
-### 2.5 セルを持たない参照
+### 2.5 Cell-less references
 
-セルを持たない参照（ask の返信アドレス、function reference）を anchor にした、または途中でそれに当たった空でないパスの選択は、原典の `deliverSelection` の `case _` どおり、残りの要素を付けた `ActorSelectionMessage` をその参照に渡す（#1919。`ActorRef::has_cell` で分ける）。仕様は `crates/fraktor-actor/specs/selection_cellless_anchor.qnt`、再生は `selection_cellless_anchor_mbt_test.rs`。scatter-gather の router が選ぶ routee は、原典では参照でなく routee（`ScatterGatherFirstCompletedRoutees`）なので、`Routee::Custom` として渡し、選択の起点にはならない（#2033）。
+When a cell-less reference (such as an ask reply address or function reference) is used as the anchor, or encountered mid-path during a non-empty selection, the remaining elements are wrapped in an `ActorSelectionMessage` and delivered to that reference, matching the `case _` branch in upstream `deliverSelection` (#1919; distinguished by `ActorRef::has_cell`). The Quint spec is `crates/fraktor-actor/specs/selection_cellless_anchor.qnt` and the replay is `selection_cellless_anchor_mbt_test.rs`. Because routees chosen by a scatter-gather router are upstream routees (`ScatterGatherFirstCompletedRoutees`) rather than actor refs, they are passed as `Routee::Custom` and do not act as selection anchors (#2033).
 
-## 3. 試験と仕様
+## 3. Tests and specs
 
-- 原典のケース: `crates/fraktor-actor/tests/actor_selection_spec.rs` の6件。
-- 単体: `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection_test.rs`（`/` の正規化、系が落ちた後、guardian と弱参照から戻した参照、止まった anchor、作り直された親、router の head）。
-- 仕様: `crates/fraktor-actor/specs/selection_incarnation.qnt` に `makeSelectionFromRef`・`sendDirect`・`sendToParent` と負の対照 `bugSendToParent` を足した。再生は `selection_incarnation_mbt_test.rs`。
+- Upstream cases: 6 cases in `crates/fraktor-actor/tests/actor_selection_spec.rs`.
+- Unit tests: `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection_test.rs` (`/` normalization, post-shutdown system, guardian and refs upgraded from weak refs, stopped anchor, recreated parent, router head).
+- Spec: Added `makeSelectionFromRef`, `sendDirect`, `sendToParent`, and negative control `bugSendToParent` to `crates/fraktor-actor/specs/selection_incarnation.qnt`. Replay is in `selection_incarnation_mbt_test.rs`.
