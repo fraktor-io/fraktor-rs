@@ -55,7 +55,7 @@ use crate::kernel::{
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory},
-  tests::{assert_rejects_mutants, pick_value, run_mbt, TraceMutant},
+  tests::{assert_rejects_mutants_with_start, pick_value, run_mbt, TraceMutant},
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -457,10 +457,9 @@ fn bounded_push_wait_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn bounded_push_wait_rejects_each_mutant() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_with_start(
     "bounded_push_wait_matches_quint_spec",
     SPEC,
-    None,
     (SEED, SAMPLES, STEPS),
     &[
       // A woken sender offers again without looking at the closed bit.
@@ -492,6 +491,7 @@ fn bounded_push_wait_rejects_each_mutant() {
         differs: |model: &PushWaitState, rust: &PushWaitState| model.dead != rust.dead,
       },
     ],
+    |step| matches!(step.action_taken.as_str(), "init" | "step"),
     PushWaitDriver::default,
   );
 }

@@ -82,7 +82,7 @@ use crate::kernel::{
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
-  tests::{assert_rejects_mutants, finishes_within, pick_value, run_mbt, TraceMutant},
+  tests::{assert_rejects_mutants_with_start, finishes_within, pick_value, run_mbt, TraceMutant},
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -661,10 +661,9 @@ type Mutant = TraceMutant<'static, SchedulingState>;
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_scheduling_mbt_rejects_each_mutant() {
   finishes_within(dilated(DEADLINE), "the mutants of mailbox_scheduling", || {
-    assert_rejects_mutants(
+    assert_rejects_mutants_with_start(
       "mailbox_scheduling",
       SPEC,
-      None,
       (SEED, SAMPLES, STEPS),
       &[
         // A fetch_or that also submits when the scheduled bit was already set.
@@ -734,6 +733,7 @@ fn mailbox_scheduling_mbt_rejects_each_mutant() {
           differs: |model, rust| model.cell != rust.cell,
         },
       ],
+      |step| matches!(step.action_taken.as_str(), "init" | "step"),
       SchedulingDriver::default,
     );
   });

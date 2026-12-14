@@ -48,7 +48,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::super::{super::report, WatchHandle};
-use crate::tests::{assert_rejected_as_named, run_mbt, Mutant};
+use crate::tests::{assert_rejected_as_named_with_start, run_mbt, Mutant};
 
 use std::thread;
 const SPEC: &str = "specs/watch_handle.qnt";
@@ -252,10 +252,11 @@ fn watch_handle_matches_quint_spec() {
 fn rust_rejects_traces_whose_cancel_overrides_the_outcome() {
   let mutant = Mutant::new("cancel_overrides", SPEC, "outcome' = decide(outcome, Cancelled),", "outcome' = Cancelled,");
   // The real cancel keeps a decided outcome (#979).
-  assert_rejected_as_named(
+  assert_rejected_as_named_with_start(
     "watch_handle_cancel_overrides",
     WatchHandleDriver::default(),
     |model, rust| model.outcome != rust.outcome,
+    |step| matches!(step.action_taken.as_str(), "init" | "step"),
     |observed| run_mbt("watch_handle_cancel_overrides", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );
 }

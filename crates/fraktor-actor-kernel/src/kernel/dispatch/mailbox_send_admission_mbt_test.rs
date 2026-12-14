@@ -61,7 +61,7 @@ use crate::kernel::{
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},
-  tests::{assert_rejects_mutants_at, dilated, finishes_within, pick_value, run_mbt, TraceMutant},
+  tests::{assert_rejects_mutants_at_with_start, dilated, finishes_within, pick_value, run_mbt, TraceMutant},
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -363,10 +363,9 @@ type Mutant = TraceMutant<'static, AdmissionState>;
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn mailbox_send_admission_mbt_rejects_each_mutant() {
   finishes_within(dilated(DEADLINE), "the mutants of mailbox_send_admission", || {
-    assert_rejects_mutants_at(
+    assert_rejects_mutants_at_with_start(
       "mailbox_send_admission",
       SPEC,
-      None,
       (SEED, SAMPLES, STEPS),
       &[
         // A close that drains while an admitted sender is still on its way to
@@ -423,6 +422,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
           "rescheduleRun",
         ),
       ],
+      |step| matches!(step.action_taken.as_str(), "init" | "step"),
       AdmissionDriver::default,
     );
   });

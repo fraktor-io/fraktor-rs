@@ -79,7 +79,7 @@ use crate::kernel::{
   executor::ShardBoundary,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt, ChannelBoundary},
+  tests::{assert_all_rejected, pick_bool, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
 };
 
 use std::io;
@@ -328,9 +328,14 @@ fn assert_rust_rejects(step: &str, differs: fn(&EventStreamInitState, &EventStre
       seed: String::from(SEED),
     },
   };
-  assert_all_rejected([rejected_as_named(step, EventStreamInitDriver::default(), None, differs, |observed| {
-    run_test(observed, config)
-  })]);
+  assert_all_rejected([rejected_as_named_with_start(
+    step,
+    EventStreamInitDriver::default(),
+    None,
+    differs,
+    |step| step.nondet_picks.get("b").is_some(),
+    |observed| run_test(observed, config),
+  )]);
 }
 
 #[test]

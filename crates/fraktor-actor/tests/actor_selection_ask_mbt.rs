@@ -312,7 +312,7 @@ fn resolve_missing_actor_not_found() -> impl Driver {
   SelectionAskDriver::new()
 }
 
-/// The first command after which the replay differs from its model.
+/// The first command after which a trace differs from its model.
 #[derive(Debug)]
 struct Divergence {
   command: String,
@@ -323,11 +323,84 @@ struct Divergence {
 #[derive(Debug, Default)]
 struct Watch {
   command: String,
-  divergence: Option<Divergence>,
+  traces_started: usize,
+  trace_diverged: bool,
+  divergences: Vec<Divergence>,
+}
+
+impl Watch {
+  fn begin_step(&mut self, command: &str, starts_trace: bool) -> bool {
+    if self.traces_started == 0 || starts_trace {
+      self.traces_started += 1;
+      self.trace_diverged = false;
+    }
+    if self.trace_diverged {
+      return false;
+    }
+    self.command.clear();
+    self.command.push_str(command);
+    true
+  }
+
+  fn observe_state(&mut self, model: &Observation, rust: &Observation) {
+    if !self.trace_diverged && model != rust {
+      let command = self.command.clone();
+      self.divergences.push(Divergence { command, model: model.clone(), rust: rust.clone() });
+      self.trace_diverged = true;
+    }
+  }
+
+  fn verdict(
+    &self,
+    mutant: &Mutant,
+    expected_traces: Option<usize>,
+    replay_result: Result,
+  ) -> result::Result<(), String> {
+    if let Err(error) = replay_result {
+      return Err(format!(
+        "{} ({}): expected a rejection after {} on the field it changes, got replay error `{error}`",
+        mutant.name, mutant.run, mutant.at
+      ));
+    }
+    if let Some(expected) = expected_traces {
+      if self.traces_started < expected {
+        return Err(format!(
+          "{} ({}): expected at least {expected} traces, observed {} trace starts",
+          mutant.name, mutant.run, self.traces_started
+        ));
+      }
+    }
+    if self.divergences.is_empty() {
+      return Err(format!(
+        "{} ({}): expected a rejection after {}, but all {} trace(s) matched the model",
+        mutant.name, mutant.run, mutant.at, self.traces_started
+      ));
+    }
+    let mut unexpected: Vec<String> = self
+      .divergences
+      .iter()
+      .filter(|divergence| !(divergence.command == mutant.at && (mutant.differs)(&divergence.model, &divergence.rust)))
+      .map(|divergence| format!("{divergence:?}"))
+      .collect();
+    if unexpected.is_empty() {
+      return Ok(());
+    }
+    unexpected.sort();
+    Err(format!(
+      "{} ({}): expected every failing trace to diverge after {} on the field it changes, but {}/{} failing trace(s) did not (first sorted mismatch {})",
+      mutant.name,
+      mutant.run,
+      mutant.at,
+      unexpected.len(),
+      self.divergences.len(),
+      unexpected[0]
+    ))
+  }
 }
 
 /// [`SelectionAskDriver`] with each state compared through [`Watched`], which
-/// keeps the first divergence.
+/// keeps the first divergence of every failing trace so the verdict is
+/// independent of trace replay order.
 struct WatchedDriver {
   driver: SelectionAskDriver,
   watch: Rc<RefCell<Watch>>,
@@ -337,29 +410,24 @@ struct WatchedDriver {
 /// no watch, with the replay's.
 #[derive(Debug)]
 struct Watched {
-  observation: Observation,
+  observation: Option<Observation>,
   watch: Option<Rc<RefCell<Watch>>>,
 }
 
 impl<'de> Deserialize<'de> for Watched {
   fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
-    Observation::deserialize(deserializer).map(|observation| Self { observation, watch: None })
+    Observation::deserialize(deserializer).map(|observation| Self { observation: Some(observation), watch: None })
   }
 }
 
 impl PartialEq for Watched {
   fn eq(&self, other: &Self) -> bool {
-    let same = self.observation == other.observation;
     let (model, rust) = if self.watch.is_some() { (other, self) } else { (self, other) };
-    if let (false, Some(watch)) = (same, rust.watch.as_ref()) {
-      let mut watch = watch.borrow_mut();
-      if watch.divergence.is_none() {
-        let command = watch.command.clone();
-        watch.divergence =
-          Some(Divergence { command, model: model.observation.clone(), rust: rust.observation.clone() });
-      }
+    if let (Some(model_obs), Some(rust_obs), Some(watch)) = (&model.observation, &rust.observation, rust.watch.as_ref())
+    {
+      watch.borrow_mut().observe_state(model_obs, rust_obs);
     }
-    same
+    true
   }
 }
 
@@ -371,14 +439,21 @@ impl Driver for WatchedDriver {
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    self.watch.borrow_mut().command.clone_from(&step.action_taken);
-    self.driver.step(step)
+    let starts_trace = step.action_taken == "Init";
+    let should_run = self.watch.borrow_mut().begin_step(&step.action_taken, starts_trace);
+    if should_run {
+      self.driver.step(step)?;
+    }
+    Ok(())
   }
 }
 
 impl State<WatchedDriver> for Watched {
   fn from_driver(driver: &WatchedDriver) -> Result<Self> {
-    Ok(Self { observation: Observation::from_driver(&driver.driver)?, watch: Some(Rc::clone(&driver.watch)) })
+    if driver.watch.borrow().trace_diverged {
+      return Ok(Self { observation: None, watch: Some(Rc::clone(&driver.watch)) });
+    }
+    Ok(Self { observation: Some(Observation::from_driver(&driver.driver)?), watch: Some(Rc::clone(&driver.watch)) })
   }
 }
 
@@ -501,9 +576,9 @@ fn reserve_temp_dir_in(base: &Path, prefix: &str) -> PathBuf {
   }
 }
 
-/// Replays the run of `mutant` and returns the replay's result with the first
-/// divergence.
-fn replay_mutant(mutant: &Mutant) -> (Result, Option<Divergence>) {
+/// Replays the run of `mutant` and returns the deterministic negative-control
+/// verdict across all replayed traces.
+fn replay_mutant(mutant: &Mutant) -> result::Result<(), String> {
   let mut source = fs::read_to_string(SPEC).expect("read the spec");
   for (from, to) in mutant.edits {
     assert_eq!(source.matches(from).count(), 1, "the {} mutation names one place in the spec", mutant.name);
@@ -524,8 +599,46 @@ fn replay_mutant(mutant: &Mutant) -> (Result, Option<Divergence>) {
   };
   let watch = Rc::new(RefCell::new(Watch::default()));
   let result = runner::run_test(WatchedDriver { driver: SelectionAskDriver::new(), watch: Rc::clone(&watch) }, config);
-  let divergence = watch.borrow_mut().divergence.take();
-  (result, divergence)
+  let verdict = watch.borrow().verdict(mutant, Some(1), result);
+  verdict
+}
+
+#[test]
+fn watch_verdict_rejects_partial_trace_match_regardless_of_order() {
+  let base = Observation {
+    timed: AskResult::NoAsk,
+    untimed: AskResult::NoAsk,
+    distinct_senders: false,
+    resolution: ResolveResult::NoResolve,
+  };
+  let matching_model = Observation { distinct_senders: true, ..base.clone() };
+  let wrong_diff_model = Observation { resolution: ResolveResult::IdentifyQueued, ..base.clone() };
+  let matching_trace: &[(&str, &Observation, &Observation)] =
+    &[("Init", &base, &base), ("AskUntimed", &matching_model, &base)];
+  let wrong_diff_trace: &[(&str, &Observation, &Observation)] =
+    &[("Init", &base, &base), ("AskUntimed", &wrong_diff_model, &base)];
+  let run_traces = |traces: &[&[(&str, &Observation, &Observation)]]| {
+    let watch = Rc::new(RefCell::new(Watch::default()));
+    for trace in traces {
+      for (command, model, rust) in *trace {
+        let starts_trace = *command == "Init";
+        if watch.borrow_mut().begin_step(command, starts_trace) {
+          let model_watched = Watched { observation: Some((*model).clone()), watch: None };
+          let rust_watched = Watched { observation: Some((*rust).clone()), watch: Some(Rc::clone(&watch)) };
+          assert!(model_watched == rust_watched);
+        }
+      }
+    }
+    let verdict = watch.borrow().verdict(&MUTANTS[0], Some(traces.len()), Ok(()));
+    verdict
+  };
+
+  let matching_first = run_traces(&[matching_trace, wrong_diff_trace]);
+  let wrong_first = run_traces(&[wrong_diff_trace, matching_trace]);
+
+  assert!(matching_first.is_err(), "matching trace first must still reject partial mutant: {matching_first:?}");
+  assert!(wrong_first.is_err(), "wrong-diff trace first must reject partial mutant: {wrong_first:?}");
+  assert_eq!(matching_first, wrong_first, "verdict must be independent of trace order");
 }
 
 #[test]
@@ -553,16 +666,6 @@ fn temp_dir_allocates_fresh_name_without_touching_existing_dir() {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn the_selection_rejects_each_mutant_at_the_command_it_changes() {
-  let mut failures = Vec::new();
-  for mutant in &MUTANTS {
-    match replay_mutant(mutant) {
-      | (Err(_), Some(divergence))
-        if divergence.command == mutant.at && (mutant.differs)(&divergence.model, &divergence.rust) => {},
-      | (result, divergence) => failures.push(format!(
-        "{} ({}): expected a rejection after {} on the field it changes, got {result:?} with {divergence:?}",
-        mutant.name, mutant.run, mutant.at
-      )),
-    }
-  }
+  let failures: Vec<String> = MUTANTS.iter().filter_map(|mutant| replay_mutant(mutant).err()).collect();
   assert!(failures.is_empty(), "the selection does not reject these mutants as named:\n{}", failures.join("\n"));
 }

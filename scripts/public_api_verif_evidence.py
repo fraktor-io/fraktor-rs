@@ -38,7 +38,7 @@ PANIC_CHECK = re.compile(r"\b(?:assert\w*!|prop_assert\w*!|panic!|unreachable!)"
 FAILURE_RETURN = re.compile(r"\bbail!|\?\s*;|\breturn\s+Err\s*\(")
 RESULT_USED = re.compile(r"\s*(?:\?|\.\s*(?:unwrap|expect)\s*\()")
 CONNECT_TRACE = re.compile(
-    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_run_mutants)\b"
+    r"\b(?:run_mbt|run_mbt_with_step|replay_mbt|assert_rejects_mutants|assert_rejects_mutants_at|assert_rejects_mutants_at_with_start|assert_rejects_mutants_with_start|assert_rejects_run_mutants)\b"
 )
 QUOTED_PATH = re.compile(r'"([^"\n]+\.qnt)"')
 RUST_CONST_STR = re.compile(

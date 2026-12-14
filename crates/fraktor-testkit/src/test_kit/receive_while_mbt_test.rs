@@ -45,7 +45,7 @@ use serde::Deserialize;
 use crate::{
   test_kit::{ReceiveWhile, TestProbe},
   test_kit_extension::TestKitSettings,
-  tests::{assert_rejected_as_named, assert_rejects_mutants, pick, run_mbt, MbtMutant, Mutant},
+  tests::{assert_rejected_as_named_with_start, assert_rejects_mutants_with_start, pick, run_mbt, MbtMutant, Mutant},
 };
 
 const SPEC: &str = "specs/receive_while.qnt";
@@ -267,10 +267,11 @@ fn rust_rejects_traces_that_take_one_message_past_the_limit() {
   );
   // The real call stops at its limit: it ends there, picks no message past
   // it, and keeps the last message it saw (#979).
-  assert_rejected_as_named(
+  assert_rejected_as_named_with_start(
     "receive_while_past_limit",
     ReceiveWhileDriver::default(),
     |model, rust| (model.done, &model.picked, model.last) != (rust.done, &rust.picked, rust.last),
+    |step| step.nondet_picks.get("l").is_some(),
     |observed| run_mbt("receive_while_past_limit", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );
 }
@@ -278,11 +279,9 @@ fn rust_rejects_traces_that_take_one_message_past_the_limit() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_fish_leaving_non_matching_message_in_queue() {
-  assert_rejects_mutants::<ReceiveWhileDriver>(
+  assert_rejects_mutants_with_start::<ReceiveWhileDriver>(
     SPEC,
-    SEED,
-    SAMPLES,
-    STEPS,
+    (SEED, SAMPLES, STEPS),
     &[MbtMutant {
       name: "receive_while_fish_keeps_non_matching",
       from: "action fishMatch = fishMatchWithRetainedDiscards(false)",
@@ -290,17 +289,16 @@ fn rust_rejects_fish_leaving_non_matching_message_in_queue() {
       at: "fishMatch",
       differs: |model, rust| model.queue.len() > rust.queue.len(),
     }],
+    |step| step.nondet_picks.get("l").is_some(),
   );
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_expect_no_message_leaving_unexpected_message_queued() {
-  assert_rejects_mutants::<ReceiveWhileDriver>(
+  assert_rejects_mutants_with_start::<ReceiveWhileDriver>(
     SPEC,
-    SEED,
-    SAMPLES,
-    STEPS,
+    (SEED, SAMPLES, STEPS),
     &[MbtMutant {
       name: "receive_while_expect_no_message_keeps_head",
       from: "action expectNoMessageFail = expectNoMessageFailWithRetainedHead(false)",
@@ -308,5 +306,6 @@ fn rust_rejects_expect_no_message_leaving_unexpected_message_queued() {
       at: "expectNoMessageFail",
       differs: |model, rust| model.queue.len() == rust.queue.len() + 1,
     }],
+    |step| step.nondet_picks.get("l").is_some(),
   );
 }

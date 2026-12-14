@@ -41,6 +41,8 @@ MBT_HELPERS = {
     "replay_mbt",
     "assert_rejects_mutants",
     "assert_rejects_mutants_at",
+    "assert_rejects_mutants_at_with_start",
+    "assert_rejects_mutants_with_start",
     "assert_rejects_run_mutants",
 }
 INCLUDE_MACROS = {"include_str", "include_bytes"}

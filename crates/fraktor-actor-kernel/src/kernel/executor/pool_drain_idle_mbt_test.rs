@@ -51,7 +51,7 @@ use super::ChannelBoundary;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::executor::executor_value::{Executor, InRunGuard};
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{assert_rejects_mutants, dilated, run_mbt, TraceMutant};
+use crate::kernel::tests::{assert_rejects_mutants_with_start, dilated, run_mbt, TraceMutant};
 
 use std::io;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -425,10 +425,9 @@ fn ignore_moving_differs(model: &PoolDrainIdleState, rust: &PoolDrainIdleState) 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn pool_drain_idle_rejects_each_mutant() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_with_start(
     stringify!(pool_drain_idle_matches_quint_spec),
     SPEC,
-    None,
     (SEED, SAMPLES, STEPS),
     &[
       Mutant {
@@ -456,6 +455,12 @@ fn pool_drain_idle_rejects_each_mutant() {
         differs: ignore_moving_differs,
       },
     ],
+    |step| {
+      matches!(
+        step.action_taken.as_str(),
+        "init" | "initWith" | "initIgnoreInFlight" | "initIgnoreDeferred" | "initIgnoreEpoch" | "initIgnoreMoving"
+      )
+    },
     PoolDrainIdleDriver::default,
   );
 }

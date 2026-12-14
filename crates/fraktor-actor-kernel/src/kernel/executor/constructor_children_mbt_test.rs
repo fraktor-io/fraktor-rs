@@ -27,7 +27,7 @@ use crate::kernel::{
   actor::{Actor, ActorContext, ActorCreationError, Props},
   message::Message,
   sync::Arc,
-  tests::{assert_rejects_mutants, pick_bool, run_mbt, ChannelBoundary, TraceMutant, UnwindCatcher},
+  tests::{assert_rejects_mutants_with_start, pick_bool, run_mbt, ChannelBoundary, TraceMutant, UnwindCatcher},
 };
 
 use crate::kernel::actor::supervision::ActorError;
@@ -254,10 +254,9 @@ type Mutant = TraceMutant<'static, ModelState>;
 #[test]
 #[ignore = "requires the Quint CLI"]
 fn constructor_children_rejects_each_mutant() {
-  assert_rejects_mutants(
+  assert_rejects_mutants_with_start(
     "constructor_children",
     "../../crates/fraktor-actor/specs/constructor_children.qnt",
-    None,
     ("0x487", 64, 8),
     &[
       // The parent's constructor cannot create its first child. Every start
@@ -287,6 +286,7 @@ fn constructor_children_rejects_each_mutant() {
         differs: |model, rust| model.obs.lifecycle != rust.obs.lifecycle,
       },
     ],
+    |step| matches!(step.action_taken.as_str(), "init" | "step"),
     Replay::new,
   );
 }
