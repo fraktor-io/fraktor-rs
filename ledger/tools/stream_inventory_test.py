@@ -68,7 +68,7 @@ class TripleQuoteSpec extends StreamSpec {
         self.assertEqual(info["legacy_case_count"], 2)
         self.assertTrue(info["legacy_verified"])
 
-    def test_2_should_block_counted_but_legacy_unverified(self) -> None:
+    def test_2_should_block_counted_and_legacy_verified(self) -> None:
         src = """
 class TypedStreamSpec extends AnyWordSpec {
   "ActorFlow" should {
@@ -86,8 +86,10 @@ class TypedStreamSpec extends AnyWordSpec {
         self.assertEqual(
             info["cases"], ["ActorFlow should :: ask a typed actor", "ActorFlow should :: fail on timeout"]
         )
-        self.assertFalse(info["legacy_accounted"])
-        self.assertFalse(info["legacy_verified"])
+        # Since #141, ledger_scala_cases parses should headings directly.
+        self.assertTrue(info["legacy_accounted"])
+        self.assertEqual(info["legacy_case_count"], 2)
+        self.assertTrue(info["legacy_verified"])
 
     def test_3_in_expr_and_pending_counted_but_legacy_unverified(self) -> None:
         src = """

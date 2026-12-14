@@ -1,54 +1,56 @@
-# DGX Spark 運用ルール（新）
+# DGX Spark Operational Rules
 
-オーナー指示（2026-11-12）で新設。Spark の利用に関する従来ルール（同時実行の上限など、暫定として置かれていたもの）は本ルールに置き換える。
+English | [日本語](spark-operation-rules.ja.md)
 
-## 1. 基本姿勢
+Established by owner directive (2026-11-12). Replaces earlier provisional rules on Spark usage (such as per-line concurrency caps).
 
-- Spark（DGX Spark x4、DeepSeek V4.1 Flash、vLLM）は「空いているのが普通」ではなく「ある程度使われているのが普通」の設備として扱う。待機水準（4台合計 約157W、消費電力ベース）が続く状態は、使えていない状態とみなす。
-- 稼働率は sparkDash（http://10.0.1.30:5555）と Grafana（同 3000）で見える。横断の朝サマリに稼働の1行を入れる。形式は「Spark: 現在 ○○W / 24h出力 ○○万トークン（24h電力量 ○.○kWh）」とし、出典は sparkDash の `/api/fleet-energy`（`currentWatts30s`、`outputTokens24h`、`energy24hKwh`）。この API は LAN 専用なので、取得は Mac mini 経由（SSH で mini 上から curl）で行う。初出は 2026-11-12 夜の本スレッド引き継ぎ分（下記 §5）。
+## 1. Baseline Stance
 
-## 2. 役割分担（控えではなく分担）
+- Treat Spark (DGX Spark x4, DeepSeek V4.1 Flash, vLLM) as infrastructure that should normally be active, not idle. Sustained idle power draw (~157 W across 4 nodes) counts as underutilization.
+- Utilization is visible in sparkDash (`http://10.0.1.30:5555`) and Grafana (port 3000). Include one utilization line in the cross-cutting morning summary (`Spark: current XX W / 24h output XXM tokens (24h energy X.X kWh)`), sourced from sparkDash `/api/fleet-energy` (`currentWatts30s`, `outputTokens24h`, `energy24hKwh`). Because this API is LAN-only, fetch it via SSH + `curl` through the Mac mini (first introduced in the 2026-11-12 evening handoff; see §5).
 
-- 手順が固定できる作業（実装、検証、読み取り、量のある処理、事前分解した在庫の実行）は、既定で Spark 側（DeepSeek）へ寄せる。
-- 判断・設計・契約（contract）にあたる仕事は強いクラウドモデル側に置く。これは使用量の抑制ではなく、品質のための分担である。
-- クラウド側の枠（rate limit）が詰まった時間帯は、Spark 側の在庫実行でラインを止めない。
+## 2. Division of Labor (Primary Split, Not Fallback)
 
-## 3. 同時実行（全体予算と水位計）
+- Route procedural, repeatable tasks (implementation, verification, code reading, high-volume processing, executing pre-decomposed backlogs) to Spark (DeepSeek) by default.
+- Reserve strong cloud models for judgment, design, and contract work. This split is for quality, not merely quota savings.
+- When cloud rate limits tighten, keep lines moving by executing Spark-side backlog items.
 
-オーナー決定（2026-11-12 夜）で改定。従来の「目安は並行8」は、ラインごとの目安としては廃止する。
+## 3. Concurrency (Global Budget and Water-Level Gauge)
 
-### 3-1. 全体予算 16
+Revised by owner decision (2026-11-12 evening). The earlier per-line "target concurrency 8" guideline is retired.
 
-- 同時実行の予算は **DGX 全体で 16** とする。これはラインごとの権利ではない。coordinator は6ライン（fraktor、corporate-site、modern-ddd-book、ddd-principles、ESA、PPD）あり、各ラインが「8」を自分の権利として解釈すると最大48になり、実測の裏付け（単独で並行16まで）を超えるため、予算は横断側（DGX Spark 運用スレッド）で一元管理する。
-- 各ラインは予算16の内側で自由に使う。委任のたびの申告・許可取りはしない。ライン単独で8を超えても、全体が予算の内側なら問題ない。
-- 実行の同時性はサーバ側でも固定されている：本番 vLLM は `--max-num-seqs 16` で起動している（2026-11-12、spark1 のプロセス引数で実物確認）。つまり同時に実行されるリクエストは誰が何件投げても16を超えず、予算超過は「実行」ではなく vLLM 内部の**待ち行列**として現れる。制御できないのは行列の長さと順序（ライン間の優先度は無い）であり、被害は計算資源の奪い合いではなく応答遅延の膨らみとして出る。予算16を変更する場合は、この起動引数の変更と vLLM 再起動がセットになる（ルールの文面だけでは変わらない）。
-- 根拠は §5 の実測：短い入出力では並行8まで線形（遅延悪化なし）、長い入力でも並行16まで合計 tok/s は伸び続け、1件あたりの速度に大きな低下は無かった。急な膝は16までには無い。逆に短い入出力の並行16〜32では1件あたりの速度が半分ほどに落ち始めるため、当面の予算は16に置く。
-- 予算を変えたくなったら、文章で議論せず実測して決める（並行数を振って合計スループットと1件あたり速度を見る）。実測結果は §5 に追記し、予算の変更は横断側から全 coordinator へ再配布する。
+### 3-1. Global Budget: 16
 
-### 3-2. 見張りはリースではなく水位計
+- The concurrency budget is **16 across the entire DGX fleet**, not a per-line entitlement. With 6 coordinator lines (`fraktor`, `corporate-site`, `modern-ddd-book`, `ddd-principles`, `ESA`, `PPD`), treating "8" as a per-line right would allow up to 48 concurrent jobs—well above the measured capacity of 16. The budget is managed centrally in the cross-cutting DGX Spark ops thread.
+- Each line uses capacity freely within the global budget of 16 without per-dispatch declarations or approvals. A single line may exceed 8 as long as fleet-wide concurrency stays within 16.
+- Server-side concurrency is also capped: production vLLM runs with `--max-num-seqs 16` (verified 2026-11-12 on `spark1` process args). Excess requests queue inside vLLM rather than running concurrently; impact manifests as increased latency rather than compute contention, with no cross-line priority. Changing the budget from 16 requires changing this launch flag and restarting vLLM.
+- Empirical basis (§5): short I/O scales linearly up to 8 with no latency degradation; long inputs scale aggregate tok/s up to 16 with minimal per-request slowdown and no sharp knee up to 16. Short I/O at concurrency 16–32 roughly halves per-request speed, so the budget is set to 16 for now.
+- Adjust the budget only via measurement (sweeping concurrency and inspecting total and per-request throughput), recording results in §5 and redistributing the updated budget to all coordinators.
 
-- 予約・貸し出し台帳（リース）は作らない。見張りは「実態」を1か所で読む水位計だけにする。数えるのはラインの申告ではなく、vLLM 自身のメトリクスと sparkDash の実績値である。
-- 読み先（2026-11-12 確立）：
-  - vLLM `/metrics`：Muse VM から Tailscale トンネルプロキシ（`HTTPS_PROXY` のポートを 3130 に変えたもの）経由で `http://100.121.40.66:8000/metrics` を読む。既定の egress プロキシ（3128）経由だと Empty reply になり読めない（これが「tailnet 経由で読めなかった」件の原因）。使う指標は `vllm:num_requests_running`（実行中）、`vllm:num_requests_waiting`（待ち）、`vllm:generation_tokens_total`（差分から生成 tok/s を算出）、`vllm:kv_cache_usage_perc`。
-  - sparkDash API（`/api/fleet-energy` 等）：LAN 専用のため Mac mini 経由（SSH で mini 上から curl）でのみ読む。電力と24hトークンの出典はこちら。
-- 見張りの実装はフック `dgx-spark-watch`（120秒間隔、本スレッド宛て）。次が**持続したときだけ**起こす（瞬間値では起こさない）：
-  - 待ちリクエスト（`num_requests_waiting` > 0）が3回連続
-  - 飽和（実行中が上限16に張り付き、かつ待ち行列がある）が3回連続 ※実行中は `--max-num-seqs 16` で固定され16を超えないため、「16超え」ではなく飽和＋行列で見る（2026-11-12 に見張り条件を修正）
-  - 実行中8以上で、1件あたり生成速度が 10 tok/s 未満で3回連続
-  - エンドポイント到達不能が5回連続
-- 劣化が続いたと知らせが来たら、対応はライン側の間引き（同時委任を減らす、在庫実行を後ろにずらす）で行う。見張り側で自動で止めたり順番待ちさせたりはしない。調停もしない。
-- 旧プロファイルや指示書に残る「同時2まで」「目安は並行8（ラインごと）」等の記述は、本ルールが優先し、理由に使わない。各 coordinator は自分の指示書・プロファイル側の該当記述を本ルールに合わせて直す。
+### 3-2. Gauge-Based Monitoring (No Leases)
 
-## 4. 見回り・掃除
+- Do not build a reservation/lease ledger. Monitor actual load at a single gauge using vLLM metrics and sparkDash telemetry rather than line self-reports.
+- Metric endpoints (established 2026-11-12):
+  - vLLM `/metrics`: read `http://100.121.40.66:8000/metrics` from the Muse VM via the Tailscale tunnel proxy (`HTTPS_PROXY` port 3130; default egress proxy port 3128 returns an empty reply). Track `vllm:num_requests_running`, `vllm:num_requests_waiting`, `vllm:generation_tokens_total` (delta for generation tok/s), and `vllm:kv_cache_usage_perc`.
+  - sparkDash API (`/api/fleet-energy`, etc.): LAN-only, read via SSH + `curl` on the Mac mini for power and 24h token counts.
+- Monitoring hook `dgx-spark-watch` (120 s interval, reporting to this thread) alerts **only on sustained conditions**, never single-sample spikes:
+  - `num_requests_waiting > 0` for 3 consecutive checks
+  - Saturation (`num_requests_running == 16` with a non-empty queue) for 3 consecutive checks (adjusted 2026-11-12 because `--max-num-seqs 16` caps running count at 16)
+  - `num_requests_running >= 8` with per-request generation speed `< 10 tok/s` for 3 consecutive checks
+  - Endpoint unreachable for 5 consecutive checks
+- When sustained degradation is reported, lines throttle voluntarily (reducing concurrent dispatches or deferring backlog work). The monitor never auto-stops, queues, or arbitrates.
+- These rules supersede older limits ("max 2 concurrent", "target 8 per line") in legacy profiles or prompts; coordinators should update their instructions accordingly.
 
-- 見回り（patrol）とゴミ掃除（garbage-sweep.md）は Spark 側で回す。クラウド枠を使わない。
-- coordinator は、Spark で回せる定型処理（棚卸し、状態確認、掃除）を見つけたらクラウド側に置かず Spark 側へ移す。
+## 4. Patrols and Cleanup
 
-## 5. 実測の記録
+- Run patrol and cleanup (`garbage-sweep.md`) jobs on Spark, not cloud quota.
+- Move any repeatable inventory, status-check, or cleanup routine to Spark rather than cloud models.
 
-- 2026-11-12：並行 1/4/8 で 41 / 167 / 369 tok/s（出力 約220トークン、遅延中央値 4.5 / 4.4 / 4.2 秒）。同時実行で遅延は悪化しない。
-- 2026-11-12 追加実測（短い入出力、出力 約220トークン）：並行16で合計 152 tok/s・1件あたり 19 tok/s、並行32（実リクエスト16）で合計 226 tok/s・1件あたり 23 tok/s。合計はまだ伸びるが、1件あたりは並行8時点（約46 tok/s 相当）から半分ほどに低下する。
-- 2026-11-12 追加実測（長い入力 727トークン＋出力 約500トークン）：並行1で合計 20 tok/s、8で 136 tok/s、16で 179 tok/s と16まで合計は伸び、1件あたりは 18→17→22 tok/s で大きな低下なし。急な膝は16までには無い。
-- 2026-11-12 21:25 時点の稼働：4台合計 約157W（待機水準）、直近24時間の出力 約281万トークン。
-- 2026-11-12 21:42 時点の稼働（sparkDash `/api/fleet-energy`、mini 経由）：現在 254W（作業中水準）、直近24時間の出力 2,828,094 トークン（約283万）、24h電力量 4.43 kWh。同日同時刻の vLLM メトリクス：実行中 2、待ち 0、KV キャッシュ使用率 約1.6%。
-- 2026-11-12：vLLM `/metrics` の読み方を確立。Muse VM からは Tailscale トンネルプロキシ（ポート3130）経由で `http://100.121.40.66:8000/metrics` が読める（86KB、Prometheus 形式）。既定 egress プロキシ（3128）経由は Empty reply で、これが従来読めなかった原因。
+## 5. Measurement Log
+
+- 2026-11-12: Concurrency 1 / 4 / 8 achieved 41 / 167 / 369 tok/s (~220 output tokens, median latency 4.5 / 4.4 / 4.2 s); no latency degradation with concurrency.
+- 2026-11-12 follow-up (short I/O, ~220 output tokens): concurrency 16 reached 152 tok/s total (19 tok/s/req); concurrency 32 (16 active) reached 226 tok/s total (23 tok/s/req). Total throughput still grew, while per-request speed dropped to roughly half of the concurrency-8 rate (~46 tok/s).
+- 2026-11-12 follow-up (long input 727 tokens + ~500 output tokens): concurrency 1 / 8 / 16 reached 20 / 136 / 179 tok/s total, with per-request speed 18 -> 17 -> 22 tok/s and no sharp knee up to 16.
+- 2026-11-12 21:25: ~157 W total across 4 nodes (idle level), ~2.81M output tokens over 24h.
+- 2026-11-12 21:42 (sparkDash `/api/fleet-energy` via mini): 254 W active, 2,828,094 output tokens over 24h (~2.83M), 4.43 kWh over 24h; vLLM metrics: 2 running, 0 waiting, ~1.6% KV cache usage.
+- 2026-11-12: Confirmed vLLM `/metrics` (86 KB Prometheus format) is readable from the Muse VM at `http://100.121.40.66:8000/metrics` via Tailscale tunnel proxy port 3130 (default egress proxy port 3128 fails with empty reply).

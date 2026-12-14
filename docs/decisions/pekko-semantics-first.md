@@ -1,42 +1,38 @@
-# 決定：速さより Pekko の意味論を優先する
+# Decision: Prioritize Pekko Semantics Over Performance
 
-状態: **accepted（2026-11-26、オーナーが決定、オーナー承認）**。
+English | [日本語](pekko-semantics-first.ja.md)
 
-## 決定
+Status: **accepted (2026-11-26, owner decision and approval)**.
 
-速さより Pekko の意味論を優先する。
+## Decision
 
-- 意味論とは、Pekko のテストと文書が利用者に約束している振る舞いのことである。中の作りは自由である
-- Pekko のテストと文書が許している振る舞いの範囲の中で、選べる振る舞いを狭めることは、ずれにしない（例：I6 の、閉じたあとに来たものを取りこぼさず dead letters へ送る）。利用者が頼れる形で約束を足すこと（文書に書く、公開 API の型で保証する）は、ずれとして扱う。スレッドモデルやメールボックスの作りが Pekko と違うことで生まれる強さ（今の1スレッドの実行器の同期・全体の順）は、狭めではなく作りのずれなので直す
-  （I6 は #234 の設計 `docs/design/issue-234-multithread-executor.md` の不変条件）
-- 作りのずれと狭めの見分け方：作りから偶然生まれ、利用者が気づかずに頼りうる強さは、ずれである。意図して選んだ狭めは、ずれではない
-- 速くするために意味論を弱めたり強めたりする案は採らない
-- Pekko どおりに写せるものは、JVM・Scala の癖でも伺わずに写す。伺うのは、Rust で同じ振る舞いを作れず、数から外す・弱めるときだけ（2026-11-26 オーナー）
+Prioritize Apache Pekko semantics over performance.
 
-上の 2 つ目の項目（許している範囲の中で狭めること、約束を足すこと、作りのずれ）は、オーナーの言葉ではなく、オーナーが補った
-文である（オーナー、2026-11-26。オーナーに報告済み）。最初の版の「Pekko より強い保証も、意味論のずれとして直す」を、この形に
-絞った。狭めた振る舞いは、利用者への約束として公開 API の文書に書かない（#234 の I6 も書かない）。
+- Semantics means the behavior promised to users by Pekko's tests and documentation; internal structure is free to differ.
+- Narrowing nondeterminism within the range permitted by Pekko's tests and documentation is not a divergence (for example, invariant I6: sending post-close arrivals to dead letters without dropping them). Adding user-observable promises (documenting them or guaranteeing them in public API types) is a divergence. Accidental strength arising from a different thread model or mailbox structure (such as synchronous global ordering in a single-threaded executor) is a structural divergence rather than intentional narrowing and must be fixed. (I6 is an invariant in #234's design doc `docs/design/issue-234-multithread-executor.md`.)
+- Distinguishing structural divergence from narrowing: strength that arises accidentally from internals and that users could unknowingly rely on is a divergence; an intentional choice within the allowed envelope is not.
+- Never accept proposals that weaken or alter semantics for speed.
+- Port anything representable in Rust faithfully without asking, even JVM or Scala quirks. Escalate only when Rust cannot reproduce the same behavior and a case must be excluded or weakened (owner, 2026-11-26).
 
-## 新しい対応を伺う前に（設計の担当と設計レビューの手順）
+The second bullet above (narrowing within permitted bounds, adding promises, and structural divergence) refines the initial wording ("stronger guarantees than Pekko are also semantic divergences") and was reported to the owner on 2026-11-26. Do not document narrowed behavior as a user-facing guarantee in public API docs (including I6 in #234).
 
-設計の担当と設計レビューは、新しい Scala・Java の書き方への対応をオーナーに確認する前に、対応表（`docs/decisions/scala-java-to-rust-correspondence.md`）と `docs/goals` の前例を引く。対応表か前例に同じ種類の決定があれば、その決定に従い、伺いはしない。対応表にも前例にも無い場合だけ、伺いの対象にする。対応表と前例は写し方の根拠であり、ケースの除外と作らない区分の承認にはならない。数から外す・弱める場合は、前例があっても、そのケースごとに伺う。
+## Before Escalating a New Mapping (Design and Review Procedure)
 
-伺う基準は対応表の「伺う基準」の行に記録した。Pekko どおりに写せるものは伺わずに写し、伺うのは、Rust で同じ振る舞いを作れず、数から外す・弱めるときだけである。
+Before asking the owner how to map a Scala or Java construct, check the correspondence table (`docs/decisions/scala-java-to-rust-correspondence.md`) and precedents in `docs/goals`. If a matching decision exists, follow it without escalating. Escalate only when no precedent exists. Precedents govern how to map constructs; they do not authorize case exclusions or `not_built` classifications—any exclusion or weakening still requires case-by-case approval.
 
-## オーナーの言葉
+This escalation threshold is recorded in the correspondence table: reproduce faithfully without asking whenever representable in Rust; ask only when dropping or weakening behavior.
 
-「遅くなっても今は意味論を重視して Pekko と同じスレッドモデルにする。これはスレッドモデルに限ることではない。
-意味論を担保しないと移植自体が破綻しかねないから、この指針は他の場合でも適用される」
+## Owner Rationale
 
-## 適用の範囲
+Even if slower right now, prioritize semantics and match Pekko's thread model. This principle applies across the entire port, not just the thread model, because failing to guarantee semantics risks undermining the port as a whole.
 
-すべての移植に適用する。スレッドモデル（[Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)）に限らない。
+## Scope
 
-## この決定から出てくること
+Applies to all porting work, not only the thread model ([Issue #234](https://github.com/fraktor-io/fraktor-rs/issues/234)).
 
-- 速さは測って報告するが、速さを理由に作業を止めない。作業を止めるのは、正しさの条件（移植した Spec、既存のテスト、
-  Quint の不変条件、決定文書の正しさの条件）だけである
-  - 最初に当てはめた例：#234 の設計 `docs/design/issue-234-multithread-executor.md` の §7.5 と、所有権モデルの決定文書
-    `docs/decisions/ownership-model-arc-overhead.md` の改訂の条件 5
-- 速くするための工夫は、意味論を変えない範囲で入れる。判断の例は、#234 の設計の §3.8 にある
-- 移植の規約の要約（`docs/guides/porting-rules.md`）への 1 行は、別の PR で入れる
+## Consequences
+
+- Measure and report performance, but never block work on performance alone. Only correctness criteria (ported specs, existing tests, Quint invariants, and decision-doc correctness conditions) block progress.
+  - First applications: §7.5 of `docs/design/issue-234-multithread-executor.md` and Condition 5 of the revision in `docs/decisions/ownership-model-arc-overhead.md`.
+- Optimizations are welcome strictly within the boundary of unchanged semantics (see §3.8 of #234's design doc for examples).
+- A one-line summary in `docs/guides/porting-rules.md` is added in a separate PR.
