@@ -16,6 +16,7 @@
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | ディレクトリ | Linux `X64`・`ARM64` 向けに固定バージョンの `quint_evaluator` バイナリをキャッシュ・取得する複合アクション。アーカイブと実行ファイルの両方を SHA-256 で照合する。 |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
 | [`tests/`](tests/) | ディレクトリ | リリース用スクリプトのオフライン単体テストと回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py` を置く。 |
+| [`CODEOWNERS`](CODEOWNERS) | 設定 | リポジトリ全体のデフォルトコードオーナー規則（`* @j5ik2o`）。すべてのプルリクエストで `@j5ik2o` へレビューを依頼する。 |
 | [`crates-io.py`](crates-io.py) | スクリプト | 依存順に crates.io へ公開し、SHA-256 検証と再試行を行う CLI。現時点の前提は `fraktor-examples` を除く 21 クレートであり、`fraktor-stream-typed` を含む現行 22 ライブラリクレートへの更新は `#307` で別管理。 |
 | [`crates_io_decide.py`](crates_io_decide.py) | モジュール | `crates-io.py` の純粋な判定ロジック。SemVer 検証、5 層のトポロジカル公開順序の計算、再試行対象の HTTP ステータス判定、フェイルクローズ停止（`Stop`）を担う。 |
 | [`crates_io_files.py`](crates_io_files.py) | モジュール | `crates-io.py` 向けの安全なファイル入出力（`O_NOFOLLOW` によるシンボリックリンク拒否）、マニフェスト記録、Cargo・Git サブプロセス呼び出しを提供する。 |

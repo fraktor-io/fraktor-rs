@@ -16,6 +16,7 @@ For the full 14-workflow catalog, architecture diagram, and design rationale, re
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | Directory | Composite action that caches and fetches the pinned `quint_evaluator` Rust binary for Linux `X64` and `ARM64` with SHA-256 verification for both the archive and executable. |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | Directory | Structured issue forms (`bug_report.md`, `enhancement_request.md`) and `config.yml` (`blank_issues_enabled: false`). |
 | [`tests/`](tests/) | Directory | Offline unit and regression tests for release scripts: `release_test_support.py`, `test_crates_io.py`, `test_crates_io_hardening.py`, and `test_release_gate.py`. |
+| [`CODEOWNERS`](CODEOWNERS) | Config | Default GitHub code ownership rule (`* @j5ik2o`) requesting review from `@j5ik2o` on every pull request. |
 | [`crates-io.py`](crates-io.py) | Script | Topological publisher and crates.io verification CLI with SHA-256 checks and retry handling. Currently expects 21 lockstep crates (excluding `fraktor-examples`); updating to the current 22 workspace library crates (adding `fraktor-stream-typed`) is tracked in `#307`. |
 | [`crates_io_decide.py`](crates_io_decide.py) | Module | Pure domain logic for `crates-io.py`: SemVer validation, 5-layer topological publish ordering, retryable HTTP status handling, and fail-closed `Stop` checks. |
 | [`crates_io_files.py`](crates_io_files.py) | Module | Safe file I/O (rejecting symlinks via `O_NOFOLLOW`), manifest recording, and Cargo or Git subprocess helpers for `crates-io.py`. |
