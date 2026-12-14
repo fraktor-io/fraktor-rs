@@ -18,9 +18,17 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
-WORKFLOW_KINDS = ("quint", "lean")
-WORKFLOW_FILES = {"quint": ".github/workflows/quint-verify.yml", "lean": ".github/workflows/lean-verify.yml"}
-ARTIFACT_PREFIXES = {"quint": "quint-verify-precondition", "lean": "lean-verify-precondition"}
+WORKFLOW_KINDS = ("quint", "lean", "main-pr-ci")
+WORKFLOW_FILES = {
+    "quint": ".github/workflows/quint-verify.yml",
+    "lean": ".github/workflows/lean-verify.yml",
+    "main-pr-ci": ".github/workflows/main-pr-ci.yml",
+}
+ARTIFACT_PREFIXES = {
+    "quint": "quint-verify-precondition",
+    "lean": "lean-verify-precondition",
+    "main-pr-ci": "main-pr-ci-precondition",
+}
 PRECONDITION_SCRIPTS = ("scripts/check_merge_group_precondition.py", "scripts/merge_group_precondition_hash.py")
 LEAN_TARGET_KEYS = frozenset(
     {
@@ -52,6 +60,11 @@ class TreeSnapshot:
     input_tree_hash: str
     files: dict[str, str]
 
+    def hash_desc(self) -> str:
+        if self.kind == "main-pr-ci":
+            return f"tree_hash={self.input_tree_hash}"
+        return f"input_tree_hash={self.input_tree_hash} ({len(self.files)} files)"
+
 
 def run_git_bytes(root: Path, *args: str) -> bytes:
     proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
@@ -59,6 +72,18 @@ def run_git_bytes(root: Path, *args: str) -> bytes:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise PreconditionError(f"git {' '.join(args)} failed: {err}")
     return proc.stdout
+
+
+def verify_merge_group_parents(root: Path, ref: str, base_sha: str, head_sha: str) -> None:
+    """Verify local checkout SHA and first-parent ancestry for main-pr-ci merge_group."""
+    if not base_sha or not head_sha:
+        raise PreconditionError("merge_group_base_sha and merge_group_head_sha are required for main-pr-ci")
+    checkout_sha = run_git_bytes(root, "rev-parse", "--verify", f"{ref}^{{commit}}").decode("ascii").strip()
+    if checkout_sha != head_sha:
+        raise PreconditionError(f"checkout commit {checkout_sha} != merge_group head_sha {head_sha}")
+    first_parents = run_git_bytes(root, "rev-list", "--first-parent", "--skip=1", head_sha).decode("ascii").splitlines()
+    if base_sha not in first_parents:
+        raise PreconditionError(f"merge_group base_sha {base_sha} is not on the first-parent chain of {head_sha}")
 
 
 def list_tree_entries_with_modes(root: Path, ref: str = "HEAD") -> dict[str, tuple[str, str]]:
@@ -311,6 +336,11 @@ def compute_tree_hash(files: dict[str, str]) -> str:
 
 def snapshot_inputs(root: Path, kind: str, ref: str = "HEAD") -> TreeSnapshot:
     """Compute the deterministic TreeSnapshot for `kind` at `ref`."""
+    if kind == "main-pr-ci":
+        tree_hash = run_git_bytes(root, "rev-parse", "--verify", f"{ref}^{{tree}}").decode("ascii").strip()
+        if not HEX_TREE_RE.match(tree_hash):
+            raise PreconditionError(f"invalid git tree hash for {ref}: {tree_hash!r}")
+        return TreeSnapshot(kind=kind, ref=ref, input_tree_hash=tree_hash, files={})
     entries = list_tree_entries_with_modes(root, ref)
     tree = {path: sha for path, (_, sha) in entries.items()}
     modes = {path: mode for path, (mode, _) in entries.items()}
@@ -356,6 +386,7 @@ def diff_file_maps(expected: dict[str, str], actual: dict[str, str]) -> dict[str
 
 
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+HEX_TREE_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 
 def validate_artifact_record(payload: Any, *, kind: str, repo: str, pr_number: int, pr_head_sha: str) -> dict[str, Any]:
@@ -373,7 +404,8 @@ def validate_artifact_record(payload: Any, *, kind: str, repo: str, pr_number: i
         if payload.get(key) != expected:
             raise PreconditionError(f"{key} mismatch: {payload.get(key)!r} != {expected!r}")
     tree_hash = payload.get("input_tree_hash")
-    if not isinstance(tree_hash, str) or not HEX64_RE.match(tree_hash):
+    hash_re = HEX_TREE_RE if kind == "main-pr-ci" else HEX64_RE
+    if not isinstance(tree_hash, str) or not hash_re.match(tree_hash):
         raise PreconditionError(f"invalid input_tree_hash: {tree_hash!r}")
     return payload
 

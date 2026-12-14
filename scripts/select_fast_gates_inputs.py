@@ -401,6 +401,7 @@ PYTHON_TESTS = (
     PythonTest("scripts/check_workflows_test.py", yaml=True),
     PythonTest("scripts/check_workflows.py", yaml=True),
     PythonTest("scripts/check_merge_group_precondition_test.py", yaml=True),
+    PythonTest("scripts/check_merge_group_precondition_main_pr_ci_test.py", yaml=True),
     PythonTest("scripts/check_lean_targets.py", yaml=True),
     PythonTest("scripts/check_lean_targets_test.py", yaml=True),
     PythonTest("scripts/lean_verify_ci_test.py", yaml=True),
