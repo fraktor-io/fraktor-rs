@@ -35,7 +35,7 @@ GOAL_PATH = re.compile(r"(?<![\w.-])docs/goals/[A-Za-z0-9_-]+\.md(?![\w./-])")
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
 GOAL_ID = re.compile(r"^# (?:ゴール|Goal) (G0[a-zA-Z0-9]+)[：:]")
 TARGET_SECTION_HEADING = re.compile(r"^## (?:対象ノード|Target Nodes(?=$|[\s（(]))")
-FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 TABLE_ID = re.compile(r"`([^`]+)`")
 FAIL_EXIT = 2
 
@@ -99,22 +99,19 @@ def goal_id_from_document(text: str) -> tuple[str | None, str]:
 def _blank_fenced_lines(lines: list[str]) -> list[str]:
     """コードブロック（``` と ~~~）の行を空行へ置き換える。"""
     result: list[str] = []
-    fence_char = ""
-    fence_len = 0
+    fence_close: re.Pattern[str] | None = None
     for line in lines:
-        if not fence_char:
+        if fence_close is None:
             m = FENCE_OPEN.match(line)
             if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-                fence_char = m.group(1)[0]
-                fence_len = len(m.group(1))
+                fence = m.group(1)
+                fence_close = re.compile(rf"^ {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$")
                 result.append("")
                 continue
             result.append(line)
         else:
-            stripped = line.lstrip(" \t")
-            if stripped.startswith(fence_char * fence_len) and not stripped.strip(fence_char).strip():
-                fence_char = ""
-                fence_len = 0
+            if fence_close.match(line):
+                fence_close = None
             result.append("")
     return result
 

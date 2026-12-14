@@ -1612,6 +1612,34 @@ def test_invalid_or_missing_english_headings_fail():
             print(f"{label}: exit_code =", result["exit_code"])
 
 
+def test_four_space_indented_backticks_do_not_open_a_fence():
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        ids = ["a/A.scala"]
+        ledger = ledger_yaml([(ids[0], "green", "G0z")])
+        doc = "# Goal G0z: Test goal\n\n    ```\n\n## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+        result = run_gate(root, response)
+        assert result["exit_code"] == 0, ("52. four-space-indented backticks are not a fence", result)
+        print("52. four-space-indented backticks are not a fence: exit_code =", result["exit_code"])
+
+
+def test_fence_closer_must_be_one_contiguous_run():
+    ids = ["a/A.scala"]
+    ledger = ledger_yaml([(ids[0], "green", "G0z")])
+    for label, fence in (("53a. tilde fence", "~~~"), ("53b. backtick fence", "```")):
+        doc = (
+            f"# Goal G0z: Test goal\n\n{fence}\n{fence} {fence}\n"
+            "## Target Nodes (1)\n\n| id |\n|---|\n| `a/A.scala` |\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            response = make_run(root, order_with(["docs/goals/g0z-stub.md"]), ledger, {"g0z-stub.md": doc})
+            result = run_gate(root, response)
+            assert result["exit_code"] != 0, (label, result)
+            print(f"{label}: split closer keeps the fence open: exit_code =", result["exit_code"])
+
+
 def main() -> int:
     tests = [
         test_pending_node_is_not_complete,
@@ -1682,6 +1710,8 @@ def main() -> int:
         test_english_goal_document_passes,
         test_ja_companion_goal_path_is_rejected_and_ignored_in_glob,
         test_invalid_or_missing_english_headings_fail,
+        test_four_space_indented_backticks_do_not_open_a_fence,
+        test_fence_closer_must_be_one_contiguous_run,
     ]
     failures = 0
     for test in tests:
