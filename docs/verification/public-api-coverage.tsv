@@ -671,6 +671,7 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletI
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::port(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::stage(self) -> usize	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
 pub const fn fraktor_stream_kernel::kernel::graph_ops::MergePrioritized::with_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::OrElse::new() -> Self	stream-or-else-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Outlet::id(self) -> OutletId	gap-stream-runtime
@@ -4134,9 +4135,13 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::new(output_ports: us
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::with_non_eager_cancel_outputs(output_ports: usize, eager_cancel: bool, non_eager_cancel_outputs: &[usize]) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::async_boundary(self) -> Self	stream-subgraph-attributes
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::cross_island_edge_count(&self) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::island_count(&self) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize(&self, env: &MaterializationEnv) -> Result<(GraphInterpreter, M), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize_islands(&self, env: &MaterializationEnv) -> Result<(IslandGraph, M), StreamError>	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::named(self, name: impl Into<String>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_count(&self) -> usize	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_island(&self, stage: usize) -> Option<usize>	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::Concat::new(input_ports: usize) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> G::Shape	stream-blueprint-reuse
@@ -4188,6 +4193,12 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) 
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::shape(&self, stage: usize) -> Self::Shape	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::Interleave::new(input_ports: usize, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::execute(&mut self, max_rounds: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::init(&mut self)	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::init_island(&mut self, index: usize) -> bool	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::is_completed(&self) -> bool	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::island_count(&self) -> usize	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::IslandGraph::step_island(&mut self, index: usize, input_limit: usize, event_limit: usize) -> usize	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::Merge::new(input_ports: usize, eager_complete: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::MergePrioritized::new(priorities: &[u64], eager_complete: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::PartialGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-blueprint-reuse
@@ -7139,6 +7150,7 @@ pub struct fraktor_stream_kernel::kernel::graph_ops::GraphDsl	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::GraphFragment<S, M>	stream-graph-fragment-composition
 pub struct fraktor_stream_kernel::kernel::graph_ops::Inlet<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::Interleave<T>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::graph_ops::IslandGraph	stream-graph-dsl-async-islands
 pub struct fraktor_stream_kernel::kernel::graph_ops::Mat<M>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::graph_ops::Merge<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::graph_ops::MergePrioritized<T>	gap-stream-runtime

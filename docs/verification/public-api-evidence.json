@@ -1738,6 +1738,15 @@
     ],
     "scope": "Reusable stream blueprints, materialized-value evaluation, cross-run isolation, factory timing, and port/Mat validation (#107)."
   },
+  "stream-graph-dsl-async-islands": {
+    "mbt": [
+      "stream-graph-dsl-async-islands"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/graph_dsl_async_islands.qnt#invariant"
+    ],
+    "scope": "GraphDsl async boundary island splitting, cross-island batching handoff, drain-before-terminal semantics, and downstream cancel-cause propagation (#114)."
+  },
   "stream-blueprint-test-harness": {
     "exclude": "test-harness",
     "reason": "Testkit probes and collectors updated for reusable stream blueprints (#107)."
