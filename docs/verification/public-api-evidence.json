@@ -2217,6 +2217,15 @@
     ],
     "scope": "tick の開始、close 中の tick、shutdown の待機・再呼び出しを照合する。"
   },
+  "typed-actor-ref-ignore": {
+    "mbt": [
+      "typed-actor-ref-ignore"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_actor_ref_ignore.qnt#invariant"
+    ],
+    "scope": "IgnoreActorRef singleton identity, message discarding without dead letters, watch/unwatch no-op, ask timeout, and classic round-trip adaptation."
+  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"

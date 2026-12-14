@@ -109,6 +109,14 @@ impl ActorSystemStub {
     self.receptionist_inbox().actor_ref().clone()
   }
 
+  /// Returns an actor reference that ignores all incoming messages.
+  ///
+  /// Mirrors `ActorSystemStub.ignoreRef`.
+  #[must_use]
+  pub fn ignore_ref<U: 'static>(&self) -> ActorRef<U> {
+    ActorRef::ignore()
+  }
+
   /// Returns the tree description of this stubbed system.
   ///
   /// Mirrors `ActorSystemStub.printTree`.

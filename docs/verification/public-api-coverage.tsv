@@ -1642,6 +1642,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_timeou
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::compare_to(&self, other: &ActorRef) -> cmp::Ordering	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::downgrade(&self) -> WeakActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_closed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_suspended(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
@@ -2940,6 +2941,7 @@ pub fn fraktor_actor_port::sync::LockFactory::new_lock(&self) -> Box<dyn RawLock
 pub fn fraktor_actor_port::sync::RawLock::lock(&self, section: &mut dyn FnMut())	gap-ports
 pub fn fraktor_actor_port::sync::RawLock::try_lock(&self, section: &mut dyn FnMut()) -> bool	gap-ports
 pub fn fraktor_actor_typed::actor_ref::ActorRef::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl<T>>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
@@ -2952,6 +2954,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::classic(&self) -> &Classi
 pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_system::ActorSystem::name(&self) -> &str	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::new(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::path(&self) -> &ActorPath	gap-typed-runtime
@@ -2970,6 +2973,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::with_props(guardian_behav
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_terminated(&self) -> bool	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::name(&self) -> &str	stored-value
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::path(&self) -> &ActorPath	stored-value
@@ -4742,6 +4746,7 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup(name: &st
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup_and_settings(name: &str, setup: ActorSystemSetup, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::address(&self) -> &Address	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::close(&self)	typed-stub-system-lifecycle
+pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::is_terminated(&self) -> bool	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::name(&self) -> &str	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::new(name: &str) -> Self	typed-stub-system-lifecycle

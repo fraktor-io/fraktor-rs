@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_actor_ref_ignore.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_actor_ref_ignore_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_actor_ref_ignore_mbt_test",
+  "test": "typed_actor_ref_ignore_rejects_fresh_instance_per_call",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_actor_ref_ignore_fresh_instance_per_call_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

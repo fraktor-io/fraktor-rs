@@ -24,12 +24,12 @@ use core::{
   hash::{Hash, Hasher},
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::actor_path::ActorPath, actor::actor_ref::ActorRef as ClassicActorRef, actor::InvalidMessageException,
+use fraktor_actor_kernel::kernel::actor::{
+  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, InvalidMessageException,
 };
 
 use crate::internal::{
-  actor_ref::{ActorRefImpl, AnyActorRef, NothingRef, UpcastRef},
+  actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NothingRef, UpcastRef},
   adapter::ClassicRef,
 };
 
@@ -96,6 +96,19 @@ impl<T> ActorRef<T> {
 }
 
 impl<T: 'static> ActorRef<T> {
+  /// Returns a reference that ignores all incoming messages.
+  ///
+  /// Mirrors Pekko's `IgnoreActorRef` (`ActorRef.scala:501-526`) and
+  /// `ActorSystem.ignoreRef` (`ActorSystemAdapter.scala:93-94`): its path is
+  /// `pekko://local/ignore`, its `uid` is `0`, `tell` silently discards
+  /// messages without forwarding to dead letters, `watch` and `unwatch` are
+  /// no-ops, and adapting through `to_classic` / `to_typed` preserves the
+  /// singleton kernel ignore reference.
+  #[must_use]
+  pub fn ignore() -> Self {
+    Self::new(Arc::new(IgnoreRef::new()))
+  }
+
   /// Returns a reference to the same actor that accepts no message.
   ///
   /// Pekko's `ActorRef` is contravariant, so every `ActorRef[T]` is an
