@@ -46,6 +46,7 @@ from merge_group_precondition_hash import (  # noqa: E402
     select_input_files,  # noqa: F401
     snapshot_inputs,
     validate_artifact_record,
+    verify_merge_group_parents,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +56,7 @@ SUBJECT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
 API_BASE = "https://api.github.com"
 HTTP_TIMEOUT_SEC = 30
 MAX_LOG_COMMITS = 100
-REMEDIATION_MESSAGE = "最新 main を取り込んで PR CI を再実行してください"
+REMEDIATION_MESSAGE = "Please update your branch with the latest main and re-run PR CI."
 
 
 class GitHubNotFoundError(PreconditionError):
@@ -318,6 +319,8 @@ def _check_pr_artifacts(
 
 def verify_merge_group(client: GitHubClient, req: VerifyRequest) -> tuple[bool, str]:
     """Verify merge_group precondition; return (passed, human_readable_report)."""
+    if req.kind == "main-pr-ci":
+        verify_merge_group_parents(req.root, req.ref, req.merge_group_base_sha, req.merge_group_head_sha)
     snapshot = snapshot_inputs(req.root, req.kind, req.ref)
     prs = discover_merge_group_prs(client, req)
     if not prs:
@@ -327,6 +330,7 @@ def verify_merge_group(client: GitHubClient, req: VerifyRequest) -> tuple[bool, 
         )
     all_diagnostics: list[str] = []
     sample_mismatch_files: dict[str, str] | None = None
+    hash_desc = snapshot.hash_desc()
     for pr in prs:
         matched, diags, mismatch_files = _check_pr_artifacts(client, req, pr, snapshot)
         all_diagnostics.extend(diags)
@@ -335,14 +339,14 @@ def verify_merge_group(client: GitHubClient, req: VerifyRequest) -> tuple[bool, 
         if matched is not None:
             return True, (
                 f"merge_group precondition PASSED ({req.kind}): PR #{matched['pr']} official run {matched['run_id']} "
-                f"({matched['artifact']}) matches input_tree_hash={snapshot.input_tree_hash} ({len(snapshot.files)} files)"
+                f"({matched['artifact']}) matches {hash_desc}"
             )
     lines = [
-        f"merge_group precondition FAILED ({req.kind}): no PR in merge_group matched input_tree_hash={snapshot.input_tree_hash} ({len(snapshot.files)} files)",
+        f"merge_group precondition FAILED ({req.kind}): no PR in merge_group matched {hash_desc}",
         f"Discovered PRs: {', '.join(f'#{pr.number}({pr.head_sha[:12]})' for pr in prs)}",
         *(f"  - {diag}" for diag in all_diagnostics),
     ]
-    if sample_mismatch_files is not None:
+    if sample_mismatch_files is not None and snapshot.files:
         diff = diff_file_maps(sample_mismatch_files, snapshot.files)
         for label in ("added", "removed", "modified"):
             if diff[label]:
@@ -352,28 +356,20 @@ def verify_merge_group(client: GitHubClient, req: VerifyRequest) -> tuple[bool, 
 
 
 def _cmd_hash(args: argparse.Namespace) -> int:
-    snapshot = snapshot_inputs(args.root, args.kind, args.ref)
-    if args.json:
-        payload = {
-            "kind": snapshot.kind,
-            "ref": snapshot.ref,
-            "input_tree_hash": snapshot.input_tree_hash,
-            "file_count": len(snapshot.files),
-        }
-        print(json.dumps(payload, indent=2))
-    else:
-        print(snapshot.input_tree_hash)
+    s = snapshot_inputs(args.root, args.kind, args.ref)
+    out = json.dumps(
+        {"kind": s.kind, "ref": s.ref, "input_tree_hash": s.input_tree_hash, "file_count": len(s.files)}, indent=2
+    )
+    print(out if args.json else s.input_tree_hash)
     return 0
 
 
 def _cmd_record(args: argparse.Namespace) -> int:
-    snapshot = snapshot_inputs(args.root, args.kind, args.ref)
-    record = build_record(snapshot, args.repo, args.pr_number, args.pr_head_sha)
+    s = snapshot_inputs(args.root, args.kind, args.ref)
+    record = build_record(s, args.repo, args.pr_number, args.pr_head_sha)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(
-        f"recorded {args.kind} precondition for {args.repo}#{args.pr_number} (hash={snapshot.input_tree_hash}, files={len(snapshot.files)})"
-    )
+    print(f"recorded {args.kind} precondition for {args.repo}#{args.pr_number} ({s.hash_desc()})")
     return 0
 
 
