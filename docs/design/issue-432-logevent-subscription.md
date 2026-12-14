@@ -1,54 +1,56 @@
-# #432 LogEvent を一度購読して全レベルを受け取る
+# #432 Subscribe to LogEvent once to receive all log levels
 
-fraktor-rs の設計時の基点は main の `0eee37bec12d220454ab077a2b077204d85b09e9`、Apache Pekko の原典は v2.0.0 の `9fbd2283b1cf701c90a1223bf621942c191db61f`。購読と配送の観測は試験コミット `3e9e14bb8537f766980ccab588993262842a51b7` に固定した。
+English | [日本語](./issue-432-logevent-subscription.ja.md)
 
-## 固定原典が観測するもの
+The fraktor-rs design baseline is main commit `0eee37bec12d220454ab077a2b077204d85b09e9`, and the Apache Pekko upstream reference is v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`). Subscription and delivery observations were pinned at test commit `3e9e14bb8537f766980ccab588993262842a51b7`.
 
-システムのイベントストリームへ、一つのプローブが `LogEvent.class` を一度登録する。ロガーが送った値は元のレベル、本文、MDC、指定した原因を保って届く。4ケースのうち購読を使うのは次の3ケースで、各ケースの入力は異なる。[固定原典 LoggingAdapterTest.java](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java)・[GitHub #432](https://github.com/fraktor-io/fraktor-rs/issues/432)
+## What the pinned upstream reference observes
 
-| 原典 / Rust のケース | 現行 Rust の購読 | 後続テストで維持する観測 |
+A single probe subscribes to `LogEvent.class` once on the system event stream. Values emitted by the logger arrive with their original level, message body, MDC, and specified cause intact. Three of the four cases use subscription, each with different inputs. [Pinned upstream LoggingAdapterTest.java](https://github.com/apache/pekko/blob/9fbd2283b1cf701c90a1223bf621942c191db61f/actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java) | [GitHub #432](https://github.com/fraktor-io/fraktor-rs/issues/432)
+
+| Upstream / Rust case | Current Rust subscription | Observations preserved in follow-up tests |
 |---|---|---|
-| mustFormatMessage / `must_format_message` | 4具体型を購読 | Error、原因付きError、Warning、Info、Debug の順。書式展開と空MDC、原因の同一性（Rust は `Arc::ptr_eq`） |
-| mustCallMdcForEveryLog / `must_call_mdc_for_every_log` | 4具体型を購読 | Error、Warning、Info、Debug、Debug の順。MDC の messageLength は順に 8、9、9、空、29（Rust の値は文字列） |
-| mustSupportMdcNull / `must_support_mdc_null` | Info だけを購読 | 入力「Null MDC」に対して Info、同じ本文、空のMDC |
-| mustBeAbleToCreateLogEventsWithOldConstructor / `must_be_able_to_create_log_events_with_old_constructor` | 購読なし | 既存コンストラクタの対照 |
+| mustFormatMessage / `must_format_message` | Subscribes to 4 concrete types | Order: Error, Error with cause, Warning, Info, Debug. Format expansion, empty MDC, and cause identity (`Arc::ptr_eq` in Rust) |
+| mustCallMdcForEveryLog / `must_call_mdc_for_every_log` | Subscribes to 4 concrete types | Order: Error, Warning, Info, Debug, Debug. MDC `messageLength` values are 8, 9, 9, empty, 29 in order (strings in Rust) |
+| mustSupportMdcNull / `must_support_mdc_null` | Subscribes to Info only | Input "Null MDC" produces Info with the same body and empty MDC |
+| mustBeAbleToCreateLogEventsWithOldConstructor / `must_be_able_to_create_log_events_with_old_constructor` | No subscription | Control case for the legacy constructor |
 
-移植先は `crates/fraktor-actor/tests/logging_adapter_test.rs`。最初の3ケースは個別購読だけで通るため、親から子への配送が欠けても検出できない。基点では `EventClass::of::<dyn LogEvent>()` が E0277 でコンパイルに失敗する。基点の `ledger/nodes.yaml` では LoggingAdapterTest は `unported`、triage は `pending`、total/ported/passing は 4/1/1。`cases.excluded` は空で、上の3件は `rust.tests_not_counted` の `deferred`、計上済みの1件は旧コンストラクタである。`docs/pekko-differences.md` には #432 が一時差として載っている。
+The port target is `crates/fraktor-actor/tests/logging_adapter_test.rs`. Because the first three cases pass with per-type subscriptions alone, they cannot detect missing parent-to-child delivery. At the baseline, `EventClass::of::<dyn LogEvent>()` fails to compile with E0277. In baseline `ledger/nodes.yaml`, `LoggingAdapterTest` has status `unported`, triage `pending`, and total/ported/passing counts of 4/1/1. `cases.excluded` is empty; the three cases above are listed under `rust.tests_not_counted` as `deferred`, and the one counted case is the legacy constructor. `docs/pekko-differences.md` lists #432 as a temporary difference.
 
-## 既存の配送表に4本の親子関係を登録する
+## Register four parent-child edges in the existing dispatch table
 
-`kernel::actor::Logging` の公開 trait `LogEvent` を Error、Warning、Info、Debug が実装している。`EventClass::of<T: 'static>()` は型の TypeId をキーにし、型名は表示に使う。ここには暗黙の Sized 制約がある。`EventStream::declare_subclass<Child, Parent>()` も両型を Sized とし、バスの `declare_subclass(child, parent)` にキーの組を渡す。ActorSystem は生成時に DeadLetter、SuppressedDeadLetter、Dropped、UnhandledMessage を AllDeadLetters に登録する。ログ4型には対応する宣言がない。
+`Error`, `Warning`, `Info`, and `Debug` implement the public trait `LogEvent` in `kernel::actor::Logging`. `EventClass::of<T: 'static>()` uses the type's `TypeId` as the key and its type name for display, which carries an implicit `Sized` bound. `EventStream::declare_subclass<Child, Parent>()` also requires both types to be `Sized` and passes the key pair to `declare_subclass(child, parent)` on the bus. At construction time, `ActorSystem` registers `DeadLetter`, `SuppressedDeadLetter`, `Dropped`, and `UnhandledMessage` under `AllDeadLetters`. No matching declarations exist for the four log types.
 
-`LogPublisher::new` はストリームのバスの弱参照を保持する。`log` はレベル別の具体値に MDC を載せ、`error` は原因付き Error を作り、同じバスへ渡す。`LogMarkerAdapter` も具体値を `EventStream::publish` へ渡す。最終的に `EventStreamBus::publish_through` が具体型（既存 Message を再送した場合はペイロードの型）からチャネルを選び、宛先ごとに Message を渡す。デフォルトロガーのレベル変更は各レベルの具体型チャネルの購読・解除を使う。
+`LogPublisher::new` holds a weak reference to the stream bus. `log` attaches MDC to a level-specific concrete value, `error` constructs an `Error` with a cause, and both pass the value to the same bus. `LogMarkerAdapter` also passes concrete values to `EventStream::publish`. `EventStreamBus::publish_through` then selects channels from the concrete type (or payload type when re-sending an existing `Message`) and delivers a `Message` to each recipient. Default logger level changes subscribe to and unsubscribe from each level's concrete channel.
 
-提案する変更は2ファイルに収まる。
+The proposed change fits in two files.
 
-1. `kernel/event/event_class.rs` で公開シグネチャを `EventClass::of<T: ?Sized + 'static>()` とする。TypeId と type_name はこの境界で使える。公開されている trait をそのまま使い、購読者は `stream.subscribe(Some(probe.ref_handle()), EventClass::of::<dyn LogEvent>())` を1回呼ぶ。
-2. `kernel/event/event_stream.rs` の公開 `declare_subclass` は Parent だけに `?Sized` を許し、Child の境界を維持する。`EventStream::new` で組み立てたストリームに `declare_subclass::<Error, dyn LogEvent>()` を呼び、Warning、Info、Debug にも各1回宣言してから返す。システム所有と直接生成の両方がこの入口を通る。クローンは登録済みの表を共有する。DeadLetter の登録場所と単体の EventStreamBus の生成契約は維持する。
+1. In `kernel/event/event_class.rs`, relax the public signature to `EventClass::of<T: ?Sized + 'static>()`. Both `TypeId` and `type_name` work under this bound. Subscribers reuse the existing public trait and call `stream.subscribe(Some(probe.ref_handle()), EventClass::of::<dyn LogEvent>())` once.
+2. In `kernel/event/event_stream.rs`, allow `?Sized` on `Parent` only in public `declare_subclass`, keeping the bound on `Child`. In `EventStream::new`, call `declare_subclass::<Error, dyn LogEvent>()` and the corresponding declarations for `Warning`, `Info`, and `Debug` once each before returning the stream. Both system-owned and directly constructed streams go through this entry point, and clones share the registered table. The `DeadLetter` registration site and the standalone `EventStreamBus` construction contract remain unchanged.
 
-親キーは `dyn LogEvent + 'static` に統一する。ボックス化した型や追加の auto trait を付けた型は別のキーになり得る。親キーが表すのは購読チャネルであり、プローブはこれまでどおり受信値を具体型で取り出す。公開 API の変更は型パラメータの制約緩和だけで、送出値、既存の Sized 呼び出し、no_std の依存関係を保つ。利用者が独自のイベント型を追加する場合は、そのストリームで親を明示する。trait 実装の自動探索、新しい親マーカー、配送用 enum、親への再 publish は不要である。
+The parent key is unified on `dyn LogEvent + 'static`. Boxed types or trait objects with extra auto traits can produce different keys. The parent key represents a subscription channel; probes still extract received values as concrete types. The only public API change is relaxing a type-parameter bound, which preserves emitted values, existing `Sized` call sites, and `no_std` dependencies. Callers adding custom event types declare their parent explicitly on that stream. Automatic trait-implementation discovery, new parent marker types, dispatch enums, and re-publishing to parent types are not needed.
 
-#382 が照合するのは Error の内側の原因の上位型で、#432 が分類するのは外側のイベントの TypeId である。両者で共有できる設計原則は親子関係の明示登録まで。購読者を保持する BusState に原因の分類を持ち込む必要はなく、#432 は #382 の設計確定・実装・閉鎖に依存しない。[GitHub #382](https://github.com/fraktor-io/fraktor-rs/issues/382)
+#382 matches supertypes of the inner cause inside `Error`, while #432 classifies the outer event's `TypeId`. The only shared design principle is explicit parent-child registration. Cause classification does not belong in `BusState`, which holds subscribers, so #432 does not depend on finalizing, implementing, or closing #382. [GitHub #382](https://github.com/fraktor-io/fraktor-rs/issues/382)
 
-## 後続の赤と合格条件
+## Follow-up RED tests and acceptance criteria
 
-既存3ケースは購読部分だけを上記の1回に替える。テスト側で親子関係を登録すると、製品の起動時登録が抜けても通るため、登録はシステムに任せる。基準 SHA の最初の赤は `of::<dyn LogEvent>()` の E0277。制約だけ緩めた段階の赤は、親プローブに最初の Error が届かないこと。旧コンストラクタは独立して通る対照である。
+In the three existing cases, replace only the subscription calls with the single call above. Do not register parent-child edges in the tests, because that would hide a missing registration at system startup; leave registration to the system. The initial RED at the baseline SHA is E0277 on `of::<dyn LogEvent>()`. After relaxing only the trait bound, the next RED is that the parent probe does not receive the first `Error`. The legacy constructor case remains an independent passing control.
 
-追加候補 `log_event_subscription_routes_only_matching_concrete_events` は debug 通知を無効にしたシステムの同一ストリームで、A は親だけ、B は Error だけ、C は親と Error、D は any を購読する。C の親登録は true、続けて同じ親および継承済みの Error を登録した戻り値は false。送出前に初期化を完了し、ロガーから Error「E」、Warning「W」、Info「I」、Debug「D」をこの順に各1件、最後にストリームから独自の具体値 Other(7) を1件送る。各送出後に run_until_idle で配送を完了させる。
+Candidate new test `log_event_subscription_routes_only_matching_concrete_events` uses a single stream on a system with debug notifications disabled: probe A subscribes to the parent only, B to `Error` only, C to both parent and `Error`, and D to `any`. C's parent subscription returns `true`; subscribing again to the same parent and to the inherited `Error` both return `false`. Complete initialization before publishing, then publish `Error("E")`, `Warning("W")`, `Info("I")`, and `Debug("D")` in that order through the logger, followed by one custom concrete value `Other(7)` directly on the stream. Call `run_until_idle` after each publish to finish delivery.
 
-| プローブ | 読み切る具体値（順序・件数とも一致） |
+| Probe | Concrete values drained (exact order and count) |
 |---|---|
-| A、C（各々） | Error(E)、Warning(W)、Info(I)、Debug(D) |
-| B | Error(E) |
-| D | 上記4件と Other(7) |
+| A, C (each) | `Error(E)`, `Warning(W)`, `Info(I)`, `Debug(D)` |
+| B | `Error(E)` |
+| D | The 4 events above plus `Other(7)` |
 
-各キューで期待列の直後に `expect_no_message` を確認する。D は無関係イベントも実際に送出されたことの対照になる。次の解除も送出と排出を区切って観測する。
+Verify `expect_no_message` on each queue immediately after the expected sequence. D serves as a control proving that unrelated events were actually published. Observe unsubscriptions next, separating publish and drain steps.
 
-- A が Error を解除すると true。直後の Error は A に届かず、Warning は届く。A が親を解除すると残るログも止まり、同じ解除を繰り返すと false。別プローブ B の Error 購読は有効なまま。
-- C が親を解除すると継承された4チャネルからも外れる。同じ宛先への親子登録を独立した参照カウントにしない。D の全解除後はログも Other も届かない。
-- 全件購読、AllDeadLetters とその4子、独自の多重親・推移関係・別経路からの復元、停止時の購読解除、デフォルトロガーのレベル変更は既存対照とする。ログと dead letter の親の間には辺を足さない。
+- Unsubscribing A from `Error` returns `true`. A subsequent `Error` does not reach A, while `Warning` still arrives. Unsubscribing A from the parent stops the remaining log levels, and repeating that unsubscription returns `false`. Probe B's `Error` subscription stays active.
+- Unsubscribing C from the parent also removes it from the four inherited channels. Parent and child registrations for the same recipient are not independent reference counts. After unsubscribing D from all channels, neither logs nor `Other` arrive.
+- Existing controls cover subscribe-all, `AllDeadLetters` and its four children, custom multi-parent and transitive hierarchies, restoration via alternate paths, unsubscription on actor stop, and default logger level changes. Do not add an edge between the log parent and the dead-letter parent.
 
-後続担当の実行案（新規ケースは logging_adapter_test 内に置く想定）。
+Suggested commands for the follow-up implementer (assuming the new case lives in `logging_adapter_test`):
 
 ```sh
 cargo test -p fraktor-actor --test logging_adapter_test must_format_message -- --exact
@@ -58,4 +60,4 @@ cargo test -p fraktor-actor --test dead_letter_supression_spec
 cargo check -p fraktor-actor --no-default-features
 ```
 
-独立レビューでは、親キーの同一性、4辺の向き、各 EventStream への初回登録、送出1回あたりの配送数、原因とMDCの保持を確認する。購読・解除の戻り値と別経路からの復元は現行 BusState の規則に照らす。実装規模は小（型境界2か所と組み込み4辺）。検証はそれより広く、既存3ケースの原典照合と購読の重なり・解除の対照まで含む。状態に関わる変更はストリーム生成時の初期分類表だけで、購読・解除・監視の遷移規則と `event_stream_unsubscriber.qnt` の仕様変更は不要と判断する。赤の採取、実装後の対照試験、独立レビュー、計測除外の再判定は後続作業である。
+Independent review should check parent key identity, the direction of the four edges, initial registration on every `EventStream`, delivery count per publish, and preservation of cause and MDC. Check subscribe/unsubscribe return values and alternate-path restoration against current `BusState` rules. Implementation scope is small (two type bounds and four built-in edges). Verification is broader, covering upstream parity for the three existing cases plus overlap and unsubscription controls. Because the only state change is the initial classification table populated at stream construction, transition rules for subscribe, unsubscribe, and watch do not change, and `event_stream_unsubscriber.qnt` needs no update. Capturing RED output, running post-implementation control tests, independent review, and re-evaluating excluded counts are follow-up work.
