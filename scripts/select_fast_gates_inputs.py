@@ -271,6 +271,7 @@ PYTHON_TESTS = (
     ),
     PythonTest("ledger/tools/verify_green_test_aislop.py", yaml=True),
     PythonTest("ledger/tools/verify_green_test_crate.py", yaml=True),
+    PythonTest("ledger/tools/cargo_test_target_test.py", yaml=True),
     PythonTest(
         "ledger/tools/pekko_baseline_test.py",
         yaml=True,

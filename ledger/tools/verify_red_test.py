@@ -236,6 +236,15 @@ OUT
 exit 1
 """
 
+# Cargo has no target for the test file, for example a file that a consolidated
+# harness compiles as a module (#334). The message starts with `error:`.
+CARGO_STUB_MISSING_TARGET = """#!/bin/sh
+cat >&2 <<'OUT'
+error: no test target named `address_test` in `fraktor-actor` package
+OUT
+exit 101
+"""
+
 CARGO_STUB_ZERO = """#!/bin/sh
 cat <<'OUT'
 running 0 tests
@@ -591,6 +600,26 @@ def test_expected_compile_error_marks_red():
         assert result["red_recorded"] is True, result
         assert node_entry(root)["status"] == "red", node_entry(root)
         print("5. expected_compile_error → red:", result["classification"])
+
+
+def test_missing_cargo_target_is_not_an_expected_compile_error():
+    """A missing Cargo test target is a selection error: never red, ledger untouched (#334)."""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        scenario = make_scenario(
+            root,
+            nodes_yaml=ledger_yaml([case_block(NODE_ID, None, None, None)]),
+            cargo_body=CARGO_STUB_MISSING_TARGET,
+            passed=0,
+            original_cases=1,
+            with_original=True,
+        )
+        before = (root / "ledger" / "nodes.yaml").read_bytes()
+        result = run_verify_red(scenario)
+        assert result["classification"] == "target_missing", result
+        assert result["red_recorded"] is False, result
+        assert (root / "ledger" / "nodes.yaml").read_bytes() == before, node_entry(root)
+        print("5c. missing cargo target -> target_missing, ledger untouched:", result["classification"])
 
 
 def test_rust_build_pause_stops_before_cargo():
@@ -2652,6 +2681,7 @@ def main() -> int:
         test_unexpected_pass_when_case_count_mismatch,
         test_unexpected_pass_when_zero_cases_pass,
         test_expected_compile_error_marks_red,
+        test_missing_cargo_target_is_not_an_expected_compile_error,
         test_rust_build_pause_stops_before_cargo,
         test_expected_assertion_marks_red,
         test_mark_red_only_touches_status_line,

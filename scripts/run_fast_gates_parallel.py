@@ -39,6 +39,7 @@ CARGO_TASKS: frozenset[str] = frozenset(
         "scripts/check_test_time_factor.py",
         "scripts/check_test_time_factor_test.py",
         "ledger/tools/verify_green_test.py",
+        "ledger/tools/cargo_test_target_test.py",
         "scripts/actor_internal_hook_test.py",
     }
 )

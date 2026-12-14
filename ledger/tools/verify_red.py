@@ -11,6 +11,8 @@
   already_green           移植が正しく、前提の実装が既に契約を満たしている
   unexpected_pass         最初から通ったが、移植の正しさを確かめられない
   unclassifiable          機械分類できない（軽量モデルの判定ステップへ）
+  target_missing          Cargo has no test target for the test file: a tooling or selection
+                          error, not a compile failure. The ledger is left as it is (#334)
   source_rejected         原典が変更のない現行の基準 commit でない（cargo も台帳も触らず止める）
   rust_build_paused       ローカルの Rust ビルドの停止中（#817）。cargo も台帳も触らず止める（ABORT）
 
@@ -42,8 +44,8 @@ already_green を record-already-green に読ませない。workflow の verify_
 import json
 import os
 import re
-import subprocess
 
+import cargo_test_target
 import excluded_approvals
 import pekko_baseline
 from ledger_lines import _insert_after_key, _is_empty_reason, _is_filler, _set_top_level_key, _yaml_scalar, node_span  # noqa: F401  (台帳の行単位の書き換え。以前からの名前を残す)
@@ -78,6 +80,7 @@ SCALA_CASE = re.compile(
 # `it should "..."` で始まる行も、文字列リテラルで始まる名前付きブロックとして数える
 # （SCALA_CASE 側でケースとして数えるため、突き合わせの両側で同じ行を数える）。
 SCALA_NAMED_PREFIX = re.compile(r'^\s*(?:it\s+should\s+)?"[^"]+"\s+(?=\S)', re.MULTILINE)
+MISSING_TARGET = re.compile(r"^error: no test target named\b", re.MULTILINE)
 
 
 def parse_previous_response() -> dict:
@@ -335,6 +338,8 @@ def _classify(
     out: str, passed: int | None, original_cases: int | None, excluded: int | None, not_built: int | None, overlap: bool
 ) -> str:
     """cargo の出力と件数から分類を決める。"""
+    if MISSING_TARGET.search(out):
+        return "target_missing"
     counts = (passed, original_cases, excluded, not_built)
     if all(v is not None for v in counts) and not overlap and passed + excluded + not_built == original_cases:
         return "already_green"
@@ -398,9 +403,7 @@ def main() -> int:
             {"classification": static_classification, "node": node, "detail": static_detail, **provenance}
         )
 
-    stem = os.path.splitext(os.path.basename(test_file))[0]
-    proc = subprocess.run(["cargo", "test", "-p", crate, "--test", stem], capture_output=True, text=True, timeout=540)
-    out = proc.stdout + proc.stderr
+    _returncode, out = cargo_test_target.run_test_file(crate, test_file)
     original_cases = count_original_cases(node)
     passed = parse_passed(out)
     excluded = count_excluded(node)
