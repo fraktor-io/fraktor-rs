@@ -5,13 +5,16 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 TOOL_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = TOOL_ROOT / "scripts"
@@ -129,17 +132,156 @@ class ProofHygieneAndContractTests(unittest.TestCase):
             )
             self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in loader_errors))
 
+    def test_discover_theorems_includes_attributes_modifiers_and_lemmas(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lean_dir = Path(tmp)
+            (lean_dir / "Decls.lean").write_text(
+                """namespace DocSemanticVerify
+theorem plain_thm : True := by trivial
+@[simp] theorem simp_thm : True := by trivial
+@[simp, ext] protected theorem simp_protected_thm : True := by trivial
+protected theorem protected_thm : True := by trivial
+noncomputable theorem noncomp_thm : True := by trivial
+lemma public_lemma : True := by trivial
+protected noncomputable lemma prot_noncomp_lemma : True := by trivial
+@[private_attr] theorem attr_with_private_name : True := by trivial
+@[simp]
+theorem multiline_attr_thm : True := by trivial
+private theorem hidden_thm : True := by trivial
+private lemma hidden_lemma : True := by trivial
+@[simp] private theorem hidden_simp_thm : True := by trivial
+-- theorem commented_thm : True := by trivial
+/- lemma block_commented_lemma : True := by trivial -/
+end DocSemanticVerify
+""",
+                encoding="utf-8",
+            )
+            discovered = check_lean_proofs.discover_theorems(lean_dir)
+            self.assertEqual(
+                discovered,
+                sorted(
+                    [
+                        "DocSemanticVerify.plain_thm",
+                        "DocSemanticVerify.simp_thm",
+                        "DocSemanticVerify.simp_protected_thm",
+                        "DocSemanticVerify.protected_thm",
+                        "DocSemanticVerify.noncomp_thm",
+                        "DocSemanticVerify.public_lemma",
+                        "DocSemanticVerify.prot_noncomp_lemma",
+                        "DocSemanticVerify.attr_with_private_name",
+                        "DocSemanticVerify.multiline_attr_thm",
+                    ]
+                ),
+            )
+
+    def test_check_axioms_runs_probe_and_enforces_allowed_axioms(self) -> None:
+        theorems = check_lean_proofs.discover_theorems(LEAN_DIR)
+        self.assertGreater(len(theorems), 0)
+        captured_probe: list[str] = []
+
+        def fake_run_ok(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            probe_path = Path(cmd[-1])
+            captured_probe.append(probe_path.read_text(encoding="utf-8"))
+            stdout = "\n".join(f"'{name}' depends on axioms: [propext, Quot.sound]" for name in theorems) + "\n"
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+        with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_ok):
+            self.assertEqual(check_lean_proofs.check_axioms(LEAN_DIR), [])
+        self.assertEqual(len(captured_probe), 1)
+        self.assertIn("import DocSemanticVerify", captured_probe[0])
+        for name in theorems:
+            self.assertIn(f"#print axioms {name}", captured_probe[0])
+
+        def fake_run_bad_axiom(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            stdout = f"'{theorems[0]}' depends on axioms: [propext, sorryAx]\n"
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+        with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_bad_axiom):
+            errors = check_lean_proofs.check_axioms(LEAN_DIR)
+        self.assertTrue(any("sorryAx" in err for err in errors))
+
+        with mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=FileNotFoundError("lake not found")):
+            missing_errors = check_lean_proofs.check_axioms(LEAN_DIR)
+        self.assertEqual(len(missing_errors), 1)
+        self.assertIn("lake env lean", missing_errors[0])
+
+    def test_check_lean_proofs_main_runs_axioms_and_fails_closed(self) -> None:
+        theorems = check_lean_proofs.discover_theorems(LEAN_DIR)
+        ok_stdout = "\n".join(f"'{name}' does not depend on any axioms" for name in theorems) + "\n"
+
+        def fake_run_ok(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 0, stdout=ok_stdout, stderr="")
+
+        stdout_buf = StringIO()
+        stderr_buf = StringIO()
+        with (
+            mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_ok),
+            mock.patch.object(sys, "stdout", stdout_buf),
+            mock.patch.object(sys, "stderr", stderr_buf),
+        ):
+            rc = check_lean_proofs.main([])
+        self.assertEqual(rc, 0, msg=stderr_buf.getvalue())
+        self.assertIn("axioms=std3", stdout_buf.getvalue())
+
+        def fake_run_fail(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="lake failed")
+
+        err_buf = StringIO()
+        with (
+            mock.patch.object(check_lean_proofs.subprocess, "run", side_effect=fake_run_fail),
+            mock.patch.object(sys, "stderr", err_buf),
+        ):
+            rc_fail = check_lean_proofs.main([])
+        self.assertEqual(rc_fail, 1)
+        self.assertIn("ERROR:", err_buf.getvalue())
+
+    def test_ensure_lean_kernel_binary_fails_closed_when_required_and_lake_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_bin = Path(tmp) / "doc-semantic-verify"
+            with self.assertRaises(RuntimeError):
+                ensure_lean_kernel_binary(
+                    binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": "", "FRAKTOR_REQUIRE_LEAN_KERNEL": "1"}
+                )
+            with self.assertRaises(unittest.SkipTest):
+                ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": ""})
+            failed_build = subprocess.CompletedProcess(["lake", "build"], 1, stdout="", stderr="build error")
+            with (
+                mock.patch.object(shutil, "which", return_value="/usr/bin/lake"),
+                mock.patch.object(subprocess, "run", return_value=failed_build),
+                self.assertRaises(RuntimeError),
+            ):
+                ensure_lean_kernel_binary(binary_path=missing_bin, lean_dir=LEAN_DIR, env={"PATH": "/usr/bin"})
+
+
+def ensure_lean_kernel_binary(
+    binary_path: Path = BINARY_PATH, lean_dir: Path = LEAN_DIR, env: dict[str, str] | None = None
+) -> None:
+    """Ensure the Lean kernel binary exists, building it when `lake` is present or failing closed when required."""
+    active_env = os.environ if env is None else env
+    require_kernel = active_env.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1"
+    if binary_path.is_file():
+        return
+    if shutil.which("lake", path=active_env.get("PATH")) is None:
+        if require_kernel:
+            raise RuntimeError(
+                "FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires the Lean kernel binary or `lake` on PATH, "
+                "but neither is available"
+            )
+        raise unittest.SkipTest(
+            "Lean binary not built and `lake` is not available (set FRAKTOR_REQUIRE_LEAN_KERNEL=1 to fail closed)"
+        )
+    cmd = check_lean_proofs._build_lean_command(["lake", "build"])
+    proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
+    if not binary_path.is_file():
+        raise RuntimeError(f"lake build succeeded but expected binary was not found at {binary_path}")
+
 
 class LeanKernelCliTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if not BINARY_PATH.is_file():
-            if shutil.which("lake") is None:
-                raise unittest.SkipTest("Lean binary not built and `lake` is not available")
-            cmd = check_lean_proofs._build_lean_command(["lake", "build"])
-            proc = subprocess.run(cmd, cwd=str(LEAN_DIR), capture_output=True, text=True, check=False)
-            if proc.returncode != 0:
-                raise RuntimeError(f"lake build failed: {proc.stderr or proc.stdout}")
+        ensure_lean_kernel_binary()
 
     def _run_kernel(self, ir: dict[str, Any]) -> subprocess.CompletedProcess[str]:
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as handle:
@@ -401,6 +543,19 @@ class LeanKernelCliTests(unittest.TestCase):
         proc = self._run_kernel(_base_bilingual_ir([claim]))
         self.assertEqual(proc.returncode, 2)
         self.assertIn("FROMJSON_ERROR", proc.stderr)
+
+    def test_live_check_axioms_and_main_succeed(self) -> None:
+        if shutil.which("lake") is None:
+            if os.environ.get("FRAKTOR_REQUIRE_LEAN_KERNEL") == "1":
+                self.fail("FRAKTOR_REQUIRE_LEAN_KERNEL=1 requires `lake` on PATH for live axiom probe")
+            self.skipTest("`lake` is not available on PATH for live `#print axioms` probe")
+        self.assertEqual(check_lean_proofs.check_axioms(LEAN_DIR), [])
+        stdout_buf = StringIO()
+        stderr_buf = StringIO()
+        with mock.patch.object(sys, "stdout", stdout_buf), mock.patch.object(sys, "stderr", stderr_buf):
+            rc = check_lean_proofs.main([])
+        self.assertEqual(rc, 0, msg=stderr_buf.getvalue())
+        self.assertIn("axioms=std3", stdout_buf.getvalue())
 
 
 if __name__ == "__main__":

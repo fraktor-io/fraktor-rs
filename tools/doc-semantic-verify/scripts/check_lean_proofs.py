@@ -44,7 +44,12 @@ CONTRACT_ENUMS: tuple[str, ...] = (
 
 SKIP_DIR_NAMES: frozenset[str] = frozenset({".lake", ".aeneas"})
 IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_']*\b")
-THEOREM_RE = re.compile(r"^\s*(?:private\s+)?theorem\s+([A-Za-z_][A-Za-z0-9_']*)\b", re.MULTILINE)
+ATTR_BLOCK_RE = re.compile(r"@\[[^\]]*\]")
+THEOREM_RE = re.compile(
+    r"^[ \t]*((?:(?:@\[[^\]]*\]|(?:private|protected|noncomputable|unsafe|partial|scoped|local)\b)[ \t]*)*)"
+    r"(?:theorem|lemma)[ \t]+([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)\b",
+    re.MULTILINE,
+)
 AXIOMS_LIST_RE = re.compile(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]\s*$")
 AXIOMS_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms\s*$")
 
@@ -147,11 +152,10 @@ def discover_theorems(lean_dir: Path) -> list[str]:
             continue
         masked = mask_lean_source(path.read_text(encoding="utf-8"))
         for match in THEOREM_RE.finditer(masked):
-            line_start = masked.rfind("\n", 0, match.start()) + 1
-            prefix = masked[line_start : match.start()]
-            if "private" in prefix.split():
+            modifiers = ATTR_BLOCK_RE.sub(" ", match.group(1)).split()
+            if "private" in modifiers:
                 continue
-            names.append(f"DocSemanticVerify.{match.group(1)}")
+            names.append(f"DocSemanticVerify.{match.group(2)}")
     return sorted(set(names))
 
 
@@ -205,6 +209,8 @@ def check_axioms(lean_dir: Path) -> list[str]:
     try:
         cmd = _build_lean_command(["lake", "env", "lean", str(probe_path)])
         proc = subprocess.run(cmd, cwd=str(lean_dir), capture_output=True, text=True, check=False)
+    except FileNotFoundError as exc:
+        return [f"`lake env lean` axiom probe failed: {exc}"]
     finally:
         probe_path.unlink(missing_ok=True)
 
