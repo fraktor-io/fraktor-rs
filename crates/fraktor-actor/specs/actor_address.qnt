@@ -166,7 +166,27 @@ module actor_address {
     else if (a.userInfo.length() == 0) List(local(a.scheme, a.host))
     else List(remote(a.scheme, a.userInfo[0], a.host, a.port[0]))
 
-  // ASCII decimal signed 32-bit UID parser mirroring ActorCell.splitNameAndUid.
+  pure val bmpDecimalDigitZeros = List(
+    48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302,
+    3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784,
+    6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600,
+    44016, 65296
+  )
+
+  pure def bmpDecimalDigit(cp: int): int =
+    bmpDecimalDigitZeros.foldl(-1, (found, base) =>
+      if (found >= 0) found
+      else if (cp >= base and cp <= base + 9) cp - base
+      else -1)
+
+  pure def applyUidDigit(acc: int, digit: int, limit: int): { valid: bool, acc: int, mode: int, b0: int, b1: int } = {
+    val nextAcc = acc * 10 + digit
+    if (digit < 0 or nextAcc > limit) { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+    else { valid: true, acc: nextAcc, mode: 0, b0: 0, b1: 0 }
+  }
+
+  // Signed 32-bit decimal UID parser mirroring ActorCell.splitNameAndUid
+  // (ASCII +/- sign + Unicode BMP Nd decimal digits).
   pure def parseUidBytes(bytes: List[int]): PathUidResult =
     if (bytes.length() == 0) { valid: false, uid: 0 }
     else {
@@ -177,14 +197,29 @@ module actor_address {
       val limit = if (negative) 2147483648 else 2147483647
       if (digits.length() == 0) { valid: false, uid: 0 }
       else {
-        val folded = digits.foldl({ valid: true, acc: 0 }, (st, b) =>
-          if (not(st.valid) or b < 48 or b > 57) { valid: false, acc: 0 }
-          else {
-            val nextAcc = st.acc * 10 + (b - 48)
-            if (nextAcc > limit) { valid: false, acc: 0 }
-            else { valid: true, acc: nextAcc }
+        val folded = digits.foldl({ valid: true, acc: 0, mode: 0, b0: 0, b1: 0 }, (st, b) =>
+          if (not(st.valid)) st
+          else if (st.mode == 0) {
+            if (b >= 48 and b <= 57) applyUidDigit(st.acc, b - 48, limit)
+            else if (b >= 194 and b <= 223) { ...st, mode: 1, b0: b }
+            else if (b >= 224 and b <= 239) { ...st, mode: 2, b0: b }
+            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else if (st.mode == 1) {
+            if (b >= 128 and b <= 191) {
+              val cp = (st.b0 - 192) * 64 + (b - 128)
+              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
+            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else if (st.mode == 2) {
+            val okB1 = if (st.b0 == 224) (b >= 160 and b <= 191) else (b >= 128 and b <= 191)
+            if (okB1) { ...st, mode: 3, b1: b }
+            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else {
+            if (b >= 128 and b <= 191) {
+              val cp = (st.b0 - 224) * 4096 + (st.b1 - 128) * 64 + (b - 128)
+              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
+            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
           })
-        if (not(folded.valid)) { valid: false, uid: 0 }
+        if (not(folded.valid) or folded.mode != 0) { valid: false, uid: 0 }
         else { valid: true, uid: if (negative) 0 - folded.acc else folded.acc }
       }
     }
@@ -219,6 +254,13 @@ module actor_address {
       true, -2147483648, "pekko://system@host:2552/user/a#-2147483648"),
     "queryNumeric" -> pathCase("pekko://system@host:2552/user/a?x#1",
       "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1"),
+    "arabicIndicOne" -> pathCase("pekko://system@host:2552/user/a#١",
+      "pekko://system@host:2552/user/a", true, List(217, 161), true, 1, "pekko://system@host:2552/user/a#1"),
+    "fullwidthNegative" -> pathCase("pekko://system@host:2552/user/a#-４２",
+      "pekko://system@host:2552/user/a", true, List(45, 239, 188, 148, 239, 188, 146), true, -42,
+      "pekko://system@host:2552/user/a#-42"),
+    "supplementaryDigit" -> pathCase("pekko://system@host:2552/user/a#𝟏",
+      "pekko://system@host:2552/user/a", true, List(240, 157, 159, 143), false, 0, ""),
     "plainPath" -> pathCase("pekko://system@host:2552/user/a",
       "pekko://system@host:2552/user/a", false, List(), true, 0, "pekko://system@host:2552/user/a")
   )
@@ -367,6 +409,9 @@ module actor_address {
     .then(parseActorPath("numericZero")).expect(invariant)
     .then(parseActorPath("numericMinI32")).expect(invariant)
     .then(parseActorPath("queryNumeric")).expect(invariant)
+    .then(parseActorPath("arabicIndicOne")).expect(invariant)
+    .then(parseActorPath("fullwidthNegative")).expect(invariant)
+    .then(parseActorPath("supplementaryDigit")).expect(invariant)
     .then(parseActorPath("plainPath")).expect(invariant)
 
   run hostWithFinalDotTest = init.then(parseAddress("hostWithFinalDot")).expect(parseMatches)

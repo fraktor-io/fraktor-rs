@@ -200,4 +200,23 @@ fn from_string_reads_numeric_uid_and_preserves_equality_and_serialization_format
   let slash_numeric = ActorPath::from_string("pekko://system/#1").expect("slash with numeric uid parses");
   assert_eq!(slash_numeric.name(), "");
   assert_eq!(slash_numeric.uid(), 1);
+
+  let arabic_indic_uid =
+    ActorPath::from_string("pekko://system@host:2552/user/a#\u{0661}").expect("BMP Arabic-Indic digit parses");
+  assert_eq!(arabic_indic_uid.uid(), 1);
+  assert_eq!(arabic_indic_uid.to_serialization_format(), "pekko://system@host:2552/user/a#1");
+
+  let fullwidth_uid =
+    ActorPath::from_string("pekko://system@host:2552/user/a#-\u{FF14}\u{FF12}").expect("BMP fullwidth digits parse");
+  assert_eq!(fullwidth_uid.uid(), -42);
+  assert_eq!(fullwidth_uid.to_serialization_format(), "pekko://system@host:2552/user/a#-42");
+
+  assert!(
+    ActorPath::from_string("pekko://system@host:2552/user/a#\u{1D7CF}").is_none(),
+    "supplementary-plane decimal digits are rejected by Java Integer.parseInt"
+  );
+
+  let child_of_uid = with_uid.with_child("b");
+  assert_eq!(child_of_uid.uid(), 0);
+  assert_eq!(child_of_uid.to_serialization_format(), "pekko://system@host:2552/user/a/b");
 }
