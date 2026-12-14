@@ -80,6 +80,7 @@ struct Runs {
   on_failure_handler_while_stopped_and_parent_test: Option<Vec<Row>>,
   on_failure_custom_stopping_strategy_test: Option<Vec<Row>>,
   on_failure_custom_resume_strategy_test: Option<Vec<Row>>,
+  on_stop_default_strategy_retry_limit_test: Option<Vec<Row>>,
 }
 
 fn runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
@@ -97,6 +98,7 @@ fn runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
     ("onFailureHandlerWhileStoppedAndParentTest", runs.on_failure_handler_while_stopped_and_parent_test),
     ("onFailureCustomStoppingStrategyTest", runs.on_failure_custom_stopping_strategy_test),
     ("onFailureCustomResumeStrategyTest", runs.on_failure_custom_resume_strategy_test),
+    ("onStopDefaultStrategyRetryLimitTest", runs.on_stop_default_strategy_retry_limit_test),
   ]
   .into_iter()
   .filter_map(|(name, rows)| rows.map(|rows| (name, rows)))
@@ -145,6 +147,16 @@ struct Observed {
 }
 
 impl Observed {
+  fn new(
+    supervisor_alive: bool,
+    child_alive: bool,
+    child_gen: usize,
+    restart_count: Option<u32>,
+    last_reply: &str,
+  ) -> Self {
+    Self { supervisor_alive, child_alive, child_gen, restart_count, last_reply: last_reply.to_string() }
+  }
+
   fn expected(row: &Row) -> Self {
     Self {
       supervisor_alive: row.supervisor_alive,
@@ -511,7 +523,7 @@ fn replay(rows: Vec<Row>) -> Result<(), Departure> {
 #[test]
 fn backoff_supervisor_replays_the_runs() {
   let runs = runs(include_str!("backoff_supervisor_traces.json"));
-  assert_eq!(runs.len(), 12, "the fixture holds every positive run");
+  assert_eq!(runs.len(), 13, "the fixture holds every positive run");
   for (run, rows) in runs {
     if let Err(departure) = replay(rows) {
       panic!("{run}: {departure:?}");
@@ -519,63 +531,106 @@ fn backoff_supervisor_replays_the_runs() {
   }
 }
 
+struct MutantCase {
+  name: &'static str,
+  json: &'static str,
+  index: usize,
+  step: &'static str,
+  mutant_state: Observed,
+  actual_state: Observed,
+}
+
+fn mutant_cases() -> Vec<MutantCase> {
+  vec![
+    MutantCase {
+      name: "stop_limit_off_by_one",
+      json: include_str!("backoff_supervisor_stop_limit_off_by_one_traces.json"),
+      index: 5,
+      step: "childStops",
+      mutant_state: Observed::new(true, false, 3, Some(3), "none"),
+      actual_state: Observed::new(false, false, 3, None, "none"),
+    },
+    MutantCase {
+      name: "reset_keeps_count",
+      json: include_str!("backoff_supervisor_reset_keeps_count_traces.json"),
+      index: 3,
+      step: "manualReset",
+      mutant_state: Observed::new(true, true, 2, Some(1), "none"),
+      actual_state: Observed::new(true, true, 2, Some(0), "none"),
+    },
+    MutantCase {
+      name: "stopped_answers_as_child",
+      json: include_str!("backoff_supervisor_stopped_answers_as_child_traces.json"),
+      index: 2,
+      step: "sendUserMessage",
+      mutant_state: Observed::new(true, false, 1, Some(1), "child"),
+      actual_state: Observed::new(true, false, 1, Some(1), "stopped_reply"),
+    },
+    MutantCase {
+      name: "failure_limit_off_by_one",
+      json: include_str!("backoff_supervisor_failure_limit_off_by_one_traces.json"),
+      index: 5,
+      step: "childFailsRestart",
+      mutant_state: Observed::new(true, false, 3, Some(3), "none"),
+      actual_state: Observed::new(false, false, 3, None, "none"),
+    },
+    MutantCase {
+      name: "handler_while_stopped_ignored",
+      json: include_str!("backoff_supervisor_handler_while_stopped_ignored_traces.json"),
+      index: 3,
+      step: "sendUserMessage",
+      mutant_state: Observed::new(true, false, 1, Some(1), "stopped_reply"),
+      actual_state: Observed::new(true, false, 1, Some(1), "handler_reply"),
+    },
+    MutantCase {
+      name: "on_failure_stopping_restarts",
+      json: include_str!("backoff_supervisor_on_failure_stopping_restarts_traces.json"),
+      index: 1,
+      step: "childFailsRestart",
+      mutant_state: Observed::new(true, false, 1, Some(1), "none"),
+      actual_state: Observed::new(false, false, 1, None, "none"),
+    },
+    MutantCase {
+      name: "resume_strategy_stops_child",
+      json: include_str!("backoff_supervisor_resume_strategy_stops_child_traces.json"),
+      index: 1,
+      step: "childFailsRestart",
+      mutant_state: Observed::new(true, false, 1, Some(0), "none"),
+      actual_state: Observed::new(true, true, 1, Some(0), "none"),
+    },
+    MutantCase {
+      name: "child_parent_forward_wrong",
+      json: include_str!("backoff_supervisor_child_parent_forward_wrong_traces.json"),
+      index: 1,
+      step: "childSendsToParent",
+      mutant_state: Observed::new(true, true, 1, Some(0), "child"),
+      actual_state: Observed::new(true, true, 1, Some(0), "parent_from_supervisor"),
+    },
+    MutantCase {
+      name: "auto_reset_keeps_count",
+      json: include_str!("backoff_supervisor_auto_reset_keeps_count_traces.json"),
+      index: 5,
+      step: "fireResetRestartCount",
+      mutant_state: Observed::new(true, true, 2, Some(1), "child"),
+      actual_state: Observed::new(true, true, 2, Some(0), "child"),
+    },
+  ]
+}
+
 #[test]
 fn backoff_supervisor_rejects_each_mutant() {
-  // Each broken rule with the step at which it departs from the system.
-  for (mutant, json, index, step) in [
-    ("stop_limit_off_by_one", include_str!("backoff_supervisor_stop_limit_off_by_one_traces.json"), 5, "childStops"),
-    ("reset_keeps_count", include_str!("backoff_supervisor_reset_keeps_count_traces.json"), 3, "manualReset"),
-    (
-      "stopped_answers_as_child",
-      include_str!("backoff_supervisor_stopped_answers_as_child_traces.json"),
-      2,
-      "sendUserMessage",
-    ),
-    (
-      "failure_limit_off_by_one",
-      include_str!("backoff_supervisor_failure_limit_off_by_one_traces.json"),
-      5,
-      "childFailsRestart",
-    ),
-    (
-      "handler_while_stopped_ignored",
-      include_str!("backoff_supervisor_handler_while_stopped_ignored_traces.json"),
-      3,
-      "sendUserMessage",
-    ),
-    (
-      "on_failure_stopping_restarts",
-      include_str!("backoff_supervisor_on_failure_stopping_restarts_traces.json"),
-      1,
-      "childFailsRestart",
-    ),
-    (
-      "resume_strategy_stops_child",
-      include_str!("backoff_supervisor_resume_strategy_stops_child_traces.json"),
-      1,
-      "childFailsRestart",
-    ),
-    (
-      "child_parent_forward_wrong",
-      include_str!("backoff_supervisor_child_parent_forward_wrong_traces.json"),
-      1,
-      "childSendsToParent",
-    ),
-    (
-      "auto_reset_keeps_count",
-      include_str!("backoff_supervisor_auto_reset_keeps_count_traces.json"),
-      5,
-      "fireResetRestartCount",
-    ),
-  ] {
-    let runs = runs(json);
-    assert!(!runs.is_empty(), "{mutant}: the fixture holds runs of the mutant");
+  for case in mutant_cases() {
+    let runs = runs(case.json);
+    assert!(!runs.is_empty(), "{}: the fixture holds runs of the mutant", case.name);
     for (run, rows) in runs {
-      match replay(rows) {
-        | Err(departure) if departure.0 == index && departure.1 == step => {},
-        | Err(departure) => panic!("{mutant} {run}: departs elsewhere: {departure:?}"),
-        | Ok(()) => panic!("{mutant} {run}: the system follows the mutant"),
-      }
+      let Err(departure) = replay(rows) else {
+        panic!("{} {run}: the system follows the mutant", case.name);
+      };
+      let (index, action, expected, observed) = *departure;
+      assert_eq!(index, case.index, "{} {run}: first diverging step index", case.name);
+      assert_eq!(action, case.step, "{} {run}: first diverging action", case.name);
+      assert_eq!(expected, case.mutant_state, "{} {run}: mutant expected Observed state", case.name);
+      assert_eq!(observed, case.actual_state, "{} {run}: production actual Observed state", case.name);
     }
   }
 }
