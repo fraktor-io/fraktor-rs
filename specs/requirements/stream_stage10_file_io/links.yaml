@@ -271,13 +271,13 @@ source_cases:
 gaps:
 - id: GAP-SFI-002
   kind: cross-issue-dependency
-  issue: '#256'
+  issue: '#17'
   ears_ids:
   - EARS-SFI-008
   note: 'blocking-io dispatcher の既定と属性での上書きは actor 側の #256 に依存する。Quint では selectDispatcher の値だけを確かめる'
 - id: GAP-SFI-003
   kind: rust-negative-control-pending
-  issue: '#1900'
+  issue: '#79'
   ears_ids:
   - EARS-SFI-007
   note: 開けないファイルの失敗は副作用の無い分岐で、Quint は srcOpenFails の到達だけを示し負の run を持たない。Rust では crates/fraktor-stream/tests/file_source_spec.rs（FileSourceSpec

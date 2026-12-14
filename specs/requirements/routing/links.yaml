@@ -682,21 +682,21 @@ source_cases:
 gaps:
   - id: GAP-ROUTING-004
     kind: missing-in-quint
-    issue: "#1267"
+    issue: "#37"
     note: deployment 設定の nr-of-instances・routees.paths・FromConfig 解決・不正設定拒否・ワイルドカード解決・system 配下ルータ設定はどの .qnt にも無い
   - id: GAP-ROUTING-005
     kind: missing-in-quint
-    issue: "#1541"
+    issue: "#54"
     note: Broadcast・Random・RoundRobin・SmallestMailbox の配信ロジック・管理メッセージ・停止連鎖・Listeners Gossip 配送はどの .qnt にも無い
   - id: GAP-ROUTING-006
     kind: missing-in-quint
-    issue: "#1267"
+    issue: "#37"
     note: resizable_pool.qnt は解決済みの設定で起動した Pool を扱う。deployment 設定からの DefaultResizer の読み込み、有効フラグの既定値、両 Resizer が有効なときの設定拒否は扱わない。
   - id: GAP-ROUTING-007
     kind: missing-in-quint
-    issue: "#1267"
+    issue: "#37"
     note: optimal_size_exploring_resizer.qnt は生成後の探索を扱う。ResizerSpec.scala が検査する deployment の optimal-size-exploring-resizer の選択は扱わない。
   - id: GAP-ROUTING-008
     kind: missing-in-quint
-    issue: "#1267"
+    issue: "#37"
     note: DefaultResizer の capacity・rampUp・backoff 評価式および縮小（backoff）遷移は resizable_pool.qnt に無い

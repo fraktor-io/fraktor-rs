@@ -739,23 +739,23 @@ source_cases:
 gaps:
 - id: GAP-STL-001
   kind: unported-stage10
-  issue: '#1900'
+  issue: '#79'
   note: 段 10A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 10B 以降（#1900）で実施
 - id: GAP-STL-002
   kind: owner-decision-pending
-  issue: '#1900'
+  issue: '#79'
   note: TLS 系 7 Spec の静的 80 件のうち TlsEngineSelectionSpec の 2 件を除く 78 件は除外の対象外（2026-12-09 オーナー承認の引き継ぎ「TLS 残 83 件」。83 件は stream-port-plan
     の数え方による）。段 10B の前に TLS 実装（rustls など）で原典と同じ観察を得られるかを試し、一次実測を添えて判断へ上げる
 - id: GAP-STL-003
   kind: conditional-exclusion-pending-record
-  issue: '#1900'
+  issue: '#79'
   ears_ids:
   - EARS-STL-006
   note: TlsEngineSelectionSpec の2件は、段 10 の設定優先解決試験を条件とする条件付き除外が 2026-12-09 にオーナー承認された（オーナー承認・案 A）。承認の記録は台帳の行にまだ無いので excluded
     にせず、判定は configuredEngineSource の pure def と段 10B の Lean 4 証明で受け持つ
 - id: GAP-STL-004
   kind: lean-pure-decision
-  issue: '#1900'
+  issue: '#79'
   ears_ids:
   - EARS-STL-007
   note: 完全な TLS レコードの判定は状態を持たない純粋な判定で、Quint では hasCompleteTlsRecord の値だけを確かめる。負の対照は段 10B の Lean 4 証明と Rust 試験で置く

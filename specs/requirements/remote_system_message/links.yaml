@@ -448,7 +448,7 @@ source_cases:
   - GAP-RSM-002
 gaps:
 - id: GAP-RSM-001
-  issue: '#179'
+  issue: '#1'
   reason: >-
     段 2 の #179 で実アクターの死活監視、制御レーンの需要、長い欠落列の原典 Spec を移植し、偽トランスポートと偽タイマで実経路 MBT と負の対照を作る。
     tryResend が世代交代を検知する前に取り出した封筒のコピーと、受理後に世代をまたいで適用される ACK/NACK は、検疫と受信側をつないだ経路で扱いを確かめる。
@@ -468,5 +468,5 @@ gaps:
   - EARS-RSM-012
   - EARS-RSM-013
 - id: GAP-RSM-002
-  issue: '#179'
+  issue: '#1'
   reason: クラスタ外で DeathWatch を許す設定の差は RemoteWatcher の配線を移植するときに検証する。制御レーンに入った封筒の信頼配信から独立している。

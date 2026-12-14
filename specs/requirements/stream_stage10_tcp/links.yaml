@@ -312,15 +312,15 @@ source_cases:
 gaps:
 - id: GAP-STC-001
   kind: unported-stage10
-  issue: '#1900'
+  issue: '#79'
   note: 段 10A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 10B 以降（#1900）で実施
 - id: GAP-STC-002
   kind: cross-issue-dependency
-  issue: '#1390'
+  issue: '#61'
   note: TcpSpec は actor 側の IO(Tcp)（#1390）と、段 10B の前に決める std・tokio の選択に依存する
 - id: GAP-STC-003
   kind: rust-negative-control-pending
-  issue: '#1900'
+  issue: '#79'
   ears_ids:
   - EARS-STC-006
   note: Abort の送信は接続 actor への命令の観察で、Quint では abortOnFailure の到達だけを示す。負の対照は段 10B の Rust 試験（TcpSpec の 347・378 行）で置く

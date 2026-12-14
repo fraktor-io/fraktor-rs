@@ -423,10 +423,10 @@ source_cases:
 gaps:
 - id: GAP-SSC-002
   kind: cross-issue-dependency
-  issue: '#256'
+  issue: '#17'
   note: emit as soon as read は読み込みを試験のスレッドの latch で止めるので、段を blocking-io の dispatcher の自分のスレッドで動かす必要がある（#256）
 - id: GAP-SSC-003
   kind: cross-issue-dependency
-  issue: '#1893'
+  issue: '#75'
   note: asInputStream（InputStreamSinkStage）と asOutputStream（OutputStreamSourceStage）は getAsyncCallback（stream-port-plan.md
     §2.4、async_callback_map.qnt）で読み手・書き手のスレッドから段へ知らせる。kernel に AsyncCallback が入る段 6（#1893）の後で段と Spec を移植する

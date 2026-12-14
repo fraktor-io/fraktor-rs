@@ -593,5 +593,5 @@ source_cases:
 gaps:
 - id: GAP-SCO-003
   kind: pending-in-pekko
-  issue: '#1900'
+  issue: '#79'
   note: '原典 v2.0.0 の CoderSpec.scala:93-96 は pending（FIXME）。Rust でも #1900 の URL を指定して #[ignore] とし、台帳は CoderSpec 17/18（運用判断、案 (a)）'

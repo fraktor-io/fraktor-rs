@@ -446,5 +446,5 @@ source_cases:
 gaps:
 - id: GAP-ZUA-001
   kind: missing-in-quint
-  issue: '#1893'
+  issue: '#75'
   note: GraphZipLatestWithSpec:59,:94 の時間・遅延依存ケースは段 6（#1893）完了後に有効化する

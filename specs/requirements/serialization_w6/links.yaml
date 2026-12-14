@@ -46,7 +46,7 @@ negative_control_runs:
     mbt_replays: [mbt-replays/async-serializer-sync-call-mutants.json]
 gaps:
   - id: GAP-ASER-STATELESS
-    issue: '#1759'
+    issue: '#65'
     ears_ids: [EARS-ASER-001]
     reason: 割り当ての検索と非同期の口の往復は状態を持たず、原典由来の試験で確かめる。
 source_cases:
