@@ -5,6 +5,7 @@ edition = "2021"
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
 license = "Apache-2.0"
 publish = false
+exclude = ["**/*.qnt"]
 
 # No dependencies (docs/design/stream-port-plan.md §1.5): the kernel and the adaptors meet only
 # through these traits (#1900).
