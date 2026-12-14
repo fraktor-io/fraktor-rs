@@ -148,10 +148,10 @@
     ならば 期限切れ結果と終了通知は各1件のままである
 
   @SCN-ASK-023 @EARS-ASK-017 @status:reverse-draft
-  シナリオ: Fraktor の非空リストに問い合わせ可能な routee がなければ予約なしで失敗する
+  シナリオ: 非空リストに問い合わせ可能な routee がなければ予約なしで未完了のままにする
     前提 ScatterGather のリストに Several または NoRoutee が1要素だけ含まれる
     もし 問い合わせを開始して元の期限を過ぎる
-    ならば Fraktor は開始時に NoRoutees を1件返し、期限予約も追加の結果も生じない
+    ならば 期限予約は0件で、開始時も元の期限を過ぎた後も結果配送は0件である
 
   @SCN-ASK-024 @EARS-ASK-017 @status:reverse-draft
   シナリオ: 集約側を終了しても routee 側の期限は残る

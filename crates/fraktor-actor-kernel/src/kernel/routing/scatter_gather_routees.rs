@@ -53,8 +53,11 @@ impl ScatterGatherRoutees {
   }
 
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
-    if self.routees.iter().all(|routee| matches!(routee, Routee::Several(_) | Routee::Custom(_) | Routee::NoRoutee)) {
+    if self.routees.is_empty() {
       sender.tell(Status::failure(TimeoutException::new("Timeout due to no routees")), dead_letters.clone());
+      return;
+    }
+    if !self.routees.iter().any(|routee| matches!(routee, Routee::ActorRef(_) | Routee::ActorSelection(_))) {
       return;
     }
     let Some(system) = dead_letters.dead_letters_owner().and_then(Weak::upgrade) else {
