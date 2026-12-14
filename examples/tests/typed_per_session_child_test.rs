@@ -34,7 +34,7 @@ fn home_handles_leave_home_requests_with_anonymous_per_session_children() {
   let mut kit = quiet_kit("PerSessionChildHome");
   let home_actor = kit.spawn_named(home(), "home");
   let requester = kit.create_test_probe::<ReadyToLeaveHome>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   for who in ["Bobby", "Bobby", "Alice"] {
     home_actor.tell(HomeCommand::LeaveHome { who: who.to_owned(), reply_to: requester.actor_ref().clone() });
@@ -51,7 +51,7 @@ fn prepare_to_leave_home_waits_for_both_replies_in_wallet_then_keys_order_and_st
   let drawer = kit.create_test_probe::<GetWallet>();
   let requester = kit.create_test_probe::<ReadyToLeaveHome>();
   let settings = kit.test_kit_settings();
-  let timeout = settings.dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
   let no_message_window = settings.dilated(Duration::from_millis(50));
 
   let session = kit.spawn(prepare_to_leave_home(
@@ -83,7 +83,7 @@ fn prepare_to_leave_home_waits_for_both_replies_in_keys_then_wallet_order_and_st
   let drawer = kit.create_test_probe::<GetWallet>();
   let requester = kit.create_test_probe::<ReadyToLeaveHome>();
   let settings = kit.test_kit_settings();
-  let timeout = settings.dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
   let no_message_window = settings.dilated(Duration::from_millis(50));
 
   let session = kit.spawn(prepare_to_leave_home(

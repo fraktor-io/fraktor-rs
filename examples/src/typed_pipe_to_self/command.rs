@@ -18,9 +18,25 @@
 
 use fraktor_actor_typed::actor_ref::ActorRef;
 
-use super::{Customer, UpdateResult};
+use super::{Customer, UpdateResult, WrappedUpdateResultPayload};
 
 /// Commands accepted by [`super::customer_repository`].
+///
+/// External callers cannot forge [`Command::WrappedUpdateResult`]:
+///
+/// ```compile_fail,E0451
+/// use fraktor_actor_typed::actor_ref::ActorRef;
+/// use fraktor_examples::typed_pipe_to_self::{
+///   Command, UpdateResult, WrappedUpdateResultPayload,
+/// };
+///
+/// fn forge(reply_to: ActorRef<UpdateResult>) -> Command {
+///   Command::WrappedUpdateResult(WrappedUpdateResultPayload {
+///     result: UpdateResult::UpdateSuccess("123".to_owned()),
+///     reply_to,
+///   })
+/// }
+/// ```
 pub enum Command {
   /// Requests an asynchronous update of `value`, sending the outcome to `reply_to`.
   Update {
@@ -30,10 +46,5 @@ pub enum Command {
     reply_to: ActorRef<UpdateResult>,
   },
   /// Internal self-message produced by `ActorContext::pipe_to_self` once the future settles.
-  WrappedUpdateResult {
-    /// Mapped outcome of the asynchronous update.
-    result: UpdateResult,
-    /// Original requester waiting for `result`.
-    reply_to: ActorRef<UpdateResult>,
-  },
+  WrappedUpdateResult(WrappedUpdateResultPayload),
 }

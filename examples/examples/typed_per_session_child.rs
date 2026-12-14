@@ -41,7 +41,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let mut kit = ActorTestKit::with_setup("typed-per-session-child", setup);
   let home_actor = kit.spawn_named(home(), "home");
   let requester = kit.create_test_probe::<ReadyToLeaveHome>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   for who in ["Bobby", "Alice"] {
     home_actor.tell(HomeCommand::LeaveHome { who: who.to_owned(), reply_to: requester.actor_ref().clone() });

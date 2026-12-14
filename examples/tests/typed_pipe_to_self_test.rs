@@ -110,7 +110,7 @@ fn customer_repository_pipes_successful_update_to_self() {
   let data_access: Arc<dyn CustomerDataAccess> = Arc::new(ResultDataAccess(Ok(Done)));
   let repository = kit.spawn(customer_repository(data_access));
   let probe = kit.create_test_probe::<UpdateResult>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   repository.tell(Command::Update { value: sample_customer("123"), reply_to: probe.actor_ref().clone() });
   probe.expect_message_within(timeout, UpdateResult::UpdateSuccess("123".to_owned()));
@@ -124,7 +124,7 @@ fn customer_repository_pipes_failed_update_to_self() {
   let data_access: Arc<dyn CustomerDataAccess> = Arc::new(ResultDataAccess(Err("database unavailable".to_owned())));
   let repository = kit.spawn(customer_repository(data_access));
   let probe = kit.create_test_probe::<UpdateResult>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   repository.tell(Command::Update { value: sample_customer("456"), reply_to: probe.actor_ref().clone() });
   probe.expect_message_within(
@@ -142,7 +142,7 @@ fn customer_repository_rejects_beyond_concurrency_limit_and_recovers_after_compl
   let data_access: Arc<dyn CustomerDataAccess> = Arc::new(GatedDataAccess::new(gates.clone()));
   let repository = kit.spawn(customer_repository(data_access));
   let probe = kit.create_test_probe::<UpdateResult>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   for index in 0..MAX_OPERATIONS_IN_PROGRESS {
     repository

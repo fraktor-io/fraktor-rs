@@ -23,6 +23,7 @@ mod customer;
 mod customer_data_access;
 mod done;
 mod update_result;
+mod wrapped_update_result_payload;
 
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ pub use customer_data_access::{CustomerDataAccess, UpdateFuture};
 pub use done::Done;
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 pub use update_result::UpdateResult;
+pub use wrapped_update_result_payload::WrappedUpdateResultPayload;
 
 /// Maximum number of concurrent asynchronous updates allowed in flight.
 pub const MAX_OPERATIONS_IN_PROGRESS: usize = 10;
@@ -55,15 +57,19 @@ fn next(data_access: Arc<dyn CustomerDataAccess>, operations_in_progress: usize)
         let id = value.id.clone();
         let future_result = data_access.update(value);
         ctx.pipe_to_self(future_result, move |result| match result {
-          | Ok(Done) => Command::WrappedUpdateResult { result: UpdateResult::UpdateSuccess(id), reply_to },
-          | Err(reason) => {
-            Command::WrappedUpdateResult { result: UpdateResult::UpdateFailure { id, reason }, reply_to }
-          },
+          | Ok(Done) => Command::WrappedUpdateResult(WrappedUpdateResultPayload {
+            result: UpdateResult::UpdateSuccess(id),
+            reply_to,
+          }),
+          | Err(reason) => Command::WrappedUpdateResult(WrappedUpdateResultPayload {
+            result: UpdateResult::UpdateFailure { id, reason },
+            reply_to,
+          }),
         });
         next(Arc::clone(&data_access), operations_in_progress + 1)
       }
     },
-    | Command::WrappedUpdateResult { result, reply_to } => {
+    | Command::WrappedUpdateResult(WrappedUpdateResultPayload { result, reply_to }) => {
       reply_to.tell(result);
       next(Arc::clone(&data_access), operations_in_progress - 1)
     },
