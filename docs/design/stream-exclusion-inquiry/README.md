@@ -11,7 +11,7 @@ English | [日本語](README.ja.md)
 
 | Bundle | Scope | Files | Cases / Checks | Detailed Document |
 |---|---|---:|---:|---|
-| Bundle 1 | Java DSL tests (`stream-tests/src/test/java`, `stream-typed/src/test/java`) | 34 | 314 static `@Test` cases (287 covered by `scaladsl`, 27 Rust type-test candidates) + 5 compile-only + 1 abstract base | [bundle1-javadsl-mapping.md](bundle1-javadsl-mapping.md) |
+| Bundle 1 | Java DSL tests (`stream-tests/src/test/java`, `stream-typed/src/test/java`) | 34 | 314 static `@Test` cases (287 mapped to `scaladsl` cases, 27 Rust type-test candidates) + 5 compile-only + 1 abstract base | [bundle1-javadsl-mapping.md](bundle1-javadsl-mapping.md) |
 | Bundle 2 | Reactive Streams TCK (`stream-tests-tck`) | 24 | 973 inherited `@Test` cases total (715 targeted by prefix [563 required, 152 optional], 258 `untested`) | [bundle2-tck-rules.md](bundle2-tck-rules.md) |
 | Bundle 3 | 8 JVM-specific files | 8 | 49 | [bundles3-5-jvm-specific.md](bundles3-5-jvm-specific.md) |
 | Bundle 4 | `InstrumentationPointsSpec` | 1 | 1 | [bundles3-5-jvm-specific.md](bundles3-5-jvm-specific.md) |
