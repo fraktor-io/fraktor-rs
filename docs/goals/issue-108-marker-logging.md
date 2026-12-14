@@ -42,13 +42,13 @@ Public entry points for `LogMarker` and `LogMarkerAdapter` are grouped under exi
 
 | Command | Exit code | Evidence | Diagnostics |
 |:---|---:|:---|:---|
-| `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | `.fraktor-state/issue-108-evidence/stage1-testprobe-target.log`, `stage1-testprobe-summary.md` (canonical checkout) | 4 missing production API diagnostics only: `LogMarkerAdapter` (E0432), `property::LogMarker` (E0432), `Info::marker()` (E0599), `Error::cause_message()` (E0599) |
+| `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | Stage 1 compile-failure log (canonical checkout, untracked in git) | 4 missing production API diagnostics only: `LogMarkerAdapter` (E0432), `property::LogMarker` (E0432), `Info::marker()` (E0599), `Error::cause_message()` (E0599) |
 
 0 tests executed: this is an intentional compile failure due to missing production APIs, not 2 runtime failures. The initial SHA-256 of the [Rust test](../../crates/fraktor-actor/tests/marker_logging_spec.rs) recorded in stage 1 was `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`. Changes from the initial file were adjusting imports for grouping public entry points under `Logging`, adjusting the `Info` marker comparison to observe `Option`, and adding the `Error` marker retention check to the second upstream case.
 
 ## Final Execution Results and Reproduction Commands
 
-Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`, stage 1 integrated) after restricting `with_marker` on `Info`/`Error` to crate-private visibility. Logs were saved under `.fraktor-state/issue-108-evidence/stage2-fix-*` with exit codes in corresponding `.exit` files.
+Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`, stage 1 integrated) after restricting `with_marker` on `Info`/`Error` to crate-private visibility, recording each command's output and exit code.
 
 | Command | Exit code | Measured result |
 |:---|---:|:---|
@@ -72,7 +72,7 @@ Re-measured in the working tree (HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0e` | 0 | 2 nodes, 2 green, complete |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0f` | 0 | 2 nodes, 2 green, complete |
 
-`needs` and each `rollup` were executed with `UV_CACHE_DIR=.fraktor-state/issue108-uv-cache` in case temporary file creation in the default `uv` cache was denied. Neither the ledger nor verification logic was modified.
+`needs` and each `rollup` were executed with a temporary `UV_CACHE_DIR` in case temporary file creation in the default `uv` cache was denied. Neither the ledger nor verification logic was modified.
 
 The 2 target cases are included in the actor regression count and are not double-counted. The target ledger node was updated with `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/marker_logging_spec.rs`, and `goal: G0issue108`. Other nodes and capability definitions were not modified.
 
@@ -88,7 +88,7 @@ The `Debug`-only bound of `Error::with_cause` and preservation of message, sourc
 
 ## Evidence Sources and Verification Limits
 
-Initial red references the saved evidence from the canonical checkout (`.fraktor-state/issue-108-evidence/stage1-testprobe-target.log`, `stage1-testprobe-summary.md`) and was not re-run in this working tree. Final measurements were executed in the working tree and correspond to `stage2-fix-target.log`, `stage2-fix-actor.log`, `stage2-fix-testkit.log`, `stage2-fix-contract.log`, `stage2-fix-fmt.log`, `stage2-fix-clippy.log`, `stage2-fix-syn-check-actor.log`, `stage2-fix-syn-check-testkit.log`, `stage2-fix-check-needs.log`, `stage2-fix-rollup-<goal>.log`, and their `.exit` files. Executed commands and exit codes are listed in `stage2-fix-commands.json`. Logs are untracked via `legacy-workflow/.gitignore`.
+Initial red references the stage 1 record from the canonical checkout and was not re-run in this working tree. Final measurements were executed in the working tree, verifying each command's output and exit code (run logs are untracked in git).
 
 ## Reconciliation with Pekko v2.0.0 (Added 2026-11-25)
 

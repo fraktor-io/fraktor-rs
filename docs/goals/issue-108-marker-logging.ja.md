@@ -42,13 +42,13 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 
 | コマンド | 終了値 | 証拠 | 診断 |
 |:---|---:|:---|:---|
-| `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | `.fraktor-state/issue-108-evidence/stage1-testprobe-target.log`、`stage1-testprobe-summary.md`（正規 checkout） | 製品 API 不足のみ 4 件。`LogMarkerAdapter`（E0432）、`property::LogMarker`（E0432）、`Info::marker()`（E0599）、`Error::cause_message()`（E0599） |
+| `cargo test -p fraktor-actor --test marker_logging_spec -- --nocapture` | 101 | 第 1 工程のコンパイル失敗ログ（正規 checkout、git 管理外） | 製品 API 不足のみ 4 件。`LogMarkerAdapter`（E0432）、`property::LogMarker`（E0432）、`Info::marker()`（E0599）、`Error::cause_message()`（E0599） |
 
 実テストの実行数は 0 である。実行時に 2 件が失敗したという意味ではなく、製品 API 不足による意図したコンパイル失敗である。[Rust テスト](../../crates/fraktor-actor/tests/marker_logging_spec.rs) の初回 SHA-256 は第 1 工程の記録では `dea9af5c63591fbdb377400be701ad32c6b0291a3d83f85b4c438b8b0be0cc23`。初回ファイルからの変更は、公開入口を `Logging` 配下に集約する import の調整、Info のマーカーを `Option` として観測する比較への調整、原典第2ケースへの Error のマーカー保持チェックの追加である。
 
 ## 最終の実行結果と再現コマンド
 
-作業ツリー（HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`、第 1 工程統合済み）で、Info/Error の `with_marker` を crate 内に限定した修正後に再実測した。ログは `.fraktor-state/issue-108-evidence/stage2-fix-*` に保存し、終了値は各 `.exit` に記録した。
+作業ツリー（HEAD `14626a9cf2f7459b285f2e457ca9e227e59c7efc`、第 1 工程統合済み）で、Info/Error の `with_marker` を crate 内に限定した修正後に再実測した。各コマンドの出力と終了値を記録した。
 
 | コマンド | 終了値 | 実測 |
 |:---|---:|:---|
@@ -72,7 +72,7 @@ Pekko v1.7.1 commit `9a54d1294c3ac7821bbed3c940769c3d5027d1ff` の `MarkerLoggin
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0e` | 0 | 2 ノード、green 2、完了 |
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0f` | 0 | 2 ノード、green 2、完了 |
 
-needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否される場合に備え `UV_CACHE_DIR=.fraktor-state/issue108-uv-cache` を設定して実行した。台帳・検証ロジックは変更していない。
+needs と各 rollup は、既定 uv キャッシュへの一時ファイル作成が拒否される場合に備え一時的な `UV_CACHE_DIR` を設定して実行した。台帳・検証ロジックは変更していない。
 
 対象 2 件は actor 回帰に含まれるため重複加算しない。対象台帳 1 ノードの `status: green`、`cases.total/ported/passing: 2`、`excluded: []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/marker_logging_spec.rs`、`goal: G0issue108` を記録した。対象外ノードと能力定義も変更していない。
 
@@ -88,7 +88,7 @@ needs と各 rollup は、既定 uv キャッシュへの一時ファイル作�
 
 ## 採証の出典と確認限界
 
-初回 red は正規 checkout の保存採証（`.fraktor-state/issue-108-evidence/stage1-testprobe-target.log`、`stage1-testprobe-summary.md`）を参照し、この作業ツリーでは再実行していない。最終の実測は作業ツリーで実行し、`stage2-fix-target.log`、`stage2-fix-actor.log`、`stage2-fix-testkit.log`、`stage2-fix-contract.log`、`stage2-fix-fmt.log`、`stage2-fix-clippy.log`、`stage2-fix-syn-check-actor.log`、`stage2-fix-syn-check-testkit.log`、`stage2-fix-check-needs.log`、`stage2-fix-rollup-<goal>.log` と各 `.exit` に対応する。実行コマンドと終了値の一覧は `stage2-fix-commands.json` に記録した。ログは `legacy-workflow/.gitignore` により追跡対象外である。
+初回 red は正規 checkout の第 1 工程の保存記録を参照し、この作業ツリーでは再実行していない。最終の実測は作業ツリーで実行し、各コマンドの出力と終了値を確認した（実行ログは git 追跡対象外）。
 
 ## Pekko v2.0.0 との照合（2026-11-25 追記）
 

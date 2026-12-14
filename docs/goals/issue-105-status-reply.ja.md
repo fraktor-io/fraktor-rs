@@ -49,7 +49,7 @@ Scala の null は Rust の `Option<&StatusReply>` の `None` に対応する。
 
 ### 生出力（stdout/stderr）
 
-整形後の新ログは当時の実行ディレクトリ配下 `runs/20261122-173751-github-105-orca-73-1-no-ha-rus-rdr2n3/reports/.../status_reply_spec.formatted.out`（旧ワークフロー解体前の履歴記録、git 管理外；解体前コミット `20d5607d3744`）。stdout/stderr を同じファイルへ保存し、その全文を以下へ無加工で挿入した。7418 bytes・144行、SHA-256 は `cfcc30fe162e11bef457fc8993dd8d2750df05c2c57824dca2cf2e9c9001ccb8`。コードフェンス内を抽出して保存ログとのバイト一致を確認した。終了コード101は同ディレクトリの `status_reply_spec.formatted.exit-code` に別途記録した。
+整形後の実行で取得した stdout/stderr の全文を、ローカルのワークツリーパスを `<worktree>` に置換したうえで以下へ挿入した。埋め込みブロックは 7,312 bytes・144行、SHA-256 は `ea3fdb5d6b1ee35c3265520db09a110fe6171f866c6e48866d0b52dad057df89`（末尾改行を含む）。この実行の終了コードは 101 だった。
 
 ```text
    Compiling fraktor-actor v0.0.0 (<worktree>/crates/fraktor-actor)
@@ -259,7 +259,7 @@ Ack の rustdoc 英語化後に `cargo run --quiet --release --locked --manifest
 
 ### 台帳更新
 
-発行時に TAKT ゴール `68f64af2-9718-4e70-b4ce-dd80fe805e50` へ対象の Scala ノードを記録した。ゴールタグを発行時に台帳へ付ける手順は、`fraktor-porting-ng` が移植対象を選ぶためのもの。今回は本番変更前の採証を独立したタスクに分けるため `simple` を使用し、第2工程で移植と回帰の結果を確認してからタグと実測を台帳に記録した。
+発行時にゴールへ対象の Scala ノードを記録した。ゴールタグを発行時に台帳へ付ける手順は、移植対象を選ぶためのもの。今回は本番変更前の採証を独立したタスクに分け、第2工程で移植と回帰の結果を確認してからタグと実測を台帳に記録した。
 
 `ledger/nodes.yaml` の Scala `StatusReplySpec.scala` 1ノードのみを `status: green`、`cases: total/ported/passing 各9, excluded []`、`rust.crate: fraktor-actor`、`rust.test_file: crates/fraktor-actor/tests/status_reply_spec.rs`、`goal: G0issue105` に更新した。Java 側ノード・既存ゴール・capabilities は変更していない。除外は0件。
 

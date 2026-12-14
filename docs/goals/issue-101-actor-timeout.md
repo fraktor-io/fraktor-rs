@@ -32,9 +32,9 @@ The corresponding [Rust tests](../../crates/fraktor-actor/tests/actor_timeout_sp
 
 The fixture creates 200 ms and 500 ms individually through `FraktorSpec::test_kit_settings()`'s `dilated`. Because the current time factor in [TestKitSettings](../../crates/fraktor-testkit/src/test_kit_extension/test_kit_settings.rs) is 1.0, the ask deadline is 200 ms and the caller's wait limit is 200 + 500 = 700 ms. The 500 ms is wait headroom and is not added to the ask deadline. The fixture-owned 200 ms is this test's default and is distinct from `TestKitSettings`'s general default timeout (5 seconds).
 
-The [ask implementation](../../crates/fraktor-actor/src/adaptor/ask_future.rs) computes the deadline at send time in `ask_with_timeout`, and `start_ask` stores it in shared `AskState` before delivering via `tell`. `try_await_result` computes a separate wait limit. `AskState::outcome_at` finalizes an incomplete ask as failed once its deadline is reached. `result_for_wait` returns whichever deadline expired first as `AskError::AskTimedOut` or `AskError::WaitTimedOut`, even if a single driver step crosses both deadlines.
+The [ask implementation](../../crates/fraktor-actor-kernel/src/kernel/pattern/ask_future.rs) computes the deadline at send time in `ask_with_timeout`, and `start_ask` stores it in shared `AskState` before delivering via `tell`. `try_await_result` computes a separate wait limit. `AskState::outcome_at` finalizes an incomplete ask as failed once its deadline is reached. `result_for_wait` returns whichever deadline expired first as `AskError::AskTimedOut` or `AskError::WaitTimedOut`, even if a single driver step crosses both deadlines.
 
-[FraktorSpec](../../crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs) calls `attach_wait_driver` when creating the system. The [wait driver](../../crates/fraktor-actor/src/adaptor/ask_driver.rs) uses the same shard key as the destination and runs the actor via `try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor `deliver`. Compared to upstream's background dispatcher, this port drives the system from the waiting thread; it does not simply sleep without delivering messages.
+[FraktorSpec](../../crates/fraktor-testkit/src/fraktorspec/fraktor_spec.rs) calls `attach_wait_driver` when creating the system. The [wait driver](../../crates/fraktor-actor/src/adaptor/wait_driver.rs) uses the same shard key as the destination and runs the actor via `try_await_result` → `drive_until` → `WeakActorSystem::run_one` → executor `deliver`. Compared to upstream's background dispatcher, this port drives the system from the waiting thread; it does not simply sleep without delivering messages.
 
 Result-type assertions in both tests accept only `Err(AskError::AskTimedOut)` and reject both successful replies and `WaitTimedOut`. Assertions also verify that elapsed time is at least the configured ask deadline. Per-test elapsed times were not recorded; the execution time shown below is the total reported for the target test binary and is not an upper-bound guarantee against environment latency.
 
@@ -52,7 +52,7 @@ The legacy `ActorRef::ask` API sends without a deadline, and `AskFuture::await_r
 | `candidate-edge.log` | 2 of 3 auxiliary cases passed on the initial candidate, 1 failed. Recorded misclassification returning `Err(AskTimedOut)` by prioritizing the ask deadline over a shorter wait limit when a single driver step crossed both deadlines. |
 | `candidate-fixed-edge.log` | Both upstream cases and all 3 auxiliary cases passed on the fixed candidate. Auxiliary cases verified preserving pre-deadline replies, separating short waits from delayed replies, and classifying whichever deadline expired first when a single step crossed both. |
 
-The accepted compile-red is the upstream-equivalent version from run `20261122-152852-github-issue-101-https-github-8ctk3b`. An earlier non-equivalent diff using `EchoActor` and reply success was rejected and stopped with no production diff, and is tracked separately.
+The accepted compile-red is the upstream-equivalent version. An earlier non-equivalent diff using `EchoActor` and reply success was rejected and stopped with no production diff, and is tracked separately.
 
 ## Negative Control: Disabling the Deadline
 
@@ -84,7 +84,7 @@ Target commit: `0cbb76cd1169d1fc753a4dba7d76a355bb61d326`. Saved evidence from a
 | `uv run --with pyyaml python3 ledger/tools/rollup.py --ledger ledger/nodes.yaml --goal G0f` | 0 | 2 nodes, 2 green, complete |
 | `git diff --check` | 0 | No whitespace errors in diff |
 
-After `needs` and each `rollup` initially exited 2 because temporary file creation in the default `uv` cache was denied, they were re-run with `UV_CACHE_DIR=.fraktor-state/issue101-uv-cache`. The table above shows the re-run results; neither the ledger nor verification logic was modified.
+After `needs` and each `rollup` initially exited 2 because temporary file creation in the default `uv` cache was denied, they were re-run with a temporary `UV_CACHE_DIR`. The table above shows the re-run results; neither the ledger nor verification logic was modified.
 
 The 2 target cases are included in the actor regression count and are not double-counted. Auxiliary probes, `needs`, and `rollup` are not added to the upstream case count. The target ledger node's `status: green`, `cases.total/ported/passing: 2`, `excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/actor_timeout_spec.rs`, and `goal: G0issue101` matched measurements and were kept. Other nodes and capability definitions were not modified.
 
@@ -92,7 +92,7 @@ The 2 target cases are included in the actor regression count and are not double
 
 Historical evidence is stored in the designated evidence archive files, and working-tree evidence is stored in the run's Report Directory. Exit codes for the latter are recorded in `cargo-current-results.json`, `ledger-current-results.json` / `ledger-current-retry-results.json`, and `diff-check-current-results.json`; initial and retry logs for `needs` and each `rollup` correspond to `needs-current.log` / `needs-current-retry.log` and `rollup-<goal>-current.log` / `rollup-<goal>-current-retry.log`, and the diff check corresponds to `diff-check-current.log`.
 
-Historical exit codes (saved report for initial compile-red; user reports for the negative control and isolated checkout of the integrated commit), the sequence of disabling and restoring the deadline, the accepted run identifier, the explanation of automatic counting returning `null` due to the outer `must`, and the rejection/stop history of earlier diffs are distinguished from facts independently verified from raw logs. No new negative controls or auxiliary probes were executed.
+Historical exit codes (saved report for initial compile-red; user reports for the negative control and isolated checkout of the integrated commit), the sequence of disabling and restoring the deadline, the explanation of automatic counting returning `null` due to the outer `must`, and the rejection/stop history of earlier diffs are distinguished from facts independently verified from raw logs. No new negative controls or auxiliary probes were executed.
 
 ## Regressions Verified During PR Review
 

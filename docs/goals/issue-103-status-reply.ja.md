@@ -27,11 +27,11 @@ Java の誤ったエラー側アクセスは Rust の `Option::None` に、値�
 
 ベース `a02fc0c98e3627927881ffa5140c144babd27d97` の本番コードを使い、6件のテストを追加した状態で `cargo test -p fraktor-actor --test status_reply_test` を実行した。終了コード101。公開入口 `ErrorMessage`、`StatusAskError`、`StatusReply` の未解決 import 3件と `ActorRef::ask_with_status` の未実装1件で compile-red となった。テストの実行件数は0。
 
-TAKT ゴール `bf2902f1-b46e-57c5-a901-732b76667792` の第1工程 `issue-103/01-source-red` は、指定範囲外の本番試作を繰り返したため停止した。ベースから実装差分を含まない状態で、GPT-6.2 Sol の既存 Orca 担当が上記の6件と compile-red を採証し直した。TAKT の停止済みタスクは再投入していない。
+当初の第1工程は、指定範囲外の本番試作を繰り返したため停止した。ベースから実装差分を含まない状態で、上記の6件と compile-red を採証し直した。停止済みタスクは再投入していない。
 
 ## 実装と回帰確認
 
-採証を確定した後、同じ担当が実装と台帳更新を別工程で行った。`ActorRef::ask_with_status` は既存の `ask_with_timeout` に配送と期限を委ねる。待機結果の `StatusReply` から成功値を取り出し、エラーなら元のエラーを保持した `StatusAskError::Reply` を返す。既存の ask の戻り値と期限処理を変更していない。
+採証を確定した後、実装と台帳更新を別工程で行った。`ActorRef::ask_with_status` は既存の `ask_with_timeout` に配送と期限を委ねる。待機結果の `StatusReply` から成功値を取り出し、エラーなら元のエラーを保持した `StatusAskError::Reply` を返す。既存の ask の戻り値と期限処理を変更していない。
 
 | コマンド | 実測結果 |
 | --- | --- |

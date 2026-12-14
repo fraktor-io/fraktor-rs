@@ -49,7 +49,7 @@ All 7 diagnostics were caused by production APIs planned for the next stage not 
 
 ### Raw Output (stdout/stderr)
 
-The formatted new log was saved under the run directory at `runs/20261122-173751-github-105-orca-73-1-no-ha-rus-rdr2n3/reports/.../status_reply_spec.formatted.out` (historical record prior to old workflow decommission, untracked in git; pre-decommission commit `20d5607d3744`). stdout and stderr were written to the same file and embedded verbatim below: 7418 bytes, 144 lines, SHA-256 `cfcc30fe162e11bef457fc8993dd8d2750df05c2c57824dca2cf2e9c9001ccb8`. Extracting the fenced block confirmed byte-for-byte identity with the saved log. Exit code 101 was recorded separately in `status_reply_spec.formatted.exit-code` in the same directory.
+The combined stdout/stderr from the formatted run is embedded below with the local worktree path redacted to `<worktree>`. The embedded block is 7,312 bytes and 144 lines, with SHA-256 `ea3fdb5d6b1ee35c3265520db09a110fe6171f866c6e48866d0b52dad057df89` (including the trailing newline). The run exited with code 101.
 
 ```text
    Compiling fraktor-actor v0.0.0 (<worktree>/crates/fraktor-actor)
@@ -259,7 +259,7 @@ Ledger commands:
 
 ### Ledger Update
 
-At issuance, the target Scala node was recorded under TAKT goal `68f64af2-9718-4e70-b4ce-dd80fe805e50`. Tagging the goal in the ledger at issuance is used by `fraktor-porting-ng` to select porting targets. Here, `simple` was used to split pre-implementation red evidence into an independent task, and the tag and actual measurements were recorded in the ledger after verifying the port and regressions in stage 2.
+At issuance, the target Scala node was recorded under the goal. Tagging the goal in the ledger at issuance is used to select porting targets. Here, pre-implementation red evidence was split into an independent task, and the tag and actual measurements were recorded in the ledger after verifying the port and regressions in stage 2.
 
 Only the single Scala `StatusReplySpec.scala` node in `ledger/nodes.yaml` was updated to `status: green`, `cases: total/ported/passing = 9 each, excluded: []`, `rust.crate: fraktor-actor`, `rust.test_file: crates/fraktor-actor/tests/status_reply_spec.rs`, and `goal: G0issue105`. Java nodes, existing goals, and capabilities were not modified. Exclusions: 0.
 
