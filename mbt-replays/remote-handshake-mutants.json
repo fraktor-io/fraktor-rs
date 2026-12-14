@@ -7,7 +7,7 @@
   "mode": "fixture",
   "fixtures": [
     "crates/fraktor-remote-kernel/tests/remote_handshake_skip_known_peer_request_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_handshake_restore_retired_uid_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_handshake_reject_retired_uid_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_handshake_keep_deadline_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_handshake_keep_lane_state_at_timeout_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_handshake_renew_every_registration_traces.json",

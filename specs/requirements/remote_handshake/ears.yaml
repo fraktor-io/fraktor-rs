@@ -62,13 +62,14 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:304-314
 - id: EARS-RHS-007
   parent: SRS-RHS-003
-  pattern: unwanted
-  text: もし隔離によって失効した UID の HandshakeReq または HandshakeRsp を受け取った場合、段 1B の受信側はその UID の再登録を拒み、HandshakeReq への応答を抑止しなければならない。
+  pattern: event_driven
+  text: 隔離済みの UID の HandshakeReq または HandshakeRsp を受け取ったとき、受信側は隔離を理由にハンドシェイクの完了を拒まず、HandshakeReq には HandshakeRsp を返し、異なる UID であれば新世代として登録して隔離の記録を保ち続けなければならない。
   status: reverse-draft
   sources:
-  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-219
-  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-989
+  - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
   - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
+  - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
 - id: EARS-RHS-008
   parent: SRS-RHS-002
   pattern: unwanted

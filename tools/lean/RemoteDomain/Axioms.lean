@@ -47,7 +47,6 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.user_input_disposition
 #print axioms RemoteDomain.Proofs.stopped_lane_ends
 #print axioms RemoteDomain.Proofs.completion_requires_peer_and_destination
-#print axioms RemoteDomain.Proofs.retired_uid_never_registered
 #print axioms RemoteDomain.Proofs.retired_uid_never_delivered
 #print axioms RemoteDomain.Proofs.unregistered_peer_never_delivered
 #print axioms RemoteDomain.Proofs.delivers_exact_peer

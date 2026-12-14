@@ -1184,7 +1184,6 @@
   "remote-handshake-admission": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#completion_requires_peer_and_destination",
-      "tools/lean/RemoteDomain/Proofs.lean#retired_uid_never_registered",
       "tools/lean/RemoteDomain/Proofs.lean#retired_uid_never_delivered",
       "tools/lean/RemoteDomain/Proofs.lean#response_records_use",
       "tools/lean/RemoteDomain/Proofs.lean#renews_only_on_replacement",
@@ -1196,10 +1195,11 @@
     ],
     "quint": [
       "crates/fraktor-remote-kernel/specs/remote_handshake.qnt#canonicalDestination",
-      "crates/fraktor-remote-kernel/specs/remote_handshake.qnt#retiredUidNotCompleted",
+      "crates/fraktor-remote-kernel/specs/remote_handshake.qnt#retiredHandshakeCompletes",
+      "crates/fraktor-remote-kernel/specs/remote_handshake.qnt#retiredUidNeverDelivered",
       "crates/fraktor-remote-kernel/specs/remote_handshake.qnt#deliveredFromPeer"
     ],
-    "scope": "受信した要求の宛先と送信元を確認する。応答は制御ストリームで受け付け、退役 UID の登録と利用者メッセージの配送を拒む。"
+    "scope": "受信した要求の宛先と送信元を確認する。応答は制御ストリームで受け付け、隔離済み UID でもハンドシェイクを完了・応答しつつ、退役 UID の利用者メッセージ配送は拒む。"
   },
   "remote-handshake-phase": {
     "lean": [
