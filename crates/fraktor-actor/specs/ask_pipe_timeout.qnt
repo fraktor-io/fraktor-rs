@@ -31,6 +31,7 @@ module ask_pipe_timeout {
 
   var s: PipeState
   var lastAction: Action
+  var terminatedWhilePending: bool
 
   pure val unpiped: Piped = { piped: false, queued: 0, replies: 0, failures: 0 }
 
@@ -43,11 +44,13 @@ module ask_pipe_timeout {
       observerDeliveries: 0,
     },
     lastAction' = Start,
+    terminatedWhilePending' = false,
   }
 
   action transition(updated: PipeState, label: Action): bool = all {
     s' = updated,
     lastAction' = label,
+    terminatedWhilePending' = terminatedWhilePending,
   }
 
   pure def isFailureOutcome(outcome: Outcome): bool =
@@ -103,7 +106,12 @@ module ask_pipe_timeout {
   // The dispatcher runs all queued timeout deliveries.
   action dispatch: bool =
     transition({ ...s, first: drain(s.first), second: drain(s.second) }, Dispatch)
-  action terminate: bool = all { not(s.systemTerminated), transition({ ...s, systemTerminated: true }, Terminate) }
+  action terminate: bool = all {
+    not(s.systemTerminated),
+    s' = { ...s, systemTerminated: true },
+    lastAction' = Terminate,
+    terminatedWhilePending' = (s.outcome == Pending),
+  }
   action step: bool = any { pipeFirst, pipeSecond, reply, failReply, expire, look, dispatch, terminate }
 
   // Each piped recipient gets exactly one message once the ask has completed:
@@ -116,8 +124,15 @@ module ask_pipe_timeout {
     p.replies == (if (p.piped and outcome == Replied) 1 else 0),
   }
 
-  val invariant: bool =
+  val deliveryConsistency: bool =
     received(s.first, s.outcome) and received(s.second, s.outcome) and s.observerDeliveries == 0
+
+  // A deadline that had not fired before the asked recipient's system
+  // terminated must never complete the ask as TimedOut afterwards (#129).
+  val noExpiryAfterTermination: bool =
+    not(terminatedWhilePending and s.outcome == TimedOut)
+
+  val invariant: bool = deliveryConsistency and noExpiryAfterTermination
 
   // Broken transitions (not connected to `step`) for negative control tests.
   pure def brokenComplete(r: PipeState, outcome: Outcome): PipeState = {
@@ -129,6 +144,10 @@ module ask_pipe_timeout {
 
   action bugDoubleCompleteReply: bool = transition(brokenComplete(s, Replied), Reply)
   action bugExpireAfterFailure: bool = transition(brokenComplete(s, TimedOut), Expire)
+  action bugExpireAfterTerminate: bool = all {
+    s.outcome != TimedOut,
+    transition(complete(s, TimedOut), Expire),
+  }
   action bugFailDropsPiped: bool = transition({ ...s, outcome: Failed }, Fail)
   action bugPipeAfterFailSilent: bool = all {
     not(s.first.piped),
@@ -192,16 +211,18 @@ module ask_pipe_timeout {
 
   run terminateThenExpireTest = init
     .then(pipeFirst)
-    .then(terminate).expect(s.outcome == Pending and s.systemTerminated and invariant)
-    .then(expire).expect(s.outcome == Pending and s.first.failures == 0 and s.first.queued == 0 and invariant)
-    .then(reply).expect(s.outcome == Replied and s.first.replies == 1 and invariant)
+    .then(terminate).expect(s.outcome == Pending and s.systemTerminated and terminatedWhilePending and invariant)
+    .then(expire).expect(s.outcome == Pending and s.first.failures == 0 and s.first.queued == 0 and noExpiryAfterTermination and invariant)
+    .then(reply).expect(s.outcome == Replied and s.first.replies == 1 and noExpiryAfterTermination and invariant)
     .then(pipeSecond).expect(s.second.replies == 1 and s.second.failures == 0 and invariant)
 
   run expireThenTerminateTest = init
     .then(pipeFirst)
     .then(expire).expect(s.outcome == TimedOut and s.first.queued == 1 and invariant)
     .then(dispatch).expect(s.outcome == TimedOut and s.first.failures == 1 and invariant)
-    .then(terminate).expect(s.outcome == TimedOut and s.first.failures == 1 and invariant)
+    .then(terminate).expect(
+      s.outcome == TimedOut and s.first.failures == 1 and not(terminatedWhilePending) and noExpiryAfterTermination and invariant
+    )
     .then(reply).expect(s.outcome == TimedOut and s.first.replies == 0 and invariant)
 
   run pipeThenFailTest = init
@@ -251,8 +272,16 @@ module ask_pipe_timeout {
   run failDeliveredAsReplyViolatesInvariantTest = init
     .then(pipeFirst)
     .then(bugFailDeliveredAsReply).expect(s.outcome == Failed and s.first.replies == 1 and s.first.failures == 0 and not(invariant))
-
   run lookDeliversOnObserverViolatesInvariantTest = init
     .then(pipeFirst)
     .then(bugLookDeliversOnObserver).expect(s.outcome == TimedOut and s.observerDeliveries == 1 and not(invariant))
+
+  // Negative control (#129): firing an unelapsed deadline after termination
+  // must violate `noExpiryAfterTermination` (and therefore `invariant`).
+  run expireAfterTerminateViolatesInvariantTest = init
+    .then(pipeFirst)
+    .then(terminate).expect(s.outcome == Pending and s.systemTerminated and terminatedWhilePending and invariant)
+    .then(bugExpireAfterTerminate).expect(
+      s.outcome == TimedOut and s.first.queued == 1 and s.first.failures == 0 and not(noExpiryAfterTermination) and not(invariant)
+    )
 }

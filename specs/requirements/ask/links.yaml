@@ -264,7 +264,7 @@ scenarios:
       - ask_pipe_timeout::expireThenReplyTest
       - ask_pipe_timeout::pipeThenFailTest
       - ask_pipe_timeout::failThenPipeTest
-    quint_invariants: [ask_pipe_timeout::invariant]
+    quint_invariants: [ask_pipe_timeout::deliveryConsistency]
     quint_actions:
       - ask_pipe_timeout::pipeFirst
       - ask_pipe_timeout::pipeSecond
@@ -286,7 +286,9 @@ scenarios:
       - ask_pipe_timeout::terminateThenExpireTest
       - ask_pipe_timeout::expireThenTerminateTest
       - ask_pipe_timeout::terminateThenFailTest
-    quint_invariants: [ask_pipe_timeout::invariant]
+    quint_invariants:
+      - ask_pipe_timeout::deliveryConsistency
+      - ask_pipe_timeout::noExpiryAfterTermination
     quint_actions:
       - ask_pipe_timeout::pipeFirst
       - ask_pipe_timeout::pipeSecond
@@ -295,8 +297,9 @@ scenarios:
       - ask_pipe_timeout::expire
       - ask_pipe_timeout::terminate
     mbt_replays: [mbt-replays/ask-pipe-timeout.json]
-    # termination-keeps-deadline は terminateThenExpireTest を変異させる Rust 再生。
-    # Expire で失敗配送数の差を検出する。同じ変異を単独で走らせる Quint の run はない。
+    # termination-keeps-deadline は terminateThenExpireTest を変異させる Rust 再生で、
+    # Expire の失敗配送数が変異側の (1, 0) と Rust 側の (0, 0) で異なることを検出する。
+    # Quint 側の負の対照 expireAfterTerminateViolatesInvariantTest は noExpiryAfterTermination を破る。
     rust_tests:
       - crates/fraktor-actor-kernel/src/kernel/pattern/ask_pipe_timeout_mbt_test.rs::an_ask_rejects_each_mutant_of_its_pipe
     pekko_sources:
@@ -698,31 +701,37 @@ negative_control_runs:
     mbt_excluded_reason: Quint のみ。Rust の resolved-before-identify は配送前の成功を変異させる。生存対象の誤拒否は Quint のみ。
   ask_pipe_timeout::doubleCompleteReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に応答の二重完了はない。
   ask_pipe_timeout::replyAfterTimeoutViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
   ask_pipe_timeout::expireAfterFailViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の expiry-after-reply-piped は成功応答後の変異。失敗応答後の発火は Quint のみ。
   ask_pipe_timeout::failDropsPipedViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
   ask_pipe_timeout::pipeAfterFailSilentViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の pipe-after-expiry-silent は期限切れ後の変異。失敗応答後の配送欠落は Quint のみ。
   ask_pipe_timeout::failDeliveredAsReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
     mbt_excluded_reason: Quint のみ。Rust の変異6本に失敗応答を成功値として配送する変異はない。
   ask_pipe_timeout::lookDeliversOnObserverViolatesInvariantTest:
     ears_ids: [EARS-ASK-012]
-    breaks: [ask_pipe_timeout::invariant]
+    breaks: [ask_pipe_timeout::deliveryConsistency]
+    mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
+  ask_pipe_timeout::expireAfterTerminateViolatesInvariantTest:
+    ears_ids: [EARS-ASK-013]
+    # Rust の termination-keeps-deadline は terminateThenExpireTest を変異させ、
+    # Expire の失敗配送数が変異側の (1, 0) と Rust 側の (0, 0) で異なることを検出する。
+    breaks: [ask_pipe_timeout::noExpiryAfterTermination]
     mbt_replays: [mbt-replays/ask-pipe-timeout-mutants.json]
   temporary_reply::bugDoubleReplyViolatesInvariantTest:
     ears_ids: [EARS-ASK-001, EARS-ASK-009]
@@ -943,20 +952,6 @@ source_cases:
     scenarios: [SCN-ASK-017]
 
 gaps:
-  - id: GAP-ASK-007
-    kind: negative-control-gap
-    ears_ids: [EARS-ASK-013]
-    issue: "#129"
-    note: >-
-      ask_pipe_timeout.qnt:129-134 の terminateThenExpireTest は、終了が先なら
-      Expire 後も Pending で失敗配送が0件のまま、後続の応答が各 pipeTo 宛先に1件届くことを確かめる。
-      同:136-140 の expireThenTerminateTest は、期限切れが先なら TimedOut と失敗配送1件を保ち、
-      後続の応答で結果が変わらないことを確かめる。同:77-83 の invariant は結果と各宛先の配送種別・件数の整合を
-      確かめるため、終了後に誤って TimedOut へ遷移して失敗を1件届けても成立する。
-      ask_pipe_timeout_mbt_test.rs:291-306 の Rust 対照 termination-keeps-deadline は
-      terminateThenExpireTest を変異させ、Expire の失敗配送数が変異側の (1, 0) と
-      Rust 側の (0, 0) で異なることを検出する。終了後の期限発火を禁じる性質と、
-      その性質を破る名前付き Quint run を #2590 で追跡する。
   - id: GAP-ASK-008
     kind: negative-control-gap
     ears_ids: [EARS-ASK-011]
