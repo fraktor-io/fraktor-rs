@@ -2226,6 +2226,15 @@
     ],
     "scope": "IgnoreActorRef singleton identity, message discarding without dead letters, watch/unwatch no-op, ask timeout, and classic round-trip adaptation."
   },
+  "typed-actor-ref-resolver": {
+    "mbt": [
+      "typed-context-delegate-resolver"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#foreignCellSerializationRejected"
+    ],
+    "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
+  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -2249,6 +2258,16 @@
       "tools/lean/RouterDelivery/Proofs.lean#clockwise_index_wraps_to_zero"
     ],
     "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
+  },
+  "typed-context-delegate": {
+    "mbt": [
+      "typed-context-delegate-resolver"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateSameSwitchesToDelegator",
+      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches"
+    ],
+    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same and publishing UnhandledMessage before switching on Behaviors::unhandled."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",

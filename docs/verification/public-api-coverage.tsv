@@ -1740,6 +1740,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref<H>(&self, name: &str, handler: H) -> ActorRef where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	stream-stage-actor
@@ -2949,6 +2950,9 @@ pub fn fraktor_actor_typed::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<I
 pub fn fraktor_actor_typed::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::unsafe_upcast<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-actor-ref-resolver
+pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::resolve_actor_ref<T: Send + 'static>(&self, serialized_actor_ref: &str) -> ActorRef<T>	typed-actor-ref-resolver
+pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::to_serialization_format<T>(&self, reference: &ActorRef<T>) -> String	typed-actor-ref-resolver
 pub fn fraktor_actor_typed::actor_system::ActorSystem::address(&self) -> &Address	stored-value
 pub fn fraktor_actor_typed::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
@@ -3089,6 +3093,7 @@ pub fn fraktor_actor_typed::context::ActorContext::child(&self, name: &str) -> O
 pub fn fraktor_actor_typed::context::ActorContext::children(&self) -> Vec<ActorRef<Infallible>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T> where T: Clone	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
@@ -6570,6 +6575,7 @@ pub struct fraktor_actor_port::RejectedExecution	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConf	gap-ports
 pub struct fraktor_actor_port::dns::ResolvConfParser	gap-ports
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
+pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_system::Settings	gap-typed-runtime
 pub struct fraktor_actor_typed::adapter::PropsAdapter	gap-typed-runtime

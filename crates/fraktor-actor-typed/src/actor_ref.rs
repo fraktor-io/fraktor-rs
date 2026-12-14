@@ -16,6 +16,9 @@
 
 //! References that address a typed actor.
 
+mod actor_ref_resolver;
+mod actor_ref_resolver_id;
 mod actor_ref_value;
 
+pub use actor_ref_resolver::ActorRefResolver;
 pub use actor_ref_value::ActorRef;
