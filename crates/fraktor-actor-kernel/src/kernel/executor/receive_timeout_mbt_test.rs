@@ -40,24 +40,60 @@ use crate::kernel::{
   actor::supervision::SupervisorStrategy,
   actor::{
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    Actor, ActorContext, DeadLetter, Fsm, FsmState, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
-    StateTimeout,
+    Actor, ActorContext, DeadLetter, Fsm, FsmState, Identify, NotInfluenceReceiveTimeoutTimerMsg, PoisonPill, Props,
+    ReceiveTimeout, ReceiveTimeoutSetting, StateTimeout,
   },
   dispatch::{ClassifiedEnvelope, Mailbox, MessageQueue, MessageQueueFactory, UnboundedQueue},
   event::{EventClass, EventStreamBus},
   message::{Envelope, Message},
   sync::Arc,
-  tests::{assert_rejects_run_mutants, pick_bool, pick_enum, run_mbt, RunMutant, UnwindCatcher},
+  tests::{assert_rejects_run_mutants, pick_bool, pick_enum, pick_i64, run_mbt, RunMutant, UnwindCatcher},
 };
 
 use crate::kernel::actor::supervision::ActorError;
 use core::mem;
 use core::result;
 use std::io;
-const FINITE_TIMEOUT: Duration = Duration::from_secs(1_000);
+const FINITE_SHORT_TIMEOUT: Duration = Duration::from_secs(1_000);
+const FINITE_LONG_TIMEOUT: Duration = Duration::from_secs(2_000);
+const FINITE_TIMEOUT: Duration = FINITE_SHORT_TIMEOUT;
+const NO_DUR: i64 = 0;
+const SHORT_DUR: i64 = 1;
+const LONG_DUR: i64 = 2;
+const MSG_REGULAR: i64 = 0;
+const MSG_IDENTIFY: i64 = 1;
+const MSG_NOT_INFLUENCE: i64 = 2;
+const MSG_TIMER_NOT_INFLUENCE: i64 = 3;
 const SPEC: &str = "../../crates/fraktor-actor/specs/receive_timeout.qnt";
 const SEED: &str = "0x2a04";
 const TIMEOUT_MAILBOX: &str = "observe-receive-timeout";
+
+fn dur_into_rust_setting(dur: i64, setting: Setting) -> ReceiveTimeoutSetting {
+  match setting {
+    | Setting::Undefined => ReceiveTimeoutSetting::Undefined,
+    | Setting::Infinite => ReceiveTimeoutSetting::Infinite,
+    | Setting::Finite => {
+      ReceiveTimeoutSetting::Finite(if dur == LONG_DUR { FINITE_LONG_TIMEOUT } else { FINITE_SHORT_TIMEOUT })
+    },
+  }
+}
+
+fn dur_from_rust_duration(duration: Duration) -> i64 {
+  if duration == FINITE_LONG_TIMEOUT {
+    LONG_DUR
+  } else if duration == FINITE_SHORT_TIMEOUT {
+    SHORT_DUR
+  } else {
+    NO_DUR
+  }
+}
+
+fn dur_from_rust_setting(setting: ReceiveTimeoutSetting) -> i64 {
+  match setting {
+    | ReceiveTimeoutSetting::Finite(duration) => dur_from_rust_duration(duration),
+    | ReceiveTimeoutSetting::Undefined | ReceiveTimeoutSetting::Infinite => NO_DUR,
+  }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -112,6 +148,8 @@ struct TimeoutEnqueues {
   senders: Vec<ActorKey>,
   zero_count: i64,
   zero_before_poison_pill: Option<i64>,
+  last_fired_dur: i64,
+  prioritize_next_timer: bool,
 }
 
 impl TimeoutEnqueues {
@@ -139,16 +177,33 @@ impl MessageQueue for TimeoutQueue {
   fn enqueue_classified(&self, classified: ClassifiedEnvelope) -> result::Result<(), Envelope> {
     let priority = classified.priority();
     let (recipient, message, sender) = classified.into_envelope().into_parts();
-    let timeout = message.downcast_ref::<ReceiveTimeout>().map(|timeout| (sender.key(), timeout.timeout().is_zero()));
+    let timeout = message.downcast_ref::<ReceiveTimeout>().map(|timeout| (sender.key(), timeout.timeout()));
+    let is_timer = message.is::<NotInfluenceReceiveTimeoutTimerMsg>();
     let envelope = match recipient {
       | Some(recipient) => Envelope::new(recipient, message, sender),
       | None => Envelope::without_recipient(message, sender),
     };
-    self.queue.enqueue_classified(ClassifiedEnvelope::new(envelope, priority))?;
-    if let Some((sender, zero_delay)) = timeout {
+    let prepend = is_timer && {
+      let mut enqueues = self.enqueues.lock();
+      if enqueues.prioritize_next_timer {
+        enqueues.prioritize_next_timer = false;
+        true
+      } else {
+        false
+      }
+    };
+    if prepend {
+      self.queue.enqueue_first(vec![envelope]).map_err(|mut rejected| rejected.pop().expect("one envelope"))?;
+    } else {
+      self.queue.enqueue_classified(ClassifiedEnvelope::new(envelope, priority))?;
+    }
+    if let Some((sender, duration)) = timeout {
       let mut enqueues = self.enqueues.lock();
       enqueues.senders.push(sender);
-      enqueues.zero_count += i64::from(zero_delay);
+      enqueues.zero_count += i64::from(duration.is_zero());
+      if !duration.is_zero() {
+        enqueues.last_fired_dur = dur_from_rust_duration(duration);
+      }
     }
     Ok(())
   }
@@ -216,7 +271,10 @@ impl Clock for MbtClock {
 }
 
 struct SetTimeoutCmd(Setting);
+struct SetTimeoutWithDurCmd(ReceiveTimeoutSetting);
 struct NotInfluencingSetTimeoutCmd(Setting);
+struct MultiNotInfluencingSetTimeoutCmd(ReceiveTimeoutSetting, ReceiveTimeoutSetting);
+struct StartNotInfluenceTimerCmd;
 struct InfluencingMsg;
 struct NotInfluencingMsg;
 struct LateQuietMsg;
@@ -248,14 +306,22 @@ struct TargetActor {
   delivered: Arc<AtomicI64>,
   restarts: Arc<AtomicI64>,
   pending_hook: Arc<spin::Mutex<Option<Option<Setting>>>>,
+  pending_restart_setting: Arc<spin::Mutex<Option<ReceiveTimeoutSetting>>>,
 }
 
 impl Actor for TargetActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if let Some(cmd) = message.downcast_ref::<SetTimeoutCmd>() {
       context.set_receive_timeout(cmd.0.into_rust());
+    } else if let Some(cmd) = message.downcast_ref::<SetTimeoutWithDurCmd>() {
+      context.set_receive_timeout(cmd.0);
     } else if let Some(cmd) = message.downcast_ref::<NotInfluencingSetTimeoutCmd>() {
       context.set_receive_timeout(cmd.0.into_rust());
+    } else if let Some(cmd) = message.downcast_ref::<MultiNotInfluencingSetTimeoutCmd>() {
+      context.set_receive_timeout(cmd.0);
+      context.set_receive_timeout(cmd.1);
+    } else if message.is::<StartNotInfluenceTimerCmd>() {
+      context.timers().start_single_timer("mbt-quiet", Message::new(NotInfluencingMsg), Duration::from_secs(1));
     } else if message.is::<InfluencingMsg>() || message.is::<NotInfluencingMsg>() {
       // Handled without changing the receive timeout setting.
     } else if message.is::<FailMsg>() {
@@ -271,12 +337,11 @@ impl Actor for TargetActor {
     Ok(())
   }
 
-  fn post_restart(
-    &mut self,
-    _context: &mut ActorContext<'_>,
-    _reason: &FailureCause,
-  ) -> result::Result<(), ActorError> {
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> result::Result<(), ActorError> {
     self.restarts.fetch_add(1, Ordering::SeqCst);
+    if let Some(setting) = self.pending_restart_setting.lock().take() {
+      context.set_receive_timeout(setting);
+    }
     Ok(())
   }
 
@@ -372,6 +437,9 @@ impl Actor for ZeroTimeoutsFsm {
 #[serde(rename_all = "camelCase")]
 struct ReceiveTimeoutModelState {
   setting: Setting,
+  configured_dur: i64,
+  scheduled_dur: i64,
+  last_fired_dur: i64,
   task: Task,
   queued: i64,
   delivered: i64,
@@ -397,6 +465,7 @@ struct ReceiveTimeoutDriver {
   dropped: Arc<Mutex<Vec<DroppedTimeout>>>,
   restarts: Arc<AtomicI64>,
   pending_hook: Arc<spin::Mutex<Option<Option<Setting>>>>,
+  pending_restart_setting: Arc<spin::Mutex<Option<ReceiveTimeoutSetting>>>,
   timeout_enqueues: Arc<Mutex<TimeoutEnqueues>>,
   startup_deliveries: Vec<StartupDelivery>,
   epoch: i64,
@@ -415,6 +484,8 @@ impl Default for ReceiveTimeoutDriver {
     executor.set_failure_catcher(Arc::new(UnwindCatcher));
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingMsg>());
     executor.register_not_influence_receive_timeout(TypeId::of::<NotInfluencingSetTimeoutCmd>());
+    executor.register_not_influence_receive_timeout(TypeId::of::<MultiNotInfluencingSetTimeoutCmd>());
+    executor.register_not_influence_receive_timeout(TypeId::of::<StartNotInfluenceTimerCmd>());
 
     let dropped = Arc::new(Mutex::new(Vec::new()));
     let observed_drops = dropped.clone();
@@ -437,6 +508,7 @@ impl Default for ReceiveTimeoutDriver {
     let delivered = Arc::new(AtomicI64::new(0));
     let restarts = Arc::new(AtomicI64::new(0));
     let pending_hook = Arc::new(spin::Mutex::new(None));
+    let pending_restart_setting = Arc::new(spin::Mutex::new(None));
     let timeout_enqueues = Arc::new(Mutex::new(TimeoutEnqueues::default()));
     let mut dispatch = DispatchSettings::new();
     dispatch.set_mailbox_kind(
@@ -449,10 +521,12 @@ impl Default for ReceiveTimeoutDriver {
       let delivered = Arc::clone(&delivered);
       let restarts = Arc::clone(&restarts);
       let pending_hook = Arc::clone(&pending_hook);
+      let pending_restart_setting = Arc::clone(&pending_restart_setting);
       move || TargetActor {
         delivered: Arc::clone(&delivered),
         restarts: Arc::clone(&restarts),
         pending_hook: Arc::clone(&pending_hook),
+        pending_restart_setting: Arc::clone(&pending_restart_setting),
       }
     });
     let actor = Self::spawn_target(&executor, target_props.with_mailbox(TIMEOUT_MAILBOX));
@@ -466,6 +540,7 @@ impl Default for ReceiveTimeoutDriver {
       dropped,
       restarts,
       pending_hook,
+      pending_restart_setting,
       timeout_enqueues,
       startup_deliveries: Vec::new(),
       epoch: 0,
@@ -547,6 +622,58 @@ impl ReceiveTimeoutDriver {
       .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|state| state.scheduled().map(|(d, _)| d)))
   }
 
+  fn current_scheduled_duration(&self) -> Option<Duration> {
+    self
+      .executor
+      .inner
+      .with(|s| s.receive_timeouts.get(&self.actor.key()).and_then(|state| state.scheduled().map(|(_, d)| d)))
+  }
+
+  fn run_timer_not_influencing(&mut self) -> Result {
+    self.push_front_and_run_one(Message::new(StartNotInfluenceTimerCmd))?;
+    self.executor.scheduler.fire_due_tasks();
+    self.clock.advance(Duration::from_secs(2));
+    self.timeout_enqueues.lock().prioritize_next_timer = true;
+    self.executor.scheduler.fire_due_tasks();
+    self.timeout_enqueues.lock().prioritize_next_timer = false;
+    let ran = self.executor.run_one();
+    if !ran {
+      return Err(io::Error::other("expected run_one to process timer-delivered NotInfluenceReceiveTimeout").into());
+    }
+    Ok(())
+  }
+
+  fn run_restart(&mut self) -> Result {
+    let before_deadline = self.current_deadline();
+    self.clock.advance(Duration::from_secs(1));
+    let target_mailbox =
+      self.executor.mailbox_of(&self.actor).ok_or_else(|| io::Error::other("target actor mailbox missing"))?;
+    self.push_front_and_run_one(Message::new(FailMsg))?;
+    let after_fail_deadline = self.current_deadline();
+    let failed_scheduled = after_fail_deadline.is_some() && after_fail_deadline != before_deadline;
+    // Advance the clock before Recreate so finish_recreate arms a distinct deadline
+    // that we can independently observe instead of crediting schedules unconditionally.
+    self.clock.advance(Duration::from_secs(1));
+    // Hold off queued ReceiveTimeout messages while supervisor Restart + Recreate finish.
+    target_mailbox.suspend();
+    self.executor.run_until_idle();
+    target_mailbox.resume();
+    if target_mailbox.number_of_messages() > 0 {
+      Mailbox::schedule(&target_mailbox);
+    }
+    let after_recreate_deadline = self.current_deadline();
+    let recreated_scheduled = after_recreate_deadline.is_some() && after_recreate_deadline != after_fail_deadline;
+    let after_version = self.current_version();
+    let schedules = i64::from(failed_scheduled) + i64::from(recreated_scheduled);
+    if schedules > 0 {
+      self.epoch += schedules;
+      self.fires_this_epoch = 0;
+    }
+    self.last_deadline = after_recreate_deadline;
+    self.last_version = after_version;
+    Ok(())
+  }
+
   fn current_version(&self) -> u32 {
     self.executor.inner.with(|s| s.receive_timeouts.get(&self.actor.key()).map_or(0, |state| state.version()))
   }
@@ -585,7 +712,10 @@ impl State<ReceiveTimeoutDriver> for ReceiveTimeoutModelState {
     let alive = driver.executor.is_live(&driver.actor);
     let actor = driver.actor.key();
     let dead_letters = driver.dead_letters_ref.key();
-    let setting = Setting::from_rust(driver.executor.receive_timeout_setting(actor));
+    let raw_setting = driver.executor.receive_timeout_setting(actor);
+    let setting = Setting::from_rust(raw_setting);
+    let configured_dur = dur_from_rust_setting(raw_setting);
+    let scheduled_dur = driver.current_scheduled_duration().map_or(NO_DUR, dur_from_rust_duration);
     let dropped = driver.dropped.lock();
     if dropped.iter().any(|timeout| timeout.recipient != actor || timeout.sender != dead_letters) {
       return Err(io::Error::other(format!("unexpected ReceiveTimeout dead letters: {dropped:?}")).into());
@@ -606,6 +736,9 @@ impl State<ReceiveTimeoutDriver> for ReceiveTimeoutModelState {
       .collect();
     Ok(Self {
       setting,
+      configured_dur,
+      scheduled_dur,
+      last_fired_dur: enqueues.last_fired_dur,
       task: driver.current_task(),
       queued: driver.queued_count(),
       delivered: driver.delivered.load(Ordering::SeqCst),
@@ -641,10 +774,27 @@ impl Driver for ReceiveTimeoutDriver {
         self.push_front_and_run_one(Message::new(SetTimeoutCmd(s)))?;
         self.sync_epoch_from_deadline();
       },
+      | "SetTimeoutWithDur" => {
+        let s: Setting = pick_enum(step, "s")?;
+        let dur = pick_i64(step, "dur")?;
+        self.clock.advance(Duration::from_secs(1));
+        self.push_front_and_run_one(Message::new(SetTimeoutWithDurCmd(dur_into_rust_setting(dur, s))))?;
+        self.sync_epoch_from_deadline();
+      },
       | "SetTimeoutNotInfluencing" => {
         let s: Setting = pick_enum(step, "s")?;
         self.clock.advance(Duration::from_secs(1));
         self.push_front_and_run_one(Message::new(NotInfluencingSetTimeoutCmd(s)))?;
+        self.sync_epoch_from_deadline();
+      },
+      | "SetTimeoutMultiNotInfluencing" => {
+        let second: Setting = pick_enum(step, "s")?;
+        let second_dur = pick_i64(step, "dur")?;
+        self.clock.advance(Duration::from_secs(1));
+        self.push_front_and_run_one(Message::new(MultiNotInfluencingSetTimeoutCmd(
+          ReceiveTimeoutSetting::Finite(FINITE_LONG_TIMEOUT),
+          dur_into_rust_setting(second_dur, second),
+        )))?;
         self.sync_epoch_from_deadline();
       },
       | "ProcessInfluencing" => {
@@ -655,6 +805,18 @@ impl Driver for ReceiveTimeoutDriver {
       | "ProcessNotInfluencing" => {
         self.clock.advance(Duration::from_secs(1));
         self.push_front_and_run_one(Message::new(NotInfluencingMsg))?;
+        self.sync_epoch_from_deadline();
+      },
+      | "ProcessClassified" => {
+        let kind = pick_i64(step, "kind")?;
+        self.clock.advance(Duration::from_secs(1));
+        match kind {
+          | MSG_REGULAR => self.push_front_and_run_one(Message::new(InfluencingMsg))?,
+          | MSG_IDENTIFY => self.push_front_and_run_one(Message::new(Identify::new(Option::<()>::None)))?,
+          | MSG_NOT_INFLUENCE => self.push_front_and_run_one(Message::new(NotInfluencingMsg))?,
+          | MSG_TIMER_NOT_INFLUENCE => self.run_timer_not_influencing()?,
+          | other => return Err(io::Error::other(format!("unexpected classified message kind `{other}`")).into()),
+        }
         self.sync_epoch_from_deadline();
       },
       | "DeadlineComes" => {
@@ -713,31 +875,13 @@ impl Driver for ReceiveTimeoutDriver {
         self.sync_epoch_from_deadline();
       },
       | "Restart" => {
-        self.clock.advance(Duration::from_secs(1));
-        let before_deadline = self.current_deadline();
-        let before_version = self.current_version();
-        let target_mailbox =
-          self.executor.mailbox_of(&self.actor).ok_or_else(|| io::Error::other("target actor mailbox missing"))?;
-        self.push_front_and_run_one(Message::new(FailMsg))?;
-        // Hold off queued ReceiveTimeout messages while supervisor Restart + Recreate finish.
-        target_mailbox.suspend();
-        self.executor.run_until_idle();
-        target_mailbox.resume();
-        if target_mailbox.number_of_messages() > 0 {
-          Mailbox::schedule(&target_mailbox);
-        }
-        let after_deadline = self.current_deadline();
-        let after_version = self.current_version();
-        if after_deadline.is_some() && after_deadline != before_deadline {
-          // Both the failed influencing message and finish_recreate call
-          // check_receive_timeout(true).
-          let delta = after_version.wrapping_sub(before_version);
-          let schedules = if delta >= 2 { 2 } else { 1 };
-          self.epoch += schedules;
-          self.fires_this_epoch = 0;
-        }
-        self.last_deadline = after_deadline;
-        self.last_version = after_version;
+        self.run_restart()?;
+      },
+      | "RestartSettingTimeout" => {
+        let s: Setting = pick_enum(step, "s")?;
+        let dur = pick_i64(step, "dur")?;
+        *self.pending_restart_setting.lock() = Some(dur_into_rust_setting(dur, s));
+        self.run_restart()?;
       },
       | "Stop" => {
         self.executor.stop(&self.actor);
@@ -806,6 +950,13 @@ fn receive_timeout_zero_fsm_mbt() {
 fn receive_timeout_schedule_mbt() {
   replay_scenario("setTimeoutMatchesTheSettingTest");
   replay_scenario("influencingReschedulesTest");
+  replay_scenario("classifyMessagesTest");
+  replay_scenario("firedCarriesConfiguredDurationTest");
+  replay_scenario("timerNotInfluencingKeepsDeadlineTest");
+  replay_scenario("stopCancelsAndDropsTest");
+  replay_scenario("multiSetInNotInfluencingUsesLastTest");
+  replay_scenario("restartSchedulesPreStartTimeoutTest");
+  replay_scenario("restartPreStartTimeoutFiresTest");
 }
 
 #[test]
@@ -838,12 +989,18 @@ fn a_late_registration_reaches_a_cell_that_already_looked() {
   assert_eq!(driver.current_deadline(), Some(deadline), "a NotInfluenceReceiveTimeout message keeps the deadline");
 }
 
-const SET_TIMEOUT: &str = "action setTimeout(s: Setting): bool = setTimeoutIn(s, true, SetTimeout({ s: s }))";
+const SET_TIMEOUT: &str =
+  "action setTimeout(s: Setting): bool = setTimeoutIn(s, SHORT_DUR, true, SetTimeout({ s: s }))";
+const DEADLINE_COMES: &str = "action deadlineComes: bool = fireWith(NoSender, scheduledDur)";
+const PROCESS_CLASSIFIED: &str =
+  "action processClassified(kind: int): bool = processClassifiedWith(kind, not(isNotInfluence(kind)))";
+const STOP_ACTION: &str = "action stop: bool = all {";
+const SET_TIMEOUT_MULTI: &str = "action setTimeoutMultiNotInfluencing(\n    first: Setting,\n    firstDur: int,\n    second: Setting,\n    secondDur: int\n  ): bool = {";
 
 const MUTANTS: &[RunMutant<'_, ReceiveTimeoutModelState>] = &[
   RunMutant {
     name: "keeps-the-deadline",
-    from: "action deadlineComes: bool = fireWith(NoSender)",
+    from: DEADLINE_COMES,
     to: "action deadlineComes: bool = deadlineComesBugKeeps",
     run: "deadlineHasNoSenderTest",
     at: "DeadlineComes",
@@ -851,7 +1008,7 @@ const MUTANTS: &[RunMutant<'_, ReceiveTimeoutModelState>] = &[
   },
   RunMutant {
     name: "self-sender",
-    from: "action deadlineComes: bool = fireWith(NoSender)",
+    from: DEADLINE_COMES,
     to: "action deadlineComes: bool = deadlineComesBugSelfSender",
     run: "deadlineHasNoSenderTest",
     at: "DeadlineComes",
@@ -859,6 +1016,85 @@ const MUTANTS: &[RunMutant<'_, ReceiveTimeoutModelState>] = &[
       model.fire_senders.iter().copied().eq([TimeoutSender::SelfSender])
         && rust.fire_senders.iter().copied().eq([TimeoutSender::NoSender])
     },
+  },
+  RunMutant {
+    name: "fired-wrong-duration",
+    from: DEADLINE_COMES,
+    to: "action deadlineComes: bool = deadlineComesBugWrongDuration",
+    run: "firedCarriesConfiguredDurationTest",
+    at: "DeadlineComes",
+    differs: |model, rust| (model.last_fired_dur, rust.last_fired_dur) == (SHORT_DUR, LONG_DUR),
+  },
+  RunMutant {
+    name: "identify-influences-timeout",
+    from: PROCESS_CLASSIFIED,
+    to: "action processClassified(kind: int): bool = processClassifiedWith(kind, kind == MSG_IDENTIFY or not(isNotInfluence(kind)))",
+    run: "classifyMessagesTest",
+    at: "ProcessClassified",
+    differs: |model, rust| {
+      (model.task, rust.task) == (Task::Scheduled, Task::Scheduled) && model.epoch == rust.epoch + 1
+    },
+  },
+  RunMutant {
+    name: "timer-not-influencing-cancels",
+    from: PROCESS_CLASSIFIED,
+    to: "action processClassified(kind: int): bool = processClassifiedWith(kind, kind == MSG_TIMER_NOT_INFLUENCE or not(isNotInfluence(kind)))",
+    run: "timerNotInfluencingKeepsDeadlineTest",
+    at: "ProcessClassified",
+    differs: |model, rust| {
+      (model.task, rust.task) == (Task::Scheduled, Task::Scheduled) && model.epoch == rust.epoch + 1
+    },
+  },
+  RunMutant {
+    name: "non-finite-schedules",
+    from: SET_TIMEOUT,
+    to: "action setTimeout(s: Setting): bool = setTimeoutBugSchedulesNonFinite(s)",
+    run: "setTimeoutMatchesTheSettingTest",
+    at: "SetTimeout",
+    differs: |model, rust| {
+      (model.task, rust.task) == (Task::Scheduled, Task::Empty)
+        && model.setting == Setting::Infinite
+        && rust.setting == Setting::Infinite
+    },
+  },
+  RunMutant {
+    name: "stop-keeps-deadline",
+    from: STOP_ACTION,
+    to: "action stop: bool = stopBugKeepsDeadline\n  action stopFixed: bool = all {",
+    run: "stopCancelsAndDropsTest",
+    at: "Stop",
+    differs: |model, rust| !model.alive && !rust.alive && (model.task, rust.task) == (Task::Scheduled, Task::Empty),
+  },
+  RunMutant {
+    name: "stop-keeps-queued",
+    from: STOP_ACTION,
+    to: "action stop: bool = stopBugKeepsQueued\n  action stopFixed: bool = all {",
+    run: "stopCancelsAndDropsTest",
+    at: "Stop",
+    differs: |model, rust| {
+      !model.alive
+        && !rust.alive
+        && (model.queued, rust.queued) == (1, 0)
+        && (model.dropped, rust.dropped) == (0, 1)
+    },
+  },
+  RunMutant {
+    name: "multi-set-compares-value",
+    from: SET_TIMEOUT_MULTI,
+    to: "action setTimeoutMultiNotInfluencing(\n    first: Setting,\n    firstDur: int,\n    second: Setting,\n    secondDur: int\n  ): bool = setTimeoutMultiNotInfluencingBugComparesValue(first, firstDur, second, secondDur)\n  action setTimeoutMultiNotInfluencingFixed(\n    first: Setting,\n    firstDur: int,\n    second: Setting,\n    secondDur: int\n  ): bool = {",
+    run: "multiSetInNotInfluencingUsesLastTest",
+    at: "SetTimeoutMultiNotInfluencing",
+    differs: |model, rust| {
+      (model.task, rust.task) == (Task::Scheduled, Task::Scheduled) && model.epoch + 1 == rust.epoch
+    },
+  },
+  RunMutant {
+    name: "restart-skips-finish-recreate-check",
+    from: "action restartSettingTimeout(s: Setting, dur: int): bool =\n    restartSettingTimeoutWith(s, dur, true)",
+    to: "action restartSettingTimeout(s: Setting, dur: int): bool =\n    restartSettingTimeoutWith(s, dur, false)",
+    run: "restartSchedulesPreStartTimeoutTest",
+    at: "RestartSettingTimeout",
+    differs: |model, rust| model.armed && rust.armed && (model.task, rust.task) == (Task::Empty, Task::Scheduled),
   },
   RunMutant {
     name: "not-influencing-cancels",
@@ -904,7 +1140,7 @@ const MUTANTS: &[RunMutant<'_, ReceiveTimeoutModelState>] = &[
   RunMutant {
     name: "not-influencing-set-ignores-the-version",
     from: "action setTimeoutNotInfluencing(s: Setting): bool =\n    \
-           setTimeoutIn(s, false, SetTimeoutNotInfluencing({ s: s }))",
+           setTimeoutIn(s, SHORT_DUR, false, SetTimeoutNotInfluencing({ s: s }))",
     to: "action setTimeoutNotInfluencing(s: Setting): bool = setTimeoutNotInfluencingBugIgnoresVersion(s)",
     run: "notInfluencingSetReschedulesTest",
     at: "SetTimeoutNotInfluencing",
