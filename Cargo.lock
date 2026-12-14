@@ -407,6 +407,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-stream-typed"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-actor-typed",
+ "fraktor-stream-kernel",
+ "fraktor-stream-testkit",
+ "fraktor-testkit",
+ "fraktor-testkit-typed",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fraktor-testkit"
 version = "0.0.0"
 dependencies = [

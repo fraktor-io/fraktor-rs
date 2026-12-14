@@ -92,6 +92,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
             "crates/fraktor-stream-kernel/*",
             "crates/fraktor-stream-kernel-domain/*",
             "crates/fraktor-stream-testkit/*",
+            "crates/fraktor-stream-typed/*",
             "crates/fraktor-testkit/*",
             "crates/fraktor-testkit-typed/*",
             "examples/*",

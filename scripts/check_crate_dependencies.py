@@ -44,6 +44,7 @@ TYPED_DOMAIN = "fraktor-actor-typed-domain"
 STREAM_KERNEL_DOMAIN = "fraktor-stream-kernel-domain"
 STREAM_KERNEL = "fraktor-stream-kernel"
 STREAM_TESTKIT = "fraktor-stream-testkit"
+STREAM_TYPED = "fraktor-stream-typed"
 REMOTE_PORT = "fraktor-remote-port"
 REMOTE_ADAPTOR_STD = "fraktor-remote-adaptor-std"
 REMOTE_ADAPTOR_TOKIO = "fraktor-remote-adaptor-tokio"
@@ -98,6 +99,7 @@ ALLOWED = {
         STREAM_ADAPTOR_ZSTD,
     },
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
+    STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
     TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, "fraktor-testkit"},
     **REMOTE_ALLOWED,
@@ -107,6 +109,7 @@ DEV_ONLY = {
     BUNDLE: {"fraktor-testkit"},
     STREAM_KERNEL: {BUNDLE},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT},
+    STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST},
@@ -117,6 +120,7 @@ EXTERNAL_ALLOWED = {
     STREAM_ADAPTOR_STD: set(),
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
     STREAM_ADAPTOR_ZSTD: {"zstd"},
+    STREAM_TYPED: set(),
 }
 STREAM_CODECS = {"miniz_oxide", "zstd"}
 STREAM_PACKAGES = {
@@ -128,9 +132,10 @@ STREAM_PACKAGES = {
     STREAM_ADAPTOR_ZSTD,
     STREAM_BUNDLE,
     STREAM_TESTKIT,
+    STREAM_TYPED,
 }
 LOGGING_FACADES = {"log", "tracing", "tracing-core", "tracing-log", "tracing-subscriber"}
-FACADE_FREE = {PORT, KERNEL, STREAM_KERNEL, STREAM_PORT, REMOTE_KERNEL, KERNEL_TESTS, KERNEL_TEST_HOST}
+FACADE_FREE = {PORT, KERNEL, STREAM_KERNEL, STREAM_PORT, STREAM_TYPED, REMOTE_KERNEL, KERNEL_TESTS, KERNEL_TEST_HOST}
 DEPENDENCY_FREE = {KERNEL_DOMAIN, STREAM_KERNEL_DOMAIN, STREAM_PORT, TYPED_DOMAIN, REMOTE_KERNEL_DOMAIN, REMOTE_PORT}
 # Enforce the actor and remote domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS}, REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL}}

@@ -38608,8 +38608,8 @@ nodes:
     passing: null
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/custom_guardian_and_materializer_test.rs
   goal: null
   conditional_exclusion:
     bundle: bundle-1-javadsl
@@ -38626,7 +38626,8 @@ nodes:
       - kind: rust_test
         target: "stream-javadsl-rust-candidates:typed/javadsl/CustomGuardianAndMaterializerTest.java"
         description: "Rust 型の代替試験（独自 2 ケース: useSystemWideMaterialiser, createCustomSystemLevelMaterialiser）を実装・通過"
-        fulfilled: false
+        fulfilled: true
+        evidence: "crates/fraktor-stream-typed/tests/custom_guardian_and_materializer_test.rs"
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/MaterializerForTypedSpec.scala
   name: stream-typed:MaterializerForTypedSpec
   kind: test
@@ -38634,10 +38635,11 @@ nodes:
     module: stream-typed
     class: MaterializerForTypedSpec
     test_cases_approx: 4
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Ported all 4 upstream cases to crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs (#257, Stage 12B-1)."
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: ['eventually']
@@ -38645,13 +38647,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/materializer_for_typed_spec.rs
   goal: null
 - id: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   name: stream-typed:PubSubSpec
