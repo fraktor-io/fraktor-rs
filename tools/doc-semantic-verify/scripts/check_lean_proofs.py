@@ -122,10 +122,7 @@ def mask_lean_source(text: str, *, mask_strings: bool = True) -> str:
                 close_pos = text.find(closing, raw_match.end())
                 end_pos = length if close_pos == -1 else close_pos + len(closing)
                 segment = text[idx:end_pos]
-                if mask_strings:
-                    out.append("".join("\n" if c == "\n" else " " for c in segment))
-                else:
-                    out.append(segment)
+                out.append("".join("\n" if c == "\n" else " " for c in segment))
                 idx = end_pos
             else:
                 out.append(ch)

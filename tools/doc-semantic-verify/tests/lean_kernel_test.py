@@ -217,6 +217,20 @@ class ProofHygieneAndContractTests(unittest.TestCase):
             )
             self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in line_commented_errors))
 
+            raw_string_loader = tmp_dir / "JsonLoaderRawString.lean"
+            raw_string_loader.write_text(
+                LOADER_PATH.read_text(encoding="utf-8").replace(
+                    '| "depends_on" => .ok .depends_on',
+                    'let _fake := r#"\n    | "depends_on" => .ok .depends_on\n    "#',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            raw_string_errors = check_lean_proofs.check_vocab_contract_3way(
+                LINKML_PATH, JSON_SCHEMA_PATH, SYNTAX_PATH, raw_string_loader
+            )
+            self.assertTrue(any("AllowedPredicate" in e and "Lean JsonLoader.lean" in e for e in raw_string_errors))
+
     def test_discover_theorems_includes_attributes_modifiers_and_lemmas(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             lean_dir = Path(tmp)
