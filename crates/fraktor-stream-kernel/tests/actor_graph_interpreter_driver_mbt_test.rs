@@ -1,0 +1,723 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! 1:1 real-path MBT replay of `actor_graph_interpreter_driver.qnt` and end-to-end
+//! auto-progress tests for `ActorGraphInterpreter` hosted via `StreamMaterializer` (#122).
+
+extern crate fraktor_actor;
+
+mod support {
+  mod stream_mbt;
+  mod test_time;
+  pub(super) use stream_mbt::{load, mismatch};
+  pub(super) use test_time::TestTime;
+}
+
+use std::{
+  collections::VecDeque,
+  mem,
+  sync::{
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst},
+    mpsc, Arc, Mutex,
+  },
+  thread,
+  time::{Duration, Instant},
+};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, PoisonPill},
+  dispatch::{
+    DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+  },
+  executor::ShardBoundary,
+};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
+use fraktor_stream_kernel::{
+  async_time::{SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
+  kernel::{
+    attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
+    boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
+    error::{AbruptTerminationError, StreamError},
+    graph_ops::{GraphDsl, GraphStage},
+    interpreter::{Connection, GraphInterpreter},
+    materializer::StreamMaterializer,
+    shape::{InletId, OutletId},
+    stage::{AsyncCallback, CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    stage_actor::StreamSupervisor,
+    supervision::SupervisionDecider,
+    traversal::NotUsed,
+  },
+};
+use serde::Deserialize;
+use support::{load, mismatch, TestTime};
+
+const TIMER_KEY: TimerKey = TimerKey::new(1);
+const TIMER_DELAY: Duration = Duration::from_millis(20);
+const WAIT: Duration = Duration::from_secs(3);
+const IN0: InletId = InletId::new(0);
+const OUT0: OutletId = OutletId::new(0);
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Action {
+  Init,
+  StartDriver,
+  EnqueueAsyncInput,
+  DeliverAsyncWake,
+  ScheduleStageTimer,
+  ClockAdvanceDue,
+  DeliverTimerTick,
+  BoundaryRequest,
+  BoundaryCancel,
+  HandleResume,
+  CompleteGraph,
+  AbortDriver,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct State {
+  driver_state: String,
+  async_pending: usize,
+  wake_scheduled: bool,
+  timer_armed: bool,
+  timer_due: bool,
+  boundary_demand: usize,
+  boundary_cancelled: bool,
+  current_limit: u32,
+  resume_pending: bool,
+  delivered_count: usize,
+  timer_fires: usize,
+  aborted: bool,
+  post_stop_count: usize,
+  last_action: String,
+}
+
+#[derive(Default)]
+struct Metrics {
+  delivered: AtomicUsize,
+  timer_fires: AtomicUsize,
+  aborted: AtomicBool,
+  post_stop: AtomicUsize,
+  cancelled: AtomicBool,
+  clock_nanos: AtomicU64,
+}
+impl Clock for Metrics {
+  fn monotonic(&self) -> Duration {
+    Duration::from_nanos(self.clock_nanos.load(SeqCst))
+  }
+}
+
+struct TestOut(Option<i32>, Arc<Metrics>);
+impl OutHandler for TestOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if let Some(n) = &mut self.0 {
+      cx.push(OUT0, *n).map_err(StreamError::from_protocol)?;
+      *n += 1;
+    }
+    Ok(())
+  }
+  fn on_downstream_finish(&mut self, _: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+    self.1.cancelled.store(true, SeqCst);
+    Ok(())
+  }
+}
+
+struct BoundaryIn(Arc<ActorOutputBoundary<i32>>);
+impl InHandler for BoundaryIn {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.offer_upstream(cx.grab::<i32>(IN0)?);
+    if self.0.remaining_demand() > 0 && !cx.has_been_pulled(IN0) && !cx.is_closed_in(IN0) {
+      cx.pull(IN0).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  }
+  fn on_upstream_finish(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0.complete_upstream();
+    Ok(())
+  }
+}
+
+struct TestTimer(Arc<Metrics>, Option<(mpsc::Sender<i32>, usize)>);
+impl TimerHandler for TestTimer {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    let n = self.0.timer_fires.fetch_add(1, SeqCst) + 1;
+    if let Some((tx, rem)) = &mut self.1 {
+      let _ = tx.send(n as i32);
+      *rem -= 1;
+      if *rem == 0 {
+        cx.complete_stage();
+      }
+    }
+    Ok(())
+  }
+}
+
+struct ProbeSub(mpsc::Sender<Arc<dyn Subscription>>, Arc<Metrics>, mpsc::Sender<Result<i32, StreamError>>);
+impl Subscriber<i32> for ProbeSub {
+  fn on_subscribe(&self, s: Arc<dyn Subscription>) {
+    let _ = self.0.send(s);
+  }
+  fn on_next(&self, e: i32) {
+    self.1.delivered.fetch_add(1, SeqCst);
+    let _ = self.2.send(Ok(e));
+  }
+  fn on_error(&self, err: StreamError) {
+    self.1.aborted.fetch_or(err.downcast_ref::<AbruptTerminationError>().is_some(), SeqCst);
+    let _ = self.2.send(Err(err));
+  }
+  fn on_complete(&self) {}
+}
+
+type Sub = Arc<dyn Subscription>;
+type Cb = AsyncCallback<Option<i32>>;
+type Wired = (GraphInterpreter, Cb, Sub, mpsc::Receiver<Result<i32, StreamError>>);
+type Live = (ActorSystem, StreamMaterializer, ActorRef, StageTimerRegistry, Cb, Sub);
+
+fn wire_graph(
+  bnd: &Arc<ActorOutputBoundary<i32>>,
+  counter: Option<i32>,
+  timers: Option<&StageTimerRegistry>,
+  m: &Arc<Metrics>,
+) -> Wired {
+  let (mut src, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![]));
+  src.set_out_handler(0, Box::new(TestOut(counter, m.clone())));
+  if let Some(reg) = timers {
+    reg.install(&mut src, 0, Box::new(TestTimer(m.clone(), None)));
+  }
+  let m2 = m.clone();
+  src.set_post_stop(move || _ = m2.post_stop.fetch_add(1, SeqCst));
+  let cb = src.async_callback(|cx, msg: Option<i32>| {
+    match msg {
+      | Some(v) if cx.is_available_out(OUT0) => cx.push(OUT0, v).map_err(StreamError::from_protocol)?,
+      | Some(_) => {},
+      | None => cx.complete(OUT0),
+    }
+    Ok(())
+  });
+  sink.set_in_handler(0, Box::new(BoundaryIn(bnd.clone())));
+  let sig = sink.async_callback(|cx, req: Option<i64>| {
+    if req.is_none() {
+      cx.cancel(IN0, None);
+    } else if !cx.has_been_pulled(IN0) && !cx.is_closed_in(IN0) {
+      cx.pull(IN0).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  });
+  let sig2 = sig.clone();
+  bnd.set_signal_hooks(Arc::new(move |n| sig.invoke(Some(n))), Arc::new(move || sig2.invoke(None)));
+  let mut gi = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  gi.attach_output_boundary(bnd);
+  let ((stx, srx), (tx, rx)) = (mpsc::channel(), mpsc::channel());
+  bnd.subscribe(Arc::new(ProbeSub(stx, m.clone(), tx)));
+  (gi, cb, srx.recv().expect("subscribed"), rx)
+}
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// The interpreter actor's dispatcher in the replay: each queued task is one mailbox run of at
+/// most one message, so the replay sees which turns are pending and takes them one at a time.
+#[derive(Clone, Default)]
+struct StepExecutor(Arc<Mutex<VecDeque<Task>>>);
+impl StepExecutor {
+  fn pending(&self) -> bool {
+    !self.0.lock().unwrap().is_empty()
+  }
+
+  fn step(&self) -> bool {
+    let task = self.0.lock().unwrap().pop_front();
+    task.map(|run| run()).is_some()
+  }
+}
+impl DispatcherExecutor for StepExecutor {
+  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+    self.0.lock().unwrap().push_back(task);
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+impl DispatcherExecutorFactory for StepExecutor {
+  fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+const STEPPED: &str = "stream-test.stepped-dispatcher";
+
+struct Harness {
+  live: Option<Live>,
+  mailbox: StepExecutor,
+  bnd: Arc<ActorOutputBoundary<i32>>,
+  m: Arc<Metrics>,
+  s: (usize, bool, u32, bool, bool),
+}
+
+impl Harness {
+  fn new() -> Self {
+    let mailbox = StepExecutor::default();
+    Self { live: None, mailbox, bnd: ActorOutputBoundary::new(), m: Arc::default(), s: (0, false, 2, false, false) }
+  }
+
+  fn run(&mut self) {
+    if let Some(l) = self.live.as_mut() {
+      l.0.run_until_idle();
+      while self.mailbox.step() {
+        l.0.run_until_idle();
+      }
+    }
+  }
+
+  fn apply(&mut self, action: Action) -> State {
+    match action {
+      | Action::Init => *self = Self::new(),
+      | Action::StartDriver => {
+        let disp =
+          Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(self.mailbox.clone()), Throughput::new(1));
+        let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+        let sys = ActorSystem::with_setup("DriverMbt", Arc::new(ChannelBoundary::new()), setup);
+        let sup = StreamSupervisor::start(&sys).expect("supervisor");
+        let clk = SharedClock::new(self.m.clone());
+        let timers = StageTimerRegistry::new(clk.clone());
+        let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(2))
+          .and(&Attributes::from_attribute(DispatcherAttribute::new(STEPPED)));
+        let mat = StreamMaterializer::from_attributes(attrs).with_supervisor(&sup).with_clock(clk);
+        let (gi, cb, sub, _) = wire_graph(&self.bnd, None, Some(&timers), &self.m);
+        let aref = mat.materialize_interpreter(gi, Some(timers.clone())).expect("materialize");
+        self.live = Some((sys, mat, aref, timers, cb, sub));
+        self.run();
+      },
+      | Action::BoundaryRequest | Action::BoundaryCancel => {
+        if let Some(l) = &mut self.live {
+          if action == Action::BoundaryRequest {
+            l.5.request(1);
+            self.run();
+          } else {
+            l.5.cancel();
+          }
+        }
+      },
+      | Action::EnqueueAsyncInput | Action::ScheduleStageTimer => {
+        if let Some(l) = &mut self.live {
+          if action == Action::EnqueueAsyncInput {
+            l.4.invoke(Some(42));
+            (self.s.0, self.s.1) = (self.s.0 + 1, self.mailbox.pending());
+          } else {
+            l.3.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+            self.run();
+          }
+        }
+      },
+      | Action::DeliverAsyncWake => {
+        self.s.1 = if self.s.0 > 0 && self.s.2 > 0 && self.mailbox.step() {
+          self.run();
+          (self.s.0, self.s.2) = (self.s.0 - 1, self.s.2 - 1);
+          self.s.0 > 0 && self.s.2 > 0
+        } else {
+          false
+        };
+        self.s.3 |= self.s.2 == 0 && self.s.0 > 0;
+      },
+      | Action::HandleResume => {
+        self.run();
+        self.s.3 = false;
+        (self.s.0, self.s.2, self.s.1) = if self.s.0 > 0 { (self.s.0 - 1, 1, self.s.0 > 1) } else { (0, 2, false) };
+      },
+      | Action::ClockAdvanceDue => _ = self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst),
+      | Action::DeliverTimerTick => {
+        let deadline = Instant::now() + TestTime::dilated(WAIT);
+        while self.m.timer_fires.load(SeqCst) == 0 && Instant::now() < deadline {
+          self.run();
+          thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+        }
+        self.run();
+      },
+      | Action::CompleteGraph | Action::AbortDriver => {
+        if let Some(l) = &mut self.live {
+          if action == Action::CompleteGraph {
+            l.4.invoke(None);
+          } else {
+            l.1.shutdown();
+            self.s.0 = 0;
+          }
+        }
+        self.run();
+        (self.s.4, self.s.1, self.s.3) = (true, false, false);
+      },
+    }
+    let name = format!("{action:?}");
+    let driver_state = match &self.live {
+      | None => "Created",
+      | Some(l) if self.s.4 || l.2.is_terminated() => "Stopped",
+      | Some(_) => "Running",
+    };
+    let (aborted, cancelled) = (self.m.aborted.load(SeqCst), self.bnd.is_downstream_cancelled());
+    let now = self.m.clock_nanos.load(SeqCst) as i64;
+    let demand =
+      if (driver_state == "Stopped" && aborted) || cancelled { 0 } else { self.bnd.remaining_demand().max(0) };
+    State {
+      driver_state: String::from(driver_state),
+      async_pending: self.s.0,
+      wake_scheduled: self.s.1,
+      timer_armed: self.live.as_ref().is_some_and(|l| l.3.queued() > 0),
+      timer_due: self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0),
+      boundary_demand: demand as usize,
+      boundary_cancelled: cancelled,
+      current_limit: self.s.2,
+      resume_pending: self.s.3,
+      delivered_count: self.m.delivered.load(SeqCst),
+      timer_fires: self.m.timer_fires.load(SeqCst),
+      aborted,
+      post_stop_count: self.m.post_stop.load(SeqCst),
+      last_action: format!("{}{}", name[..1].to_ascii_lowercase(), &name[1..]),
+    }
+  }
+}
+
+fn start_pooled(name: &str) -> (ActorSystem, StreamSupervisor) {
+  let b = Arc::new(ChannelBoundary::new());
+  let disp = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, b.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, b.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let sys = ActorSystem::with_setup(name, b, setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  (sys, sup)
+}
+
+fn wait_until(cond: impl Fn() -> bool, msg: &str) {
+  let deadline = Instant::now() + TestTime::dilated(WAIT);
+  while !cond() && Instant::now() < deadline {
+    thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+  }
+  assert!(cond(), "{msg}");
+}
+
+struct TimedClosed(Arc<Metrics>, mpsc::Sender<i32>, usize);
+impl GraphStage for TimedClosed {
+  type Shape = ();
+  type Mat = NotUsed;
+  fn inlet_count(&self) -> usize {
+    0
+  }
+  fn outlet_count(&self) -> usize {
+    0
+  }
+  fn shape(&self, _: usize) {}
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    _: Vec<usize>,
+    ctx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let reg = ctx.env().timers().ok_or_else(|| StreamError::from_message("missing timers"))?.clone();
+    let mut logic = StageLogic::new(vec![], vec![]);
+    reg.install(&mut logic, 0, Box::new(TestTimer(self.0.clone(), Some((self.1.clone(), self.2)))));
+    let (t, m) = (reg.stage_timers(0), self.0.clone());
+    logic.set_pre_start(move |cx| {
+      cx.set_keep_going(true);
+      t.schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, TIMER_DELAY);
+      Ok(())
+    });
+    logic.set_post_stop(move || _ = m.post_stop.fetch_add(1, SeqCst));
+    Ok((logic, NotUsed))
+  }
+}
+
+#[test]
+fn actor_graph_interpreter_driver_runs_replay() {
+  for (run, rows) in load::<Action, State>(include_str!("actor_graph_interpreter_driver_traces.json")) {
+    let mut h = Harness::new();
+    assert_eq!(mismatch(&rows, |a| h.apply(a)), None, "{run}");
+  }
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_lost_wake_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_lost_async_wake_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["asyncCallbackAutoProgressTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert!(diff.action == Action::EnqueueAsyncInput && diff.actual.wake_scheduled && !diff.expected.wake_scheduled);
+  assert!(h.mailbox.pending(), "the observed wake is a mailbox run queued for the interpreter actor");
+  assert!(h.mailbox.step() && !h.mailbox.pending(), "taking that turn consumes the wake");
+}
+
+#[test]
+fn runtime_driver_progresses_automatically_without_tick() {
+  let (_sys, sup) = start_pooled("RuntimeTimer");
+  let (m, (tx, rx)) = (Arc::new(Metrics::default()), mpsc::channel());
+  let mut b = GraphDsl::new();
+  b.add(TimedClosed(m.clone(), tx, 3));
+  StreamMaterializer::defaults().with_supervisor(&sup).materialize_graph(&b.build_closed().unwrap()).unwrap();
+  assert_eq!((0..3).map(|_| rx.recv_timeout(TestTime::dilated(WAIT)).unwrap()).collect::<Vec<_>>(), vec![1, 2, 3]);
+  wait_until(|| m.post_stop.load(SeqCst) == 1, "post_stop");
+
+  let spawn = |name, limit, counter| {
+    let (sys, sup) = start_pooled(name);
+    let mat = StreamMaterializer::from_attributes(Attributes::from_attribute(SyncProcessingLimitAttribute::new(limit)))
+      .with_supervisor(&sup);
+    let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
+    let (gi, cb, sub, rx) = wire_graph(&bnd, counter, None, &m);
+    let aref = mat.materialize_interpreter(gi, None).unwrap();
+    (sys, sup, mat, m, aref, cb, sub, rx, bnd)
+  };
+  let recv = |rx: &mpsc::Receiver<Result<i32, StreamError>>| rx.recv_timeout(TestTime::dilated(WAIT)).unwrap();
+  let wait_done = |a: &ActorRef, m: &Metrics| {
+    wait_until(|| a.is_terminated(), "terminated");
+    assert_eq!(m.post_stop.load(SeqCst), 1);
+  };
+
+  for (name, limit, count) in [("RuntimeAsync", 16, 3), ("RuntimeSyncLimit", 2, 8)] {
+    let (_sys, _sup, _mat, m, aref, cb, sub, rx, _bnd) = spawn(name, limit, None);
+    sub.request(count as i64 + 1);
+    let t = thread::spawn(move || {
+      for v in 0..count {
+        cb.invoke(Some(v));
+        thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+      }
+      cb.invoke(None);
+    });
+    assert_eq!((0..count).map(|_| recv(&rx).unwrap()).collect::<Vec<_>>(), (0..count).collect::<Vec<_>>());
+    t.join().unwrap();
+    wait_done(&aref, &m);
+  }
+
+  let (_sys, _sup, _mat, m, aref, _, sub, rx, bnd) = spawn("RuntimeBoundary", 16, Some(100));
+  let weak = Arc::downgrade(&bnd);
+  sub.request(2);
+  assert_eq!((recv(&rx).unwrap(), recv(&rx).unwrap()), (100, 101));
+  sub.cancel();
+  drop((sub, bnd));
+  wait_until(|| aref.is_terminated(), "cancel terminate");
+  assert!(m.cancelled.load(SeqCst) && weak.upgrade().is_none());
+
+  for (name, via_sup) in [("RuntimeMatAbort", false), ("RuntimeSupAbort", true)] {
+    let (_sys, sup, mat, m, aref, _, sub, rx, _bnd) = spawn(name, 16, None);
+    sub.request(1);
+    if via_sup {
+      sup.actor_ref().tell(PoisonPill, sup.actor_ref().no_sender());
+    } else {
+      mat.shutdown();
+    }
+    assert!(recv(&rx).unwrap_err().downcast_ref::<AbruptTerminationError>().is_some());
+    wait_done(&aref, &m);
+  }
+}
+
+const CALLING_THREAD: &str = "stream-test.calling-thread-dispatcher";
+const MISSING_DISPATCHER: &str = "stream-test.no-such-dispatcher";
+
+fn dispatched_materializer(name: &str, dispatcher: &str) -> (ActorSystem, StreamSupervisor, StreamMaterializer) {
+  let calling_thread = DispatcherConfig { id: String::from(CALLING_THREAD), kind: DispatcherKind::CallingThread };
+  let setup = ActorSystemSetup::empty().and(Dispatchers::new(vec![calling_thread]));
+  let sys = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let mat = StreamMaterializer::from_attributes(Attributes::from_attribute(DispatcherAttribute::new(dispatcher)))
+    .with_supervisor(&sup);
+  (sys, sup, mat)
+}
+
+#[test]
+fn interpreter_actor_uses_the_configured_dispatcher() {
+  for (dispatcher, accepted) in [(MISSING_DISPATCHER, false), (CALLING_THREAD, true)] {
+    let (mut sys, _sup, mat) = dispatched_materializer("DriverDispatcher", dispatcher);
+    let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
+    let (gi, cb, _sub, _rx) = wire_graph(&bnd, None, None, &m);
+    let spawned = mat.materialize_interpreter(gi, None);
+    assert_eq!(spawned.is_ok(), accepted, "dispatcher {dispatcher}");
+    cb.invoke(None);
+    sys.run_until_idle();
+    assert!(spawned.map_or(true, |aref| aref.is_terminated()), "dispatcher {dispatcher}");
+  }
+}
+
+#[test]
+fn spawn_failure_aborts_the_started_stages() {
+  let (mut sys, _sup, mat) = dispatched_materializer("DriverSpawnFailure", MISSING_DISPATCHER);
+  let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
+  let (gi, _cb, sub, rx) = wire_graph(&bnd, None, None, &m);
+  sub.request(1);
+  assert!(mat.materialize_interpreter(gi, None).is_err());
+  sys.run_until_idle();
+  assert_eq!(m.post_stop.load(SeqCst), 1, "started stages must receive postStop");
+  let aborted = rx.try_recv().expect("downstream must be failed").expect_err("abort");
+  assert!(aborted.downcast_ref::<AbruptTerminationError>().is_some());
+  assert_eq!(mat.retained_count(), 0);
+}
+
+#[test]
+fn stream_completing_during_startup_releases_its_retention() {
+  let (_sys, sup) = start_pooled("DriverStartupDone");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let actors: Vec<ActorRef> = (0..STARTUP_RUNS)
+    .map(|_| {
+      let mut done = StageLogic::new(vec![], vec![]);
+      done.set_pre_start(|cx| {
+        cx.complete_stage();
+        Ok(())
+      });
+      mat.materialize_interpreter(GraphInterpreter::new(vec![done], vec![]), None).expect("materialize")
+    })
+    .collect();
+  wait_until(|| actors.iter().all(ActorRef::is_terminated), "every interpreter stops");
+  wait_until(|| mat.retained_count() == 0, "a stream that completed during startup must release its retention");
+}
+
+const STARTUP_RUNS: usize = 2_000;
+
+#[test]
+fn stage_that_stops_the_supervisor_during_start_still_gets_post_stop() {
+  let (_sys, sup) = start_pooled("DriverStartRefused");
+  let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+  let stopped = Arc::new(AtomicUsize::new(0));
+  let mut stage = StageLogic::new(vec![], vec![]);
+  let supervisor = sup.actor_ref().clone();
+  stage.set_pre_start(move |cx| {
+    cx.set_keep_going(true);
+    supervisor.tell(PoisonPill, supervisor.no_sender());
+    wait_until(|| supervisor.is_terminated(), "supervisor stops during pre_start");
+    Ok(())
+  });
+  let counter = stopped.clone();
+  stage.set_post_stop(move || _ = counter.fetch_add(1, SeqCst));
+  assert!(mat.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), None).is_err());
+  assert_eq!(stopped.load(SeqCst), 1, "a stage started before the refused spawn must receive postStop");
+}
+
+const INLINE: &str = "stream-test.inline-dispatcher";
+
+struct InlineExecutor;
+impl DispatcherExecutor for InlineExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    task();
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+impl DispatcherExecutorFactory for InlineExecutor {
+  fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(InlineExecutor)
+  }
+
+  fn create_pinned(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(InlineExecutor)
+  }
+}
+
+#[test]
+fn async_input_wake_runs_an_inline_interpreter_without_deadlocking_the_producer() {
+  let disp = Dispatchers::with_defaults().with_executor(INLINE, Arc::new(InlineExecutor), Throughput::new(5));
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+  let mut sys = ActorSystem::with_setup("DriverInlineWake", Arc::new(ChannelBoundary::new()), setup);
+  let sup = StreamSupervisor::start(&sys).expect("supervisor");
+  let mat = StreamMaterializer::from_attributes(Attributes::from_attribute(DispatcherAttribute::new(INLINE)))
+    .with_supervisor(&sup);
+  let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
+  let (gi, cb, sub, rx) = wire_graph(&bnd, None, None, &m);
+  mat.materialize_interpreter(gi, None).expect("materialize");
+  sys.run_until_idle();
+  let (done_tx, done_rx) = mpsc::channel();
+  thread::spawn(move || {
+    sub.request(1);
+    cb.invoke(Some(7));
+    _ = done_tx.send(());
+  });
+  if done_rx.recv_timeout(TestTime::dilated(WAIT)).is_err() {
+    mem::forget((sys, sup, mat));
+    panic!("producers must return while the interpreter runs inline");
+  }
+  assert_eq!(rx.recv_timeout(TestTime::dilated(WAIT)).expect("element").expect("ok"), 7);
+}
+
+struct DeciderProbe(Arc<Mutex<Vec<bool>>>);
+impl GraphStage for DeciderProbe {
+  type Mat = NotUsed;
+  type Shape = ();
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, _: usize) {}
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _: Vec<usize>,
+    _: Vec<usize>,
+    ctx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let resumes = ctx.inherited().supervision_decider().keeps_stage_open(&StreamError::from_message("probe"));
+    self.0.lock().unwrap().push(resumes);
+    let mut logic = StageLogic::new(vec![], vec![]);
+    logic.set_pre_start(|cx| {
+      cx.complete_stage();
+      Ok(())
+    });
+    Ok((logic, NotUsed))
+  }
+}
+
+#[test]
+fn materialize_graph_applies_materializer_default_attributes() {
+  let (_sys, sup) = start_pooled("DriverMatDefaults");
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let mut b = GraphDsl::new();
+  b.add(DeciderProbe(seen.clone()));
+  let graph = b.build_closed().expect("closed graph");
+  let base = StreamMaterializer::defaults().with_supervisor(&sup);
+  let resuming = base.with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  resuming.materialize_graph(&graph).expect("first run");
+  resuming.materialize_graph(&graph).expect("reused blueprint");
+  base.materialize_graph(&graph).expect("default materializer");
+  assert_eq!(*seen.lock().unwrap(), vec![true, true, false], "stages inherit the materializer's default decider");
+}
+
+struct Discard;
+impl InHandler for Discard {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<i32>(IN0).map(drop)
+  }
+}
+
+#[test]
+fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
+  let (_sys, sup) = start_pooled("DriverAfterDelay");
+  let m = Arc::new(Metrics::default());
+  let mut src = StageLogic::new(vec![], vec![0]);
+  src.set_out_handler(0, Box::new(TestOut(None, m.clone())));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_in_handler(0, Box::new(Discard));
+  sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
+  sink.set_pre_start(|cx| {
+    cx.cancel(IN0, None);
+    Ok(())
+  });
+  let gi = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  let aref =
+    StreamMaterializer::defaults().with_supervisor(&sup).materialize_interpreter(gi, None).expect("materialize");
+  wait_until(|| m.cancelled.load(SeqCst), "the AfterDelay cancellation must reach upstream once its delay elapsed");
+  wait_until(|| aref.is_terminated(), "the stream completes after the deferred cancellation");
+}

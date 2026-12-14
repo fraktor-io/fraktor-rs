@@ -63,6 +63,7 @@ impl<T: Send + 'static> CallbackShared<T> {
   /// even when `onStart` flushes the ones that came early.
   pub(crate) fn enqueue(self: &Arc<Self>, event: T, promise: Option<FeedbackPromise>) {
     let mut item = Some((event, promise));
+    let mut woken = None;
     let rejected: Option<Pending<T>> = self.state.with(|state| match state.phase.on_invoke() {
       | AsyncInvokeDecision::Queue => {
         if let Some((event, promise)) = item.take() {
@@ -77,6 +78,7 @@ impl<T: Send + 'static> CallbackShared<T> {
           | (Some((queue, stage)), Some((event, promise))) => {
             let tracked = state.track(promise);
             queue.push(stage, self.action(event, tracked));
+            woken = Some(queue);
             None
           },
           | (_, rest) => rest.map(|(event, promise)| (event, promise.map(|promise| (0, promise)))),
@@ -84,6 +86,9 @@ impl<T: Send + 'static> CallbackShared<T> {
       },
       | AsyncInvokeDecision::Reject => item.take().map(|(event, promise)| (event, promise.map(|promise| (0, promise)))),
     });
+    if let Some(queue) = woken {
+      queue.wake();
+    }
     if let Some((event, promise)) = rejected {
       drop(event);
       if let Some((_, promise)) = promise {
@@ -122,6 +127,7 @@ impl<T: Send + 'static> CallbackShared<T> {
 
   /// Hands the events that came before the start to the interpreter, in order (`onStart`).
   fn start_on(self: &Arc<Self>, binding: &AsyncBinding) {
+    let mut woken = None;
     let orphaned: Vec<Pending<T>> = self.state.with(|state| {
       state.phase = state.phase.on_start();
       if state.phase != AsyncCallbackPhase::Running {
@@ -134,11 +140,15 @@ impl<T: Send + 'static> CallbackShared<T> {
           for (event, promise) in early {
             queue.push(binding.stage(), self.action(event, promise));
           }
+          woken = Some(queue);
           Vec::new()
         },
         | None => early.into_iter().collect(),
       }
     });
+    if let Some(queue) = woken {
+      queue.wake();
+    }
     for (event, promise) in orphaned {
       drop(event);
       if let Some((_, promise)) = promise {

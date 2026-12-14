@@ -16,20 +16,24 @@
 
 //! Per-materialization environment passed to stage creation (`Materializer`).
 
-use crate::{async_time::StageTimerRegistry, kernel::stage_actor::StreamSupervisor};
+use crate::{
+  async_time::StageTimerRegistry,
+  kernel::{attributes::Attributes, stage_actor::StreamSupervisor},
+};
 
 /// Resources belonging to one materialization, kept out of reusable blueprints.
 #[derive(Clone, Default)]
 pub struct MaterializationEnv {
   supervisor: Option<StreamSupervisor>,
   timers: Option<StageTimerRegistry>,
+  defaults: Option<Attributes>,
 }
 
 impl MaterializationEnv {
   /// Creates an empty environment for pure stages that need neither a supervisor nor timers.
   #[must_use]
   pub const fn empty() -> Self {
-    Self { supervisor: None, timers: None }
+    Self { supervisor: None, timers: None, defaults: None }
   }
 
   /// Attaches a [`StreamSupervisor`] for stages that register stage actors or function references.
@@ -44,6 +48,18 @@ impl MaterializationEnv {
   pub fn with_timers(mut self, timers: StageTimerRegistry) -> Self {
     self.timers = Some(timers);
     self
+  }
+
+  /// Attaches the materializer's default attributes, which every stage inherits beneath its own.
+  #[must_use]
+  pub(crate) fn with_defaults(mut self, defaults: Attributes) -> Self {
+    self.defaults = Some(defaults);
+    self
+  }
+
+  /// Returns the materializer's default attributes, if provided.
+  pub(crate) const fn defaults(&self) -> Option<&Attributes> {
+    self.defaults.as_ref()
   }
 
   /// Returns the materialization's [`StreamSupervisor`], if provided.

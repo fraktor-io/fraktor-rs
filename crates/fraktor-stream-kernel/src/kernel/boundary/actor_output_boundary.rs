@@ -17,6 +17,7 @@
 //! Island output boundary (`ActorOutputBoundary`, `ActorGraphInterpreter.scala:426-607`).
 
 use alloc::{boxed::Box, collections::VecDeque};
+use core::mem;
 
 use fraktor_stream_kernel_domain::boundary::BoundaryDemand;
 
@@ -27,7 +28,9 @@ use crate::kernel::{
   sync::{Arc, LockCell, Weak},
 };
 
-use core::mem;
+type DemandHook = Arc<dyn Fn(i64) + Send + Sync>;
+type CancelHook = Arc<dyn Fn() + Send + Sync>;
+
 struct OutputBoundaryState<T> {
   subscriber: Option<Arc<dyn Subscriber<T>>>,
   subscribing: bool,
@@ -42,6 +45,8 @@ struct OutputBoundaryState<T> {
   total_requested: u64,
   failed: bool,
   terminal_sent: bool,
+  on_demand: Option<DemandHook>,
+  on_cancel: Option<CancelHook>,
 }
 
 enum DrainItem<T> {
@@ -102,6 +107,8 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         total_requested: 0,
         failed: false,
         terminal_sent: false,
+        on_demand: None,
+        on_cancel: None,
       }),
     });
     let weak = Arc::downgrade(&boundary);
@@ -114,6 +121,35 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
   pub(crate) fn set_retention(&self, registry: Weak<RetainedRegistry>, token: u64) {
     let prev = self.retention.with(|slot| slot.replace((registry, token)));
     drop(prev);
+  }
+
+  /// Registers hooks invoked strictly outside internal locks when downstream requests demand or
+  /// cancels (`ActorOutputBoundary` `RequestMore` / `Cancel`,
+  /// `ActorGraphInterpreter.scala:584-603`).
+  ///
+  /// If demand is already positive or downstream has already cancelled, the corresponding hook is
+  /// invoked immediately outside the lock so no signal is missed.
+  pub fn set_signal_hooks(&self, on_demand: Arc<dyn Fn(i64) + Send + Sync>, on_cancel: Arc<dyn Fn() + Send + Sync>) {
+    let demand_probe = on_demand.clone();
+    let cancel_probe = on_cancel.clone();
+    let (prev_demand, prev_cancel, rem, cancelled, terminal) = self.state.with(|st| {
+      let prev_demand = st.on_demand.replace(on_demand);
+      let prev_cancel = st.on_cancel.replace(on_cancel);
+      (prev_demand, prev_cancel, st.demand.remaining(), st.downstream_cancelled, st.terminal_sent)
+    });
+    drop(prev_demand);
+    drop(prev_cancel);
+    if terminal || cancelled {
+      let cleared = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
+      drop(cleared);
+      if cancelled && !terminal {
+        cancel_probe();
+      }
+      return;
+    }
+    if rem > 0 {
+      demand_probe(rem);
+    }
   }
 
   fn release_retention(&self) {
@@ -209,15 +245,15 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
 
   /// Processes `Subscription::request(elements)` (`ActorGraphInterpreter.scala:584-594`).
   pub fn request_more(&self, elements: i64) {
-    let dropped_elements = self.state.with(|st| {
+    let (dropped_elements, demand_hook, dropped_demand, cancel_hook) = self.state.with(|st| {
       if st.downstream_cancelled || st.terminal_sent {
-        return VecDeque::new();
+        return (VecDeque::new(), None, None, None);
       }
       match st.demand.add_saturating(elements) {
         | Ok(next) => {
           st.demand = next;
           st.total_requested = st.total_requested.saturating_add(elements as u64);
-          VecDeque::new()
+          (VecDeque::new(), st.on_demand.clone(), None, None)
         },
         | Err(_) => {
           st.downstream_cancelled = true;
@@ -227,23 +263,40 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
           if st.upstream_error.is_none() {
             st.upstream_error = Some(StreamError::from_error(SpecViolationError::non_positive_request()));
           }
-          mem::take(&mut st.pending_elements)
+          (mem::take(&mut st.pending_elements), None, st.on_demand.take(), st.on_cancel.take())
         },
       }
     });
     drop(dropped_elements);
+    drop(dropped_demand);
     self.drain();
+    if let Some(hook) = demand_hook {
+      hook(elements);
+    }
+    if let Some(hook) = cancel_hook {
+      hook();
+    }
   }
 
   /// Processes `Subscription::cancel()` (`ActorGraphInterpreter.scala:596-603`).
   pub fn cancel_downstream(&self) {
-    let (dropped_elements, dropped_error, dropped_sub) = self.state.with(|st| {
+    let (dropped_elements, dropped_error, dropped_sub, dropped_demand, cancel_hook) = self.state.with(|st| {
       st.downstream_cancelled = true;
-      (mem::take(&mut st.pending_elements), st.upstream_error.take(), st.subscriber.take())
+      (
+        mem::take(&mut st.pending_elements),
+        st.upstream_error.take(),
+        st.subscriber.take(),
+        st.on_demand.take(),
+        st.on_cancel.take(),
+      )
     });
     drop(dropped_elements);
     drop(dropped_error);
     drop(dropped_sub);
+    drop(dropped_demand);
+    if let Some(hook) = cancel_hook {
+      hook();
+    }
     self.release_retention();
   }
 
@@ -355,10 +408,14 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       match item {
         | DrainItem::Next(elem) => sub.on_next(elem),
         | DrainItem::Complete => {
+          let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
+          drop(hooks);
           sub.on_complete();
           self.release_retention();
         },
         | DrainItem::Error(err) => {
+          let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
+          drop(hooks);
           sub.on_error(err);
           self.release_retention();
         },

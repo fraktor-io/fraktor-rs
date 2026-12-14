@@ -17,9 +17,11 @@
 //! Island actor interpreter, subfused shell management, and Detacher stage (#1888).
 
 mod actor_graph_interpreter;
+mod actor_graph_interpreter_command;
 mod detacher_logic;
 mod graph_interpreter_shell;
 
 pub use actor_graph_interpreter::ActorGraphInterpreter;
+pub(crate) use actor_graph_interpreter_command::ActorGraphInterpreterCommand;
 pub use detacher_logic::DetacherLogic;
 pub use graph_interpreter_shell::GraphInterpreterShell;

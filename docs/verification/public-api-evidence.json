@@ -1434,6 +1434,15 @@
     "exclude": "pure-dto-accessor",
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
   },
+  "stream-actor-graph-interpreter-driver": {
+    "mbt": [
+      "stream-actor-graph-interpreter-driver"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt#invariant"
+    ],
+    "scope": "ActorGraphInterpreter runtime driver hosting GraphInterpreter shells via StreamMaterializer, automatically driving AsyncCallback inputs, StageTimerRegistry fire_due timers, ActorOutputBoundary demand/cancel hooks, SyncProcessingLimit Resume turns, and abrupt shutdown aborts."
+  },
   "stream-actor-ref-backpressure-source": {
     "lean": [
       "tools/lean/StreamStage9/Proofs.lean#second_unacked_element_overruns",

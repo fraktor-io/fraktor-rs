@@ -16,7 +16,7 @@
 
 //! The stream supervisor a materializer runs its stages under (`Materializer.supervisor`).
 
-use alloc::{format, string::String};
+use alloc::{boxed::Box, format, string::String};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -31,15 +31,21 @@ use fraktor_actor_kernel::kernel::{
 use portable_atomic::{AtomicU64, Ordering};
 
 use super::{AbortHook, IgnoredControl, StreamSupervisorActor, SupervisorAborts};
-use crate::kernel::{
-  error::StreamError,
-  sync::{Arc, LockCell},
+use crate::{
+  async_time::SharedClock,
+  kernel::{
+    attributes::DispatcherAttribute,
+    error::StreamError,
+    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
+    sync::{Arc, LockCell},
+  },
 };
 
 /// `pekko.stream.materializer.stage-actor-drain-batch` (`reference.conf:91`).
 const DEFAULT_DRAIN_BATCH: usize = 16;
 
 static SUPERVISOR_COUNTER: AtomicU64 = AtomicU64::new(0);
+static INTERPRETER_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// The supervisor actor of a materializer: stage actors are function references on its cell, and
 /// its system's event stream receives their warnings.
@@ -48,6 +54,7 @@ pub struct StreamSupervisor {
   system: WeakActorSystem,
   actor: ActorRef,
   event_stream: EventStream,
+  clock: Option<SharedClock>,
   drain_batch: usize,
   aborts: Arc<LockCell<SupervisorAborts>>,
 }
@@ -57,7 +64,8 @@ impl StreamSupervisor {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] when the system refuses the actor, for example once it terminated.
+  /// Returns [`ActorCreationError`] when the system refuses the actor, for example once it
+  /// terminated.
   pub fn start(system: &ActorSystem) -> Result<Self, ActorCreationError> {
     let weak = system.downgrade();
     let index = SUPERVISOR_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -67,7 +75,15 @@ impl StreamSupervisor {
       Props::new(move || StreamSupervisorActor::new(actor_aborts.clone())),
       format!("StreamSupervisor-{index}").as_str(),
     )?;
-    Ok(Self { system: weak, actor, event_stream: system.event_stream(), drain_batch: DEFAULT_DRAIN_BATCH, aborts })
+    let clock = system.monotonic_clock().map(SharedClock::new);
+    Ok(Self {
+      system: weak,
+      actor,
+      event_stream: system.event_stream(),
+      clock,
+      drain_batch: DEFAULT_DRAIN_BATCH,
+      aborts,
+    })
   }
 
   /// Returns a supervisor whose stage actors drain at most `batch` messages per turn
@@ -94,6 +110,54 @@ impl StreamSupervisor {
   #[must_use]
   pub const fn event_stream(&self) -> &EventStream {
     &self.event_stream
+  }
+
+  /// Returns the system's monotonic clock for stage timers, when available.
+  #[must_use]
+  pub fn clock(&self) -> Option<SharedClock> {
+    self.clock.clone()
+  }
+
+  /// Spawns an [`ActorGraphInterpreter`] island actor supervised by this stream supervisor
+  /// (`PhasedFusingActorMaterializer.scala:829-875`).
+  pub(crate) fn spawn_interpreter(&self, actor: ActorGraphInterpreter) -> Result<(ActorRef, Option<u64>), StreamError> {
+    let dispatcher =
+      (actor.dispatcher() != DispatcherAttribute::DEFAULT_DISPATCHER).then(|| String::from(actor.dispatcher()));
+    let slot = Arc::new(LockCell::new(Some(actor)));
+    let spawned = self.spawn_interpreter_actor(slot.clone(), dispatcher.as_deref());
+    if spawned.is_err() {
+      if let Some(mut unstarted) = slot.with(Option::take) {
+        unstarted.tear_down();
+      }
+    }
+    let actor_ref = spawned?;
+    let stop_ref = actor_ref.clone();
+    let abort_id = self.hold_abort(Box::new(move || {
+      stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender());
+    }));
+    Ok((actor_ref, abort_id))
+  }
+
+  fn spawn_interpreter_actor(
+    &self,
+    slot: Arc<LockCell<Option<ActorGraphInterpreter>>>,
+    dispatcher: Option<&str>,
+  ) -> Result<ActorRef, StreamError> {
+    if self.actor.is_terminated() {
+      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+    }
+    let index = INTERPRETER_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut props = Props::new(move || {
+      let maybe_actor = slot.with(Option::take);
+      maybe_actor.unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))
+    });
+    if let Some(dispatcher) = dispatcher {
+      props = props.with_dispatcher(dispatcher);
+    }
+    self
+      .system
+      .system_actor_of(props, format!("ActorGraphInterpreter-{index}").as_str())
+      .map_err(StreamError::from_error)
   }
 
   pub(crate) const fn drain_batch(&self) -> usize {
@@ -129,8 +193,8 @@ impl StreamSupervisor {
     Ok(function_ref)
   }
 
-  /// Keeps `hook` until the supervisor's actor stops, and runs it at once when the stop already ran.
-  /// Returns the key to release it with, or `None` when it ran.
+  /// Keeps `hook` until the supervisor's actor stops, and runs it at once when the stop already
+  /// ran. Returns the key to release it with, or `None` when it ran.
   pub(crate) fn hold_abort(&self, hook: AbortHook) -> Option<u64> {
     match self.aborts.with(|aborts| aborts.hold(hook)) {
       | Ok(id) => Some(id),

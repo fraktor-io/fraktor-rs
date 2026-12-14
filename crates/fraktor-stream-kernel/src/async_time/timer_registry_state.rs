@@ -17,10 +17,14 @@
 //! Locked state of a [`StageTimerRegistry`](super::StageTimerRegistry).
 
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+use core::mem;
 
 use fraktor_stream_kernel_domain::async_time::TimerSlot;
 
 use super::{ScheduledTimer, TimerHandler, TimerKey};
+use crate::kernel::sync::Arc;
+
+type TimerWakeHook = Arc<dyn Fn() + Send + Sync>;
 
 /// The timer slots, the queue and the attached handlers of every timed stage of a stream.
 ///
@@ -31,6 +35,7 @@ pub(crate) struct TimerRegistryState {
   slots: BTreeMap<(usize, TimerKey), TimerSlot>,
   queue: Vec<ScheduledTimer>,
   handlers: BTreeMap<usize, Box<dyn TimerHandler>>,
+  pub(crate) waker: Option<TimerWakeHook>,
   firing: Option<usize>,
   detached_while_firing: bool,
   next_seq: u64,
@@ -42,10 +47,30 @@ impl TimerRegistryState {
       slots: BTreeMap::new(),
       queue: Vec::new(),
       handlers: BTreeMap::new(),
+      waker: None,
       firing: None,
       detached_while_firing: false,
       next_seq: 0,
     }
+  }
+
+  pub(crate) fn clear_waker(&mut self) -> Option<TimerWakeHook> {
+    self.waker.take()
+  }
+
+  pub(crate) fn clear_all(&mut self) -> (Option<TimerWakeHook>, Vec<Box<dyn TimerHandler>>) {
+    self.queue.clear();
+    self.slots.clear();
+    if self.firing.is_some() {
+      self.detached_while_firing = true;
+    }
+    let waker = self.waker.take();
+    let handlers = mem::take(&mut self.handlers).into_values().collect();
+    (waker, handlers)
+  }
+
+  pub(crate) fn waker_clone(&self) -> Option<TimerWakeHook> {
+    self.waker.clone()
   }
 
   /// Schedules `key` of `stage_id`, replacing its active timer (`scheduleOnce`,
@@ -90,12 +115,13 @@ impl TimerRegistryState {
     self.handlers.remove(&stage_id)
   }
 
-  /// Takes every firing due at `now` out of the queue in firing order; a repeating timer
-  /// is queued again `interval` after `now` (fixed delay).
-  pub(crate) fn drain_due(&mut self, now: i64) -> Vec<ScheduledTimer> {
+  /// Takes the first `limit` firings due at `now` out of the queue in firing order; a taken
+  /// repeating timer is queued again `interval` after `now` (fixed delay).
+  pub(crate) fn drain_due(&mut self, now: i64, limit: usize) -> Vec<ScheduledTimer> {
     let mut due: Vec<ScheduledTimer> = self.queue.iter().copied().filter(|timer| timer.is_due(now)).collect();
-    self.queue.retain(|timer| !timer.is_due(now));
     due.sort_by_key(|timer| timer.order(now));
+    due.truncate(limit);
+    self.queue.retain(|timer| !due.iter().any(|taken| taken.seq == timer.seq));
     for timer in &due {
       if let Some(interval) = timer.interval {
         let seq = self.take_seq();

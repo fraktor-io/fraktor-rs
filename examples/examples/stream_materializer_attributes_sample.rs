@@ -19,6 +19,8 @@
 //! Run:
 //! `cargo run -p fraktor-examples --example stream_materializer_attributes_sample`
 
+extern crate fraktor_actor;
+
 use std::{
   io::{self, Write},
   sync::{Arc, Mutex},

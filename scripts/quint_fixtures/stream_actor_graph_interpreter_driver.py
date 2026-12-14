@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122)."""
+
+from __future__ import annotations
+
+from quint_fixtures import Mutant, stream_fixture
+
+FIXTURE = stream_fixture(
+    "actor_graph_interpreter_driver",
+    runs=(
+        "asyncCallbackAutoProgressTest",
+        "stageTimerAutoFireTest",
+        "boundaryDemandAndCancelTest",
+        "syncLimitResumeTest",
+        "abruptShutdownAbortsLiveGraphTest",
+    ),
+    fields=(
+        "driverState",
+        "asyncPending",
+        "wakeScheduled",
+        "timerArmed",
+        "timerDue",
+        "boundaryDemand",
+        "boundaryCancelled",
+        "currentLimit",
+        "resumePending",
+        "deliveredCount",
+        "timerFires",
+        "aborted",
+        "postStopCount",
+        "lastAction",
+    ),
+    mutants=(
+        Mutant(
+            name="lost_async_wake",
+            edits=(
+                (
+                    "asyncPending' = asyncPending + 1,\n    wakeScheduled' = true,",
+                    "asyncPending' = asyncPending + 1,\n    wakeScheduled' = wakeScheduled,",
+                ),
+            ),
+            runs=("asyncCallbackAutoProgressTest",),
+            skips=(("asyncCallbackAutoProgressTest", ("deliverAsyncWake", "completeGraph")),),
+            violates=("noLostAsyncWake", "enqueueAsyncInput"),
+        ),
+    ),
+)

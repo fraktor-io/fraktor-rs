@@ -28,6 +28,7 @@ use core::{
   fmt,
   time::Duration,
 };
+
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::{Clock, DeadLetterTrampoline};
@@ -374,6 +375,12 @@ impl ActorSystem {
 
   pub(crate) fn scheduler_clock(&self) -> Option<Arc<dyn Clock>> {
     self.scheduler.monotonic_clock()
+  }
+
+  /// Returns the monotonic clock backing this system's scheduler, when available.
+  #[must_use]
+  pub fn monotonic_clock(&self) -> Option<Arc<dyn Clock>> {
+    self.scheduler_clock()
   }
 
   /// Returns the default task executor used for scheduled tasks on this system.

@@ -97,7 +97,8 @@ impl StageNode {
     out_connections: Vec<usize>,
     env: &MaterializationEnv,
   ) -> Result<(StageLogic, AnyMat), StreamError> {
-    let cx = CreateContext::new(&self.attributes, env);
+    let merged = env.defaults().map(|defaults| defaults.and(&self.attributes));
+    let cx = CreateContext::new(merged.as_ref().unwrap_or(&self.attributes), env);
     (self.factory)(in_connections, out_connections, &cx)
   }
 }
