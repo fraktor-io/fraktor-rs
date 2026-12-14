@@ -79,6 +79,10 @@ use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::sync;
 #[cfg(feature = "test-support")]
 use crate::kernel::sync::LockCell;
+/// The outcome of registering or looking up an extension.
+#[doc(hidden)]
+pub type ExtensionOutcome<E> = Result<Arc<<E as ExtensionId>::Ext>, ExtensionError>;
+
 pub struct WeakActorSystem {
   name: String,
   executor: Weak<Executor>,
@@ -267,6 +271,41 @@ impl WeakActorSystem {
     self.register_extension_using(id, ExtensionRegistrationMode::UntilCompletion, create)
   }
 
+  /// Returns an extension immediately if it exists or if this caller creates
+  /// it; otherwise attaches `on_complete` to receive the outcome once the
+  /// in-progress creation finishes, without blocking the caller on any host.
+  ///
+  /// When resolved immediately, returns `Some((state, result))` without
+  /// invoking `on_complete`. When deferred to an in-progress creation,
+  /// returns `None` and invokes `on_complete(state, result)` outside all
+  /// registry locks once creation succeeds, fails, or unwinds.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone or when this caller's `create` factory
+  /// panics. In the latter case, deferred callbacks receive the retained
+  /// creation failure.
+  #[doc(hidden)]
+  pub fn register_extension_then<E: ExtensionId, S: Send + 'static>(
+    &self,
+    id: &E,
+    state: S,
+    create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>,
+    on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static,
+  ) -> Option<(S, ExtensionOutcome<E>)> {
+    let executor = self.upgrade();
+    let Some(extensions) = executor.extension_registry() else {
+      return Some((state, Err(ExtensionError::not_registered())));
+    };
+    extensions.register_then::<E, S>(
+      id,
+      executor.effective_context_id(),
+      state,
+      || Self::create_extension::<E>(self, create),
+      on_complete,
+    )
+  }
+
   fn register_extension_using<E: ExtensionId>(
     &self,
     id: &E,
@@ -275,17 +314,23 @@ impl WeakActorSystem {
   ) -> Result<Arc<E::Ext>, ExtensionError> {
     let executor = self.upgrade();
     let extensions = executor.extension_registry().ok_or_else(ExtensionError::not_registered)?;
-    extensions.register_with::<E>(id, executor.effective_context_id(), mode, || {
-      let value = create(self)?;
-      let coordinator = (&value as &dyn Any).downcast_ref::<CoordinatedShutdown>();
-      if coordinator.is_some_and(|coordinator| !coordinator.belongs_to(self)) {
-        return Err(ExtensionError::new(
-          "ExtensionSystemMismatch",
-          "coordinated shutdown belongs to a different actor system",
-        ));
-      }
-      Ok(value)
-    })
+    extensions
+      .register_with::<E>(id, executor.effective_context_id(), mode, || Self::create_extension::<E>(self, create))
+  }
+
+  fn create_extension<E: ExtensionId>(
+    &self,
+    create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>,
+  ) -> Result<E::Ext, ExtensionError> {
+    let value = create(self)?;
+    let coordinator = (&value as &dyn Any).downcast_ref::<CoordinatedShutdown>();
+    if coordinator.is_some_and(|coordinator| !coordinator.belongs_to(self)) {
+      return Err(ExtensionError::new(
+        "ExtensionSystemMismatch",
+        "coordinated shutdown belongs to a different actor system",
+      ));
+    }
+    Ok(value)
   }
 
   /// Starts an actor a test wraps, attaching `handle` to its cell.

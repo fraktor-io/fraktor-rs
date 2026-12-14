@@ -35,7 +35,7 @@ use std::{
   pin::Pin,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    mpsc, Arc, Mutex, Weak,
+    mpsc, Arc, Barrier, Mutex, Weak,
   },
   task::{Context, Poll, Waker},
   thread,
@@ -852,4 +852,69 @@ fn a_panicking_drop_of_an_unkept_future_still_closes_the_parked_run() {
   spec.system_mut().run_until_idle();
   assert!(waker.lock().unwrap().take().is_some(), "the future ran its first poll");
   spec.terminate();
+}
+
+type PoolTask = Box<dyn FnOnce() + Send>;
+
+/// A fixed pool of worker threads, to verify that all its workers calling
+/// `pipe_to_self` at once on a wait-capable host queue without blocking one
+/// another (fix E, #150).
+struct SmallFixedPool(Mutex<mpsc::Sender<PoolTask>>);
+
+impl SmallFixedPool {
+  fn new(worker_count: usize) -> Arc<Self> {
+    let (tx, rx) = mpsc::channel::<PoolTask>();
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..worker_count {
+      let rx = Arc::clone(&rx);
+      thread::spawn(move || loop {
+        let Ok(task) = rx.lock().unwrap().recv() else { break };
+        task();
+      });
+    }
+    Arc::new(Self(Mutex::new(tx)))
+  }
+}
+
+impl TaskExecutor for SmallFixedPool {
+  fn execute(&self, task: PoolTask) {
+    let _sent = self.0.lock().unwrap().send(task);
+  }
+}
+
+#[test]
+fn all_workers_of_a_small_fixed_pool_calling_pipe_to_self_simultaneously_queue_without_blocking() {
+  let pool = SmallFixedPool::new(2);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::clone(&pool) as Arc<dyn TaskExecutor>));
+  let kit = ActorTestKit::with_setup("PipeToSelfSmallPool", setup);
+
+  let barrier = Arc::new(Barrier::new(2));
+  let probe: TestProbe<u32> = kit.create_test_probe();
+  let piped = [101_u32, 202].map(|id| {
+    let (promise, barrier, reply) = (Promise::new(), Arc::clone(&barrier), probe.actor_ref().clone());
+    let future = promise.clone();
+    let actor = kit.spawn(Behaviors::receive(move |context: &mut dyn ActorContext<u32>, msg: u32| {
+      if msg == 0 {
+        barrier.wait();
+        let future = future.clone();
+        context.pipe_to_self(async move { Ok::<u32, ()>(future.await) }, move |result| result.unwrap_or_default() + id);
+      } else {
+        reply.tell(msg);
+      }
+      Behaviors::same()
+    }));
+    (actor, promise)
+  });
+  for (actor, _) in &piped {
+    actor.tell(0);
+  }
+  for ((_, promise), value) in piped.into_iter().zip([1, 2]) {
+    promise.complete(value);
+  }
+
+  let mut received = [probe.receive_message(), probe.receive_message()];
+  received.sort_unstable();
+  assert_eq!(received, [102, 204]);
 }

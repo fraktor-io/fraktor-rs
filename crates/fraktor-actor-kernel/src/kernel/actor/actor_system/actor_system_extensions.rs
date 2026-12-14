@@ -45,6 +45,7 @@ use crate::kernel::actor::extension::{
   ExtensionWaiter, LibraryExtension, PendingExtension,
 };
 use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
@@ -55,6 +56,7 @@ struct ActorSystemExtensions {
 }
 
 type AdapterSlot = Once<Box<dyn Any + Send + Sync>>;
+type ImmediateExtension<E, S> = Option<(S, Result<Arc<<E as ExtensionId>::Ext>, ExtensionError>)>;
 
 // The library_extension! macro links register_extension even in a binary
 // that creates no actor system. The concrete lock and its execution host
@@ -109,7 +111,9 @@ impl ExtensionRegistry for ActorSystemExtensions {
       let displaced = entry.fail_reentry(ExtensionCaller::Classic);
       Some((entry.clone(), displaced))
     })?;
-    drop(displaced);
+    if let Some(displaced) = displaced {
+      displaced.notify_waiters(&snapshot);
+    }
     Some(snapshot)
   }
 
@@ -124,8 +128,8 @@ impl ExtensionRegistry for ActorSystemExtensions {
         (None, None)
       },
     });
-    if let Some(displaced) = displaced {
-      displaced.notify_waiters();
+    if let (Some(displaced), Some(outcome)) = (displaced, existing.as_ref()) {
+      displaced.notify_waiters(outcome);
     }
     existing
   }
@@ -137,7 +141,7 @@ impl ExtensionRegistry for ActorSystemExtensions {
       (slot.clone(), displaced)
     });
     if let Some(displaced) = displaced {
-      displaced.notify_waiters();
+      displaced.notify_waiters(&stored);
     }
     stored
   }
@@ -177,6 +181,39 @@ impl dyn ExtensionRegistry {
         let result = self.record::<E>(create());
         reservation.finish();
         result
+      },
+    }
+  }
+
+  /// Creates the extension of `id` with `create`, returns the entry an
+  /// earlier request left, or attaches `on_complete` without blocking when
+  /// another caller is currently creating it.
+  pub(crate) fn register_then<E: ExtensionId, S: Send + 'static>(
+    &self,
+    id: &E,
+    context: Option<usize>,
+    state: S,
+    create: impl FnOnce() -> Result<E::Ext, ExtensionError>,
+    on_complete: impl FnOnce(S, Result<Arc<E::Ext>, ExtensionError>) + Send + 'static,
+  ) -> ImmediateExtension<E, S> {
+    let key = TypeId::of::<E>();
+    let caller = ExtensionCaller::Weak(context);
+    match self.reserve(key, caller, id.fail_on_creation_access()) {
+      | Some(ExtensionEntry::Creating { pending: Some(pending), .. }) if !caller.reenters(pending.owner()) => {
+        let callback: Box<dyn FnOnce(ExtensionEntry) + Send> =
+          Box::new(move |entry| on_complete(state, Self::result::<E>(entry)));
+        if let Some(callback) = pending.subscribe_callback(callback) {
+          let entry = self.get(key).unwrap_or_else(|| ExtensionEntry::Failed(ExtensionError::not_registered()));
+          ignore_unwind(move || callback(entry));
+        }
+        None
+      },
+      | Some(entry) => Some((state, Self::result::<E>(entry))),
+      | None => {
+        let mut reservation = ExtensionReservation::new(self, key);
+        let result = self.record::<E>(create());
+        reservation.finish();
+        Some((state, result))
       },
     }
   }

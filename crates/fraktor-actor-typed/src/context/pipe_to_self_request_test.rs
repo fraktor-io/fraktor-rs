@@ -50,13 +50,16 @@ fn piped(
   delivered: &Delivered,
   runs: &Arc<Mutex<Vec<PipedRun>>>,
   keeps: bool,
+  deferred: bool,
 ) -> Option<super::PipeHandle> {
   let (delivering, scheduling) = (Arc::clone(delivered), Arc::clone(runs));
-  request.pipe(
-    move |run| scheduling.lock().push(run),
-    move |adapt: PipedAdaptation<u32>| delivering.lock().push(adapt()),
-    |_| keeps,
-  )
+  let schedule = move |run| scheduling.lock().push(run);
+  let deliver = move |adapt: PipedAdaptation<u32>| delivering.lock().push(adapt());
+  if deferred {
+    request.defer(schedule, deliver, |_| keeps)
+  } else {
+    request.pipe(schedule, deliver, |_| keeps)
+  }
 }
 
 #[test]
@@ -69,7 +72,7 @@ fn a_pending_future_nobody_keeps_is_handed_back_and_released_without_another_pol
     result.unwrap_or_default()
   });
 
-  let unkept = piped(request, &delivered, &runs, false).expect("the pipe nobody keeps hands its handle back");
+  let unkept = piped(request, &delivered, &runs, false, false).expect("the pipe nobody keeps hands its handle back");
   unkept.release();
   assert!(released.upgrade().is_none(), "the released future was kept");
   waker.lock().take().expect("the future registered its waker").wake();
@@ -78,11 +81,26 @@ fn a_pending_future_nobody_keeps_is_handed_back_and_released_without_another_pol
 
 #[test]
 fn a_ready_future_nobody_keeps_still_delivers_its_result() {
+  for deferred in [false, true] {
+    let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
+    let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
+
+    let unkept =
+      piped(request, &delivered, &runs, false, deferred).expect("the pipe nobody keeps hands its handle back");
+    unkept.release();
+    assert_eq!(*delivered.lock(), Vec::from([7]), "deferred: {deferred}");
+  }
+}
+
+#[test]
+fn a_kept_deferred_pipe_hands_its_first_poll_over_instead_of_polling_here() {
   let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
   let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
 
-  let unkept = piped(request, &delivered, &runs, false).expect("the pipe nobody keeps hands its handle back");
-  unkept.release();
+  assert!(piped(request, &delivered, &runs, true, true).is_none());
+  assert!(delivered.lock().is_empty(), "the deferred pipe polled on the caller's stack");
+  let run = runs.lock().pop().expect("the first poll was not handed over");
+  run.run();
   assert_eq!(*delivered.lock(), Vec::from([7]));
 }
 
@@ -90,5 +108,5 @@ fn a_ready_future_nobody_keeps_still_delivers_its_result() {
 fn a_kept_pipe_hands_no_handle_back() {
   let (delivered, runs): (Delivered, _) = (Arc::default(), Arc::new(Mutex::new(Vec::new())));
   let request = PipeToSelfRequest::new(ready(Ok::<u32, ()>(7)), |result| result.unwrap_or_default());
-  assert!(piped(request, &delivered, &runs, true).is_none());
+  assert!(piped(request, &delivered, &runs, true, false).is_none());
 }

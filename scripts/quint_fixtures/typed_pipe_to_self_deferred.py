@@ -1,0 +1,42 @@
+"""The deferred-pipe fixture of crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt (#150).
+
+Replays the four deferred-poller-creation runs on the no-wait host in
+`tools/no-std-reentry-verify` and rejects mutants that drop the deferred
+wakeup guarantee or drop deferred pipes on actor restart.
+"""
+
+from __future__ import annotations
+
+from quint_fixtures import Fixture, Mutant
+from quint_fixtures.typed_pipe_to_self import project
+
+FIXTURE = Fixture(
+    spec="crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
+    out="tools/no-std-reentry-verify/tests/typed_pipe_to_self_deferred_traces.json",
+    runs=(
+        "deferredPipeDeliversWithoutUnrelatedMessagesTest",
+        "deferredPipeSurvivesRestartTest",
+        "systemStopReleasesDeferredPipeTest",
+        "deferredPipeAfterActorStopIsDeadLetteredTest",
+    ),
+    fields=("status", "starts", "handled", "signals", "polls", "live", "mapRuns", "deadLettered"),
+    project=project,
+    mutants=(
+        # Dropping the wakeup guarantee leaves a deferred pipe unpolled after
+        # the poller extension finishes creating, so its result is never delivered.
+        Mutant(
+            "drops_deferred_wakeup",
+            (("    val wakesDeferred = true", "    val wakesDeferred = false"),),
+            runs=("deferredPipeDeliversWithoutUnrelatedMessagesTest",),
+            violates=("readyPollerDrainsDeferred", "pollerCreationCompletes"),
+        ),
+        # Dropping deferred pipes on actor restart loses queued pipes across
+        # ActorAdapterState recreation.
+        Mutant(
+            "drops_deferred_on_restart",
+            (("    val keepsDeferred = true", "    val keepsDeferred = false"),),
+            runs=("deferredPipeSurvivesRestartTest",),
+            violates=("deferredSurvivesRestart", "restartActor"),
+        ),
+    ),
+)

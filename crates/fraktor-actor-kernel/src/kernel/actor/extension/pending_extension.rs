@@ -16,23 +16,32 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel_domain::extension::ExtensionCaller;
 use fraktor_actor_port::sync::LockFactory;
 
-use super::ExtensionWaiter;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use super::{ExtensionEntry, ExtensionWaiter};
+use crate::kernel::{
+  execution_host::ignore_unwind,
+  sync::{Arc, LockCell, SpinLockFactory, Weak},
+};
+
+type CompletionCallback = Box<dyn FnOnce(ExtensionEntry) + Send>;
+type PendingListeners = (Vec<Weak<ExtensionWaiter>>, Vec<CompletionCallback>);
 
 /// The latch for a factory reached through a weak actor system.
 pub(crate) struct PendingExtension {
   context: Option<usize>,
-  waiters: LockCell<Option<Vec<Weak<ExtensionWaiter>>>>,
+  waiters: LockCell<Option<PendingListeners>>,
 }
 
 impl PendingExtension {
   pub(crate) fn new(context: Option<usize>) -> Self {
-    Self { context, waiters: LockCell::new(SpinLockFactory.new_lock(), "extension creation waiters", Some(Vec::new())) }
+    Self {
+      context,
+      waiters: LockCell::new(SpinLockFactory.new_lock(), "extension creation waiters", Some((Vec::new(), Vec::new()))),
+    }
   }
 
   pub(crate) fn owner(&self) -> ExtensionCaller {
@@ -42,7 +51,7 @@ impl PendingExtension {
   /// Attaches one caller's signal. Publication closes the list permanently.
   pub(crate) fn subscribe(&self, signal: &Arc<ExtensionWaiter>) -> bool {
     self.waiters.with(|slot| {
-      let Some(waiters) = slot else {
+      let Some((waiters, _)) = slot else {
         return false;
       };
       waiters.retain(|waiter| waiter.strong_count() > 0);
@@ -51,10 +60,28 @@ impl PendingExtension {
     })
   }
 
-  pub(crate) fn notify_waiters(&self) {
-    let waiters = self.waiters.with(Option::take);
-    for waiter in waiters.into_iter().flatten().filter_map(|waiter| waiter.upgrade()) {
+  /// Attaches a non-blocking completion callback. Returns `None` when
+  /// accepted, or `Some(callback)` if publication has already closed the slot.
+  pub(crate) fn subscribe_callback(&self, callback: CompletionCallback) -> Option<CompletionCallback> {
+    self.waiters.with(|slot| match slot {
+      | Some((_, callbacks)) => {
+        callbacks.push(callback);
+        None
+      },
+      | None => Some(callback),
+    })
+  }
+
+  pub(crate) fn notify_waiters(&self, outcome: &ExtensionEntry) {
+    let Some((waiters, callbacks)) = self.waiters.with(Option::take) else {
+      return;
+    };
+    for waiter in waiters.into_iter().filter_map(|waiter| waiter.upgrade()) {
       waiter.notify();
+    }
+    for callback in callbacks {
+      let entry = outcome.clone();
+      ignore_unwind(move || callback(entry));
     }
   }
 }

@@ -23,16 +23,17 @@
 
 use alloc::string::ToString;
 use alloc::sync::Arc;
+use core::any::TypeId;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
-use crate::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
+use crate::kernel::actor::extension::{Extension, ExtensionEntry, ExtensionError, ExtensionId};
 use crate::kernel::actor::{
   ActorCreationError, ConfigurationException, IllegalStateException, InvalidActorNameException, Props,
 };
 use crate::kernel::tests::ChannelBoundary;
 
-use std::panic;
+use std::{panic, sync::mpsc, thread};
 fn new_system() -> ActorSystem {
   ActorSystem::new("extension-unit", Arc::new(ChannelBoundary::new()))
 }
@@ -240,4 +241,85 @@ fn named_actor_on_a_terminated_system_returns_terminating() {
     assert!(!error.is::<ConfigurationException>());
     assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
   }
+}
+
+#[test]
+fn register_extension_then_returns_immediately_when_vacant_or_created() {
+  let system = new_system();
+  let weak = system.downgrade();
+  let id = ReentrantId { creations: Arc::new(AtomicUsize::new(0)) };
+  let immediate = |_, _| panic!("immediate paths must not run on_complete");
+
+  let first = weak.register_extension_then(&id, 11_u32, |_| Ok(ReentrantExtension), immediate);
+  let (state, created) = first.expect("vacant registration resolves immediately");
+  assert_eq!(state, 11);
+  let second = weak.register_extension_then(&id, 22_u32, |_| panic!("already created"), immediate);
+  let (state, found) = second.expect("created extension resolves immediately");
+  assert_eq!(state, 22);
+  assert!(Arc::ptr_eq(&created.expect("creation succeeded"), &found.expect("lookup succeeded")));
+}
+
+/// Starts a weak creation of `id` on another thread, blocked in its factory
+/// until the returned sender releases it, to fail when `fails`.
+fn blocked_creator(
+  system: &ActorSystem,
+  id: &ReentrantId,
+  fails: bool,
+) -> (thread::JoinHandle<bool>, mpsc::Sender<()>) {
+  let (weak, id) = (system.downgrade(), id.clone());
+  let ((entered_tx, entered_rx), (release_tx, release_rx)) = (mpsc::channel(), mpsc::channel());
+  let creator = thread::spawn(move || {
+    let creating = |_: &WeakActorSystem| {
+      entered_tx.send(()).unwrap();
+      release_rx.recv().unwrap();
+      assert!(!fails, "factory boom");
+      Ok(ReentrantExtension)
+    };
+    let created =
+      panic::catch_unwind(panic::AssertUnwindSafe(|| weak.register_extension_then(&id, (), creating, |_, _| {})));
+    created.is_ok()
+  });
+  entered_rx.recv().unwrap();
+  (creator, release_tx)
+}
+
+#[test]
+fn register_extension_then_defers_without_blocking_and_notifies_on_completion_and_panic() {
+  for should_panic in [false, true] {
+    let system = new_system();
+    let id = ReentrantId { creations: Arc::new(AtomicUsize::new(0)) };
+    let (creator, release_tx) = blocked_creator(&system, &id, should_panic);
+
+    let (notified_tx, notified) = mpsc::channel();
+    let notify = move |state, result: Result<_, _>| notified_tx.send((state, result.is_ok())).unwrap();
+    let deferred = system.downgrade().register_extension_then(&id, 42_u32, |_| panic!("factory must not run"), notify);
+    assert!(deferred.is_none(), "in-progress creation must defer without blocking");
+    assert!(notified.try_recv().is_err(), "callback must wait for completion");
+
+    release_tx.send(()).unwrap();
+    assert_eq!(creator.join().unwrap(), !should_panic);
+    assert_eq!(notified.try_recv(), Ok((42, !should_panic)));
+  }
+}
+
+#[test]
+fn register_extension_then_isolates_a_callback_whose_creation_finished_before_it_subscribed() {
+  let system = new_system();
+  let id = ReentrantId { creations: Arc::new(AtomicUsize::new(0)) };
+  let (creator, release_tx) = blocked_creator(&system, &id, false);
+  // Publication closes the latch after `reserve` hands it to the waiter and
+  // before the waiter subscribes, so the waiter runs its callback itself.
+  let registry = system.executor_for_test().extension_registry().unwrap();
+  let Some(ExtensionEntry::Creating { pending: Some(pending), .. }) = registry.get(TypeId::of::<ReentrantId>()) else {
+    panic!("the creator holds the reservation");
+  };
+  pending.notify_waiters(&ExtensionEntry::Failed(ExtensionError::not_registered()));
+
+  let waiter = system.downgrade();
+  let deferred = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+    waiter.register_extension_then(&id, (), |_| panic!("factory must not run"), |_, _| panic!("callback boom"))
+  }));
+  assert!(matches!(deferred, Ok(None)), "the late callback's panic escaped to the waiter");
+  release_tx.send(()).unwrap();
+  assert!(creator.join().unwrap());
 }

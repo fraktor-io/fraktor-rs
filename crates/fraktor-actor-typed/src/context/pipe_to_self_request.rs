@@ -95,4 +95,26 @@ impl<T: 'static> PipeToSelfRequest<T> {
       Some(handle)
     }
   }
+
+  /// Pipes as [`Self::pipe`] does, except that a kept future is not polled
+  /// on the current stack: its first poll is handed to `schedule`. A future
+  /// `keep` declines is polled once here, as `pipe` polls it, and its handle
+  /// is returned for the caller to release.
+  pub(crate) fn defer(
+    self,
+    schedule: impl Fn(PipedRun) + Send + Sync + 'static,
+    deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static,
+    keep: impl FnOnce(&PipeHandle) -> bool,
+  ) -> Option<PipeHandle> {
+    let adapted = self.adapted;
+    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
+    let handle = PipeHandle::new(&poller);
+    if keep(&handle) {
+      poller.hand_over();
+      None
+    } else {
+      poller.run();
+      Some(handle)
+    }
+  }
 }
