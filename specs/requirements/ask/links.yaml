@@ -17,6 +17,8 @@ quint:
       model_internal: [init, step, idle]
     - spec: crates/fraktor-actor/specs/temp_container.qnt
       model_internal: [init, step, idle, bugFinish]
+    - spec: crates/fraktor-actor/specs/ask_timeout_diagnostic.qnt
+      model_internal: [init, step, reset]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -525,6 +527,53 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:474-475
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:728-735
       - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:111-118
+  SCN-ASK-026:
+    quint_runs:
+      - ask_timeout_diagnostic::targetDiagnosticDistinguishesTargetsTest
+      - ask_timeout_diagnostic::repliedAskHasNoTimeoutDiagnosticTest
+    quint_invariants:
+      - ask_timeout_diagnostic::pendingHasValidRequest
+      - ask_timeout_diagnostic::targetDiagnosticMatches
+    quint_actions:
+      - ask_timeout_diagnostic::startAsk
+      - ask_timeout_diagnostic::expire
+      - ask_timeout_diagnostic::reply
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::include_target_information_in_ask_timeout
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:712-737
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:94-101
+  SCN-ASK-027:
+    quint_runs:
+      - ask_timeout_diagnostic::timeoutDiagnosticDistinguishesDurationsTest
+    quint_invariants:
+      - ask_timeout_diagnostic::pendingHasValidRequest
+      - ask_timeout_diagnostic::timeoutDiagnosticMatches
+    quint_actions:
+      - ask_timeout_diagnostic::startAsk
+      - ask_timeout_diagnostic::expire
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::include_timeout_information_in_ask_timeout
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:712-737
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:103-109
+  SCN-ASK-028:
+    quint_runs:
+      - ask_timeout_diagnostic::messageTypeDiagnosticDistinguishesTypesTest
+    quint_invariants:
+      - ask_timeout_diagnostic::pendingHasValidRequest
+      - ask_timeout_diagnostic::messageTypeDiagnosticMatches
+    quint_actions:
+      - ask_timeout_diagnostic::startAsk
+      - ask_timeout_diagnostic::expire
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic.json]
+    rust_tests:
+      - crates/fraktor-actor/tests/ask_spec.rs::include_message_class_information_in_ask_timeout
+    pekko_sources:
+      - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:712-737
+      - actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala:120-126
 
 negative_control_runs:
   ask_start::bugZeroTimeoutSendsTest:
@@ -697,6 +746,30 @@ negative_control_runs:
     ears_ids: [EARS-ASK-017]
     breaks: [temporary_reply::timerInvariant, temporary_reply::transitionInvariant]
     mbt_replays: [mbt-replays/temporary-reply-mutants.json]
+  ask_timeout_diagnostic::bugDropTargetDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::targetDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_timeout_diagnostic::bugWrongTargetDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::targetDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_timeout_diagnostic::bugDropTimeoutDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::timeoutDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_timeout_diagnostic::bugWrongTimeoutDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::timeoutDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_timeout_diagnostic::bugDropMessageTypeDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::messageTypeDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
+  ask_timeout_diagnostic::bugWrongMessageTypeDiagnosticTest:
+    ears_ids: [EARS-ASK-001]
+    breaks: [ask_timeout_diagnostic::messageTypeDiagnosticMatches]
+    mbt_replays: [mbt-replays/ask-timeout-diagnostic-mutants.json]
 
 source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
@@ -718,11 +791,11 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: include target information in AskTimeout
     line: 94
-    gaps: [GAP-ASK-001]
+    scenarios: [SCN-ASK-026]
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: include timeout information in AskTimeout
     line: 103
-    gaps: [GAP-ASK-002]
+    scenarios: [SCN-ASK-027]
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: include sender information in AskTimeout
     line: 111
@@ -730,7 +803,7 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: include message class information in AskTimeout
     line: 120
-    gaps: [GAP-ASK-004]
+    scenarios: [SCN-ASK-028]
   - node: actor-tests/src/test/scala/org/apache/pekko/pattern/AskSpec.scala
     case: work for ActorSelection
     line: 128
@@ -817,18 +890,6 @@ source_cases:
     scenarios: [SCN-ASK-017]
 
 gaps:
-  - id: GAP-ASK-001
-    kind: missing-in-quint
-    issue: "#2582"
-    note: AskTimeoutException のメッセージに宛先パス情報を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
-  - id: GAP-ASK-002
-    kind: missing-in-quint
-    issue: "#2582"
-    note: AskTimeoutException のメッセージにタイムアウト時間情報を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
-  - id: GAP-ASK-004
-    kind: missing-in-quint
-    issue: "#2582"
-    note: AskTimeoutException のメッセージにメッセージ型名を含める仕様はどの .qnt にも無い（Rust 側は ask_spec.rs で検証）
   - id: GAP-ASK-005
     kind: missing-in-quint
     issue: "#2583"

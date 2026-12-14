@@ -166,3 +166,21 @@
     もし ActorRef または ActorSelection に ask を開始し、期限切れ・終了済みの宛先・0 のタイムアウト・未対応の宛先のどれかで失敗する
     ならば 失敗の文面は質問の型の後に送り手を ` was sent by [<送り手>]` の形で入れる
     かつ 応答で完了した ask と、終了した系のスケジューラが断った ask の結果は送り手を入れない
+
+  @SCN-ASK-026 @EARS-ASK-001 @status:reverse-draft
+  シナリオ: AskTimeoutException diagnostic includes the target actor path
+    前提 a named silent actor is running
+    もし an ask to that actor expires without a reply
+    ならば the AskTimeoutException message includes that target actor path and no timeout diagnostic is produced on reply
+
+  @SCN-ASK-027 @EARS-ASK-001 @status:reverse-draft
+  シナリオ: AskTimeoutException diagnostic includes the timeout duration in milliseconds
+    前提 a silent actor is running
+    もし an ask with a specific positive timeout expires without a reply
+    ならば the AskTimeoutException message includes that requested timeout duration in milliseconds
+
+  @SCN-ASK-028 @EARS-ASK-001 @status:reverse-draft
+  シナリオ: AskTimeoutException diagnostic includes the sent message type
+    前提 a silent actor is running
+    もし an ask carrying a typed message expires without a reply
+    ならば the AskTimeoutException message includes the sent message type name
