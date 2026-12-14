@@ -20,6 +20,12 @@ Apply `FRAKTOR_TEST_TIME_FACTOR` (for example via `TestKitSettings::dilated`) to
 
 When modifying time-dependent tests or speeding up tests, verify that the modified tests pass reliably under `FRAKTOR_TEST_TIME_FACTOR=2.0`. The fast-gates check [check_test_time_factor.py](../../scripts/check_test_time_factor.py) detects raw `Duration` values passed to undilated waits.
 
+The guaranteed range for `FRAKTOR_TEST_TIME_FACTOR` is `1.0` to `3.0` (default `1.0`, local verification `2.0`, CI `3.0`; #100):
+
+- **Values below `1.0` are not guaranteed**: factors `< 1.0` shrink waits below the 10 ms timer-wheel tick and thread scheduling latency, causing test failures. Any positive value `< 1.0` read from `FRAKTOR_TEST_TIME_FACTOR` is clamped to `1.0`, and non-positive (`0`, negative), non-finite (`NaN`, `inf`), or unparseable values fall back to `1.0`.
+- **Upper bound and `Duration` overflow**: finite values `> 3.0` still scale timeouts, though full-suite completion is not guaranteed by CI. Whenever `dilated` multiplication exceeds `Duration::MAX` (for example `1e300` or multiplying `Duration::MAX`), it saturates to `Duration::MAX` instead of panicking.
+- **Explicit API overrides**: `TestTimeFactor::new` and `TestKitSettings::with_time_factor` preserve Apache Pekko v2.0.0 semantics by accepting any finite positive value (`> 0.0`, including `< 1.0`) and panicking on non-positive or non-finite values. The environment-variable lower-bound clamp and overflow saturation are recorded in [docs/pekko-differences/100-test-time-factor-range.yaml](../pekko-differences/100-test-time-factor-range.yaml).
+
 ### Manually Driving the Scheduler in Tests
 
 `LightArrayRevolverScheduler` measures positive delays for one-shot tasks starting from the tick at which the task is ingested into the timer wheel. When testing delivery on a real system, install a controllable `fraktor_actor_port::Clock` via `ActorSystem::set_clock` and register the task on `ActorSystem::scheduler()`. Immediately call `run_one` or `run_until_idle` so the timer wheel ingests the task, advance the clock past the deadline, and drive the system again.

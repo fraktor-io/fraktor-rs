@@ -25,12 +25,15 @@ impl TestTime {
   pub(crate) fn factor() -> f64 {
     env::var("FRAKTOR_TEST_TIME_FACTOR")
       .ok()
-      .and_then(|text| text.parse::<f64>().ok())
+      .and_then(|text| text.trim().parse::<f64>().ok())
       .filter(|factor| factor.is_finite() && *factor > 0.0)
-      .unwrap_or(1.0)
+      .map_or(1.0, |factor| factor.max(1.0))
   }
 
   pub(crate) fn dilated(duration: Duration) -> Duration {
-    duration.mul_f64(Self::factor())
+    if duration.is_zero() {
+      return Duration::ZERO;
+    }
+    Duration::try_from_secs_f64(duration.as_secs_f64() * Self::factor()).unwrap_or(Duration::MAX)
   }
 }

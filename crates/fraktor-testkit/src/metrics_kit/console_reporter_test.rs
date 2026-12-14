@@ -868,9 +868,9 @@ fn report_and_clear_restores_on_fd_error_and_clears_on_writer_only_error() {
 fn test_time_factor() -> f64 {
   env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()
-    .and_then(|raw| raw.parse::<f64>().ok())
+    .and_then(|raw| raw.trim().parse::<f64>().ok())
     .filter(|factor| factor.is_finite() && *factor > 0.0)
-    .unwrap_or(1.0)
+    .map_or(1.0, |factor| factor.max(1.0))
 }
 
 #[test]
@@ -899,7 +899,7 @@ fn output_mutex_poison_panics_waiter_and_cleans_up_in_flight_lookup() {
     }
   }
 
-  let timeout = Duration::from_secs_f64(5.0 * test_time_factor());
+  let timeout = Duration::try_from_secs_f64(5.0 * test_time_factor()).unwrap_or(Duration::MAX);
   let entered = Arc::new((Mutex::new(false), Condvar::new()));
   let release = Arc::new((Mutex::new(false), Condvar::new()));
   let kit = Arc::new(MetricsKit::with_output(
