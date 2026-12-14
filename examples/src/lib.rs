@@ -31,6 +31,10 @@ pub mod typed_mini_chatroom;
 #[cfg(feature = "std")]
 pub mod typed_mini_rate_limiter;
 #[cfg(feature = "std")]
+pub mod typed_per_session_child;
+#[cfg(feature = "std")]
+pub mod typed_pipe_to_self;
+#[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
 pub mod typed_timer_buncher;
