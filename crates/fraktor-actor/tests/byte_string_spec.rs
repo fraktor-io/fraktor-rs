@@ -3025,8 +3025,8 @@ mod fixed_cases {
   // `until` of the original clamps to `0`, the same as `usize`'s `0`. The
   // expected strings come from `reference_decode_utf8`, the UTF-8 replacement contract.
   mod decode_string_over_a_range {
+    use super::super::reference_decode_utf8;
     use super::{copy_of, join, ByteString};
-    use crate::reference_decode_utf8;
 
     fn representations(bytes: &[u8]) -> Vec<(&'static str, ByteString)> {
       let full = copy_of(bytes);
@@ -3122,8 +3122,8 @@ mod fixed_cases {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
+    use super::super::SplitMix64;
     use super::{copy_of, join, ByteString};
-    use crate::SplitMix64;
 
     const FRAGMENT_LENGTHS: [usize; 7] = [1, 5, 2, 8, 1, 16, 3];
 
@@ -3257,8 +3257,8 @@ mod fixed_cases {
   mod read_primitive_values {
     use std::panic::{self, AssertUnwindSafe};
 
+    use super::super::expect_byte_string2;
     use super::{join, shared, sliced, whole, ByteString};
-    use crate::expect_byte_string2;
 
     // Original: `an[IndexOutOfBoundsException] should be thrownBy ...`. Each read
     // runs on its own, so one case checks every call.
@@ -3451,8 +3451,8 @@ mod fixed_cases {
   mod byte_string2_like_byte_string1c {
     use fraktor_actor_kernel::kernel::bytes::byte_iterator::{ByteIterator, ByteOrder};
 
+    use super::super::expect_byte_string2;
     use super::{hash_of, whole, ByteString};
-    use crate::expect_byte_string2;
 
     // Original: `bs.iterator.drop(off)`.
     fn iterator_from(bs: &ByteString, off: usize) -> ByteIterator {
@@ -3543,8 +3543,8 @@ mod fixed_cases {
 
   // "A ByteString" must (L2140), the fixed cases after the properties.
   mod a_byte_string_boundaries {
+    use super::super::{assert_same_instance, non_empty_slices};
     use super::{join, ranged, shared, sliced, whole, ByteString};
-    use crate::{assert_same_instance, non_empty_slices};
 
     fn ab_cd() -> ByteString {
       join([sliced(b"ab"), sliced(b"cd")])

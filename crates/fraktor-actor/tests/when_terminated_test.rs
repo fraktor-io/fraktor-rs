@@ -416,8 +416,12 @@ fn uncaught_delivery_exits_process_by_default() {
     return;
   }
 
+  let target = match module_path!().split_once("::") {
+    | Some((_, rest)) => format!("{rest}::uncaught_delivery_exits_process_by_default"),
+    | None => "uncaught_delivery_exits_process_by_default".to_string(),
+  };
   let output = Command::new(env::current_exe().expect("test executable"))
-    .args(["--exact", "uncaught_delivery_exits_process_by_default", "--nocapture"])
+    .args(["--exact", &target, "--nocapture"])
     .env(CHILD_ENV, "1")
     .output()
     .expect("run fatal delivery in a child process");

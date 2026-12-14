@@ -73,9 +73,10 @@ fn startup_tick_warning_reaches_stdout_via_standard_out_logger() {
     return;
   }
 
+  let target = exact_test_name("startup_tick_warning_reaches_stdout_via_standard_out_logger");
   let output = Command::new(env::current_exe().expect("test executable"))
     .arg("--exact")
-    .arg("startup_tick_warning_reaches_stdout_via_standard_out_logger")
+    .arg(target)
     .arg("--nocapture")
     .env(CHILD_ENV, "1")
     .output()
@@ -96,12 +97,21 @@ fn startup_tick_warning_reaches_stdout_via_standard_out_logger() {
   );
 }
 
+fn exact_test_name(fn_name: &str) -> String {
+  let module = module_path!();
+  match module.split_once("::") {
+    | Some((_, rest)) => format!("{rest}::{fn_name}"),
+    | None => fn_name.to_string(),
+  }
+}
+
 /// Runs `case` in a child process of this test binary and returns what it
 /// printed to its standard output.
 fn stdout_of(test: &str, case: &str) -> String {
+  let target = exact_test_name(test);
   let output = Command::new(env::current_exe().expect("test executable"))
     .arg("--exact")
-    .arg(test)
+    .arg(target)
     .arg("--nocapture")
     .env(CHILD_ENV, case)
     .output()
@@ -222,9 +232,10 @@ fn start_default_loggers_must_write_error_to_stderr_when_a_logger_fails_to_start
     return;
   }
 
+  let target = exact_test_name("start_default_loggers_must_write_error_to_stderr_when_a_logger_fails_to_start");
   let output = Command::new(env::current_exe().expect("test executable"))
     .arg("--exact")
-    .arg("start_default_loggers_must_write_error_to_stderr_when_a_logger_fails_to_start")
+    .arg(target)
     .arg("--nocapture")
     .env(CHILD_ENV, "1")
     .output()

@@ -17,20 +17,14 @@
 // Ported from Pekko v2.0.0:
 //   actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
 
-mod serialization_support {
-  mod fixture;
-
-  pub(super) use fixture::{serializer, start, startup_failure};
-}
-
 use std::sync::Arc;
 
+use crate::serialization_support::{serializer, start, startup_failure};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{SerializationExtension, SerializationSettings, SerializationSetup, Serializer, SerializerDetails},
 };
-use serialization_support::{serializer, start, startup_failure};
 
 const CONFIGURATION_DUMMY: &str = "org.apache.pekko.serialization.ConfigurationDummy";
 const PROGRAMMATIC_DUMMY: &str = "org.apache.pekko.serialization.ProgrammaticDummy";

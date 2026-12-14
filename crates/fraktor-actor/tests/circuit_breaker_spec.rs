@@ -23,15 +23,6 @@
 //! a step of the scheduler's clock. Each body takes one tick of that clock, so
 //! the elapsed times the listeners report are above zero as in Pekko.
 
-mod support {
-  mod circuit_breaker_identified_cases;
-  mod stepped_scheduler;
-  mod stepped_scheduler_advance;
-
-  pub(super) use circuit_breaker_identified_cases::identified_cases;
-  pub(super) use stepped_scheduler::SteppedScheduler;
-}
-
 use std::collections::VecDeque;
 use std::future::{ready, Future, Ready};
 use std::pin::Pin;
@@ -42,13 +33,13 @@ use std::thread;
 use std::time::Duration;
 
 // Links the std execution host the kernel's locks name their callers with.
+use crate::support::{identified_cases, SteppedScheduler};
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
 };
 use fraktor_actor_port::Clock;
-use support::{identified_cases, SteppedScheduler};
 
 const TICK: Duration = Duration::from_millis(1);
 const SHORT_CALL_TIMEOUT: Duration = Duration::from_millis(50);

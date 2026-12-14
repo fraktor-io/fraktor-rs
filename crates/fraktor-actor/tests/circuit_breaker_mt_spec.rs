@@ -22,13 +22,6 @@
 //! Pekko's run on the dispatcher. The reset timer runs on a stepped scheduler,
 //! so "after a while" is a step of its clock.
 
-mod support {
-  mod stepped_scheduler;
-  mod stepped_scheduler_advance;
-
-  pub(super) use stepped_scheduler::SteppedScheduler;
-}
-
 use std::collections::BTreeSet;
 use std::env;
 use std::future::{ready, Future};
@@ -40,13 +33,13 @@ use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 // Links the std execution host the kernel's locks name their callers with.
+use crate::support::SteppedScheduler;
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerError, CircuitBreakerSettings,
 };
 use fraktor_actor_port::Clock;
-use support::SteppedScheduler;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const RESET_TIMEOUT: Duration = Duration::from_secs(3);

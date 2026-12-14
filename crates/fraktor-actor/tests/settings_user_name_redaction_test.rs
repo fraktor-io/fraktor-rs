@@ -14,8 +14,6 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-#![cfg(unix)]
-
 use core::fmt;
 use std::env;
 use std::process::Command;
