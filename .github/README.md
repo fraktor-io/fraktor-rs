@@ -4,7 +4,7 @@ English | [日本語版](README.ja.md)
 
 The `.github/` directory holds the GitHub Actions workflows, issue templates, composite actions, and release automation scripts for `fraktor-io/fraktor-rs`.
 Pull request verification runs full Rust, Quint, Lean 4, and documentation checks on `pull_request`, while `merge_group` performs fail-closed precondition fingerprint checks on `ubuntu-latest` without re-running heavy build jobs.
-Lockstep 21-crate release gating and topological crates.io publishing live here alongside offline unit tests that verify release invariants without network access.
+Release gating and topological crates.io publishing scripts live here alongside offline unit tests that verify release invariants without network access. The workspace currently contains 22 library crates (excluding `fraktor-examples`), while `release-gate.py` and `crates-io.py` still expect 21 crates until `fraktor-stream-typed` is added in `#307`.
 
 For the full 14-workflow catalog, architecture diagram, and design rationale, read [GitHub Actions workflow architecture](workflows/README.md).
 
@@ -16,10 +16,10 @@ For the full 14-workflow catalog, architecture diagram, and design rationale, re
 | [`actions/quint-evaluator/`](actions/quint-evaluator/action.yml) | Directory | Composite action that caches and fetches the pinned `quint_evaluator` Rust binary for Linux `X64` and `ARM64` with SHA-256 verification for both the archive and executable. |
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | Directory | Structured issue forms (`bug_report.md`, `enhancement_request.md`) and `config.yml` (`blank_issues_enabled: false`). |
 | [`tests/`](tests/) | Directory | Offline unit and regression tests for release scripts: `release_test_support.py`, `test_crates_io.py`, `test_crates_io_hardening.py`, and `test_release_gate.py`. |
-| [`crates-io.py`](crates-io.py) | Script | Topological publisher and crates.io verification CLI for the 21 lockstep workspace crates (excluding `fraktor-examples`), with SHA-256 checks and retry handling. |
+| [`crates-io.py`](crates-io.py) | Script | Topological publisher and crates.io verification CLI with SHA-256 checks and retry handling. Currently expects 21 lockstep crates (excluding `fraktor-examples`); updating to the current 22 workspace library crates (adding `fraktor-stream-typed`) is tracked in `#307`. |
 | [`crates_io_decide.py`](crates_io_decide.py) | Module | Pure domain logic for `crates-io.py`: SemVer validation, 5-layer topological publish ordering, retryable HTTP status handling, and fail-closed `Stop` checks. |
 | [`crates_io_files.py`](crates_io_files.py) | Module | Safe file I/O (rejecting symlinks via `O_NOFOLLOW`), manifest recording, and Cargo or Git subprocess helpers for `crates-io.py`. |
-| [`release-gate.py`](release-gate.py) | Script | Standard-library-only release gate CLI verifying version alignment across the 21-crate lockstep workspace before tagging or publishing. |
+| [`release-gate.py`](release-gate.py) | Script | Standard-library-only release gate CLI verifying lockstep version alignment before tagging or publishing. Currently checks `EXPECTED_CRATE_COUNT = 21` (excluding `fraktor-examples`); updating to all 22 workspace library crates (adding `fraktor-stream-typed`) is tracked in `#307`. |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | Module | `Cargo.toml` and `Cargo.lock` parsing, lockfile delta verification, and workspace metadata checks for `release-gate.py`. |
 
 ## Issue templates
