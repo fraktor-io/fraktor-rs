@@ -72,13 +72,33 @@ First `G0a` live runs surfaced five issues (`P1`–`P5`):
 
 ## 2. Step Structure
 
-1. **`triage` (read-only, cloud)**: Inspects upstream test/source, actual case count, `needs`, and `infra`; branches to `ABORT`, `needs_human`, or `port-test` (including `bootstrap`).
-2. **`port-test` (test files only)**: Ports 1 node = 1 file under target crate `tests/` with upstream baseline header; branches to `needs_human` or `verify-red`.
-3. **`verify-red` (mechanical)**: Runs `cargo test` to confirm expected failure (compile error or assertion failure) and marks `red` in the ledger; loops back to `port-test` on unexpected pass/failure.
-4. **`implement` (`write_scope` impl only, tests read-only)**: Writes minimal implementation respecting ownership, Port & Adaptor Stage 1, and crate rules (via `mini-core`).
-5. **`verify-green` (mechanical)**: Runs `cargo test`, `cargo clippy`, `cargo fmt --check`, `syn-check`, and `aislop`; loops back to `implement` on failure.
-6. **`equivalence-review` (read-only, distinct cloud model)**: *(Retired 2026-11-25 by owner decision; replaced by independent design review.)* Checked porting fidelity and behavioral compatibility against upstream Pekko.
-7. **`ledger-update` (target ledger node only)**: Marks `green`, records measured `cases` and `rust` fields, and checks goal completion via `ledger/tools/rollup.py --goal <ID>`.
+### 2.1 `triage` (read-only, cloud)
+
+Inspects upstream test/source, actual case count, `needs`, and `infra`; branches to `ABORT`, `needs_human`, or `port-test` (including `bootstrap`).
+
+### 2.2 `port-test` (test files only)
+
+Ports 1 node = 1 file under target crate `tests/` with upstream baseline header; branches to `needs_human` or `verify-red`.
+
+### 2.3 `verify-red` (mechanical)
+
+Runs `cargo test` to confirm expected failure (compile error or assertion failure) and marks `red` in the ledger; loops back to `port-test` on unexpected pass/failure.
+
+### 2.4 `implement` (`write_scope` impl only, tests read-only)
+
+Writes minimal implementation respecting ownership, Port & Adaptor Stage 1, and crate rules (via `mini-core`).
+
+### 2.5 `verify-green` (mechanical)
+
+Runs `cargo test`, `cargo clippy`, `cargo fmt --check`, `syn-check`, and `aislop`; loops back to `implement` on failure.
+
+### 2.6 `equivalence-review` (read-only, distinct cloud model)
+
+*(Retired 2026-11-25 by owner decision; replaced by independent design review.)* Checked porting fidelity and behavioral compatibility against upstream Pekko.
+
+### 2.7 `ledger-update` (target ledger node only)
+
+Marks `green`, records measured `cases` and `rust` fields, and checks goal completion via `ledger/tools/rollup.py --goal <ID>`.
 
 ## 3. Human-on-the-Loop (HOTL) Escalation
 
@@ -87,7 +107,7 @@ No synchronous human checkpoints exist inside a run. Unapproved exclusions (`nee
 ## 4. Provider Allocation Principles
 
 - Judgment steps (`triage`, `equivalence-review`, `loop-judge`, post-review fixes): top cloud models.
-- Volume steps (`port-test`, initial `implement`, `ledger-update`): routable to DGX once procedures stabilize (cloud during foundation goals).
+- Volume steps (`port-test`, initial `implement`, `ledger-update`): originally kept on cloud during foundation goals until procedures stabilized, then superseded by the 2026-11-12 `runtime.yaml` allocation above (which routed `G0a` test and implementation steps to the weaker DGX model while keeping planning, triage, review, and post-review fixes on strong cloud models).
 - Mechanical steps (`verify-red`, `verify-green`, `rollup`): no LLM.
 
 ## 5. Differences from Legacy `fraktor-rs` Workflow
