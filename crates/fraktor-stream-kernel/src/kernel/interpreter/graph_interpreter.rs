@@ -22,7 +22,7 @@
 mod tests;
 
 use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
-use core::mem;
+use core::{mem, time::Duration};
 
 use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::{
@@ -66,6 +66,7 @@ pub struct GraphInterpreter {
   supervisor: Option<StreamSupervisor>,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
   output_boundaries: Vec<Box<dyn FnOnce(StreamError) + Send>>,
+  executed_events: usize,
 }
 
 impl GraphInterpreter {
@@ -94,6 +95,7 @@ impl GraphInterpreter {
       supervisor: None,
       supervisor_abort: None,
       output_boundaries: Vec::new(),
+      executed_events: 0,
     }
   }
 
@@ -225,6 +227,23 @@ impl GraphInterpreter {
     &self.async_inputs
   }
 
+  pub(crate) fn bind_async_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+    self.async_inputs.set_waker(waker);
+  }
+
+  pub(crate) fn clear_async_waker(&self) {
+    self.async_inputs.clear_waker();
+  }
+
+  pub(crate) fn clear_async_wake(&self) {
+    self.async_inputs.clear_wake();
+  }
+
+  /// Returns how many events [`execute`](Self::execute) has run so far, wrapping on overflow.
+  pub(crate) const fn executed_events(&self) -> usize {
+    self.executed_events
+  }
+
   /// Takes up to `input_limit` queued async inputs in arrival order, runs each in its stage followed
   /// by up to `event_limit` events of the work it caused, and returns how many inputs ran
   /// (`ActorGraphInterpreter`'s `AsyncInput`, `GraphInterpreter.runAsyncInput`). An input of a stage
@@ -289,6 +308,7 @@ impl GraphInterpreter {
       self.drain_chased_events();
     }
     self.chase_budget = self.chase_budget.abort();
+    self.executed_events = self.executed_events.wrapping_add(budget.processed as usize);
     if !self.is_suspended() {
       for stage in mem::take(&mut self.deferred_stage_drains) {
         if let Some(mailbox) = self.stages[stage].stage_actor().and_then(|actor| actor.mailbox()) {
@@ -350,6 +370,7 @@ impl GraphInterpreter {
       self.stages[stage_id].force_finalize();
     }
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
+    self.async_inputs.clear_waker();
     let discarded = self.async_inputs.take_all();
     drop(discarded);
     self.active_stage = None;
@@ -462,6 +483,11 @@ impl GraphInterpreter {
       Ok(())
     });
     fired
+  }
+
+  /// Returns the `AfterDelay` delay of the stage at `stage_id`, if its strategy defers cancellation.
+  pub(crate) fn cancellation_delay(&self, stage_id: usize) -> Option<Duration> {
+    self.stages[stage_id].cancellation_strategy().delay()
   }
 
   /// Returns `(stage_id, inlet)` for every `AfterDelay` cancellation waiting for its timer.

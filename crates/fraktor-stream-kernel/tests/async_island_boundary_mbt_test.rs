@@ -16,6 +16,8 @@
 
 //! Replays Quint island wiring, short-circuit scheduling, termination, and detachment.
 
+extern crate fraktor_actor;
+
 mod support {
   mod stream_mbt;
 

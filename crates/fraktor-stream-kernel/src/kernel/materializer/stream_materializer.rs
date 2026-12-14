@@ -16,9 +16,10 @@
 
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
-use core::any::Any;
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec, vec::Vec};
+use core::{any::Any, mem};
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_stream_kernel_domain::traversal::{MatOpKind, MatStackDelta};
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -26,18 +27,26 @@ use super::{
   retained_registry::{CleanupFn, TimeoutFn},
   InterpreterSnapshot, LogicSnapshot, RetainedRegistry, StreamSnapshot,
 };
-use crate::kernel::{
-  attributes::{Attributes, StreamAttributes, SubscriptionTimeoutAttribute},
-  boundary::FanoutPublisherBridge,
-  error::{AbruptTerminationError, StreamError},
-  interpreter::ConnectionSnapshotState,
-  stage_actor::StreamSupervisor,
-  sync::{Arc, LockCell, Weak},
-  traversal::{IslandTracking, MatValue, Traversal, TraversalStep},
+use crate::{
+  async_time::{SharedClock, StageTimerRegistry},
+  kernel::{
+    attributes::{
+      Attributes, DispatcherAttribute, StreamAttributes, SubscriptionTimeoutAttribute, SyncProcessingLimitAttribute,
+    },
+    boundary::FanoutPublisherBridge,
+    error::{AbruptTerminationError, StreamError},
+    fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
+    graph_ops::ClosedGraph,
+    interpreter::{ConnectionSnapshotState, GraphInterpreter},
+    stage::MaterializationEnv,
+    stage_actor::{AbortHook, StreamSupervisor, SupervisorAborts},
+    sync::{Arc, LockCell, Weak},
+    traversal::{IslandTracking, MatValue, Traversal, TraversalStep},
+  },
 };
 
-use alloc::vec;
-use core::mem;
+static SHELL_COUNTER: AtomicU64 = AtomicU64::new(1);
+
 struct SnapshotRegistry {
   next_id: u64,
   entries: BTreeMap<u64, StreamSnapshot>,
@@ -50,7 +59,9 @@ pub struct StreamMaterializer {
   default_attributes: Attributes,
   registry: Arc<RetainedRegistry>,
   shutdown_flag: Arc<AtomicBool>,
+  supervisor: Option<StreamSupervisor>,
   supervisor_stopped: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+  clock: Option<SharedClock>,
   clock_millis: Arc<AtomicU64>,
   snapshots: Arc<LockCell<SnapshotRegistry>>,
 }
@@ -73,7 +84,9 @@ impl StreamMaterializer {
       default_attributes,
       registry: Arc::new(RetainedRegistry::new()),
       shutdown_flag: Arc::new(AtomicBool::new(false)),
+      supervisor: None,
       supervisor_stopped: None,
+      clock: None,
       clock_millis: Arc::new(AtomicU64::new(0)),
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
     }
@@ -90,7 +103,9 @@ impl StreamMaterializer {
       default_attributes: merged,
       registry: Arc::new(RetainedRegistry::new()),
       shutdown_flag: Arc::new(AtomicBool::new(false)),
+      supervisor: None,
       supervisor_stopped: None,
+      clock: None,
       clock_millis: Arc::new(AtomicU64::new(0)),
       snapshots: Arc::new(LockCell::new(SnapshotRegistry { next_id: 1, entries: BTreeMap::new() })),
     }
@@ -113,7 +128,9 @@ impl StreamMaterializer {
       default_attributes: merged,
       registry: self.registry.clone(),
       shutdown_flag: self.shutdown_flag.clone(),
+      supervisor: self.supervisor.clone(),
       supervisor_stopped: self.supervisor_stopped.clone(),
+      clock: self.clock.clone(),
       clock_millis: self.clock_millis.clone(),
       snapshots: self.snapshots.clone(),
     }
@@ -143,7 +160,9 @@ impl StreamMaterializer {
   ///       FailureMatcher::empty(),
   ///       2,
   ///       OverflowStrategy::Fail,
-  ///     ).try_create_logic(0, attributes, &supervisor).map(MatValue::new)
+  ///     )
+  ///     .try_create_logic(0, attributes, &supervisor)
+  ///     .map(MatValue::new)
   ///   });
   ///   graph.complete()?;
   ///   materializer.materialize_traversal(&graph.build_traversal()?)
@@ -152,11 +171,110 @@ impl StreamMaterializer {
   #[must_use]
   pub fn with_supervisor(mut self, supervisor: &StreamSupervisor) -> Self {
     let actor = supervisor.actor_ref().clone();
-    // Reached through a function, so a materializer never bound to a supervisor links no actor
-    // runtime.
     let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
     self.supervisor_stopped = Some(Arc::from(stopped));
+    if self.clock.is_none() {
+      self.clock = supervisor.clock();
+    }
+    self.supervisor = Some(supervisor.clone());
     self
+  }
+
+  /// Sets the [`SharedClock`] used to back [`StageTimerRegistry`] instances created during
+  /// [`materialize_graph`](Self::materialize_graph).
+  #[must_use]
+  pub fn with_clock(mut self, clock: SharedClock) -> Self {
+    self.clock = Some(clock);
+    self
+  }
+
+  /// Materializes a [`ClosedGraph`] and hosts its [`GraphInterpreter`] inside an
+  /// [`ActorGraphInterpreter`] actor driven automatically by async callbacks, stage timers, and
+  /// boundary signals (`PhasedFusingActorMaterializer.scala:475-596,829-875`).
+  pub fn materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError> {
+    let supervisor = self.active_supervisor()?;
+    let timers = self.clock.clone().map(StageTimerRegistry::new);
+    let mut env =
+      MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
+    if let Some(ref registry) = timers {
+      env = env.with_timers(registry.clone());
+    }
+    let (interpreter, mat) = graph.materialize(&env)?;
+    let _actor = self.materialize_interpreter(interpreter, timers)?;
+    Ok(mat)
+  }
+
+  /// Hosts a pre-built [`GraphInterpreter`] (and optional [`StageTimerRegistry`]) inside a
+  /// supervised [`ActorGraphInterpreter`] actor (`PhasedFusingActorMaterializer.scala:829-875`).
+  pub fn materialize_interpreter(
+    &self,
+    interpreter: GraphInterpreter,
+    timers: Option<StageTimerRegistry>,
+  ) -> Result<ActorRef, StreamError> {
+    let supervisor = self.active_supervisor()?;
+    let stream_name = self.default_attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
+    let sync_limit = self
+      .default_attributes
+      .get::<SyncProcessingLimitAttribute>()
+      .map_or(SyncProcessingLimitAttribute::DEFAULT_LIMIT, SyncProcessingLimitAttribute::limit);
+    let dispatcher = self
+      .default_attributes
+      .get::<DispatcherAttribute>()
+      .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut shell = GraphInterpreterShell::with_interpreter(
+      shell_id,
+      stream_name.clone(),
+      interpreter.with_supervisor(supervisor.clone()),
+    );
+    if let Some(timers) = timers {
+      shell = shell.with_timers(timers);
+    }
+    if let Some(clock) = self.clock.clone() {
+      shell = shell.with_clock(clock);
+    }
+    let stop_releases = Arc::new(LockCell::new(SupervisorAborts::new()));
+    let on_stop = stop_releases.clone();
+    let actor = ActorGraphInterpreter::new(dispatcher, sync_limit, shell).with_on_stop_cleanup(Box::new(move || {
+      for release in on_stop.with(SupervisorAborts::take_all) {
+        release();
+      }
+    }));
+    let (actor_ref, abort_id) = supervisor.spawn_interpreter(actor)?;
+    if let Some(id) = abort_id {
+      let supervisor = supervisor.clone();
+      release_on_stop(&stop_releases, Box::new(move || supervisor.release_abort(id)));
+    }
+    let stop_ref = actor_ref.clone();
+    let on_shutdown: CleanupFn =
+      Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
+    match self.retain_boundary(stream_name, Arc::new(actor_ref.clone()), Some(on_shutdown)) {
+      | Ok((reg_weak, token)) => {
+        release_on_stop(
+          &stop_releases,
+          Box::new(move || {
+            if let Some(reg) = reg_weak.upgrade() {
+              reg.release(token);
+            }
+          }),
+        );
+        Ok(actor_ref)
+      },
+      | Err(err) => {
+        actor_ref.tell(ActorGraphInterpreterCommand::Shutdown, actor_ref.no_sender());
+        Err(err)
+      },
+    }
+  }
+
+  fn active_supervisor(&self) -> Result<&StreamSupervisor, StreamError> {
+    if self.traversal_is_closed() {
+      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+    }
+    self
+      .supervisor
+      .as_ref()
+      .ok_or_else(|| StreamError::from_message("IllegalStateException: StreamMaterializer has no StreamSupervisor"))
   }
 
   /// Returns the effective [`StreamAttributes`].
@@ -465,5 +583,13 @@ impl StreamMaterializer {
 impl Default for StreamMaterializer {
   fn default() -> Self {
     Self::defaults()
+  }
+}
+
+/// Keeps `release` until the island actor stops, or runs it at once when its `postStop` already ran
+/// (a stream can complete while its actor starts, before the materializer publishes its handles).
+fn release_on_stop(releases: &LockCell<SupervisorAborts>, release: AbortHook) {
+  if let Err(release) = releases.with(|held| held.hold(release)) {
+    release();
   }
 }

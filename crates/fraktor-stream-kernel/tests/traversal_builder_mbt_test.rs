@@ -16,6 +16,8 @@
 
 //! Replays Quint traversal compilation and materialized-value evaluation.
 
+extern crate fraktor_actor;
+
 mod support {
   mod stream_mbt;
 

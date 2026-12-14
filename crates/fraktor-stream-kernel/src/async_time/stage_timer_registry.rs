@@ -55,6 +55,29 @@ impl StageTimerRegistry {
     &self.clock
   }
 
+  /// Registers a waker invoked whenever a stage schedules a timer.
+  pub(crate) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+    let trigger = waker.clone();
+    let (previous, has_queued) = self.state.with(|state| (state.waker.replace(waker), state.queued() > 0));
+    drop(previous);
+    if has_queued {
+      trigger();
+    }
+  }
+
+  /// Clears the registered timer waker, dropping it outside internal locks.
+  pub(crate) fn clear_waker(&self) {
+    let previous = self.state.with(TimerRegistryState::clear_waker);
+    drop(previous);
+  }
+
+  /// Cancels all queued timers and drops the waker and all handlers outside internal locks.
+  pub(crate) fn clear_all(&self) {
+    let (waker, handlers) = self.state.with(TimerRegistryState::clear_all);
+    drop(waker);
+    drop(handlers);
+  }
+
   /// Returns the timer handle of the stage at `stage_id` of the interpreter.
   #[must_use]
   pub fn stage_timers(&self, stage_id: usize) -> StageTimers {
@@ -96,7 +119,13 @@ impl StageTimerRegistry {
   #[must_use]
   pub fn take_due(&self) -> Vec<TimerFiring> {
     let now = self.clock.now_nanos();
-    self.state.with(|state| state.drain_due(now)).into_iter().map(TimerFiring::new).collect()
+    self.state.with(|state| state.drain_due(now, usize::MAX)).into_iter().map(TimerFiring::new).collect()
+  }
+
+  /// Takes the first timer due now out of the queue, leaving the others due for a later turn.
+  pub(crate) fn take_next_due(&self) -> Option<TimerFiring> {
+    let now = self.clock.now_nanos();
+    self.state.with(|state| state.drain_due(now, 1)).pop().map(TimerFiring::new)
   }
 
   /// Delivers `firing` to its stage on `interpreter` and runs up to `event_limit` events;

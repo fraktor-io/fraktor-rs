@@ -40,8 +40,14 @@ impl StageTimers {
   /// Schedules `key` to fire once after `delay`, replacing its active timer (`scheduleOnce`).
   pub fn schedule_once(&self, key: TimerKey, delay: Duration) {
     let deadline = self.clock.now_nanos().wrapping_add(SharedClock::nanos_of(delay));
-    if let Some(registry) = self.registry.upgrade() {
-      registry.with(|state| state.schedule(self.stage_id, key, deadline, None));
+    let waker = self.registry.upgrade().and_then(|registry| {
+      registry.with(|state| {
+        state.schedule(self.stage_id, key, deadline, None);
+        state.waker_clone()
+      })
+    });
+    if let Some(waker) = waker {
+      waker();
     }
   }
 
@@ -50,8 +56,14 @@ impl StageTimers {
   pub fn schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration) {
     let deadline = self.clock.now_nanos().wrapping_add(SharedClock::nanos_of(initial_delay));
     let interval = SharedClock::nanos_of(delay).max(1);
-    if let Some(registry) = self.registry.upgrade() {
-      registry.with(|state| state.schedule(self.stage_id, key, deadline, Some(interval)));
+    let waker = self.registry.upgrade().and_then(|registry| {
+      registry.with(|state| {
+        state.schedule(self.stage_id, key, deadline, Some(interval));
+        state.waker_clone()
+      })
+    });
+    if let Some(waker) = waker {
+      waker();
     }
   }
 

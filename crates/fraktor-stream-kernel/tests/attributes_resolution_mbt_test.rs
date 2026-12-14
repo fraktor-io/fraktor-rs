@@ -16,6 +16,8 @@
 
 //! Replays Quint attribute scopes through `Attributes` and `Flow::from_materializer`.
 
+extern crate fraktor_actor;
+
 mod support {
   mod stream_mbt;
 

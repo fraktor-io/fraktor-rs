@@ -14,35 +14,87 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The interpreter's queue of async inputs (`ActorGraphInterpreter`'s `AsyncInput` mailbox traffic).
+//! The interpreter's queue of async inputs (`ActorGraphInterpreter`'s `AsyncInput` mailbox
+//! traffic).
 
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem;
 
+use portable_atomic::{AtomicBool, Ordering};
+
 use super::{AsyncInput, InputAction};
-use crate::kernel::{error::StreamError, sync::LockCell};
+use crate::kernel::{
+  error::StreamError,
+  sync::{Arc, LockCell},
+};
+
+type WakeHook = Arc<dyn Fn() + Send + Sync>;
 
 /// The async inputs that other threads queued for the stages of one interpreter, in arrival
 /// order (one FIFO for every stage, as the island actor's mailbox).
 pub struct AsyncInputQueue {
   inputs: LockCell<VecDeque<AsyncInput>>,
+  waker: LockCell<Option<WakeHook>>,
+  wake_scheduled: AtomicBool,
 }
 
 impl AsyncInputQueue {
   pub(crate) fn new() -> Self {
-    Self { inputs: LockCell::new(VecDeque::new()) }
+    Self { inputs: LockCell::new(VecDeque::new()), waker: LockCell::new(None), wake_scheduled: AtomicBool::new(false) }
   }
 
+  pub(crate) fn set_waker(&self, waker: WakeHook) {
+    let previous = self.waker.with(|slot| slot.replace(waker));
+    drop(previous);
+    if !self.is_empty() {
+      self.notify_waker();
+    }
+  }
+
+  pub(crate) fn clear_waker(&self) {
+    let previous = self.waker.with(Option::take);
+    self.wake_scheduled.store(false, Ordering::Release);
+    drop(previous);
+  }
+
+  pub(crate) fn clear_wake(&self) {
+    self.wake_scheduled.store(false, Ordering::Release);
+  }
+
+  /// Wakes the interpreter for the inputs queued so far. A producer that queues under its own lock
+  /// calls this only after releasing that lock: the wake can run the interpreter synchronously on
+  /// an inline executor, and the interpreter takes the producer's lock again.
+  pub(crate) fn wake(&self) {
+    self.notify_waker();
+  }
+
+  fn notify_waker(&self) {
+    if self.wake_scheduled.swap(true, Ordering::AcqRel) {
+      return;
+    }
+    let hook = self.waker.with(|slot| slot.clone());
+    if let Some(hook) = hook {
+      hook();
+    } else {
+      self.wake_scheduled.store(false, Ordering::Release);
+    }
+  }
+
+  /// Queues a callback input without waking the interpreter; the producer calls
+  /// [`wake`](Self::wake) once it released its own lock.
   pub(crate) fn push(&self, stage: usize, action: InputAction) {
     self.inputs.with(|inputs| inputs.push_back(AsyncInput::Callback { stage, action }));
   }
 
+  /// Queues a stage actor drain without waking the interpreter; the producer calls
+  /// [`wake`](Self::wake) once it released its own lock.
   pub(crate) fn schedule_stage_actor_drain(&self, stage: usize) {
     self.inputs.with(|inputs| inputs.push_back(AsyncInput::StageActorDrain { stage }));
   }
 
   pub(crate) fn push_abort(&self, error: StreamError) {
     self.inputs.with(|inputs| inputs.push_back(AsyncInput::Abort { error }));
+    self.notify_waker();
   }
 
   pub(crate) fn pop(&self) -> Option<AsyncInput> {

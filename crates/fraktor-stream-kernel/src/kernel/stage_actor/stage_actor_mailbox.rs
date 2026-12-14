@@ -48,19 +48,23 @@ impl StageActorMailbox {
     let Some(inputs) = self.binding.queue().upgrade() else {
       return;
     };
-    let rejected = self.state.with(|state| {
+    let (rejected, scheduled) = self.state.with(|state| {
       let outcome = state.dispatch.tell_outcome(false);
       state.dispatch = state.dispatch.after_tell(outcome);
       if outcome == TellOutcome::Dropped {
-        Some((sender, message))
+        (Some((sender, message)), false)
       } else {
         state.queue.push_back((sender, message));
-        if outcome == TellOutcome::QueuedAndScheduleDrain {
+        let scheduled = outcome == TellOutcome::QueuedAndScheduleDrain;
+        if scheduled {
           inputs.schedule_stage_actor_drain(self.binding.stage());
         }
-        None
+        (None, scheduled)
       }
     });
+    if scheduled {
+      inputs.wake();
+    }
     drop(rejected);
   }
 
@@ -75,12 +79,17 @@ impl StageActorMailbox {
     let Some(inputs) = self.binding.queue().upgrade() else {
       return;
     };
-    self.state.with(|state| {
+    let scheduled = self.state.with(|state| {
       state.dispatch = state.dispatch.after_drain(state.queue.is_empty(), false);
-      if state.dispatch == StageActorDispatch::Scheduled {
+      let scheduled = state.dispatch == StageActorDispatch::Scheduled;
+      if scheduled {
         inputs.schedule_stage_actor_drain(self.binding.stage());
       }
+      scheduled
     });
+    if scheduled {
+      inputs.wake();
+    }
   }
 
   /// Stops the dispatch and returns the messages to release after unregistering the actor.
