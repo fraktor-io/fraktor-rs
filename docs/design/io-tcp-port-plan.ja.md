@@ -188,7 +188,7 @@ kernel-domain には Rust の値と、その値を受け取って次の状態・
 | W3 `HalfClose` | 出力 shutdown は排出後。EOF が先に来た場合と後に来た場合の終端条件を示す。keep-open で read が終わっても write は許可。abort は残りの送信を打ち切り、一つの世代で終端の確定は一度だけ |
 | W6 ファイル範囲と write の進捗 | `offset + remaining` は検証済み範囲内。chunk 完了とソケットへの書き込み完了を区別し、部分送信、失敗、古い操作番号で ACK を早く出さない |
 
-追加した純粋判定はその Wave の PR で `tools/lean/targets.json`、`tools/lean/lakefile.lean` と必要な workflow の対象パスへ登録する。予定ターゲットは `IoSelection`、`IoBufferPool`、`TcpConnection`、`TcpPull`、`TcpHalfClose`、`TcpWritePath`。抽出再生成との差分がなく、`lake build` に `sorry` が 0 件、`Axioms.lean` の `#print axioms` に `sorryAx` と追加公理が 0 件で合格とする。この検査には `tools/lean/scripts/build.sh` を通す。OS の通知配送、Future の取消し、`Drop` の実行と actor の寿命は Quint と MBT で扱う。[Lean 4 / Aeneas ガイド][lean-guide]、[`scripts/check_pr.sh:59–151`][full-check]
+追加した純粋判定はその Wave の PR で `tools/lean/targets/<Name>.json` に 1 ターゲット 1 ファイルで登録する（`tools/lean/lakefile.lean` と `.github/workflows/lean-verify.yml` は編集しない）。予定ターゲットは `IoSelection`、`IoBufferPool`、`TcpConnection`、`TcpPull`、`TcpHalfClose`、`TcpWritePath`。抽出再生成との差分がなく、`lake build` に `sorry` が 0 件、`Axioms.lean` の `#print axioms` に `sorryAx` と追加公理が 0 件で合格とする。この検査には `tools/lean/scripts/build.sh` を通す。OS の通知配送、Future の取消し、`Drop` の実行と actor の寿命は Quint と MBT で扱う。[Lean 4 / Aeneas ガイド][lean-guide]、[`scripts/check_pr.sh:59–151`][full-check]
 
 ### Quint の action を本番の入口に 1 対 1 で接続する
 

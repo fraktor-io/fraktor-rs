@@ -248,7 +248,7 @@ Rust 側のパスは `crates/fraktor-actor/tests/` からの相対。後続 PR �
 
 - `InetAddressDnsResolverSpec.scala` は `2b5b3f8f43` で削除され、v2.0.0 のケース数は 0。台帳の `do_not_port` はこの削除が理由で、Scala 本体の `InetAddressDnsResolver`・`InetAddressDnsProvider` は原典に残る。`SimpleDnsDispatch` の汎用契約は Wave 6 で検証する。 [削除コミット][inet-spec-removal] [台帳 `nodes.yaml:4080–4106`](../../ledger/nodes.yaml#L4080-L4106)
 - JVM の数値アドレス表示と例外ログは、ケースの目的を Rust で観測する。`AsyncDnsResolverSpec.scala:179` の表示形式は元の名前・数値アドレス・逆引きゼロ、`TcpDnsClientSpec.scala:141` の `EventFilter` は接続消滅後の失敗通知と監督経路で検証する。`DnsClientSpec.scala:36,129,218–219` の未解決アドレス・ホスト取得は、制御した数値アドレス二つで照合条件を検証する。TTL と ask の待機は手動時計とタイマーで進める。
-- Docker の準備・許可は試験環境の条件として置き換え、統合 14 ケースを Rust の実ソケットで検証する。`DnsDiscoverySpec`・`DnsServiceDiscoverySpec` と Docs のコンパイル例は利用側のスイートとして既存の台帳で追跡する。 [原典 `DockerBindDnsService.scala:40–146`][bind-service] [台帳 `nodes.yaml:14684–14735`](../../ledger/nodes.yaml#L14684-L14735) [台帳 `nodes.yaml:16766–16821`](../../ledger/nodes.yaml#L16766-L16821) [除外基準](../guides/porting-and-design.md#4-java・scala-固有ケースの除外基準)
+- Docker の準備・許可は試験環境の条件として置き換え、統合 14 ケースを Rust の実ソケットで検証する。`DnsDiscoverySpec`・`DnsServiceDiscoverySpec` と Docs のコンパイル例は利用側のスイートとして既存の台帳で追跡する。 [原典 `DockerBindDnsService.scala:40–146`][bind-service] [台帳 `nodes.yaml:14684–14735`](../../ledger/nodes.yaml#L14684-L14735) [台帳 `nodes.yaml:16766–16821`](../../ledger/nodes.yaml#L16766-L16821) [除外基準](../guides/porting-and-design.md#4-javascala-固有ケースの除外基準)
 
 ### オーナー判断が要る論点とエスカレーション論点
 
