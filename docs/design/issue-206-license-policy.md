@@ -986,11 +986,11 @@ git shortlog -sne origin/main
 git log origin/main --format='%ad' --date=format:'%Y' | sort -u
 
 # SHA-256 of pure Apache-2.0 text (lines 1..201) and full upstream NOTICE (74 lines)
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
 
 # Regenerate classification TSV and verify byte-exact match
-PEKKO_REPO=~/Sources/github.com/j5ik2o/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
+PEKKO_REPO=/path/to/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
 cmp /tmp/origin-check.tsv docs/design/issue-206-file-origin.tsv
 
 # Run classification script tests (no upstream git required)

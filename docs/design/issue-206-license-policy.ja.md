@@ -987,11 +987,11 @@ git shortlog -sne origin/main
 git log origin/main --format='%ad' --date=format:'%Y' | sort -u
 
 # Apache-2.0 原文（1..201 行）と原典 NOTICE 全文（74 行）の SHA-256
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
-git -C ~/Sources/github.com/j5ik2o/pekko show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:LICENSE | sed -n '1,201p' | shasum -a 256
+git -C "$PEKKO_REPO" show 9fbd2283b1cf701c90a1223bf621942c191db61f:NOTICE | shasum -a 256
 
 # 線引き一覧の再生成と、書き込み済みの TSV との一致（TSV と同じ内容が出る）
-PEKKO_REPO=~/Sources/github.com/j5ik2o/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
+PEKKO_REPO=/path/to/pekko uv run --with pyyaml python3 tools/license-headers/classify_file_origin.py --out-tsv /tmp/origin-check.tsv
 cmp /tmp/origin-check.tsv docs/design/issue-206-file-origin.tsv
 
 # 判定スクリプトのテスト（原典の git は要らない）
