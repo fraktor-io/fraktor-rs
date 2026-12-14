@@ -38613,6 +38613,15 @@ nodes:
     - test: actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization
       kind: auxiliary
       reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_delivers_message_typed_protocol_elements_and_completion
+      kind: auxiliary
+      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_delivers_message_typed_protocol_failure
+      kind: auxiliary
+      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_with_backpressure_delivers_message_typed_protocol
+      kind: auxiliary
+      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest

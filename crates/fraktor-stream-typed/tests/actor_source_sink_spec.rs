@@ -14,14 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `ActorSourceSinkSpec.scala` (6 cases, Pekko v2.0.0, #258), plus delivery actor lifecycle cases.
+//! Port of `ActorSourceSinkSpec.scala` (6 cases, Pekko v2.0.0, #258), plus delivery actor lifecycle
+//! and `Message`-typed protocol cases (#382).
 
 extern crate fraktor_actor;
+use std::{
+  sync::{Arc, Mutex},
+  thread,
+  time::{Duration, Instant},
+};
+
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, ClassicActorSystemProvider},
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext, ClassicActorSystemProvider,
+    Props,
+  },
+  message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   attributes::Attributes,
@@ -38,11 +49,6 @@ use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, GraphSeqResult, G
 use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-use std::{
-  sync::Arc,
-  thread,
-  time::{Duration, Instant},
-};
 const LIMIT: usize = 100_000;
 fn dilated(d: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(d)
@@ -113,6 +119,57 @@ fn acking_pilot(kit: &mut ActorTestKit, p_ref: ActorRef<AckProto>) -> ActorRef<A
     }
     Behaviors::same()
   }))
+}
+/// Classic receiver that records every message, viewed as `ActorRef<Message>` and acking `AckProto`
+/// init/elements.
+struct MessageRecorder(Arc<Mutex<Vec<Message>>>);
+impl Actor for MessageRecorder {
+  fn receive(&mut self, _ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
+    if let Some(AckProto::Init(s) | AckProto::Msg(s, _)) = msg.downcast_ref::<AckProto>() {
+      s.tell("ACK".into());
+    }
+    self.0.lock().expect("recorder").push(msg);
+    Ok(())
+  }
+}
+fn message_recorder(sup: &StreamSupervisor, name: &str) -> (ActorRef<Message>, Arc<Mutex<Vec<Message>>>) {
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let shared = received.clone();
+  let props = Props::new(move || MessageRecorder(shared.clone()));
+  let classic = sup.system().system_actor_of(props, name).expect("recorder");
+  (classic.to_typed::<Message>(), received)
+}
+fn await_received(
+  sup: &StreamSupervisor,
+  i: &mut GraphInterpreter,
+  rec: &Mutex<Vec<Message>>,
+  n: usize,
+) -> Vec<Message> {
+  let deadline = Instant::now() + dilated(Duration::from_secs(3));
+  loop {
+    pump(sup, i);
+    let received = rec.lock().expect("recorder").clone();
+    if received.len() >= n {
+      return received;
+    }
+    assert!(Instant::now() < deadline, "Message-typed target received {} of {n} messages", received.len());
+    thread::sleep(dilated(Duration::from_millis(2)));
+  }
+}
+fn texts(received: &[Message]) -> Vec<String> {
+  received.iter().map(|m| m.downcast_ref::<String>().cloned().expect("String payload")).collect()
+}
+fn verify_message_typed_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter), terminal: &str) {
+  with_kit(name, |_, sup| {
+    let (target, rec) = message_recorder(sup, "MessageTypedSinkTarget");
+    let sink =
+      ActorSink::actor_ref(target, Message::new(String::from("DONE")), |e| Message::new(format!("FAILED: {e}")));
+    let mut i = start_sink(sup, &sink);
+    i.with_stage_context(0, |cx| cx.push(OutletId::new(0), Message::new(String::from("Zug zug!"))).expect("push"));
+    assert_eq!(texts(&await_received(sup, &mut i, &rec, 1)), vec!["Zug zug!".to_owned()]);
+    end(&mut i);
+    assert_eq!(texts(&await_received(sup, &mut i, &rec, 2)), vec!["Zug zug!".to_owned(), terminal.to_owned()]);
+  });
 }
 fn resolve_delivery_actor(kit: &ActorTestKit, sup: &StreamSupervisor, t: Duration) -> Option<ClassicActorRef> {
   let selection = kit.system().classic_system().actor_selection_from_string("/system/StreamTypedDelivery-*");
@@ -309,5 +366,42 @@ fn actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization
     while resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(200))).is_some() {
       assert!(Instant::now() < deadline, "delivery actor outlived the failed materialization");
     }
+  });
+}
+#[test]
+fn actor_sink_delivers_message_typed_protocol_elements_and_completion() {
+  let complete = |i: &mut GraphInterpreter| {
+    i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+  };
+  verify_message_typed_sink("MessageTypedSinkComplete", complete, "DONE");
+}
+#[test]
+fn actor_sink_delivers_message_typed_protocol_failure() {
+  let fail = |i: &mut GraphInterpreter| {
+    i.with_stage_context(0, |cx| cx.fail(OutletId::new(0), StreamError::from_message("boom")));
+  };
+  verify_message_typed_sink("MessageTypedSinkFail", fail, "FAILED: boom");
+}
+#[test]
+fn actor_sink_with_backpressure_delivers_message_typed_protocol() {
+  with_kit("MessageTypedBackpressureSink", |_, sup| {
+    let (target, rec) = message_recorder(sup, "MessageTypedBackpressureTarget");
+    let sink = ActorSink::actor_ref_with_backpressure::<String, Message, String>(
+      target,
+      |ack, elem| Message::new(AckProto::Msg(ack, elem)),
+      |ack| Message::new(AckProto::Init(ack)),
+      Some("ACK".into()),
+      Message::new(AckProto::Complete),
+      |_| Message::new(AckProto::Failed),
+    );
+    let mut i = start_sink(sup, &sink);
+    let protocol = |received: Vec<Message>| -> Vec<AckProto> {
+      received.iter().map(|m| m.downcast_ref::<AckProto>().cloned().expect("AckProto payload")).collect()
+    };
+    assert!(matches!(protocol(await_received(sup, &mut i, &rec, 1))[..], [AckProto::Init(_)]));
+    i.with_stage_context(0, |cx| cx.push(OutletId::new(0), "Dabu!".to_owned()).expect("push"));
+    assert!(matches!(&protocol(await_received(sup, &mut i, &rec, 2))[1], AckProto::Msg(_, x) if x == "Dabu!"));
+    i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+    assert_eq!(protocol(await_received(sup, &mut i, &rec, 3))[2], AckProto::Complete);
   });
 }

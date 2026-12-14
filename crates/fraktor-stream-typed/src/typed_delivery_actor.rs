@@ -72,6 +72,15 @@ impl<M: Any + Clone + Send + Sync + 'static> TypedDeliveryActor<M> {
     let props = Props::new(move || Self { target: target.clone(), watch: watch.clone() });
     supervisor.system().system_actor_of(props, &name).map_err(StreamError::from_error)
   }
+
+  /// Recovers the `M` the stage sent. `Message::new` returns a `Message` unchanged, so when `M` is
+  /// `Message` the payload has the user's type and the received message is itself the `M`.
+  fn protocol_message(msg: Message) -> Option<M> {
+    msg.try_into_inner::<M>().map_or_else(
+      |msg| msg.downcast_ref::<M>().cloned().or_else(|| (&msg as &dyn Any).downcast_ref::<M>().cloned()),
+      Some,
+    )
+  }
 }
 
 impl<M: Any + Clone + Send + Sync + 'static> Actor for TypedDeliveryActor<M> {
@@ -81,11 +90,12 @@ impl<M: Any + Clone + Send + Sync + 'static> Actor for TypedDeliveryActor<M> {
     }
     Ok(())
   }
+
   fn receive(&mut self, ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
     if self.watch.as_ref().is_some_and(|w| msg.downcast_ref::<Terminated>().is_some_and(|n| n.target() == w)) {
       let me = ctx.self_ref();
       ctx.stop(&me);
-    } else if let Some(v) = msg.try_into_inner::<M>().map_or_else(|m| m.downcast_ref::<M>().cloned(), Some) {
+    } else if let Some(v) = Self::protocol_message(msg) {
       self.target.tell(v);
     }
     Ok(())
