@@ -1,0 +1,288 @@
+# SPDX-License-Identifier: Apache-2.0
+id: https://fraktor.io/schema/doc-semantics
+name: doc_semantics
+title: fraktor-rs Bilingual Documentation Semantics IR
+description: >
+  LinkML canonical IR for bilingual (EN/JA) formal semantic verification of
+  fraktor-rs documentation under website/docs/{common,user,dev}/.
+  Separates evidence provenance (proved / mechanical / ledger) and enforces
+  closed vocabularies for predicates, deontic modalities, polarity, and languages.
+prefixes:
+  linkml: https://w3id.org/linkml/
+  fdoc: https://fraktor.io/schema/doc-semantics/
+default_prefix: fdoc
+default_range: string
+
+imports:
+  - linkml:types
+
+enums:
+  Lang:
+    description: Supported documentation languages for bilingual verification
+    permissible_values:
+      en:
+        description: English documentation (*.md)
+      ja:
+        description: Japanese documentation (*.ja.md)
+
+  Provenance:
+    description: 3-tier evidence provenance separation
+    permissible_values:
+      proved:
+        description: Mechanically proved in the Lean 4 logic kernel
+      mechanical:
+        description: Extracted or checked mechanically (AST, NLP, LinkML, gate)
+      ledger:
+        description: Explicit human-curated ledger entry (must keep is_proved=false)
+
+  Polarity:
+    description: Logical polarity of a semantic claim
+    permissible_values:
+      AFF:
+        description: Affirmative assertion
+      NEG:
+        description: Negated assertion
+
+  DeonticModality:
+    description: Hard UNSAT applies to MUST, MUST_NOT, MAY, and MUST vs NOT_DUTY; SHOULD is excluded
+    permissible_values:
+      ASSERT:
+        description: Factual assertion (affirmative or negated via polarity)
+      MUST:
+        description: Obligation (deontic duty)
+      MUST_NOT:
+        description: Prohibition (deontic forbidden)
+      NOT_DUTY:
+        description: Absence of obligation (not a prohibition; compatible with MAY)
+      MAY:
+        description: Permission
+      SHOULD:
+        description: Soft recommendation (excluded from hard UNSAT)
+
+  AllowedPredicate:
+    description: Closed whitelist of predicates enforced across LinkML, JSON Schema, and Lean FromJson
+    permissible_values:
+      depends_on:
+        description: Subject depends on object (crate, runtime, or feature dependency)
+      uses:
+        description: Subject uses object (library, primitive, or mechanism)
+      enforces:
+        description: Subject enforces an invariant, type guarantee, or boundary check
+      preserves:
+        description: Subject preserves upstream behavior or compatibility invariant
+      resets:
+        description: Subject resets state at a lifecycle boundary
+      drops:
+        description: Subject drops an external object or resource
+      holds_lock:
+        description: Subject holds a lock during an operation or callback
+      executes:
+        description: Subject executes an action, callback, or phase
+      produces:
+        description: Subject produces or emits an output, message, or event
+      contains:
+        description: Subject contains object
+      supports:
+        description: Subject supports a target, feature, or execution mode
+      requires:
+        description: Subject requires a condition, configuration, or capability
+      permits:
+        description: Subject permits an action, dependency, or configuration
+      forbids:
+        description: Subject forbids an action, dependency, or pattern
+      is_a:
+        description: Taxonomic subclass relation (distinct from part_of)
+      equiv:
+        description: Equivalence relation between two canonical concepts
+      part_of:
+        description: Mereological part-whole relation (distinct from is_a)
+      disjoint:
+        description: Disjointness relation (mutually exclusive concepts)
+
+  HierarchyRelation:
+    description: Closed set of structural relations for hierarchy edges
+    permissible_values:
+      is_a:
+        description: Taxonomic subclass relation
+      equiv:
+        description: Equivalence relation
+      part_of:
+        description: Mereological part-whole relation (excluded from is_a inheritance)
+      disjoint:
+        description: Mutually exclusive concepts
+
+  DropReason:
+    description: Diagnostic reason why a candidate sentence was dropped during extraction
+    permissible_values:
+      EXAMPLE_SINGLE_SENTENCE:
+        description: Isolated single-sentence example context
+      EXAMPLE_PARAGRAPH_CARRYOVER:
+        description: Paragraph-level example carryover isolation
+      CONTEXT_DEPENDENT_RESERVED:
+        description: Reserved context-dependent expression
+      UNMATCHED_PATTERN:
+        description: No deterministic extraction pattern matched
+      OUT_OF_VOCABULARY:
+        description: Subject, predicate, or object is outside the closed vocabulary
+
+classes:
+  DocumentPairIR:
+    tree_root: true
+    description: Unified bilingual IR for an EN/JA documentation pair or single verified document
+    attributes:
+      schema_version:
+        range: string
+        required: true
+      sources:
+        range: SourceDocument
+        multivalued: true
+        inlined_as_list: true
+        required: true
+      claims:
+        range: SemanticClaim
+        multivalued: true
+        inlined_as_list: true
+        required: true
+      hierarchy_edges:
+        range: HierarchyEdge
+        multivalued: true
+        inlined_as_list: true
+      parity_warnings:
+        range: ParityWarning
+        multivalued: true
+        inlined_as_list: true
+      dropped_diagnostics:
+        range: DroppedDiagnostic
+        multivalued: true
+        inlined_as_list: true
+
+  SourceDocument:
+    description: Source Markdown document with language tag and SHA-256 fingerprint
+    attributes:
+      path:
+        range: string
+        required: true
+      lang:
+        range: Lang
+        required: true
+      sha256:
+        range: string
+        required: true
+
+  Evidence:
+    description: Exact single-line source citation verified by the independent fingerprint gate
+    attributes:
+      file:
+        range: string
+        required: true
+      line:
+        range: integer
+        required: true
+      quote:
+        range: string
+        required: true
+
+  SemanticClaim:
+    description: Normalized bilingual semantic claim with provenance and line-level evidence
+    attributes:
+      id:
+        identifier: true
+        range: string
+        required: true
+      lang:
+        range: Lang
+        required: true
+      subject:
+        range: string
+        required: true
+      predicate:
+        range: AllowedPredicate
+        required: true
+      object:
+        range: string
+        required: true
+      polarity:
+        range: Polarity
+        required: true
+      modality:
+        range: DeonticModality
+        required: true
+      provenance:
+        range: Provenance
+        required: true
+      is_proved:
+        range: boolean
+        required: true
+      evidence:
+        range: Evidence
+        inlined: true
+        required: true
+
+  HierarchyEdge:
+    description: Structural taxonomy or mereology edge between two canonical concepts
+    attributes:
+      id:
+        identifier: true
+        range: string
+        required: true
+      relation:
+        range: HierarchyRelation
+        required: true
+      source:
+        range: string
+        required: true
+      target:
+        range: string
+        required: true
+      lang:
+        range: Lang
+        required: true
+      provenance:
+        range: Provenance
+        required: true
+      evidence:
+        range: Evidence
+        inlined: true
+        required: true
+
+  ParityWarning:
+    description: Non-blocking translation parity warning when a claim appears in only one language
+    attributes:
+      id:
+        identifier: true
+        range: string
+        required: true
+      present_lang:
+        range: Lang
+        required: true
+      missing_lang:
+        range: Lang
+        required: true
+      claim_id:
+        range: string
+        required: true
+      message:
+        range: string
+        required: true
+      evidence:
+        range: Evidence
+        inlined: true
+        required: true
+
+  DroppedDiagnostic:
+    description: Diagnostic trace for sentences excluded from claim extraction
+    attributes:
+      id:
+        identifier: true
+        range: string
+        required: true
+      lang:
+        range: Lang
+        required: true
+      reason:
+        range: DropReason
+        required: true
+      evidence:
+        range: Evidence
+        inlined: true
+        required: true
