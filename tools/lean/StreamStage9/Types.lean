@@ -129,6 +129,35 @@ inductive actor_interop.sink_ack_step.SinkAckStep where
 | Finish : actor_interop.sink_ack_step.SinkAckStep
 | SendHead : Bool → actor_interop.sink_ack_step.SinkAckStep
 
+/-- [fraktor_stream_kernel_domain::actor_interop::log_event_kind::LogEventKind]
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_event_kind.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_interop.log_event_kind.LogEventKind where
+| Element : actor_interop.log_event_kind.LogEventKind
+| UpstreamFinished : actor_interop.log_event_kind.LogEventKind
+| UpstreamFailed : actor_interop.log_event_kind.LogEventKind
+| DownstreamFinished : actor_interop.log_event_kind.LogEventKind
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_level_kind::LogLevelKind]
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_level_kind.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_interop.log_level_kind.LogLevelKind where
+| Off : actor_interop.log_level_kind.LogLevelKind
+| Error : actor_interop.log_level_kind.LogLevelKind
+| Warning : actor_interop.log_level_kind.LogLevelKind
+| Info : actor_interop.log_level_kind.LogLevelKind
+| Debug : actor_interop.log_level_kind.LogLevelKind
+
+/-- [fraktor_stream_kernel_domain::actor_interop::log_levels_policy::LogLevelsPolicy]
+    Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/log_levels_policy.rs', lines 23:0-30:1
+    Visibility: public -/
+structure actor_interop.log_levels_policy.LogLevelsPolicy where
+  on_element : actor_interop.log_level_kind.LogLevelKind
+  on_finish : actor_interop.log_level_kind.LogLevelKind
+  on_failure : actor_interop.log_level_kind.LogLevelKind
+
 /-- [fraktor_stream_kernel_domain::actor_interop::stage_actor_dispatch::StageActorDispatch]
     Source: 'crates/fraktor-stream-kernel-domain/src/actor_interop/stage_actor_dispatch.rs', lines 24:0-31:1
     Visibility: public -/

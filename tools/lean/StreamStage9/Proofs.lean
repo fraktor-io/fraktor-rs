@@ -55,6 +55,8 @@ abbrev SinkPushStep := actor_interop.sink_push_step.SinkPushStep
 abbrev TerminalSignal := actor_interop.terminal_signal.TerminalSignal
 abbrev AskReplyOutcome := actor_interop.ask_reply_outcome.AskReplyOutcome
 abbrev WatchedStageKind := actor_interop.watched_stage_kind.WatchedStageKind
+abbrev LogLevelKind := actor_interop.log_level_kind.LogLevelKind
+abbrev LogLevelsPolicy := actor_interop.log_levels_policy.LogLevelsPolicy
 
 -- ============================================================================
 -- 1. Stage actor dispatch (`stage_actor_ref.qnt`)
@@ -250,5 +252,41 @@ theorem watched_stage_renamed_for_ask_is_ask (k : WatchedStageKind) :
     actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask k = ok .Ask := by
   unfold actor_interop.watched_stage_kind.WatchedStageKind.renamed_for_ask
   cases k <;> simp
+
+-- ============================================================================
+-- 6. `Flow.log` / `Flow.logWithMarker` (`stream_log.qnt`)
+-- ============================================================================
+
+/- Informal: `LogLevels.Off` is never enabled (`Ops.scala:1718`). -/
+theorem off_level_is_never_enabled :
+    actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled .Off = ok false := by
+  unfold actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled
+  simp
+
+/- Informal: every non-`Off` level is enabled (`Ops.scala:1718`). -/
+theorem non_off_levels_are_enabled (l : LogLevelKind) (h : l ≠ .Off) :
+    actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled l = ok true := by
+  unfold actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled
+  cases l <;> simp_all
+
+/- Informal: only `Error` level attaches the cause object (`Ops.scala:1683-1697`). -/
+theorem only_error_attaches_cause_object (l : LogLevelKind) :
+    actor_interop.log_levels_policy.LogLevelsPolicy.attaches_cause_object l = ok true ↔ l = .Error := by
+  unfold actor_interop.log_levels_policy.LogLevelsPolicy.attaches_cause_object
+  cases l <;> simp
+
+/- Informal: `extract` (and `marker`) are evaluated iff `on_element` logging is enabled (`Ops.scala:1665-1671`). -/
+theorem extract_evaluated_iff_element_logging_enabled (p : LogLevelsPolicy) :
+    actor_interop.log_levels_policy.LogLevelsPolicy.should_evaluate_extract p =
+      actor_interop.log_levels_policy.LogLevelsPolicy.is_enabled p.on_element := by
+  unfold actor_interop.log_levels_policy.LogLevelsPolicy.should_evaluate_extract
+  rfl
+
+/- Informal: default log levels match Pekko `DefaultLogLevels` (`Ops.scala:1749-1750`). -/
+theorem default_log_levels_match_pekko :
+    actor_interop.log_levels_policy.LogLevelsPolicy.defaults =
+      ok { on_element := .Debug, on_finish := .Debug, on_failure := .Error } := by
+  unfold actor_interop.log_levels_policy.LogLevelsPolicy.defaults
+  rfl
 
 end StreamStage9.Proofs

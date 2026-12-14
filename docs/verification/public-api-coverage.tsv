@@ -535,6 +535,14 @@ pub const fn fraktor_stream_kernel::kernel::attributes::CancellationStrategyAttr
 pub const fn fraktor_stream_kernel::kernel::attributes::InputBufferAttribute::config(&self) -> InputBufferConfig	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::InputBufferAttribute::initial(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::InputBufferAttribute::max(&self) -> u32	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::defaults() -> Self	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::kind_to_level(kind: LogLevelKind) -> LogLevel	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::level_to_kind(level: LogLevel) -> LogLevelKind	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::new(on_element: LogLevel, on_finish: LogLevel, on_failure: LogLevel) -> Self	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::on_element(&self) -> LogLevel	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::on_failure(&self) -> LogLevel	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::on_finish(&self) -> LogLevel	stream-log
+pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::to_policy(&self) -> LogLevelsPolicy	stream-log
 pub const fn fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::new(size: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::size(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::StreamAttributes::input_buffer(&self) -> InputBufferConfig	gap-stream-runtime
@@ -719,6 +727,12 @@ pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer
 pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::on_push(self, len: u32, ack_ready: bool) -> SinkPushStep	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer::validate(max: u32) -> Option<Self>	stream-actor-ref-sink
 pub const fn fraktor_stream_kernel_domain::actor_interop::DrainingCompletion::completes(completing: bool, remaining: u32) -> bool	stream-actor-ref-source
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::attaches_cause_object(level: LogLevelKind) -> bool	stream-log
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::defaults() -> Self	stream-log
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::is_enabled(level: LogLevelKind) -> bool	stream-log
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::level_for(self, kind: LogEventKind) -> LogLevelKind	stream-log
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::new(on_element: LogLevelKind, on_finish: LogLevelKind, on_failure: LogLevelKind) -> Self	stream-log
+pub const fn fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::should_evaluate_extract(self) -> bool	stream-log
 pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::after_drain(self, queue_empty: bool, stage_completed: bool) -> Self	stream-stage-actor
 pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::after_tell(self, outcome: TellOutcome) -> Self	stream-stage-actor
 pub const fn fraktor_stream_kernel_domain::actor_interop::StageActorDispatch::is_stopped(self) -> bool	stream-stage-actor
@@ -1077,6 +1091,7 @@ pub const fraktor_stream::dsl::Compression::ZSTD_MIN_COMPRESSION_LEVEL: i32	data
 pub const fraktor_stream::dsl::Compression::ZSTD_MIN_WINDOW_LOG: i32	data-value
 pub const fraktor_stream_kernel::async_time::TimerKey::STAGE: Self	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::DEFAULT_DISPATCHER: &'static str	gap-stream-runtime
+pub const fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::OFF: LogLevel	stream-log
 pub const fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::DEFAULT_SIZE: u32	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS: u64	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::SyncProcessingLimitAttribute::DEFAULT_LIMIT: u32	gap-stream-runtime
@@ -1270,6 +1285,8 @@ pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefElementDecision	st
 pub enum fraktor_stream_kernel_domain::actor_interop::ActorRefMessageClass	stream-actor-ref-source
 pub enum fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome	stream-ask-watch
 pub enum fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind	stream-actor-ref-source
+pub enum fraktor_stream_kernel_domain::actor_interop::LogEventKind	stream-log
+pub enum fraktor_stream_kernel_domain::actor_interop::LogLevelKind	stream-log
 pub enum fraktor_stream_kernel_domain::actor_interop::NumericAck	stream-numeric-ack
 pub enum fraktor_stream_kernel_domain::actor_interop::SinkAckStep	stream-actor-ref-sink
 pub enum fraktor_stream_kernel_domain::actor_interop::StageActorDispatch	stream-stage-actor
@@ -3714,12 +3731,14 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attributes::cancellation_strat
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::defaults() -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::dispatcher(dispatcher: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::effective_cancellation_strategy(&self) -> CancellationStrategy	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attributes::effective_log_levels(&self) -> LogLevelsAttribute	stream-log
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::filtered<A: Attribute>(&self) -> Vec<&A>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::from_attribute<A: Attribute>(attr: A) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::get<A: Attribute>(&self) -> Option<&A>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::get_first<A: Attribute>(&self) -> Option<&A>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::input_buffer(initial: u32, max: u32) -> Result<Self, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::is_async(&self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attributes::log_levels(on_element: LogLevel, on_finish: LogLevel, on_failure: LogLevel) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::mandatory_attribute<A: Attribute>(&self) -> Result<&A, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::name(name: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::name_lifted(&self) -> Option<String>	gap-stream-runtime
@@ -3860,6 +3879,10 @@ pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	ga
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self where Mat: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_materializer_fn(factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError> + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log(name: impl Into<String>) -> LogStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_adapter(name: impl Into<String>, adapter: LogPublisher) -> LogStage<T> where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> LogStage<T>	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Flow::log_with_extract_and_adapter<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static, adapter: LogPublisher) -> LogStage<T>	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::materialize_with_attrs(&self, materializer: &StreamMaterializer, outer_attrs: &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
@@ -3886,10 +3909,15 @@ pub fn fraktor_stream_kernel::kernel::dsl::Source::from_materializer(factory: im
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec(elements: Vec<Out>) -> Self where Out: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::from_vec_then_fail(elements: Vec<Out>, error: StreamError) -> Self where Out: Clone	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log(self, name: impl Into<String>) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self where Out: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::dsl::Source::log_with_extract_and_adapter<U: fmt::Display>(self, name: impl Into<String>, extract: impl Fn(&Out) -> U + Send + Sync + 'static, adapter: LogPublisher) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::named(self, name: impl Into<String>) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Source::run_with<Mat: 'static>(&self, sink: &Sink<Out, Mat>, materializer: &StreamMaterializer) -> Mat	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::single(element: Out) -> Self where Out: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Source::to_mat<Mat: 'static>(self, sink: Sink<Out, Mat>) -> RunnableGraph<Mat>	gap-stream-dsl
+pub fn fraktor_stream_kernel::kernel::dsl::Source::via_stage<S>(self, stage: S) -> Self where S: TypedFlowStage<In = Out, Out = Out> + Clone + 'static	stream-log
 pub fn fraktor_stream_kernel::kernel::dsl::Source::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::error::AbruptStageTerminationError::new(stage: impl Into<String>) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::error::AbruptTerminationError::message(&self) -> &str	gap-stream-runtime
@@ -3906,6 +3934,7 @@ pub fn fraktor_stream_kernel::kernel::error::StreamError::from_message(message: 
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_panic_payload(payload: Box<dyn Any + Send>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::from_protocol(error: PortProtocolError) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::StreamError::same_instance(&self, other: &Self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::error::StreamError::simple_type_name(&self) -> &'static str	stream-log
 pub fn fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError::new(message: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::for_kind(kind: WatchedStageKind, target: ActorRef) -> Self	stream-ask-watch
 pub fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::new(watching_stage_name: impl Into<String>, target: ActorRef) -> Self	stream-ask-watch
@@ -4153,6 +4182,7 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::register
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::retained_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::shutdown(&self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::stream_snapshots(&self) -> Vec<StreamSnapshot>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::supervisor(&self) -> Option<&StreamSupervisor>	stream-log
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::unregister_stream_snapshot(&self, id: u64)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_attributes(&self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::with_clock(mut self, clock: SharedClock) -> Self	stream-actor-graph-interpreter-driver
@@ -4185,6 +4215,11 @@ pub fn fraktor_stream_kernel::kernel::operators::ExpandStage::with_attributes(mu
 pub fn fraktor_stream_kernel::kernel::operators::FlowStage::create_logic_and_materialized_value(&self, in_conn: usize, out_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::ForeachSink::new(f: impl Fn(T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::ForeachSink::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::operators::LogStage::new(name: impl Into<String>) -> Self where T: fmt::Display	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogStage::try_with_extract<U: fmt::Display, E: Error + Send + Sync + 'static>(name: impl Into<String>, extract: impl Fn(&T) -> Result<U, E> + Send + Sync + 'static) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_adapter(mut self, adapter: LogPublisher) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-log
+pub fn fraktor_stream_kernel::kernel::operators::LogStage::with_extract<U: fmt::Display>(name: impl Into<String>, extract: impl Fn(&T) -> U + Send + Sync + 'static) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::new(f: impl Fn(&StreamError) -> Option<StreamError> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -5772,6 +5807,18 @@ pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::Timeout	stream
 pub fraktor_stream_kernel_domain::actor_interop::AskReplyOutcome::WrongType	stream-ask-watch
 pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Draining	stream-actor-ref-source
 pub fraktor_stream_kernel_domain::actor_interop::CompletionStrategyKind::Immediately	stream-actor-ref-source
+pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::DownstreamFinished	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::Element	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::UpstreamFailed	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogEventKind::UpstreamFinished	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Debug	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Error	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Info	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Off	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelKind::Warning	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_element: LogLevelKind	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_failure: LogLevelKind	stream-log
+pub fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy::on_finish: LogLevelKind	stream-log
 pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Double(u64)	stream-numeric-ack
 pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Float(u32)	stream-numeric-ack
 pub fraktor_stream_kernel_domain::actor_interop::NumericAck::Integer(i64)	stream-numeric-ack
@@ -6797,6 +6844,7 @@ pub struct fraktor_stream_kernel::kernel::attributes::Attributes	gap-stream-runt
 pub struct fraktor_stream_kernel::kernel::attributes::CancellationStrategyAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::DispatcherAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::InputBufferAttribute	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute	stream-log
 pub struct fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::NameAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::StreamAttributes	gap-stream-runtime
@@ -6909,6 +6957,7 @@ pub struct fraktor_stream_kernel::kernel::operators::DoOnCancelStage<T>	gap-stre
 pub struct fraktor_stream_kernel::kernel::operators::DoOnFirstStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::ExpandStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::ForeachSink<T>	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::operators::LogStage<T>	stream-log
 pub struct fraktor_stream_kernel::kernel::operators::MapErrorStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::MapStage<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::operators::OnCompleteSink<T>	gap-stream-runtime
@@ -6943,6 +6992,7 @@ pub struct fraktor_stream_kernel::kernel::traversal::TraversalBuilder	gap-stream
 pub struct fraktor_stream_kernel_domain::actor_interop::AckPush	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer	stream-actor-ref-sink
 pub struct fraktor_stream_kernel_domain::actor_interop::DrainingCompletion	stream-actor-ref-source
+pub struct fraktor_stream_kernel_domain::actor_interop::LogLevelsPolicy	stream-log
 pub struct fraktor_stream_kernel_domain::actor_interop::SinkPushStep	stream-actor-ref-sink
 pub struct fraktor_stream_kernel_domain::actor_interop::TerminalSignal	stream-actor-ref-sink
 pub struct fraktor_stream_kernel_domain::async_slots::DirectiveCache	data-value

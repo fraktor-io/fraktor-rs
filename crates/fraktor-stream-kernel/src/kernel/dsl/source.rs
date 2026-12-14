@@ -17,15 +17,22 @@
 //! Reusable stream `Source` blueprint (`Source.single`, `Source.failed`, `Source.fromPublisher`,
 //! `SourceSpec.scala:56-64`).
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, string::String, vec, vec::Vec};
+use core::{fmt, mem};
+
+use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 
 use super::{RunnableGraph, Sink};
 use crate::kernel::{
   attributes::Attributes,
-  boundary::{ActorOutputBoundary, Publisher, RetainedPublisher},
+  boundary::{ActorOutputBoundary, Publisher, RetainedPublisher, Subscriber, Subscription},
   error::{AbruptTerminationError, StreamError},
+  interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
-  sync::Arc,
+  operators::{LogStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  sync::{Arc, LockCell},
 };
 
 type BoxedBuildPublisherFn<Out> = Box<dyn Fn(&StreamMaterializer, &Attributes) -> Arc<dyn Publisher<Out>>>;
@@ -243,5 +250,297 @@ impl<Out: Send + 'static> Source<Out> {
     let effective = materializer.default_attributes().and(&self.attributes);
     let publisher = (self.build)(materializer, &effective);
     sink.materialize_with_attrs(publisher, materializer, materializer.default_attributes())
+  }
+
+  /// Pipes elements through a reusable [`TypedFlowStage`] on a [`GraphInterpreter`].
+  #[must_use]
+  pub fn via_stage<S>(self, stage: S) -> Self
+  where
+    S: TypedFlowStage<In = Out, Out = Out> + Clone + 'static,
+  {
+    let upstream_build = self.build;
+    let upstream_attrs = self.attributes;
+    let build: BoxedBuildPublisherFn<Out> = Box::new(move |mat, outer_attrs| {
+      if mat.is_shutdown() {
+        return shutdown_rejected_publisher();
+      }
+      let effective = outer_attrs.and(&upstream_attrs);
+      let upstream = upstream_build(mat, &effective);
+      let env = match mat.supervisor() {
+        | Some(supervisor) => MaterializationEnv::empty().with_supervisor(supervisor.clone()),
+        | None => MaterializationEnv::empty(),
+      };
+      let publisher: Box<dyn Publisher<Out>> =
+        Box::new(StagePublisher { upstream, stage: stage.clone(), attrs: effective, env });
+      Arc::from(publisher)
+    });
+    Self { attributes: Attributes::none(), build: Arc::from(build) }
+  }
+
+  /// Logs each element, completion, failure, and cancellation (`Source.log`).
+  #[must_use]
+  pub fn log(self, name: impl Into<String>) -> Self
+  where
+    Out: fmt::Display,
+  {
+    self.via_stage(LogStage::new(name))
+  }
+
+  /// Logs each element using a custom value extractor (`Source.log(name, extract)`).
+  #[must_use]
+  pub fn log_with_extract<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    extract: impl Fn(&Out) -> U + Send + Sync + 'static,
+  ) -> Self {
+    self.via_stage(LogStage::with_extract(name, extract))
+  }
+
+  /// Logs each element using a custom [`LogPublisher`] (`Source.log(name)(log)`).
+  #[must_use]
+  pub fn log_with_adapter(self, name: impl Into<String>, adapter: LogPublisher) -> Self
+  where
+    Out: fmt::Display,
+  {
+    self.via_stage(LogStage::new(name).with_adapter(adapter))
+  }
+
+  /// Logs each element using a custom extractor and [`LogPublisher`].
+  #[must_use]
+  pub fn log_with_extract_and_adapter<U: fmt::Display>(
+    self,
+    name: impl Into<String>,
+    extract: impl Fn(&Out) -> U + Send + Sync + 'static,
+    adapter: LogPublisher,
+  ) -> Self {
+    self.via_stage(LogStage::with_extract(name, extract).with_adapter(adapter))
+  }
+}
+
+enum BridgeUpAction {
+  Request,
+  Cancel,
+}
+
+enum BridgeDownSignal<T> {
+  Next(T),
+  Complete,
+  Error(StreamError),
+}
+
+struct BridgeOutHandler {
+  up_actions: Arc<LockCell<VecDeque<BridgeUpAction>>>,
+}
+
+impl OutHandler for BridgeOutHandler {
+  fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.up_actions.with(|q| q.push_back(BridgeUpAction::Request));
+    Ok(())
+  }
+
+  fn on_downstream_finish(
+    &mut self,
+    _cx: &mut StageContext<'_>,
+    _cause: Option<StreamError>,
+  ) -> Result<(), StreamError> {
+    self.up_actions.with(|q| q.push_back(BridgeUpAction::Cancel));
+    Ok(())
+  }
+}
+
+struct BridgeInHandler<T> {
+  down_signals: Arc<LockCell<VecDeque<BridgeDownSignal<T>>>>,
+  demand: Arc<LockCell<u64>>,
+}
+
+impl<T: Send + 'static> InHandler for BridgeInHandler<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let elem = cx.grab::<T>(InletId::new(0))?;
+    self.down_signals.with(|q| q.push_back(BridgeDownSignal::Next(elem)));
+    let more = self.demand.with(|d| {
+      *d = d.saturating_sub(1);
+      *d > 0
+    });
+    if more {
+      cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  }
+
+  fn on_upstream_finish(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.down_signals.with(|q| q.push_back(BridgeDownSignal::Complete));
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    self.down_signals.with(|q| q.push_back(BridgeDownSignal::Error(error)));
+    Ok(())
+  }
+}
+
+struct StageBridgeState<T> {
+  interpreter: GraphInterpreter,
+  upstream_sub: Option<Arc<dyn Subscription>>,
+  downstream: Arc<dyn Subscriber<T>>,
+  up_actions: Arc<LockCell<VecDeque<BridgeUpAction>>>,
+  down_signals: Arc<LockCell<VecDeque<BridgeDownSignal<T>>>>,
+  demand: Arc<LockCell<u64>>,
+  draining: bool,
+}
+
+enum DriveOp<T> {
+  Push(T),
+  Fail(StreamError),
+  Complete,
+  Request(u64),
+  Cancel,
+}
+
+impl<T: Send + 'static> StageBridgeState<T> {
+  fn drive(shared: &Arc<LockCell<Self>>, op: DriveOp<T>) {
+    shared.with(|s| match op {
+      | DriveOp::Push(elem) => {
+        let _step = s.interpreter.with_stage_context(0, |cx| {
+          if cx.push(OutletId::new(0), elem).is_err() {
+            cx.complete(OutletId::new(0));
+          }
+        });
+      },
+      | DriveOp::Fail(err) => {
+        let _step = s.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), err));
+      },
+      | DriveOp::Complete => {
+        let _step = s.interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+      },
+      | DriveOp::Request(add) => {
+        s.demand.with(|d| *d = d.saturating_add(add));
+        let _step = s.interpreter.with_stage_context(2, |cx| {
+          let inlet = InletId::new(0);
+          if !cx.has_been_pulled(inlet) && !cx.is_closed_in(inlet) && cx.pull(inlet).is_err() {
+            cx.cancel(inlet, None);
+          }
+        });
+      },
+      | DriveOp::Cancel => {
+        let _step = s.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
+      },
+    });
+    Self::drain(shared);
+  }
+
+  fn drain(shared: &Arc<LockCell<Self>>) {
+    if shared.with(|s| mem::replace(&mut s.draining, true)) {
+      return;
+    }
+    loop {
+      enum Step<U> {
+        Up(Arc<dyn Subscription>, BridgeUpAction),
+        Down(Arc<dyn Subscriber<U>>, BridgeDownSignal<U>),
+        Done,
+      }
+      let step = shared.with(|s| {
+        let _executed = s.interpreter.execute(100_000);
+        if let Some(sub) = s.upstream_sub.clone() {
+          if let Some(action) = s.up_actions.with(VecDeque::pop_front) {
+            return Step::Up(sub, action);
+          }
+        }
+        if let Some(signal) = s.down_signals.with(VecDeque::pop_front) {
+          return Step::Down(s.downstream.clone(), signal);
+        }
+        s.draining = false;
+        Step::Done
+      });
+      match step {
+        | Step::Up(sub, BridgeUpAction::Request) => sub.request(1),
+        | Step::Up(sub, BridgeUpAction::Cancel) => sub.cancel(),
+        | Step::Down(down, BridgeDownSignal::Next(elem)) => down.on_next(elem),
+        | Step::Down(down, BridgeDownSignal::Complete) => down.on_complete(),
+        | Step::Down(down, BridgeDownSignal::Error(err)) => down.on_error(err),
+        | Step::Done => break,
+      }
+    }
+  }
+}
+
+struct StageBridgeHandle<T>(Arc<LockCell<StageBridgeState<T>>>);
+
+impl<T: Send + 'static> Subscriber<T> for StageBridgeHandle<T> {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    drop(self.0.with(|s| s.upstream_sub.replace(subscription)));
+    StageBridgeState::drain(&self.0);
+  }
+
+  fn on_next(&self, element: T) {
+    StageBridgeState::drive(&self.0, DriveOp::Push(element));
+  }
+
+  fn on_error(&self, error: StreamError) {
+    StageBridgeState::drive(&self.0, DriveOp::Fail(error));
+  }
+
+  fn on_complete(&self) {
+    StageBridgeState::drive(&self.0, DriveOp::Complete);
+  }
+}
+
+impl<T: Send + 'static> Subscription for StageBridgeHandle<T> {
+  fn request(&self, n: i64) {
+    if n > 0 {
+      StageBridgeState::drive(&self.0, DriveOp::Request(u64::try_from(n).unwrap_or(0)));
+    }
+  }
+
+  fn cancel(&self) {
+    StageBridgeState::drive(&self.0, DriveOp::Cancel);
+  }
+}
+
+struct StagePublisher<T, S> {
+  upstream: Arc<dyn Publisher<T>>,
+  stage: S,
+  attrs: Attributes,
+  env: MaterializationEnv,
+}
+
+impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<T> for StagePublisher<T, S> {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+    let up_actions = Arc::new(LockCell::new(VecDeque::new()));
+    let down_signals = Arc::new(LockCell::new(VecDeque::new()));
+    let demand = Arc::new(LockCell::new(0));
+    let mut up_stage = StageLogic::new(vec![], vec![0]);
+    up_stage.set_label("source-bridge");
+    up_stage.set_out_handler(0, Box::new(BridgeOutHandler { up_actions: up_actions.clone() }));
+    let (mid_stage, _mat) =
+      match self.stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&self.attrs, &self.env)) {
+        | Ok(pair) => pair,
+        | Err(error) => {
+          subscriber.on_error(error);
+          return;
+        },
+      };
+    let mut down_stage = StageLogic::new(vec![1], vec![]);
+    down_stage.set_label("sink-bridge");
+    down_stage
+      .set_in_handler(0, Box::new(BridgeInHandler { down_signals: down_signals.clone(), demand: demand.clone() }));
+    let mut interpreter = GraphInterpreter::new(
+      vec![up_stage, mid_stage, down_stage],
+      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
+    );
+    interpreter.init();
+    let shared = Arc::new(LockCell::new(StageBridgeState {
+      interpreter,
+      upstream_sub: None,
+      downstream: subscriber.clone(),
+      up_actions,
+      down_signals,
+      demand,
+      draining: false,
+    }));
+    let up_sub: Box<dyn Subscriber<T>> = Box::new(StageBridgeHandle(shared.clone()));
+    self.upstream.subscribe(Arc::from(up_sub));
+    let down_sub: Box<dyn Subscription> = Box::new(StageBridgeHandle(shared.clone()));
+    subscriber.on_subscribe(Arc::from(down_sub));
+    StageBridgeState::drain(&shared);
   }
 }

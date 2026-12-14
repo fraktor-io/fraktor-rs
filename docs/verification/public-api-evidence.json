@@ -1930,6 +1930,19 @@
     ],
     "scope": "長さ欄の大きさで最大長と最小チャンクを判定する。計算関数がある場合の負の長さも扱う。"
   },
+  "stream-log": {
+    "lean": [
+      "tools/lean/StreamStage9/Proofs.lean#off_level_is_never_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#non_off_levels_are_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#only_error_attaches_cause_object",
+      "tools/lean/StreamStage9/Proofs.lean#extract_evaluated_iff_element_logging_enabled",
+      "tools/lean/StreamStage9/Proofs.lean#default_log_levels_match_pekko"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_log.qnt#invariant"
+    ],
+    "scope": "Flow::log, Source::log, Attributes::log_levels, LogStage, and pure LogLevelsPolicy: Off suppression, per-event levels, extract evaluation gating, Error-only cause object attachment, custom adapter routing, supervision, and single termination record."
+  },
   "stream-map-async": {
     "mbt": [
       "stream-async-callback-map"
