@@ -270,6 +270,25 @@
     ],
     "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
   },
+  "coordinated-shutdown-process-exit": {
+    "lean": [
+      "tools/lean/SystemTerminateDecision/Proofs.lean#decide_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
+    ],
+    "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
+  },
+  "coordinated-shutdown-process-exit-std": {
+    "exclude": "pending-issue:#549",
+    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+  },
+  "coordinated-shutdown-process-exit-port": {
+    "mbt": [
+      "coordinated-shutdown-system"
+    ],
+    "scope": "The run reaches ProcessExit::exit through ShardBoundary::process_exit with the configured exit code, and only when the replayed model exits the process (#144)."
+  },
   "data-value": {
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
