@@ -7479,10 +7479,10 @@ nodes:
     module: actor-typed-tests
     class: ActorContextSpec
     test_cases_approx: 22
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典22件のうち13件を actor_context_spec.rs で Normal・Deferred・NestedDeferred・Intercept・TransformMessages の全5デコレーションで回して成功した（#1273・#1394・#1663・#1822・#1311・#2625）。残る9件は、canonicalize behaviors が unhandled の probe（#1396）、return the right context info が typed の context.system（#1363）、監督のケースとそのログが #1397・#1395、stop upon stop と terminate upon not handling Terminated が LoggingTestKit（#1395）、schedule a message が T3（#1335）を待つ（docs/design/issue-1273-behavior-actor-context-specs.md）。'
+    reason: 'All 22 Pekko v2.0.0 cases are ported and passing in actor_context_spec.rs under all five behavior decorations (Normal, Deferred, NestedDeferred, Intercept, TransformMessages) (#40).'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'test-probe', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -7491,8 +7491,8 @@ nodes:
     coverage: approx
   cases:
     total: 22
-    ported: 13
-    passing: 13
+    ported: 22
+    passing: 22
     excluded: []
   rust:
     crate: fraktor-testkit-typed
@@ -7508,6 +7508,7 @@ nodes:
       kind: auxiliary
       reason: "#1967 で追加した、取り消した scheduleOnce が何も送らないことを実際の系で確かめる補助試験（ActorContextImpl.scala:109-126・208、TimerSchedulerImpl.scala）。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorLoggingSpec.scala
   name: actor-typed-tests:ActorLoggingSpec
   kind: test
@@ -8900,10 +8901,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsSpec
     test_cases_approx: 10
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 10 cases ("contain a sample for pipeToSelf") using pipe_to_self (#138); 9 remaining cases are unported.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8911,13 +8912,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/InteractionPatternsTest.java
   name: actor-typed-tests:InteractionPatternsTest
@@ -8926,10 +8927,10 @@ nodes:
     module: actor-typed-tests
     class: InteractionPatternsTest
     test_cases_approx: 5
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 5 cases ("testPipeToSelf") using pipe_to_self (#138); 4 remaining cases are unported.'
   needs:
     testkit: ['expect-no-message', 'test-probe', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8938,13 +8939,13 @@ nodes:
     - actor-typed
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/interaction_patterns_test.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/InterceptSpec.scala
   name: actor-typed-tests:InterceptSpec
@@ -10163,10 +10164,10 @@ nodes:
     module: actor-typed-tests
     class: StashDocSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 1 of 1 case ("illustrate stash and unstashAll") using pipe_to_self and StashBuffer (#138).'
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -10174,14 +10175,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/stash_doc_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/jdocs/org/apache/pekko/typed/StashDocTest.java
   name: actor-typed-tests:StashDocTest
   kind: test

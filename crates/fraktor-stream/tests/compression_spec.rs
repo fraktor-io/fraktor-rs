@@ -19,7 +19,10 @@
 
 extern crate fraktor_actor;
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::{
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::Arc,
+};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
@@ -29,6 +32,7 @@ use fraktor_stream_kernel::kernel::{
   compression::{Compressor, DeflateCompressor, GzipCompressor, ZstdCompressor, BEST_COMPRESSION},
   io::IllegalArgumentError,
   operators::{FlowStage, MapStage},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -49,9 +53,11 @@ fn zstd(text: &str) -> ByteString {
   compressor.compress_and_finish(&ByteString::from_string(text)).unwrap()
 }
 
-fn decompress_to_string(compressed: ByteString, decoder: Box<dyn FlowStage>) -> String {
-  let operators =
-    vec![decoder, Box::new(MapStage::new(|bytes: ByteString| bytes.decode_string())) as Box<dyn FlowStage>];
+fn decompress_to_string(compressed: ByteString, decoder: Arc<dyn FlowStage<Mat = NotUsed>>) -> String {
+  let operators = vec![
+    decoder,
+    Arc::new(MapStage::new(|bytes: ByteString| bytes.decode_string())) as Arc<dyn FlowStage<Mat = NotUsed>>,
+  ];
   LinearStreamProbe::<ByteString, String>::from_elements(vec![compressed], operators).run_to_seq().unwrap().concat()
 }
 

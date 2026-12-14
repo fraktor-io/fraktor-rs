@@ -29,6 +29,7 @@ use std::{
   io::ErrorKind,
   path::{Path, PathBuf},
   process,
+  sync::Arc,
   time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -39,6 +40,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   io::{FileSinkStage, IoOperationIncompleteError, IoResult},
   operators::{FlowStage, MapStage},
+  traversal::NotUsed,
 };
 use fraktor_stream_port::{FileWriteOptions, IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -81,12 +83,11 @@ fn target_file(create: bool, block: impl FnOnce(&PathBuf)) {
 }
 
 fn write(lines: &[String], sink: FileSinkStage) -> Result<IoResult, StreamError> {
-  let result = sink.io_result();
   let elements = lines.iter().map(|l| ByteString::from_string(l)).collect::<Vec<_>>();
-  let mut probe = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, result) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     elements.into_iter().map(Ok).collect(),
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
   );
   probe.run_until_idle();
@@ -180,9 +181,8 @@ impl Error for TestException {}
 fn complete_materialized_future_with_an_exception_when_upstream_fails() {
   target_file(true, |f| {
     let sink = FileIO::to_path(f).expect("UTF-8 path");
-    let result = sink.io_result();
-    let failing: Box<dyn FlowStage> =
-      Box::new(MapStage::try_new(
+    let failing: Arc<dyn FlowStage<Mat = NotUsed>> =
+      Arc::new(MapStage::try_new(
         |bytes: ByteString| {
           if bytes.contains(b'b') {
             Err(TestException("oh no"))
@@ -191,10 +191,10 @@ fn complete_materialized_future_with_an_exception_when_upstream_fails() {
           }
         },
       ));
-    let mut probe = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+    let (mut probe, result) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
       test_lines().iter().map(|l| Ok(ByteString::from_string(l))).collect(),
       vec![failing],
-      Box::new(sink),
+      &sink,
       &Attributes::none(),
     );
     probe.run_until_idle();
@@ -209,11 +209,10 @@ fn complete_materialized_future_with_an_exception_when_upstream_fails() {
 #[test]
 fn complete_with_failure_when_file_cannot_be_open() {
   let sink = FileIO::to_path(Path::new("/I/hope/this/file/doesnt/exist.txt")).expect("UTF-8 path");
-  let result = sink.io_result();
-  let mut probe = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
+  let (mut probe, result) = LinearStreamProbe::<ByteString, ByteString>::scripted_to_sink(
     vec![Ok(ByteString::from_string("42"))],
     Vec::new(),
-    Box::new(sink),
+    &sink,
     &Attributes::none(),
   );
   probe.run_until_idle();

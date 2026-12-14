@@ -26,7 +26,10 @@ extern crate fraktor_actor;
 
 use std::sync::{Arc, Mutex};
 
-use fraktor_stream_kernel::kernel::graph_ops::{GraphDsl, Inlet, Interleave, JunctionConfigError, Outlet};
+use fraktor_stream_kernel::kernel::{
+  graph_ops::{GraphDsl, Inlet, Interleave, JunctionConfigError, Outlet},
+  stage::MaterializationEnv,
+};
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
   GraphTwoStreamsSetup as Setup, GraphVecSource, InterpreterTestEvent,
@@ -60,14 +63,12 @@ fn interleave_vecs(left: Vec<i32>, right: Vec<i32>, segment_size: usize) -> Vec<
   let (l, r, out) = interleave(&mut b, segment_size, false);
   let left = b.add(GraphVecSource::new(left));
   let right = b.add(GraphVecSource::new(right));
-  let sink = GraphSeqSink::<i32>::new();
-  let probe = sink.clone();
-  let sink = b.add(sink);
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(left, l).unwrap();
   b.connect(right, r).unwrap();
   b.connect(out, sink).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  GraphInterpreterSpecKit::new(stages, connections, Default::default()).step_all();
+  let (interpreter, probe) = b.build(probe_mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  GraphInterpreterSpecKit::from_interpreter(interpreter, Default::default()).step_all();
   assert_eq!(probe.terminal(), Some(Ok(())));
   probe.elements()
 }
@@ -80,16 +81,14 @@ fn work_in_the_happy_case() {
   let s0 = b.add(GraphVecSource::new(0..=3));
   let s4 = b.add(GraphVecSource::new(4..=6));
   let s7 = b.add(GraphVecSource::new(7..=11));
-  let sink = GraphSeqSink::<i32>::new();
-  let probe = sink.clone();
-  let sink = b.add(sink);
+  let (sink, probe_mat) = b.add_mat(GraphSeqSink::<i32>::new());
   b.connect(s0, l1).unwrap();
   b.connect(s4, r1).unwrap();
   b.connect(out1, l2).unwrap();
   b.connect(s7, r2).unwrap();
   b.connect(out2, sink).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  GraphInterpreterSpecKit::new(stages, connections, Default::default()).step_all();
+  let (interpreter, probe) = b.build(probe_mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  GraphInterpreterSpecKit::from_interpreter(interpreter, Default::default()).step_all();
   assert_eq!(probe.elements(), vec![0, 1, 4, 7, 8, 9, 5, 2, 3, 10, 11, 6]);
   assert_eq!(probe.terminal(), Some(Ok(())));
 }
@@ -120,8 +119,8 @@ impl EagerClose {
     b.connect(source1, l).unwrap();
     b.connect(source2, r).unwrap();
     b.connect(out, probe).unwrap();
-    let (stages, connections) = b.build_parts().unwrap();
-    let kit = GraphInterpreterSpecKit::new(stages, connections, log);
+    let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+    let kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
     Self {
       kit,
       source1: source1.stage(),
@@ -328,8 +327,8 @@ fn pass_along_early_cancellation() {
   b.connect(up1, l).unwrap();
   b.connect(up2, r).unwrap();
   b.connect(out, down).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   kit.last_events();
   kit.cancel_downstream(down.stage(), None, LIMIT);
   let events = kit.last_events();

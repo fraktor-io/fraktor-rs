@@ -30,12 +30,14 @@ use super::{
   BackpressureSinkCore,
 };
 use crate::kernel::{
-  attributes::{Attributes, InputBufferAttribute},
+  attributes::InputBufferAttribute,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StageActorReceive,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
@@ -43,11 +45,34 @@ const LABEL: &str = "ActorRefBackpressureSink";
 /// `inheritedAttributes.get[InputBuffer](InputBuffer(16, 16)).max`.
 const DEFAULT_MAX_BUFFER: u32 = 16;
 
-/// A sink that sends `on_init_message` to `target` and advances on matching acknowledgements.
-/// The stage classifies acknowledgements by their message value, buffers up to `InputBuffer.max`
-/// elements, and completes when `target` terminates.
+type MessageAdapterFn<T> = Arc<dyn Fn(&ActorRef, T) -> Message + Send + Sync>;
+type InitMessageFn = Arc<dyn Fn(&ActorRef) -> Message + Send + Sync>;
+type AckMatcherFn = Arc<dyn Fn(&Message) -> bool + Send + Sync>;
+type FailureMessageFn = Arc<dyn Fn(StreamError) -> Message + Send + Sync>;
+
+/// A reusable sink that sends `on_init_message` to `target` and advances on matching
+/// acknowledgements. The stage classifies acknowledgements by their message value, buffers up to
+/// `InputBuffer.max` elements, and completes when `target` terminates.
 pub struct ActorRefBackpressureSink<T> {
-  core: BackpressureSinkCore<T>,
+  target: ActorRef,
+  message_adapter: MessageAdapterFn<T>,
+  on_init_message: InitMessageFn,
+  is_ack: AckMatcherFn,
+  on_complete_message: Message,
+  on_failure_message: FailureMessageFn,
+}
+
+impl<T> Clone for ActorRefBackpressureSink<T> {
+  fn clone(&self) -> Self {
+    Self {
+      target: self.target.clone(),
+      message_adapter: self.message_adapter.clone(),
+      on_init_message: self.on_init_message.clone(),
+      is_ack: self.is_ack.clone(),
+      on_complete_message: self.on_complete_message.clone(),
+      on_failure_message: self.on_failure_message.clone(),
+    }
+  }
 }
 
 struct BackpressureSinkInHandler<T> {
@@ -196,26 +221,42 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
       },
       | None => Box::new(|_| true),
     };
-    Self {
-      core: BackpressureSinkCore::new(
-        target,
-        Box::new(message_adapter),
-        Box::new(on_init_message),
-        is_ack,
-        on_complete_message,
-        Box::new(on_failure_message),
-      ),
-    }
+    let is_ack: AckMatcherFn = Arc::from(is_ack);
+    let message_adapter: MessageAdapterFn<T> =
+      Arc::from(Box::new(message_adapter) as Box<dyn Fn(&ActorRef, T) -> Message + Send + Sync>);
+    let on_init_message: InitMessageFn =
+      Arc::from(Box::new(on_init_message) as Box<dyn Fn(&ActorRef) -> Message + Send + Sync>);
+    let on_failure_message: FailureMessageFn =
+      Arc::from(Box::new(on_failure_message) as Box<dyn Fn(StreamError) -> Message + Send + Sync>);
+    Self { target, message_adapter, on_init_message, is_ack, on_complete_message, on_failure_message }
   }
 }
 
 impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
-  fn create_logic(self: Box<Self>, in_conn: usize, inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let inherited = cx.inherited();
     let mut logic = StageLogic::new(vec![in_conn], vec![]);
     logic.set_label(LABEL);
     logic.set_cancellation_strategy(inherited.effective_cancellation_strategy());
     let max = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
-    let mut core = self.core;
+    let message_adapter = self.message_adapter.clone();
+    let on_init_message = self.on_init_message.clone();
+    let is_ack = self.is_ack.clone();
+    let on_failure_message = self.on_failure_message.clone();
+    let mut core = BackpressureSinkCore::new(
+      self.target.clone(),
+      Box::new(move |actor, elem| message_adapter(actor, elem)),
+      Box::new(move |actor| on_init_message(actor)),
+      Box::new(move |msg| is_ack(msg)),
+      self.on_complete_message.clone(),
+      Box::new(move |err| on_failure_message(err)),
+    );
     let limits = BackpressureSinkBuffer::validate(max);
     if let Some(limits) = limits {
       core.set_limits(limits);
@@ -258,6 +299,6 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
       });
     });
     logic.set_in_handler(0, Box::new(BackpressureSinkInHandler { core }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

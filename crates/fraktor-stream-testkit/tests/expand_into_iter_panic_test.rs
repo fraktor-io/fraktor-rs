@@ -21,6 +21,8 @@ extern crate fraktor_actor;
 
 use std::{error::Error, fmt, vec};
 
+use std::sync::Arc;
+
 use fraktor_stream_kernel::kernel::{attributes::Attributes, operators::ExpandStage, supervision::SupervisionDecider};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -63,7 +65,7 @@ impl IntoIterator for PanickyTryIntoIter {
 
 fn resumes_and_keeps_the_current_iterator(stage: ExpandStage<i32, i32>) {
   let stage = stage.with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
-  let mut probe = LinearStreamProbe::<i32, i32>::manual(vec![Box::new(stage)], &Attributes::none());
+  let mut probe = LinearStreamProbe::<i32, i32>::manual(vec![Arc::new(stage)], &Attributes::none());
   probe.send_next(1);
   probe.request_next(1);
   probe.send_next(2);

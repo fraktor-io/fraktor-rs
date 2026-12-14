@@ -137,9 +137,9 @@ def make_root(base: Path, *, moved: bool = False) -> Path:
     # 凍結した過去の基準は、旧 id を持っていても書き換えない。
     (history / "ledger.yaml").write_text("file: m/Old.scala\n", encoding="utf-8")
     # git 管理外の過去の実行記録。旧 id を持っていても、置換も検査もしない。
-    (root / ".takt" / "runs").mkdir(parents=True, exist_ok=True)
-    (root / ".takt" / ".gitignore").write_text("*\n!.gitignore\n", encoding="utf-8")
-    (root / ".takt" / "runs" / "old-run.md").write_text("報告: m/Old.scala\n", encoding="utf-8")
+    (root / "docs" / "ignored-runs").mkdir(parents=True, exist_ok=True)
+    (root / ".gitignore").write_text("docs/ignored-runs/\n", encoding="utf-8")
+    (root / "docs" / "ignored-runs" / "old-run.md").write_text("報告: m/Old.scala\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
     return root
 
@@ -195,13 +195,13 @@ def test_apply_moves_and_deletes():
 
 
 def test_apply_leaves_ignored_run_history_alone():
-    """`.takt/runs/` のような git 管理外の過去の記録は、置換も検査もしない。"""
+    """git 管理外の過去の記録は、置換も検査もしない。"""
     with tempfile.TemporaryDirectory() as temporary:
         root = make_root(Path(temporary))
         make_table(root)
         assert tool(root, "apply").returncode == 0
         assert "`m/New.scala`" in (root / "docs" / "goals" / "g.md").read_text(encoding="utf-8")
-        run = root / ".takt" / "runs" / "old-run.md"
+        run = root / "docs" / "ignored-runs" / "old-run.md"
         assert "m/Old.scala" in run.read_text(encoding="utf-8")
         proc = tool(root, "check")
         assert proc.returncode == 0, (proc.stdout, proc.stderr)

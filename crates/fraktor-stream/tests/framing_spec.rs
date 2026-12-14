@@ -22,7 +22,7 @@ use std::{
   fmt::Debug,
   sync::{
     atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
+    Arc, LazyLock, Mutex,
   },
   time::{SystemTime, UNIX_EPOCH},
 };
@@ -36,7 +36,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{BidiFlow, GraphDsl, GraphFlow},
   operators::{FlowStage, MapStage, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{GraphSeqSink, GraphVecSource, LinearStreamProbe};
 
@@ -122,32 +123,47 @@ impl TypedFlowStage for Rechunker {
 }
 
 impl FlowStage for Rechunker {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, _inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let state: Shared = Arc::new(Mutex::new(RechunkerState { buffer: ByteString::empty() }));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("rechunker");
     logic.set_in_handler(0, Box::new(RechunkerIn(state.clone())));
     logic.set_out_handler(0, Box::new(RechunkerOut(state)));
-    logic
+    Ok((logic, NotUsed))
   }
 }
+
+static RECHUNK: LazyLock<Arc<dyn FlowStage<Mat = NotUsed>>> = LazyLock::new(|| Arc::new(Rechunker));
 
 fn bytes(text: &str) -> ByteString {
   ByteString::from_string(text)
 }
 
-fn simple_lines(delimiter: &str, maximum: i32, allow_truncation: bool) -> Vec<Box<dyn FlowStage>> {
+fn simple_lines(delimiter: &str, maximum: i32, allow_truncation: bool) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
   vec![
     Framing::delimiter(bytes(delimiter), maximum, allow_truncation),
-    Box::new(MapStage::new(|frame: ByteString| frame.decode_string())),
+    Arc::new(MapStage::new(|frame: ByteString| frame.decode_string())),
   ]
 }
 
-fn run_lines(input: Vec<ByteString>, stages: Vec<Box<dyn FlowStage>>) -> Result<Vec<String>, StreamError> {
+fn run_lines(
+  input: Vec<ByteString>,
+  stages: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+) -> Result<Vec<String>, StreamError> {
   LinearStreamProbe::<ByteString, String>::from_elements(input, stages).run_to_seq()
 }
 
-fn run_bytes(input: Vec<ByteString>, stages: Vec<Box<dyn FlowStage>>) -> Result<Vec<ByteString>, StreamError> {
+fn run_bytes(
+  input: Vec<ByteString>,
+  stages: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>,
+) -> Result<Vec<ByteString>, StreamError> {
   LinearStreamProbe::<ByteString, ByteString>::from_elements(input, stages).run_to_seq()
 }
 
@@ -170,7 +186,7 @@ fn work_with_various_delimiters_and_test_sequences() {
         }
       }
       let input = sequence.iter().map(|s| s.concat(&delimiter)).collect();
-      let result = run_bytes(input, vec![Box::new(Rechunker), Framing::delimiter(delimiter.clone(), 256, false)]);
+      let result = run_bytes(input, vec![RECHUNK.clone(), Framing::delimiter(delimiter.clone(), 256, false)]);
       assert_eq!(result.unwrap(), sequence, "delimiter: {delimiter:?}");
     }
   }
@@ -200,22 +216,22 @@ fn allow_truncated_frames_if_configured_so() {
 
 #[test]
 fn support_simple_framing_adapter() {
-  let rechunk = || GraphFlow::from_flow_stage(Rechunker);
+  let rechunk = GraphFlow::from_flow_stage(Rechunker);
   let codec = Framing::simple_framing_protocol(1024)
-    .atop(BidiFlow::from_flows(rechunk(), rechunk()))
+    .atop(BidiFlow::from_flows(rechunk.clone(), rechunk))
     .atop(Framing::simple_framing_protocol(1024).reversed())
     .join(GraphFlow::identity());
 
   let reference = reference_chunk();
   let input: Vec<_> = (0..100).map(|_| reference.take(random_below(1024))).collect();
   let mut b = GraphDsl::new();
-  let (shape, ()) = codec.add_to(&mut b).unwrap();
+  let (shape, codec_mat) = codec.add_to(&mut b).unwrap();
+  b.discard(codec_mat).unwrap();
   let source = b.add(GraphVecSource::new(input.clone()));
-  let sink = GraphSeqSink::new();
-  let target = b.add(sink.clone());
+  let (target, sink_mat) = b.add_mat(GraphSeqSink::new());
   b.connect(source, shape.inlet()).unwrap();
   b.connect(shape.outlet(), target).unwrap();
-  let mut graph = b.build().unwrap();
+  let (mut graph, sink) = b.build(sink_mat).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
   graph.init();
   graph.execute(100_000);
   assert!(graph.is_completed());
@@ -269,7 +285,7 @@ fn work_with_various_byte_orders_frame_lengths_and_offsets() {
           .collect();
         let result = run_bytes(
           frames.clone(),
-          vec![Box::new(Rechunker), Framing::length_field(field_length, offset, i32::MAX, byte_order)],
+          vec![RECHUNK.clone(), Framing::length_field(field_length, offset, i32::MAX, byte_order)],
         );
         assert_eq!(
           result.unwrap(),
@@ -316,7 +332,7 @@ fn work_with_various_byte_orders_frame_lengths_and_offsets_using_compute_frame_s
         let result = run_bytes(
           frames.clone(),
           vec![
-            Box::new(Rechunker),
+            RECHUNK.clone(),
             Framing::length_field_with_compute_frame_size(field_length, field_offset, i32::MAX, byte_order, compute),
           ],
         );
@@ -375,7 +391,7 @@ fn length_field_report_truncated_frames() {
           let partial = full.drop_right(1);
           let result = run_bytes(
             vec![full, partial],
-            vec![Box::new(Rechunker), Framing::length_field(field_length, field_offset, i32::MAX, byte_order)],
+            vec![RECHUNK.clone(), Framing::length_field(field_length, field_offset, i32::MAX, byte_order)],
           );
           assert!(
             result.as_ref().is_err_and(|e| e.downcast_ref::<FramingError>().is_some()),

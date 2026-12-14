@@ -30,16 +30,21 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-type CostFn<In> = Box<dyn FnMut(&In) -> Result<i64, StreamError> + Send>;
-type SeedFn<In, Out> = Box<dyn FnMut(In) -> Result<Out, StreamError> + Send>;
-type AggregateFn<In, Out> = Box<dyn FnMut(&Out, In) -> Result<Out, StreamError> + Send>;
+type BoxedCostFn<In> = Box<dyn Fn(&In) -> Result<i64, StreamError> + Send + Sync>;
+type BoxedSeedFn<In, Out> = Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
+type BoxedAggregateFn<In, Out> = Box<dyn Fn(&Out, In) -> Result<Out, StreamError> + Send + Sync>;
+type CostFn<In> = Arc<dyn Fn(&In) -> Result<i64, StreamError> + Send + Sync>;
+type SeedFn<In, Out> = Arc<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
+type AggregateFn<In, Out> = Arc<dyn Fn(&Out, In) -> Result<Out, StreamError> + Send + Sync>;
 
 fn supervised<R, E>(result: Result<Result<R, E>, StreamError>) -> Result<R, StreamError>
 where
@@ -64,13 +69,25 @@ pub struct BatchStage<In, Out> {
   attributes: Attributes,
 }
 
+impl<In, Out> Clone for BatchStage<In, Out> {
+  fn clone(&self) -> Self {
+    Self {
+      max: self.max,
+      cost_fn: self.cost_fn.clone(),
+      seed: self.seed.clone(),
+      aggregate: self.aggregate.clone(),
+      attributes: self.attributes.clone(),
+    }
+  }
+}
+
 impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   /// `batch(max, seed)(aggregate)`: every element weighs one.
   #[must_use]
   pub fn new(
     max: i64,
-    seed: impl FnMut(In) -> Out + Send + 'static,
-    aggregate: impl FnMut(&Out, In) -> Out + Send + 'static,
+    seed: impl Fn(In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
   ) -> Self {
     Self::weighted(max, |_: &In| 1, seed, aggregate)
   }
@@ -79,15 +96,19 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   #[must_use]
   pub fn weighted(
     max: i64,
-    mut cost_fn: impl FnMut(&In) -> i64 + Send + 'static,
-    mut seed: impl FnMut(In) -> Out + Send + 'static,
-    mut aggregate: impl FnMut(&Out, In) -> Out + Send + 'static,
+    cost_fn: impl Fn(&In) -> i64 + Send + Sync + 'static,
+    seed: impl Fn(In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
   ) -> Self {
+    let cost_fn: BoxedCostFn<In> = Box::new(move |elem| StreamError::catching(|| cost_fn(elem)));
+    let seed: BoxedSeedFn<In, Out> = Box::new(move |elem| StreamError::catching(|| seed(elem)));
+    let aggregate: BoxedAggregateFn<In, Out> =
+      Box::new(move |agg, elem| StreamError::catching(|| aggregate(agg, elem)));
     Self {
       max,
-      cost_fn: Box::new(move |elem| StreamError::catching(|| cost_fn(elem))),
-      seed: Box::new(move |elem| StreamError::catching(|| seed(elem))),
-      aggregate: Box::new(move |agg, elem| StreamError::catching(|| aggregate(agg, elem))),
+      cost_fn: Arc::from(cost_fn),
+      seed: Arc::from(seed),
+      aggregate: Arc::from(aggregate),
       attributes: Attributes::none(),
     }
   }
@@ -96,8 +117,8 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   /// backpressures (`Flow.scala:2428`).
   #[must_use]
   pub fn conflate_with_seed(
-    seed: impl FnMut(In) -> Out + Send + 'static,
-    aggregate: impl FnMut(&Out, In) -> Out + Send + 'static,
+    seed: impl Fn(In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
   ) -> Self {
     Self::weighted(1, |_: &In| 0, seed, aggregate)
   }
@@ -106,8 +127,8 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   #[must_use]
   pub fn try_new<E>(
     max: i64,
-    seed: impl FnMut(In) -> Result<Out, E> + Send + 'static,
-    aggregate: impl FnMut(&Out, In) -> Result<Out, E> + Send + 'static,
+    seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
@@ -120,18 +141,22 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   #[must_use]
   pub fn try_weighted<E>(
     max: i64,
-    mut cost_fn: impl FnMut(&In) -> Result<i64, E> + Send + 'static,
-    mut seed: impl FnMut(In) -> Result<Out, E> + Send + 'static,
-    mut aggregate: impl FnMut(&Out, In) -> Result<Out, E> + Send + 'static,
+    cost_fn: impl Fn(&In) -> Result<i64, E> + Send + Sync + 'static,
+    seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
   {
+    let cost_fn: BoxedCostFn<In> = Box::new(move |elem| supervised(StreamError::catching(|| cost_fn(elem))));
+    let seed: BoxedSeedFn<In, Out> = Box::new(move |elem| supervised(StreamError::catching(|| seed(elem))));
+    let aggregate: BoxedAggregateFn<In, Out> =
+      Box::new(move |agg, elem| supervised(StreamError::catching(|| aggregate(agg, elem))));
     Self {
       max,
-      cost_fn: Box::new(move |elem| supervised(StreamError::catching(|| cost_fn(elem)))),
-      seed: Box::new(move |elem| supervised(StreamError::catching(|| seed(elem)))),
-      aggregate: Box::new(move |agg, elem| supervised(StreamError::catching(|| aggregate(agg, elem)))),
+      cost_fn: Arc::from(cost_fn),
+      seed: Arc::from(seed),
+      aggregate: Arc::from(aggregate),
       attributes: Attributes::none(),
     }
   }
@@ -140,8 +165,8 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   /// exception.
   #[must_use]
   pub fn try_conflate_with_seed<E>(
-    seed: impl FnMut(In) -> Result<Out, E> + Send + 'static,
-    aggregate: impl FnMut(&Out, In) -> Result<Out, E> + Send + 'static,
+    seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
@@ -160,13 +185,13 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
 impl<T: Send + 'static> BatchStage<T, T> {
   /// `conflate(aggregate)`: `conflateWithSeed` with the identity seed (`Flow.scala:2458`).
   #[must_use]
-  pub fn conflate(aggregate: impl FnMut(&T, T) -> T + Send + 'static) -> Self {
+  pub fn conflate(aggregate: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self {
     Self::conflate_with_seed(|elem| elem, aggregate)
   }
 
   /// `try_conflate`: an `Err` of `aggregate` is supervised like a thrown exception.
   #[must_use]
-  pub fn try_conflate<E>(aggregate: impl FnMut(&T, T) -> Result<T, E> + Send + 'static) -> Self
+  pub fn try_conflate<E>(aggregate: impl Fn(&T, T) -> Result<T, E> + Send + Sync + 'static) -> Self
   where
     E: Error + Send + Sync + 'static,
   {
@@ -353,14 +378,21 @@ impl<In: Send + 'static, Out: Send + 'static> OutHandler for BatchOutHandler<In,
 }
 
 impl<In: Send + 'static, Out: Send + 'static> FlowStage for BatchStage<In, Out> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
     let core = SharedCore::new(
       BatchCore {
-        cost_fn: self.cost_fn,
-        seed: self.seed,
-        aggregate: self.aggregate,
+        cost_fn: self.cost_fn.clone(),
+        seed: self.seed.clone(),
+        aggregate: self.aggregate.clone(),
         decider: decider.clone(),
         budget: BatchBudget::new(self.max),
         agg: None,
@@ -375,6 +407,6 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for BatchStage<In, Out> 
     logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
     logic.set_in_handler(0, Box::new(BatchInHandler { core: core.clone() }));
     logic.set_out_handler(0, Box::new(BatchOutHandler { core }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

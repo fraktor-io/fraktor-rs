@@ -10,7 +10,7 @@
 - [ActorWithBoundedStashSpec.scala](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/actor/ActorWithBoundedStashSpec.scala)／本体は `Stash`／`StashSupport`、`BoundedDequeBasedMailbox`、dispatcher／mailbox の設定解決
 - [FunctionRefSpec.scala](https://github.com/apache/pekko/blob/v2.0.0/actor-tests/src/test/scala/org/apache/pekko/actor/FunctionRefSpec.scala)／本体は `FunctionRef` と `ActorCell.addFunctionRef`／`removeFunctionRef`（`dungeon/Children.scala` の functionRefs 登録表）
 
-移植の規約は `.takt/facets/knowledge/fraktor-porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の `docs/design/issue-177-frequency-sketch.md` と `docs/goals/issue-177-frequency-sketch.md`、および直近の `docs/design/issue-188-specs.md` である。
+移植の規約は `docs/guides/porting-rules.md` に従う。形の前例は [PR #205](https://github.com/fraktor-io/fraktor-rs/pull/205) の `docs/design/issue-177-frequency-sketch.md` と `docs/goals/issue-177-frequency-sketch.md`、および直近の `docs/design/issue-188-specs.md` である。
 
 ## 1. 何を移植するか
 

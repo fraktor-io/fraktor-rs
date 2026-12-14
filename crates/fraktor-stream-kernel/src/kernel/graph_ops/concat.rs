@@ -28,8 +28,9 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 /// Emits all elements of the first input, then of the second, and so on (`Concat`).
@@ -98,6 +99,7 @@ impl OutHandler for ConcatOutHandler {
 
 impl<T: Send + 'static> GraphStage for Concat<T> {
   type Shape = UniformFanInShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     self.input_ports
@@ -111,15 +113,21 @@ impl<T: Send + 'static> GraphStage for Concat<T> {
     UniformFanInShape::new((0..self.input_ports).map(|port| Inlet::new(stage, port)).collect(), Outlet::new(stage, 0))
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let cursor = Arc::new(LockCell::new(ConcatCursor::new(index_u32(self.input_ports))));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Concat");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     for index in 0..self.input_ports {
       logic
         .set_in_handler(index, Box::new(ConcatInHandler::<T> { index, cursor: cursor.clone(), _marker: PhantomData }));
     }
     logic.set_out_handler(0, Box::new(ConcatOutHandler { cursor }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

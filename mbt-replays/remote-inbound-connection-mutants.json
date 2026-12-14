@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_inbound_connection.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_inbound_connection_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_disconnect_on_decode_failure_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_disconnect_on_control_decode_failure_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_stop_reading_after_drop_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_stop_reading_after_control_drop_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_accept_unsigned_literal_length_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_inbound_connection_reply_on_request_lane_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_inbound_connection_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "inbound_connection_rejects_each_mutant"
+}

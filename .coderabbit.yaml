@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-language: ja
+language: en-US
 early_access: false
 enable_free_tier: true
 tone_instructions: >-
-  簡潔かつ具体的にレビューせよ。Pekko v2.0.0 互換性・形式検証の抜け・no_std と安全性の実害を最優先とし、Rust の所有権・借用およびクリーンな境界分離（port・kernel・kernel-domain・adaptor）を活かす設計を重視すること。rustfmt・clippy・syn-check・aislop の CI 検査と重複する書式・スタイル指摘は出力しないこと。
+  Review concisely and concretely in English. Prioritize Pekko v2.0.0 compatibility, formal verification, no_std safety, clean ownership and port/kernel/adaptor boundaries, and zero GPL/OpenJDK code. Skip rustfmt/clippy/syn-check/aislop nits.
 
 reviews:
   profile: assertive
@@ -52,62 +52,65 @@ reviews:
     - "!.gemini/**"
     - "!.cursor/**"
     - "!.opencode/**"
-    - "!.takt/**"
     - "!.kiro/**"
     - "!openspec/**"
   path_instructions:
+    - path: "**/*.md"
+      instructions: |-
+        - Enforce the Markdown language convention: `*.md` files must be written in English by default, and Japanese translations must live in `*.ja.md` counterparts.
+        - Verify that PR titles, PR bodies, comments, review thread replies, and commit messages are 100% English, and that commit messages follow Conventional Commits (`type(scope): subject`). Review thread replies must follow the fix/explanation keyword format in `AGENTS.md`.
     - path: "crates/**/src/**/*.rs"
       instructions: |-
-        - Pekko v2.0.0 の意味論・境界条件との互換性を最優先で確認すること。
-        - `kernel` 層の非テスト本番コード（`*_test.rs`・`tests/`・`#[cfg(test)]` を除く）では `no_std`（`thumbv7em-none-eabihf`）互換性を維持し、`std` 直接依存や `parking_lot` の導入を禁止すること。
-        - `syn-check: allow` コメントの追加、後方互換シム、親子関係のない不要な再エクスポートを禁止すること。
-        - エラー表現は、回復不能エラー（プログラムバグ・不変条件違反）は panic、回復可能エラーは `Result`、値の欠如（nullable）は `Option` とすること。
-        - `Arc` 循環参照やロック保持中の外部 `drop`・コールバック実行がないか確認すること。
+        - Verify Apache Pekko v2.0.0 semantic and boundary-condition compatibility as the highest priority.
+        - In non-test `kernel` production code (excluding `*_test.rs`, `tests/`, and `#[cfg(test)]`), maintain `no_std` (`thumbv7em-none-eabihf`) compatibility and forbid direct `std` dependencies or adding `parking_lot`.
+        - Forbid `syn-check: allow` (or any `syn-check:`) suppression comments, backwards-compatibility shims, and unrelated convenience re-exports.
+        - Enforce error-representation discipline: panic on unrecoverable programmer bugs or invariant violations, return `Result` for recoverable errors, and use `Option` for nullable absence of values.
+        - Check for `Arc` reference cycles, dropping external objects while holding locks, and executing callbacks while holding locks.
     - path: "crates/**/specs/**/*.qnt"
       instructions: |-
-        - Pekko v2.0.0 原典（`file:line`）の意味論と状態遷移・不変条件が一致しているか確認すること。
-        - 不変条件と負の対照（ミュータントが `[violation]` で落ちること）が定義され、Rust 固有の異常遷移（in-flight / deferred callback・未実行 `Drop`・コールバック再入）が漏れていないか確認すること。
-        - Apalache の探索が 48 秒目安に収まるモデル規模・状態空間になっているか確認すること。
+        - Verify that state transitions and invariants match upstream Apache Pekko v2.0.0 (`file:line`) semantics.
+        - Verify that invariants and negative controls (mutants failing with `[violation]`) are defined and that Rust-specific abnormal transitions (in-flight / deferred callbacks, unrun `Drop`, callback reentrancy) are covered.
+        - Verify that model size and state space keep Apalache exploration within the ~48-second budget.
     - path: "tools/lean/**/*.lean"
       instructions: |-
-        - `Generated.lean`・`Types.lean`・`Funs.lean`・`*_Template.lean`・`SynCheck/Judge.lean` 等の Aeneas 自動生成物を除き、`sorry`・`omega`・非標準公理（`axiom` の安易な追加）の使用を禁止すること（機械整数・配列長には `scalar_tac` や `agrind` を使う）。
-        - 定理の主張（`Spec.lean` / `Proofs.lean`）と Rust 抽出コードおよび元となる `.qnt` の不変条件・action の対応漏れがないか確認すること。
+        - Outside Aeneas-generated files (`Generated.lean`, `Types.lean`, `Funs.lean`, `*_Template.lean`, `SynCheck/Judge.lean`), forbid `sorry`, `omega`, and ad-hoc non-standard `axiom` declarations (use `scalar_tac` or `agrind` for machine integers and array lengths).
+        - Verify that theorem statements (`Spec.lean` / `Proofs.lean`) faithfully correspond to the extracted Rust code and the source `.qnt` invariants and actions.
     - path: "crates/**/tests/**/*.rs"
       instructions: |-
-        - テストが実装の細部ではなく公開振る舞い・Pekko v2.0.0 互換性を検証しているか確認すること。
-        - typed `ActorContext` や actor 機能の試験では `BehaviorTestKit` のみのスタブ試験にとどまらず、実際の `ActorTestKit` / 実システム経路を通る試験があるか確認すること。
+        - Verify that tests assert observable public behavior and Apache Pekko v2.0.0 compatibility rather than internal implementation details.
+        - For typed `ActorContext` and actor features, verify that tests exercise the real `ActorTestKit` / runtime path and do not rely solely on `BehaviorTestKit` stubs.
     - path: "crates/**/src/**/*_test.rs"
       instructions: |-
-        - テストが実装の細部ではなく公開振る舞い・Pekko v2.0.0 互換性を検証しているか確認すること。
-        - typed `ActorContext` や actor 機能の試験では `BehaviorTestKit` のみのスタブ試験にとどまらず、実際の `ActorTestKit` / 実システム経路を通る試験があるか確認すること。
+        - Verify that tests assert observable public behavior and Apache Pekko v2.0.0 compatibility rather than internal implementation details.
+        - For typed `ActorContext` and actor features, verify that tests exercise the real `ActorTestKit` / runtime path and do not rely solely on `BehaviorTestKit` stubs.
     - path: "**/*_mbt*.rs"
       instructions: |-
-        - 負の対照テストが単なる `is_err()` 確認に終わらず、最初の発散段（ステップ）と期待・実測のモデル状態を照合しているか確認すること。
-        - Quint トレース再生が `BehaviorTestKit` 等のスタブだけでなく実システム経路で実行されているか確認すること。
+        - Verify that negative-control tests assert the first diverging step/action and the expected vs. actual model state rather than only checking `is_err()`.
+        - Verify that Quint trace replays execute on the real system path, not only on `BehaviorTestKit` or similar stubs.
     - path: "**/*_replay*.rs"
       instructions: |-
-        - 負の対照テストが単なる `is_err()` 確認に終わらず、最初の発散段（ステップ）と期待・実測のモデル状態を照合しているか確認すること。
-        - Quint トレース再生が `BehaviorTestKit` 等のスタブだけでなく実システム経路で実行されているか確認すること。
+        - Verify that negative-control tests assert the first diverging step/action and the expected vs. actual model state rather than only checking `is_err()`.
+        - Verify that Quint trace replays execute on the real system path, not only on `BehaviorTestKit` or similar stubs.
     - path: "mbt-replays/**"
       instructions: |-
-        - 登録エントリが実際に Quint トレースを再生する試験を指し、対応する負の対照（`negative_controls`）を備えているか確認すること。
+        - Verify that every registered entry points to a test that actually replays Quint traces and defines matching negative controls (`negative_controls`).
     - path: ".github/workflows/**"
       instructions: |-
-        - `pull_request` の `edited` トリガがある場合は全ジョブの `if:` で `github.event.changes.base` を検査しているか確認すること。
-        - `issue_comment`・`pull_request_review`・`pull_request_review_comment` 等のボット起動イベントには PR 番号を含む `concurrency` グループが設定されているか確認すること。
-        - ワークフロー設計規則 A〜E（トリガ・concurrency・Windows 複数行 `run` の `shell: bash`・`check_pr.sh` との整合・権限最小化）に違反がないか確認すること。
+        - When a workflow triggers on `pull_request` `edited`, verify that every job's `if:` checks `github.event.changes.base`.
+        - For bot-triggered events (`issue_comment`, `pull_request_review`, `pull_request_review_comment`), verify that `concurrency.group` includes the PR number.
+        - Verify workflow design rules A–E (triggers, concurrency, `shell: bash` for multi-line Windows `run`, parity with `check_pr.sh`, least-privilege permissions).
     - path: "**/*.{rs,qnt,lean,py}"
       instructions: |-
-        - GPL・LGPL・AGPL のコード（OpenJDK の GPLv2 + Classpath Exception を含む）を写した、または Java から行の並び・変数名・分岐の形を保ったまま Rust に移した兆しを、「出どころを調べる候補」として指摘すること。断定はせず、書き手に Pekko v2.0.0 の `file:line` か公開 API の文書で出どころを示すよう求めること。基準は `docs/guides/porting-and-design.md` の 9 節。
-        - 兆しは次の 4 つ：Pekko v2.0.0 に無い JDK のクラス名・メソッド名・内部のフィールド名をそのまま使った型名・関数名・フィールド名、Pekko に無い JDK の実装の注釈を訳したような言い回し、`@author` の行・Oracle や Sun Microsystems の著作権の行・GPL や Classpath Exception の文言、出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈。
-        - Pekko v2.0.0 が呼んでいる JDK の公開 API の名前は、原典の `file:line` が示されていれば指摘しないこと。
+        - Flag as an "origin-check candidate" any sign of copied GPL/LGPL/AGPL code (including OpenJDK under GPLv2 + Classpath Exception) or line-by-line Java translation preserving line order, variable names, or branch structure. Do not assert infringement as fact; ask the author to cite Apache Pekko v2.0.0 (`file:line`) or public API documentation. Criteria: `docs/guides/porting-and-design.md` §9 and `docs/guides/coding-rules.md`.
+        - Watch for four indicators: non-Pekko JDK class/method/internal-field names used verbatim, comments translating non-Pekko JDK implementation notes, `@author` / Oracle or Sun Microsystems copyright lines / GPL or Classpath Exception text, and comments citing JDK `.java` source paths or URLs.
+        - Do not flag JDK public API names called by Apache Pekko v2.0.0 when the upstream `file:line` citation is present.
     - path: "**/{Cargo.toml,Cargo.lock,package.json,package-lock.json}"
       instructions: |-
-        - 依存を足す差分と、既存の依存の版を上げる差分では、その crate やパッケージのライセンスを確かめ、GPL・LGPL・AGPL でしか使えないもの（`OR` で許容されるライセンスを選べない式）を指摘すること。`Cargo.lock` はレビューの対象外なので、新しく入る間接依存のライセンスが PR 本文に書かれていなければ、書くよう求めること。
-        - `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように許容ライセンスを選べる式と、改変しない MPL-2.0 の依存は指摘しないこと。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は指摘すること。基準は `docs/guides/porting-and-design.md` の 9 節。
+        - In diffs adding or bumping dependencies, verify crate/package licenses and flag any dependency licensed exclusively under GPL, LGPL, or AGPL (without an approved `OR` alternative). Allowed Cargo SPDX licenses are strictly the 6 licenses in `deny.toml` (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Unicode-3.0`, `MPL-2.0`). Because `Cargo.lock` is filtered out, request that licenses of newly added transitive dependencies be documented in the PR description if missing.
+        - Do not flag expressions allowing an approved license (such as `MIT OR Apache-2.0 OR LGPL-2.1-or-later`) or unmodified `MPL-2.0` dependencies. Flag any `MPL-2.0` dependency modified via `patches/` (`patch-package`) or Cargo `[patch]`. Criteria: `docs/guides/porting-and-design.md` §9.
     - path: "patches/**"
       instructions: |-
-        - 依存に手を入れるパッチを足す・替える差分では、パッチを当てる依存のライセンスを確かめ、MPL-2.0 の依存に当てるものを指摘すること。改変にあたるので、入れる前にオーナーに諮る必要がある。GPL・LGPL・AGPL でしか使えない依存に当てるものも指摘すること。基準は `docs/guides/porting-and-design.md` の 9 節。
+        - When adding or modifying a dependency patch, verify the target dependency's license and flag any patch targeting an `MPL-2.0` dependency (modification requires owner approval) or an exclusively GPL/LGPL/AGPL dependency. Criteria: `docs/guides/porting-and-design.md` §9.
   tools:
     clippy:
       enabled: false
@@ -137,6 +140,10 @@ knowledge_base:
     filePatterns:
       - "AGENTS.md"
       - "CLAUDE.md"
+      - files: "docs/guides/coding-rules.md"
+        applyTo: "**/*"
+      - files: "docs/guides/porting-rules.md"
+        applyTo: "**/*"
       - files: "docs/guides/porting-and-design.md"
         applyTo: "**/*"
       - files: "docs/guides/testing-and-verification.md"

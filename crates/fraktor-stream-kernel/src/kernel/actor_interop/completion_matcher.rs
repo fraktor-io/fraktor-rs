@@ -21,10 +21,13 @@ use alloc::boxed::Box;
 use fraktor_actor_kernel::kernel::message::Message;
 
 use super::CompletionStrategy;
+use crate::kernel::sync::Arc;
 
-type MatchFn = Box<dyn Fn(&Message) -> Option<CompletionStrategy> + Send + Sync>;
+type BoxedMatchFn = Box<dyn Fn(&Message) -> Option<CompletionStrategy> + Send + Sync>;
+type MatchFn = Arc<dyn Fn(&Message) -> Option<CompletionStrategy> + Send + Sync>;
 
 /// Decides which messages complete an actor-ref source, and how.
+#[derive(Clone)]
 pub struct CompletionMatcher {
   matcher: MatchFn,
 }
@@ -33,7 +36,8 @@ impl CompletionMatcher {
   /// Wraps `matcher`; `None` means the message is not a completion message.
   #[must_use]
   pub fn new(matcher: impl Fn(&Message) -> Option<CompletionStrategy> + Send + Sync + 'static) -> Self {
-    Self { matcher: Box::new(matcher) }
+    let boxed: BoxedMatchFn = Box::new(matcher);
+    Self { matcher: Arc::from(boxed) }
   }
 
   /// Matches no message (`PartialFunction.empty`).

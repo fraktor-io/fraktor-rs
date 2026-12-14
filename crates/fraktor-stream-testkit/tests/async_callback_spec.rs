@@ -35,7 +35,8 @@ use fraktor_stream_kernel::{
     error::{StreamDetachedError, StreamError},
     operators::SourceStage,
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, AsyncFeedback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{AsyncCallback, AsyncFeedback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    traversal::NotUsed,
   },
 };
 use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, LinearStreamProbe};
@@ -67,7 +68,13 @@ struct Reschedule {
 struct ReschedulingSource(usize);
 
 impl SourceStage for ReschedulingSource {
-  fn create_logic(self: Box<Self>, out_conn: usize, _inherited: &Attributes) -> StageLogic {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     let callback = logic.async_callback(|cx: &mut StageContext<'_>, mut input: Reschedule| {
       if input.remaining == 1 {
@@ -79,14 +86,14 @@ impl SourceStage for ReschedulingSource {
       Ok(())
     });
     callback.invoke(Reschedule { callback: callback.clone(), remaining: self.0 });
-    logic
+    Ok((logic, NotUsed))
   }
 }
 
 #[test]
 fn linear_probe_leaves_rescheduled_async_inputs_for_the_next_observation() {
-  let source = Box::new(ReschedulingSource(100_001));
-  let mut probe = LinearStreamProbe::<(), ()>::from_source_stage(source, vec![], &Attributes::none());
+  let source = ReschedulingSource(100_001);
+  let (mut probe, _) = LinearStreamProbe::<(), ()>::from_source_stage(&source, vec![], &Attributes::none());
 
   probe.expect_no_message();
   probe.expect_complete();

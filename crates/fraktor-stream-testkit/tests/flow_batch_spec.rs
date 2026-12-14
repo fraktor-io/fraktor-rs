@@ -27,6 +27,7 @@ use std::{
   },
 };
 
+use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -49,32 +50,32 @@ impl Error for Boom {}
 fn supervised<In: Send + 'static, Out: Send + 'static>(
   stage: BatchStage<In, Out>,
   decider: SupervisionDecider,
-) -> Box<dyn FlowStage> {
-  Box::new(stage.with_attributes(Attributes::supervision_strategy(decider)))
+) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(stage.with_attributes(Attributes::supervision_strategy(decider)))
 }
 
-fn sum(operators: Vec<Box<dyn FlowStage>>, elements: Vec<i32>) -> Result<i32, StreamError> {
+fn sum(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>, elements: Vec<i32>) -> Result<i32, StreamError> {
   LinearStreamProbe::<i32, i32>::from_elements(elements, operators).run_to_seq().map(|seq| seq.into_iter().sum())
 }
 
-fn manual(operators: Vec<Box<dyn FlowStage>>) -> LinearStreamProbe<i32, i32> {
+fn manual(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> LinearStreamProbe<i32, i32> {
   LinearStreamProbe::manual(operators, &Attributes::none())
 }
 
-fn summing(max: i64) -> Box<dyn FlowStage> {
-  Box::new(BatchStage::new(max, |i: i32| i, |sum: &i32, i| sum + i))
+fn summing(max: i64) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+  Arc::new(BatchStage::new(max, |i: i32| i, |sum: &i32, i| sum + i))
 }
 
 /// `costFn` throws for element 3 (`i == 3`) and weighs others with `cost`.
-fn throwing_cost(cost: impl Fn(i32) -> i64 + Send + 'static) -> impl FnMut(&i32) -> Result<i64, Boom> + Send {
+fn throwing_cost(cost: impl Fn(i32) -> i64 + Send + Sync + 'static) -> impl Fn(&i32) -> Result<i64, Boom> + Send {
   move |i: &i32| if *i == 3 { Err(Boom) } else { Ok(cost(*i)) }
 }
 
 /// `costFn` that throws on the second evaluation of element 3 (once in `onPush`, again in `flush`).
 fn second_three_throws(
   calls: &Arc<AtomicI32>,
-  cost: impl Fn(i32) -> i64 + Send + 'static,
-) -> impl FnMut(&i32) -> Result<i64, Boom> + Send {
+  cost: impl Fn(i32) -> i64 + Send + Sync + 'static,
+) -> impl Fn(&i32) -> Result<i64, Boom> + Send {
   let calls = calls.clone();
   move |i: &i32| {
     if *i == 3 && calls.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
@@ -106,7 +107,7 @@ fn aggregate_elements_while_downstream_is_silent() {
       next
     },
   );
-  let mut probe = LinearStreamProbe::<i32, Vec<i32>>::manual(vec![Box::new(batch)], &Attributes::none());
+  let mut probe = LinearStreamProbe::<i32, Vec<i32>>::manual(vec![Arc::new(batch)], &Attributes::none());
   for i in 1..=10 {
     probe.send_next(i);
   }
@@ -117,7 +118,7 @@ fn aggregate_elements_while_downstream_is_silent() {
 
 #[test]
 fn work_on_a_variable_rate_chain() {
-  let operators = vec![summing(100), Box::new(MapStage::new(|i: i32| i)) as Box<dyn FlowStage>];
+  let operators = vec![summing(100), Arc::new(MapStage::new(|i: i32| i)) as Arc<dyn FlowStage<Mat = NotUsed>>];
   assert_eq!(sum(operators, (1..=1000).collect()).expect("completes"), 500_500);
 }
 
@@ -143,8 +144,8 @@ fn backpressure_subscriber_when_upstream_is_slower() {
 
 #[test]
 fn work_with_a_buffer_and_fold() {
-  let operators: Vec<Box<dyn FlowStage>> =
-    vec![summing(i64::MAX), Box::new(BufferStage::<i32>::new(50, OverflowStrategy::Backpressure))];
+  let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> =
+    vec![summing(i64::MAX), Arc::new(BufferStage::<i32>::new(50, OverflowStrategy::Backpressure))];
   assert_eq!(sum(operators, (1..=50).collect()).expect("completes"), (1..=50).sum::<i32>());
 }
 
@@ -168,7 +169,7 @@ fn fail_stream_when_cost_fn_throws_and_supervision_defaults_to_stop() {
     |i: i32| Ok::<i32, Boom>(i),
     |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
   );
-  let error = sum(vec![Box::new(batch)], (1..=5).collect()).unwrap_err();
+  let error = sum(vec![Arc::new(batch)], (1..=5).collect()).unwrap_err();
   assert!(error.downcast_ref::<Boom>().is_some());
 }
 
@@ -268,7 +269,7 @@ fn stop_with_the_original_exception_when_pending_element_cost_fn_throws_during_f
     |i: i32| Ok::<i32, Boom>(i),
     |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
   );
-  let mut probe = manual(vec![Box::new(batch)]);
+  let mut probe = manual(vec![Arc::new(batch)]);
   probe.send_next(1);
   probe.send_next(2);
   probe.send_next(3);

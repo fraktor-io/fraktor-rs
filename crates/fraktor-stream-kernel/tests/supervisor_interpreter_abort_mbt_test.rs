@@ -43,7 +43,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{FlowStage, OverflowStrategy, RecoverStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   stage_actor::StreamSupervisor,
 };
 use serde::Deserialize;
@@ -188,11 +188,15 @@ impl Harness {
 
     let (stages, connections) = if with_recover {
       let saw = recover_saw_failure.clone();
-      let mut recover = Box::new(RecoverStage::new(move |_| {
+      let env = MaterializationEnv::empty();
+      let attrs = Attributes::none();
+      let cx = CreateContext::new(&attrs, &env);
+      let (mut recover, _) = RecoverStage::new(move |_| {
         saw.store(true, Ordering::SeqCst);
         Some(999_i32)
-      }))
-      .create_logic(0, 1, &Attributes::none());
+      })
+      .create_logic_and_materialized_value(0, 1, &cx)
+      .expect("recover logic");
       let rps = recover_post_stop.clone();
       recover.set_post_stop(move || {
         rps.fetch_add(1, Ordering::SeqCst);

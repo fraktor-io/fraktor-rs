@@ -572,8 +572,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       # Only the MBT part builds Rust; the others would save an empty cache.
+      # Cache per shard so shards never contend, and omit the root workspace
+      # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
       - uses: Swatinem/rust-cache@v2
-        if: ${{ matrix.part == 'mbt' }}
+        if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
+        with:
+          key: quint-mbt-${{ matrix.shard }}
+          workspaces: |
+            .
+            tools/kernel-source-tests
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}
+        with:
+          key: quint-mbt-${{ matrix.shard }}
+          workspaces: tools/kernel-source-tests
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -601,17 +613,16 @@ jobs:
         run: python3 scripts/quint_actor_termination_mutants.py
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
-        run: |
-          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "quint-connect MBT" -- cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api _mbt_test:: -- --ignored
-          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "quint-connect MBT" -- cargo test -p fraktor-testkit --lib _mbt_test:: -- --ignored
-
-      - name: ActorSelection ask and resolve_one MBT
-        if: ${{ matrix.part == 'mbt' }}
-        run: |
-          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "ActorSelection ask and resolve_one MBT" -- cargo test -p fraktor-actor --test actor_selection_ask_mbt -- --ignored
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py
       - name: MBT replays are selected
         if: ${{ !cancelled() && matrix.part == 'mbt' }}
-        run: python3 scripts/mbt_test_selection.py --job quint check
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: python3 scripts/quint_mbt_checks.py --check-selection
       - name: Report candidate MBT replay selection
         if: ${{ !cancelled() && matrix.part == 'mbt' && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
         continue-on-error: true

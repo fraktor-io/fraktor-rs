@@ -36,6 +36,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   operators::{FlowStage, MapStage, OnCompleteSink, RecoverSource, RecoverWithStage},
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
@@ -68,15 +69,21 @@ fn is<E: Error + 'static>(e: &StreamError) -> bool {
 }
 
 /// `Source(1 to n).map(a => if (a == at) throw error() else a)`.
-fn mapped_source(n: i32, at: i32, error: fn() -> StreamError) -> (Vec<Result<i32, StreamError>>, Box<dyn FlowStage>) {
+fn mapped_source(
+  n: i32,
+  at: i32,
+  error: fn() -> StreamError,
+) -> (Vec<Result<i32, StreamError>>, Arc<dyn FlowStage<Mat = NotUsed>>) {
   let elements = (1..=n).map(Ok).collect();
   let map = MapStage::try_new(move |a: i32| if a == at { Err(error()) } else { Ok(a) });
-  (elements, Box::new(map))
+  (elements, Arc::new(map))
 }
 
 /// `Source(elements).map(m => if (m == at) throw error() else m)` as an alternative source graph.
 fn mapped_graph(elements: Vec<i32>, at: i32, error: fn() -> StreamError) -> RecoverSource<i32> {
-  RecoverSource::from_graph(elements.into_iter().map(move |m| if m == at { Err(error()) } else { Ok(m) }))
+  RecoverSource::from_graph(move || {
+    elements.clone().into_iter().map(move |m| if m == at { Err(error()) } else { Ok(m) })
+  })
 }
 
 fn run_mapped(
@@ -86,11 +93,11 @@ fn run_mapped(
   recover: RecoverWithStage<i32>,
 ) -> LinearStreamProbe<i32, i32> {
   let (elements, map) = mapped_source(n, at, error);
-  LinearStreamProbe::scripted(elements, vec![map, Box::new(recover)], &Attributes::none())
+  LinearStreamProbe::scripted(elements, vec![map, Arc::new(recover)], &Attributes::none())
 }
 
 fn run_failed(recover: RecoverWithStage<i32>) -> LinearStreamProbe<i32, i32> {
-  LinearStreamProbe::scripted(vec![Err(ex())], vec![Box::new(recover)], &Attributes::none())
+  LinearStreamProbe::scripted(vec![Err(ex())], vec![Arc::new(recover)], &Attributes::none())
 }
 
 fn counter() -> Arc<AtomicI32> {
@@ -184,7 +191,7 @@ fn be_able_to_recover_with_the_same_unmaterialized_source_if_configured() {
 fn not_influence_stream_when_there_is_no_exceptions() {
   LinearStreamProbe::<i32, i32>::from_elements(
     (1..=3).collect(),
-    vec![Box::new(MapStage::new(|a: i32| a)), Box::new(RecoverWithStage::new(|_| Some(RecoverSource::single(0))))],
+    vec![Arc::new(MapStage::new(|a: i32| a)), Arc::new(RecoverWithStage::new(|_| Some(RecoverSource::single(0))))],
   )
   .request(3)
   .expect_next_n(1..=3)
@@ -195,7 +202,7 @@ fn not_influence_stream_when_there_is_no_exceptions() {
 fn finish_stream_if_it_is_empty() {
   LinearStreamProbe::<i32, i32>::from_elements(
     Vec::new(),
-    vec![Box::new(MapStage::new(|a: i32| a)), Box::new(RecoverWithStage::new(|_| Some(RecoverSource::single(0))))],
+    vec![Arc::new(MapStage::new(|a: i32| a)), Arc::new(RecoverWithStage::new(|_| Some(RecoverSource::single(0))))],
   )
   .request(3)
   .expect_complete();
@@ -289,24 +296,28 @@ fn not_attempt_recovering_when_attempts_is_zero() {
   assert!(is::<TestException>(&probe.expect_error()));
 }
 
-fn one_then_boom() -> RecoverSource<i32> {
-  mapped_graph(vec![1, 2], 2, ex)
-}
-
 #[test]
 fn recover_infinitely_when_negative_minus_one_number_of_attempts_given() {
-  run_mapped(2, 2, ex, RecoverWithStage::with_retries(-1, |_| Some(one_then_boom())))
-    .request(5)
-    .expect_next_n([1, 1, 1, 1, 1])
-    .cancel(None);
+  let one_then_boom = mapped_graph(vec![1, 2], 2, ex);
+  let fallback = one_then_boom.clone();
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::from_source_stage(
+    &one_then_boom,
+    vec![Arc::new(RecoverWithStage::with_retries(-1, move |_| Some(fallback.clone())))],
+    &Attributes::none(),
+  );
+  probe.request(5).expect_next_n([1, 1, 1, 1, 1]).cancel(None);
 }
 
 #[test]
 fn recover_infinitely_when_negative_smaller_than_minus_one_number_of_attempts_given() {
-  run_mapped(2, 2, ex, RecoverWithStage::with_retries(-10, |_| Some(one_then_boom())))
-    .request(5)
-    .expect_next_n([1, 1, 1, 1, 1])
-    .cancel(None);
+  let one_then_boom = mapped_graph(vec![1, 2], 2, ex);
+  let fallback = one_then_boom.clone();
+  let (mut probe, _) = LinearStreamProbe::<i32, i32>::from_source_stage(
+    &one_then_boom,
+    vec![Arc::new(RecoverWithStage::with_retries(-10, move |_| Some(fallback.clone())))],
+    &Attributes::none(),
+  );
+  probe.request(5).expect_next_n([1, 1, 1, 1, 1]).cancel(None);
 }
 
 #[test]
@@ -320,8 +331,8 @@ fn fail_correctly_when_materialization_of_recover_source_fails() {
   });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     vec![Err(StreamError::from_error(TestException("trigger")))],
-    vec![Box::new(recover)],
-    Box::new(sink),
+    vec![Arc::new(recover)],
+    &sink,
     &Attributes::none(),
   );
   assert_eq!(*outcome.lock().unwrap(), Some(Err(String::from("fail!"))));

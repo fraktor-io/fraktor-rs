@@ -28,8 +28,9 @@ use super::{
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 /// Sends each upstream element to the first output with demand (`Balance`).
@@ -153,6 +154,7 @@ impl<T: Send + 'static> OutHandler for BalanceOutHandler<T> {
 
 impl<T: Send + 'static> GraphStage for Balance<T> {
   type Shape = UniformFanOutShape<T>;
+  type Mat = NotUsed;
 
   fn inlet_count(&self) -> usize {
     1
@@ -166,7 +168,12 @@ impl<T: Send + 'static> GraphStage for Balance<T> {
     UniformFanOutShape::new(Inlet::new(stage, 0), (0..self.output_ports).map(|port| Outlet::new(stage, port)).collect())
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let ports = JunctionConfigError::port_count(self.output_ports).unwrap_or(u32::MAX);
     let state = Arc::new(LockCell::new(BalanceState {
       demand: BalanceDemand::new(ports, self.wait_for_all_downstreams),
@@ -175,6 +182,7 @@ impl<T: Send + 'static> GraphStage for Balance<T> {
     }));
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("Balance");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(BalanceInHandler::<T> { state: state.clone(), _marker: PhantomData }));
     for index in 0..self.output_ports {
       logic.set_out_handler(
@@ -187,6 +195,6 @@ impl<T: Send + 'static> GraphStage for Balance<T> {
         }),
       );
     }
-    logic
+    Ok((logic, NotUsed))
   }
 }

@@ -27,16 +27,17 @@ use crate::kernel::{
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
   shape::OutletId,
-  stage::{OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, OutHandler, StageContext, StageLogic},
+  sync::Arc,
 };
 
-type SourceFactory = Box<dyn FnOnce() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send>;
+type SourceFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync>;
 
 /// Emits the bytes of a blocking byte source in chunks of at most `chunk_size` bytes.
+#[derive(Clone)]
 pub struct InputStreamSourceStage {
   factory: SourceFactory,
   chunk_size: usize,
-  io_result: IoResultFuture,
   attributes: Attributes,
 }
 
@@ -47,22 +48,12 @@ impl InputStreamSourceStage {
   /// Panics when `chunk_size` is zero (`chunkSize must be > 0`).
   #[must_use]
   pub fn new(
-    factory: impl FnOnce() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + 'static,
+    factory: impl Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync + 'static,
     chunk_size: usize,
   ) -> Self {
     assert!(chunk_size > 0, "chunkSize must be > 0 (was {chunk_size})");
-    Self {
-      factory: Box::new(factory),
-      chunk_size,
-      io_result: IoResultFuture::new(),
-      attributes: Attributes::name("inputStreamSource"),
-    }
-  }
-
-  /// The materialized value: the bytes read.
-  #[must_use]
-  pub fn io_result(&self) -> IoResultFuture {
-    self.io_result.clone()
+    let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync> = Box::new(factory);
+    Self { factory: Arc::from(boxed), chunk_size, attributes: Attributes::name("inputStreamSource") }
   }
 }
 
@@ -145,25 +136,32 @@ impl OutHandler for InputStreamSourceOutHandler {
 }
 
 impl SourceStage for InputStreamSourceStage {
-  fn create_logic(self: Box<Self>, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = IoResultFuture;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
+    let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       InputStreamSourceState {
         buffer: vec![0; self.chunk_size],
         read_bytes_total: 0,
         stream: None,
-        io_result: self.io_result.clone(),
+        io_result: io_result.clone(),
       },
       "InputStreamSource",
     );
     let mut logic = StageLogic::new(vec![], vec![out_conn]);
     logic.set_label("inputStreamSource");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
-    let factory = self.factory;
+    let factory = self.factory.clone();
     let start = state.clone();
     logic.set_pre_start(move |cx| {
       start.run(|state| {
-        match StreamError::catching(factory).and_then(|opened| opened) {
+        match StreamError::catching(|| factory()).and_then(|opened| opened) {
           | Ok(stream) => state.stream = Some(stream),
           | Err(error) => {
             state
@@ -190,6 +188,6 @@ impl SourceStage for InputStreamSourceStage {
       })
     });
     logic.set_out_handler(0, Box::new(InputStreamSourceOutHandler { state }));
-    logic
+    Ok((logic, io_result))
   }
 }

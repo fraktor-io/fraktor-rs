@@ -14,50 +14,38 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sink collecting every element inside a `GraphDsl` (`Sink.seq`, #1891).
+//! Reusable sink collecting every element inside a `GraphDsl` (`Sink.seq`).
 
-use std::sync::{Arc, Mutex};
+use std::marker::PhantomData;
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{GraphStage, Inlet},
   shape::InletId,
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 
-/// Sink stage that pulls continuously and records the elements and the terminal signal.
-///
-/// Clones share the recorded state, so keep a clone to read it after adding the sink.
+use super::GraphSeqResult;
+
+/// Reusable sink stage blueprint that materializes a fresh [`GraphSeqResult`] on every
+/// materialization (`Sink.seq`).
 pub struct GraphSeqSink<T> {
-  elements: Arc<Mutex<Vec<T>>>,
-  terminal: Arc<Mutex<Option<Result<(), String>>>>,
-}
-
-impl<T> GraphSeqSink<T> {
-  /// Creates an empty collecting sink.
-  #[must_use]
-  pub fn new() -> Self {
-    Self { elements: Arc::new(Mutex::new(Vec::new())), terminal: Arc::new(Mutex::new(None)) }
-  }
-
-  /// Returns the terminal signal: `Some(Ok(()))` on completion, `Some(Err(message))` on failure.
-  #[must_use]
-  pub fn terminal(&self) -> Option<Result<(), String>> {
-    self.terminal.lock().unwrap_or_else(|e| e.into_inner()).clone()
-  }
-}
-
-impl<T: Clone> GraphSeqSink<T> {
-  /// Returns the elements received so far.
-  #[must_use]
-  pub fn elements(&self) -> Vec<T> {
-    self.elements.lock().unwrap_or_else(|e| e.into_inner()).clone()
-  }
+  _element: PhantomData<fn() -> T>,
 }
 
 impl<T> Clone for GraphSeqSink<T> {
   fn clone(&self) -> Self {
-    Self { elements: self.elements.clone(), terminal: self.terminal.clone() }
+    *self
+  }
+}
+
+impl<T> Copy for GraphSeqSink<T> {}
+
+impl<T> GraphSeqSink<T> {
+  /// Creates a reusable collecting sink blueprint.
+  #[must_use]
+  pub const fn new() -> Self {
+    Self { _element: PhantomData }
   }
 }
 
@@ -68,25 +56,25 @@ impl<T> Default for GraphSeqSink<T> {
 }
 
 struct SeqSinkIn<T> {
-  sink: GraphSeqSink<T>,
+  result: GraphSeqResult<T>,
 }
 
 impl<T: Send + 'static> InHandler for SeqSinkIn<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let inlet = InletId::new(0);
     let element: T = cx.grab(inlet)?;
-    self.sink.elements.lock().unwrap_or_else(|e| e.into_inner()).push(element);
+    self.result.push(element);
     cx.pull(inlet).map_err(|error| StreamError::from_message(format!("seq sink pull: {error:?}")))
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    *self.sink.terminal.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(()));
+    self.result.set_terminal(Ok(()));
     cx.complete_stage();
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    *self.sink.terminal.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(error.to_string()));
+    self.result.set_terminal(Err(error.to_string()));
     cx.fail_stage(error);
     Ok(())
   }
@@ -94,6 +82,7 @@ impl<T: Send + 'static> InHandler for SeqSinkIn<T> {
 
 impl<T: Send + 'static> GraphStage for GraphSeqSink<T> {
   type Shape = Inlet<T>;
+  type Mat = GraphSeqResult<T>;
 
   fn inlet_count(&self) -> usize {
     1
@@ -107,13 +96,20 @@ impl<T: Send + 'static> GraphStage for GraphSeqSink<T> {
     Inlet::new(stage, 0)
   }
 
-  fn create_logic(self, in_connections: Vec<usize>, _out_connections: Vec<usize>) -> StageLogic {
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let result = GraphSeqResult::new();
     let mut logic = StageLogic::new(in_connections, Vec::new());
     logic.set_label("SeqSink");
+    logic.set_cancellation_strategy(cx.inherited().effective_cancellation_strategy());
     logic.set_pre_start(|cx| {
       cx.pull(InletId::new(0)).map_err(|error| StreamError::from_message(format!("seq sink pull: {error:?}")))
     });
-    logic.set_in_handler(0, Box::new(SeqSinkIn { sink: self }));
-    logic
+    logic.set_in_handler(0, Box::new(SeqSinkIn { result: result.clone() }));
+    Ok((logic, result))
   }
 }

@@ -34,7 +34,7 @@ impl StreamConverters {
   /// Reads the stream `factory` opens, in chunks of 8192 bytes (`fromInputStream(in)`).
   #[must_use]
   pub fn from_input_stream<R: Read + Send + 'static>(
-    factory: impl FnOnce() -> io::Result<R> + Send + 'static,
+    factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
   ) -> InputStreamSourceStage {
     Self::from_input_stream_with(factory, DEFAULT_CHUNK_SIZE)
   }
@@ -42,7 +42,7 @@ impl StreamConverters {
   /// Reads the stream `factory` opens, in chunks of `chunk_size` bytes (`fromInputStream(in, chunkSize)`).
   #[must_use]
   pub fn from_input_stream_with<R: Read + Send + 'static>(
-    factory: impl FnOnce() -> io::Result<R> + Send + 'static,
+    factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
     chunk_size: usize,
   ) -> InputStreamSourceStage {
     InputStreamSourceStage::new(
@@ -58,7 +58,7 @@ impl StreamConverters {
   /// Writes to the stream `factory` opens (`fromOutputStream(out, autoFlush)`).
   #[must_use]
   pub fn from_output_stream<W: Write + Send + 'static>(
-    factory: impl FnOnce() -> io::Result<W> + Send + 'static,
+    factory: impl Fn() -> io::Result<W> + Send + Sync + 'static,
     auto_flush: bool,
   ) -> OutputStreamSinkStage {
     OutputStreamSinkStage::new(

@@ -26,9 +26,16 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
+  sync::Arc,
+  traversal::NotUsed,
 };
+
+type ExpanderFactory<In, Out> = Arc<dyn Fn() -> Box<dyn Expander<In, Out>> + Send + Sync>;
+type TryExtrapolatorFn<T, I, E> = Arc<dyn Fn(&T) -> Result<I, E> + Send + Sync>;
+type BoxedTryExtrapolatorFn<T, I, E> = Box<dyn Fn(&T) -> Result<I, E> + Send + Sync>;
+type InitialFactory<In> = Arc<dyn Fn() -> In + Send + Sync>;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -45,43 +52,65 @@ where
 /// The iterator of an element replaces the current one as soon as the element arrives; with
 /// [`extrapolate`](Self::extrapolate) the element itself is emitted first.
 pub struct ExpandStage<In, Out> {
-  expander: Box<dyn Expander<In, Out>>,
-  initial: Option<In>,
+  make_expander: ExpanderFactory<In, Out>,
+  make_initial: Option<InitialFactory<In>>,
   attributes: Attributes,
+}
+
+impl<In, Out> Clone for ExpandStage<In, Out> {
+  fn clone(&self) -> Self {
+    Self {
+      make_expander: self.make_expander.clone(),
+      make_initial: self.make_initial.clone(),
+      attributes: self.attributes.clone(),
+    }
+  }
 }
 
 impl<In: Send + 'static, Out: Send + 'static> ExpandStage<In, Out> {
   /// `expand(expander)`: a panic of `expander` or of its iterator is supervised.
   #[must_use]
-  pub fn new<I>(mut expander: impl FnMut(In) -> I + Send + 'static) -> Self
+  pub fn new<I>(expander: impl Fn(In) -> I + Send + Sync + 'static) -> Self
   where
-    I: IntoIterator<Item = Out>,
+    I: IntoIterator<Item = Out> + 'static,
     I::IntoIter: Send + 'static,
   {
-    let expander =
-      move |elem| StreamError::catching(|| Box::new(expander(elem).into_iter().map(Ok)) as ExpandIter<Out>);
-    Self::from_expander(Box::new(IteratorExpander::new(Box::new(expander))), None)
+    let expander: Arc<dyn Fn(In) -> I + Send + Sync> =
+      Arc::from(Box::new(expander) as Box<dyn Fn(In) -> I + Send + Sync>);
+    let factory: Box<dyn Fn() -> Box<dyn Expander<In, Out>> + Send + Sync> = Box::new(move || {
+      let expander = expander.clone();
+      let per_run =
+        move |elem| StreamError::catching(|| Box::new(expander(elem).into_iter().map(Ok)) as ExpandIter<Out>);
+      Box::new(IteratorExpander::new(Box::new(per_run)))
+    });
+    Self::from_factory(Arc::from(factory), None)
   }
 
   /// `try_expand(expander)`: an `Err` of `expander` or of its iterator is supervised like a
   /// thrown exception.
   #[must_use]
-  pub fn try_new<I, E>(mut expander: impl FnMut(In) -> Result<I, E> + Send + 'static) -> Self
+  pub fn try_new<I, E>(expander: impl Fn(In) -> Result<I, E> + Send + Sync + 'static) -> Self
   where
-    I: IntoIterator<Item = Result<Out, E>>,
+    I: IntoIterator<Item = Result<Out, E>> + 'static,
     I::IntoIter: Send + 'static,
     E: Error + Send + Sync + 'static,
   {
-    let expander = move |elem| match StreamError::catching(|| expander(elem).map(|iter| iter.into_iter())) {
-      | Ok(Ok(iter)) => Ok(Box::new(iter.map(caught)) as ExpandIter<Out>),
-      | Ok(Err(error)) => Err(StreamError::from_error(error)),
-      | Err(panic) => Err(panic),
-    };
-    Self::from_expander(Box::new(IteratorExpander::new(Box::new(expander))), None)
+    let expander: Arc<dyn Fn(In) -> Result<I, E> + Send + Sync> =
+      Arc::from(Box::new(expander) as Box<dyn Fn(In) -> Result<I, E> + Send + Sync>);
+    let factory: Box<dyn Fn() -> Box<dyn Expander<In, Out>> + Send + Sync> = Box::new(move || {
+      let expander = expander.clone();
+      let per_run = move |elem| match StreamError::catching(|| expander(elem).map(|iter| iter.into_iter())) {
+        | Ok(Ok(iter)) => Ok(Box::new(iter.map(caught)) as ExpandIter<Out>),
+        | Ok(Err(error)) => Err(StreamError::from_error(error)),
+        | Err(panic) => Err(panic),
+      };
+      Box::new(IteratorExpander::new(Box::new(per_run)))
+    });
+    Self::from_factory(Arc::from(factory), None)
   }
 
-  fn from_expander(expander: Box<dyn Expander<In, Out>>, initial: Option<In>) -> Self {
-    Self { expander, initial, attributes: Attributes::none() }
+  fn from_factory(make_expander: ExpanderFactory<In, Out>, make_initial: Option<InitialFactory<In>>) -> Self {
+    Self { make_expander, make_initial, attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this operator.
@@ -92,36 +121,55 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandStage<In, Out> {
   }
 }
 
-impl<T: Clone + Send + 'static> ExpandStage<T, T> {
+impl<T: Clone + Send + Sync + 'static> ExpandStage<T, T> {
   /// `extrapolate(extrapolator, initial)`: emits each element, then `extrapolator(element)` while
   /// upstream is slower; `initial` is treated as an element prepended to upstream.
   #[must_use]
-  pub fn extrapolate<I>(mut extrapolator: impl FnMut(&T) -> I + Send + 'static, initial: Option<T>) -> Self
+  pub fn extrapolate<I>(extrapolator: impl Fn(&T) -> I + Send + Sync + 'static, initial: Option<T>) -> Self
   where
-    I: IntoIterator<Item = T>,
+    I: IntoIterator<Item = T> + 'static,
     I::IntoIter: Send + 'static,
   {
-    let extrapolator = move |elem: &T| Ok(Box::new(extrapolator(elem).into_iter().map(Ok)) as ExpandIter<T>);
-    Self::from_expander(Box::new(ExtrapolationExpander::new(Box::new(extrapolator))), initial)
+    let extrapolator: Arc<dyn Fn(&T) -> I + Send + Sync> =
+      Arc::from(Box::new(extrapolator) as Box<dyn Fn(&T) -> I + Send + Sync>);
+    let factory: Box<dyn Fn() -> Box<dyn Expander<T, T>> + Send + Sync> = Box::new(move || {
+      let extrapolator = extrapolator.clone();
+      let per_run = move |elem: &T| Ok(Box::new(extrapolator(elem).into_iter().map(Ok)) as ExpandIter<T>);
+      Box::new(ExtrapolationExpander::new(Box::new(per_run)))
+    });
+    let make_initial = initial.map(|val| {
+      let f: Box<dyn Fn() -> T + Send + Sync> = Box::new(move || val.clone());
+      Arc::from(f)
+    });
+    Self::from_factory(Arc::from(factory), make_initial)
   }
 
   /// `try_extrapolate(extrapolator, initial)`: an `Err` of `extrapolator` or of its iterator is
   /// supervised like a thrown exception.
   #[must_use]
   pub fn try_extrapolate<I, E>(
-    mut extrapolator: impl FnMut(&T) -> Result<I, E> + Send + 'static,
+    extrapolator: impl Fn(&T) -> Result<I, E> + Send + Sync + 'static,
     initial: Option<T>,
   ) -> Self
   where
-    I: IntoIterator<Item = Result<T, E>>,
+    I: IntoIterator<Item = Result<T, E>> + 'static,
     I::IntoIter: Send + 'static,
     E: Error + Send + Sync + 'static,
   {
-    let extrapolator = move |elem: &T| match extrapolator(elem) {
-      | Ok(iter) => Ok(Box::new(iter.into_iter().map(caught)) as ExpandIter<T>),
-      | Err(error) => Err(StreamError::from_error(error)),
-    };
-    Self::from_expander(Box::new(ExtrapolationExpander::new(Box::new(extrapolator))), initial)
+    let extrapolator: TryExtrapolatorFn<T, I, E> = Arc::from(Box::new(extrapolator) as BoxedTryExtrapolatorFn<T, I, E>);
+    let factory: Box<dyn Fn() -> Box<dyn Expander<T, T>> + Send + Sync> = Box::new(move || {
+      let extrapolator = extrapolator.clone();
+      let per_run = move |elem: &T| match extrapolator(elem) {
+        | Ok(iter) => Ok(Box::new(iter.into_iter().map(caught)) as ExpandIter<T>),
+        | Err(error) => Err(StreamError::from_error(error)),
+      };
+      Box::new(ExtrapolationExpander::new(Box::new(per_run)))
+    });
+    let make_initial = initial.map(|val| {
+      let f: Box<dyn Fn() -> T + Send + Sync> = Box::new(move || val.clone());
+      Arc::from(f)
+    });
+    Self::from_factory(Arc::from(factory), make_initial)
   }
 }
 
@@ -270,11 +318,18 @@ impl<In: Send + 'static, Out: Send + 'static> OutHandler for ExpandOutHandler<In
 }
 
 impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out> {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
     let core = SharedCore::new(
-      ExpandCore { expander: self.expander, decider: decider.clone(), peeked: None, expanded: false },
+      ExpandCore { expander: (self.make_expander)(), decider: decider.clone(), peeked: None, expanded: false },
       "expand",
     );
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
@@ -282,12 +337,12 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out>
     logic.set_supervision_decider(decider);
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     let start = core.clone();
-    match self.initial {
+    match self.make_initial.as_ref().map(|make| StreamError::catching(|| make())).transpose()? {
       | Some(initial) => logic.set_pre_start(move |cx| start.run(|core| core.accept(cx, initial))),
       | None => logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol)),
     }
     logic.set_in_handler(0, Box::new(ExpandInHandler { core: core.clone() }));
     logic.set_out_handler(0, Box::new(ExpandOutHandler { core }));
-    logic
+    Ok((logic, NotUsed))
   }
 }

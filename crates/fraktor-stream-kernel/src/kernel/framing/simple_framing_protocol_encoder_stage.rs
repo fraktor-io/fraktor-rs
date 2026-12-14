@@ -26,10 +26,12 @@ use crate::kernel::{
   error::StreamError,
   operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 /// Prefixes each message with its length as a 4-byte big-endian header.
+#[derive(Clone)]
 pub struct SimpleFramingProtocolEncoderStage {
   maximum_message_length: i64,
   attributes: Attributes,
@@ -70,13 +72,20 @@ impl TypedFlowStage for SimpleFramingProtocolEncoderStage {
 }
 
 impl FlowStage for SimpleFramingProtocolEncoderStage {
-  fn create_logic(self: Box<Self>, in_conn: usize, out_conn: usize, inherited: &Attributes) -> StageLogic {
-    let effective = inherited.and(&self.attributes);
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("SimpleFramingProtocolEncoder");
     logic.set_cancellation_strategy(effective.effective_cancellation_strategy());
     logic.set_in_handler(0, Box::new(EncoderInHandler { maximum_message_length: self.maximum_message_length }));
     logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
-    logic
+    Ok((logic, NotUsed))
   }
 }

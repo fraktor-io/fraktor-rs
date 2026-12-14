@@ -69,11 +69,11 @@ fn shutdown_aborts_active_stream_boundary_and_rejects_new_sources() {
   assert_eq!(derived.attributes().subscription_timeout_mode(), SubscriptionTimeoutMode::Warn);
   assert_eq!(derived.attributes().subscription_timeout_millis(), 123);
 
-  let probe = Source::single(42).run_with(TestSink::probe(), &mat);
+  let probe = Source::single(42).run_with(&TestSink::probe(), &mat);
   probe.expect_subscription();
   let ext_boundary = ActorOutputBoundary::new();
   ext_boundary.offer_upstream(77);
-  let ext_probe = Source::from_publisher(ext_boundary).run_with(TestSink::probe(), &mat);
+  let ext_probe = Source::from_publisher(ext_boundary).run_with(&TestSink::probe(), &mat);
   ext_probe.expect_subscription();
   assert_eq!(mat.retained_count(), 2);
 
@@ -89,7 +89,7 @@ fn shutdown_aborts_active_stream_boundary_and_rejects_new_sources() {
     | _ => panic!("expected AbruptTerminationError for from_publisher"),
   }
 
-  let late_probe = Source::single(99).run_with(TestSink::probe(), &mat);
+  let late_probe = Source::single(99).run_with(&TestSink::probe(), &mat);
   late_probe.expect_subscription();
   assert_eq!(mat.retained_count(), 0);
   match late_probe.expect_event() {

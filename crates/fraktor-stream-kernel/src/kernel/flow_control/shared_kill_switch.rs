@@ -16,10 +16,10 @@
 
 //! A kill switch shared by any number of flows (`SharedKillSwitch`, `KillSwitch.scala:257-321`).
 
-use alloc::{format, string::String};
+use alloc::string::String;
 use core::fmt;
 
-use super::{KillSwitch, KillSwitchFlow, TerminationSignal};
+use super::{KillSwitch, SharedKillSwitchFlow, TerminationSignal};
 use crate::kernel::{error::StreamError, sync::Arc};
 
 /// Ends every flow it handed out with [`flow`](Self::flow), including flows materialized
@@ -41,11 +41,15 @@ impl SharedKillSwitch {
     &self.name
   }
 
-  /// Returns a flow controlled by this switch; its materialized value is this switch
+  /// Returns a reusable flow controlled by this switch; its materialized value is this switch
   /// (`flow`, `KillSwitch.scala:286-288`).
   #[must_use]
-  pub fn flow<T: Send + 'static>(&self) -> KillSwitchFlow<T> {
-    KillSwitchFlow::new(self.signal.clone(), format!("SharedKillSwitchFlow(switch: {})", self.name))
+  pub fn flow<T: Send + 'static>(&self) -> SharedKillSwitchFlow<T> {
+    SharedKillSwitchFlow::new(self.clone())
+  }
+
+  pub(crate) fn signal_arc(&self) -> Arc<TerminationSignal> {
+    self.signal.clone()
   }
 
   /// Returns the signal shared with the flows.

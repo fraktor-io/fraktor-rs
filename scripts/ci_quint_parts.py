@@ -29,7 +29,8 @@ import sys
 # Each part is (name, timeout in minutes, shards). With two specs shards, one
 # took 974 s on fraktor (#2541). A third shard reduces each job's simulation
 # share. scripts/quint_fixture_checks.py splits fixtures into three shards (#2691).
-PARTS = (("specs", 20, 3), ("mbt", 15, 1), ("fixtures", 25, 3), ("mutants", 5, 1))
+# scripts/quint_mbt_checks.py splits mbt into three shards (#127, #168).
+PARTS = (("specs", 20, 3), ("mbt", 15, 3), ("fixtures", 25, 3), ("mutants", 5, 1))
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"

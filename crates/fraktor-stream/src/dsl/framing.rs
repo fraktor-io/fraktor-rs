@@ -16,26 +16,33 @@
 
 //! `scaladsl.Framing` (`Framing.scala:30-142`).
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string::ByteString};
 use fraktor_stream_kernel::kernel::{
   framing::{DelimiterFramingStage, LengthFieldFramingStage, SimpleFramingProtocolEncoderStage},
   graph_ops::{BidiFlow, GraphFlow},
   operators::{FlowStage, MapStage},
+  traversal::NotUsed,
 };
 
 fn strip_length_header(frame: ByteString) -> ByteString {
   frame.drop(4)
 }
 
-/// Byte framing operators, each a `Flow[ByteString, ByteString]`.
+/// Reusable byte framing operators, each a `Flow[ByteString, ByteString]`.
 pub struct Framing;
 
 impl Framing {
   /// Splits on `delimiter`, failing on frames longer than `maximum_frame_length`
   /// (`Framing.delimiter`).
   #[must_use]
-  pub fn delimiter(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Box<dyn FlowStage> {
-    Box::new(DelimiterFramingStage::new(delimiter, maximum_frame_length, allow_truncation))
+  pub fn delimiter(
+    delimiter: ByteString,
+    maximum_frame_length: i32,
+    allow_truncation: bool,
+  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(DelimiterFramingStage::new(delimiter, maximum_frame_length, allow_truncation))
   }
 
   /// Splits on a length field of `field_length` bytes at `field_offset` (`Framing.lengthField`).
@@ -45,8 +52,8 @@ impl Framing {
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
-  ) -> Box<dyn FlowStage> {
-    Box::new(LengthFieldFramingStage::new(field_length, field_offset, maximum_frame_length, byte_order))
+  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(LengthFieldFramingStage::new(field_length, field_offset, maximum_frame_length, byte_order))
   }
 
   /// As [`Self::length_field`], with the frame size computed by `compute_frame_size`.
@@ -56,9 +63,9 @@ impl Framing {
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
-    compute_frame_size: impl FnMut(&[u8], i32) -> i32 + Send + 'static,
-  ) -> Box<dyn FlowStage> {
-    Box::new(LengthFieldFramingStage::with_compute_frame_size(
+    compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static,
+  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(LengthFieldFramingStage::with_compute_frame_size(
       field_length,
       field_offset,
       maximum_frame_length,
@@ -69,22 +76,22 @@ impl Framing {
 
   /// Prefixes each message with a 4-byte big-endian length (`simpleFramingProtocolEncoder`).
   #[must_use]
-  pub fn simple_framing_protocol_encoder(maximum_message_length: i32) -> Box<dyn FlowStage> {
-    Box::new(SimpleFramingProtocolEncoderStage::new(i64::from(maximum_message_length)))
+  pub fn simple_framing_protocol_encoder(maximum_message_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
+    Arc::new(SimpleFramingProtocolEncoderStage::new(i64::from(maximum_message_length)))
   }
 
   /// Decodes messages framed by the encoder: `lengthField(4, 0, max + 4, BIG_ENDIAN)` then
   /// `map(_.drop(4))` (`simpleFramingProtocolDecoder`).
   #[must_use]
-  pub fn simple_framing_protocol_decoder(maximum_message_length: i32) -> Vec<Box<dyn FlowStage>> {
-    vec![Box::new(Self::decoding_length_field(maximum_message_length)), Box::new(MapStage::new(strip_length_header))]
+  pub fn simple_framing_protocol_decoder(maximum_message_length: i32) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
+    vec![Arc::new(Self::decoding_length_field(maximum_message_length)), Arc::new(MapStage::new(strip_length_header))]
   }
 
   /// Encodes outgoing messages and decodes the incoming length-prefixed byte stream.
   #[must_use]
   pub fn simple_framing_protocol(
     maximum_message_length: i32,
-  ) -> BidiFlow<ByteString, ByteString, ByteString, ByteString, ()> {
+  ) -> BidiFlow<ByteString, ByteString, ByteString, ByteString, NotUsed> {
     let encoder = GraphFlow::from_flow_stage(SimpleFramingProtocolEncoderStage::new(i64::from(maximum_message_length)));
     let decoder = GraphFlow::from_flow_stage(Self::decoding_length_field(maximum_message_length))
       .via(GraphFlow::from_fn(strip_length_header));

@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::{Concat, GraphDsl, Inlet, Outlet},
+  stage::MaterializationEnv,
 };
 use fraktor_stream_testkit::testkit::{
   GraphInterpreterSpecKit, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher,
@@ -71,8 +72,8 @@ fn work_in_the_happy_case() {
   b.connect(concat1.outlet(), concat2.in_port(0)).unwrap();
   b.connect(five_to_ten, concat2.in_port(1)).unwrap();
   b.connect(concat2.outlet(), probe).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   let mut events = Vec::new();
   for _ in 1..=10 {
     kit.request_downstream(probe.stage(), LIMIT);
@@ -169,8 +170,8 @@ fn correctly_handle_async_errors_in_secondary_upstream() {
   b.connect(first, concat.0).unwrap();
   b.connect(promise, concat.1).unwrap();
   b.connect(concat.2, subscriber).unwrap();
-  let (stages, connections) = b.build_parts().unwrap();
-  let mut kit = GraphInterpreterSpecKit::new(stages, connections, log);
+  let (interpreter, _) = b.build_closed().unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  let mut kit = GraphInterpreterSpecKit::from_interpreter(interpreter, log);
   let mut events = Vec::new();
   for _ in 0..4 {
     kit.request_downstream(subscriber.stage(), LIMIT);

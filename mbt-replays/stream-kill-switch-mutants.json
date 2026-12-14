@@ -10,7 +10,8 @@
     "crates/fraktor-stream-kernel/tests/kill_switch_abort_completes_traces.json",
     "crates/fraktor-stream-kernel/tests/kill_switch_snapshot_misses_listener_traces.json",
     "crates/fraktor-stream-kernel/tests/kill_switch_keep_dropped_notification_traces.json",
-    "crates/fraktor-stream-kernel/tests/kill_switch_keep_unstarted_listener_traces.json"
+    "crates/fraktor-stream-kernel/tests/kill_switch_keep_unstarted_listener_traces.json",
+    "crates/fraktor-stream-kernel/tests/kill_switch_start_unstarted_ignores_signal_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",

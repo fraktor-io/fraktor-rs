@@ -22,6 +22,8 @@
 
 extern crate fraktor_actor;
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -57,7 +59,7 @@ fn continue_parsing_with_multistep_parsing_logic_if_step_does_not_produce_elemen
   let run = |data: Vec<ByteString>| -> ByteString {
     let parts = LinearStreamProbe::<ByteString, ByteString>::from_elements(
       data,
-      vec![Box::new(ByteStringParserStage::new(ReadHeader))],
+      vec![Arc::new(ByteStringParserStage::new(|| ReadHeader))],
     )
     .run_to_seq()
     .unwrap();
@@ -88,7 +90,7 @@ impl ParseStep<i32> for State2 {
 fn do_not_spin_when_logic_is_flawed() {
   let error = LinearStreamProbe::<ByteString, i32>::from_elements(
     vec![ByteString::from_string("abc")],
-    vec![Box::new(ByteStringParserStage::new(State1).with_recursion_limit(10))],
+    vec![Arc::new(ByteStringParserStage::new(|| State1).with_recursion_limit(10))],
   )
   .run_to_seq()
   .expect_err("the parser spins");
@@ -111,7 +113,7 @@ impl ParseStep<ByteString> for TakeAll {
 #[test]
 fn complete_eagerly() {
   let mut probe = LinearStreamProbe::<ByteString, ByteString>::manual(
-    vec![Box::new(ByteStringParserStage::new(TakeAll))],
+    vec![Arc::new(ByteStringParserStage::new(|| TakeAll))],
     &Attributes::none(),
   );
   probe.request(1).expect_request();
@@ -130,7 +132,7 @@ impl ParseStep<ByteString> for TakeFive {
 #[test]
 fn fail_eagerly_on_truncation() {
   let mut probe = LinearStreamProbe::<ByteString, ByteString>::manual(
-    vec![Box::new(ByteStringParserStage::new(TakeFive))],
+    vec![Arc::new(ByteStringParserStage::new(|| TakeFive))],
     &Attributes::none(),
   );
   probe.request(1).expect_request();

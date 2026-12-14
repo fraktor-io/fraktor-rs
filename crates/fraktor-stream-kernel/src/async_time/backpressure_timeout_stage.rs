@@ -82,6 +82,7 @@ impl TimerHandler for BackpressureTimer {
 
 /// Fails the stream when downstream signals no demand for `timeout` after an element was
 /// pushed or the stage started (`backpressureTimeout`).
+#[derive(Clone, Copy)]
 pub struct BackpressureTimeoutStage {
   timeout: Duration,
 }
@@ -97,7 +98,7 @@ impl BackpressureTimeoutStage {
   /// `registry`.
   #[must_use]
   pub fn build_stage_logic(
-    self,
+    &self,
     stage_id: usize,
     in_conn: usize,
     out_conn: usize,
