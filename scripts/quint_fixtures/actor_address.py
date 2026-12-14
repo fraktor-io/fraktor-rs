@@ -5,7 +5,7 @@ from quint_fixtures import Fixture, Mutant
 FIXTURE = Fixture(
     spec="crates/fraktor-actor/specs/actor_address.qnt",
     out="crates/fraktor-actor-kernel/src/kernel/actor/address/actor_address_traces.json",
-    runs=("constructionsTest", "comparisonsTest", "authorityTest"),
+    runs=("constructionsTest", "comparisonsTest", "authorityTest", "actorPathUidTest"),
     fields=("observed",),
     mutants=(
         Mutant(
@@ -37,6 +37,17 @@ FIXTURE = Fixture(
             (('"𐀀" -> 9, "" -> 10', '"𐀀" -> 10, "" -> 9'),),
             runs=("utf16BeforeBmpTest",),
             violates=("orderingMatches", "compareAddresses"),
+        ),
+        Mutant(
+            "discard_path_uid_fragment",
+            (
+                (
+                    "    val parsed = if (c.hasFragment) parseUidBytes(c.fragmentBytes) else { valid: true, uid: 0 }",
+                    "    val parsed = { valid: true, uid: 0 }",
+                ),
+            ),
+            runs=("nonNumericUidTest",),
+            violates=("pathMatches", "parseActorPath"),
         ),
     ),
 )

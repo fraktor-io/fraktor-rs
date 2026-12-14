@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pekko v2.0.0 Address.scala:38-116,122-145,186-211; AddressSpec.scala:26-35;
-// AddressTest.java:23-27; ActorPathSpec.scala:41-48,195-221.
+// AddressTest.java:23-27; ActorPathSpec.scala:41-48,195-221;
+// ActorPath.scala:73-76,318-320; ActorCell.scala:399-403.
 // Rust's Ord distinguishes missing host or port from an empty host or zero
 // port, so compare-equal implies Eq. The URI cases pair raw inputs with
 // lexed authorities and expected addresses. Rust ports are bounded by u16.
+// ActorPath::from_string parses `#uid` fragments as signed 32-bit integers.
 module actor_address {
   type Address = { protocol: str, system: str, host: List[str], port: List[int] }
   type Inspection = {
@@ -15,12 +17,18 @@ module actor_address {
   type UriCase = {
     input: List[str], authority: List[Authority], expected: List[Address], actorPath: bool
   }
+  type PathUidResult = { valid: bool, uid: int }
+  type PathCase = {
+    uri: str, baseUri: str, hasFragment: bool, fragmentBytes: List[int],
+    expectedValid: bool, expectedUid: int, expectedSerialization: str
+  }
   type Observation =
     | Idle
     | Inspected({ name: str, creation: str, input: Address, address: Address,
         local: bool, global: bool, invalidHost: bool, uri: str, hostPort: str })
     | Compared({ name: str, left: Address, right: Address, order: int, equal: bool })
     | Parsed({ name: str, input: List[str], address: List[Address], actorPath: bool })
+    | ParsedPath({ name: str, uri: str, valid: bool, uid: int, serialization: str })
 
   var observed: Observation
 
@@ -158,6 +166,110 @@ module actor_address {
     else if (a.userInfo.length() == 0) List(local(a.scheme, a.host))
     else List(remote(a.scheme, a.userInfo[0], a.host, a.port[0]))
 
+  pure val bmpDecimalDigitZeros = List(
+    48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302,
+    3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784,
+    6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600,
+    44016, 65296
+  )
+
+  pure def bmpDecimalDigit(cp: int): int =
+    bmpDecimalDigitZeros.foldl(-1, (found, base) =>
+      if (found >= 0) found
+      else if (cp >= base and cp <= base + 9) cp - base
+      else -1)
+
+  pure def applyUidDigit(acc: int, digit: int, limit: int): { valid: bool, acc: int, mode: int, b0: int, b1: int } = {
+    val nextAcc = acc * 10 + digit
+    if (digit < 0 or nextAcc > limit) { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+    else { valid: true, acc: nextAcc, mode: 0, b0: 0, b1: 0 }
+  }
+
+  // Signed 32-bit decimal UID parser mirroring ActorCell.splitNameAndUid
+  // (ASCII +/- sign + Unicode BMP Nd decimal digits).
+  pure def parseUidBytes(bytes: List[int]): PathUidResult =
+    if (bytes.length() == 0) { valid: false, uid: 0 }
+    else {
+      val first = bytes[0]
+      val negative = (first == 45)
+      val hasSign = (first == 45 or first == 43)
+      val digits = if (hasSign) bytes.slice(1, bytes.length()) else bytes
+      val limit = if (negative) 2147483648 else 2147483647
+      if (digits.length() == 0) { valid: false, uid: 0 }
+      else {
+        val folded = digits.foldl({ valid: true, acc: 0, mode: 0, b0: 0, b1: 0 }, (st, b) =>
+          if (not(st.valid)) st
+          else if (st.mode == 0) {
+            if (b >= 48 and b <= 57) applyUidDigit(st.acc, b - 48, limit)
+            else if (b >= 194 and b <= 223) { ...st, mode: 1, b0: b }
+            else if (b >= 224 and b <= 239) { ...st, mode: 2, b0: b }
+            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else if (st.mode == 1) {
+            if (b >= 128 and b <= 191) {
+              val cp = (st.b0 - 192) * 64 + (b - 128)
+              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
+            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else if (st.mode == 2) {
+            val okB1 = if (st.b0 == 224) (b >= 160 and b <= 191) else (b >= 128 and b <= 191)
+            if (okB1) { ...st, mode: 3, b1: b }
+            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          } else {
+            if (b >= 128 and b <= 191) {
+              val cp = (st.b0 - 224) * 4096 + (st.b1 - 128) * 64 + (b - 128)
+              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
+            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+          })
+        if (not(folded.valid) or folded.mode != 0) { valid: false, uid: 0 }
+        else { valid: true, uid: if (negative) 0 - folded.acc else folded.acc }
+      }
+    }
+
+  pure def pathCase(uri: str, baseUri: str, hasFragment: bool, fragmentBytes: List[int],
+      expectedValid: bool, expectedUid: int, expectedSerialization: str): PathCase =
+    { uri: uri, baseUri: baseUri, hasFragment: hasFragment, fragmentBytes: fragmentBytes,
+      expectedValid: expectedValid, expectedUid: expectedUid,
+      expectedSerialization: expectedSerialization }
+
+  pure val pathCases = Map(
+    "nonNumericF" -> pathCase("pekko://system@host:2552/user/a#f",
+      "pekko://system@host:2552/user/a", true, List(102), false, 0, ""),
+    "queryNonNumericF" -> pathCase("pekko://system@host:2552/user/a?x#f",
+      "pekko://system@host:2552/user/a", true, List(102), false, 0, ""),
+    "nonNumericX" -> pathCase("pekko://system@host:2552/user/a#x",
+      "pekko://system@host:2552/user/a", true, List(120), false, 0, ""),
+    "emptyFragment" -> pathCase("pekko://system@host:2552/user/a#",
+      "pekko://system@host:2552/user/a", true, List(), false, 0, ""),
+    "bareMinus" -> pathCase("pekko://system@host:2552/user/a#-",
+      "pekko://system@host:2552/user/a", true, List(45), false, 0, ""),
+    "overflowMax" -> pathCase("pekko://system@host:2552/user/a#2147483648",
+      "pekko://system@host:2552/user/a", true, List(50, 49, 52, 55, 52, 56, 51, 54, 52, 56), false, 0, ""),
+    "numericPositive" -> pathCase("pekko://system@host:2552/user/a#1",
+      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1"),
+    "numericNegative" -> pathCase("pekko://system@host:2552/user/a#-42",
+      "pekko://system@host:2552/user/a", true, List(45, 52, 50), true, -42, "pekko://system@host:2552/user/a#-42"),
+    "numericZero" -> pathCase("pekko://system@host:2552/user/a#0",
+      "pekko://system@host:2552/user/a", true, List(48), true, 0, "pekko://system@host:2552/user/a"),
+    "numericMinI32" -> pathCase("pekko://system@host:2552/user/a#-2147483648",
+      "pekko://system@host:2552/user/a", true, List(45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56),
+      true, -2147483648, "pekko://system@host:2552/user/a#-2147483648"),
+    "queryNumeric" -> pathCase("pekko://system@host:2552/user/a?x#1",
+      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1"),
+    "arabicIndicOne" -> pathCase("pekko://system@host:2552/user/a#١",
+      "pekko://system@host:2552/user/a", true, List(217, 161), true, 1, "pekko://system@host:2552/user/a#1"),
+    "fullwidthNegative" -> pathCase("pekko://system@host:2552/user/a#-４２",
+      "pekko://system@host:2552/user/a", true, List(45, 239, 188, 148, 239, 188, 146), true, -42,
+      "pekko://system@host:2552/user/a#-42"),
+    "supplementaryDigit" -> pathCase("pekko://system@host:2552/user/a#𝟏",
+      "pekko://system@host:2552/user/a", true, List(240, 157, 159, 143), false, 0, ""),
+    "plainPath" -> pathCase("pekko://system@host:2552/user/a",
+      "pekko://system@host:2552/user/a", false, List(), true, 0, "pekko://system@host:2552/user/a")
+  )
+
+  pure def renderSerialization(c: PathCase, parsed: PathUidResult): str =
+    if (not(parsed.valid)) ""
+    else if (parsed.uid == 0) c.baseUri
+    else c.expectedSerialization
+
   action init = observed' = Idle
 
   action inspect(name: str): bool = {
@@ -180,13 +292,27 @@ module actor_address {
     observed' = Parsed({ name: name, input: c.input, address: address, actorPath: c.actorPath })
   }
 
+  action parseActorPath(name: str): bool = {
+    val c = pathCases.get(name)
+    val parsed = if (c.hasFragment) parseUidBytes(c.fragmentBytes) else { valid: true, uid: 0 }
+    observed' = ParsedPath({
+      name: name,
+      uri: c.uri,
+      valid: parsed.valid,
+      uid: parsed.uid,
+      serialization: renderSerialization(c, parsed)
+    })
+  }
+
   action step = any {
     nondet name = inspections.keys().oneOf()
     inspect(name),
     nondet name = pairs.keys().oneOf()
     compareAddresses(name),
     nondet name = uris.keys().oneOf()
-    parseAddress(name)
+    parseAddress(name),
+    nondet name = pathCases.keys().oneOf()
+    parseActorPath(name)
   }
 
   val inspectionMatches = match observed {
@@ -211,7 +337,16 @@ module actor_address {
     | _ => true
   }
 
-  val invariant = all { inspectionMatches, orderingMatches, parseMatches }
+  val pathMatches = match observed {
+    | ParsedPath(r) => all {
+        r.valid == pathCases.get(r.name).expectedValid,
+        r.uid == pathCases.get(r.name).expectedUid,
+        r.serialization == pathCases.get(r.name).expectedSerialization
+      }
+    | _ => true
+  }
+
+  val invariant = all { inspectionMatches, orderingMatches, parseMatches, pathMatches }
 
   run constructionsTest = init
     .then(inspect("local")).expect(invariant)
@@ -262,8 +397,29 @@ module actor_address {
     .then(parseAddress("nonHexEscape")).expect(invariant)
     .then(parseAddress("escapedHost")).expect(invariant)
 
+  run actorPathUidTest = init
+    .then(parseActorPath("nonNumericF")).expect(invariant)
+    .then(parseActorPath("queryNonNumericF")).expect(invariant)
+    .then(parseActorPath("nonNumericX")).expect(invariant)
+    .then(parseActorPath("emptyFragment")).expect(invariant)
+    .then(parseActorPath("bareMinus")).expect(invariant)
+    .then(parseActorPath("overflowMax")).expect(invariant)
+    .then(parseActorPath("numericPositive")).expect(invariant)
+    .then(parseActorPath("numericNegative")).expect(invariant)
+    .then(parseActorPath("numericZero")).expect(invariant)
+    .then(parseActorPath("numericMinI32")).expect(invariant)
+    .then(parseActorPath("queryNumeric")).expect(invariant)
+    .then(parseActorPath("arabicIndicOne")).expect(invariant)
+    .then(parseActorPath("fullwidthNegative")).expect(invariant)
+    .then(parseActorPath("supplementaryDigit")).expect(invariant)
+    .then(parseActorPath("plainPath")).expect(invariant)
+
   run hostWithFinalDotTest = init.then(parseAddress("hostWithFinalDot")).expect(parseMatches)
   run encodedUserTest = init.then(parseAddress("encodedUser")).expect(parseMatches)
   run portWithoutUserTest = init.then(parseAddress("missingUser")).expect(parseMatches)
   run utf16BeforeBmpTest = init.then(compareAddresses("unicode")).expect(orderingMatches)
+  run nonNumericUidTest = init
+    .then(parseActorPath("nonNumericF")).expect(pathMatches)
+    .then(parseActorPath("queryNonNumericF")).expect(pathMatches)
+    .then(parseActorPath("nonNumericX")).expect(pathMatches)
 }

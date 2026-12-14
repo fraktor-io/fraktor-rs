@@ -156,6 +156,26 @@ impl Parsing {
   }
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+struct ParsedPath {
+  name: String,
+  uri: String,
+  valid: bool,
+  uid: i32,
+  serialization: String,
+}
+
+impl ParsedPath {
+  fn replay(&self) -> Self {
+    match ActorPath::from_string(&self.uri) {
+      | Some(path) => {
+        Self { valid: true, uid: path.uid(), serialization: path.to_serialization_format(), ..self.clone() }
+      },
+      | None => Self { valid: false, uid: 0, serialization: String::new(), ..self.clone() },
+    }
+  }
+}
+
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag", content = "value")]
 enum Observation {
@@ -163,6 +183,7 @@ enum Observation {
   Inspected(Inspection),
   Compared(Comparison),
   Parsed(Parsing),
+  ParsedPath(ParsedPath),
 }
 
 impl Observation {
@@ -172,6 +193,7 @@ impl Observation {
       | Self::Inspected(inspection) => Self::Inspected(inspection.replay()),
       | Self::Compared(comparison) => Self::Compared(comparison.replay()),
       | Self::Parsed(parsing) => Self::Parsed(parsing.replay()),
+      | Self::ParsedPath(parsed_path) => Self::ParsedPath(parsed_path.replay()),
     }
   }
 }
@@ -206,12 +228,13 @@ struct SuccessfulRuns {
   constructions_test: Vec<Step>,
   comparisons_test: Vec<Step>,
   authority_test: Vec<Step>,
+  actor_path_uid_test: Vec<Step>,
 }
 
 #[test]
 fn address_replays_quint_observations() {
   let runs: SuccessfulRuns = from_str(include_str!("actor_address_traces.json")).expect("Quint fixture");
-  for steps in [runs.constructions_test, runs.comparisons_test, runs.authority_test] {
+  for steps in [runs.constructions_test, runs.comparisons_test, runs.authority_test, runs.actor_path_uid_test] {
     let difference = first_difference(steps);
     assert!(difference.is_none(), "{difference:?}");
   }
@@ -286,4 +309,25 @@ fn address_rejects_utf8_order_for_supplementary_characters() {
     panic!("the mismatch must come from comparison");
   };
   assert_eq!((expected.order, actual.order), (1, -1));
+}
+
+#[derive(Deserialize)]
+struct DiscardPathUidFragment {
+  #[serde(rename = "nonNumericUidTest")]
+  steps: Vec<Step>,
+}
+
+#[test]
+fn address_rejects_discarded_path_uid_fragment_observations() {
+  let run: DiscardPathUidFragment = from_str(include_str!("actor_address_discard_path_uid_fragment_traces.json"))
+    .expect("Quint fixture with discarded path UID fragment");
+  let difference =
+    first_difference(run.steps).expect("non-numeric UID fragment must be rejected by ActorPath::from_string");
+  assert_eq!(difference.action, r#"parseActorPath("nonNumericF")"#);
+  let (Observation::ParsedPath(expected), Observation::ParsedPath(actual)) = (difference.expected, difference.actual)
+  else {
+    panic!("the mismatch must come from ActorPath parsing");
+  };
+  assert!(expected.valid);
+  assert!(!actual.valid);
 }
