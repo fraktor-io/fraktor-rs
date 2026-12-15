@@ -338,9 +338,10 @@ def _parse_job_needs(job_text: str) -> set[str]:
             sub_clean = _strip_yaml_comment(sub)
             if not sub_clean.strip():
                 continue
-            if _indent_of(sub_clean) <= indent:
-                break
+            sub_indent = _indent_of(sub_clean)
             item = sub_clean.strip()
+            if sub_indent < indent or (sub_indent == indent and not item.startswith("- ")):
+                break
             if item.startswith("- "):
                 name = _unquote(item[2:])
                 if name:
@@ -349,8 +350,66 @@ def _parse_job_needs(job_text: str) -> set[str]:
     return set()
 
 
-def _extract_job_run_commands(job_text: str) -> list[str]:
-    """Extract comment-stripped executable shell lines from each step's run: field in order."""
+def _parse_step_run_entry(step_lines: list[str], step_indent: int) -> tuple[str, bool, bool] | None:
+    """Parse (run_command, has_if, continue_on_error) from a single YAML step slice."""
+    normalized: list[str] = []
+    for pos, raw_line in enumerate(step_lines):
+        if pos == 0:
+            prefix = " " * step_indent + "- "
+            if raw_line.startswith(prefix):
+                normalized.append(" " * (step_indent + 2) + raw_line[len(prefix) :])
+                continue
+        normalized.append(raw_line)
+
+    prop_indent = _first_key_indent(normalized)
+    if prop_indent is None:
+        return None
+    has_if = False
+    continue_on_error = False
+    command = ""
+    idx = 0
+    while idx < len(normalized):
+        raw_line = normalized[idx]
+        cleaned = _strip_yaml_comment(raw_line)
+        if not cleaned.strip() or _indent_of(cleaned) != prop_indent:
+            idx += 1
+            continue
+        stripped = cleaned.lstrip(" ")
+        if stripped.startswith("if:") and stripped[len("if:") :].strip():
+            has_if = True
+            idx += 1
+            continue
+        if stripped.startswith("continue-on-error:"):
+            val = _unquote(stripped[len("continue-on-error:") :]).lower()
+            if val and val != "false":
+                continue_on_error = True
+            idx += 1
+            continue
+        if stripped.startswith("run:"):
+            rhs = stripped[len("run:") :].strip()
+            if rhs in ("|", "|-", "|+", ">", ">-", ">+"):
+                idx += 1
+                body_lines: list[str] = []
+                while idx < len(normalized):
+                    raw_sub = normalized[idx]
+                    if not raw_sub.strip():
+                        idx += 1
+                        continue
+                    if _indent_of(raw_sub) <= prop_indent:
+                        break
+                    exec_line = _strip_yaml_comment(raw_sub).strip()
+                    if exec_line:
+                        body_lines.append(exec_line)
+                    idx += 1
+                command = "\n".join(body_lines)
+                continue
+            command = _strip_yaml_comment(_unquote(rhs)).strip()
+        idx += 1
+    return (command, has_if, continue_on_error) if command else None
+
+
+def _extract_job_run_steps(job_text: str) -> list[tuple[str, bool, bool]]:
+    """Extract comment-stripped (command, has_if, continue_on_error) tuples for each run: step."""
     lines = job_text.splitlines()
     indent = _first_key_indent(lines)
     if indent is None:
@@ -364,41 +423,43 @@ def _extract_job_run_commands(job_text: str) -> list[str]:
     if steps_start is None:
         return []
 
-    commands: list[str] = []
-    idx = steps_start
-    while idx < len(lines):
-        line = lines[idx]
+    step_block: list[str] = []
+    for line in lines[steps_start:]:
         cleaned = _strip_yaml_comment(line)
-        if cleaned.strip() and _indent_of(cleaned) <= indent:
+        if cleaned.strip():
+            sub_indent = _indent_of(cleaned)
+            if sub_indent < indent or (sub_indent == indent and not cleaned.strip().startswith("- ")):
+                break
+        step_block.append(line)
+
+    step_indent: int | None = None
+    for line in step_block:
+        cleaned = _strip_yaml_comment(line)
+        if cleaned.strip().startswith("- "):
+            step_indent = _indent_of(cleaned)
             break
-        match = re.match(r"^(\s*(?:-\s+)?)run:\s*(.*)$", cleaned)
-        if not match:
-            idx += 1
-            continue
-        run_col = len(match.group(1))
-        rhs = match.group(2).strip()
-        if rhs in ("|", "|-", "|+", ">", ">-", ">+"):
-            idx += 1
-            body_lines: list[str] = []
-            while idx < len(lines):
-                raw_sub = lines[idx]
-                if not raw_sub.strip():
-                    idx += 1
-                    continue
-                if _indent_of(raw_sub) <= run_col:
-                    break
-                exec_line = _strip_yaml_comment(raw_sub).strip()
-                if exec_line:
-                    body_lines.append(exec_line)
-                idx += 1
-            if body_lines:
-                commands.append("\n".join(body_lines))
-            continue
-        exec_cmd = _strip_yaml_comment(_unquote(rhs)).strip()
-        if exec_cmd:
-            commands.append(exec_cmd)
-        idx += 1
-    return commands
+    if step_indent is None:
+        return []
+
+    slices: list[list[str]] = []
+    current: list[str] = []
+    for line in step_block:
+        cleaned = _strip_yaml_comment(line)
+        if cleaned.strip().startswith("- ") and _indent_of(cleaned) == step_indent:
+            if current:
+                slices.append(current)
+            current = [line]
+        elif current:
+            current.append(line)
+    if current:
+        slices.append(current)
+
+    entries: list[tuple[str, bool, bool]] = []
+    for step_lines in slices:
+        parsed = _parse_step_run_entry(step_lines, step_indent)
+        if parsed is not None:
+            entries.append(parsed)
+    return entries
 
 
 def _validate_package_permissions(release_text: str, package_job: str) -> list[str]:
@@ -421,18 +482,18 @@ def _validate_publish_steps(publish_job: str) -> list[str]:
     if not (isinstance(pub_perm, dict) and pub_perm.get("id-token", "").lower() == "write"):
         errors.append("publish job must request id-token: write for OIDC")
 
-    commands = _extract_job_run_commands(publish_job)
+    steps = _extract_job_run_steps(publish_job)
     first_sha256: tuple[int, int] | None = None
     first_no_verify: tuple[int, int] | None = None
-    for cmd_idx, cmd in enumerate(commands):
-        if first_sha256 is None:
+    for step_idx, (cmd, has_if, continue_on_error) in enumerate(steps):
+        if first_sha256 is None and not has_if and not continue_on_error:
             sha_match = SHA256_VERIFY_CMD_RE.search(cmd)
             if sha_match:
-                first_sha256 = (cmd_idx, sha_match.start())
+                first_sha256 = (step_idx, sha_match.start())
         if first_no_verify is None:
             nv_match = PUBLISH_NO_VERIFY_CMD_RE.search(cmd)
             if nv_match:
-                first_no_verify = (cmd_idx, nv_match.start())
+                first_no_verify = (step_idx, nv_match.start())
 
     if first_no_verify is None:
         errors.append("publish job must publish with --no-verify against pre-verified artifacts")
@@ -809,6 +870,30 @@ jobs:
                 ),
             ),
             (
+                "verify_step_conditional_if_false",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    self.VALID_PUBLISH_STEPS,
+                    "      - name: Verify sealed archives\n"
+                    "        if: ${{ false }}\n"
+                    "        run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json --crates-dir crates\n"
+                    "      - name: Publish\n"
+                    '        run: python3 .github/crates-io.py publish-loop --manifest release-manifest.json --sha "$SHA"',
+                ),
+            ),
+            (
+                "verify_step_continue_on_error_true",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    self.VALID_PUBLISH_STEPS,
+                    "      - name: Verify sealed archives\n"
+                    "        continue-on-error: true\n"
+                    "        run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json --crates-dir crates\n"
+                    "      - name: Publish\n"
+                    '        run: python3 .github/crates-io.py publish-loop --manifest release-manifest.json --sha "$SHA"',
+                ),
+            ),
+            (
                 "commented_false_kill_switch_with_effective_true",
                 self.VALID_BUMP.replace(
                     "  PUSH_RELEASE_TAG: 'false'", "  # PUSH_RELEASE_TAG: 'false'\n  PUSH_RELEASE_TAG: 'true'"
@@ -861,10 +946,20 @@ jobs:
                     '          python3 .github/crates-io.py publish-loop --manifest release-manifest.json --sha "$SHA"',
                 ),
             ),
+            (
+                "indentless_needs_across_all_release_jobs",
+                self.VALID_RELEASE.replace("    needs: [package]", "    needs:\n    - package")
+                .replace("    needs: [publish]", "    needs:\n    - publish")
+                .replace("    needs: [confirm]", "    needs:\n    - confirm"),
+            ),
         ]
         for name, release_text in variants:
             with self.subTest(variant=name):
                 self.assertEqual(validate_release_workflow_contract(self.VALID_BUMP, release_text), [])
+
+    def test_indentless_needs_stops_at_next_mapping_key(self) -> None:
+        job_text = "    needs:\n    - package\n    runs-on: ubuntu-latest\n    steps:\n    - confirm\n"
+        self.assertEqual(_parse_job_needs(job_text), {"package"})
 
     def test_live_release_workflows_if_present(self) -> None:
         if BUMP_WORKFLOW_PATH.is_file() and RELEASE_WORKFLOW_PATH.is_file():
