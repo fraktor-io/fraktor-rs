@@ -685,6 +685,8 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     }
   }
 
+  fn on_unhandled_empty(&mut self) {}
+
   fn send_to_dead_letters(&mut self, message: Box<dyn Any + Send>) {
     match message.downcast::<T>() {
       | Ok(typed) => ActorContext::send_to_dead_letters(self, *typed),

@@ -7395,6 +7395,15 @@ nodes:
     - test: try_delegate_returns_the_typed_failure_of_the_delegator_to_the_caller
       kind: auxiliary
       reason: "Added by #311: the fallible try_delegate returns the delegator's typed ActorError to the caller. A Rust extension with no upstream case."
+    - test: delegate_preserves_declined_non_clone_payload_and_switches_behavior
+      kind: auxiliary
+      reason: "Added by #304: verifies ActorContext::delegate works on a non-Clone message type and preserves declined payloads from receive_partial and Behaviors::empty in UnhandledMessage. Not an upstream case."
+    - test: try_delegate_preserves_declined_non_clone_payload
+      kind: auxiliary
+      reason: "Added by #304: verifies ActorContext::try_delegate works on a non-Clone message type and preserves declined payloads in UnhandledMessage. A Rust extension with no upstream case."
+    - test: delegate_publishes_empty_unhandled_event_when_delegator_consumes_non_clone_message
+      kind: auxiliary
+      reason: "Added by #304: verifies ActorContext::delegate publishes an empty UnhandledMessage envelope when a delegator consumes a non-Clone message by value and returns Behaviors::unhandled. Not an upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorContextPipeToSelfSpec.scala

@@ -30,11 +30,12 @@ SHA = "a" * 40
 
 
 class PublishOrderTest(unittest.TestCase):
-    def test_21_crate_5_layer_topological_order_fixture(self):
+    def test_22_crate_5_layer_topological_order_fixture(self):
         plan = crates.compute_publish_order(workspace_metadata("0.1.0"))
         self.assertEqual(plan.layers, EXPECTED_LAYERS)
-        self.assertEqual([len(layer) for layer in plan.layers], [7, 7, 3, 3, 1])
-        self.assertEqual(len(plan.ordered), 21)
+        self.assertEqual([len(layer) for layer in plan.layers], [7, 7, 3, 4, 1])
+        self.assertEqual(len(plan.ordered), 22)
+        self.assertIn("fraktor-stream-typed", plan.layers[3])
         self.assertNotIn("fraktor-examples", plan.ordered)
 
     def test_real_workspace_cargo_metadata_matches_5_layer_order(self):
@@ -87,10 +88,10 @@ class ManifestAndFileSecurityTest(unittest.TestCase):
         crates.record_manifest(version, lock, crates_dir, manifest_path, workspace_metadata(version))
         return lock, crates_dir, manifest_path
 
-    def test_record_and_verify_21_crates(self):
+    def test_record_and_verify_22_crates(self):
         _, crates_dir, manifest_path = self._populate_crates("0.1.0")
         manifest = crates.load_manifest(manifest_path)
-        self.assertEqual(len(manifest.ordered), 21)
+        self.assertEqual(len(manifest.ordered), 22)
         crates.verify_crates(manifest, crates_dir)
 
     def test_verify_crates_fails_closed_on_sha256_mismatch_or_missing_or_symlink(self):
@@ -260,7 +261,7 @@ class StubHttpTest(unittest.TestCase):
         self.assertEqual(index_reqs[0].get("Cache-Control"), "no-cache")
 
     def test_publish_loop_partial_failure_idempotent_resume(self):
-        """Crates 1-11 already published -> skips 1-11 and publishes + confirms 12-21."""
+        """Crates 1-11 already published -> skips 1-11 and publishes + confirms 12-22."""
         version = "0.1.1"
         lock = self.dir / "Cargo.lock"
         lock.write_bytes(b"# lock\n")
@@ -329,7 +330,7 @@ class StubHttpTest(unittest.TestCase):
                     sleep=lambda _: None, git=lambda _r, _d: self.remote_tags, publisher=tampered_publisher
                 ),
             )
-        # Must abort after the very first crate without publishing the remaining 20!
+        # Must abort after the very first crate without publishing the remaining 21!
         self.assertEqual(published_calls, [ALL_CRATES[0]])
 
 

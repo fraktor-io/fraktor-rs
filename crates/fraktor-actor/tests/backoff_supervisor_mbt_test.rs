@@ -614,6 +614,14 @@ fn mutant_cases() -> Vec<MutantCase> {
       mutant_state: Observed::new(true, true, 2, Some(1), "child"),
       actual_state: Observed::new(true, true, 2, Some(0), "child"),
     },
+    MutantCase {
+      name: "strategy_limit_off_by_one",
+      json: include_str!("backoff_supervisor_strategy_limit_off_by_one_traces.json"),
+      index: 3,
+      step: "childFailsRestart",
+      mutant_state: Observed::new(true, true, 4, Some(0), "none"),
+      actual_state: Observed::new(true, false, 3, Some(1), "none"),
+    },
   ]
 }
 

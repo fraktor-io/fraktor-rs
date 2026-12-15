@@ -15,7 +15,7 @@ VERSION_FILE = "Cargo.toml"
 LOCK_FILE = "Cargo.lock"
 WORKSPACE_PACKAGE_HEADER = "[workspace.package]"
 WORKSPACE_DEPS_HEADER = "[workspace.dependencies]"
-EXPECTED_CRATE_COUNT = 21
+EXPECTED_CRATE_COUNT = 22
 EXCLUDED_CRATES = frozenset({"fraktor-examples"})
 
 VERSION_LINE = re.compile(r'version = "([^"\\]*)"')

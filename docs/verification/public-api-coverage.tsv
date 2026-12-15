@@ -3120,7 +3120,7 @@ pub fn fraktor_actor_typed::context::ActorContext::child(&self, name: &str) -> O
 pub fn fraktor_actor_typed::context::ActorContext::children(&self) -> Vec<ActorRef<Infallible>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::current_behavior(&self) -> Behavior<T>	gap-typed-runtime
-pub fn fraktor_actor_typed::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T> where T: Clone	typed-context-delegate
+pub fn fraktor_actor_typed::context::ActorContext::delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::forget_behavior_on_failure(&mut self)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::keep_behavior_on_failure(&mut self, _behavior: &Behavior<T>) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	gap-typed-runtime
@@ -3153,7 +3153,7 @@ pub fn fraktor_actor_typed::context::ActorContext::stop_child(&mut self, child: 
 pub fn fraktor_actor_typed::context::ActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
 pub fn fraktor_actor_typed::context::ActorContext::take_behavior_on_failure(&mut self) -> Option<Behavior<T>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::timer_scheduler(&mut self) -> TimerScheduler<T> where T: Clone + Send + Sync	gap-typed-runtime
-pub fn fraktor_actor_typed::context::ActorContext::try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError> where T: Clone	typed-context-delegate
+pub fn fraktor_actor_typed::context::ActorContext::try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError>	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::unwatch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
@@ -3229,6 +3229,7 @@ pub fn fraktor_actor_typed::internal::context::ErasedActorContext::message_adapt
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::nesting_depth(&self) -> usize	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::now_monotonic(&self) -> Duration	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	gap-typed-runtime
+pub fn fraktor_actor_typed::internal::context::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>)	typed-pipe-to-self
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
 pub fn fraktor_actor_typed::internal::context::ErasedActorContext::restart_stash_capacity(&self) -> usize	gap-typed-runtime

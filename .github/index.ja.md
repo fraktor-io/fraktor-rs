@@ -4,7 +4,7 @@
 
 `.github/` ディレクトリには、`fraktor-io/fraktor-rs` の GitHub Actions ワークフロー、Issue テンプレート、複合アクション、リリース自動化スクリプトを置いています。
 プルリクエストの検証は `pull_request` イベントで Rust・Quint・Lean 4・ドキュメントの全検査を実行し、`merge_group` では `ubuntu-latest` 上で事前条件フィンガープリントのフェイルクローズ照合のみを行います。
-リリースゲートとトポロジカル順の crates.io 公開スクリプト、およびネットワークなしで動作する単体テストもここにまとめています。ワークスペースには現在 `fraktor-examples` を除く 22 のライブラリクレートがありますが、`release-gate.py` と `crates-io.py` は現時点で 21 クレート前提のため、`fraktor-stream-typed` を含む 22 クレート対応は `#307` で別管理しています。
+リリースゲートとトポロジカル順の crates.io 公開スクリプト、およびネットワークなしで動作する単体テストもここにまとめています。`release-gate.py` と `crates-io.py` は、`fraktor-examples` を除く 22 のワークスペースライブラリクレート（`fraktor-stream-typed` を含む）すべてを検証します。
 
 全 15 ワークフローの一覧、全体構成図、設計の詳細は [GitHub Actions ワークフロー設計](workflows/README.ja.md) を参照してください。
 
@@ -17,11 +17,11 @@
 | [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/) | ディレクトリ | Issue 作成用のテンプレート（`bug_report.md`、`enhancement_request.md`）と `config.yml`（`blank_issues_enabled: false`）。 |
 | [`tests/`](tests/) | ディレクトリ | リリース用スクリプトのオフライン単体テストと回帰テスト。`release_test_support.py`、`test_crates_io.py`、`test_crates_io_hardening.py`、`test_release_gate.py` を置く。 |
 | [`CODEOWNERS`](CODEOWNERS) | 設定 | リポジトリ全体のデフォルトコードオーナー規則（`* @j5ik2o`）。プルリクエストがレビュー準備完了になったとき（ドラフト状態の間は対象外）に `@j5ik2o` へレビューを依頼する。 |
-| [`crates-io.py`](crates-io.py) | スクリプト | 依存順に crates.io へ公開し、SHA-256 検証と再試行を行う CLI。現時点の前提は `fraktor-examples` を除く 21 クレートであり、`fraktor-stream-typed` を含む現行 22 ライブラリクレートへの更新は `#307` で別管理。 |
+| [`crates-io.py`](crates-io.py) | スクリプト | 依存順に crates.io へ公開し、SHA-256 検証と再試行を行う CLI。`fraktor-examples` を除く 22 のロックステップワークスペースライブラリクレートを対象とする。 |
 | [`crates_io_decide.py`](crates_io_decide.py) | モジュール | `crates-io.py` の純粋な判定ロジック。SemVer 検証、5 層のトポロジカル公開順序の計算、再試行対象の HTTP ステータス判定、フェイルクローズ停止（`Stop`）を担う。 |
 | [`crates_io_files.py`](crates_io_files.py) | モジュール | `crates-io.py` 向けの安全なファイル入出力（`O_NOFOLLOW` によるシンボリックリンク拒否）、マニフェスト記録、Cargo・Git サブプロセス呼び出しを提供する。 |
 | [`index.md`](index.md) / [`index.ja.md`](index.ja.md) | ドキュメント | `.github/` ディレクトリの概要（英語・日本語）。GitHub 上でリポジトリ直下の `README.md` を上書きしないよう、`README.md` ではなく `index.md` としている。 |
-| [`release-gate.py`](release-gate.py) | スクリプト | Python 標準ライブラリのみで動作するリリースゲート CLI。タグ付けや公開の前にロックステップバージョン整合を検証する。現時点は `EXPECTED_CRATE_COUNT = 21`（`fraktor-examples` を除く）で検証しており、`fraktor-stream-typed` を含む 22 ライブラリクレートへの更新は `#307` で別管理。 |
+| [`release-gate.py`](release-gate.py) | スクリプト | Python 標準ライブラリのみで動作するリリースゲート CLI。タグ付けや公開の前に、`fraktor-examples` を除く 22 のワークスペースライブラリクレート（`EXPECTED_CRATE_COUNT = 22`）のロックステップバージョン整合を検証する。 |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | モジュール | `release-gate.py` 向けの `Cargo.toml`・`Cargo.lock` 解析、ロックファイル差分の検証、ワークスペースメタデータ検査を担う。 |
 
 ## Issue テンプレート

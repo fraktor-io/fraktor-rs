@@ -201,3 +201,175 @@ fn try_delegate_returns_the_typed_failure_of_the_delegator_to_the_caller() {
 
   probe.expect_message("resumed");
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum NonCloneCommand {
+  Ping(u32),
+  Pong(u32),
+  DeclinedPartial(u32),
+  DeclinedEmpty(u32),
+  ConsumedUnhandled(u32),
+}
+
+fn non_clone_ping(monitor: ActorRef<String>) -> Behavior<NonCloneCommand> {
+  Behaviors::receive_partial(move |ctx: &mut dyn ActorContext<NonCloneCommand>, msg| match msg {
+    | NonCloneCommand::Ping(id) => {
+      monitor.tell(format!("ping:{id}"));
+      PartialReceive::Handled(Behaviors::same())
+    },
+    | NonCloneCommand::Pong(id) => {
+      monitor.tell(format!("forward-pong:{id}"));
+      PartialReceive::Handled(ctx.delegate(non_clone_pong(monitor.clone()), NonCloneCommand::Pong(id)))
+    },
+    | NonCloneCommand::DeclinedEmpty(id) => {
+      monitor.tell(format!("forward-empty:{id}"));
+      PartialReceive::Handled(ctx.delegate(Behaviors::empty(), NonCloneCommand::DeclinedEmpty(id)))
+    },
+    | declined @ NonCloneCommand::DeclinedPartial(_) => PartialReceive::Unhandled(declined),
+    | NonCloneCommand::ConsumedUnhandled(id) => {
+      monitor.tell(format!("forward-consumed:{id}"));
+      PartialReceive::Handled(
+        ctx.delegate(Behaviors::receive(|_ctx, _msg| Behaviors::unhandled()), NonCloneCommand::ConsumedUnhandled(id)),
+      )
+    },
+  })
+}
+
+fn non_clone_pong(monitor: ActorRef<String>) -> Behavior<NonCloneCommand> {
+  Behaviors::receive(move |ctx: &mut dyn ActorContext<NonCloneCommand>, msg| match msg {
+    | NonCloneCommand::Ping(id) => {
+      monitor.tell(format!("forward-ping:{id}"));
+      ctx.delegate(non_clone_ping(monitor.clone()), NonCloneCommand::Ping(id))
+    },
+    | NonCloneCommand::Pong(id) => {
+      monitor.tell(format!("pong:{id}"));
+      Behaviors::same()
+    },
+    | NonCloneCommand::DeclinedPartial(id) => {
+      monitor.tell(format!("forward-declined:{id}"));
+      ctx.delegate(non_clone_ping(monitor.clone()), NonCloneCommand::DeclinedPartial(id))
+    },
+    | NonCloneCommand::DeclinedEmpty(id) => {
+      monitor.tell(format!("forward-empty:{id}"));
+      ctx.delegate(Behaviors::empty(), NonCloneCommand::DeclinedEmpty(id))
+    },
+    | NonCloneCommand::ConsumedUnhandled(id) => {
+      monitor.tell(format!("forward-consumed:{id}"));
+      ctx.delegate(Behaviors::receive(|_ctx, _msg| Behaviors::unhandled()), NonCloneCommand::ConsumedUnhandled(id))
+    },
+  })
+}
+
+#[test]
+fn delegate_preserves_declined_non_clone_payload_and_switches_behavior() {
+  let mut kit = ActorTestKit::new("ActorContextDelegateSpec-non-clone");
+  let unhandled_probe = kit.create_unhandled_message_probe();
+  let probe = kit.create_test_probe::<String>();
+  let monitor = probe.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::setup(move |_ctx| non_clone_pong(monitor.clone())));
+
+  actor.tell(NonCloneCommand::DeclinedPartial(3));
+  probe.expect_message(String::from("forward-declined:3"));
+  unhandled_probe.fish_for_message(
+    unhandled_probe.remaining_or_default(),
+    "declined non-clone partial payload",
+    |unhandled| {
+      if unhandled
+        .with_message::<NonCloneCommand, _>(|cmd| *cmd == NonCloneCommand::DeclinedPartial(3))
+        .unwrap_or(false)
+      {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::Fail(String::from("unexpected partial unhandled payload"))
+      }
+    },
+  );
+
+  actor.tell(NonCloneCommand::Ping(4));
+  probe.expect_message(String::from("ping:4"));
+
+  actor.tell(NonCloneCommand::DeclinedEmpty(5));
+  probe.expect_message(String::from("forward-empty:5"));
+  unhandled_probe.fish_for_message(
+    unhandled_probe.remaining_or_default(),
+    "declined non-clone empty payload",
+    |unhandled| {
+      if unhandled.with_message::<NonCloneCommand, _>(|cmd| *cmd == NonCloneCommand::DeclinedEmpty(5)).unwrap_or(false)
+      {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::Fail(String::from("unexpected empty unhandled payload"))
+      }
+    },
+  );
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn try_delegate_preserves_declined_non_clone_payload() {
+  let mut kit = ActorTestKit::new("ActorContextDelegateSpec-try-delegate-non-clone");
+  let unhandled_probe = kit.create_unhandled_message_probe();
+  let probe = kit.create_test_probe::<String>();
+  let monitor = probe.actor_ref().clone();
+  let caller = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<NonCloneCommand>, msg| match msg {
+    | NonCloneCommand::DeclinedPartial(id) => {
+      monitor.tell(format!("try-forward-declined:{id}"));
+      ctx.try_delegate(non_clone_ping(monitor.clone()), NonCloneCommand::DeclinedPartial(id))
+    },
+    | NonCloneCommand::Ping(id) => {
+      monitor.tell(format!("caller-ping:{id}"));
+      Ok(Behaviors::same())
+    },
+    | _ => Ok(Behaviors::same()),
+  });
+  let actor = kit.spawn(caller);
+
+  actor.tell(NonCloneCommand::DeclinedPartial(7));
+  probe.expect_message(String::from("try-forward-declined:7"));
+  unhandled_probe.fish_for_message(
+    unhandled_probe.remaining_or_default(),
+    "try_delegate declined non-clone payload",
+    |unhandled| {
+      if unhandled
+        .with_message::<NonCloneCommand, _>(|cmd| *cmd == NonCloneCommand::DeclinedPartial(7))
+        .unwrap_or(false)
+      {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::Fail(String::from("unexpected try_delegate unhandled payload"))
+      }
+    },
+  );
+
+  actor.tell(NonCloneCommand::Ping(8));
+  probe.expect_message(String::from("ping:8"));
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn delegate_publishes_empty_unhandled_event_when_delegator_consumes_non_clone_message() {
+  let mut kit = ActorTestKit::new("ActorContextDelegateSpec-consumed-non-clone");
+  let unhandled_probe = kit.create_unhandled_message_probe();
+  let probe = kit.create_test_probe::<String>();
+  let monitor = probe.actor_ref().clone();
+  let actor = kit.spawn(Behaviors::setup(move |_ctx| non_clone_pong(monitor.clone())));
+
+  actor.tell(NonCloneCommand::ConsumedUnhandled(9));
+  probe.expect_message(String::from("forward-consumed:9"));
+  unhandled_probe.fish_for_message(
+    unhandled_probe.remaining_or_default(),
+    "consumed non-clone unhandled event",
+    |unhandled| {
+      if unhandled.recipient().path() == *actor.path() && unhandled.with_message::<NonCloneCommand, _>(|_| ()).is_none()
+      {
+        FishingOutcome::Complete
+      } else {
+        FishingOutcome::Fail(String::from("unexpected consumed unhandled event"))
+      }
+    },
+  );
+
+  kit.shutdown_test_kit();
+}

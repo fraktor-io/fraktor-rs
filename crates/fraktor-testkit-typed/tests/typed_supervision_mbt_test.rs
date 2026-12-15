@@ -391,6 +391,8 @@ impl internal_context::ErasedActorContext for ReplayContext {
     }
   }
 
+  fn on_unhandled_empty(&mut self) {}
+
   fn send_to_dead_letters(&mut self, message: Box<dyn any::Any + Send>) {
     if let Ok(cmd) = message.downcast::<Cmd>() {
       ActorContext::send_to_dead_letters(&mut self.inner, *cmd);
