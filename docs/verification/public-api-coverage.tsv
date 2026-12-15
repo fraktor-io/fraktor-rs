@@ -3109,6 +3109,7 @@ pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::transform_messages_in
 pub fn fraktor_actor_typed::behavior::Behaviors::empty<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::ignore<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::intercept<O, I, Int, F>(interceptor: F, behavior: Behavior<I>) -> Behavior<O> where O: Send + 'static, I: Send + 'static, Int: BehaviorInterceptor<O, I> + 'static, F: Fn() -> Int + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::monitor<T: Clone + Send + 'static>(monitor: ActorRef<T>, behavior: Behavior<T>) -> Behavior<T>	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::Behaviors::receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
@@ -4785,6 +4786,7 @@ pub fn fraktor_testkit::test_kit::TestKit::expect_no_message(&mut self, max: Dur
 pub fn fraktor_testkit::test_kit::TestKit::ignore_msg(&self, filter: impl Fn(&Message) -> bool + Send + 'static)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::last_message(&self) -> Option<&ReceivedMessage>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::new(system: ActorSystem) -> Self	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestKit::next_test_actor_id() -> usize	typed-system-test-harness
 pub fn fraktor_testkit::test_kit::TestKit::receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::receive_while<T>(&mut self, limits: ReceiveWhile, pick: impl FnMut(&Message) -> Option<T>) -> Vec<T>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestKit::set_auto_pilot<P: AutoPilot + 'static>(&self, pilot: P)	gap-testkit-state
@@ -4849,6 +4851,8 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_dropped_messa
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_test_probe<M: Send + Debug + 'static>(&self) -> TestProbe<M>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_test_probe_named<M: Send + Debug + 'static>(&self, name: &str) -> TestProbe<M>	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::create_unhandled_message_probe(&self) -> TestProbe<UnhandledMessage>	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system(system: ActorSystem<TestKitCommand>) -> Self	typed-system-test-harness
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::from_system_with_settings(system: ActorSystem<TestKitCommand>, settings: TestKitSettings) -> Self	typed-system-test-harness
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::new(name: &str) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::shutdown_test_kit(&mut self)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn<T: Send + 'static>(&self, behavior: Behavior<T>) -> ActorRef<T>	gap-testkit-state
@@ -4856,10 +4860,12 @@ pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::spawn_named<T: Send 
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop<T: 'static>(&self, actor: &ActorRef<T>)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::stop_within<T: 'static>(&self, actor: &ActorRef<T>, max: Duration)	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system(&self) -> &ActorSystem<TestKitCommand>	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::system_mut(&mut self) -> &mut ActorSystem<TestKitCommand>	stored-value
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::test_kit_settings(&self) -> TestKitSettings	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_settings(name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup(name: &str, setup: ActorSystemSetup) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::actor_test_kit::ActorTestKit::with_setup_and_settings(name: &str, setup: ActorSystemSetup, settings: TestKitSettings) -> Self	gap-testkit-state
+pub fn fraktor_testkit_typed::actor_test_kit::TestKitCommand::guardian() -> Behavior<TestKitCommand>	typed-system-test-harness
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::address(&self) -> &Address	typed-system-view
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::close(&self)	typed-stub-system-lifecycle
 pub fn fraktor_testkit_typed::behavior_test_kit::ActorSystemStub::ignore_ref<U: 'static>(&self) -> ActorRef<U>	typed-actor-ref-ignore

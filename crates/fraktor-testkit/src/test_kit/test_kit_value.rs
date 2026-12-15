@@ -59,6 +59,15 @@ pub struct TestKit {
 }
 
 impl TestKit {
+  /// Returns the next unique test actor identifier shared across classic and
+  /// typed test probes.
+  ///
+  /// Mirrors `TestKit.testActorId.incrementAndGet()`.
+  #[must_use]
+  pub fn next_test_actor_id() -> usize {
+    TestKitBase::next_test_actor_id()
+  }
+
   /// Creates the test kit on top of `system` and creates the test actor in it.
   pub fn new(system: ActorSystem) -> Self {
     let settings = TestKitSettings::from_system(&system);
