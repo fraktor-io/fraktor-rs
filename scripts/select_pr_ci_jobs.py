@@ -41,9 +41,16 @@ MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
 DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
-# Markdown that a build or a Rust test may read: workflows and templates sit
-# next to .github inputs, and crate or tool sources and tests can read a file
-# (tools/syn-check/tests/legacy_ui reads its RESULTS.md and SUMMARY.md).
+# Explicit fail-closed allowlist for non-executable .github/ files (#418).
+# Workflows, actions, scripts, tests, dependabot, and any unknown .github/
+# files remain fail-closed (docs_only = false).
+GITHUB_DOCS_ONLY_EXACT: frozenset[str] = frozenset({".github/CODEOWNERS"})
+GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES: tuple[str, ...] = (".github/actions/", ".github/tests/")
+GITHUB_ISSUE_TEMPLATE_PREFIX = ".github/ISSUE_TEMPLATE/"
+GITHUB_ISSUE_TEMPLATE_EXTENSIONS: tuple[str, ...] = (".md", ".yml", ".yaml")
+# Markdown that a build or a Rust test may read: crate or tool sources and
+# tests can read a file (tools/syn-check/tests/legacy_ui reads its RESULTS.md
+# and SUMMARY.md).
 DOCS_ONLY_EXCLUDED: tuple[str, ...] = (".github/*", "crates/*", "tools/*/src/*", "tools/*/tests/*")
 
 # Ordered path rules evaluated top-to-bottom; first match decides the affected
@@ -178,6 +185,19 @@ def _normalize_base_ref(event: str, base_ref: str) -> str:
     return ref
 
 
+def _is_allowed_github_docs_path(path: str) -> bool:
+    """True only for explicitly allowlisted non-executable .github/ files (#418)."""
+    if not path.startswith(".github/"):
+        return False
+    if path.startswith(GITHUB_DOCS_ONLY_EXCLUDED_PREFIXES):
+        return False
+    if path in GITHUB_DOCS_ONLY_EXACT:
+        return True
+    if path.startswith(GITHUB_ISSUE_TEMPLATE_PREFIX):
+        return path.endswith(GITHUB_ISSUE_TEMPLATE_EXTENSIONS)
+    return path.endswith(".md")
+
+
 def _is_docs_only_path(raw_path: str) -> bool:
     """True when a single repository-relative path is allowed in a docs-only change."""
     path = _normalize_path(raw_path)
@@ -190,6 +210,8 @@ def _is_docs_only_path(raw_path: str) -> bool:
     # general Markdown outside them.
     if path.startswith(DOCS_ONLY_PREFIXES):
         return not path.endswith(".qnt")
+    if path.startswith(".github/"):
+        return _is_allowed_github_docs_path(path)
     return path.endswith(".md") and not any(fnmatchcase(path, pattern) for pattern in DOCS_ONLY_EXCLUDED)
 
 

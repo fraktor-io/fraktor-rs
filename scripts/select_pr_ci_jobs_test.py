@@ -179,7 +179,8 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             "Cargo.lock",
             "rust-toolchain.toml",
             ".github/workflows/ci.yml",
-            ".github/ISSUE_TEMPLATE/bug_report.md",
+            ".github/actions/quint-evaluator/action.yml",
+            ".github/release-gate.py",
             "scripts/select_pr_ci_jobs.py",
             "tools/syn-check/src/main.rs",
             "crates/fraktor-actor-kernel/src/kernel/executor/actor_cell.rs",
@@ -271,10 +272,64 @@ class DocsOnlyTests(unittest.TestCase):
             "tools/syn-check/tests/legacy_ui/RESULTS.md",
             "tools/syn-check/tests/ui/legacy/SUMMARY.md",
             "tools/no-std-reentry-verify/src/notes.md",
-            ".github/ISSUE_TEMPLATE/bug_report.md",
             "crates/fraktor-actor/README.md",
         ):
             self.assertFalse(mod.docs_only("pull_request", [path]), path)
+
+    def test_github_allowlisted_docs_and_metadata_are_docs_only(self) -> None:
+        allowed_sets = (
+            [".github/index.md"],
+            [".github/index.ja.md"],
+            [".github/workflows/README.md"],
+            [".github/PULL_REQUEST_TEMPLATE.md"],
+            [".github/CODEOWNERS"],
+            [".github/ISSUE_TEMPLATE/bug_report.md"],
+            [".github/ISSUE_TEMPLATE/config.yml"],
+            [".github/ISSUE_TEMPLATE/enhancement_request.md"],
+            [".github/ISSUE_TEMPLATE/feature.yaml"],
+            [
+                ".github/index.md",
+                ".github/workflows/README.md",
+                ".github/CODEOWNERS",
+                ".github/ISSUE_TEMPLATE/config.yml",
+                "docs/guides/coding-rules.md",
+            ],
+        )
+        for event, base_ref in (
+            ("pull_request", "main"),
+            ("merge_group", "refs/heads/main"),
+            ("push", "refs/heads/main"),
+        ):
+            for paths in allowed_sets:
+                with self.subTest(event=event, paths=paths):
+                    self.assertTrue(mod.docs_only(event, paths, base_ref=base_ref))
+                    self.assertEqual(mod.select_pr_ci_jobs(event, paths, base_ref=base_ref), ALL_FALSE)
+
+    def test_github_executable_and_unknown_paths_fail_closed(self) -> None:
+        disallowed_sets = (
+            [".github/workflows/ci.yml"],
+            [".github/workflows/docs.yaml"],
+            [".github/actions/setup/action.yml"],
+            [".github/actions/quint-evaluator/README.md"],
+            [".github/release-gate.py"],
+            [".github/scripts/helper.sh"],
+            [".github/ISSUE_TEMPLATE/helper.py"],
+            [".github/ISSUE_TEMPLATE/check.sh"],
+            [".github/tests/test_release.py"],
+            [".github/tests/README.md"],
+            [".github/dependabot.yml"],
+            [".github/unknown-config.toml"],
+            [".github/CODEOWNERS", ".github/workflows/ci.yml"],
+            [".github/index.md", "crates/fraktor-actor/src/lib.rs"],
+        )
+        for paths in disallowed_sets:
+            with self.subTest(paths=paths):
+                self.assertFalse(mod.docs_only("pull_request", paths, base_ref="main"))
+                selected = mod.select_pr_ci_jobs("pull_request", paths, base_ref="main")
+                self.assertTrue(any(selected.values()), selected)
+        for paths in disallowed_sets[:-1]:
+            with self.subTest(fail_closed_all_true=paths):
+                self.assertEqual(mod.select_pr_ci_jobs("pull_request", paths, base_ref="main"), ALL_TRUE)
 
     def test_mixing_any_non_docs_path_fails_closed_across_all_three_events(self) -> None:
         disallowed = (
@@ -735,7 +790,10 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertEqual(docs_check["outputs"]["last-step-result"], "${{ steps.fast_gates.outcome }}")
         last = docs_check["steps"][-1]
         self.assertEqual(last.get("id"), "fast_gates")
-        self.assertIn("scripts/check_fast_gates.sh", last["run"])
+        self.assertIn("scripts/check_fast_gates.sh --docs-only", last["run"])
+        step_runs = [str(step.get("run", "")) for step in docs_check["steps"]]
+        self.assertFalse(any("npm ci" in run for run in step_runs), step_runs)
+        self.assertFalse(any("prepare_pekko_source.sh" in run for run in step_runs), step_runs)
         for step_name in ("Verify merge group parents", "Ignored tests name no issue this PR closes (#1557)"):
             check_step = next(step for step in self.jobs["check"]["steps"] if step.get("name") == step_name)
             docs_step = next(step for step in docs_check["steps"] if step.get("name") == step_name)

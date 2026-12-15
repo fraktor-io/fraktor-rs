@@ -787,18 +787,9 @@ jobs:
           fi
           python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
       - uses: astral-sh/setup-uv@v6
-      # check_pr_scope_test.py runs node_modules/aislop/dist/cli.js.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - name: npm ci
-        run: npm ci
-      - name: Pekko source
-        run: bash tools/pekko-source/prepare_pekko_source.sh
-      - name: Fast gates (python, ledger, license, hygiene)
+      - name: Fast gates (docs-only)
         id: fast_gates
-        run: bash scripts/check_fast_gates.sh --skip-aislop
+        run: bash scripts/check_fast_gates.sh --docs-only
 
   # The no_std re-entry of #689. The verify crate sits outside the workspace,
   # so fraktor-actor is built without std there: the default run is the
