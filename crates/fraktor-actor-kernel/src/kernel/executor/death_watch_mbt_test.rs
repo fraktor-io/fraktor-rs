@@ -54,7 +54,8 @@ use crate::kernel::{
   tests::{assert_all_rejected, UnwindCatcher},
 };
 
-type Delivered = Vec<(String, String, u32)>;
+// Only the parent can observe whether the terminated child incarnation has been removed.
+type Delivered = Vec<(String, String, Option<bool>, u32)>;
 
 #[derive(Debug, Deserialize)]
 struct Tag {
@@ -193,14 +194,17 @@ impl Observed {
       delivered: step
         .delivered
         .iter()
-        .map(|(watcher, watchee, _, uid)| (watcher.clone(), watchee.clone(), *uid))
+        .map(|(watcher, watchee, freed, uid)| {
+          let child_freed = (watcher == "p" && watchee == "c").then_some(*freed);
+          (watcher.clone(), watchee.clone(), child_freed, *uid)
+        })
         .collect(),
       dead_letters: step.dead_letters.iter().map(|event| format!("{}({})", event.tag, event.value)).collect(),
     }
   }
 
   fn received(&self, watcher: &str, watchee: &str, uid: u32) -> bool {
-    self.delivered.iter().any(|(by, of, generation)| by == watcher && of == watchee && *generation == uid)
+    self.delivered.iter().any(|(by, of, _, generation)| by == watcher && of == watchee && *generation == uid)
   }
 
   /// Number of queued normal messages (pending `Terminated`) in `watcher`.
@@ -244,12 +248,15 @@ struct Cell {
 const FAIL: &str = "fail";
 
 impl Actor for Cell {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     assert!(message != FAIL, "{} fails (expected)", self.name);
     if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      let target = terminated.target().watch_key();
+      let child_freed = (self.name == "p").then(|| context.child("c").is_none_or(|child| child.watch_key() != target));
       let mut events = self.events.lock().unwrap();
-      let (watchee, uid) = events.names.get(&terminated.target().watch_key()).copied().unwrap_or(("unknown", 0));
-      events.delivered.push((self.name.to_string(), watchee.to_string(), uid));
+      let (watchee, uid) = events.names.get(&target).copied().unwrap_or(("unknown", 0));
+      let freed = child_freed.filter(|_| watchee == "c");
+      events.delivered.push((self.name.to_string(), watchee.to_string(), freed, uid));
     }
     Ok(())
   }
@@ -616,6 +623,20 @@ fn death_watch_runs_replay_on_the_executor() {
   for (run, steps) in runs {
     replay(run, &steps).unwrap_or_else(|divergence| panic!("{}", divergence.describe()));
   }
+}
+
+#[test]
+fn death_watch_replay_rejects_supervisor_delivery_before_child_cleanup() {
+  let traces = Traces::load(include_str!("../../../../fraktor-actor/tests/death_watch_traces.json"));
+  let mut steps = traces.supervisor_restart_silent_until_retry_limit_test;
+  let delivery = steps.last_mut().unwrap();
+  assert_eq!(delivery.action, r#"receiveTerminated("p")"#);
+  assert!(delivery.delivered[0].2);
+  delivery.delivered[0].2 = false;
+  let divergence = replay("supervisorRestartSilentUntilRetryLimitTest", &steps).unwrap_err();
+  assert_eq!(divergence.index, steps.len() - 1);
+  assert_eq!(divergence.model.delivered[0].2, Some(false));
+  assert_eq!(divergence.executor.delivered[0].2, Some(true));
 }
 
 /// A run of a broken mode of the model, which the executors must reject at
