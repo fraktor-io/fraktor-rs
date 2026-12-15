@@ -1,0 +1,9 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala": {
+      "lines": 72
+    }
+  },
+  "ref": "v2.0.0"
+}

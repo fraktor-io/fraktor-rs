@@ -121,6 +121,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 57 | `typed_event_stream` | 型付き `EventStream` の `DeadLetter` 購読と `AllDeadLetters` 親チャネル購読（`DeadLetter`・`Dropped`・`SuppressedDeadLetter`・`UnhandledMessage`） | 中級 | typed | `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamDocSpec.scala`（`#listen-to-dead-letters`, `#listen-to-super-class`） |
 | 58 | `typed_routers` | 型付き `Routers`（`Routers::pool`・`PoolRouter::with_broadcast_predicate`・`Receptionist` 連携の `Routers::group`・ラウンドロビン/コンシステントハッシュ/ランダムの各ルーティング戦略） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala`（`#pool`, `#broadcast`, `#group`, `#strategy`） |
 | 59 | `typed_aggregator` | `message_adapter` で複数アクターから応答を集め、`ActorContext::set_receive_timeout` で部分結果を返す汎用 `aggregator` | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala`（`#behavior`） |
+| 60 | `classic_tail_chopping` | 主系の応答が遅ければ予備にも問い合わせ、先に届いた結果を返す。両方から応答がなければタイムアウトを通知する。 | 中級 | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala` (`#behavior`) |
 
 ### テスト例（`examples/tests/`）
 

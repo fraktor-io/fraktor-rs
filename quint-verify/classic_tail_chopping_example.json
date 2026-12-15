@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_tail_chopping_example.qnt",
+  "main": "classic_tail_chopping_example",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 45,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}
