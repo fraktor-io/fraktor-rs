@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_line import (  # noqa: E402
+    EJECTED_LABEL,
     FAILURE,
     HOLD_LABEL,
     PARALLEL,
@@ -44,6 +45,7 @@ from merge_line import (  # noqa: E402
 SHADOW, ACT = "shadow", "act"
 BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+NOT_EJECTED = {"merged", "manual"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
 LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
@@ -53,7 +55,8 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
- commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+ timelineItems(last:20,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}
+ commits(last:1){nodes{commit{checkSuites(first:100){nodes{createdAt}} statusCheckRollup{contexts(first:100){totalCount nodes{__typename
   ... on CheckRun{name status conclusion startedAt completedAt databaseId}
   ... on StatusContext{context state createdAt}}}}}}}"""
 
@@ -177,9 +180,19 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
+def ejected_at(removals: list[dict], suites: list[dict]) -> str:
+    """When the merge queue last removed the current head with a failure, or "". A removal event
+    does not name the head it removed, so the head's earliest check suite dates its push: a
+    failed removal after it removed this head, one before it removed an older head."""
+    pushed = min((s["createdAt"] for s in suites), default="")
+    failed = [e["createdAt"] for e in removals if e.get("reason") not in NOT_EJECTED and e["createdAt"] > pushed]
+    return max(failed) if pushed and failed else ""
+
+
 def to_pull(r: dict, required: frozenset[str]) -> Pull:
     head_commits = r["commits"]["nodes"]
-    rollup = (head_commits[0]["commit"].get("statusCheckRollup") or {}) if head_commits else {}
+    head_commit = head_commits[0]["commit"] if head_commits else {}
+    rollup = head_commit.get("statusCheckRollup") or {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
     for what, connection in (
         ("check contexts", contexts),
@@ -203,6 +216,8 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         auto_merge=r["autoMergeRequest"] is not None,
         armed_at=(r["autoMergeRequest"] or {}).get("enabledAt") or "",
         in_queue=r["isInMergeQueue"],
+        ejected_at=ejected_at(r["timelineItems"]["nodes"], (head_commit.get("checkSuites") or {}).get("nodes") or []),
+        ejected_label=EJECTED_LABEL in labels,
     )
 
 
@@ -221,6 +236,10 @@ def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Actio
         try:
             if a.kind == "arm":
                 graphql(run, ARM, id=node_ids[a.pr], head=a.head)
+            elif a.kind == "label_ejected":
+                run(["api", "-X", "POST", f"repos/{repo}/issues/{a.pr}/labels", "-f", f"labels[]={EJECTED_LABEL}"])
+            elif a.kind == "unlabel_ejected":
+                run(["api", "-X", "DELETE", f"repos/{repo}/issues/{a.pr}/labels/{EJECTED_LABEL}"])
             else:
                 path = f"repos/{repo}/pulls/{a.pr}/update-branch"
                 run(["api", "-X", "PUT", path, "-f", f"expected_head_sha={a.head}"])

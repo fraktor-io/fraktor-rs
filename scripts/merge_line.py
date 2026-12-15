@@ -12,7 +12,10 @@ green, contains the current `main`, is reported mergeable by GitHub and has a re
 
 Stage 2 (`PARALLEL`, the default): the merge group runs the change-relevant checks (#585), so
 the queue tests several PRs at once. Every ready PR that does not carry auto-merge yet gets it
-(squash, pinned to its head commit), whatever the merge queue holds.
+(squash, pinned to its head commit), whatever the merge queue holds. A head the merge queue
+removed with a failure (its merge group failed while its own checks stay green) is skipped
+until a new push changes the head, so it is not armed into the same failure again; it carries
+the `queue:ejected` label while it waits.
 
 Stage 1 (`SERIAL`, version 1): while any PR is in the merge queue, nothing moves. Otherwise the
 first ready PR gets auto-merge; when it already carries auto-merge, no other PR is armed.
@@ -36,6 +39,7 @@ MERGEABLE, CONFLICTING = "MERGEABLE", "CONFLICTING"
 READY_MERGE_STATES = frozenset({"CLEAN", "UNSTABLE", "HAS_HOOKS"})
 UPDATE_LIMIT = 2
 HOLD_LABEL = "merge-hold"
+EJECTED_LABEL = "queue:ejected"
 SERIAL, PARALLEL = 1, 2
 
 
@@ -57,11 +61,13 @@ class Pull:
     auto_merge: bool = False
     armed_at: str = ""
     in_queue: bool = False
+    ejected_at: str = ""
+    ejected_label: bool = False
 
 
 @dataclass(frozen=True)
 class Action:
-    kind: str  # "arm" or "update_branch"
+    kind: str  # "arm", "update_branch", "label_ejected" or "unlabel_ejected"
     pr: int
     head: str
 
@@ -89,16 +95,26 @@ def owner_must_act(p: Pull) -> str | None:
     return None
 
 
+def ejected(p: Pull, stage: int) -> str | None:
+    if stage == PARALLEL and p.ejected_at:
+        return f"the merge queue removed this head with a failure at {p.ejected_at}; waits for a new push"
+    return None
+
+
+def _skip(p: Pull, stage: int) -> str | None:
+    return owner_must_act(p) or ejected(p, stage)
+
+
 def base_candidates(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int = PARALLEL) -> list[int]:
     """The PRs whose `current` the decision reads: the green PRs no one has to act on."""
     order = line_order(pulls)
     if stage == SERIAL and (any(p.in_queue for p in order) or any(True for _ in queued_outside)):
         return []
-    return [p.number for p in _green(order)]
+    return [p.number for p in _green(order, stage)]
 
 
-def _green(order: list[Pull]) -> list[Pull]:
-    return [p for p in order if owner_must_act(p) is None and p.checks == SUCCESS and not p.in_queue]
+def _green(order: list[Pull], stage: int) -> list[Pull]:
+    return [p for p in order if _skip(p, stage) is None and p.checks == SUCCESS and not p.in_queue]
 
 
 def _ready(p: Pull) -> bool:
@@ -113,13 +129,13 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
     if stage == SERIAL and queued:
         return Decision(numbers, (), (f"merge queue holds {', '.join(f'#{n}' for n in queued)}: nothing moves",))
     waits = [f"#{p.number} is in the merge queue" for p in order if p.in_queue]
-    waits += [f"#{p.number} skipped: {reason}" for p in order if (reason := owner_must_act(p))]
+    waits += [f"#{p.number} skipped: {reason}" for p in order if (reason := _skip(p, stage))]
     waits += [
         f"#{p.number} skipped: required checks are {p.checks}"
         for p in order
-        if not owner_must_act(p) and p.checks != SUCCESS
+        if not _skip(p, stage) and p.checks != SUCCESS
     ]
-    green = _green(order)
+    green = _green(order, stage)
     ready = [p for p in green if _ready(p)]
     if stage == SERIAL:
         ready = ready[:1]
@@ -134,4 +150,7 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
             waits.append(f"#{p.number} waits: GitHub reports it {p.mergeable}/{p.merge_state}")
     behind = [p for p in green if not p.current][:UPDATE_LIMIT]
     actions += [Action("update_branch", p.number, p.head) for p in behind]
+    if stage == PARALLEL:
+        actions += [Action("label_ejected", p.number, p.head) for p in order if p.ejected_at and not p.ejected_label]
+        actions += [Action("unlabel_ejected", p.number, p.head) for p in order if p.ejected_label and not p.ejected_at]
     return Decision(numbers, tuple(actions), tuple(waits))

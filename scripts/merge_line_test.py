@@ -182,6 +182,34 @@ class Parallel(unittest.TestCase):
         self.assertEqual(base_candidates(pulls, (9,)), [2])
 
 
+class Ejection(unittest.TestCase):
+    """Stage 2: a head the merge queue removed with a failure is not armed again until a new push."""
+
+    EJECTED_AT = "2026-12-15T08:00:00Z"
+
+    def test_an_ejected_head_is_skipped_with_its_reason_and_labelled(self):
+        decision = decide([pr(1, ejected_at=self.EJECTED_AT), pr(2)])
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2), ("label_ejected", 1)])
+        self.assertIn(
+            f"#1 skipped: the merge queue removed this head with a failure at {self.EJECTED_AT}; waits for a new push",
+            decision.waits,
+        )
+
+    def test_an_ejected_head_behind_main_is_not_updated_either(self):
+        self.assertEqual(acts(pr(1, ejected_at=self.EJECTED_AT, current=False, ejected_label=True), stage=PARALLEL), [])
+
+    def test_a_new_head_after_an_ejection_is_armed_again_and_loses_the_label(self):
+        self.assertEqual(acts(pr(1, ejected_label=True), stage=PARALLEL), [("arm", 1), ("unlabel_ejected", 1)])
+
+    def test_an_ejected_pr_is_not_a_base_candidate(self):
+        self.assertEqual(base_candidates([pr(1, ejected_at=self.EJECTED_AT), pr(2)]), [2])
+
+    def test_stage_1_is_unaffected(self):
+        pulls = [pr(1, ejected_at=self.EJECTED_AT, ejected_label=True), pr(2, ejected_label=True)]
+        self.assertEqual(acts(*pulls), [("arm", 1)])
+        self.assertEqual(base_candidates(pulls, stage=SERIAL), [1, 2])
+
+
 class Idempotency(unittest.TestCase):
     def test_the_same_github_state_gives_the_same_decision(self):
         pulls = [pr(1, current=False), pr(2, bug=True, checks=FAILURE), pr(3)]
@@ -202,7 +230,16 @@ def both_gates(conclusion="SUCCESS", status="COMPLETED"):
     return [run_check(conclusion, status), run_check(conclusion, status, name="Lean Gate")]
 
 
-def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None):
+PUSHED = "2026-12-15T05:00:00Z"
+
+
+def removed(at, reason="failed_checks"):
+    return {"createdAt": at, "reason": reason}
+
+
+def pr_node(
+    n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, suites=(PUSHED,), removals=()
+):
     contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
     return {
         "id": f"PR_{n}",
@@ -217,7 +254,17 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
-        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+        "timelineItems": {"nodes": [*removals]},
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "checkSuites": {"nodes": [{"createdAt": at} for at in suites]},
+                        "statusCheckRollup": {"contexts": contexts},
+                    }
+                }
+            ]
+        },
     }
 
 
@@ -393,6 +440,42 @@ class AdaptorReadLine(unittest.TestCase):
         fake.routes["branches/main"] = None
         with self.assertRaises(RuntimeError):
             io.read_line(fake, REPO)
+
+
+class AdaptorEjection(unittest.TestCase):
+    def pull(self, **kw):
+        return io.to_pull(pr_node(1, checks=both_gates(), **kw), REQUIRED)
+
+    def test_a_failed_removal_after_the_head_was_pushed_marks_the_head_ejected(self):
+        removals = [
+            removed("2026-12-15T04:00:00Z"),
+            removed("2026-12-15T06:00:00Z"),
+            removed("2026-12-15T07:00:00Z", "manual"),
+        ]
+        self.assertEqual(self.pull(removals=removals).ejected_at, "2026-12-15T06:00:00Z")
+
+    def test_a_removal_before_the_head_was_pushed_belongs_to_an_older_head(self):
+        self.assertEqual(self.pull(removals=[removed("2026-12-15T04:59:59Z")]).ejected_at, "")
+
+    def test_the_earliest_check_suite_of_the_head_dates_the_push(self):
+        pull = self.pull(suites=("2026-12-15T09:00:00Z", PUSHED), removals=[removed("2026-12-15T06:00:00Z")])
+        self.assertEqual(pull.ejected_at, "2026-12-15T06:00:00Z")
+
+    def test_merged_and_manual_removals_are_not_ejections(self):
+        removals = [removed("2026-12-15T06:00:00Z", "merged"), removed("2026-12-15T06:30:00Z", "manual")]
+        self.assertEqual(self.pull(removals=removals).ejected_at, "")
+
+    def test_the_ejected_label_is_read(self):
+        self.assertTrue(self.pull(labels=["queue:ejected"]).ejected_label)
+
+    def test_the_label_is_added_and_removed_through_the_issues_api(self):
+        fake = FakeGh({})
+        io.apply(fake, REPO, {}, (Action("label_ejected", 1, "a" * 40), Action("unlabel_ejected", 2, "b" * 40)))
+        add, remove = fake.calls
+        self.assertEqual(add[:4], ["api", "-X", "POST", "repos/o/r/issues/1/labels"])
+        self.assertIn("labels[]=queue:ejected", add)
+        self.assertEqual(remove[:3], ["api", "-X", "DELETE"])
+        self.assertEqual(remove[3], "repos/o/r/issues/2/labels/queue:ejected")
 
 
 class AdaptorStage(unittest.TestCase):

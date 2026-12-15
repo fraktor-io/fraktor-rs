@@ -6,7 +6,8 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 # or running required check, an unresolved review thread, a conflict or the `merge-hold`
 # label are skipped. Every remaining PR that contains the current main, has a ready merge
 # state and carries no auto-merge yet gets auto-merge pinned to its head commit, and the
-# first two green PRs behind main get update-branch.
+# first two green PRs behind main get update-branch. A head the merge queue removed with a
+# failure is skipped until a new push and carries the `queue:ejected` label meanwhile.
 #
 # The repository variable MERGE_LINE_STAGE=1 switches back to version 1: only the first ready
 # PR is armed and nothing moves while any PR is in the merge queue. Anything else is stage 2.
