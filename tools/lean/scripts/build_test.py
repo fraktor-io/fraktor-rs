@@ -216,6 +216,16 @@ class BuildScriptTest(unittest.TestCase):
         run.send_signal(signal.SIGTERM)
         self.assertEqual(run.wait(timeout=20), 128 + signal.SIGTERM)
 
+    def test_an_invalid_grace_period_starts_nothing(self):
+        result = self.build("lake", "build", env={"FRAKTOR_LEAN_CANCEL_SECONDS": "30s"})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("FRAKTOR_LEAN_CANCEL_SECONDS", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_failed_process_listing_keeps_the_lock(self):
+        self.fake("ps", "#!/bin/sh\nexit 1\n")
+        self.test_a_cancelled_run_keeps_the_lock_until_its_workers_stop()
+
     def test_a_nested_entry_does_not_wait_for_itself(self):
         script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"
         result = self.build("run", "sh", "-c", script)

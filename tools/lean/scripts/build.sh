@@ -37,7 +37,9 @@ holds_lock() {
 # Charon, Aeneas or lake under a wrapper script stop with it instead of outliving the lock. After
 # such a signal the lock is held until every live process of the group has stopped (zombies do
 # not count), and the group is killed when it still runs $FRAKTOR_LEAN_CANCEL_SECONDS (default
-# 30) after the first signal. A run that ends on its own may leave idle processes behind.
+# 30, a whole number checked before anything starts) after the first signal. When ps cannot list
+# the processes, the group counts as running while any member of it exists. A run that ends on its
+# own may leave idle processes behind.
 take_lock='
 import fcntl, os, signal, subprocess, sys, time
 path, argv = sys.argv[1], sys.argv[2:]
@@ -48,7 +50,7 @@ except BlockingIOError:
     print(f"build.sh: another Lean run holds {path}; waiting for it to finish", file=sys.stderr, flush=True)
     fcntl.flock(fd, fcntl.LOCK_EX)
 child = subprocess.Popen(argv, preexec_fn=os.setpgrp)
-grace = float(os.environ.get("FRAKTOR_LEAN_CANCEL_SECONDS", "30"))
+grace = int(os.environ.get("FRAKTOR_LEAN_CANCEL_SECONDS", "30"))
 cancelled_at = []
 def signal_group(number):
     try:
@@ -61,9 +63,20 @@ def forward(number, frame):
     signal_group(number)
 for passed in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(passed, forward)
+def group_exists():
+    try:
+        os.killpg(child.pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
 def group_running():
-    listing = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], capture_output=True, text=True).stdout
-    rows = (line.split() for line in listing.splitlines())
+    try:
+        listing = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], capture_output=True, text=True)
+    except OSError:
+        return group_exists()
+    if listing.returncode != 0:
+        return group_exists()
+    rows = (line.split() for line in listing.stdout.splitlines())
     return any(row[0] == str(child.pid) and not row[1].startswith("Z") for row in rows if len(row) == 2)
 code = None
 while True:
@@ -84,6 +97,13 @@ case "$command" in
   run) [ $# -ge 2 ] || usage ;;
   holds-lock) holds_lock && exit 0 || exit 1 ;;
   *) usage ;;
+esac
+
+case "${FRAKTOR_LEAN_CANCEL_SECONDS:-30}" in
+  '' | *[!0-9]*)
+    echo "build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '${FRAKTOR_LEAN_CANCEL_SECONDS}'" >&2
+    exit 2
+    ;;
 esac
 
 if ! holds_lock; then
