@@ -26,6 +26,7 @@ use core::error::Error;
 use core::fmt;
 use core::future::{ready, Future};
 use core::mem;
+use core::pin::Pin;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
@@ -44,6 +45,8 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture, WeakActorSystem};
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
@@ -56,6 +59,8 @@ use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::ThreadFactory;
@@ -83,6 +88,10 @@ pub(crate) fn is_running_jvm_hook() -> bool {
 /// The phase whose task terminates the actor system
 /// (`PhaseActorSystemTerminate`, `CoordinatedShutdown.scala:96`).
 const PHASE_ACTOR_SYSTEM_TERMINATE: &str = "actor-system-terminate";
+
+/// Minimum wait bound for the system JVM shutdown hook
+/// (`CoordinatedShutdown.scala:289`).
+const MIN_JVM_HOOK_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Runs the tasks registered in the phases of a shutdown, phase by phase.
 ///
@@ -251,7 +260,8 @@ impl CoordinatedShutdown {
           if let Some(shared) = this.upgrade() {
             shared.log(LogLevel::Debug, String::from("Starting coordinated shutdown from JVM shutdown hook"));
             let (future, _started) = shared.run_from_reporting_start(JvmExitReason, None);
-            drop(future);
+            let timeout = shared.total_timeout().max(MIN_JVM_HOOK_TIMEOUT);
+            shared.await_jvm_hook_run(future, timeout);
           }
         }
       });
@@ -476,15 +486,7 @@ impl CoordinatedShutdown {
   /// A phase that is only named as a dependency has no timeout and adds
   /// nothing.
   pub fn total_timeout(&self) -> Duration {
-    let phases = self.shared.settings.phases();
-    self
-      .shared
-      .registry
-      .phases()
-      .iter()
-      .filter_map(|phase| phases.get(phase))
-      .map(ShutdownPhase::timeout)
-      .fold(Duration::ZERO, Duration::saturating_add)
+    self.shared.total_timeout()
   }
 
   /// The phases a task may be added to: the defined phases and the phases
@@ -656,6 +658,50 @@ struct Shared {
 impl Shared {
   fn log(&self, level: LogLevel, message: String) {
     (self.log)(level, message);
+  }
+
+  fn total_timeout(&self) -> Duration {
+    let phases = self.settings.phases();
+    self
+      .registry
+      .phases()
+      .iter()
+      .filter_map(|phase| phases.get(phase))
+      .map(ShutdownPhase::timeout)
+      .fold(Duration::ZERO, Duration::saturating_add)
+  }
+
+  #[cfg(feature = "blocking-api")]
+  fn await_jvm_hook_run(&self, mut future: CoordinatedShutdownFuture, timeout: Duration) {
+    let deadline = WaitDeadline::after(timeout);
+    let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));
+    let waker = sleeper.as_ref().map_or_else(|| Waker::noop().clone(), |sleeper| Waker::from(Arc::clone(sleeper)));
+    let mut context = Context::from_waker(&waker);
+    loop {
+      if let Poll::Ready(outcome) = Pin::new(&mut future).poll(&mut context) {
+        if let Err(error) = outcome {
+          self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown failed: {error}"));
+        }
+        return;
+      }
+      if deadline.passed() {
+        self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown timed out after {timeout:?}"));
+        return;
+      }
+      match &sleeper {
+        | Some(sleeper) => deadline.pause(Some(sleeper.signal()), Duration::MAX),
+        | None => return,
+      }
+    }
+  }
+
+  #[cfg(not(feature = "blocking-api"))]
+  fn await_jvm_hook_run(&self, mut future: CoordinatedShutdownFuture, _timeout: Duration) {
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    if let Poll::Ready(Err(error)) = Pin::new(&mut future).poll(&mut context) {
+      self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown failed: {error}"));
+    }
   }
 
   fn run_from_reporting_start<R: Reason>(
