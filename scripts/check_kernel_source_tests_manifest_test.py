@@ -79,5 +79,26 @@ class ManifestCheckTest(unittest.TestCase):
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 
 
+WORKSPACE_DEPS = {"foo": {"version": "1", "features": ["a"]}}
+INHERITING_KERNEL = {"dependencies": {"foo": {"workspace": True, "features": ["b"]}}}
+
+
+class InheritedFeaturesTest(unittest.TestCase):
+    def differences_against(self, copy_features: list[str]) -> list[str]:
+        copy = {"dependencies": {"foo": {"version": "1", "features": copy_features}}}
+        return check.differences(
+            INHERITING_KERNEL, copy, Path("kernel/Cargo.toml"), Path("copy/Cargo.toml"), WORKSPACE_DEPS, None
+        )
+
+    def test_member_features_add_to_inherited_workspace_features(self) -> None:
+        self.assertEqual(self.differences_against(["a", "b"]), [])
+
+    def test_a_missing_inherited_workspace_feature_fails(self) -> None:
+        self.assertNotEqual(self.differences_against(["b"]), [])
+
+    def test_feature_order_does_not_matter(self) -> None:
+        self.assertEqual(self.differences_against(["b", "a", "b"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

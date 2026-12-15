@@ -11,7 +11,8 @@ Allowed differences:
 - the copy's `default` feature, which is empty;
 - the copy's dev-dependency `kernel-test-host`, the host its tests link.
 
-Path dependencies are compared by the directory they resolve to.
+Path dependencies are compared by the directory they resolve to. Member features add to
+inherited workspace features, as Cargo does; feature lists compare as sets.
 
 Usage:
     python3 scripts/check_kernel_source_tests_manifest.py [--repo <root>]
@@ -45,7 +46,9 @@ def _resolve_workspace_dep(name: str, spec: dict, workspace_deps: dict, repo_roo
     else:
         return dict(spec)
     for key, value in spec.items():
-        if key != "workspace":
+        if key == "features":
+            merged["features"] = [*merged.get("features", []), *value]
+        elif key != "workspace":
             merged[key] = value
     return merged
 
@@ -68,6 +71,8 @@ def normalized(
             # Local path deps carry a crates.io version in the product workspace,
             # while the standalone kernel-source-tests workspace is unpublished.
             spec = {k: v for k, v in spec.items() if k != "version"}
+        if isinstance(spec, dict) and "features" in spec:
+            spec = {**spec, "features": sorted(set(spec["features"]))}
         result[name] = spec
     return result
 
