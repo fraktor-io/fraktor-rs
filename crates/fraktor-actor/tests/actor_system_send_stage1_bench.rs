@@ -29,7 +29,7 @@
 // pekko-semantics-first.md).
 //
 // Run it with:
-//   cargo test --release -p fraktor-actor --test actor_system_send_stage1_bench -- --ignored --nocapture
+//   cargo test --release -p fraktor-actor --test integration actor_system_send_stage1_bench::stage1_bench_s1_to_s7 -- --ignored --nocapture
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
