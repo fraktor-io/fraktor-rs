@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,27 @@ from select_fast_gates_inputs import RUN_ELSEWHERE  # noqa: E402
 PYTHON_TESTS = python_tests(REPO)
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
 RECORDER = '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
+REAL_UV = shutil.which("uv")
+
+
+def uv_stub() -> str:
+    """Record uv calls, but forward the selector's PyYAML ledger read to the real uv (#592).
+
+    On a python3 without PyYAML the selector reads ledger/nodes.yaml through `uv run --with pyyaml`;
+    a recording uv answers with nothing and forces the every-crate-file fallback. The fixture's HOME
+    is empty, so the forwarded call uses the host uv cache, and drops the PYTHONPATH that hides PyYAML.
+    """
+    if REAL_UV is None:
+        return RECORDER
+    cache = subprocess.run([REAL_UV, "cache", "dir"], capture_output=True, text=True, check=True).stdout.strip()
+    forward = f"env -u PYTHONPATH UV_CACHE_DIR={shlex.quote(cache)} {shlex.quote(REAL_UV)}"
+    return (
+        '#!/bin/sh\ncase "$*" in "run --quiet --with pyyaml python3 -c "*) '
+        f'exec {forward} "$@" ;; esac\n' + RECORDER.removeprefix("#!/bin/sh\n")
+    )
+
+
+UV_STUB = uv_stub()
 GATE_COMMANDS = {
     "public-api": "uv run python3 scripts/check_public_api_verif_coverage.py",
     "python": "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py",
@@ -56,7 +78,7 @@ class FastGatesTest(unittest.TestCase):
         for tool in ("uv", "npm", "cargo"):
             stub = workspace / "bin" / tool
             stub.parent.mkdir(exist_ok=True)
-            stub.write_text(RECORDER, encoding="utf-8")
+            stub.write_text(UV_STUB if tool == "uv" else RECORDER, encoding="utf-8")
             stub.chmod(0o755)
         (self.repo / "node_modules").mkdir()
         self.write(".gitignore", "/node_modules/\n/pekko/\n")
@@ -481,6 +503,17 @@ class FastGatesTest(unittest.TestCase):
                 self.assertIn("uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check", calls)
 
     def test_ledger_registered_crate_files_select_ledger_gate(self) -> None:
+        self.assert_only_ledger_registered_crate_files_select_ledger()
+
+    @unittest.skipIf(REAL_UV is None, "uv is not installed")
+    def test_ledger_registered_crate_files_select_ledger_gate_without_pyyaml(self) -> None:
+        hidden = self.log.parent / "no-pyyaml"
+        hidden.mkdir()
+        (hidden / "yaml.py").write_text('raise ImportError("PyYAML hidden by the fixture")\n', encoding="utf-8")
+        self.env["PYTHONPATH"] = str(hidden)
+        self.assert_only_ledger_registered_crate_files_select_ledger()
+
+    def assert_only_ledger_registered_crate_files_select_ledger(self) -> None:
         self.write(
             "ledger/nodes.yaml",
             "nodes:\n"
