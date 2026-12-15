@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CodSpeed
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    # The benchmarks build the library crates by path, and those crates read
+    # the root manifest and toolchain; other changes cannot move a result.
+    paths:
+      - 'crates/**'
+      - 'benchmarks/codspeed/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/codspeed.yml'
+  # CodSpeed also starts this workflow to backfill results of earlier commits.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A shared group replaces pending baselines even when cancel-in-progress is false.
+# Only first attempts on the same PR should compete for a slot.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+      && format('codspeed-pr-{0}', github.event.pull_request.number)
+      || format('codspeed-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  benchmarks:
+    name: CodSpeed benchmarks
+    # A fork PR gets no OIDC token to upload results with.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # OIDC authentication with CodSpeed; no repository secret is needed.
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: benchmarks/codspeed
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          workspaces: benchmarks/codspeed
+      # cargo-codspeed must match the codspeed-criterion-compat version in benchmarks/codspeed/Cargo.lock.
+      - name: Install cargo-codspeed
+        run: cargo install cargo-codspeed --version 6.1.0 --locked
+      - name: Build the benchmarks
+        run: cargo codspeed build --measurement-mode simulation --locked
+      - name: Run the benchmarks
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        with:
+          mode: simulation
+          working-directory: benchmarks/codspeed
+          run: cargo codspeed run
