@@ -38,8 +38,9 @@ holds_lock() {
 # such a signal the lock is held until every live process of the group has stopped (zombies do
 # not count), and the group is killed when it still runs $FRAKTOR_LEAN_CANCEL_SECONDS (default
 # 30, a whole number checked before anything starts) after the first signal. When ps cannot list
-# the processes, the group counts as running while any member of it exists. A run that ends on its
-# own may leave idle processes behind.
+# the processes, the group counts as running while any member of it exists. Nothing runs code
+# 10 seconds after SIGKILL, so a group that still shows then (zombies, uninterruptible I/O) is
+# reported and the lock released. A run that ends on its own may leave idle processes behind.
 take_lock='
 import fcntl, os, signal, subprocess, sys, time
 path, argv = sys.argv[1], sys.argv[2:]
@@ -86,6 +87,11 @@ while True:
         break
     if cancelled_at and time.monotonic() > cancelled_at[0] + grace:
         signal_group(signal.SIGKILL)
+    if cancelled_at and time.monotonic() > cancelled_at[0] + grace + 10:
+        print(f"build.sh: process group {child.pid} still shows after SIGKILL (zombies or uninterruptible I/O); releasing {path}", file=sys.stderr, flush=True)
+        if code is None:
+            code = -signal.SIGKILL
+        break
     time.sleep(0.1)
 sys.exit(code if code >= 0 else 128 - code)
 '

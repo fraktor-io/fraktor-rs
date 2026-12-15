@@ -226,6 +226,20 @@ class BuildScriptTest(unittest.TestCase):
         self.fake("ps", "#!/bin/sh\nexit 1\n")
         self.test_a_cancelled_run_keeps_the_lock_until_its_workers_stop()
 
+    def test_a_group_that_outlives_sigkill_releases_the_lock_with_a_warning(self):
+        pid = self.root / "leader.pid"
+        self.fake("ps", f'#!/bin/sh\necho "$(cat "{pid}") S"\n')
+        run = self.spawn(
+            self.command("run", "sh", "-c", f'echo $$ > "{pid}"; while :; do sleep 0.1; done'),
+            env=self.environ({"FRAKTOR_LEAN_CANCEL_SECONDS": "1"}),
+            stderr=subprocess.PIPE,
+        )
+        self.until(lambda: pid.exists() and pid.read_text().strip(), "the leader never started")
+        self.addCleanup(kill_group, int(pid.read_text()))
+        run.send_signal(signal.SIGTERM)
+        self.assertEqual(run.wait(timeout=40), 128 + signal.SIGTERM)
+        self.assertIn("still shows after SIGKILL", run.stderr.read())
+
     def test_a_nested_entry_does_not_wait_for_itself(self):
         script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"
         result = self.build("run", "sh", "-c", script)
