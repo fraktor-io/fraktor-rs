@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Hand-written scenarios for the witness and bug runs of
-//! `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt`. They read no Quint trace (#680).
+//! Hand-written scenarios and independent per-operator Quint replays for
+//! `crates/fraktor-stream-kernel/specs/cancellation_lifecycle.qnt`.
 //! They drive
 //! `CancellationStrategy`, `StageContext::cancel_stage`, deferred `AfterDelay` cancellation,
 //! `DoOnFirstStage`, `DoOnCancelStage`, and the `Sink.onComplete` once-only callback (#1889).
@@ -32,6 +32,7 @@
 extern crate fraktor_actor;
 
 use std::{
+  collections::BTreeMap,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -52,6 +53,7 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_kernel_domain::lifecycle::{
   CancelCauseKind, CancellationStrategyKind, DelayedCancellation, FirstElementGate, StageOutcome,
 };
+use serde::Deserialize;
 
 const LIMIT: usize = 10_000;
 
@@ -108,9 +110,9 @@ impl InHandler for Collector {
 /// `manual upstream -> operators -> unbounded collector` on one real `GraphInterpreter`.
 struct Pipeline {
   interpreter: GraphInterpreter,
-  signals: Log<Signal>,
-  cancels: Log<Option<String>>,
-  collector: usize,
+  signals:     Log<Signal>,
+  cancels:     Log<Option<String>>,
+  collector:   usize,
 }
 
 impl Pipeline {
@@ -201,7 +203,8 @@ fn terminal_count(signals: &[Signal]) -> usize {
 
 #[test]
 fn cancellation_lifecycle_follows_witness_scenarios() {
-  // Witness 1 (SCN-SCL-001): immediatePropagateFailureTest — PropagateFailure + Failure cause fails.
+  // Witness 1 (SCN-SCL-001): immediatePropagateFailureTest — PropagateFailure + Failure cause
+  // fails.
   let strategy = CancellationStrategy::PropagateFailure;
   let kind = StageContext::cancel_cause_kind(Some(&failure()));
   assert_eq!(kind, CancelCauseKind::Failure);
@@ -225,8 +228,8 @@ fn cancellation_lifecycle_follows_witness_scenarios() {
   let (state, fired) = DelayedCancellation::new().schedule().on_terminal().on_timer();
   assert!(!fired && !state.pending);
 
-  // Witness 3 (SCN-SCL-003): doOnFirstRestartAndDoOnCancelTest — doOnFirstRestart, doOnFirstElem x2,
-  // doOnCancelTrigger with NoMoreElementsNeeded under CompleteStage.
+  // Witness 3 (SCN-SCL-003): doOnFirstRestartTest and doOnCancelNormalTest — doOnFirstRestart,
+  // doOnFirstElem x2, doOnCancelTrigger with NoMoreElementsNeeded under CompleteStage.
   let first_calls = Arc::new(AtomicUsize::new(0));
   let counter = first_calls.clone();
   let do_on_first = DoOnFirstStage::try_new(move |_: &i32| {
@@ -299,17 +302,7 @@ fn cancellation_lifecycle_excludes_bug_modes() {
   // Negative control 5 (bugOnCompleteFiresTwiceTest): the real `OnCompleteSink` calls back once,
   // even when a later failure and the island's abrupt stop follow the completion.
   let callbacks: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
-  let recorder = callbacks.clone();
-  let sink = OnCompleteSink::<i32>::new(move |result| recorder.lock().unwrap().push(result.is_ok()));
-  let mut upstream = StageLogic::new(vec![], vec![0]);
-  upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: Arc::new(Mutex::new(Vec::new())) }));
-  let env = MaterializationEnv::empty();
-  let sink_logic =
-    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).unwrap().0;
-  let mut interpreter =
-    GraphInterpreter::new(vec![upstream, sink_logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  interpreter.init();
-  interpreter.execute(LIMIT);
+  let mut interpreter = completion_sink(&callbacks);
   interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
   interpreter.execute(LIMIT);
   interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), failure()));
@@ -321,4 +314,207 @@ fn cancellation_lifecycle_excludes_bug_modes() {
   once.cancel(None);
   once.fail(failure());
   assert_eq!(terminal_count(&once.signals()), 1);
+}
+
+fn completion_sink(callbacks: &Log<bool>) -> GraphInterpreter {
+  let recorder = callbacks.clone();
+  let sink = OnCompleteSink::<i32>::new(move |result| recorder.lock().unwrap().push(result.is_ok()));
+  let mut upstream = StageLogic::new(vec![], vec![0]);
+  upstream.set_out_handler(0, Box::new(ManualUpstream { cancels: Arc::new(Mutex::new(Vec::new())) }));
+  let env = MaterializationEnv::empty();
+  let sink_logic =
+    sink.create_logic_and_materialized_value(0, &CreateContext::new(&Attributes::none(), &env)).unwrap().0;
+  let mut interpreter =
+    GraphInterpreter::new(vec![upstream, sink_logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  interpreter.init();
+  interpreter.execute(LIMIT);
+  interpreter
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Step {
+  action:               String,
+  operator_id:          usize,
+  effective_strategy:   usize,
+  use_after_delay:      bool,
+  cancel_cause:         usize,
+  delay_pending:        bool,
+  upstream_cancel_sent: bool,
+  outcome:              usize,
+  do_on_cancel_calls:   usize,
+  do_on_cancel_normal:  bool,
+  do_on_first_calls:    usize,
+  do_on_first_restarts: usize,
+  elements_seen:        usize,
+  on_complete_calls:    usize,
+}
+
+fn traces() -> BTreeMap<String, Vec<Step>> {
+  serde_json::from_str(include_str!("cancellation_lifecycle_traces.json")).unwrap()
+}
+
+fn strategy_trace(steps: &[Step]) -> Option<usize> {
+  let delayed = steps[0].use_after_delay;
+  let mut pipe = if delayed {
+    Pipeline::new(vec![], after_delay(CancellationStrategyKind::PropagateFailure))
+  } else {
+    Pipeline::new(vec![pass_through(CancellationStrategy::PropagateFailure)], CancellationStrategy::default())
+  };
+  for (index, step) in steps.iter().enumerate() {
+    assert_eq!((step.effective_strategy, step.cancel_cause, step.use_after_delay), (2, 2, delayed));
+    match step.action.as_str() {
+      | "start(strategy, 2, false, 2)" | "start(strategy, 2, true, 2)" if index == 0 => {},
+      | "cancelImmediate" | "bugPropagateFailureCompletesOnError" => {
+        pipe.interpreter.with_stage_context(1, |cx| cx.cancel_stage(Some(failure()))).unwrap();
+        pipe.interpreter.execute(LIMIT);
+      },
+      | "cancelScheduleDelay" => pipe.cancel(Some(failure())),
+      | "upstreamComplete" => pipe.complete(),
+      | "delayTimerExpire" | "bugDelayOverridesTerminal" => {
+        pipe.interpreter.fire_cancellation_timer(pipe.collector, InletId::new(0));
+        pipe.interpreter.execute(LIMIT);
+      },
+      | action => panic!("unexpected strategy action {action}"),
+    }
+    let cancels = pipe.cancels();
+    let signals = pipe.signals();
+    let outcome = match signals.as_slice() {
+      | [Signal::Error(message)] if message == "failure" => 2,
+      | [Signal::Complete] => 1,
+      | [] if delayed && !cancels.is_empty() => 2,
+      | [] if delayed && pipe.collector_finalized() => 1,
+      | [] => 0,
+      | other => panic!("unexpected signals {other:?}"),
+    };
+    let timers = pipe.interpreter.pending_cancellation_timers();
+    // A queued expiry may still arrive after the collector has discarded the timer.
+    let pending = step.delay_pending && step.outcome == 0;
+    assert_eq!(timers.len(), usize::from(pending), "{}", step.action);
+    if outcome != step.outcome || cancels.len() != usize::from(step.upstream_cancel_sent) {
+      return Some(index);
+    }
+    assert!(cancels.iter().all(|cause| cause.as_deref() == Some("failure")));
+  }
+  None
+}
+
+fn cancel_trace(steps: &[Step]) -> Option<usize> {
+  let normal = Arc::new(Mutex::new(Vec::new()));
+  let log = normal.clone();
+  let strategy = match steps[0].effective_strategy {
+    | 0 => CancellationStrategy::CompleteStage,
+    | 2 => CancellationStrategy::PropagateFailure,
+    | id => panic!("unexpected strategy {id}"),
+  };
+  let hook = DoOnCancelStage::<i32>::new(move |_, value| log.lock().unwrap().push(value))
+    .with_attributes(Attributes::cancellation_strategy(strategy));
+  let mut pipe = Pipeline::new(vec![Box::new(hook)], CancellationStrategy::default());
+  for (index, step) in steps.iter().enumerate() {
+    match step.action.as_str() {
+      | "start(cancelHook, 0, false, 0)" | "start(cancelHook, 2, false, 2)" if index == 0 => {},
+      | "doOnCancelTrigger" | "bugDoOnCancelMisclassifiesFailure" => {
+        pipe.cancel((steps[0].cancel_cause == 2).then(failure))
+      },
+      | action => panic!("unexpected cancel action {action}"),
+    }
+    let calls = normal.lock().unwrap();
+    let cancels = pipe.cancels();
+    assert_eq!(cancels.len(), usize::from(step.upstream_cancel_sent));
+    assert_eq!(cancels.first().is_some_and(Option::is_some), step.outcome == 2);
+    if calls.len() != step.do_on_cancel_calls || calls.first().copied().unwrap_or(false) != step.do_on_cancel_normal {
+      return Some(index);
+    }
+  }
+  None
+}
+
+fn first_trace(steps: &[Step]) -> Option<usize> {
+  let calls = Arc::new(AtomicUsize::new(0));
+  let counter = calls.clone();
+  let hook = DoOnFirstStage::try_new(move |value: &i32| {
+    counter.fetch_add(1, Ordering::SeqCst);
+    if *value == -1 {
+      Err(failure())
+    } else {
+      Ok(())
+    }
+  })
+  .with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
+  let mut pipe = Pipeline::new(vec![Box::new(hook)], CancellationStrategy::default());
+  for (index, step) in steps.iter().enumerate() {
+    match step.action.as_str() {
+      | "start(firstHook, 0, false, 0)" if index == 0 => {},
+      | "doOnFirstRestart" => pipe.send(-1),
+      | "doOnFirstElem" | "bugDoOnFirstFiresTwiceWithoutRestart" => pipe.send(1),
+      | action => panic!("unexpected first action {action}"),
+    }
+    assert_eq!(pipe.signals(), vec![Signal::Next(1); step.elements_seen - step.do_on_first_restarts]);
+    if calls.load(Ordering::SeqCst) != step.do_on_first_calls {
+      return Some(index);
+    }
+  }
+  None
+}
+
+fn completion_trace(steps: &[Step]) -> Option<usize> {
+  let callbacks = Arc::new(Mutex::new(Vec::new()));
+  let mut interpreter = completion_sink(&callbacks);
+  for (index, step) in steps.iter().enumerate() {
+    match step.action.as_str() {
+      | "start(completionSink, 0, false, 0)" if index == 0 => {},
+      | "onCompleteSignal(1)" => {
+        interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0))).unwrap();
+        interpreter.execute(LIMIT);
+      },
+      | "onCompleteSignal(2)" => {
+        interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), failure())).unwrap();
+        interpreter.execute(LIMIT);
+      },
+      | "idle" | "bugOnCompleteFiresTwice" => interpreter.finish(),
+      | action => panic!("unexpected completion action {action}"),
+    }
+    if *callbacks.lock().unwrap() != vec![step.outcome == 1; step.on_complete_calls] {
+      return Some(index);
+    }
+  }
+  None
+}
+
+fn first_divergence(steps: &[Step]) -> Option<usize> {
+  let operator = steps[0].operator_id;
+  assert!(steps.iter().all(|step| step.operator_id == operator));
+  match operator {
+    | 0 => strategy_trace(steps),
+    | 1 => cancel_trace(steps),
+    | 2 => first_trace(steps),
+    | 3 => completion_trace(steps),
+    | id => panic!("unexpected operator {id}"),
+  }
+}
+
+#[test]
+fn cancellation_operators_replay_quint_steps() {
+  let mut count = 0;
+  for (name, steps) in traces() {
+    if !name.starts_with("bug") {
+      assert_eq!(first_divergence(&steps), None, "{name}");
+      count += 1;
+    }
+  }
+  assert_eq!(count, 8);
+}
+
+#[test]
+fn cancellation_operators_reject_mutants() {
+  let mut count = 0;
+  for (name, steps) in traces() {
+    if name.starts_with("bug") {
+      let index = first_divergence(&steps).expect("mutant must diverge");
+      assert_eq!(index, steps.len() - 1, "{name}");
+      assert_eq!(name, format!("{}Test", steps[index].action));
+      count += 1;
+    }
+  }
+  assert_eq!(count, 5);
 }

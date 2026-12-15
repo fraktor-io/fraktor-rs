@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - start
   - step
   - idle
 pekko:
@@ -22,13 +23,16 @@ scenarios:
   SCN-SCL-001:
     quint_runs:
     - immediatePropagateFailureTest
+    - onCompleteOnceTest
+    - onCompleteFailureTest
     quint_invariants:
     - strategyOutcomeMatchesPekko
     - onCompleteAtMostOnce
     quint_actions:
     - cancelImmediate
     - onCompleteSignal
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_excludes_bug_modes
@@ -41,13 +45,15 @@ scenarios:
   SCN-SCL-002:
     quint_runs:
     - afterDelaySuppressedByCompleteTest
+    - afterDelayExpiresTest
     quint_invariants:
     - alternateTerminalSuppressesDelay
     quint_actions:
     - cancelScheduleDelay
     - upstreamComplete
     - delayTimerExpire
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
@@ -57,7 +63,9 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:768-795
   SCN-SCL-003:
     quint_runs:
-    - doOnFirstRestartAndDoOnCancelTest
+    - doOnFirstRestartTest
+    - doOnCancelNormalTest
+    - doOnCancelFailureTest
     quint_invariants:
     - doOnCancelClassifiesNormalCause
     - doOnCancelAtMostOnce
@@ -66,7 +74,8 @@ scenarios:
     - doOnFirstElem
     - doOnFirstRestart
     - doOnCancelTrigger
-    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
@@ -80,36 +89,36 @@ negative_control_runs:
     - EARS-SCL-001
     breaks:
     - strategyOutcomeMatchesPekko
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDelayOverridesTerminalTest:
     ears_ids:
     - EARS-SCL-002
     breaks:
     - alternateTerminalSuppressesDelay
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDoOnCancelMisclassifiesFailureTest:
     ears_ids:
     - EARS-SCL-003
     breaks:
     - doOnCancelClassifiesNormalCause
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugOnCompleteFiresTwiceTest:
     ears_ids:
     - EARS-SCL-005
     breaks:
     - onCompleteAtMostOnce
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
   bugDoOnFirstFiresTwiceWithoutRestartTest:
     ears_ids:
     - EARS-SCL-004
     breaks:
     - doOnFirstBoundedByRestarts
-    mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
-      4B〜4F（#1889）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-cancellation-lifecycle-mutants.json
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDoOnCancelSpec.scala
   case: be invoked once on normal cancellation
