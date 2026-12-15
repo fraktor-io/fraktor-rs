@@ -1,47 +1,49 @@
-# #1181 debug.lifecycle の監督・起動・再起動・停止完了のログ
+# #1181 `debug.lifecycle` logs for supervision, startup, restart, and stop completion
 
-[#1181](https://github.com/fraktor-io/fraktor-rs/issues/1181) の直し方を記録する。#669（`stopping`）と #1180（`now watched by`・`no longer watched by`）の続きで、`pekko.actor.debug.lifecycle` に当たる `DebugSettings::with_lifecycle` に従う残りのログを戻す。
+English | [日本語](./issue-1181-lifecycle-debug.ja.md)
 
-## 原典と現行の照合
+This document records the fix for [#1181](https://github.com/fraktor-io/fraktor-rs/issues/1181). Continuing from #669 (`stopping`) and #1180 (`now watched by` and `no longer watched by`), it restores the remaining logs controlled by `DebugSettings::with_lifecycle` (corresponding to `pekko.actor.debug.lifecycle`).
 
-| ログ | Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`） | fraktor-rs `main`（`dde045c25`） |
+## Upstream and current behavior comparison
+
+| Log | Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) | fraktor-rs `main` (`dde045c25`) |
 | --- | --- | --- |
-| `now supervising <子>` | 親が子の `Supervise` を処理するとき、`isTerminating` でなければ `handleSupervise` のあとに出す。送信元は親のパスと親のアクター型（`ActorCell.scala:712-719`）。子の `init` は自分に `Create` を、親に `Supervise` を送る | 出さない |
-| `started (<インスタンス>)` | `create` で `preStart` と `checkReceiveTimeout` のあと（`ActorCell.scala:661-675`） | 出さない |
-| `restarting` | `faultRecreate` で、子を待っていないとき、`preRestart` の前（`dungeon/FaultHandling.scala:98-99`） | 出さない |
-| `restarted` | `finishRecreate` で `postRestart` と `checkReceiveTimeout` のあと、生き残った子の再起動の前（`dungeon/FaultHandling.scala:288-290`） | 出さない |
-| `stopped` | `finishTerminate` で watcher への通知と `unwatchWatchedActors` のあと、フィールドを消す前（`dungeon/FaultHandling.scala:268-271`） | 出さない |
+| `now supervising <child>` | Emitted after `handleSupervise` when the parent processes the child's `Supervise` if `!isTerminating`. Source is the parent's path and actor class (`ActorCell.scala:712-719`). Child `init` sends `Create` to self and `Supervise` to parent | Not emitted |
+| `started (<instance>)` | Emitted in `create` after `preStart` and `checkReceiveTimeout` (`ActorCell.scala:661-675`) | Not emitted |
+| `restarting` | Emitted in `faultRecreate` before `preRestart` when not waiting for children (`dungeon/FaultHandling.scala:98-99`) | Not emitted |
+| `restarted` | Emitted in `finishRecreate` after `postRestart` and `checkReceiveTimeout`, before restarting surviving children (`dungeon/FaultHandling.scala:288-290`) | Not emitted |
+| `stopped` | Emitted in `finishTerminate` after notifying watchers and calling `unwatchWatchedActors`, before clearing fields (`dungeon/FaultHandling.scala:268-271`) | Not emitted |
 
-## 直し方
+## Fix
 
-5 つとも `SharedTables::publish_debug`（`executor_value.rs`）で、送信元をそのアクターのパス、型を `ActorEntry::log_class` にして出す。`started` のインスタンスの表示は、JVM の `toString`（`クラス名@ハッシュ`）に当たるものが無いので、アクター型の名前（`core::any::type_name`）にする。
+Publish all five logs through `SharedTables::publish_debug` (`executor_value.rs`), using the actor's path as the source and `ActorEntry::log_class` as the class. Because Rust has no equivalent to JVM `toString` (`ClassName@hash`), display the actor type name (`core::any::type_name`) for the `started` instance.
 
-`now supervising` の時点は、原典と同じく親が子の `Supervise` を処理する番にする。fraktor の子の始め方は 2 つある。
+Emit `now supervising` when the parent processes the child's `Supervise`, matching upstream. fraktor has two child startup paths.
 
-- `WeakActorSystem::try_spawn_child` と `system_actor_of`（`SpawnOrigin::External`）は、すでに親へ `Supervise` を送り、親の番で子の mailbox を指す。ここで `handle_supervise` が出す。親が cell を持たないガーディアンなら、番が無いので、子を指したその場で出す。
-- `ActorContext::actor_of`、`ActorSystem::actor_of`、`TestActorRef`（`Explicit`・`Inherited`）は、子の mailbox を最初から指した状態で作り、`Create` だけを送っていた。原典の `init` と同じく、`Create` のあとに親へ `Supervise` を送るようにした。子の mailbox はもう指されているので、親の番の `point_child` は何もせず、ログだけが残る。親が止まりかけていれば、原典と同じくログを出さない（`abort_unstarted_child` も、指された mailbox には何もしない）。親がガーディアンなら、その場で出す。
+- `WeakActorSystem::try_spawn_child` and `system_actor_of` (`SpawnOrigin::External`) already send `Supervise` to the parent and point the child's mailbox on the parent's turn. `handle_supervise` emits the log there. When the parent is a cell-less guardian with no turn, emit the log immediately when pointing the child.
+- `ActorContext::actor_of`, `ActorSystem::actor_of`, and `TestActorRef` (`Explicit` and `Inherited`) previously created the child with its mailbox already pointed and sent only `Create`. Now they also send `Supervise` to the parent after `Create`, matching upstream `init`. Because the child's mailbox is already pointed, `point_child` on the parent's turn is a no-op and only the log runs. If the parent is terminating, no log is emitted, matching upstream (`abort_unstarted_child` also leaves an already pointed mailbox untouched). If the parent is a guardian, emit the log immediately.
 
-はじめは、親の実行中に作られた子の行を保留のリストに置き、親の `invoke`・`system_invoke` の終わりに出す形を試した。これは、原典の「子の `Supervise` を親の `Create` のあとに処理する」という system message の順を、ログのためだけに別の状態で真似る迂回だった。原典どおり `Supervise` を送れば、親の system message の順がそのまま時点を決めるので、保留のリストはやめた。
+An earlier prototype buffered lines for children created during parent execution and flushed them at the end of the parent's `invoke` and `system_invoke`. That workaround simulated upstream's system message order (processing a child's `Supervise` after the parent's `Create`) with extra state solely for logging. Sending `Supervise` as upstream does lets the parent's system message queue determine the timing directly, so the pending list was removed.
 
-## 検証
+## Verification
 
-- `crates/fraktor-actor/tests/logging_receive_spec.rs` の `an_actor_must_log_supervision_events_if_requested` と `an_actor_must_log_life_cycle_events_if_requested`（原典 `LoggingReceiveSpec.scala:207-229, 255-318`）。どちらも修正前の main で落ちる（`fishForSpecificMessage` の時間切れ）。LifeCycle の1件は `now supervising` の全文が #1332 の表示の差に依存するので、台帳では #1332 が閉じるまで `tests_not_counted` に置き、移植済み・成功に数えない。
-- `crates/fraktor-actor/tests/lifecycle_stopping_debug_spec.rs` の `each_start_path_publishes_now_supervising_once_from_the_supervisor` は、`ActorSystem::actor_of`（ガーディアン）、`ActorContext::actor_of`、`WeakActorSystem::try_spawn_child`（親の `Supervise`）、`system_actor_of`（`/system` のガーディアン）の 4 つの始め方で、`now supervising` がちょうど 1 行、正しい送信元から出ることを見る。
-- 同じファイルの `parent_logs_started_before_now_supervising_a_child_from_pre_start` は、`pre_start` で子を作る親が `started` を出してから `now supervising` を出すことを見る。子を作ったその場で出す形では落ちる（`["now", "started"]`）。
-- `crates/fraktor-actor/tests/fsm_test.rs` の `explicit_failure_stop_with_child_publishes_error_then_stopping_debug` は、lifecycle を有効にした FSM の行の並びに、原典どおり `started`・`now supervising`・`stopped` が加わることを見る。
+- `an_actor_must_log_supervision_events_if_requested` and `an_actor_must_log_life_cycle_events_if_requested` in `crates/fraktor-actor/tests/logging_receive_spec.rs` (upstream `LoggingReceiveSpec.scala:207-229, 255-318`). Both fail on pre-fix `main` with `fishForSpecificMessage` timeout. Because the full `now supervising` text in the LifeCycle case depends on the display difference in #1332, the ledger keeps it in `tests_not_counted` until #1332 closes and does not count it as ported or passing.
+- `each_start_path_publishes_now_supervising_once_from_the_supervisor` in `crates/fraktor-actor/tests/lifecycle_stopping_debug_spec.rs` checks that all four startup paths (`ActorSystem::actor_of` via guardian, `ActorContext::actor_of`, `WeakActorSystem::try_spawn_child` via parent `Supervise`, and `system_actor_of` via `/system` guardian) emit `now supervising` once from the correct source.
+- `parent_logs_started_before_now_supervising_a_child_from_pre_start` in the same file checks that a parent spawning a child in `pre_start` logs `started` before `now supervising`. Logging immediately upon spawn fails with `["now", "started"]`.
+- `explicit_failure_stop_with_child_publishes_error_then_stopping_debug` in `crates/fraktor-actor/tests/fsm_test.rs` checks that an FSM with lifecycle logging enabled emits `started`, `now supervising`, and `stopped` in upstream order.
 
-足した `Supervise` は親の system message の列に入り、親の停止・再起動・子の停止との順序に関わるので、MBT で押さえる。`crates/fraktor-actor/specs/death_watch_debug.qnt`（#1180 の lifecycle の Debug の仕様）に、親の `Supervise` の番を表す変数 `supervision` と 3 つの action を足した。`startParentWithChild` は `pre_start` で子を作る親の `Create` と、そのあとの `Supervise` の番、`spawnFromMessage` はメッセージで作った子の番、`stopThenSpawn` は自分を止めてから子を作った親の番である。`supervisionInvariant` は、`now supervising` が lifecycle が有効なときだけ、親の `started` のあとにだけ出て、止まりかけの親からは出ないことを言う。
+Because the added `Supervise` enters the parent's system message queue and interacts with parent stop, restart, and child stop ordering, MBT verifies it. `crates/fraktor-actor/specs/death_watch_debug.qnt` (the lifecycle debug specification from #1180) adds a `supervision` variable for the parent's `Supervise` turn and three actions: `startParentWithChild` for a parent's `Create` that spawns a child in `pre_start` followed by its `Supervise` turn, `spawnFromMessage` for a child spawned from a message, and `stopThenSpawn` for a parent that stops itself before spawning a child. `supervisionInvariant` states that `now supervising` is emitted only when lifecycle logging is enabled, only after the parent's `started`, and never from a terminating parent.
 
-`crates/fraktor-actor/tests/death_watch_debug_mbt_test.rs` が `supervisionOrderTest` と `supervisionDisabledTest` を本物の系で再生する。負の対照は 2 つで、どちらも再生が退ける。
+`crates/fraktor-actor/tests/death_watch_debug_mbt_test.rs` replays `supervisionOrderTest` and `supervisionDisabledTest` against the real system. Both negative controls are rejected by replay.
 
-- `noSuperviseTest`（`Supervise` を送らない版）：`startParentWithChild` の段で、モデルは `started` だけを期待するが、実装は `now supervising` も出す。
-- `logWhileStoppingTest`（親の停止中にも出す版）：`stopThenSpawn` の段で、モデルは `now supervising` を期待するが、実装は出さない。
+- `noSuperviseTest` (omitting `Supervise`): at `startParentWithChild`, the model expects only `started`, whereas the implementation also emits `now supervising`.
+- `logWhileStoppingTest` (logging while the parent is stopping): at `stopThenSpawn`, the model expects `now supervising`, whereas the implementation does not emit it.
 
-MBT #1181：bug-1181（`death_watch_debug.qnt` の `supervisionOrderTest`）
+MBT #1181: bug-1181 (`supervisionOrderTest` in `death_watch_debug.qnt`)
 
-## 残る差
+## Remaining differences
 
-- `started` のインスタンスの表示は、JVM の `toString` ではなくアクター型の名前である。
-- kernel が文面に入れる子の参照は `Actor[<パス>#<uid>]` で、原典の `TestActorRef` の `TestActor[<パス>]` とは違う（#1332）。
-- top-level の子は、原典ではガーディアンが `Supervise` を処理する番で出すが、fraktor のガーディアンは cell を持たないので、子を作ったその場で出す。原典の行はガーディアンのアクター型（`LocalActorRefProvider.Guardian` など）を持つが、fraktor のガーディアンにはアクター型が無いので、型を付けない（どちらも #1205）。
-- 原典の LifeCycle の試験は `EventFilter[ActorKilledException](occurrences = 1).intercept` で `Kill` の Error を数える。この系は `EventSinkRegistry` を持たないので、event stream を購読する function ref で `ActorKilledException` の Error を数え、ちょうど 1 件であることを見る。
+- `started` displays the actor type name instead of JVM `toString`.
+- The child reference formatted by the kernel is `Actor[<path>#<uid>]`, unlike upstream `TestActorRef`'s `TestActor[<path>]` (#1332).
+- Upstream logs top-level children when the guardian processes `Supervise`, whereas fraktor's guardian has no cell and logs immediately upon child creation. Upstream also attaches the guardian's actor class (such as `LocalActorRefProvider.Guardian`), whereas fraktor's guardian has no actor class and omits it (both tracked in #1205).
+- The upstream LifeCycle test counts `Kill` errors with `EventFilter[ActorKilledException](occurrences = 1).intercept`. Because this system lacks `EventSinkRegistry`, the test subscribes a function ref to the event stream and asserts exactly one `ActorKilledException` error.

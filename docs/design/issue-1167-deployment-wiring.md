@@ -1,66 +1,68 @@
-# #1167 deployment の mailbox・dispatcher をアクターの生成に使う
+# #1167 Use deployment mailbox and dispatcher during actor creation
 
-## 目的
+English | [日本語](./issue-1167-deployment-wiring.ja.md)
 
-`pekko.actor.deployment` の節の `mailbox` と `dispatcher` で、生成するアクターの `Props` を上書きする。原典（Pekko v2.0.0）は `LocalActorRefProvider.actorOf` でこれを行う。fraktor は `Deployer` の値を持つが、生成では引いていなかった（#195 の設計 §2.3 で範囲外とした配線）。`ActorMailboxSpec`（#196）の原典 33 件のうち 20 件は、この上書きで選ばれるキューを確かめる。
+## Purpose
 
-## 節の渡し方
+Override `Props` during actor creation using `mailbox` and `dispatcher` from `pekko.actor.deployment` sections. Upstream Pekko v2.0.0 does this in `LocalActorRefProvider.actorOf`. fraktor held a `Deployer` value but did not consult it during actor creation (wiring left out of scope in #195 design §2.3). Out of 33 upstream cases in `ActorMailboxSpec` (#196), 20 verify the queue selected by this override.
 
-- `Deployer` を `Setup` にする。利用者は `Deployer::from_sections` で作った値を `ActorSystemSetup::with_setup` で渡す。原典は HOCON の `pekko.actor.deployment` を `Deployer` の構築で読む（`ActorRefProvider.scala:407`、`Deployer.scala:244-250`）。移植は型付きの節を受け取る（#195 と同じ）。
-- `ActorSystem` の起動で `Executor` に複製を置く。`DispatchSettings`・`Dispatchers` と同じく、起動の後の変更は届かない。
+## Passing deployment sections
 
-## 引き当て
+- Make `Deployer` a `Setup` entry. Callers build it with `Deployer::from_sections` and pass it via `ActorSystemSetup::with_setup`. Upstream reads HOCON `pekko.actor.deployment` when constructing `Deployer` (`ActorRefProvider.scala:407`, `Deployer.scala:244-250`). The port accepts typed sections, matching #195.
+- Clone the `Deployer` into `Executor` at `ActorSystem` startup. As with `DispatchSettings` and `Dispatchers`, changes made after startup do not take effect.
 
-原典は `deployer.lookup(path)`、すなわち `lookup(path.elements.drop(1))` で引く（`Deployer.scala:252`）。先頭の要素（`user` か `system`）を落とし、残りの要素で索引を引く。移植は `Deployer::deployed_props(path, props)` にこの規則をまとめる。
+## Lookup
 
-## 上書きの表
+Upstream looks up entries with `deployer.lookup(path)`, which calls `lookup(path.elements.drop(1))` (`Deployer.scala:252`). It drops the leading element (`user` or `system`) and indexes the remaining elements. The port encapsulates this rule in `Deployer::deployed_props(path, props)`.
 
-`ActorRefProvider.scala:691-708` の表と、移植の扱いを対応させる。`Deploy.NoDispatcherGiven` と `Deploy.NoMailboxGiven` は、移植の `Deploy` では空文字である（`deploy_value.rs`）。
+## Override table
 
-| 原典の行 | 節の dispatcher | 節の mailbox | 原典の結果 | 移植 |
+The table below maps `ActorRefProvider.scala:691-708` to the port. `Deploy.NoDispatcherGiven` and `Deploy.NoMailboxGiven` are represented as empty strings in the port's `Deploy` (`deploy_value.rs`).
+
+| Upstream line | Section dispatcher | Section mailbox | Upstream result | Port |
 |---|---|---|---|---|
-| 694 | 無し | 無し | `props` | 同じ |
-| 695 | `..` | 無し | `props.withDispatcher(parentDispatcher)` | `props.with_dispatcher("..")`。#256 の残差（親の dispatcher の継承は未実装）として、未登録の dispatcher で拒否する |
-| 696 | 名前 | 無し | `props.withDispatcher(dsp)` | 同じ |
-| 697 | 無し | 名前 | `props.withMailbox(mbx)` | 同じ |
-| 698 | `..` | 名前 | `props.withDispatcher(parentDispatcher).withMailbox(mbx)` | 695 と同じく `..` のまま渡す |
-| 699 | 名前 | 名前 | `props.withDispatcher(dsp).withMailbox(mbx)` | 同じ |
-| 701-707 | 節が無い | | `props`（`..` なら親の dispatcher） | `props`。`..` は 695 と同じ |
+| 694 | None | None | `props` | Same |
+| 695 | `..` | None | `props.withDispatcher(parentDispatcher)` | `props.with_dispatcher("..")`. Rejected as an unregistered dispatcher due to the #256 gap (parent dispatcher inheritance is not implemented yet) |
+| 696 | Name | None | `props.withDispatcher(dsp)` | Same |
+| 697 | None | Name | `props.withMailbox(mbx)` | Same |
+| 698 | `..` | Name | `props.withDispatcher(parentDispatcher).withMailbox(mbx)` | Passes `..` as-is, same as line 695 |
+| 699 | Name | Name | `props.withDispatcher(dsp).withMailbox(mbx)` | Same |
+| 701-707 | No section | | `props` (parent dispatcher if `..`) | `props`. `..` behaves like line 695 |
 
-上書きは同じ節を何度当てても同じ結果になる（どちらの値も節の値で置き換えるだけ）。移植は、同じ生成で入口の検証と内側の生成が別々に当てても結果が変わらないことを、この性質に頼る。
+Applying the same section repeatedly produces the same result because each field is simply replaced by the section value. The port relies on this idempotence so that separate applications during entry validation and inner creation yield identical results.
 
-上書きの後に、原典と同じ順で設定を検証する（`ActorRefProvider.scala:711-726`）。移植では `Executor::verify_configuration` である。
+After overriding, validate configuration in the same order as upstream (`ActorRefProvider.scala:711-726`). In the port, this is `Executor::verify_configuration`.
 
-## ルーターの分岐
+## Router branch
 
-原典の `actorOf` は、`props.deploy.routerConfig` が `NoRouter` のときだけ上の表を使う（`ActorRefProvider.scala:675-726`）。ルーターの分岐（`ActorRefProvider.scala:728-762`）は、節の `routerConfig` を `withFallback` で重ねるだけで、節の dispatcher と mailbox では上書きしない。移植も、`Props` にルーター（`router()` か `group_router()`）があるときは上書きしない。節の `router` を生成に使う配線（`FromConfig`）はこの issue の範囲外とし、#1168 で扱う。
+Upstream `actorOf` uses the table above only when `props.deploy.routerConfig` is `NoRouter` (`ActorRefProvider.scala:675-726`). The router branch (`ActorRefProvider.scala:728-762`) only overlays the section's `routerConfig` via `withFallback` and does not override with the section's dispatcher or mailbox. The port likewise skips overriding when `Props` has a router (`router()` or `group_router()`). Wiring section `router` into creation (`FromConfig`) is out of scope here and handled in #1168.
 
-Pool の routee は、原典では `Pool.newRoutee` が head の `context.actorOf` で作り（`RouterConfig.scala:212`）、`lookupDeploy = true` で同じ表を通る。上書きの結果が設定に合わなければ、`context.actorOf` が `ConfigurationException` を投げ、Pool の生成が失敗する。移植の `start_pool_routees` は routee の生成の失敗を捨て、routee の少ない Pool を成功として返す。そこでこの issue では routee に節を当てず、head が検証した `Props` のまま作った。失敗を Pool の生成へ返す直しと、routee への節の適用は #1186 で行った（`docs/design/issue-1186-pool-routee-deployment.md`）。
+For Pool routees, upstream `Pool.newRoutee` spawns them via the head's `context.actorOf` (`RouterConfig.scala:212`), which passes through the same table with `lookupDeploy = true`. If the overridden configuration is invalid, `context.actorOf` throws `ConfigurationException` and Pool creation fails. In the port, `start_pool_routees` discarded routee creation failures and returned a Pool with fewer routees as a success. This issue therefore skipped applying sections to routees and spawned them with the `Props` validated by the head. Propagating failures back to Pool creation and applying sections to routees were implemented in #1186 (`docs/design/issue-1186-pool-routee-deployment.md`).
 
-## 生成の入口
+## Creation entry points
 
-原典は `system.actorOf` も `context.actorOf` も `lookupDeploy = true` で同じ経路を通る（`dungeon/Children.scala:321-328`）。移植の入口と、引き当てに使う path は次のとおり。
+Upstream routes both `system.actorOf` and `context.actorOf` through the same path with `lookupDeploy = true` (`dungeon/Children.scala:321-328`). The port's entry points and lookup paths are listed below.
 
-| 入口 | path | 変更 |
+| Entry point | Path | Change |
 |---|---|---|
-| `try_spawn_user` | `/user/<名前>` | 検証の前に上書きする |
-| `spawn_named_child_under` | `<親>/<名前>` | 検証の前に上書きする |
-| `try_spawn_child_from_weak`（名前あり） | `<親>/<名前>` | 入口の検証の前に上書きする |
-| `try_spawn_child_with_origin`（名前なし） | `<親>/<生成した名前>` | 名前を先に生成し、その path で上書きしてから検証する。これまで呼び出し元が仮の `$generated` で検証していたのをここへ移す。仮の名前では、`/parent/*d` のような接尾辞の節で、実際の名前と引き当てがずれるため |
-| `start_pool_routees`（Pool の routee） | | #1186 で、head の登録の前に routee の path で節を引いて検証するようにした |
-| `spawn_pool_routee`（`AdjustPoolSize` で足す routee） | | #1186 で、節を引いて検証し、拒まれれば head の失敗にするようにした。head は `actor_of_with_strategy` ではなくこの入口を使う |
-| `try_spawn_test_actor` | | 上書きしない。原典の `TestActorRef` は `LocalActorRef` を直接作り、`deployer` を引かない（`TestActorRef.scala:33-34`） |
+| `try_spawn_user` | `/user/<name>` | Override before validation |
+| `spawn_named_child_under` | `<parent>/<name>` | Override before validation |
+| `try_spawn_child_from_weak` (named) | `<parent>/<name>` | Override before entry validation |
+| `try_spawn_child_with_origin` (unnamed) | `<parent>/<generated name>` | Generate the name first, override using that path, then validate. Move validation here from callers that previously used a placeholder `$generated`, which mismatched suffix sections like `/parent/*d` |
+| `start_pool_routees` (Pool routees) | | Updated in #1186 to look up and validate sections by routee path before registering the head |
+| `spawn_pool_routee` (routees added by `AdjustPoolSize`) | | Updated in #1186 to look up and validate sections, turning rejection into a head failure. The head uses this entry point instead of `actor_of_with_strategy` |
+| `try_spawn_test_actor` | | Do not override. Upstream `TestActorRef` creates a `LocalActorRef` directly without consulting `deployer` (`TestActorRef.scala:33-34`) |
 
-## 試験
+## Tests
 
-`crates/fraktor-actor/tests/deployment_wiring_test.rs` で、公開の `ActorSystem` から確かめる。
+Verify through the public `ActorSystem` API in `crates/fraktor-actor/tests/deployment_wiring_test.rs`.
 
-- 節の mailbox（有界）で、あふれが `DeadLetter` になる。節の無い同じ `Props` ではあふれない。
-- 節の mailbox が `Props::with_mailbox` に勝つ（原典 697）。
-- 節の dispatcher で dispatcher の要件が効き、要件に合わない `Props` の生成を `ConfigurationException` で拒否する（原典 696 の後の 711-726）。
-- 子の生成（名前あり、名前なしで `*` の節）でも上書きする。
-- ルーターの `Props` には節を当てない。
-- routee の path に合う節の扱いは #1186 の試験で確かめる。
-- `..` の節は、未登録の dispatcher として拒否する。
+- A bounded mailbox configured in a section sends overflow messages to `DeadLetter`. The same `Props` without the section does not overflow.
+- A section mailbox takes precedence over `Props::with_mailbox` (upstream line 697).
+- A section dispatcher enforces dispatcher requirements and rejects incompatible `Props` with `ConfigurationException` (upstream line 696 followed by lines 711-726).
+- Child creation overrides both named children and unnamed children matching a `*` section.
+- Router `Props` do not receive section overrides.
+- Handling of sections matching routee paths is verified by the #1186 tests.
+- A `..` section is rejected as an unregistered dispatcher.
 
-MBT は対象外とする。設定の解決であり、状態の順序や並行性に関わらないため。
+MBT is out of scope because this is configuration resolution and does not involve state ordering or concurrency.
