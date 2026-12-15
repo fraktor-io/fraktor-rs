@@ -26,13 +26,14 @@ use core::error::Error;
 use core::fmt;
 use core::future::{ready, Future};
 use core::mem;
-use core::pin::Pin;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_future::RunOutcome;
+use crate::kernel::actor::actor_system::coordinated_shutdown::jvm_hook_wait::await_jvm_hook_run;
+use crate::kernel::actor::actor_system::coordinated_shutdown::process_exit_context::ProcessExitContext;
 use crate::kernel::actor::actor_system::coordinated_shutdown::shutdown_hook_handle::{
   ActiveHookGuard, ShutdownHookHandle,
 };
@@ -45,8 +46,6 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture, WeakActorSystem};
-#[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
@@ -59,12 +58,8 @@ use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
-#[cfg(feature = "blocking-api")]
-use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
-#[cfg(feature = "blocking-api")]
-use fraktor_actor_port::ThreadFactory;
-use fraktor_actor_port::{PanicPayload, ProcessExit};
+use fraktor_actor_port::PanicPayload;
 
 #[cfg(test)]
 #[path = "coordinated_shutdown_value_test.rs"]
@@ -671,37 +666,8 @@ impl Shared {
       .fold(Duration::ZERO, Duration::saturating_add)
   }
 
-  #[cfg(feature = "blocking-api")]
-  fn await_jvm_hook_run(&self, mut future: CoordinatedShutdownFuture, timeout: Duration) {
-    let deadline = WaitDeadline::after(timeout);
-    let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));
-    let waker = sleeper.as_ref().map_or_else(|| Waker::noop().clone(), |sleeper| Waker::from(Arc::clone(sleeper)));
-    let mut context = Context::from_waker(&waker);
-    loop {
-      if let Poll::Ready(outcome) = Pin::new(&mut future).poll(&mut context) {
-        if let Err(error) = outcome {
-          self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown failed: {error}"));
-        }
-        return;
-      }
-      if deadline.passed() {
-        self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown timed out after {timeout:?}"));
-        return;
-      }
-      match &sleeper {
-        | Some(sleeper) => deadline.pause(Some(sleeper.signal()), Duration::MAX),
-        | None => return,
-      }
-    }
-  }
-
-  #[cfg(not(feature = "blocking-api"))]
-  fn await_jvm_hook_run(&self, mut future: CoordinatedShutdownFuture, _timeout: Duration) {
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    if let Poll::Ready(Err(error)) = Pin::new(&mut future).poll(&mut context) {
-      self.log(LogLevel::Warning, format!("CoordinatedShutdown from JVM shutdown failed: {error}"));
-    }
+  fn await_jvm_hook_run(&self, future: CoordinatedShutdownFuture, timeout: Duration) {
+    await_jvm_hook_run(future, timeout, |level, message| self.log(level, message));
   }
 
   fn run_from_reporting_start<R: Reason>(
@@ -1107,39 +1073,4 @@ async fn terminate_system(
     }
   }
   when_terminated.await.map(drop).map_err(|failure| Box::new(failure) as Box<dyn Error + Send + Sync>)
-}
-
-#[derive(Clone)]
-struct ProcessExitContext {
-  exit_code: i32,
-  #[cfg(feature = "blocking-api")]
-  phase_timeout: Duration,
-  process_exit: Option<Arc<dyn ProcessExit>>,
-  #[cfg(feature = "blocking-api")]
-  thread_factory: Option<Arc<dyn ThreadFactory>>,
-  exited: Arc<AtomicBool>,
-}
-
-impl ProcessExitContext {
-  fn exit_now(&self) {
-    if let Some(process_exit) = self.process_exit.as_ref().filter(|_| !self.exited.swap(true, Ordering::AcqRel)) {
-      process_exit.exit(self.exit_code);
-    }
-  }
-
-  #[cfg(feature = "blocking-api")]
-  /// Starts no waiter without a wait clock, which the phase timeout needs.
-  fn spawn_timeout_exit_waiter(&self, when_terminated: &TerminationFuture, wait_clock: Option<Duration>) {
-    let Some(thread_factory) = wait_clock.and(self.process_exit.as_ref()).and(self.thread_factory.clone()) else {
-      return;
-    };
-    let (exit, when_terminated) = (self.clone(), when_terminated.clone());
-    thread_factory.spawn(Box::new(move || {
-      if when_terminated.try_await_result(exit.phase_timeout).is_err()
-        && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook())
-      {
-        exit.exit_now();
-      }
-    }));
-  }
 }
