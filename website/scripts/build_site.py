@@ -28,7 +28,14 @@ DEFAULT_OUT_DIR = WEBSITE_DIR / ".build" / "site"
 
 WHITELIST_DOC_LAYERS: tuple[str, ...] = ("common", "user", "dev")
 WHITELIST_STATIC_DIRS: tuple[str, ...] = ("assets",)
-JA_NAV_LABELS: dict[str, str] = {"Home": "ホーム"}
+JA_NAV_LABELS: dict[str, str] = {
+    "Home": "ホーム",
+    "Common": "共通",
+    "Overview": "概要",
+    "Architecture": "アーキテクチャ",
+    "Pekko Differences": "Pekko との違い",
+    "Glossary": "用語集",
+}
 
 SITE_URL_RE = re.compile(r'^(site_url\s*=\s*")([^"]+)(")$', re.MULTILINE)
 THEME_LANG_RE = re.compile(r'^(language\s*=\s*")en(")$', re.MULTILINE)

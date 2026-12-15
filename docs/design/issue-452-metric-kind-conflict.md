@@ -1,58 +1,60 @@
-# #452 MetricsKit の種類衝突で要求側を構築する
+# #452 Construct the requested metric on MetricsKit kind conflict
 
-## 1. 今の形
+English | [日本語](./issue-452-metric-kind-conflict.ja.md)
 
-対象は main `e3baaaf` の `crates/fraktor-testkit/src/metrics_kit/`。二つの差は、登録済みの種類を見ただけで衝突エラーを作る同じ分岐から生じる。
+## 1. Current state
 
-- **#352**　`metrics_kit_value.rs:298–306` の `MetricsKit::hdr_histogram` は、基底キーから `child("hdr-histogram")` を作り、その登録が異種なら302行で戻る。304行の `HdrHistogram::new` に届かないため、有効桁が6でも `hdr_histogram.rs:47–53` の `InvalidArgument` が隠れる。
-- **#423**　`metrics_kit_value.rs:250,270,302` はいずれも登録済みの値を `kind_conflict` に渡す。121–134行でその値の `kind_name` が `existing` に入り、`metrics_error.rs:52–53` がその名前を Was に出す。たとえばゲージの登録先でタイマーを要求すると Was は AveragingGauge になる。
+The target is `crates/fraktor-testkit/src/metrics_kit/` at main commit `e3baaaf`. Two divergences come from the same branch that builds a conflict error after checking only the registered kind.
 
-## 2. 原典の約束
+- **#352**: `MetricsKit::hdr_histogram` (`metrics_kit_value.rs:298-306`) derives `child("hdr-histogram")` from the base key and returns at line 302 when the registered entry has a different kind. Execution never reaches `HdrHistogram::new` at line 304, so `InvalidArgument` from `hdr_histogram.rs:47-53` is hidden even when significant digits is 6.
+- **#423**: `metrics_kit_value.rs:250,270,302` all pass the registered value to `kind_conflict`. Lines 121-134 put that value's `kind_name` into `existing`, and `metrics_error.rs:52-53` formats `existing` as `Was`. For example, requesting a timer on a key registered as a gauge reports `Was [AveragingGauge]`.
 
-Pekko v2.0.0 の参照先は `testkit/src/test/scala/org/apache/pekko/testkit/metrics/`。要求側の構築式は `MetricsKitOps.scala:38,46–47,59–66` にあり、ヒストグラムだけが末尾に `hdr-histogram` を足す。
+## 2. Upstream contract
 
-`MetricsKit.scala:165–175` の `getOrRegister` は引数 `metric` を名前渡しで受ける。同種なら168行で既存値を返す。異種なら170–172行で衝突の例外を組み立てる途中、Was のために `metric.getClass.getSimpleName` を評価する。ここでヒストグラムを要求すると `HdrHistogram.scala:28–34` の内部の Histogram 構築まで走り、その失敗が先に呼び手へ届く。成功したときの Was は構築した値のクラス名、expected は要求した型の `ClassTag` のクラス名になる。登録するのは空きキーの173行だけである。
+The Pekko v2.0.0 reference is `testkit/src/test/scala/org/apache/pekko/testkit/metrics/`. The requested-side construction expressions are in `MetricsKitOps.scala:38,46-47,59-66`; only histogram appends `hdr-histogram`.
 
-`MetricsKitSpec.scala:46–60,63–74` はタイマー・ゲージ・ヒストグラムの通常利用を、76–85行は登録後の更新で上限を超えたときの例外を検査する。同 Spec に異種衝突時の順序や全文を照合する例はない。以下の二つの red は上記の登録実装から期待を導く。
+`getOrRegister` (`MetricsKit.scala:165-175`) takes `metric` by name. When the existing entry matches the requested type, line 168 returns the existing value. When the kinds differ, lines 170-172 build the conflict exception and evaluate `metric.getClass.getSimpleName` for `Was`. For a histogram request, this evaluates the inner `Histogram` constructor (`HdrHistogram.scala:28-34`), so a construction failure reaches the caller first. When construction succeeds, `Was` is the constructed value's class name and `expected` is the class name from the requested type's `ClassTag`. Only line 173 (empty key) inserts into the registry.
 
-## 3. 直したあとの形
+`MetricsKitSpec.scala:46-60,63-74` test normal timer, gauge, and histogram use, and lines 76-85 test exceeding the upper bound on a post-registration update. The spec has no case asserting the error order or exact message on a kind conflict. The two RED cases below derive their expectations from the registration implementation above.
 
-`MetricsKit::average_gauge`、`timed_with_known_ops`、`hdr_histogram` で、いまの `MetricsKitShared.registry` のロックを持ったまま次の順で扱う。
+## 3. Target design
 
-| 登録キーの状態 | 要求側の構築 | 呼び手に返すものと登録表への作用 |
+In `MetricsKit::average_gauge`, `timed_with_known_ops`, and `hdr_histogram`, hold the existing `MetricsKitShared.registry` lock and follow this order:
+
+| Registry key state | Requested-side construction | Return value and registry effect |
 |---|---|---|
-| 同種 | 省く | 登録済みハンドルを clone して使う。ヒストグラムの新しい引数は検査しない |
-| 空き | 1回 | 成功した値を従来どおり登録して使う。失敗はそのまま返し、キーは空きのまま |
-| 異種 | 1回 | 失敗はそのまま返す。成功時は登録キー、既存の種類、要求した種類を持つ衝突エラーを返す。どちらも登録済みの値を保つ |
+| Same kind | Skipped | Clone and use the registered handle. Do not validate new histogram arguments |
+| Empty | Once | Register and use the constructed value as before. Return any construction error unchanged, leaving the key empty |
+| Different kind | Once | Return any construction error unchanged. On success, return a conflict error carrying the registered key, existing kind, and requested kind. Preserve the registered value in both cases |
 
-異種の枝では、それぞれ `AveragingGauge::new()`、`KnownOpsInTimespanTimer::new(ops)`、`HdrHistogram::new(highest_trackable_value, number_of_significant_value_digits, unit)?` の結果を対応する `Metric` バリアントに移す。非公開の `kind_conflict` に登録キー、登録済みの値、構築した候補、要求型名を渡す。三つのメソッドはそれぞれ固定の具体型を構築するので、`kind_name(candidate)` と要求型名は一致する。この対応を `debug_assert_eq!` で確かめる。ヒストグラムの key は照合に使った導出キーである。タイマーの衝突は `StopOnDrop` を作る前、利用者の `run` を呼ぶ前に返す。
+In the different-kind branch, convert the result of `AveragingGauge::new()`, `KnownOpsInTimespanTimer::new(ops)`, or `HdrHistogram::new(highest_trackable_value, number_of_significant_value_digits, unit)?` into the corresponding `Metric` variant. Pass the registered key, the registered value, the constructed candidate, and the requested type name to private `kind_conflict`. Because each of the three methods builds a fixed concrete type, `kind_name(candidate)` matches the requested type name; verify this with `debug_assert_eq!`. For histograms, `key` is the derived key used for lookup. For timers, return the conflict before creating `StopOnDrop` and before invoking the caller's `run` closure.
 
-**公開 API と表示。** `MetricsError::KindConflict { key, existing, requested }` は公開フィールドの名前・型・意味を保つ。`existing` は登録済みの種類、`requested` は要求した種類である。`Display` は Was と expected の両方に `requested` を使う。三つの固定型ではこの表示が原典の構築結果と一致する。利用者がこの列挙子を直接組み立てた場合も同じ書式になる。
+**Public API and formatting.** `MetricsError::KindConflict { key, existing, requested }` keeps its public field names, types, and meanings: `existing` is the registered kind and `requested` is the requested kind. `Display` uses `requested` for both `Was` and `expected`. For the three fixed types, this matches upstream's constructed result, and direct user construction of the variant formats the same way.
 
-#234 の所有方針に従い、候補は呼び出しのローカル変数が所有する。診断に必要なのは借用と静的な種類名だけで、候補を表へ挿入したり共有のために clone したりする必要はない。衝突を処理するための Arc やロックは追加しない。
+Following the ownership policy in #234, the candidate stays owned by a local variable of the call. Diagnostics need only a borrow and a static kind name; never insert the candidate into the registry or clone it for sharing. Add no `Arc` or lock for conflict handling.
 
-## 4. 申し送り
+## 4. Handoff
 
-**テストの書き手へ。** `metrics_kit_edge_case_test.rs` で基底キーを `MetricKey::from_string("latency")` とし、その子 `latency.hdr-histogram` に `average_gauge` を登録して3を加える。次の二例を独立に作る。どちらも衝突後の登録キーはこの子一つで、再取得したゲージに5を加えると元のハンドルから平均4が読めることまで確かめる。
+**For the test author.** In `metrics_kit_edge_case_test.rs`, use base key `MetricKey::from_string("latency")`, register `average_gauge` on its child `latency.hdr-histogram`, and add `3`. Write the two cases below independently. In both cases, assert that the child key remains the only registered key after the conflict, and that fetching the gauge again and adding `5` yields an average of `4` from the original handle.
 
-| 件 | 基底キーでの要求 | red の期待 |
+| Issue | Request on base key | RED expectation |
 |---|---|---|
-| #352 | `hdr_histogram(&key, 1000, 6, "ms")` | `MetricsError::InvalidArgument`。reason は `number_of_significant_value_digits must be between 0 and 5: 6` |
-| #423 | `hdr_histogram(&key, 1000, 2, "ms")` | 名前付きで `MetricsError::KindConflict { ref key, existing: "AveragingGauge", requested: "HdrHistogram" }` と照合し、key は `latency.hdr-histogram`。全文は `Key: [latency.hdr-histogram] is already for different kind of metric! Was [HdrHistogram], expected [HdrHistogram]` |
+| #352 | `hdr_histogram(&key, 1000, 6, "ms")` | `MetricsError::InvalidArgument` with reason `number_of_significant_value_digits must be between 0 and 5: 6` |
+| #423 | `hdr_histogram(&key, 1000, 2, "ms")` | Match named fields `MetricsError::KindConflict { ref key, existing: "AveragingGauge", requested: "HdrHistogram" }` with key `latency.hdr-histogram`, and full text `Key: [latency.hdr-histogram] is already for different kind of metric! Was [HdrHistogram], expected [HdrHistogram]` |
 
-旧設計の I2 は上の二例で検査する。異種の要求で構築に失敗すれば構築エラー、成功すれば衝突エラーを返し、どちらも登録を保持する。さらに同ファイルの既存の二例に、次の文字列との完全一致を加える。
+These two cases verify invariant I2 from the prior design: a conflicting request returns a construction error if construction fails and a conflict error if it succeeds, keeping the existing registration in both cases. Also add exact-string assertions to the two existing cases in the same file:
 
-- 162–181行のタイマー要求では `Key: [metrics-kit.conflict] is already for different kind of metric! Was [KnownOpsInTimespanTimer], expected [KnownOpsInTimespanTimer]`。クロージャの未実行と元のゲージの状態共有も引き続き検査する。
-- 185–196行のゲージ要求では `Key: [metrics-kit.hist.hdr-histogram] is already for different kind of metric! Was [AveragingGauge], expected [AveragingGauge]`。
+- Lines 162-181 (timer request): `Key: [metrics-kit.conflict] is already for different kind of metric! Was [KnownOpsInTimespanTimer], expected [KnownOpsInTimespanTimer]`. Keep checking that the closure did not run and that the original gauge still shares state.
+- Lines 185-196 (gauge request): `Key: [metrics-kit.hist.hdr-histogram] is already for different kind of metric! Was [AveragingGauge], expected [AveragingGauge]`.
 
-200–213行の同種再取得例は、不正引数でも最初の単位と計数を共有する回帰検査として使う。
+Keep lines 200-213 (same-kind re-fetch) as a regression check verifying that invalid arguments still reuse the initial unit and count.
 
-**muse へ。** 三つの異種分岐に同じ評価順を適用する。空きキーの枝と同じ引数で実物を組み立て、失敗を `?` で伝播してから `kind_conflict` を呼ぶ。`existing: kind_name(existing)` を保ち、`Display` の Was と expected に `requested` を渡す。ファイル記述子群の一括登録は別の経路である。
+**For muse.** Apply the same evaluation order to all three different-kind branches. Construct the concrete value with the same arguments as the empty-key branch, propagate failure with `?`, and then call `kind_conflict`. Keep `existing: kind_name(existing)` and pass `requested` to both `Was` and `expected` in `Display`. Bulk registration of the file descriptor metric set uses a separate path.
 
-## 5. 差の一覧
+## 5. Differences list
 
-`docs/pekko-differences.md` の53行（#352、エラーの順）と93行（#423、Was）は設計時点ではともに open。本番の修正と各 red の通過を確認した段で、対応する行に #452 を記して closed にする。#452 はこの二行を束ねる根で、単独の差の行は追加しない。
+Line 53 (#352, error order) and line 93 (#423, `Was`) in `docs/pekko-differences.md` are both `open` at design time. After the production fix lands and each RED case passes, reference #452 on both entries and mark them `closed`. #452 is the parent tracking issue for these two entries; do not add a separate difference entry for it.
 
-## 6. 後でよい
+## 6. Deferred items
 
-本番修正の検証時に、Rust 独自の衝突例を補足の回帰検査として記録する。移植台帳の MetricsKitSpec の total / ported / passing は原典の5ケースに対応するため、5 / 5 / 5 を維持する。
+During verification of the production fix, record the Rust-specific conflict cases as supplemental regression checks. In the porting ledger, `MetricsKitSpec` corresponds to the five upstream cases, so keep `total / ported / passing` at `5 / 5 / 5`.

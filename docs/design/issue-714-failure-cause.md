@@ -1,114 +1,115 @@
-# 設計：#714 decider と再起動のフックが受け取る原因の値
+# Design: #714 Cause values passed to deciders and restart hooks
 
-[Issue #714](https://github.com/fraktor-io/fraktor-rs/issues/714) の設計である。Pekko v2.0.0 の `Decider` が受け取る `Throwable` と、`Actor.preRestart(reason, message)`・`Actor.postRestart(reason)` の `reason` を、Rust でどう表すかを決める。前の担当の試作（ブランチ `proto/issue-714-a`）の設計案を、今の main に合わせて書き直した。
+English | [日本語](./issue-714-failure-cause.ja.md)
 
-固定した版：
+Design for [Issue #714](https://github.com/fraktor-io/fraktor-rs/issues/714). Defines how Rust represents the `Throwable` passed to Pekko v2.0.0's `Decider` and the `reason` passed to `Actor.preRestart(reason, message)` and `Actor.postRestart(reason)`. Updated from the earlier prototype design (`proto/issue-714-a`) to match current `main`.
 
-- fraktor-rs：main `89827d88e`（crate 分割の後。監督は `crates/fraktor-actor-kernel` にある。#1150 の `FailureKind::NonException` を含む）
-- Pekko：`v2.0.0`（`9fbd2283b1cf701c90a1223bf621942c191db61f`）
+Pinned revisions:
 
-結論を先に書く。原因の値を表す公開の型 `FailureCause` を `kernel::supervision` に足し、原典と一対一の口にする（オーナー裁定、2026-12-05）。`Decider` を `Fn(&ActorRef, &FailureCause) -> Directive` に、`Actor::post_restart` に `reason: &FailureCause` を足し、`Actor::pre_restart` の `reason` を `&FailureCause` にする。すべての crate が 0.x で `publish = false` なので、既存の公開シグネチャを変え、呼び出し元は置き換えの道具で一度に移す。PR は 2 本に分ける。1 本目が `FailureCause` と `Decider`、2 本目が `post_restart` と `pre_restart` である。
+- fraktor-rs: `main` `89827d88e` (after the crate split; supervision lives in `crates/fraktor-actor-kernel` and includes `FailureKind::NonException` from #1150).
+- Pekko: `v2.0.0` (`9fbd2283b1cf701c90a1223bf621942c191db61f`).
 
-## 1. 原典
+Summary first. Add a public `FailureCause` type in `kernel::supervision` as a 1:1 counterpart to upstream (owner decision, 2026-12-05). Change `Decider` to `Fn(&ActorRef, &FailureCause) -> Directive`, add `reason: &FailureCause` to `Actor::post_restart`, and change `Actor::pre_restart`'s `reason` to `&FailureCause`. Because all crates are `0.x` with `publish = false`, update the existing public signatures directly and migrate all call sites in one pass with a script. Split delivery into two PRs: PR 1 adds `FailureCause` and updates `Decider`; PR 2 updates `post_restart` and `pre_restart`.
 
-| 原典の面 | 定義（v2.0.0） | 受け取るもの |
+## 1. Upstream
+
+| Upstream API | Definition (v2.0.0) | Value received |
 |:---|:---|:---|
-| `type Decider = PartialFunction[Throwable, Directive]` | `actor/FaultHandling.scala:251` | 子が投げた `Throwable`。`sender()` は失敗した子 |
-| `SupervisorStrategy.handleFailure` | 同 `:365-389` | `decider.applyOrElse(cause, escalateDefault)` |
-| `ActorCell.handleFailure` | `dungeon/FaultHandling.scala:305-316` | Escalate なら `throw f.cause`。上の親は同じ値を受け取る |
-| `handleInvokeFailure` | 同 `:215-233` | `Failed(self, t, uid)` を親へ送る。decider が投げた値は、その親自身の失敗になる |
-| `faultRecreate`・`finishRecreate` | 同 `:91-118`、`:278-302` | `preRestart(cause, message)`、`postRestart(cause)`、生き残りの子の `restart(cause)`。`finishRecreate` の失敗は `PostRestartException(self, e, cause)` |
-| `Actor.preRestart(reason: Throwable, message: Option[Any])` | `Actor.scala:627` | 再起動の原因と、失敗したときのメッセージ |
-| `Actor.postRestart(reason: Throwable)` | `Actor.scala:645` | 再起動の原因。既定は `preStart()` |
-| `ActorInitializationException(actor, message, cause)` | `Actor.scala:198-213` | 初期化の失敗の包み |
-| `PostRestartException(actor, cause, originalCause)` | `Actor.scala:247-252` | 再起動の中の失敗。元の原因を持つ |
-| `ActorKilledException`、`DeathPactException(dead)` | `Actor.scala:177`、`:282` | `Kill` と、処理されなかった `Terminated` |
+| `type Decider = PartialFunction[Throwable, Directive]` | `actor/FaultHandling.scala:251` | `Throwable` thrown by the child; `sender()` is the failed child |
+| `SupervisorStrategy.handleFailure` | same `:365-389` | `decider.applyOrElse(cause, escalateDefault)` |
+| `ActorCell.handleFailure` | `dungeon/FaultHandling.scala:305-316` | On `Escalate`, runs `throw f.cause`; the parent above receives the same value |
+| `handleInvokeFailure` | same `:215-233` | Sends `Failed(self, t, uid)` to parent; a value thrown by a decider becomes that parent's own failure |
+| `faultRecreate`, `finishRecreate` | same `:91-118`, `:278-302` | `preRestart(cause, message)`, `postRestart(cause)`, and `restart(cause)` for surviving children; failure in `finishRecreate` becomes `PostRestartException(self, e, cause)` |
+| `Actor.preRestart(reason: Throwable, message: Option[Any])` | `Actor.scala:627` | Cause of restart and the message being handled when it failed |
+| `Actor.postRestart(reason: Throwable)` | `Actor.scala:645` | Cause of restart; defaults to calling `preStart()` |
+| `ActorInitializationException(actor, message, cause)` | `Actor.scala:198-213` | Wrapper for initialization failures |
+| `PostRestartException(actor, cause, originalCause)` | `Actor.scala:247-252` | Failure during restart; carries the original cause |
+| `ActorKilledException`, `DeathPactException(dead)` | `Actor.scala:177`, `:282` | `Kill` and unhandled `Terminated` |
 
-原典のテストが原因の値をどう使うかは、#202 の子（#721、#724、#725）と SupervisorHierarchySpec が前提にする。`PostRestartException(_, f: Failure, _)` から中の値を取り出す（SupervisorHierarchySpec L219-245）、`postRestart(reason)` が `reason.getMessage` を送る（SupervisorSpec L65-67）、decider が受け取った値の `getCause` を比べる（SupervisorSpec L518-546）などである。
+Upstream tests that rely on cause values underpin #202 sub-issues (#721, #724, #725) and `SupervisorHierarchySpec`: extracting the inner value from `PostRestartException(_, f: Failure, _)` (`SupervisorHierarchySpec` L219-245), sending `reason.getMessage` from `postRestart(reason)` (`SupervisorSpec` L65-67), and comparing `getCause` inside a decider (`SupervisorSpec` L518-546).
 
-## 2. fraktor の今（main `89827d88e`）
+## 2. Current fraktor (`main` `89827d88e`)
 
-- `Decider` は `dyn Fn(&ActorRef, FailureKind) -> Directive + Send + Sync`（`supervisor_strategy.rs`）。値は渡らない。
-- `Actor::pre_restart(context, reason: &(dyn Any + Send), message)` の `reason` には `Logging::Error` の事象が入る（`executor_value.rs` の `fault_recreate` と `failure_reason`）。
-- `Actor::post_restart(context)` は原因を受け取らない。
-- 内部の `Failure`（`dispatch/system_message.rs`）は、区分、原因の名前、文言、値（`Option<ErrorCause>`）、初期化の失敗の出どころ、再起動の失敗の元の原因（`restart_cause`）を持つ。`Recreate` は `RestartCause` を運び、文言の `CauseMessage` に原因の鎖を持つ。すべて `pub(crate)`。
-- 値の入れ物 `ErrorCause`（`pub(crate)`）は、`&str` と `String` を `Arc<dyn Any + Send + Sync>` で共有し、ほかの値を 1 つの欄に入れて読む側が借りる。借りられている間の読みは `CauseReadBusy` を返す（#401）。
+- `Decider` is `dyn Fn(&ActorRef, FailureKind) -> Directive + Send + Sync` (`supervisor_strategy.rs`). No value is passed.
+- `Actor::pre_restart(context, reason: &(dyn Any + Send), message)` receives a `Logging::Error` event as `reason` (`fault_recreate` and `failure_reason` in `executor_value.rs`).
+- `Actor::post_restart(context)` takes no cause.
+- Internal `Failure` (`dispatch/system_message.rs`) holds kind, cause name, message text, value (`Option<ErrorCause>`), initialization failure origin, and restart failure original cause (`restart_cause`). `Recreate` carries `RestartCause` and keeps the cause chain in `CauseMessage`. All of these are `pub(crate)`.
+- `ErrorCause` (`pub(crate)`) shares `&str` and `String` via `Arc<dyn Any + Send + Sync>`, and stores other values in a single slot borrowed by readers. Concurrent reads while borrowed return `CauseReadBusy` (#401).
 
-呼び出し元の数（`grep` で数えた。すべてこの workspace の中にある）：
+Call site counts (counted with `grep`; all live inside this workspace):
 
-| 口 | 数 | 置き場所 |
+| API | Count | Locations |
 |:---|---:|:---|
-| `with_decider(` | 161 | kernel の src 12・actor の tests 27・testkit の tests 3 ファイル |
-| `fn post_restart(` | 95 | kernel の src 12・actor の tests 25・testkit 4 ファイル |
-| `fn pre_restart(` | 81 | kernel の src 12・actor の tests 23・testkit 1 ファイル |
+| `with_decider(` | 161 | 12 kernel `src` files, 27 actor `tests` files, 3 testkit `tests` files |
+| `fn post_restart(` | 95 | 12 kernel `src` files, 25 actor `tests` files, 4 testkit files |
+| `fn pre_restart(` | 81 | 12 kernel `src` files, 23 actor `tests` files, 1 testkit file |
 
-`pre_restart` の `reason` を読む実装は `actor_system_spec.rs` の 1 件だけで、`&str` への downcast は今も当たらない（事象が入っているため）。
+Only one `pre_restart` implementation reads `reason` (`actor_system_spec.rs`), and its downcast to `&str` currently fails because it receives a log event.
 
-## 3. 値の型：`FailureCause`
+## 3. Value type: `FailureCause`
 
-`crates/fraktor-actor-kernel/src/kernel/supervision/failure_cause.rs` に置き、`kernel::supervision::FailureCause` で公開する。
+Place in `crates/fraktor-actor-kernel/src/kernel/supervision/failure_cause.rs` and export as `kernel::supervision::FailureCause`.
 
 ```rust
 #[derive(Clone)]
 pub struct FailureCause { chain: Arc<Vec<CauseLink>>, at: usize }
 
 impl FailureCause {
-  pub fn kind(&self) -> FailureKind;                       // defaultDecider の分類
+  pub fn kind(&self) -> FailureKind;                       // defaultDecider classification
   pub fn message(&self) -> &str;                           // Throwable.getMessage
   pub fn is<T: Any>(&self) -> bool;                        // case _: T
   pub fn with_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>;
-  pub fn cause(&self) -> Option<&FailureCause>;            // 包みの getCause
+  pub fn cause(&self) -> Option<&FailureCause>;            // wrapper getCause
   pub fn original_cause(&self) -> Option<FailureCause>;    // PostRestartException.originalCause
-  pub fn actor_path(&self) -> Option<&ActorPath>;          // 包みの getActor
+  pub fn actor_path(&self) -> Option<&ActorPath>;          // wrapper getActor
 }
 ```
 
-作る関数（`thrown`、`from_chain`、`CauseLink`）は `pub(crate)` にする。原典でも `ActorInitializationException` と `PostRestartException` の構築は `private[pekko]` で、利用者は自分の値を投げるだけである。
+Keep constructors (`thrown`, `from_chain`, `CauseLink`) `pub(crate)`. Upstream also keeps `ActorInitializationException` and `PostRestartException` constructors `private[pekko]`; users only throw their own values.
 
-決めた理由：
+Design rationale:
 
-1. **原典の包みを型の階層でなく、区分と読み口で写す。** Scala の `case _: ActorInitializationException` は下位の型（`PostRestartException`）にも当たる。Rust には下位の型が無い。fraktor はすでに `FailureKind` でこの分類を公開しており、既定の decider もこれで判断する。包みを別の公開の型にすると、同じ分類を二重に持つことになる。`kind()` は `NonException` を含む `FailureKind` をそのまま返す。
-2. **値の入れ物は `ErrorCause` を使い回す。** panic の値は `Box<dyn Any + Send>` で `Sync` を約束しないので、`Arc<dyn Any + Send + Sync>` には入らない。`with_ref` は `Logging::Error::with_cause_ref` と同じ約束にし、同じ値の読み方が 2 通りにならないようにする。
-3. **値の同一性を保つ。** 原典は escalate でも `Recreate` でも同じ `Throwable` を渡す。`ErrorCause` は中で `Arc` を持つので、`Failure` の複製、escalate で上の親が受け取る値、`Recreate` が運ぶ値は、すべて同じ値を指す。
-4. **`Kill` も値を持つ。** `DeathPact` の失敗はすでに `DeathPactException` の値を持つ。`Kill` の失敗は値を持たないので、`FailureCause` を作るときに `ActorKilledException` を入れ、`is::<ActorKilledException>()` で原典の `case _: ActorKilledException` と同じ判定ができるようにする。publish する事象は変えない。
-5. **値を読めないことがある時点。** 実行器は原典の `handleFailure` と同じく、decider を呼んでから失敗を publish する（`handle_failed` の `choose_decision` の後に `log_supervision_failure`）。decider が読むときには、その値はまだ誰にも貸されていない。再起動のフックは publish の後に走るので、別のスレッドの event sink が同じ値をその瞬間に借りていれば `CauseReadBusy` になりうる。原典の `Throwable` はいつでも読めるので、これは Rust で `Sync` でない値を共有するための差である。今の単一スレッドの実行器では重ならない。
+1. **Map upstream wrappers to kind plus accessors instead of a type hierarchy.** In Scala, `case _: ActorInitializationException` also matches its subclass `PostRestartException`. Rust has no subtyping. Fraktor already exposes `FailureKind` for this classification and uses it in the default decider. Introducing separate public wrapper types would duplicate that classification. `kind()` returns `FailureKind` including `NonException`.
+2. **Reuse `ErrorCause` as the value container.** Panic payloads are `Box<dyn Any + Send>` without `Sync`, so they cannot go into `Arc<dyn Any + Send + Sync>`. Match `with_ref` to `Logging::Error::with_cause_ref` so the codebase has one way to read panic values.
+3. **Preserve value identity.** Upstream passes the same `Throwable` across escalation and `Recreate`. Because `ErrorCause` wraps an `Arc`, clones of `Failure`, values received by upper parents on escalate, and values carried by `Recreate` all point to the same payload.
+4. **Give `Kill` a payload too.** `DeathPact` failures already carry `DeathPactException`. Because `Kill` has no payload, attach `ActorKilledException` when building `FailureCause` so `is::<ActorKilledException>()` matches upstream `case _: ActorKilledException`. Published log events stay unchanged.
+5. **When reading the value can be busy.** Matching upstream `handleFailure`, the executor invokes the decider before publishing the failure (`choose_decision` runs before `log_supervision_failure` in `handle_failed`). When the decider reads the value, nobody else holds a borrow. Restart hooks run after publishing, so if an event sink on another thread is borrowing the same value at that instant, `with_ref` can return `CauseReadBusy`. Upstream `Throwable` is always readable, so this is a Rust-specific difference for sharing non-`Sync` payloads. It cannot collide on the current single-threaded executor.
+6. **Store the cause chain flat.** `PostRestartException.originalCause` nests, growing by one link each time a decider restarts a `PostRestart` failure. A recursive wrapper type would recurse on construction and drop proportional to chain depth. `FailureCause` stores the chain as `Vec<CauseLink>` inside one `Arc` and tracks its position with an index. `original_cause()` returns a value pointing to the next index in the same chain (which is why it returns a value rather than a reference). Both construction and drop are iterative and use constant stack space.
+7. **Nested wrappers point to their own actor.** Populate `actor_path` on `RestartCause` wrappers (the failing actor for initialization failures, and the actor whose restart failed for restart failures) for restart failures as well. When a parent escalates a child's restart failure and the parent's own restart also fails, the inner wrapper's `actor_path()` and message still refer to the child.
 
-6. **原因の鎖を平たく持つ。** 再起動の失敗の原因（`PostRestartException.originalCause`）は入れ子になり、`PostRestart` を Restart し続ける decider の下では、失敗のたびに 1 つ長くなる。入れ子の値を型の入れ子で持つと、作るときと捨てるときにその長さだけ再帰する。`FailureCause` は鎖を `Vec<CauseLink>` で 1 つの `Arc` に並べて持ち、自分の位置を添字で指す。`original_cause()` は同じ鎖の次の位置を指す値を返す（参照でなく値を返すのはこのため）。作るのも捨てるのもループで、深さによらずスタックを使わない。
-7. **入れ子の包みは自分の actor を指す。** `RestartCause` の包みのパスの欄（`actor_path`。初期化の失敗では元の actor、再起動の失敗では再起動に失敗した actor）に、再起動に失敗した actor のパスも入れる。子の再起動の失敗を親が Escalate し、親の再起動もまた失敗したとき、内側の包みの `actor_path()` と文言は子を指す。
+Do not implement `PartialEq` on `FailureCause`. Upstream `Throwable` equality defaults to identity; callers compare inner values through `with_ref`.
 
-`FailureCause` には `PartialEq` を付けない。原典の `Throwable` の比較は既定で同一性であり、値の比較は `with_ref` で行う。
+`no_std`: `FailureCause` uses only `crate::kernel::sync::Arc`, `alloc::string::String`, and `ErrorCause`, all already used in `no_std` kernel code.
 
-no_std：`FailureCause` は `crate::kernel::sync::Arc` と `alloc::string::String` と `ErrorCause` だけを使う。どれも今の kernel が `no_std` で使っている。
+## 4. API changes
 
-## 4. 口の変更
-
-| 口 | 変更 | 移し方 |
+| API | Change | Migration |
 |:---|:---|:---|
-| `Decider`、`with_decider`、`default_decider` | 2 つ目の引数を `&FailureCause` に | 区分で判断する本体は `cause.kind()` を読む。`default_decider` にはそのまま渡す |
-| `Actor::post_restart` | `reason: &FailureCause` を足す（PR 2） | 引数を 1 つ足す。既定は今までどおり `pre_start` を呼ぶ |
-| `Actor::pre_restart` | `reason` を `&FailureCause` に（PR 2） | 型を書き換える。`reason` を読む実装は `message()` か `with_ref` を使う |
+| `Decider`, `with_decider`, `default_decider` | Change second parameter to `&FailureCause` | Bodies branching on kind read `cause.kind()`; forward directly to `default_decider` |
+| `Actor::post_restart` | Add `reason: &FailureCause` (PR 2) | Add one parameter; default still calls `pre_start` |
+| `Actor::pre_restart` | Change `reason` to `&FailureCause` (PR 2) | Update type; implementations reading `reason` use `message()` or `with_ref` |
 
-置き換えは道具で行う（PR の本文に手順を書く）。名前の付いた 2 つ目の引数を持つ decider は、本体の中の値としての使い方を `cause.kind()` に書き換え、`default_decider` への受け渡しはそのまま残す。`FailureKind` を引数に取っていた関数は `&FailureCause` を取る。
+Perform the migration with a script (document the steps in the PR body). For deciders with a named second parameter, rewrite value uses of the parameter in the body to `cause.kind()`, keeping pass-through calls to `default_decider` intact. Helper functions that took `FailureKind` now take `&FailureCause`.
 
-kernel の外の試験は `FailureCause` を作れない（作る関数は `pub(crate)`）。区分ごとの既定の判断を直接確かめていた `death_pact_spec.rs` の r1 の 5 つの比較は、kernel の `supervisor_strategy_test.rs` に移した。
+Tests outside the kernel cannot construct `FailureCause` (constructors are `pub(crate)`). Move the five direct `default_decider` kind checks from `r1` in `death_pact_spec.rs` into kernel unit tests in `supervisor_strategy_test.rs`.
 
-## 5. 実行器の変更
+## 5. Executor changes
 
-- `choose_decision` は `&Failure` を受け取り、`FailureCause` を 1 度だけ作って `decide_catching` に渡す。
-- `Failure` から `FailureCause` を作る関数（`failure_cause`）と、`RestartCause` の鎖から元の原因を作る関数（`restart_cause_value`）を `executor_value.rs` に置く。包みの文言は、今 publish している文言（`initialization_cause_message`、`post_restart_cause_message`）と同じにする。
-- 監督の判断の順、system message の順、publish する事象は変えない。
-- PR 2 で、`RestartCause` から `FailureCause` を作り、`pre_restart` と `post_restart` に渡す。
+- `choose_decision` takes `&Failure`, constructs `FailureCause` once, and passes it to `decide_catching`.
+- Add `failure_cause` (from `Failure`) and `restart_cause_value` (from a `RestartCause` chain) in `executor_value.rs`. Keep wrapper messages identical to the currently published text (`initialization_cause_message` and `post_restart_cause_message`).
+- Do not change supervision decision ordering, system message ordering, or published events.
+- In PR 2, build `FailureCause` from `RestartCause` and pass it to `pre_restart` and `post_restart`.
 
 ## 6. MBT
 
-新しい仕様 `crates/fraktor-actor/specs/failure_cause.qnt` を原典だけから書いた。祖父 g、子を保つ `preRestart` を持つ親 p、子 c の 3 つで、原因を「区分、値の番号、包む元の原因の番号」で表す。
+Wrote a new spec `crates/fraktor-actor/specs/failure_cause.qnt` solely from upstream. It models three actors (grandparent `g`, parent `p` with a child-preserving `preRestart`, and child `c`) and represents each cause as `(kind, value_id, wrapped_original_cause_id)`.
 
-- 不変条件：再起動のフックが見る原因は、どれかの decider が答えた原因である（`hooksSeeDecidedCauses`）。`PostRestart` の失敗は、c が通った再起動の原因を包む（`postRestartWrapsADecidedCause`）。
-- 壊した版：`KindOnly`（decider が区分しか読めない。今の main の形）、`PostRestartWithoutCause`（`postRestart` が原因を受け取らない。今の main の形）、`DropsOriginal`（`PostRestart` の失敗が元の原因を失う）。
+- Invariants: every cause seen by a restart hook was decided by some decider (`hooksSeeDecidedCauses`), and a `PostRestart` failure wraps the cause of the restart that `c` went through (`postRestartWrapsADecidedCause`).
+- Broken variants: `KindOnly` (decider reads kind only, matching current `main`), `PostRestartWithoutCause` (`postRestart` receives no cause, matching current `main`), and `DropsOriginal` (`PostRestart` failure loses its original cause).
 
-Rust の再生は `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/failure_cause_mbt_test.rs` に置き、`mbt-replays.json` に載せた。PR 1 は decider が受け取った原因（`pDecider`、`gDecider`）を比べ、`KindOnly` と `DropsOriginal` を退ける。PR 2 で、フックが受け取った原因（`cPre`、`cPost`、`pPre`、`pPost`）の比較と `PostRestartWithoutCause` を足す。
+Placed Rust replay in `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/failure_cause_mbt_test.rs` and registered it in `mbt-replays.json`. PR 1 compares causes received by deciders (`pDecider` and `gDecider`) and rejects `KindOnly` and `DropsOriginal`. PR 2 adds comparisons for causes received by hooks (`cPre`, `cPost`, `pPre`, `pPost`) and `PostRestartWithoutCause`.
 
-## 7. 原典との残る差
+## 7. Remaining differences from upstream
 
-- 原典の `Decider` は部分関数で、覆わない値は Escalate になる（`applyOrElse(cause, escalateDefault)`）。Rust のクロージャは全域なので、利用者が既定の分岐を書く。
-- 原典の既定の decider は `Exception` でない `Throwable` を Escalate にする。Rust の panic には `Exception` と `Error` の区別が無く、fraktor は捕まえた panic を `MessageHandling` として扱う。`NonException` は実行器自身の assert の失敗だけに使う（#1150）。本書では変えない。
+- Upstream `Decider` is a partial function where unmatched values default to `Escalate` (`applyOrElse(cause, escalateDefault)`). Rust closures are total, so callers write the fallback branch explicitly.
+- Upstream's default decider escalates non-`Exception` `Throwable`s. Rust panics do not distinguish `Exception` from `Error`, so fraktor treats caught panics as `MessageHandling` and reserves `NonException` for executor assertion failures (#1150). This design does not change that.

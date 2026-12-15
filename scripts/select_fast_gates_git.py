@@ -7,12 +7,19 @@ from __future__ import annotations
 import csv
 import os
 import subprocess
+from pathlib import Path
 
 from select_fast_gates_inputs import LICENSE_MANIFEST
 
 
 def git_output(*args: str) -> bytes:
     return subprocess.run(["git", *args], check=True, capture_output=True).stdout
+
+
+def tracked_files(root: Path, *patterns: str) -> list[str]:
+    """Tracked files under root matching any pathspec in patterns, outside node_modules/, in code-point order."""
+    listed = git_output("-C", str(root), "ls-files", "-z", "--", *patterns)
+    return sorted(path for path in os.fsdecode(listed).split("\0") if path and not path.startswith("node_modules/"))
 
 
 def merge_base() -> str:

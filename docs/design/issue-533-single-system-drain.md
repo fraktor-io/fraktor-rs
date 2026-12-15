@@ -1,38 +1,40 @@
-# 単件の system drain でキューの容量を再利用する
+# Reusing queue capacity in single-item system drains
 
-[#533](https://github.com/fraktor-io/fraktor-rs/issues/533) では、ゲート内で system queue が1件なら `pop_front` し、キューの容量を残す。複数件は今までどおり一括取得する。基点は main の `d1f905a9c0aac9dfcfb78a8d97f6f60b64163508`。
+English | [日本語](./issue-533-single-system-drain.ja.md)
 
-## 単件を繰り返すと毎回バッファを取り直す
+In [#533](https://github.com/fraktor-io/fraktor-rs/issues/533), when the system queue holds one item inside the gate, drain calls `pop_front` and keeps the queue's capacity. Multiple items continue to be taken as a batch. The baseline is `main` `d1f905a9c0aac9dfcfb78a8d97f6f60b64163508`.
 
-[#532](https://github.com/fraktor-io/fraktor-rs/pull/532) が導入した `take_system_batch` は、件数にかかわらず `mem::take` でキューをバッファごと移す。単件を処理し終えると run がバッファを解放し、次の enqueue はゲート内でバッファを割り当て直す。
+## Repeated single items reallocate the buffer every time
 
-先行測定では、同じ MailboxCell で Suspend と Resume を交互に一通ずつ enqueue、予約、run した。初回各1通とウォームアップ100組を除く20,000通で、enqueue の `alloc` は変更前の `bd440533` で0回、#532 の `909274f` で20,000回だった。後者は1回416バイトを要求し、同じ区間の run で20,000回解放した。予約と run の割り当てはいずれも0回だった。 [レビュー指摘](https://github.com/fraktor-io/fraktor-rs/pull/532#discussion_r4737652292)
+`take_system_batch`, introduced in [#532](https://github.com/fraktor-io/fraktor-rs/pull/532), moves the queue together with its backing buffer using `mem::take` regardless of item count. After processing a single item, `run` frees the buffer, and the next enqueue allocates a new buffer inside the gate.
 
-## 取得と flag の更新を同じゲートで行う
+In a prior measurement, Suspend and Resume were alternately enqueued, scheduled, and run one message at a time on the same `MailboxCell`. Across 20,000 messages after the initial pair and 100 warmup pairs, enqueue `alloc` calls were 0 at pre-change `bd440533` and 20,000 at #532's `909274f`. The latter requested 416 bytes per allocation and freed them 20,000 times during `run` over the same interval. Scheduling and `run` both had 0 allocations. [Review comment](https://github.com/fraktor-io/fraktor-rs/pull/532#discussion_r4737652292)
 
-drain 入口の closed と system flag の確認を維持する。取得は system enqueue と close が使うゲート内で行う。閉じていれば空を返す。開いていれば flag を下げ、同じゲート内で現在の件数に応じて取得する。
+## Taking items and updating the flag under the same gate
 
-| ゲート内の件数 | 取得するもの |
+The `closed` and system flag checks at drain entry stay unchanged. Taking items happens under the same gate used by system enqueue and close. If closed, drain returns empty. If open, it clears the flag and takes items according to the current count under the same gate.
+
+| Count inside the gate | Item taken |
 | --- | --- |
-| 0 | 空 |
-| 1 | `pop_front` で取り出した1通。空になったキューと容量はメールボックスに残る |
-| 2以上 | `mem::take` した FIFO の列。既存の `SystemBatchGuard` が未処理の末尾を保持する |
+| 0 | Empty |
+| 1 | One message removed with `pop_front`. The now-empty queue and its capacity remain in the mailbox |
+| 2 or more | FIFO sequence moved with `mem::take`. The existing `SystemBatchGuard` retains any unprocessed tail |
 
-ゲートを解放してから処理、配送、ペイロードの破棄を行う。件数を決めたあとに届く送信はキューに積まれ、enqueue が同じゲート内で flag を上げる。呼び出しから戻っても開いていれば、取得済みの列を処理し終えてから新着を次の drain で取得する。次の通常封筒より先に処理する。
+Processing, delivery, and payload drops happen after releasing the gate. Sends arriving after the count is decided are pushed onto the queue, and enqueue sets the flag under the same gate. If the mailbox is still open when the call returns, new arrivals are drained on the next drain after the taken sequence finishes, and before the next normal envelope.
 
-close はゲート内で受付を止め、その時点でキューに残る新着を回収する。停止フックと後片付けの既存順序を保ち、close を起こした呼び出しが戻ったあとで、取得済みの未処理分を既存の経路へ FIFO で配送する。単件にはこの未処理分がない。close 後に再入した送信も、既存どおり拒否結果を送信側に返す。
+Close stops acceptance under the gate and collects any new arrivals remaining in the queue at that point. Keeping the existing order of stop hooks and cleanup, any unprocessed items already taken are delivered in FIFO order on the existing path after the call that triggered close returns. The single-item path has no unprocessed tail. Re-entrant sends after close continue to return a rejection result to the sender.
 
-open のまま unwind したとき、処理を試みた一通は消費済みとする。複数件の未処理分はガードが新着より前へ FIFO のまま戻し、ゲート内で flag を上げる。単件で処理中に届いた新着はキューに残る。閉鎖後の unwind では、取得済みの未処理分をゲート外で破棄する。単件でも複数件でも、既存の `RunGuard` がセルの返却または破棄を済ませ、unwind 時の flag 補修、scheduled bit の解除、再予約を行う。再予約の判定は実キューを使う。
+When unwinding while open, the message whose processing was attempted counts as consumed. For multiple items, the guard prepends the unprocessed tail in FIFO order ahead of new arrivals and sets the flag under the gate. In the single-item case, new arrivals received during processing remain in the queue. On unwind after close, the unprocessed tail is dropped outside the gate. In both single-item and multi-item cases, the existing `RunGuard` returns or drops the cell, repairs the flag on unwind, clears the scheduled bit, and reschedules. Rescheduling checks the actual queue.
 
-既存の Quint モデルでは、開いているキューからその時点の全要素が取得済み列へ移る。長さ1の列を値として取り出す案も、モデル上のキュー、取得済み列、配送記録に同じ結果を与える。バッファ容量、実ゲート、閉鎖後の unwind はモデルの外にある。 [#323 の設計とモデルの対応](issue-323-mailbox-close-drain.md#5-quint-候補と再現手順)
+In the existing Quint model, all elements present in an open queue move into the taken sequence. Taking a length-1 sequence by value yields the same model queue, taken sequence, and delivery record. Buffer capacity, the real gate, and unwind after close are outside the model. [#323 design and model mapping](issue-323-mailbox-close-drain.md)
 
-## 単件の割り当てと状態遷移を固定する
+## Locking in single-item allocation and state transitions
 
-割り当て試験は先行測定と同じ入力を使う。通常封筒もログも作らないセルで、各 run が Idle に戻ることと Suspend・Resume の処理回数が各10,101回であることを確かめる。計測する試験スレッドで enqueue、予約、run の `alloc`、`alloc_zeroed`、`realloc`、`dealloc` を個別に数える。空の予約と drain も20,000回ずつ繰り返す。受入条件はウォームアップ後の enqueue の割り当て0回で、現行の対照は20,000回で失敗する。予約・run・空の経路の割り当て0回も維持する。
+The allocation test uses the same input as the prior measurement. On a cell that creates neither normal envelopes nor logs, it confirms that every `run` returns to `Idle` and that Suspend and Resume are each processed 10,101 times. On the test thread being measured, it counts `alloc`, `alloc_zeroed`, `realloc`, and `dealloc` separately for enqueue, schedule, and `run`. Empty schedules and drains are also repeated 20,000 times each. The acceptance criterion is 0 enqueue allocations after warmup, where the current control fails at 20,000. Zero allocations on schedule, `run`, and empty paths are also preserved.
 
-| 試験 | 観測するもの |
+| Test | Observed behavior |
 | --- | --- |
-| 単件処理中の新着 | 取得直後にキューが空で flag が下がる。処理中の送信で flag が上がり、新着が FIFO で通常封筒より先に一度ずつ処理される。完了後に余分な予約がない |
-| 単件処理中の close、close 後の unwind | close は処理中に積んだ列を FIFO で一度だけ回収する。閉鎖後の再入は拒否になり、取得済み末尾の配送や再予約は発生しない |
-| 単件の open unwind | 試行した一通は再試行されず、新着と flag が残る。セルが返り、再予約された一回の run が新着を処理する |
-| 既存の #323 試験 | 複数件の取得済み末尾と close が回収する列の配送順・分類・件数・送受信者、捕捉済み停止フック失敗、後片付け中と終了後の送信、最後の子の通知、open unwind で旧末尾が新着より前に戻る順序を保つ |
+| New arrival during single-item processing | Immediately after taking the item, the queue is empty and the flag is cleared. A send during processing sets the flag, and new arrivals are processed once each in FIFO order before normal envelopes, with no extra scheduling after completion |
+| Close during single-item processing, and unwind after close | Close collects items enqueued during processing once in FIFO order. Re-entrant sends after close are rejected, and neither tail delivery nor rescheduling occurs |
+| Open unwind on single item | The attempted message is not retried, while new arrivals and the flag remain. The cell is returned, and a single rescheduled `run` processes the new arrivals |
+| Existing #323 tests | Preserves delivery order, classification, counts, and sender/recipient for both multi-item taken tails and close-collected queues, captured stop-hook failures, sends during cleanup and after termination, last-child notification, and prepending old tails ahead of new arrivals on open unwind |
