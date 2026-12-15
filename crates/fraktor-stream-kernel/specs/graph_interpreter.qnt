@@ -2005,6 +2005,8 @@ module graph_interpreter_replay {
 
   action executeElement = all {
     state.pendingPayload,
+    // After a postStop error the released source's payload is only dropped by `finishGraph`.
+    not(state.postStopErrorSeen),
     not(state.completed),
     not(state.finished),
     not(state.sinkReleased),
@@ -2054,6 +2056,8 @@ module graph_interpreter_replay {
 
   action executeFailingPush = all {
     state.pendingPayload,
+    // After a postStop error the released source's payload is only dropped by `finishGraph`.
+    not(state.postStopErrorSeen),
     not(state.completed),
     not(state.finished),
     not(state.sinkReleased),
