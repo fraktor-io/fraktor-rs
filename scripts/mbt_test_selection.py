@@ -266,15 +266,40 @@ def package_name(manifest):
     return tomllib.loads(Path(manifest).read_text(encoding="utf-8"))["package"]["name"]
 
 
+def report_build_failure(stdout, stderr):
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            event = None
+        if isinstance(event, dict) and event.get("reason") == "compiler-message":
+            message = event.get("message")
+            if isinstance(message, dict):
+                level = message.get("level", "diagnostic")
+                line = message.get("rendered") or f"{level}: {message.get('message', line)}"
+            print(line.rstrip(), file=sys.stderr)
+        elif "error" in line.lower() or "warning" in line.lower():
+            print(line, file=sys.stderr)
+    lines = stderr.splitlines()
+    for line in lines[:-50]:
+        if "error" in line.lower() or "warning" in line.lower():
+            print(line, file=sys.stderr)
+    for line in lines[-50:]:
+        print(line, file=sys.stderr)
+
+
 def test_binaries(cargo_args):
-    output = subprocess.run(
-        ["cargo", "test", *cargo_args, "--no-run", "--message-format=json-render-diagnostics"],
-        check=True,
-        stdout=subprocess.PIPE,
+    build = subprocess.run(
+        ["cargo", "test", *cargo_args, "--no-run", "--message-format=json"],
+        capture_output=True,
         text=True,
-    ).stdout
+        errors="replace",
+    )
+    if build.returncode:
+        report_build_failure(build.stdout, build.stderr)
+        build.check_returncode()
     binaries = []
-    for line in output.splitlines():
+    for line in build.stdout.splitlines():
         message = json.loads(line) if line.startswith("{") else {}
         if message.get("reason") == "compiler-artifact" and message["profile"]["test"] and message.get("executable"):
             binaries.append(message)
@@ -332,13 +357,17 @@ def list_binary(message, libtest_args, root, shard=None):
 def collect(command, root, shard=None):
     cargo_args, libtest_args = split_command(command)
     try:
-        return [list_binary(message, libtest_args, root, shard=shard) for message in test_binaries(cargo_args)], None
+        try:
+            artifacts = test_binaries(cargo_args)
+        except subprocess.CalledProcessError as error:
+            return [], f"CalledProcessError: {error}", error.returncode
+        return [list_binary(message, libtest_args, root, shard=shard) for message in artifacts], None, 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
-        return [], f"{type(error).__name__}: {error}"
+        return [], f"{type(error).__name__}: {error}", 0
 
 
 def run(job, step, directory, command, root, shard=None, unit_owners=None):
-    binaries, error = collect(command, root, shard=shard)
+    binaries, error, build_status = collect(command, root, shard=shard)
     if error:
         print(
             f"::error::MBT test selection: the list of `{' '.join(command)}` in step `{step}` failed: {error}",
@@ -359,7 +388,7 @@ def run(job, step, directory, command, root, shard=None, unit_owners=None):
         if not selected:
             return 0
         return subprocess.run(sharded_command(command, selected)).returncode
-    return subprocess.run(command).returncode
+    return subprocess.run(command).returncode or build_status
 
 
 def default_directory():
