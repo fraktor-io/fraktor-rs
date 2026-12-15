@@ -120,7 +120,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
   pub fn try_run(&mut self, message: T) -> Result<(), ActorError> {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
       let _guard = self.context.enter_actor_thread();
-      let returned = self.current.interpret_message(&mut self.context, message)?;
+      let returned = self.current.interpret_message(&mut self.context, message)?.into_behavior();
       let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
       Ok((returned, current))
     }));
@@ -161,7 +161,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
           let _guard = self.context.enter_actor_thread();
           let message = self.context.adapt_registered(message_type, payload);
           let returned = match message.downcast::<T>() {
-            | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?,
+            | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
             | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
           };
           let current = returned.clone().canonicalize(&self.current, &mut self.context)?;
@@ -192,7 +192,7 @@ impl<T: Send + 'static> BehaviorTestKit<T> {
       let _guard = self.context.enter_actor_thread();
       let message = piped.adapt();
       let returned = match message.downcast::<T>() {
-        | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?,
+        | Ok(typed) => self.current.interpret_message(&mut self.context, *typed)?.into_behavior(),
         | Err(erased) => self.current.interpret_any_message(&mut self.context, erased)?,
       };
       let current = returned.clone().canonicalize(&self.current, &mut self.context)?;

@@ -31,7 +31,7 @@ use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
   adapter::ClassicActorRefOps,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, FishingOutcome};
@@ -115,20 +115,20 @@ fn ping(monitor: ActorRef<Event>) -> Behavior<Command> {
   Behaviors::receive_partial(move |ctx: &mut dyn ActorContext<Command>, msg| match msg {
     | Command::Ping => {
       monitor.tell(Event::ResponseFrom(Tag::Ping, Command::Ping));
-      Some(Behaviors::same())
+      PartialReceive::Handled(Behaviors::same())
     },
     | Command::Pong => {
       monitor.tell(Event::ForwardTo(Tag::Pong));
-      Some(ctx.delegate(pong(monitor.clone()), Command::Pong))
+      PartialReceive::Handled(ctx.delegate(pong(monitor.clone()), Command::Pong))
     },
-    | Command::UnPingable => None,
+    | unpingable @ Command::UnPingable => PartialReceive::Unhandled(unpingable),
     | Command::Fail => {
       monitor.tell(Event::ForwardTo(Tag::Failing));
-      Some(ctx.delegate(failing(), Command::Fail))
+      PartialReceive::Handled(ctx.delegate(failing(), Command::Fail))
     },
     | Command::Identify => {
       monitor.tell(Event::Identified(Tag::Ping));
-      Some(Behaviors::same())
+      PartialReceive::Handled(Behaviors::same())
     },
   })
 }

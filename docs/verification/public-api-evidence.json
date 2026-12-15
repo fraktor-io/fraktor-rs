@@ -2326,6 +2326,13 @@
     ],
     "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
+  "typed-partial-receive": {
+    "pbt": [
+      "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves",
+      "crates/fraktor-testkit-typed/tests/receive_partial_spec.rs#a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back"
+    ],
+    "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
+  },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
     "reason": "Dropped を TestProbe<Dropped> へ購読転送する試験キットの入口。Dropped の発行条件は typed-supervision、値そのものは stored-value・data-value で照合し、この入口は supervision_spec で確かめる。"

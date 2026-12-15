@@ -44,7 +44,9 @@ use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystemView,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal, SupervisorStrategy, Terminated},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy, Terminated,
+  },
   context::ActorContext,
   internal::supervision::SupervisorSignal,
   logging::{ActorLogger, LogLevel},
@@ -710,18 +712,18 @@ impl ReplayHarness {
         self.last_action = "startOk".to_string();
       },
       | "spawnChild" => {
-        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::SpawnChild).expect("spawnChild");
+        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::SpawnChild).expect("spawnChild").into_behavior();
         self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canon");
         self.last_action = "spawnChild".to_string();
       },
       | "armTimer" => {
-        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::ArmTimer).expect("armTimer");
+        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::ArmTimer).expect("armTimer").into_behavior();
         self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canon");
         self.last_action = "armTimer".to_string();
       },
       | "receiveWhileRestarting" => {
         let before_dropped = self.ctx.dropped_count;
-        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::Ping).expect("stash ping");
+        let next = self.behavior.interpret_message(&mut self.ctx, Cmd::Ping).expect("stash ping").into_behavior();
         self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canon");
         if self.ctx.dropped_count > before_dropped {
           self.last_action = "dropOverflowMessage".to_string();
@@ -858,7 +860,7 @@ impl ReplayHarness {
         }
         let starts_before = self.starts.load(Ordering::SeqCst);
         let cmd = if args[0] == "ErrA" { Cmd::FailA } else { Cmd::FailB };
-        match self.behavior.interpret_message(&mut self.ctx, cmd) {
+        match self.behavior.interpret_message(&mut self.ctx, cmd).map(PartialReceive::into_behavior) {
           | Err(_) => {
             // Each failed setup ran; the chain stopped at the last of them.
             let ran = self.starts.load(Ordering::SeqCst) - starts_before;
@@ -881,7 +883,11 @@ impl ReplayHarness {
             );
             assert!(self.start_fail_err.lock().unwrap().is_empty(), "every failing setup must have run");
             // The behavior the successful setup made handles the next message.
-            let next = self.behavior.interpret_message(&mut self.ctx, Cmd::Ping).expect("the restarted behavior runs");
+            let next = self
+              .behavior
+              .interpret_message(&mut self.ctx, Cmd::Ping)
+              .expect("the restarted behavior runs")
+              .into_behavior();
             self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canon");
             self.restart_count += (failures + 1) as i64;
             self.phase = "Running".to_string();
@@ -893,7 +899,7 @@ impl ReplayHarness {
       | a if a.starts_with("failOnMessage(") => {
         let cmd = if a.contains("\"ErrA\"") { Cmd::FailA } else { Cmd::FailB };
         let pre_before = self.pre_restart_count.load(Ordering::SeqCst);
-        match self.behavior.interpret_message(&mut self.ctx, cmd) {
+        match self.behavior.interpret_message(&mut self.ctx, cmd).map(PartialReceive::into_behavior) {
           | Err(_) => {
             self.phase = "Stopped".to_string();
             self.escalated = true;

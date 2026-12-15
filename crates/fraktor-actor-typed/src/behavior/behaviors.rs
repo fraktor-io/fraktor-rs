@@ -21,7 +21,7 @@ use alloc::{boxed::Box, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{Behavior, BehaviorInterceptor, Signal, Supervise},
+  behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
   internal::behavior::{InterceptorBehavior, ReceiveBehavior},
   stash::StashBuffer,
@@ -185,7 +185,9 @@ impl Behaviors {
     T: 'static,
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Behavior::from_extensible(Arc::new(ReceiveBehavior::new(Box::new(on_message), None)))
+    Self::try_receive_partial(move |ctx: &mut dyn ActorContext<T>, message: T| {
+      on_message(ctx, message).map(PartialReceive::Handled)
+    })
   }
 
   /// Returns a behavior that hands each message, with the context, to
@@ -219,7 +221,9 @@ impl Behaviors {
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
     G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Behavior::from_extensible(Arc::new(ReceiveBehavior::new(Box::new(on_message), Some(Box::new(on_signal)))))
+    let on_message =
+      move |ctx: &mut dyn ActorContext<T>, message: T| on_message(ctx, message).map(PartialReceive::Handled);
+    Behavior::receive(ReceiveBehavior::new(Box::new(on_message), Some(Box::new(on_signal))))
   }
 
   /// Returns a behavior that reacts to signals only: it keeps itself for
@@ -295,59 +299,56 @@ impl Behaviors {
   }
 
   /// Returns a behavior that hands the context and each message to
-  /// `on_message`, and leaves the message unhandled when `on_message` returns
-  /// `None`.
+  /// `on_message`, and leaves a message unhandled when `on_message` gives it
+  /// back as [`PartialReceive::Unhandled`].
   ///
   /// Mirrors `Behaviors.receivePartial`: a message the partial function is
-  /// not defined at is unhandled.
+  /// not defined at is unhandled, and the actor publishes that very message in
+  /// its `UnhandledMessage`.
   pub fn receive_partial<T, F>(on_message: F) -> Behavior<T>
   where
     T: 'static,
-    F: Fn(&mut dyn ActorContext<T>, T) -> Option<Behavior<T>> + Send + Sync + 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> PartialReceive<T> + Send + Sync + 'static,
   {
-    Self::receive(move |ctx: &mut dyn ActorContext<T>, message: T| {
-      on_message(ctx, message).unwrap_or_else(Behavior::unhandled)
-    })
+    Self::try_receive_partial(move |ctx: &mut dyn ActorContext<T>, message: T| Ok(on_message(ctx, message)))
   }
 
   /// Returns a behavior that hands the context and each message to
-  /// `on_message`, leaves it unhandled on `Ok(None)`, and propagates
-  /// [`ActorError`] on failure.
+  /// `on_message`, leaves a message unhandled when `on_message` gives it back
+  /// as [`PartialReceive::Unhandled`], and propagates [`ActorError`] on
+  /// failure.
   pub fn try_receive_partial<T, F>(on_message: F) -> Behavior<T>
   where
     T: 'static,
-    F: Fn(&mut dyn ActorContext<T>, T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static,
+    F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
   {
-    Self::try_receive(move |ctx: &mut dyn ActorContext<T>, message: T| {
-      Ok(on_message(ctx, message)?.unwrap_or_else(Behavior::unhandled))
-    })
+    Behavior::receive(ReceiveBehavior::new(Box::new(on_message), None))
   }
 
-  /// Returns a behavior that hands each message to `on_message`, and leaves
-  /// it unhandled when `on_message` returns `None`.
+  /// Returns a behavior that hands each message to `on_message`, and leaves a
+  /// message unhandled when `on_message` gives it back as
+  /// [`PartialReceive::Unhandled`].
   ///
   /// Mirrors `Behaviors.receiveMessagePartial`: a message the partial function
-  /// is not defined at is unhandled.
+  /// is not defined at is unhandled, and the actor publishes that very message
+  /// in its `UnhandledMessage`.
   pub fn receive_message_partial<T, F>(on_message: F) -> Behavior<T>
   where
     T: 'static,
-    F: Fn(T) -> Option<Behavior<T>> + Send + Sync + 'static,
+    F: Fn(T) -> PartialReceive<T> + Send + Sync + 'static,
   {
-    Self::receive(move |_: &mut dyn ActorContext<T>, message: T| {
-      on_message(message).unwrap_or_else(Behavior::unhandled)
-    })
+    Self::receive_partial(move |_: &mut dyn ActorContext<T>, message: T| on_message(message))
   }
 
-  /// Returns a behavior that hands each message to `on_message`, leaves it
-  /// unhandled on `Ok(None)`, and propagates [`ActorError`] on failure.
+  /// Returns a behavior that hands each message to `on_message`, leaves a
+  /// message unhandled when `on_message` gives it back as
+  /// [`PartialReceive::Unhandled`], and propagates [`ActorError`] on failure.
   pub fn try_receive_message_partial<T, F>(on_message: F) -> Behavior<T>
   where
     T: 'static,
-    F: Fn(T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static,
+    F: Fn(T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
   {
-    Self::try_receive(move |_: &mut dyn ActorContext<T>, message: T| {
-      Ok(on_message(message)?.unwrap_or_else(Behavior::unhandled))
-    })
+    Self::try_receive_partial(move |_: &mut dyn ActorContext<T>, message: T| on_message(message))
   }
 
   /// Returns `behavior` wrapped in an interceptor that `interceptor` makes

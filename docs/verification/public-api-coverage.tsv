@@ -1206,6 +1206,7 @@ pub enum fraktor_actor_port::id::IdGeneratorPolicy	gap-ports
 pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
+pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
 pub enum fraktor_actor_typed::logging::LogLevel	gap-actor-event
@@ -3038,7 +3039,7 @@ pub fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::with_reset_back
 pub fn fraktor_actor_typed::behavior::Behavior::canonicalize(self, current: &Behavior<T>, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::from_extensible(behavior: Arc<dyn ExtensibleBehavior<T>>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::interpret_any_message(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError> where T: Send + 'static	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behavior::interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behavior::interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError>	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behavior::interpret_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::interpret_supervisor_signal(&self, ctx: &mut dyn ActorContext<T>, signal: SupervisorSignal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behavior::is_alive(&self) -> bool	gap-typed-runtime
@@ -3063,9 +3064,9 @@ pub fn fraktor_actor_typed::behavior::Behaviors::ignore<T: 'static>() -> Behavio
 pub fn fraktor_actor_typed::behavior::Behaviors::intercept<O, I, Int, F>(interceptor: F, behavior: Behavior<I>) -> Behavior<O> where O: Send + 'static, I: Send + 'static, Int: BehaviorInterceptor<O, I> + 'static, F: Fn() -> Int + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Option<Behavior<T>> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) + Send + Sync + 'static	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behaviors::receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Option<Behavior<T>> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::same<T: 'static>() -> Behavior<T>	gap-typed-runtime
@@ -3073,9 +3074,9 @@ pub fn fraktor_actor_typed::behavior::Behaviors::setup<T, F>(factory: F) -> Beha
 pub fn fraktor_actor_typed::behavior::Behaviors::stopped<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<(), ActorError> + Send + Sync + 'static	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Option<Behavior<T>>, ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_setup<T, F>(factory: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
@@ -3095,6 +3096,7 @@ pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_any(&self, ctx
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::IntoMessageTransformer::into_message_transformer(self) -> MessageTransformer<O, I>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::MessageTransformer::new<F>(matcher: F) -> Self where F: Fn(O) -> Option<I> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::PartialReceive::into_behavior(self) -> Behavior<T>	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::PreStartTarget::start<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ReceiveTarget::apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ReceiveTarget::signal_restart<O: 'static>(&self, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
@@ -5485,6 +5487,8 @@ pub fraktor_actor_port::scheduler::TickOutcome::Stopped	gap-ports
 pub fraktor_actor_port::shutdown_hook::ShutdownHookError::ShutdownInProgress	coordinated-shutdown-hooks
 pub fraktor_actor_port::supervision::RunOutcome::Completed	gap-ports
 pub fraktor_actor_port::supervision::RunOutcome::Failed { message: Option<String>, cause_type: &'static str, payload: Option<Box<dyn Any + Send>> }	gap-ports
+pub fraktor_actor_typed::behavior::PartialReceive::Handled(Behavior<T>)	data-value
+pub fraktor_actor_typed::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::MessageAdaptionFailure(MessageAdaptionFailure)	message-adaption-failure
 pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime

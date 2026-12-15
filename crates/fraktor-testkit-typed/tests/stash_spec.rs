@@ -48,7 +48,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, ExtensibleBehavior, PartialReceive, Signal, SupervisorStrategy},
   context::ActorContext,
   stash::StashBuffer,
 };
@@ -359,7 +359,10 @@ fn unstashing_must_work_with_intermediate_behaviors_same() {
   // Unstashing is inside setup.
   let actor = kit.spawn(Behaviors::receive_message_partial(move |message: String| {
     let reply = reply.clone();
-    (message == "unstash").then(|| {
+    if message != "unstash" {
+      return PartialReceive::Unhandled(message);
+    }
+    PartialReceive::Handled({
       Behaviors::with_stash(10, move |stash| {
         let reply = reply.clone();
         Behaviors::setup(move |context| {
@@ -394,7 +397,7 @@ fn unstashing_must_work_with_supervised_initial_behaviors_same() {
   let actor = kit.spawn(
     Behaviors::supervise(Behaviors::receive_message_partial(move |message: String| {
       if message == "unstash" {
-        Some(Behaviors::with_stash(10, |stash| {
+        PartialReceive::Handled(Behaviors::with_stash(10, |stash| {
           Behaviors::setup(move |context| {
             stash.stash(String::from("one"));
             stash.unstash_all(context, Behaviors::same())
@@ -402,7 +405,7 @@ fn unstashing_must_work_with_supervised_initial_behaviors_same() {
         }))
       } else {
         reply.tell(message);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       }
     }))
     .on_failure::<TestException>(SupervisorStrategy::stop()),
@@ -423,7 +426,10 @@ fn unstashing_must_work_with_supervised_intermediate_behaviors_same() {
   let actor = kit.spawn(
     Behaviors::supervise(Behaviors::receive_message_partial(move |message: String| {
       let reply = reply.clone();
-      (message == "unstash").then(|| {
+      if message != "unstash" {
+        return PartialReceive::Unhandled(message);
+      }
+      PartialReceive::Handled({
         Behaviors::with_stash(10, move |stash| {
           let reply = reply.clone();
           Behaviors::setup(move |context| {
@@ -829,12 +835,12 @@ fn unstashing_must_deal_with_unhandled_the_same_way_as_normal_unhandled() {
 
   fn unstashing(reply: ActorRef<String>, n: usize) -> Behavior<String> {
     Behaviors::receive_message_partial(move |message: String| match message.as_str() {
-      | "unhandled" => Some(Behaviors::unhandled()),
+      | "unhandled" => PartialReceive::Handled(Behaviors::unhandled()),
       | "handled" => {
         reply.tell(format!("handled {n}"));
-        Some(unstashing(reply.clone(), n + 1))
+        PartialReceive::Handled(unstashing(reply.clone(), n + 1))
       },
-      | _ => None,
+      | _ => PartialReceive::Unhandled(message),
     })
   }
 
@@ -849,9 +855,9 @@ fn unstashing_must_deal_with_unhandled_the_same_way_as_normal_unhandled() {
     let stash = stash.clone();
     Behaviors::receive_partial(move |context, message: String| {
       if message == "unstash" {
-        Some(stash.unstash_all(context, unstashing(reply.clone(), 1)))
+        PartialReceive::Handled(stash.unstash_all(context, unstashing(reply.clone(), 1)))
       } else {
-        None
+        PartialReceive::Unhandled(message)
       }
     })
   }));
@@ -886,7 +892,7 @@ fn unstashing_must_deal_with_stop() {
     Behaviors::receive_partial(move |context, message: String| {
       if message == "unstash" {
         let reply = reply.clone();
-        Some(stash.unstash_all(
+        PartialReceive::Handled(stash.unstash_all(
           context,
           Behaviors::receive_message(move |unstashed: String| {
             reply.tell(unstashed);
@@ -894,7 +900,7 @@ fn unstashing_must_deal_with_stop() {
           }),
         ))
       } else {
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       }
     })
   }));

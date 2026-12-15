@@ -20,7 +20,7 @@ use std::io::{self, Write};
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, PartialReceive},
 };
 use fraktor_examples::run_example;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -66,14 +66,14 @@ fn active(data: Todo) -> Behavior<Event> {
   Behaviors::receive_message_partial(move |message| match message {
     | Event::Flush => {
       data.target.tell(Batch(data.queue.clone()));
-      Some(idle(Data::Todo(Todo { target: data.target.clone(), queue: Vec::new() })))
+      PartialReceive::Handled(idle(Data::Todo(Todo { target: data.target.clone(), queue: Vec::new() })))
     },
     | Event::Queue(item) => {
       let mut next = data.clone();
       next.queue.push(item);
-      Some(active(next))
+      PartialReceive::Handled(active(next))
     },
-    | Event::SetTarget(_) => None,
+    | set_target @ Event::SetTarget(_) => PartialReceive::Unhandled(set_target),
   })
 }
 

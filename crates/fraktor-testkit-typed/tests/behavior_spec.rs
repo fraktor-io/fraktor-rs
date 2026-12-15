@@ -517,7 +517,8 @@ fn unhandled_must_return_unhandled() {
   for_each_variant(Suite::Unhandled, |init| {
     let Setup { mut kit, .. } = init.mk_ctx();
     let current = kit.current_behavior().clone();
-    let next = current.interpret_message(kit.context_mut(), Command::Miss).expect("interpret_message succeeds");
+    let next =
+      current.interpret_message(kit.context_mut(), Command::Miss).expect("interpret_message succeeds").into_behavior();
     assert!(next.is_unhandled(), "{}", init.variant);
     assert_eq!(init.inbox.receive_all(), vec![Event::Missed], "{}", init.variant);
     init.aux.check_command(&Command::Miss, init.variant);

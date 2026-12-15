@@ -9685,6 +9685,13 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/receive_partial_spec.rs
+    tests_not_counted:
+    - test: an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves
+      kind: auxiliary
+      reason: "Added in #400: Behaviors::empty and the four receive_partial constructors publish the very message they give back in UnhandledMessage, and nothing for a handled one. Not an upstream case."
+    - test: a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back
+      kind: auxiliary
+      reason: "Added in #400: BehaviorTestKit sees the unhandled behavior when each of the five gives a message back through Behavior::interpret_message. Not an upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/receptionist/ReceptionistApiSpec.scala

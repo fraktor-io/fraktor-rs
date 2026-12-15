@@ -402,7 +402,7 @@ impl<T: Send + 'static> RestartSupervisor<T> {
       let current = behavior.clone();
       let step_result = FailureMatcher::run_intercepted(|| {
         let next = match input {
-          | StashedInput::Message(msg) => current.interpret_message(ctx, msg)?,
+          | StashedInput::Message(msg) => current.interpret_message(ctx, msg)?.into_behavior(),
           | StashedInput::Signal(sig) => current.interpret_signal(ctx, &sig)?,
           | StashedInput::Bypassed(msg) => current.interpret_any_message(ctx, msg)?,
         };
