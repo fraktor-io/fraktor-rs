@@ -187,6 +187,8 @@ pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
+pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self	coordinated-shutdown-process-exit
+pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool	coordinated-shutdown-process-exit
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -1191,6 +1193,7 @@ pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationIn
 pub enum fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError	gap-actor-time
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
+pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
@@ -2541,6 +2544,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::monotonic_time(&se
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll(&self) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self, max: Duration) -> Option<Envelope>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelope: Envelope)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::process_exit(&self) -> Option<Arc<dyn ProcessExit>>	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>>	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_factory(&self, _system_name: &str) -> Option<Arc<dyn ThreadFactory>>	gap-actor-executor
@@ -2959,6 +2963,7 @@ pub fn fraktor_actor_port::ExecutionHost::wait_time(&self) -> Option<Duration>	g
 pub fn fraktor_actor_port::ExecutionHost::wall_clock_millis(&self) -> Option<i64>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::write_standard_err(&self, _line: &str)	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::write_standard_out(&self, _line: &str)	gap-ports
+pub fn fraktor_actor_port::ProcessExit::exit(&self, exit_code: i32)	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_port::QueueCondition::await_signal(&self, ticket: ConditionTicket)	gap-ports
 pub fn fraktor_actor_port::QueueCondition::await_signal_for(&self, ticket: ConditionTicket, timeout: Duration) -> Duration	gap-ports
 pub fn fraktor_actor_port::QueueCondition::enroll(&self) -> ConditionTicket	gap-ports
@@ -5327,6 +5332,10 @@ pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::DoNothing	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
+pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateOnly	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -6359,6 +6368,7 @@ pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdExecutionHost	gap-host-sync
 pub struct fraktor_actor_adaptor_std::StdLockFactory	gap-host-sync
+pub struct fraktor_actor_adaptor_std::StdProcessExit	coordinated-shutdown-process-exit-std
 pub struct fraktor_actor_adaptor_std::StdThreadFactory	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
 pub struct fraktor_actor_adaptor_std::ThreadPoolExecutor	gap-host-sync
@@ -7181,6 +7191,7 @@ pub trait fraktor_actor_port::DeadlineTimer: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DispatcherExecutor: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DispatcherExecutorFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::ExecutionHost: Send + Sync	gap-ports
+pub trait fraktor_actor_port::ProcessExit: Send + Sync	coordinated-shutdown-process-exit-port
 pub trait fraktor_actor_port::QueueCondition: Send + Sync	gap-ports
 pub trait fraktor_actor_port::QueueConditionFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::TaskSpawner	gap-ports
