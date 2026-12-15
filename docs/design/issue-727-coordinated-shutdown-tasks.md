@@ -1,140 +1,141 @@
-# #727 CoordinatedShutdown のタスクの登録と phase の実行
+# #727: `CoordinatedShutdown` task registration and phase execution
 
-[#203](https://github.com/fraktor-io/fraktor-rs/issues/203) の子 [#727](https://github.com/fraktor-io/fraktor-rs/issues/727)。子 A（[#719](issue-719-coordinated-shutdown-phases.md)）の設定と phase の順序の上に、タスクの登録・取消と phase の実行を移し、`CoordinatedShutdownSpec` のケース 4〜14 の 11 件を `crates/fraktor-actor/tests/coordinated_shutdown_spec.rs` に足す。原典は Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）の `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`。以下、行番号だけを書いたものはこのファイルの行である。
+English | [日本語](./issue-727-coordinated-shutdown-tasks.ja.md)
 
-## 公開の口
+Sub-issue [#727](https://github.com/fraktor-io/fraktor-rs/issues/727) of [#203](https://github.com/fraktor-io/fraktor-rs/issues/203). Builds task registration, cancellation, and phase execution on top of sub-issue A ([#719](issue-719-coordinated-shutdown-phases.md))'s settings and phase ordering, and adds 11 cases (4 through 14) of `CoordinatedShutdownSpec` to `crates/fraktor-actor/tests/coordinated_shutdown_spec.rs`. Upstream is Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db61f`) `actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala`. Bare line numbers below refer to that file.
 
-公開 API の形は運用担当に確かめた（2026-12-05）。どれも原典の公開 API の写しである。
+## Public API
 
-| 原典 | 移植 |
+Public API shapes were confirmed with operations (2026-12-05). Each mirrors the upstream public API.
+
+| Upstream | Port |
 | --- | --- |
-| `CoordinatedShutdown(system)`（拡張、191-201） | `system.register_extension(&CoordinatedShutdownId)` が `Arc<CoordinatedShutdown>` を返す。setup の `CoordinatedShutdownSettings` を読み、無ければ既定値を使う |
-| `addTask(phase, taskName)(task: () => Future[Done])`（605-614） | `add_task(phase, task_name, task)`。`task` は `FnOnce() -> impl Future<Output = Result<(), Box<dyn Error + Send + Sync>>>` |
-| `addCancellableTask(...)`（564-573） | `add_cancellable_task(...)` が `Arc<dyn Cancellable>` を返す |
-| `require` の `IllegalArgumentException`（565-571、606-612） | `Err(CoordinatedShutdownError::UnknownTaskPhase)`、`Err(CoordinatedShutdownError::EmptyTaskName)` |
-| `run(reason)`、`run(reason, fromPhase)`（697、715-777） | `run(reason)`、`run_from(reason, Option<&str>)`。どちらも複製できる完了型 `CoordinatedShutdownFuture` を返す |
-| `shutdownReason()`（682） | `shutdown_reason() -> Option<Arc<dyn Reason>>` |
-| `timeout(phase)`（795-800） | `timeout(phase) -> Result<Duration, CoordinatedShutdownError>` |
-| `totalTimeout()`（805-807） | `total_timeout() -> Duration` |
-| `UnknownReason`（121） | `UnknownReason` |
+| `CoordinatedShutdown(system)` (extension, 191-201) | `system.register_extension(&CoordinatedShutdownId)` returns `Arc<CoordinatedShutdown>`. Reads `CoordinatedShutdownSettings` from setup, falling back to defaults |
+| `addTask(phase, taskName)(task: () => Future[Done])` (605-614) | `add_task(phase, task_name, task)` where `task` is `FnOnce() -> impl Future<Output = Result<(), Box<dyn Error + Send + Sync>>>` |
+| `addCancellableTask(...)` (564-573) | `add_cancellable_task(...)` returns `Arc<dyn Cancellable>` |
+| `IllegalArgumentException` from `require` (565-571, 606-612) | `Err(CoordinatedShutdownError::UnknownTaskPhase)` and `Err(CoordinatedShutdownError::EmptyTaskName)` |
+| `run(reason)`, `run(reason, fromPhase)` (697, 715-777) | `run(reason)` and `run_from(reason, Option<&str>)`. Both return cloneable `CoordinatedShutdownFuture` |
+| `shutdownReason()` (682) | `shutdown_reason() -> Option<Arc<dyn Reason>>` |
+| `timeout(phase)` (795-800) | `timeout(phase) -> Result<Duration, CoordinatedShutdownError>` |
+| `totalTimeout()` (805-807) | `total_timeout() -> Duration` |
+| `UnknownReason` (121) | `UnknownReason` |
 
-原典の試験は `private[pekko]` の構築子 `new CoordinatedShutdown(extSys, phases)` を使う。移植では新しい構築子を公開せず、試験は phase を setup に入れて拡張から作る。原典の `init`（`terminate-system` のタスクと JVM フック、214-297）は子 C の範囲で、この段の拡張はタスクを登録しない。子 C で `init` を足すとき、試験の設定には `actor-system-terminate` の phase が無い。原典は設定を `reference.conf` に重ねるので、この phase は常にある。子 C は、試験の phase を既定の phase に重ねるか、phase が無いときの扱いを決める必要がある。
+Upstream tests call the `private[pekko]` constructor `new CoordinatedShutdown(extSys, phases)`. This port does not expose a new constructor; tests place phases into setup and obtain the instance through the extension. Upstream `init` (the `terminate-system` task and JVM hook, 214-297) belongs to sub-issue C, so this extension registers no tasks yet. When sub-issue C adds `init`, note that test configs omit the `actor-system-terminate` phase; upstream overlays configs on `reference.conf` so that phase always exists. Sub-issue C must decide whether to overlay test phases onto defaults or how to handle a missing phase.
 
-## 登録表と取消
+## Task registry and cancellation
 
-登録表（`TaskRegistry`）は phase の名前ごとにタスクの列を持つ。原典の `registeredPhases`（405、510-534）にあたる。登録のたびに新しいタスク（`ShutdownTask`）を作るので、同じ関数を同じ名前で 3 回登録すれば 3 回走る（ケース 6）。原典が `TaskDefinition` を case class にしない理由（410-413）と同じである。
+`TaskRegistry` stores a list of tasks per phase name, matching upstream `registeredPhases` (405, 510-534). Each registration creates a new `ShutdownTask`, so registering the same closure under the same name three times runs it three times (case 6), matching why upstream does not make `TaskDefinition` a case class (410-413).
 
-タスクの状態は `Pending`（関数を持つ）、`Cancelled`、`Running` の 3 つで、原典の `TaskState`（416-420）と同じ遷移をする。
+Each task transitions across three states (`Pending` holding the closure, `Cancelled`, and `Running`), matching upstream `TaskState` (416-420):
 
-- `start` は `Pending` から `Running` へ移り、関数を返す。`Cancelled` なら何も返さず、そのタスクは終わったものと数える（原典の `Cancelled => Future.successful(Done)`、458-459）。
-- `cancel` は `Pending` なら `Cancelled` へ移って `true` を返し、登録表から外す。`Cancelled` ならもう一度 `true` を返す（465-482 の `updateAndGet` の結果が `Cancelled` だから）。`Running` なら `false`。
+- `start` moves `Pending` to `Running` and returns the closure. On `Cancelled`, it returns nothing and counts the task as done (upstream `Cancelled => Future.successful(Done)`, 458-459).
+- `cancel` moves `Pending` to `Cancelled`, returns `true`, and removes the task from the registry. On `Cancelled`, it returns `true` again (because `updateAndGet` at 465-482 yields `Cancelled`). On `Running`, it returns `false`.
 
-`cancel` が取消済みにも `true` を返すのは、fraktor の `Cancellable` の文書（「すでに取り消されていたら `false`」）と食い違う。原典の実装も Pekko の `Cancellable` の文書と同じように食い違っており、ケース 8 は 200 回の `cancel` がすべて `true` を返すことを確かめる。原典の振る舞いに合わせ、trait の文書は変えずに、実装の文書に食い違いを書いた。
+Returning `true` for an already cancelled task differs from fraktor's `Cancellable` trait docs ("returns `false` if already cancelled"). Upstream's implementation diverges from Pekko's `Cancellable` docs in the same way, and case 8 asserts that all 200 `cancel` calls return `true`. Follow upstream behavior, leave the trait docs unchanged, and note the divergence on the implementation docs.
 
-phase を始めた後に、その phase や過ぎた phase へ登録したタスクは走らない。phase を始めるときに登録表の列を写し取るからで、原典が `tasks.get(phaseName)` をその時点で読む（729）のと同じである（ケース 7）。
+Tasks added to a running or already finished phase do not run, because starting a phase snapshots the registry list, matching upstream's `tasks.get(phaseName)` lookup at phase start (729, case 7).
 
-## phase の進行
+## Phase progression
 
-`run_from` の最初の呼び出しだけが理由を確定し、`ordered_phases` を開始点から並べた残りの列を作る（716、771-774）。開始点が phase の名前でなければ、原典の `dropWhile` と同じく残りの列は空になり、すぐに成功する。2 回目以降の呼び出しは何も始めず、同じ完了型を返す（ケース 9、10）。
+Only the first call to `run_from` fixes the reason and slices `ordered_phases` from the starting phase (716, 771-774). If the starting point is not a known phase name, the remaining list is empty and succeeds immediately, matching upstream `dropWhile`. Subsequent calls start nothing and return the same future (cases 9 and 10).
 
-残りの列の先頭から phase を開く。
+Phases open from the head of the remaining list:
 
-1. 設定が無い phase（依存として名前だけがある phase）に来たら、`UndefinedPhase` の失敗で run を終える。原典は `phases(phaseName)` の `NoSuchElementException` で止まる（722）。
-2. `enabled = false` の phase は飛ばす。タスクが登録されていれば `Phase [b] disabled through configuration, skipping [1] tasks.` を Info で出す（723-727、ケース 13）。
-3. タスクが一度も登録されていない phase は、すぐに終わったとみなす（728-731）。
-4. それ以外は、期限を予約してから、写し取った列のタスクをすべて `start` して関数を呼ぶ。走らせたタスクが 1 つも無ければ（全部取り消し済み）、期限を取り消して、その phase はすぐ終わる。原典は `phaseDef.run` の後に `after` を呼ぶ（737-761）。予約を先にしたのは、panic を捕まえない host でタスクの関数が panic しても、phase が期限で終わるようにするためである。期限の起点の差は、関数を呼ぶ間の時間だけである。
+1. If a phase has no definition (named only as a dependency), fail the run with `UndefinedPhase`. Upstream fails with `NoSuchElementException` on `phases(phaseName)` (722).
+2. Skip phases with `enabled = false`. If tasks are registered, log `Phase [b] disabled through configuration, skipping [1] tasks.` at `Info` (723-727, case 13).
+3. Treat phases with no registered tasks as completed immediately (728-731).
+4. Otherwise, schedule the deadline first, then call `start` and invoke the closure for every snapshotted task. If no task actually started (all cancelled), cancel the deadline and finish the phase immediately. Upstream calls `after` after `phaseDef.run` (737-761). Scheduling first ensures that on hosts that do not catch panics, a panicking task closure still lets the phase finish on its deadline. The only difference is the time spent invoking closures.
 
-phase は、走らせたタスクがすべて終わったときか、期限が来たときに終わる（`Future.firstCompletedOf`、762）。次の phase は、その時点で開く。phase には開いた順に番号（epoch）を振り、期限と完了の知らせに番号を付ける。終わった phase に遅れて届いた知らせは、次の phase の数に入らない。期限の知らせは、列に積んだ時点でその phase に印を付ける。タスクの poll の途中で期限が来て、そのあと最後のタスクが終わっても、先に来た期限で phase を終える（単体試験 `a_timeout_that_fires_while_a_task_is_polled_wins_over_its_end`）。
+A phase finishes when all started tasks finish or when the deadline fires (`Future.firstCompletedOf`, 762), at which point the next phase opens. Assign each opened phase a monotonic epoch and tag deadlines and completions with it so late notifications from finished phases do not count against the next phase. Mark the phase when the deadline input is queued so that if a deadline fires while polling a task and that last task then finishes, the earlier deadline still wins (unit test `a_timeout_that_fires_while_a_task_is_polled_wins_over_its_end`).
 
-run が終わったら、登録表はタスクを手放し、その後に登録されたタスクも持たない。もう走らないタスクの関数が `CoordinatedShutdown` を `Arc` で持っていても、循環が残らない（単体試験 `a_task_added_after_the_run_ended_is_not_kept`）。
+Once the run ends, the registry drops all tasks and ignores later registrations. Even if an unrun task closure holds an `Arc<CoordinatedShutdown>`, no cycle remains (unit test `a_task_added_after_the_run_ended_is_not_kept`).
 
-## 回復と期限
+## Recovery and deadlines
 
-- `recover = true` の phase のタスクが失敗したら、`Task [a1] failed in phase [a]: boom` を Warning で出し、そのタスクを終わったものと数える（436-441、ケース 11）。同じ phase のほかのタスクは引き続き待つ。
-- `recover = false` の phase のタスクが失敗したら、その失敗で run を終える（`Future.sequence` の失敗、494-496）。
-- 期限が来たとき、`recover = true` なら `Coordinated shutdown phase [b] timed out after 100 milliseconds` を Warning で出して次の phase へ進む。`recover = false` なら、同じ文の `TimeoutException` で run を終え、後の phase は開かない（750-755、ケース 11、12）。期限の文は Scala の `FiniteDuration.toString` を写す。phase の期限はミリ秒で読む（子 A の設計）ので、`1 millisecond` と `<数> milliseconds` の 2 通りだけを書く。
-- タスクの関数や future が panic したら、execution host がそれを捕まえる場合（std の host）は、原典の例外と同じくそのタスクの失敗にする。関数の panic は `Task [..] in phase [..] threw an exception before its future could be constructed: ..`（443-451）、future の panic は `Task [..] failed in phase [..]: ..` で、どちらも recover の決まりに従う（単体試験 `a_panic_in_a_task_is_the_failure_of_the_task`）。panic を捕まえない no_std の host では、panic は run を駆動していた呼び出しへ抜け、そのタスクは終わらず、phase は先に予約した期限で終わる。
-- 期限の予約は、スケジューラが閉じるときにも走らせる（`FnSchedulerTask::run_on_close`）。原典のスケジューラは閉じるときに残りの予約を走らせ、`after` の期限がそこで来る。`actor-system-terminate` の phase でこれを早すぎる期限として扱う分岐（745-747）は子 C で足す。
-- 期限の予約がスケジューラの停止（`ScheduleError::SchedulerShutDown`）で拒まれたら、期限なしでタスクを待つ。原典が `after` の `IllegalStateException` を捕まえて `result` を返す（758-760）のと同じである。ほかの予約エラーは run の失敗にする。
-- 期限を過ぎて次へ進んだ phase のタスクは、そのまま走り続ける。原典のタスクの Future は phase と無関係に完了まで進むので、移植でも future を捨てずに、起こされたら poll を続ける。
+- When a task fails in a `recover = true` phase, log `Task [a1] failed in phase [a]: boom` at `Warning` and count that task as finished (436-441, case 11). Keep waiting for other tasks in the same phase.
+- When a task fails in a `recover = false` phase, end the run with that failure (`Future.sequence` failure, 494-496).
+- On deadline expiration, if `recover = true`, log `Coordinated shutdown phase [b] timed out after 100 milliseconds` at `Warning` and advance to the next phase. If `recover = false`, end the run with a `TimeoutException` carrying the same message and do not open later phases (750-755, cases 11 and 12). Format the duration like Scala's `FiniteDuration.toString`. Because phase timeouts are read in milliseconds (sub-issue A), only `1 millisecond` and `<N> milliseconds` are needed.
+- If a task closure or future panics on an execution host that catches panics (the `std` host), treat it as a task failure matching upstream exceptions: closure panics log `Task [..] in phase [..] threw an exception before its future could be constructed: ..` (443-451), and future panics log `Task [..] failed in phase [..]: ..`, both following `recover` rules (unit test `a_panic_in_a_task_is_the_failure_of_the_task`). On a `no_std` host that does not catch panics, the panic unwinds out of the driving call, that task never finishes, and the phase finishes on its pre-scheduled deadline.
+- Schedule the deadline with `FnSchedulerTask::run_on_close` so it also runs when the scheduler closes. Upstream's scheduler executes remaining tasks on close, firing `after`. The branch that treats this as a premature timeout in `actor-system-terminate` (745-747) belongs to sub-issue C.
+- If scheduling the deadline fails with `ScheduleError::SchedulerShutDown`, wait for tasks without a timeout, matching upstream catching `IllegalStateException` from `after` and returning `result` (758-760). Fail the run on any other scheduling error.
+- Tasks in a phase that timed out and moved on keep running. Upstream task `Future`s continue to completion independently of the phase, so keep polling their futures when woken instead of dropping them.
 
-`actor-system-terminate` の phase で系の終了が期限を早めに起こす場合（745-747）は、系との結線を扱う子 C の範囲である。
+Handling early timeouts caused by system termination in `actor-system-terminate` (745-747) is in scope for sub-issue C, which wires the system.
 
-## 呼び出しとロックの境界
+## Call and lock boundaries
 
-タスクの関数、future の poll、waker、スケジューラ、ログは、どれもロックを持たずに呼ぶ。関数や future の中から `add_task`、`cancel`、`run` を呼んでも、ロックに再入しない。
+Task closures, future polls, wakers, the scheduler, and logging all execute with no lock held. Calling `add_task`, `cancel`, or `run` from inside a closure or future does not re-enter locks.
 
-- run の入力は 3 種類である。phase を開く（`Open`）、タスクを poll する（`Poll`）、期限が来た（`Deadline`）。入力は列に積み、`driving` の印を立てた 1 つの呼び出しだけが順に取り出して処理する。ほかのスレッドや再入した呼び出しは、入力を積むだけで戻る。同期で完了した future や、poll の中で自分を起こした waker も、再帰せずに同じ列で処理される。
-- 完了型 `CoordinatedShutdownFuture` は、最初の結果だけを持つ。待ち手の waker の複製はロックの前に作り、不要になった複製、敗れた結果、起こす waker はロックを外してから破棄・呼び出しする。
-- 取消で外した関数と、終わった future は、ロックを外してから破棄する。関数の `Drop` が別のタスクを取り消しても止まらない（単体試験 `a_cancelled_function_is_dropped_after_the_locks_are_released`）。
-- 駆動している呼び出しが、ログやスケジューラ、捕まえない host でのタスクの panic で巻き戻っても、`driving` の印を外す。残った入力は次の入力が駆動する（単体試験 `a_panic_while_driving_leaves_the_run_drivable`）。
-- タスクの終了は、`started` から外すのと同じロックの中で数える。そのロックより後に積まれた期限は、終わったタスクに勝たない。
-- run の結果は、登録表がタスクを手放す前に知らせる。手放した関数の `Drop` が panic しても、結果は届いている。
-- run はタスクの waker と期限の予約が駆動し、どちらも `CoordinatedShutdown` を弱参照で持つ。拡張は系と同じだけ生きるので、run が終わる前に所有者をすべて捨てると、run は進まず完了しない。この契約は `run_from` の文書に書いた。
-- 駆動している呼び出しが無いとき、`wake` はその場で run を駆動し、呼んだスレッドで future を poll する。future が poll で取る mutex を持ったまま `wake` を呼ぶと止まるので、future はロックを外してから起こす前提を型の文書に書いた。原典は Future の続きを `internalDispatcher` で走らせる（717）。通知元と別の実行文脈で poll する直しは、系の dispatcher に載せる子 C で行う（[#1229](https://github.com/fraktor-io/fraktor-rs/issues/1229)）。
-- `alloc::task::Wake` と `Waker::from(Arc)` は、ポインターの atomic が無い target では使えない。そうした target の build は [#243](https://github.com/fraktor-io/fraktor-rs/issues/243) の範囲で、そこに書き足した。
+- Run inputs have three kinds: `Open` (open a phase), `Poll` (poll a task), and `Deadline` (deadline fired). Inputs enqueue into a queue, and only the single call holding the `driving` flag drains them in order. Other threads and re-entrant calls only enqueue and return. Synchronously completed futures and self-waking polls process through the same queue without recursion.
+- `CoordinatedShutdownFuture` stores only the first result. Clone waiter wakers before locking, and drop unneeded clones, losing results, and wake wakers after releasing the lock.
+- Drop closures removed by `cancel` and completed futures after releasing locks, so a closure's `Drop` cancelling another task cannot deadlock (unit test `a_cancelled_function_is_dropped_after_the_locks_are_released`).
+- Clear the `driving` flag even if the driving call unwinds from logging, scheduling, or a task panic on a non-catching host. The next input drives any remaining queued work (unit test `a_panic_while_driving_leaves_the_run_drivable`).
+- Count task completion under the same lock that removes it from `started`, so a deadline queued after that lock cannot beat the finished task.
+- Publish the run result before the registry releases its tasks, so the result is already delivered even if a dropped closure panics in `Drop`.
+- Task wakers and deadline tasks drive the run and hold weak references to `CoordinatedShutdown`. Because the extension lives as long as the system, dropping all strong owners before the run finishes prevents the run from progressing or completing. Document this contract on `run_from`.
+- When no call is driving, `wake` drives the run inline and polls futures on the waking thread. Because holding a mutex that `poll` acquires while calling `wake` would deadlock, document that futures must release locks before waking. Upstream runs `Future` continuations on `internalDispatcher` (717); polling on a separate execution context via the system dispatcher is part of sub-issue C ([#1229](https://github.com/fraktor-io/fraktor-rs/issues/1229)).
+- `alloc::task::Wake` and `Waker::from(Arc)` are unavailable on targets without pointer atomics. Builds for those targets are tracked in [#243](https://github.com/fraktor-io/fraktor-rs/issues/243).
 
-ActorSystem の実行許可の再入（#688、#689）には触れない。この段のタスクと完了は、試験のスレッドとスケジューラの tick から入る。受信の中で phase が進む場合の再入は、系と結線する子 C で確かめる。
+Do not touch `ActorSystem` execution permit re-entry (#688, #689). At this stage, tasks and completions enter from the test thread and scheduler ticks; re-entry when phases advance inside `receive` will be verified in sub-issue C.
 
-## 借用と弱参照
+## Borrowing and weak references
 
-ケース 7、8、14 のタスクは、実行中に同じ `CoordinatedShutdown` へ登録や取消をする。2 つの案を比べた。
+Tasks in cases 7, 8, and 14 register or cancel tasks on the same `CoordinatedShutdown` while running. Two options were compared:
 
-| 案 | ケース 14（関数の中で同期に登録） | ケース 7、8（返した future の中で登録・取消） | 所有 |
+| Option | Case 14 (synchronous registration in closure) | Cases 7 and 8 (registration and cancellation inside returned future) | Ownership |
 | --- | --- | --- | --- |
-| 関数に `&CoordinatedShutdown` を渡す | 書ける | 書けない。`'static` の future に借用を持ち出せないので、別に所有できる口が要る | 循環は型の上で起きないが、原典に無い引数が増える |
-| タスクが `Weak<CoordinatedShutdown>` を持つ | 書ける | 書ける。future が `Weak` を持ち、使うときに昇格する | 原典と同じ引数のない関数のまま。`Arc` で持つと、走るまで `CoordinatedShutdown` → 登録表 → 関数 → `CoordinatedShutdown` の循環になる |
+| Pass `&CoordinatedShutdown` to closure | Works | Does not work: a `'static` future cannot borrow it, requiring an owned handle anyway | Prevents cycles by type, but adds an argument absent upstream |
+| Task holds `Weak<CoordinatedShutdown>` | Works | Works: the future holds `Weak` and upgrades on use | Keeps upstream's zero-argument closure; holding `Arc` would form a cycle `CoordinatedShutdown` -> registry -> closure -> `CoordinatedShutdown` until run |
 
-弱参照の案を採った。関数の形が原典の `() => Future[Done]` のままで、公開の口を増やさない。`Arc` で持つ循環を避けることは型の文書に書いた。試験はすべて `Arc::downgrade` した `Weak` を渡す。
+We chose the weak-reference option. It keeps upstream's `() => Future[Done]` shape and adds no extra public surface. Document avoiding `Arc` cycles on the type; all tests pass `Arc::downgrade`.
 
-内部の参照も同じ向きにそろえた。`CoordinatedShutdown` が登録表と run の状態を強く持つ。タスクから登録表、waker と期限の予約から run の状態へは、弱参照で戻る。取消の口（`Arc<dyn Cancellable>`）は登録表を生かさないので、所有者を捨てたあとに取り消しても、関数を捨てて `true` を返すだけになる（単体試験 `dropping_the_shutdown_releases_its_pending_tasks_and_their_handles_hold_no_registry`）。
+Internal references follow the same direction. `CoordinatedShutdown` holds strong references to the registry and run state. Tasks hold weak references back to the registry, and wakers and deadlines hold weak references to the run state. Cancellation handles (`Arc<dyn Cancellable>`) do not keep the registry alive, so cancelling after all owners drop simply drops the closure and returns `true` (unit test `dropping_the_shutdown_releases_its_pending_tasks_and_their_handles_hold_no_registry`).
 
-## no_std の完了型
+## `no_std` completion type
 
-kernel に汎用の Promise は足さない。タスクは `core::future::Future` を返し、run が自分の waker で poll する。run の完了は `CoordinatedShutdownFuture`（`TerminationFuture` と同じ slot の型、`core::future::Future` を実装）で、`is_completed` と `result` で読める。待ちの口（`await_result`）は、この段の試験に要らないので足していない。試験で使う手動の時計に結ぶ future は、試験の側だけに置いた。
+Do not add a general-purpose `Promise` to the kernel. Tasks return `core::future::Future`, and the run polls them with its own waker. Run completion uses `CoordinatedShutdownFuture` (the same slot pattern as `TerminationFuture`, implementing `core::future::Future`) with `is_completed` and `result`. `await_result` is omitted because tests at this stage do not need it. The manual-clock future helper lives only in tests.
 
-## 試験の観測
+## Test observations
 
-試験は公開の口だけを使う。系は `SchedulerSettings::new(10 ms)` と手動の時計で作り、試験が時計を 1 tick ずつ進める。原典の `Thread.sleep` と `Future { ... }` の本体は、系のスケジューラに予約した仕事に写した。原典の test actor と probe は、試験の中の記録の列に写した。ログは、event stream に購読させた関数参照で Warning と Info の文を集めて数える。
+Tests use public APIs only. Each system uses `SchedulerSettings::new(10 ms)` with a manual clock that tests advance one tick at a time. Upstream `Thread.sleep` and `Future { ... }` bodies map to work scheduled on the system scheduler. Upstream test actors and probes map to recorded logs in the test. A function reference subscribed to the event stream collects and counts `Warning` and `Info` logs.
 
-| ケース | 原典の行 | 試験名 | 確かめること |
+| Case | Upstream line | Test name | What it verifies |
 | --- | --- | --- | --- |
-| 4 | 142 | `coordinated_shutdown_must_run_ordered_phases` | 50 ms では b2 を待って未完了。b2 の完了後に `A, B, B, C` で成功する |
-| 5 | 171 | `coordinated_shutdown_must_cancel_shutdown_tasks` | 取り消した copy2 だけが走らない |
-| 6 | 206 | `coordinated_shutdown_must_re_register_the_same_task_if_requested` | 同じ関数の 3 登録のうち、取り消していない 2 つが走る |
-| 7 | 239 | `coordinated_shutdown_must_honor_registration_and_cancellation_in_later_phases` | 下の時系列 |
-| 8 | 309 | `coordinated_shutdown_must_cancel_tasks_across_threads` | 25 スレッドからの 200 回の取消がすべて `true`。残る A 10 件と、それが足した B 10 件が走る |
-| 9 | 366 | `coordinated_shutdown_must_run_from_a_given_phase` | b から `B, C`。理由は `CustomReason` |
-| 10 | 386 | `coordinated_shutdown_must_only_run_once` | 2 回目の run は A を走らせず、最初の理由を保つ |
-| 11 | 403 | `coordinated_shutdown_must_continue_after_timeout_or_failure` | a1 の失敗を警告し、a2 を待ってから b。b の期限を警告して c。警告は各 1 回 |
-| 12 | 443 | `coordinated_shutdown_must_abort_if_recover_is_off` | b の期限で `TimeoutException`。c は走らない |
-| 13 | 465 | `coordinated_shutdown_must_skip_tasks_in_disabled_phase` | b を飛ばして C。Info は 1 回 |
-| 14 | 486 | `coordinated_shutdown_must_be_possible_to_add_tasks_in_later_phase_from_task_in_earlier_phase` | a1 の関数が b へ登録し、`A, B` |
+| 4 | 142 | `coordinated_shutdown_must_run_ordered_phases` | Still pending at 50 ms waiting on `b2`; succeeds with `A, B, B, C` after `b2` completes |
+| 5 | 171 | `coordinated_shutdown_must_cancel_shutdown_tasks` | Only cancelled `copy2` does not run |
+| 6 | 206 | `coordinated_shutdown_must_re_register_the_same_task_if_requested` | Two non-cancelled registrations of the same closure run out of three |
+| 7 | 239 | `coordinated_shutdown_must_honor_registration_and_cancellation_in_later_phases` | Timeline below |
+| 8 | 309 | `coordinated_shutdown_must_cancel_tasks_across_threads` | All 200 cancellations across 25 threads return `true`; remaining 10 `A` tasks and the 10 `B` tasks they add run |
+| 9 | 366 | `coordinated_shutdown_must_run_from_a_given_phase` | Runs `B, C` starting from `b` with `CustomReason` |
+| 10 | 386 | `coordinated_shutdown_must_only_run_once` | Second `run` does not run `A` and keeps the first reason |
+| 11 | 403 | `coordinated_shutdown_must_continue_after_timeout_or_failure` | Warns on `a1` failure, waits for `a2`, runs `b`, warns on `b` timeout, runs `c`; one warning each |
+| 12 | 443 | `coordinated_shutdown_must_abort_if_recover_is_off` | Fails with `TimeoutException` on `b` timeout; `c` does not run |
+| 13 | 465 | `coordinated_shutdown_must_skip_tasks_in_disabled_phase` | Skips `b` and runs `C`; one `Info` log |
+| 14 | 486 | `coordinated_shutdown_must_be_possible_to_add_tasks_in_later_phase_from_task_in_earlier_phase` | `a1`'s closure registers into `b` and runs `A, B` |
 
-### ケース 7 の時系列
+### Case 7 timeline
 
-原典の `Future { ... }` の本体は、関数が future を返したあとに別のスレッドで走る。移植では、phase a のタスクの本体を 1 tick 後、phase b のタスクの本体を 5 tick 後に走らせる。
+Upstream `Future { ... }` bodies run on another thread after the closure returns. In the port, phase `a` task bodies run after 1 tick and phase `b` task bodies run after 5 ticks.
 
-| 時点 | 起きること | 確かめること |
+| Time | Events | Assertions |
 | --- | --- | --- |
-| run の直後 | phase a の 3 つの関数が戻り、本体はまだ走らない | 記録は空。taskB は取り消されていない。run は未完了 |
-| 1 tick 後 | taskA の本体が taskB を取り消す。2 つ目の本体が b へ `dependentTaskB` を、3 つ目が a へ `dependentTaskA` を登録する。phase a が終わり、phase b が開く | 記録は `A cancels B` だけ。taskB は取り消し済み。run は未完了 |
-| さらに 5 tick 後 | b の `dependentTaskB` が `A adds B` を記録する。残る taskB の本体が、過ぎた a へ登録する | run は成功し、記録は `A adds B` と `A cancels B` の 2 つ |
-| その後 10 tick | 何も起きない | 記録は 2 つのまま。a へ足した 2 つのタスクは走らない |
+| Right after `run` | All 3 closures in phase `a` return; bodies have not run yet | Log is empty; `taskB` is not cancelled; run is pending |
+| After 1 tick | `taskA`'s body cancels `taskB`; second body adds `dependentTaskB` to `b`; third adds `dependentTaskA` to `a`; phase `a` finishes and phase `b` opens | Log has only `A cancels B`; `taskB` is cancelled; run is pending |
+| After 5 more ticks | `dependentTaskB` in `b` records `A adds B`; remaining `taskB` body registers into finished phase `a` | Run succeeds; log has `A adds B` and `A cancels B` |
+| Next 10 ticks | Nothing happens | Log still has 2 entries; the 2 tasks added to `a` never run |
 
-## Quint と Rust の照合
+## Quint and Rust verification
 
-[`coordinated_shutdown_tasks.qnt`](../../crates/fraktor-actor/specs/coordinated_shutdown_tasks.qnt) は原典の `register`、`cancel`、`run` だけから書いた。3 つの phase（b の `enabled` と `recover` を初期で選ぶ）、6 つの登録、期限 2 tick を持つ。action は `register`、`cancel`、`start`、`complete`、`tick` で、名前付きの 10 本の run がすべての action を通る。時刻は 6 で止めるが、開いている phase は期限まで進められる。不変条件は、理由が変わらない、結果が変わらない、タスクは自分の phase が開くときにだけ走り始める、取消と実行は戻らない、phase は順に開く、phase は全タスクの終了か期限か回復しない失敗でだけ終わる、の 6 つである。最後のものは、回復しない phase が不成功で終わったら、失敗なら `TaskFailed`、期限なら `TimedOut` で run を終え、後の phase を開かないことも求める。
+[`coordinated_shutdown_tasks.qnt`](../../crates/fraktor-actor/specs/coordinated_shutdown_tasks.qnt) was written solely from upstream `register`, `cancel`, and `run`. It models 3 phases (`b`'s `enabled` and `recover` chosen at init), 6 registrations, and a 2-tick deadline. Actions are `register`, `cancel`, `start`, `complete`, and `tick`, with 10 named runs covering all actions. Time stops at 6, while an open phase can advance to its deadline. Six invariants hold: reason never changes, result never changes, tasks start only when their phase opens, cancellation and execution are irreversible, phases open in order, and a phase finishes only on all-tasks-done, deadline, or non-recoverable failure. The last invariant also requires a non-recoverable phase ending unsuccessfully to finish the run with `TaskFailed` or `TimedOut` without opening later phases.
 
-壊した版を 5 つ作り、どれも不変条件の違反になることを `quint run` で確かめた。取り消したタスクも走る、走っている phase へ足したタスクが加わる、回復しない phase が期限で先へ進む、最初のタスクの終了で次の phase が開く、2 回目の run が始め直す、の 5 つである。
+Verified with `quint run` that five broken variants each violate the invariants: cancelled tasks still run, tasks added to a running phase join it, a non-recoverable phase advances on timeout, the first completed task opens the next phase, and a second `run` restarts execution.
 
-Rust の再生（`coordinated_shutdown_mbt_test.rs`）は、手動のスケジューラで作った `CoordinatedShutdown` に同じ action を与え、タスクの状態、理由、開いている phase、run の結果、最後の取消の戻り値、時刻を比べる。タスクの結果は、future が `Poll::Ready` で返したものを記録するので、期限を過ぎたタスクの future を poll し続けることも比べる。名前付きの run は `scripts/quint_run_fixtures.py` が書いた fixture から quint なしで再生し、壊した版の run は、壊した版が変える最後の step（位置で比べる）で Rust と食い違うことを確かめる。ランダムなトレースの照合は quint の job で流す。
+Rust replay (`coordinated_shutdown_mbt_test.rs`) feeds the same actions into `CoordinatedShutdown` with a manual scheduler and checks task states, reason, active phase, run result, last cancel return value, and time. Because task results are recorded when futures return `Poll::Ready`, replay also checks that timed-out task futures keep being polled. Named runs replay without `quint` from fixtures written by `scripts/quint_run_fixtures.py`, and broken-variant runs assert divergence from Rust at the final mutated step (by index). Random trace replay runs in the `quint` job.
 
-## 原典と違うところ
+## Differences from upstream
 
-- `total_timeout` の合計は飽和加算にした。原典の `FiniteDuration` の加算は上限を超えると例外を投げる。
-
-- Debug のログ（`Performing phase [..] with [..] tasks` など）は出さない。原典も Debug が有効なときだけ出す。
-- ログの発生源の名前は `CoordinatedShutdown` にした。原典は `Logging(system, classOf[CoordinatedShutdown])` の名前を使う。
-- `total_timeout` は、依存として名前だけがある phase の期限を数えない。原典はそこで `IllegalArgumentException` を投げる。
-- panic を捕まえない no_std の host では、panic したタスクは失敗にならず、phase は期限で終わる。std の host では原典の例外と同じく失敗になる。
+- `total_timeout` uses saturating addition. Upstream `FiniteDuration` addition throws on overflow.
+- Debug logs (`Performing phase [..] with [..] tasks`, etc.) are not emitted; upstream also emits them only when Debug is enabled.
+- Log source name is `CoordinatedShutdown`. Upstream uses `Logging(system, classOf[CoordinatedShutdown])`.
+- `total_timeout` skips timeouts for phases named only as dependencies. Upstream throws `IllegalArgumentException` there.
+- On a `no_std` host that does not catch panics, a panicking task is not recorded as failed and its phase ends on timeout. On a `std` host, it fails the task like an upstream exception.

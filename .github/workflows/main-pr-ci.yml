@@ -35,58 +35,10 @@ concurrency:
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:
-  merge-group-precondition:
-    name: Check merge_group CI precondition
-    if: ${{ github.event_name == 'merge_group' }}
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Verify merge group parents
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
-            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
-          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
-            echo '::error::The checkout is not the merge group head.'
-            exit 1
-          fi
-          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
-          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
-          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
-            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
-            exit 1
-          fi
-      - name: Verify Main PR CI merge_group precondition against official PR artifact
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py verify
-          --kind main-pr-ci
-          --repo "$GITHUB_REPOSITORY"
-          --merge-group-head-ref "$MERGE_GROUP_HEAD_REF"
-          --merge-group-base-sha "$MERGE_GROUP_BASE_SHA"
-          --merge-group-head-sha "$MERGE_GROUP_HEAD_SHA"
-          --workflow-file .github/workflows/main-pr-ci.yml
-
   ci:
     name: Run CI
-    # merge_group verifies the exact HEAD^{tree} against the official same-repo
-    # pull_request precondition artifact instead of re-invoking ci.yml (#273).
-    if: ${{ github.event_name != 'merge_group' }}
+    # A merge group runs the jobs ci.yml selects for the diff between the
+    # group's base and head, as a pull_request does for its change (#576).
     # The check job reads the issues the PR closes (#1557).
     permissions:
       contents: read
@@ -94,54 +46,19 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/ci.yml
 
-  record-precondition:
-    name: Record Main PR CI precondition
-    needs: ci
-    if: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && needs.ci.result == 'success'
-        && ((needs.ci.outputs.docs-only == 'true' && needs.ci.outputs.docs-check-result == 'success')
-            || (needs.ci.outputs.check-result == 'success'
-                && needs.ci.outputs.fast-gates-result == 'success'
-                && needs.ci.outputs.full-check == 'true'
-                && needs.ci.outputs.quint-ran == 'true'
-                && (needs.ci.outputs.quint-specs == 'true' || needs.ci.outputs.quint-specs == 'false'))) }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-      - name: Record Main PR CI merge_group precondition
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py record
-          --kind main-pr-ci
-          --repo "$GITHUB_REPOSITORY"
-          --pr-number "$PR_NUMBER"
-          --pr-head-sha "$PR_HEAD_SHA"
-          --output "$RUNNER_TEMP/precondition.json"
-      - name: Upload Main PR CI merge_group precondition artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: main-pr-ci-precondition-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/precondition.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
   gate:
     name: Fraktor CI Gate
-    needs: [ci, record-precondition, merge-group-precondition]
-    # Runs when CI or precondition fails too, but not in a run a newer push cancelled (#1249).
-    if: ${{ always() && !cancelled() }}
+    needs: ci
+    # Runs when CI fails too, but not in a run a newer push cancelled (#1249).
+    if: ${{ !cancelled() }}
     permissions: {}
-    # Both pull_request and merge_group run on ubuntu-latest so merge_group
-    # consumes zero self-hosted runners (#273).
-    runs-on: ubuntu-latest
+    # Merge groups run on `fraktor` (#1839, #2043); pull_request (and other
+    # events) run on `ubuntu-latest` so the gate does not compete for
+    # `fraktor-pr` slots (#2081).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || 'ubuntu-latest' }}
     # The gate takes seconds; 5 minutes is a floor, not a measured multiple (#221).
     timeout-minutes: 5
     steps:
@@ -156,26 +73,17 @@ jobs:
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
-          SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-          RECORD_RESULT: ${{ needs.record-precondition.result }}
-          PRECONDITION_RESULT: ${{ needs.merge-group-precondition.result }}
-        # On merge_group, pass ONLY when merge-group-precondition succeeded
-        # (fail-closed exact HEAD^{tree} match against an official same-repo
-        # pull_request artifact, #273). On pull_request, require either
-        # docs-only + docs-check success or full check + fast-gates + quint-ran
-        # + quint-specs (true/false), and require record-precondition success
-        # for same-repo PRs (fork PRs skip recording).
+        # A pull_request and a merge group pass on the same terms (#576).
+        # A change that pr-ci-jobs found docs-only needs docs-check. Any other
+        # change needs the full check through syn_checker (#2043), the
+        # fast-gates job through check:aislop (#2704), and the quint job
+        # through its last step: CI_RESULT counts a skipped job as a pass
+        # (#2477), so each must say so itself. CI_RESULT requires every job
+        # that ran, including the selected heavy jobs, to pass. A pull_request
+        # needs quint-parts to report true or false; a merge group needs the
+        # spec parts, or unchanged when its change has no Quint input (#1786).
         run: |
-          if [[ "$EVENT" == merge_group ]]; then
-            if [[ "$PRECONDITION_RESULT" != success ]]; then
-              printf 'Main PR CI merge_group precondition required but returned %s\n' \
-                "${PRECONDITION_RESULT:-<missing>}" >&2
-              exit 1
-            fi
-            printf 'event=%s precondition=%s\n' "$EVENT" "$PRECONDITION_RESULT"
-            exit 0
-          fi
-          if [[ "$EVENT" != pull_request ]]; then
+          if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
             printf 'Unexpected event for Fraktor CI Gate: %s\n' "${EVENT:-<missing>}" >&2
             exit 1
           fi
@@ -185,37 +93,36 @@ jobs:
                 "${CI_RESULT:-<missing>}" "${DOCS_CHECK_RESULT:-<missing>}" >&2
               exit 1
             fi
-          else
-            if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
-              printf 'Required CI returned workflow=%s, check=%s, fast-gates=%s\n' \
-                "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" >&2
-              exit 1
-            fi
-            if [[ "$QUINT_RAN" != true ]]; then
-              printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
-                "$EVENT" "${QUINT_RAN:-<missing>}" >&2
-              exit 1
-            fi
-            if [[ "$FULL_CHECK" != true ]]; then
-              printf 'pull_request runs must run the full check: event=%s full-check=%s\n' \
-                "$EVENT" "${FULL_CHECK:-<missing>}" >&2
-              exit 1
-            fi
-            if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
-              printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
-                "${QUINT_SPECS:-<missing>}" >&2
-              exit 1
-            fi
+            printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
+            exit 0
           fi
-          if [[ "$SAME_REPO" == true && "$RECORD_RESULT" != success ]]; then
-            printf 'Main PR CI precondition record required for same-repo PR but returned %s\n' \
-              "${RECORD_RESULT:-<missing>}" >&2
+          if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
+            printf 'Required CI returned workflow=%s, check=%s, fast-gates=%s\n' \
+              "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$RECORD_RESULT" != success && "$RECORD_RESULT" != skipped ]]; then
-            printf 'Main PR CI precondition record returned %s\n' \
-              "${RECORD_RESULT:-<missing>}" >&2
+          if [[ "$QUINT_RAN" != true ]]; then
+            printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
+              "$EVENT" "${QUINT_RAN:-<missing>}" >&2
             exit 1
           fi
-          printf 'event=%s docs-only=%s full-check=%s quint-specs=%s quint-ran=%s record=%s\n' \
-            "$EVENT" "${DOCS_ONLY:-false}" "${FULL_CHECK:-<missing>}" "${QUINT_SPECS:-<missing>}" "${QUINT_RAN:-<missing>}" "${RECORD_RESULT:-<missing>}"
+          if [[ "$FULL_CHECK" != true ]]; then
+            printf 'The run must run the full check: event=%s full-check=%s\n' \
+              "$EVENT" "${FULL_CHECK:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$EVENT" == merge_group && "$QUINT_SPECS" == unchanged ]]; then
+            reason='The merge group changes no Quint input, so quint (specs), (fixtures) and (mutants) did not run; the push to main runs them.'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+          elif [[ "$EVENT" == merge_group && "$QUINT_SPECS" != true ]]; then
+            printf 'A merge group run must run quint specs and fixtures (or report unchanged): quint-specs=%s\n' \
+              "${QUINT_SPECS:-<missing>}" >&2
+            exit 1
+          elif [[ "$EVENT" == pull_request && "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+            printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
+              "${QUINT_SPECS:-<missing>}" >&2
+            exit 1
+          fi
+          printf 'event=%s docs-only=%s full-check=%s quint-specs=%s quint-ran=%s\n' \
+            "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK" "$QUINT_SPECS" "$QUINT_RAN"

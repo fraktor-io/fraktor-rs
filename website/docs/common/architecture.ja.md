@@ -1,0 +1,81 @@
+# アーキテクチャ
+
+[English](architecture.md) | 日本語
+
+`fraktor-rs` は各サブシステムを `*-port`、`*-domain`、`*-kernel`、`*-adaptor-*`、公開ファサードの 5 つの役割に分けています。この分割によって `no_std` 互換性を保ち、ホスト I/O を分離し、純粋な判定ロジックを形式検証へ接続できます。
+
+## 層の構成
+
+| 層 | 代表クレート | 依存先 | 実行環境 |
+|:---|:---|:---|:---|
+| **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **ドメイン（`*-domain`）** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **カーネル（`*-kernel`, `*-typed`）** | `fraktor-actor-kernel`, `fraktor-actor-typed`, `fraktor-stream-kernel`, `fraktor-stream-typed`, `fraktor-remote-kernel` | 対応する `*-port`・`*-domain` と下位のカーネル（`fraktor-actor-typed` と `fraktor-stream-kernel` は `fraktor-actor-kernel` の上に、`fraktor-stream-typed` はアクターカーネル・型付き・ストリームカーネルの上に載り、`fraktor-remote-kernel` は `fraktor-actor-kernel-domain` も使う）、必要に応じて最小限の `no_std` 同期クレート | `no_std` + `alloc` |
+| **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd` | 対応する `*-port` と対象ランタイムまたはコーデッククレート | `std`（`deflate` のみ `no_std` + `alloc`） |
+| **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-stream` | `fraktor-actor`: アクターカーネル・ポート・feature で選ぶアクターアダプター（`std`、`tokio`）。`fraktor-stream`: ストリームカーネル・ポート・ドメインと、`std`・`deflate`・`zstd` の各ストリームアダプター（すべて無条件） | `std` 任意（`fraktor-actor`）/ `std`（`fraktor-stream`） |
+
+## 各層を分ける理由
+
+### ポート（`*-port`）
+
+ポートクレートは、カーネルが外部とやり取りするためのトレイト境界を定義します。実行ホスト、時計、スポーナー、ログ出力先、圧縮コーデック、トランスポート境界がここに当たります。依存を持たないことで、カーネルとアダプターが狭いトレイト境界だけで結び付き、プラットフォーム固有の型がコアロジックへ漏れ出さなくなります。
+
+### ドメイン（`*-domain`）
+
+ドメインクレートは、外部依存を持たない純粋な値オブジェクト、状態遷移、判定関数をまとめます。I/O やロックや外部クレートを含まないため、Charon と Aeneas でクレート全体をそのまま Lean 4 へ変換し、機械検証された証明を付けられます。
+
+### カーネル（`*-kernel`、`fraktor-actor-typed`、`fraktor-stream-typed`）
+
+カーネルクレートは、アクターのスケジューリング、スーパービジョン、型付きビヘイビア、リアクティブストリームグラフ、リモートプロトコルのフレーミングといった状態機械を、`*-port`、`*-domain`、下位のカーネルだけに対して実装します。`fraktor-actor-typed` と `fraktor-stream-kernel` は `fraktor-actor-kernel` の上に載り、`fraktor-stream-typed` はアクター・型付き・ストリームの各カーネルの上に載ります。`std` と非同期ランタイムから切り離されているため、サーバー環境、決定的なテスト、ベアメタルの `thumbv7em-none-eabihf` で同じコードをビルドして動かせます。ただし実行時の振る舞いはホストが供給するものに左右されます。たとえば標準ライブラリのバウンダリは `UnwindCatcher` を供給するのでアクターのパニックはスーパービジョンへ渡りますが、失敗キャッチャーを持たないバウンダリではパニックが呼び出し元まで巻き戻ります。
+
+### アダプター（`*-adaptor-*`）
+
+アダプタークレートは、Rust 標準ライブラリ、Tokio、`miniz_oxide`、`zstd` など具体的な実行環境やコーデック向けに `*-port` トレイトを実装します。アダプターを独立させることで、プラットフォームやコーデックのクレートをカーネルから切り離せます。カーネルとポートのクレートへ直接依存するバイナリは、選んだアダプターだけをリンクします。`fraktor-stream` ファサードは `std`・`deflate`・`zstd` のアダプターを常にリンクするため、`zstd` などのコーデックを外したいバイナリは、ファサードではなく `fraktor-stream-kernel` と必要なアダプターに依存します。
+
+### 公開ファサードバンドル
+
+公開ファサード（`fraktor-actor`、`fraktor-stream`）は、カーネルとアダプターを束ね、通常の `std` や Tokio ビルドで使いやすい入口を提供します。`fraktor-actor` はアクターアダプターを feature（`std`、`tokio`）で選びます。`fraktor-stream` は 3 つのストリームアダプターを無条件にリンクします。`fraktor-actor` は `define_execution_host!` でバイナリの実行ホストを定義し、`links = "fraktor_actor_execution_host"` を宣言しています。Cargo が `links` の値を比べるのは同じ値を宣言したパッケージどうしだけなので、この宣言が防ぐのは `fraktor-actor` のビルドが 2 つリンクされることです。宣言を持たないクレートが 2 つ目のホストを定義することは防げません。ホストの定義が 2 つあると、バイナリは重複シンボルでリンクに失敗するか、どちらか一方だけをリンクします。
+
+## 依存の向き
+
+依存は常に内側の `*-port` と `*-domain` へ向かい、カーネルからアダプターやテストキットへ逆流しません。
+
+```text
+                 +---------------------+
+                 |  公開ファサード      |  (fraktor-actor, fraktor-stream)
+                 +----------+----------+
+                     /             \
+                    v               v
+         +-----------------+   +-------------------+
+         |  アダプター      |   |  カーネル / 型付き |
+         |  (*-adaptor-*)  |   |  (*-kernel,       |
+         +--------+--------+   |   *-typed)        |
+                  |            +----+---------+----+
+                  |                 |         |
+                  v                 v         v
+             +---------+       +---------+  +-----------+
+             |  ポート  |<------|  ポート  |  |  ドメイン  |
+             | (*-port)|       | (*-port)|  | (*-domain)|
+             +---------+       +---------+  +-----------+
+```
+
+サブシステム間の依存も同じ規則に従います。
+
+- `fraktor-actor-typed` は Pekko の typed 層が classic 層の上に載るのと同様に、`fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-actor-typed-domain`、および公開値オブジェクト用の `fraktor-actor-kernel-domain` に依存します。
+- `fraktor-stream-kernel` は `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-stream-port`、`fraktor-stream-kernel-domain` に依存します。
+- `fraktor-stream-typed` は `fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel` に依存し、型付きアクターとストリームのステージをつなぎます。
+- `fraktor-remote-kernel` は `fraktor-remote-port`、`fraktor-remote-kernel-domain`、`fraktor-actor-kernel-domain` に依存し、リモートプロトコルを sans-IO に保ちます。
+- テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
+
+## `no_std` と `std` の境界
+
+1. **本番カーネルでの `std` 禁止:** `fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel`、`fraktor-stream-typed`、既定 feature の `fraktor-remote-kernel` は、テスト以外のコードで `std` や `#[cfg(feature = "std")]` を使いません。
+2. **同期プリミティブ:** アクターカーネルは portable atomics を使った `no_std` 対応の `Arc` と `Weak` ラッパーを用い、`std::sync` への直接依存を避けています。64 ビットアトミック命令を持たない 32 ビット組み込みターゲットでは `critical-section` 経由で動作します。
+3. **ブロッキング API の feature 分離:** 呼び出しスレッドを待機させる操作（`ActorSystem::close` やブロッキング待機ドライバーなど）は `fraktor-actor-kernel` の `blocking-api` feature に分離しています。Cargo は依存グラフ全体で feature を統合するため、ビルド内のどれか 1 つのクレートがこの feature を有効にすれば API が使えるようになります。`fraktor-actor` は `std` feature を通じて、`fraktor-stream` は `fraktor-stream-kernel` の `blocking-api` feature を通じて有効にします。後者は `fraktor-actor` が `std` なしでビルドされていても当てはまります。判断の基準は `fraktor-actor` の `std` ではなく、`fraktor-actor-kernel/blocking-api` が有効かどうかです。
+4. **実行ホストからの乱数供給:** アクターシステムの UID は、リンクされた実行ホストの `ExecutionHost::random_u64` から取得します。`std` ありの `fraktor-actor` は `fraktor-actor-adaptor-std` のホストをリンクします。`std` なしの `fraktor-actor` も代替ホストを定義しますが、その `random_u64` はパニックします。そのためファサード経由でアクターシステムを作るとパニックし、2 つ目のホストを定義するとファサードの定義と衝突します。独自のホストが必要な `no_std` バイナリは、`fraktor-actor` ではなく `fraktor-actor-kernel` と `fraktor-actor-port` に直接依存し、乱数とスケジューリングを供給するプラットフォーム向けホストで `define_execution_host!` を 1 回だけ呼び出します。`fraktor-actor-kernel/blocking-api` が有効な場合は、すべてのアクターシステムが起動時にデッドラインタイマーを読むため、ホストは `DeadlineTimer` も実装し、`define_execution_host!(Host, deadlines)` で登録する必要があります。`define_execution_host!(Host)` だけでは、そのバイナリはリンクに失敗します。
+
+## 関連ページ
+
+- [概要](overview.ja.md) — プロジェクトの目標と全ワークスペースクレート一覧。
+- [Pekko との違い](pekko-differences.ja.md) — `no_std` や Rust の所有権が Pekko v2.0.0 との違いにどう表れるか。
+- [用語集](glossary.ja.md) — アーキテクチャとランタイムの基本用語。
