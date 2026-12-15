@@ -52,9 +52,9 @@ flowchart TD
     subgraph L3["第 3 層: push main と schedule (安全網、キャッシュ生成、定期監査)"]
         Push_Main["main への push"]
         CI_Main["ci.yml (Rust と Quint の安全網; main でのみ rust-cache を保存)"]
-        Docs_Main["docs-ci.yml, lean-verify.yml, security.yml, codeql.yml, line-count.yml"]
+        Docs_Main["docs-ci.yml, lean-verify.yml, security.yml, codeql.yml, line-count.yml, scorecard.yml"]
         Quint_Net["quint-net.yml (CI 失敗時に workflow_run で追跡 Issue を作成)"]
-        Sched["定期監査: quint-verify (週次), lean-verify (週次), ignored-tests (日次), security (日次), codeql (週次), requirements-trace-daily (日次), line-count (日次), spec-port-gaps (週次)"]
+        Sched["定期監査: quint-verify (週次), lean-verify (週次), ignored-tests (日次), security (日次), codeql (週次), requirements-trace-daily (日次), line-count (日次), scorecard (週次), spec-port-gaps (週次)"]
 
         MG_Gates --> Push_Main
         Push_Main --> CI_Main
@@ -63,9 +63,9 @@ flowchart TD
     end
 ```
 
-## 全 16 ワークフロー一覧
+## 全 18 ワークフロー一覧
 
-`.github/workflows/` 配下の全 16 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
+`.github/workflows/` 配下の全 18 ワークフローについて、各 YAML 定義から直接確認したトリガー、実行環境、役割、必須ゲートジョブ名をまとめます。
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
@@ -86,6 +86,7 @@ flowchart TD
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request`（`tools/ledger-domain/**`、`ledger/tools/**`、本ファイルにパス限定）、`workflow_dispatch` | `ubuntu-24.04` | Rust 版台帳ドメインモデルと Python 版台帳ツールの出力を 3 シード（各 20,000 ノード）で差分テストし、乖離を防ぐ | なし（パス限定検査） |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule`（`0 0 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 読み取り専用の `render` ジョブで `docs/baseline/v2.0.0-spec-port-gaps.md` を再生成し、`contents: write` を分離した `publish` ジョブで `chore/spec-port-gaps-refresh-<run-id>-<attempt>` ブランチを push する | なし（週次更新ブランチ生成） |
 | [`line-count.yml`](line-count.yml) (`Line count`) | `push`（`main`）、`schedule`（`23 4 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | SHA-256 検証済みの固定バイナリ `tokei`（`v12.1.2`）で `.gitignore` を尊重しつつ行数集計（`Cargo.lock`・`package-lock.json`・`uv.lock` を除外）する。読み取り専用の `line-count` ジョブが Markdown 集計表を `$GITHUB_STEP_SUMMARY` に出力し、`loc.json` をアーティファクトとしてアップロードする。`main` のときだけ `publish-badges` ジョブが トークンを持たないステップで `scripts/render_loc_badges.py` により Shields.io エンドポイント JSON を作り、`loc.json` と `loc-rust.json` だけを持つ 1 コミットの orphan ブランチ `badges` を force-push する。実行中の run は取り消さず、コミットがもう `main` の先頭でない再実行は push を省く | なし（可観測性） |
+| [`scorecard.yml`](scorecard.yml) (`Scorecard`) | `branch_protection_rule`、`schedule`（`41 2 * * 1`、週次）、`push`（`main`）、`workflow_dispatch` | `ubuntu-latest` | OpenSSF Scorecard（`ossf/scorecard-action` `v2.6.0`）で既定ブランチだけをサプライチェーン分析し、署名付きの結果を Scorecard API に公開する（`publish_results: true`）。`results.sarif` を保持期間 5 日のアーティファクトとしてアップロードし、GitHub のコードスキャンにも送る。ジョブは Scorecard の公開制約（`env`・`defaults` なし、`run` ステップなし、許可済みアクションのみ）を守る | なし（サプライチェーン監査） |
 
 ## 設計の詳細
 
@@ -118,8 +119,8 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 
 - **セルフホストランナーのガード**: `ci.yml`、`quint-verify.yml`、`lean-verify.yml` では `github.event.pull_request.head.repo.full_name == github.repository` を満たす同一リポジトリ PR だけにセルフホストランナーを割り当て、フォーク PR は GitHub ホストの `ubuntu-latest` または `ubuntu-24.04` へフォールバックさせます。
 - **事前条件アーティファクトの制限**: `docs-ci.yml` の `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
-- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブと `line-count.yml` の `publish-badges` ジョブの `contents: write`（後者は `GIT_ASKPASS` ヘルパー経由で push し、トークンを URL やコマンド引数に載せない）、`merge-group-sweep.yml` の `actions: write`、`codeql.yml` の `analyze` ジョブの `actions: read` と `security-events: write`）。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`codeql.yml`、`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
-- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml`・`codeql.yml`・`line-count.yml` の `actions/checkout@11d5960a...`、`line-count.yml` の `actions/download-artifact@d3f86a10...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`codeql.yml` の `github/codeql-action/{init,analyze}@536ab0cf...`、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2` は、固定した SHA-256 ダイジェストで検証します。
+- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブと `line-count.yml` の `publish-badges` ジョブの `contents: write`（後者は `GIT_ASKPASS` ヘルパー経由で push し、トークンを URL やコマンド引数に載せない）、`merge-group-sweep.yml` の `actions: write`、`codeql.yml` の `analyze` ジョブの `actions: read` と `security-events: write`、`scorecard.yml` の `analysis` ジョブの `security-events: write` と `id-token: write`）。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`codeql.yml`、`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`scorecard.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
+- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml`・`scorecard.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml`・`codeql.yml`・`line-count.yml`・`scorecard.yml` の `actions/checkout@11d5960a...`、`line-count.yml` の `actions/download-artifact@d3f86a10...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`scorecard.yml` の `ossf/scorecard-action@23f22cd4...` と `github/codeql-action/upload-sarif@536ab0cf...`、`codeql.yml` の `github/codeql-action/{init,analyze}@536ab0cf...`、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2` は、固定した SHA-256 ダイジェストで検証します。
 
 ### 5. ワークフローの静的自己検証とキャッシュ衛生
 

@@ -2834,5 +2834,73 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codeql_main_run("push", run_id=6001)))
 
 
+class ScorecardWorkflowTests(unittest.TestCase):
+    """OpenSSF Scorecard publishes from main only, with pinned allowlisted actions and least privilege (#504)."""
+
+    SHA_PIN = re.compile(r"^(?P<action>[^@]+)@[0-9a-f]{40}$")
+    # The Scorecard API rejects published results from a job using any other action.
+    PUBLISH_ALLOWLIST = {
+        "actions/checkout",
+        "actions/upload-artifact",
+        "github/codeql-action/upload-sarif",
+        "ossf/scorecard-action",
+    }
+
+    def setUp(self):
+        self.workflow = load("scorecard.yml")
+        self.job = self.workflow["jobs"]["analysis"]
+
+    def step(self, action: str) -> dict:
+        return next(s for s in self.job["steps"] if s["uses"].split("@")[0] == action)
+
+    def test_triggers_never_run_for_pull_requests_or_merge_groups(self):
+        on = self.workflow["on"]
+        self.assertEqual(set(on), {"branch_protection_rule", "schedule", "push", "workflow_dispatch"})
+        self.assertEqual(on["push"], {"branches": ["main"]})
+        self.assertEqual(len(on["schedule"]), 1)
+
+    def test_publishing_runs_only_on_the_default_branch(self):
+        condition = self.job["if"]
+        self.assertTrue(evaluate(condition, {"github": {"ref_name": "main", "event": {"repository": {"default_branch": "main"}}}}))
+        self.assertFalse(evaluate(condition, {"github": {"ref_name": "topic", "event": {"repository": {"default_branch": "main"}}}}))
+
+    def test_permissions_are_least_privilege(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            self.job["permissions"],
+            {"security-events": "write", "id-token": "write", "contents": "read", "actions": "read"},
+        )
+
+    def test_job_meets_the_scorecard_publish_restrictions(self):
+        for scope in (self.workflow, self.job):
+            self.assertNotIn("env", scope)
+            self.assertNotIn("defaults", scope)
+        self.assertNotIn("container", self.job)
+        self.assertNotIn("services", self.job)
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        self.assertIsInstance(self.job["timeout-minutes"], int)
+        for step in self.job["steps"]:
+            self.assertNotIn("run", step)
+            match = self.SHA_PIN.match(step["uses"])
+            self.assertIsNotNone(match, step["uses"])
+            self.assertIn(match["action"], self.PUBLISH_ALLOWLIST)
+
+    def test_checkout_drops_credentials_and_results_are_published_as_sarif(self):
+        self.assertIs(self.step("actions/checkout")["with"]["persist-credentials"], False)
+        analysis = self.step("ossf/scorecard-action")["with"]
+        self.assertEqual(analysis["results_file"], "results.sarif")
+        self.assertEqual(analysis["results_format"], "sarif")
+        self.assertIs(analysis["publish_results"], True)
+        artifact = self.step("actions/upload-artifact")["with"]
+        self.assertEqual(artifact["path"], "results.sarif")
+        self.assertEqual(artifact["retention-days"], 5)
+        self.assertEqual(self.step("github/codeql-action/upload-sarif")["with"]["sarif_file"], "results.sarif")
+
+    def test_a_newer_run_never_cancels_one_in_progress(self):
+        concurrency = self.workflow["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], False)
+        self.assertIn("github.ref", concurrency["group"])
+
+
 if __name__ == "__main__":
     unittest.main()
