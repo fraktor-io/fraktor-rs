@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Run the merge line once, version 1 (#569): read GitHub, decide, and act in act mode.
+
+  merge_line_github.py --mode shadow   write the line and its decisions to the job summary
+  merge_line_github.py --mode act      also enable auto-merge and update branches
+
+`gh` reads the credential from GH_TOKEN. In act mode it must be the GitHub App token:
+auto-merge, the merge group and update-branch started with GITHUB_TOKEN start no workflow
+run, so the merge group checks and the new head's checks would never report.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from merge_line import FAILURE, HOLD_LABEL, PENDING, SUCCESS, Action, Decision, Pull, base_candidates, decide  # noqa: E402
+
+SHADOW, ACT = "shadow", "act"
+BUG_LABEL = "bug"
+OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
+
+LIST_QUERY = """query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
+ pullRequests(states:OPEN,baseRefName:"main",first:100,orderBy:{field:CREATED_AT,direction:ASC}){nodes{number isDraft isCrossRepository}}}}"""
+
+PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
+ autoMergeRequest{enabledAt}
+ labels(first:50){nodes{name}} reviewThreads(first:100){nodes{isResolved}}
+ commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+  ... on CheckRun{name status conclusion}
+  ... on StatusContext{context state}}}}}}}"""
+
+ARM = (
+    "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge("
+    "input:{pullRequestId:$id,expectedHeadOid:$head,mergeMethod:SQUASH}){clientMutationId}}"
+)
+
+Runner = Callable[[list[str]], str]
+
+
+def gh(args: list[str]) -> str:
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
+    if done.returncode != 0:
+        raise RuntimeError(f"gh {' '.join(args[:2])}: {done.stderr.strip()[:300]}")
+    return done.stdout
+
+
+def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[float], None] = time.sleep) -> Runner:
+    """Retry network blips a few seconds apart; any other gh error raises at once."""
+
+    def call(args: list[str]) -> str:
+        for attempt in range(tries):
+            try:
+                return run(args)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                if attempt == tries - 1 or not TRANSIENT.search(str(error)):
+                    raise
+                sleep(wait)
+        raise AssertionError("unreachable")
+
+    return call
+
+
+def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
+    """success, pending or failure over the required checks; a required check not reported yet
+    is pending (its gate job is created only when the jobs it needs finish)."""
+    states = {name: [] for name in required}
+    for c in contexts:
+        name = c.get("name") or c.get("context")
+        if name not in states:
+            continue
+        if c["__typename"] == "CheckRun":
+            done = c["status"] == "COMPLETED"
+            states[name].append(PENDING if not done else SUCCESS if c["conclusion"] in OK_CONCLUSIONS else FAILURE)
+        else:
+            states[name].append({"SUCCESS": SUCCESS, "FAILURE": FAILURE, "ERROR": FAILURE}.get(c["state"], PENDING))
+    seen = [state for found in states.values() for state in found]
+    if FAILURE in seen:
+        return FAILURE
+    return SUCCESS if all(found and all(s == SUCCESS for s in found) for found in states.values()) else PENDING
+
+
+def required_names(run: Runner, repo: str) -> frozenset[str]:
+    """The required status checks of main's branch protection; none readable fails the run."""
+    raw = json.loads(run(["api", f"repos/{repo}/branches/main", "--jq", ".protection.required_status_checks.contexts"]))
+    if not raw:
+        raise RuntimeError("no required status checks could be read for main")
+    return frozenset(raw)
+
+
+def graphql(run: Runner, query: str, **variables: str) -> dict:
+    args = ["api", "graphql", "-f", f"query={query}"]
+    for key, value in variables.items():
+        args += ["-f", f"{key}={value}"]
+    return json.loads(run(args))["data"]
+
+
+def read_line(run: Runner, repo: str) -> tuple[list[Pull], dict[int, str]]:
+    """The open non-draft PRs to main from this repository, and their node ids for the mutations."""
+    owner, name = repo.split("/")
+    listed = graphql(run, LIST_QUERY, owner=owner, name=name)["repository"]["pullRequests"]["nodes"]
+    numbers = [p["number"] for p in listed if not p["isDraft"] and not p["isCrossRepository"]]
+    if not numbers:
+        return [], {}
+    fields = " ".join(f"p{n}:pullRequest(number:{n}){{{PR_FIELDS}}}" for n in numbers)
+    query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
+    raw = graphql(run, query, owner=owner, name=name)["repository"]
+    required = required_names(run, repo)
+    pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
+    candidates = base_candidates(pulls)
+    if candidates:
+        main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
+        pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
+    return pulls, {n: raw[f"p{n}"]["id"] for n in numbers}
+
+
+def to_pull(r: dict, required: frozenset[str]) -> Pull:
+    head_commits = r["commits"]["nodes"]
+    rollup = (head_commits[0]["commit"].get("statusCheckRollup") or {}) if head_commits else {}
+    contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
+    if contexts["totalCount"] > len(contexts["nodes"]):
+        raise RuntimeError(f"#{r['number']} has {contexts['totalCount']} check contexts; only the first 100 were read")
+    labels = {label["name"] for label in r["labels"]["nodes"]}
+    return Pull(
+        number=r["number"],
+        head=r["headRefOid"],
+        created_at=r["createdAt"],
+        bug=BUG_LABEL in labels,
+        lines=r["additions"] + r["deletions"],
+        hold=HOLD_LABEL in labels,
+        checks=required_checks(contexts["nodes"], required),
+        unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
+        mergeable=r["mergeable"],
+        merge_state=r["mergeStateStatus"],
+        auto_merge=r["autoMergeRequest"] is not None,
+        armed_at=(r["autoMergeRequest"] or {}).get("enabledAt") or "",
+        in_queue=r["isInMergeQueue"],
+    )
+
+
+def contains(run: Runner, repo: str, base: str, head: str) -> bool:
+    compare = json.loads(
+        run(["api", f"repos/{repo}/compare/{base}...{head}?per_page=1", "--jq", "{behind_by: .behind_by}"])
+    )
+    return compare["behind_by"] == 0
+
+
+def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Action, ...]) -> None:
+    for a in actions:
+        if a.kind == "arm":
+            graphql(run, ARM, id=node_ids[a.pr], head=a.head)
+        else:
+            run(["api", "-X", "PUT", f"repos/{repo}/pulls/{a.pr}/update-branch", "-f", f"expected_head_sha={a.head}"])
+
+
+def summary(mode: str, now: str, pulls: list[Pull], decision: Decision) -> str:
+    """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
+    by_number = {p.number: p for p in pulls}
+    rows = [
+        f"## Merge line ({mode}, {now})",
+        "",
+        "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
+    ]
+    rows.append("|---|---|---|---|---|---|---|---|---|---|")
+    for i, n in enumerate(decision.order, 1):
+        p = by_number[n]
+        cells = [
+            str(i),
+            f"#{n}",
+            f"`{p.head[:8]}`",
+            _yes(p.bug),
+            str(p.lines),
+            p.checks,
+            _yes(p.current),
+            str(p.unresolved),
+            p.armed_at if p.auto_merge else "",
+            _yes(p.in_queue),
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    verb = "Applied" if mode == ACT else "Would apply"
+    rows += ["", f"### {verb} at {now}", ""] + [f"- {a.kind} #{a.pr} at `{a.head[:8]}`" for a in decision.actions]
+    rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
+    return "\n".join(rows) + "\n"
+
+
+def _yes(flag: bool) -> str:
+    return "yes" if flag else ""
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="merge_line_github.py")
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    parser.add_argument("--mode", choices=(SHADOW, ACT), default=SHADOW)
+    args = parser.parse_args(argv)
+    if not args.repo:
+        raise SystemExit("--repo or GITHUB_REPOSITORY is required")
+    run = retrying(gh)
+    pulls, node_ids = read_line(run, args.repo)
+    decision = decide(pulls)
+    if args.mode == ACT:
+        apply(run, args.repo, node_ids, decision.actions)
+    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    text = summary(args.mode, now, pulls, decision)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+            out.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

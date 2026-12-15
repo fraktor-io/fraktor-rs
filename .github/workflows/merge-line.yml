@@ -1,0 +1,69 @@
+name: Merge Line
+run-name: ${{ format('Merge Line ({0}, {1})', vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow', github.event_name) }}
+
+# Moves the merge line (#569, version 1): open non-draft PRs to main from this repository,
+# `bug` label first, then larger change first, then oldest created first. PRs with a failed
+# or running required check, an unresolved review thread, a conflict or the `merge-hold`
+# label are skipped. The first remaining PR that contains the current main and has a clean
+# merge state gets auto-merge pinned to its head commit, and the first two green PRs behind
+# main get update-branch. Nothing moves while any PR is in the merge queue.
+#
+# The repository variable MERGE_LINE_MODE selects the mode. Anything other than `act` is
+# shadow mode: the decisions go to the job summary and nothing on GitHub changes. Act mode
+# uses the GitHub App token (variable MERGE_LINE_APP_ID, secret MERGE_LINE_APP_PRIVATE_KEY):
+# auto-merge and update-branch made with GITHUB_TOKEN start no merge_group or pull_request
+# run, so the required checks would never report. check_suite fires only for check suites
+# that GitHub Actions did not create; workflow_run is the signal for the CI workflows.
+on:
+  check_suite:
+    types: [completed]
+  workflow_run:
+    workflows: [Main PR CI, Docs CI, Quint Verify, Lean Verify, Bug PR MBT]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions: {}
+
+# Every run reads the whole line from GitHub, so a pending run replaced by a newer one
+# loses nothing; no run is cancelled midway through its actions.
+concurrency:
+  group: merge-line
+  cancel-in-progress: false
+
+jobs:
+  line:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/merge_line.py
+            scripts/merge_line_github.py
+          sparse-checkout-cone-mode: false
+      - name: Create the merge line App token
+        id: app
+        if: ${{ vars.MERGE_LINE_MODE == 'act' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-checks: read
+          permission-statuses: read
+      - name: Decide the next move of the merge line
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          MODE: ${{ vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow' }}
+        run: python3 scripts/merge_line_github.py --mode "$MODE"
