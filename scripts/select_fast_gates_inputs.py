@@ -150,6 +150,7 @@ GATE_INPUTS = {
         "*_test.py",
         "*.sh",
         "package.json",
+        "renovate.json",
         "rust-toolchain.toml",
     ),
     "ledger": ("ledger/*", "docs/*", "scripts/*", "tools/pekko-source/*", ".github/workflows/*", ".gitignore"),
