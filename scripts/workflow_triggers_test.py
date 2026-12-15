@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PR = 42
 PR_HEAD = "a" * 40
 REPOSITORY = "fraktor-io/fraktor-rs"
+TOKEN = "not-a-real-token"
 
 
 def parse(text: str) -> dict:
@@ -2405,11 +2407,16 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
 
 
 class LineCountWorkflowTests(unittest.TestCase):
-    """Read-only tokei line-count workflow stays pinned, least-privilege, and off merge_group (#417)."""
+    """Tokei line-count workflow stays pinned, least-privilege, and off merge_group (#417).
+
+    Only the main-only publish-badges job may write, and it pushes the badges
+    branch through GIT_ASKPASS without the token in any URL or argument (#502).
+    """
 
     def setUp(self):
         self.workflow = load("line-count.yml")
         self.job = self.workflow["jobs"]["line-count"]
+        self.publish = self.workflow["jobs"]["publish-badges"]
 
     def test_triggers_permissions_and_runner_are_read_only_and_off_merge_group(self):
         on = self.workflow["on"]
@@ -2424,8 +2431,8 @@ class LineCountWorkflowTests(unittest.TestCase):
 
     def test_actions_and_binary_digest_are_pinned(self):
         sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-        uses_steps = [step for step in self.job["steps"] if "uses" in step]
-        self.assertGreaterEqual(len(uses_steps), 2)
+        uses_steps = [step for job in self.workflow["jobs"].values() for step in job["steps"] if "uses" in step]
+        self.assertGreaterEqual(len(uses_steps), 4)
         for step in uses_steps:
             self.assertRegex(step["uses"], sha_pin)
             if step["uses"].startswith("actions/checkout@"):
@@ -2487,6 +2494,163 @@ class LineCountWorkflowTests(unittest.TestCase):
             text = summary.read_text(encoding="utf-8")
             self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
             self.assertIn("| **Total** | **1** | **23** | **12** | **8** | **3** |", text)
+
+    def test_runs_are_queued_not_cancelled_so_a_badge_push_is_never_interrupted(self):
+        self.assertIs(self.workflow["concurrency"]["cancel-in-progress"], False)
+        self.assertIn("${{ github.ref }}", self.workflow["concurrency"]["group"])
+
+    def test_publish_badges_is_the_only_writer_and_runs_only_on_main(self):
+        self.assertEqual(self.publish["needs"], ["line-count"])
+        self.assertEqual(self.publish["permissions"], {"contents": "write"})
+        self.assertEqual(self.publish["runs-on"], "ubuntu-latest")
+        self.assertEqual(self.publish["timeout-minutes"], 10)
+        writers = [name for name, job in self.workflow["jobs"].items() if "permissions" in job]
+        self.assertEqual(writers, ["publish-badges"])
+        guard = self.publish["if"]
+        self.assertTrue(evaluate(guard, {"github": {"ref": "refs/heads/main"}}))
+        for ref in ("refs/heads/feature", "refs/pull/1/merge", "refs/heads/gh-readonly-queue/main/pr-1", "refs/tags/v1"):
+            with self.subTest(ref=ref):
+                self.assertFalse(evaluate(guard, {"github": {"ref": ref}}))
+
+    def publish_step(self) -> dict:
+        return next(s for s in self.publish["steps"] if s.get("name") == "Publish badges branch")
+
+    def render_step(self) -> dict:
+        return next(s for s in self.publish["steps"] if s.get("name") == "Render badges")
+
+    def test_badges_are_rendered_in_a_step_without_the_token(self):
+        self.assertNotIn("env", self.render_step())
+        self.assertIn("scripts/render_loc_badges.py", self.render_step()["run"])
+        self.assertNotIn("render_loc_badges", self.publish_step()["run"])
+
+    def test_askpass_helper_answers_username_and_password_from_the_environment(self):
+        run = self.publish_step()["run"]
+        body = run.split("<<'ASKPASS'\n", 1)[1].split("\nASKPASS\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / "askpass.sh"
+            helper.write_text(body + "\n", encoding="utf-8")
+            env = {"PATH": os.environ.get("PATH", ""), "BADGES_TOKEN": TOKEN}
+            answers = {
+                "Username for 'https://github.com': ": "x-access-token\n",
+                "Password for 'https://x-access-token@github.com': ": f"{TOKEN}\n",
+            }
+            for prompt, expected in answers.items():
+                with self.subTest(prompt=prompt):
+                    res = subprocess.run(["sh", str(helper), prompt], env=env, capture_output=True, text=True, check=True)
+                    self.assertEqual(res.stdout, expected)
+
+    def test_token_reaches_git_only_through_askpass(self):
+        step = self.publish_step()
+        self.assertEqual(step["env"], {"BADGES_TOKEN": "${{ github.token }}"})
+        self.assertEqual([s["name"] for s in self.publish["steps"] if "env" in s], ["Publish badges branch"])
+        run = step["run"]
+        self.assertNotIn("${{", run)
+        self.assertNotIn("x-access-token:", run)
+        self.assertNotIn("@github.com", run)
+        self.assertIn('remote="https://github.com/${GITHUB_REPOSITORY}.git"', run)
+        self.assertIn("chmod 700", run)
+        self.assertIn("export GIT_ASKPASS=", run)
+        self.assertIn("GIT_TERMINAL_PROMPT=0", run)
+        self.assertIn("trap 'rm -rf \"$work\"' EXIT", run)
+        token_lines = [line.strip() for line in run.splitlines() if "BADGES_TOKEN" in line]
+        self.assertEqual(token_lines, ["*) printf '%s\\n' \"$BADGES_TOKEN\" ;;"])
+        for step in self.publish["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                self.assertIs(step["with"]["persist-credentials"], False)
+
+    def run_publish(self, root: Path, bare: Path, sha: str) -> subprocess.CompletedProcess:
+        tokei_dir = root / "tokei"
+        tokei_dir.mkdir(exist_ok=True)
+        (tokei_dir / "loc.json").write_text(
+            json.dumps({"Rust": {"code": 4321}, "Total": {"code": 1_234_567}}), encoding="utf-8"
+        )
+        summary = root / "summary.md"
+        summary.touch()
+        shim_dir = root / "shim"
+        shim_dir.mkdir(exist_ok=True)
+        real_git = subprocess.run(["sh", "-c", "command -v git"], capture_output=True, text=True, check=True).stdout.strip()
+        shim = shim_dir / "git"
+        shim.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\nexec "{real_git}" "$@"\n')
+        shim.chmod(0o755)
+        env = {
+            "PATH": f"{shim_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(root),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
+            "GIT_CONFIG_VALUE_0": f"https://github.com/{REPOSITORY}.git",
+            "RUNNER_TEMP": str(root),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_SHA": sha,
+        }
+        shutil.rmtree(root / "badges", ignore_errors=True)
+        steps = [(self.render_step(), {}), (self.publish_step(), {"BADGES_TOKEN": TOKEN})]
+        for step, step_env in steps:
+            res = subprocess.run(
+                ["bash", "-c", step["run"]],
+                cwd=ROOT,
+                env={**env, **step_env},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                return res
+        argv = (root / "git-argv.log").read_text(encoding="utf-8")
+        self.assertNotIn(TOKEN, argv + res.stdout + res.stderr)
+        return res
+
+    def bare_remote(self, root: Path) -> tuple[Path, str]:
+        bare = root / "remote.git"
+        git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        subprocess.run([*git, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        seed = root / "seed"
+        subprocess.run([*git, "init", "-q", "-b", "main", str(seed)], check=True)
+        subprocess.run([*git, "-C", str(seed), "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        subprocess.run([*git, "-C", str(seed), "push", "-q", str(bare), "main"], check=True)
+        sha = subprocess.run(
+            ["git", "-C", str(bare), "rev-parse", "main"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return bare, sha
+
+    def test_publish_force_pushes_a_single_commit_orphan_badges_branch(self):
+        download = next(s for s in self.publish["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["name"], "line-count-loc-json")
+        self.assertEqual(download["with"]["path"], "${{ runner.temp }}/tokei")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare, sha = self.bare_remote(root)
+            for _ in range(2):
+                res = self.run_publish(root, bare, sha)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(bare), *args], capture_output=True, text=True, check=True
+                ).stdout.strip()
+
+            self.assertEqual(git("rev-list", "--count", "badges"), "1")
+            self.assertEqual(git("rev-list", "--max-parents=0", "badges"), git("rev-parse", "badges"))
+            self.assertEqual(git("ls-tree", "--name-only", "badges").split(), ["loc-rust.json", "loc.json"])
+            total = json.loads(git("show", "badges:loc.json"))
+            rust = json.loads(git("show", "badges:loc-rust.json"))
+            self.assertEqual((total["schemaVersion"], total["message"]), (1, "1.2M"))
+            self.assertEqual((rust["schemaVersion"], rust["message"]), (1, "4k"))
+            self.assertEqual(git("rev-parse", "main"), sha)
+
+    def test_publish_skips_a_rerun_whose_commit_is_no_longer_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare, _ = self.bare_remote(root)
+            res = self.run_publish(root, bare, "0" * 40)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            refs = subprocess.run(
+                ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"], capture_output=True, text=True, check=True
+            ).stdout.split()
+            self.assertEqual(refs, ["refs/heads/main"])
+            self.assertIn("Skipped badge publish", (root / "summary.md").read_text(encoding="utf-8"))
 
 
 def _match_gha_glob(pattern: str, path: str) -> bool:
