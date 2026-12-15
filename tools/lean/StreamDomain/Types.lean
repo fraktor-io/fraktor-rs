@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_stream_kernel_domain
 
 /-- [fraktor_stream_kernel_domain::attributes::attribute_kind::AttributeKind]
-    Source: 'crates/fraktor-stream-kernel-domain/src/attributes/attribute_kind.rs', lines 21:0-32:1
+    Source: 'crates/fraktor-stream-kernel-domain/src/attributes/attribute_kind.rs', lines 21:0-42:1
     Visibility: public -/
 @[discriminant isize]
 inductive attributes.attribute_kind.AttributeKind where
@@ -29,6 +29,11 @@ inductive attributes.attribute_kind.AttributeKind where
 | Dispatcher : attributes.attribute_kind.AttributeKind
 | AsyncBoundary : attributes.attribute_kind.AttributeKind
 | Name : attributes.attribute_kind.AttributeKind
+| SupervisionStrategy : attributes.attribute_kind.AttributeKind
+| CancellationStrategy : attributes.attribute_kind.AttributeKind
+| SubscriptionTimeout : attributes.attribute_kind.AttributeKind
+| MaxFixedBufferSize : attributes.attribute_kind.AttributeKind
+| SyncProcessingLimit : attributes.attribute_kind.AttributeKind
 | Custom : attributes.attribute_kind.AttributeKind
 
 /-- [fraktor_stream_kernel_domain::attributes::attribute_entry::AttributeEntry]

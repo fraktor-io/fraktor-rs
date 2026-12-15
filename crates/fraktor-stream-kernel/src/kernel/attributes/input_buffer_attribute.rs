@@ -61,8 +61,12 @@ impl Attribute for InputBufferAttribute {
     self
   }
 
-  fn attribute_kind(&self) -> AttributeKind {
+  fn kind() -> AttributeKind {
     AttributeKind::InputBuffer
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {

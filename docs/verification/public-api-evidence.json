@@ -1548,6 +1548,23 @@
     ],
     "scope": "parallelism の検証、保持数の上限、callback の段階ごとの判定、未完了の先頭の行の止め、decider の答えの保持を示す。"
   },
+  "stream-attribute-lookup": {
+    "lean": [
+      "tools/lean/StreamDomain/Proofs.lean#most_specific_picks_head_match",
+      "tools/lean/StreamDomain/Proofs.lean#least_specific_picks_tail_match",
+      "tools/lean/StreamDomain/Proofs.lean#is_async_iff_boundary_or_dispatcher"
+    ],
+    "mbt": [
+      "stream-attributes-resolution"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/attributes_lookup_property_test.rs#get_and_get_first_agree_with_the_domain_lookup_on_generated_nested_lists"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt#invariant"
+    ],
+    "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
+  },
   "stream-bidi-coupled-runtime": {
     "mbt": [
       "stream-bidi-coupled-flow"
