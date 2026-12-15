@@ -180,11 +180,11 @@ module stream_typed_actor_source_sink {
     sourceBufLen > 0,
     sourceApiMode' = sourceApiMode,
     sourceOverflowConfig' = sourceOverflowConfig,
-    sourceState' = sourceState,
+    sourceState' = if (sourceState == "draining" and sourceBufLen == 1) "completed" else sourceState,
     sourceBufLen' = sourceBufLen - 1,
     sourceAwaitingAck' = false,
-    sourceActorAlive' = sourceActorAlive,
-    sourceBridgeAlive' = sourceBridgeAlive,
+    sourceActorAlive' = if (sourceState == "draining" and sourceBufLen == 1) false else sourceActorAlive,
+    sourceBridgeAlive' = if (sourceState == "draining" and sourceBufLen == 1) false else sourceBridgeAlive,
     sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
@@ -234,30 +234,6 @@ module stream_typed_actor_source_sink {
     sourceActorAlive' = false,
     sourceBridgeAlive' = false,
     sourceDroppedOnCancel' = sourceDroppedOnCancel + sourceBufLen,
-    sinkApiMode' = sinkApiMode,
-    sinkState' = sinkState,
-    sinkInitSent' = sinkInitSent,
-    sinkPendingElem' = sinkPendingElem,
-    sinkCompletionPending' = sinkCompletionPending,
-    sinkSentElems' = sinkSentElems,
-    sinkTerminalSentCount' = sinkTerminalSentCount,
-    sinkTargetAlive' = sinkTargetAlive,
-    sinkBridgeAlive' = sinkBridgeAlive,
-    sentBeforeAck' = sentBeforeAck,
-    reentrantDoubleSend' = reentrantDoubleSend,
-  }
-
-  action sourceFinishDrain: bool = all {
-    sourceState == "draining",
-    sourceBufLen == 0,
-    sourceApiMode' = sourceApiMode,
-    sourceOverflowConfig' = sourceOverflowConfig,
-    sourceState' = "completed",
-    sourceBufLen' = 0,
-    sourceAwaitingAck' = false,
-    sourceActorAlive' = false,
-    sourceBridgeAlive' = false,
-    sourceDroppedOnCancel' = sourceDroppedOnCancel,
     sinkApiMode' = sinkApiMode,
     sinkState' = sinkState,
     sinkInitSent' = sinkInitSent,
@@ -626,7 +602,6 @@ module stream_typed_actor_source_sink {
     sourceEmitAndAck,
     sourceMatchCompleteDraining,
     sourceMatchCompleteImmediately,
-    sourceFinishDrain,
     sourceMatchFailure,
     sourceCancelDrop,
     sinkSendElementNoBackpressure,
@@ -866,7 +841,6 @@ module stream_typed_actor_source_sink {
       .then(sourceMatchCompleteDraining)
       .then(sourceEmitAndAck)
       .then(sourceEmitAndAck)
-      .then(sourceFinishDrain)
       .expect(and {
         invariant,
         sourceState == "completed",

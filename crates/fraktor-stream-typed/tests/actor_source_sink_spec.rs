@@ -210,7 +210,7 @@ fn verify_sink_delivery_stops(name: &str, end: impl FnOnce(&mut GraphInterpreter
     let delivery = live_delivery_actor(kit, sup);
     end(&mut i);
     await_stopped(sup, &mut i, &delivery);
-    assert!(probe.receive_message_within(dilated(Duration::from_secs(3))).starts_with(terminal));
+    assert!(probe.receive_message_within(Duration::from_secs(3)).starts_with(terminal));
   });
 }
 fn verify_source_delivery_stops(name: &str, end: impl FnOnce(&ActorRef<String>, &mut GraphInterpreter)) {
@@ -243,7 +243,7 @@ fn verify_protocol(name: &str, ack: Option<String>) {
         AckProto::Failed
       });
     let mut i = start_sink(sup, &sink);
-    let t = dilated(Duration::from_secs(3));
+    let t = Duration::from_secs(3);
     assert!(matches!(probe.receive_message_within(t), AckProto::Init(_)));
     for payload in ["Dabu!", "Lok'tar!", "Swobu!"] {
       i.with_stage_context(0, |cx| cx.push(OutletId::new(0), payload.to_owned()).expect("push"));
@@ -260,7 +260,7 @@ fn actor_sink_accepts_messages() {
     let mut i = start_sink(sup, &sink);
     i.with_stage_context(0, |cx| cx.push(OutletId::new(0), "Zug zug!".to_owned()).expect("push"));
     pump(sup, &mut i);
-    assert_eq!(probe.expect_message_within(dilated(Duration::from_secs(3)), "Zug zug!".into()), "Zug zug!");
+    assert_eq!(probe.expect_message_within(Duration::from_secs(3), "Zug zug!".into()), "Zug zug!");
   });
 }
 #[test]
@@ -305,7 +305,7 @@ fn actor_source_sends_message_and_ack() {
       for m in ["one", "two"] {
         inp.tell(m.into());
         pump(sup, i);
-        assert_eq!(p.expect_message_within(dilated(Duration::from_secs(3)), "ack".into()), "ack");
+        assert_eq!(p.expect_message_within(Duration::from_secs(3), "ack".into()), "ack");
       }
       inp.tell("complete".into());
     });
@@ -340,7 +340,7 @@ fn actor_sink_with_backpressure_delivery_actor_stops_on_completion() {
         AckProto::Failed
       });
     let mut i = start_sink(sup, &sink);
-    let t = dilated(Duration::from_secs(3));
+    let t = Duration::from_secs(3);
     assert!(matches!(probe.receive_message_within(t), AckProto::Init(_)));
     let delivery = live_delivery_actor(kit, sup);
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
@@ -429,6 +429,6 @@ fn actor_sink_delivery_actor_stops_under_bounded_default_mailbox() {
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
     i.execute(LIMIT);
     await_stopped(sup, &mut i, &delivery);
-    assert_eq!(probe.expect_message_within(dilated(Duration::from_secs(3)), "DONE".into()), "DONE");
+    assert_eq!(probe.expect_message_within(Duration::from_secs(3), "DONE".into()), "DONE");
   });
 }
