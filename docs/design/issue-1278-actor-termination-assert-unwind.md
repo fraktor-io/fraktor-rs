@@ -1,72 +1,74 @@
-# actor_termination.qnt に、system message の処理の中の assert の失敗と巻き戻しを足す（#1278）
+# Add assertion failure and unwind during system message processing to actor_termination.qnt (#1278)
 
-#1265 の続きである。#1265 の手の型（ロック区間・外部の呼び出し・再入・panic を独立した action に分け、修正前の振る舞いを `step` に入れない bug の action として置く）を、`crates/fraktor-actor/specs/actor_termination.qnt` に当てる。
+English | [日本語](./issue-1278-actor-termination-assert-unwind.ja.md)
 
-## 対象の bug
+This continues #1265 by applying its action style (splitting lock sections, external calls, re-entry, and panics into standalone actions, and placing pre-fix behavior in bug actions excluded from `step`) to `crates/fraktor-actor/specs/actor_termination.qnt`.
 
-issue と #1265 の表は #1142 を挙げるが、#1142 は駆動 Future の中止の bug である（#1279 の設計文書の注記のとおり）。この経路の bug は #1150（停止していない子に届いた `Recreate`、PR #1173 で修正）である。この文書と仕様は #1150 を指す。#1265 の表も直した。
+## Target bug
 
-#1150 では、古い `Failed` の封筒で `Suspend` を飛ばされた子 c1 に、親 p の再起動が `Recreate` を送った。debug では `fault_recreate` の `debug_assert!` が panic し、`FatalOnUnwind` が系ごとプロセスを終えた。release では確かめが無く、c1 は停止していないまま再起動を続けた。どちらも c1 の失敗は親に届かなかった。
+The issue and the #1265 table cite #1142, but #1142 is the driving-Future cancellation bug (as noted in the #1279 design doc). The bug on this path is #1150 (`Recreate` delivered to an unsuspended child, fixed in PR #1173). This document and spec target #1150, and the #1265 table was updated accordingly.
 
-## 原典との対応
+In #1150, child `c1` skipped `Suspend` due to a stale `Failed` envelope and then received `Recreate` when parent `p` restarted. In debug builds, `debug_assert!` in `fault_recreate` panicked and `FatalOnUnwind` aborted the process. In release builds, the check was absent and `c1` kept restarting while unsuspended. In both cases, `c1`'s failure never reached its parent.
 
-Pekko v2.0.0 の `faultRecreate` は、`preRestart` と `clearActorFields` の後に `assert(mailbox.isSuspended, ...)` を置く（`dungeon/FaultHandling.scala:113`）。`AssertionError` は `systemInvoke` の中で投げられ、`NonFatal` なので `handleInvokeFailure(Nil, e)` に回る（`ActorCell.scala:542-543`）。`handleInvokeFailure` は actor 自身と子を suspend し、親へ `Failed` を送る（`dungeon/FaultHandling.scala:215-234`）。
+## Upstream correspondence
 
-これまでの仕様は、この assert の失敗を `restartActor` の中で `failActorWith` に直につなぎ、投げる手と受ける手を1つの `runSysWith` にまとめていた。修正前の release の振る舞いは `RecreateUnsuspended` のモードが表していた。
+In Pekko v2.0.0, `faultRecreate` places `assert(mailbox.isSuspended, ...)` after `preRestart` and `clearActorFields` (`dungeon/FaultHandling.scala:113`). The `AssertionError` is thrown inside `systemInvoke`, is `NonFatal`, and routes to `handleInvokeFailure(Nil, e)` (`ActorCell.scala:542-543`). `handleInvokeFailure` suspends the actor and its children and sends `Failed` to the parent (`dungeon/FaultHandling.scala:215-234`).
 
-## 足した action
+Previously, the spec wired this assertion failure directly into `failActorWith` inside `restartActor`, merging the throw and catch into one `runSysWith` step, and modeled the pre-fix release behavior with a `RecreateUnsuspended` mode.
 
-| 手 | action | 状態 | `step` |
+## Added actions
+
+| Step | Action | State | In `step` |
 |---|---|---|---|
-| `preRestart`・`clearActorFields` の後、assert が投げる | `runSysWith`（`restartActor` の停止していない枝） | `w.unwinding` に actor の名を残し、`w.g.thrown` に incarnation を足す | 入る |
-| `systemInvoke` の catch が `handleInvokeFailure` を走らせる | `unwind(n, rd)` | `failActorWith(..., NonExceptionFailure, ...)`、`w.unwinding` を消す | 入る（`w.unwinding` が空でない間は、これだけを取る） |
-| 確かめが無く、再起動の後半へ進む（修正前の release） | `assertBugGoesOnRestarting(n)` | 子の停止待ちか `finishRecreate` | 入らない |
-| panic がプロセスを終える（修正前の debug） | `unwindBugEndsTheProcess(n)` | `w.unwinding` を消すだけで、失敗は誰にも届かない | 入らない |
+| Assertion throws after `preRestart` and `clearActorFields` | `runSysWith` (unsuspended branch of `restartActor`) | Records the actor name in `w.unwinding` and adds the incarnation to `w.g.thrown` | Yes |
+| `systemInvoke` catch runs `handleInvokeFailure` | `unwind(n, rd)` | Runs `failActorWith(..., NonExceptionFailure, ...)` and clears `w.unwinding` | Yes (sole enabled action while `w.unwinding` is non-empty) |
+| Missing check continues the second half of restart (pre-fix release) | `assertBugGoesOnRestarting(n)` | Waits for child stop or runs `finishRecreate` | No |
+| Panic terminates the process (pre-fix debug) | `unwindBugEndsTheProcess(n)` | Clears `w.unwinding` without notifying anyone | No |
 
-名前は #1265 の設計（`unwind`）と、#1279 の bug の action の書き方（`<動詞>Bug<何が起きるか>`）にそろえた。`RecreateUnsuspended` のモードは消した。修正前の振る舞いは、モードではなく bug の action が表す。
+Names follow the #1265 design (`unwind`) and the #1279 bug-action naming convention (`<verb>Bug<whatHappens>`). The `RecreateUnsuspended` mode was removed; pre-fix behavior is now expressed by bug actions instead of modes.
 
-巻き戻しの相は `Phase` や `Wait` の値ではなく、`World` の `unwinding` に置いた。`Phase` は fixture に写され再生が読むので、ほかの run の fixture を変えないためである。巻き戻しの間は `runSysWith` と `receive` を取らず、`settled` も偽にする。
+The unwinding state lives in `World.unwinding` rather than `Phase` or `Wait` so existing fixture files (which serialize `Phase`) do not change. While unwinding, `runSysWith` and `receive` are disabled and `settled` is `false`.
 
-`rd` は、巻き戻した actor が最上位のとき guardian が下す判断である。再生は `unwind` の段で、最上位の actor なら guardian の判断を台本に積む。
+`rd` is the guardian decision when the unwinding actor is top-level. Replay queues the guardian decision in the script at the `unwind` step for top-level actors.
 
-## 不変条件
+## Invariant
 
-`sysFailureReachesTheSupervisor`：system message の処理が投げた incarnation は、巻き戻しが済んでから、親の答え（`Recreate`、原因つきの `Resume`、`Terminate`、`SupervisorStop`）が届くまで、失敗を持つ（`failed` が空でないか、`FailedFatally`）。対象は `w.g.thrown` にあり、開いていて、巻き戻しの済んだ incarnation である。次の2つは対象から外れる。
+`sysFailureReachesTheSupervisor`: any incarnation whose system message processing threw holds a failure (`failed` non-empty or `FailedFatally`) once unwinding finishes and until a parent decision (`Recreate`, `Resume` with cause, `Terminate`, or `SupervisorStop`) arrives. It applies to open, non-unwinding incarnations in `w.g.thrown`, excluding two cases.
 
-- `handleSys` が `w.g.thrown` から外したもの。`Recreate`、原因つきの `Resume`、`Terminate`、`SupervisorStop` を処理したときに外れる。親の答えでなく外からの `stop` による `Terminate` でも外れ、子の終了を待つ間は開いたままでも検査しない（`handleTerminate` は `failed` に自分を記録する）。
-- 閉じた incarnation。`finishTerminate` が `failed` を空にする。この不変条件が見るのは、actor 自身が失敗を持つこと（`failed` と `fatal`）だけである。親へ `Failed` を送ったことは見ない。`failed` を残したまま `tellFailure` の送信だけを失う変異は、この不変条件では捕まらない。
+- Incarnations removed from `w.g.thrown` by `handleSys` when handling `Recreate`, `Resume` with cause, `Terminate`, or `SupervisorStop`. External `stop` (`Terminate`) also removes it, so an actor waiting for children to stop is not checked (`handleTerminate` records itself in `failed`).
+- Closed incarnations, where `finishTerminate` clears `failed`. This invariant checks only that the actor holds failure state (`failed` and `fatal`), not that `Failed` was sent to the parent; a mutant that keeps `failed` while dropping `tellFailure` is not caught by this invariant alone.
 
-送ることは、ほかの2つで確かめる。
+Sending `Failed` is checked in two other places.
 
-- 仕様：`unwind` が呼ぶ `failActorWith` が、perpetrator を記録してから `tellFailure` を呼ぶ。`aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` は、`unwind` の後に p の system message の列が `[Failed({ ref: c1, kind: NonExceptionFailure })]` であることを `expect` で確かめる。
-- Rust の再生：p が c1 の失敗を判断した後の状態（p の再起動と c1 の再起動の回数）を比べる。
+- Spec: `failActorWith` called by `unwind` records the perpetrator and calls `tellFailure`. `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` asserts via `expect` that after `unwind`, `p`'s system message queue is `[Failed({ ref: c1, kind: NonExceptionFailure })]`.
+- Rust replay: compares post-decision state (restart counts of `p` and `c1`).
 
-## run
+## Runs
 
-- `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest`・`aNonExceptionFailureEscalatesByDefaultTest`・`resumeSiblingsWakesASiblingThatWaitsForItsDecisionTest`：投げた `sysStep` の後に `unwind` を足した。最初の run は、投げた直後（`w.unwinding == "c1"`、p にまだ `Failed` が無い）と巻き戻しの後を分けて確かめる。
-- `assertBugGoesOnRestartingTest`（`recreateUnsuspendedRestartsTheSkippedChildTest` を置き換えた）と `unwindBugEndsTheProcessTest`：投げた後に bug の action を取り、`expect(not(sysFailureReachesTheSupervisor) and not(invariant))` で不変条件が破れることを示す。
+- `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest`, `aNonExceptionFailureEscalatesByDefaultTest`, and `resumeSiblingsWakesASiblingThatWaitsForItsDecisionTest`: added `unwind` after the throwing `sysStep`. The first run checks both immediately after the throw (`w.unwinding == "c1"`, no `Failed` on `p` yet) and after unwinding.
+- `assertBugGoesOnRestartingTest` (replacing `recreateUnsuspendedRestartsTheSkippedChildTest`) and `unwindBugEndsTheProcessTest`: take the bug action after throwing and assert `expect(not(sysFailureReachesTheSupervisor) and not(invariant))`.
 
-`quint test` は 102 run すべて通る。`quint run --invariant=invariant` は 20 歩 10000 本と 40 歩 20000 本で違反なし。40 歩 20000 本のうち 8 本が巻き戻しの相に入った（手元）。bug の action を `step` の `unwind` の代わりに置いた写しは、どちらも 40 歩 50000 本の `quint run` で違反を返し、その種で `sysFailureReachesTheSupervisor` を破る（手元）。
+All 102 `quint test` runs pass. `quint run --invariant=invariant` reports zero violations across 10,000 traces at 20 steps and 20,000 traces at 40 steps (8 of the 20,000 traces entered unwinding locally). Copies that substitute either bug action for `unwind` in `step` both find violations in 50,000 traces at 40 steps, breaking `sysFailureReachesTheSupervisor` (local).
 
-`quint verify` には足していない。この仕様はもともと `quint-verify.json` に無い。CI の確かめは `scripts/quint-check-specs.sh` の `quint test` と `quint run` である。手元で `quint verify`（quint 0.35.0）を試したが、どちらも Apalache が仕様を受け付けずに止まった。
+This spec was not added to `quint-verify.json` (it was not there previously; CI runs `quint test` and `quint run` in `scripts/quint-check-specs.sh`). Local `quint verify` (quint 0.35.0) failed in Apalache in two ways.
 
-- 仕様のまま：run の読み込みで `Input was not a valid representation of the QuintIR` になった。
-- run を除いた写し（`--max-steps=3`）：`Expected a constant integer expression. Found: Cardinality(...)` になった。子の集合の大きさのように、定数でない集合の大きさを使う所が多い。
+- As-is: loading runs failed with `Input was not a valid representation of the QuintIR`.
+- Copy without runs (`--max-steps=3`): failed with `Expected a constant integer expression. Found: Cardinality(...)` due to non-constant set sizes such as child sets.
 
-`quint verify` で確かめるには、仕様を Apalache の受け付ける形に書き直す必要がある。違反に要る歩数も 19 ある。どちらもこの issue の範囲を越えるので、`quint verify` の代わりに次のものを置いた。
+Running `quint verify` would require rewriting the spec for Apalache, and reaching the violation takes 19 steps. Both are outside the scope of this issue, so we rely on:
 
-- `expect(not(invariant))` の run。
-- bug の action を `step` に入れた写しの `quint run`。
-- Rust の負の対照。
+- Runs asserting `expect(not(invariant))`.
+- `quint run` on copies with each bug action placed in `step`.
+- Rust negative controls.
 
-## 再生と負の対照
+## Replay and negative controls
 
-再生は `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs` である。Rust の系は、assert の失敗とその巻き戻しを `fault_recreate` の1回の呼び出し（mailbox の1回の run）の中で走らせる。再生は `unwind` と2つの bug の action を系自身の仕事として扱い、何も駆動しない。比べるのは、仕様が止まった状態（次の入力の前と終わり）だけである。
+Replay lives in `crates/fraktor-actor-kernel/src/kernel/executor/stage4a/actor_termination_mbt_test.rs`. In Rust, the assertion failure and its unwind run within a single `fault_recreate` call (one mailbox run). Replay treats `unwind` and the two bug actions as internal system work without driving anything, comparing only at settled points (before the next input and at the end).
 
-負の対照は、bug の action を含む2つの run を、それぞれ変異の fixture（`actor_termination_assert_bug_goes_on_restarting_traces.json`・`actor_termination_unwind_bug_ends_the_process_traces.json`、仕様の書き換えは無い）として再生する。どちらも bug の action の段（状態 19）で、c1（変異は停止も失敗も無い）と、そのあと系が既定の判断で上へ送った p・guardian・通知で実装と違う。
+Negative controls replay the two bug-action runs as mutant fixtures (`actor_termination_assert_bug_goes_on_restarting_traces.json` and `actor_termination_unwind_bug_ends_the_process_traces.json`, with no spec edits). Both diverge from the implementation at the bug-action step (state 19) on `c1` (the mutant is neither stopped nor failed) and on the subsequent escalation to `p`, the guardian, and notifications.
 
-修正前：`fault_recreate` の停止の確かめ（`if !mailbox.is_suspended()`）を外した release の形では、正の再生は `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` の終わりで落ち、負の対照は系が `assertBugGoesOnRestartingTest` を再生して落ちた（手元）。debug の形（`debug_assert!`）は試験のプロセスごと終わる（#1150 の再現のとおり）。
+Pre-fix check: removing the suspension check (`if !mailbox.is_suspended()`) in `fault_recreate` (release shape) caused positive replay to fail at the end of `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` and negative control to fail by matching `assertBugGoesOnRestartingTest` (local). The debug shape (`debug_assert!`) aborts the test process, matching the #1150 reproducer.
 
-## 範囲の外
+## Out of scope
 
-`preRestart` の panic は #336 の `preOk` として仕様にあり、Pekko はそれを `PreRestartException` として記録して再起動を続ける（`dungeon/FaultHandling.scala:104-114`）。actor の失敗にはならないので、この不変条件の対象ではない。`postStop` の panic は `finishTerminate` が捕まえて publish し、後の手を続ける（`dungeon/FaultHandling.scala:247-276`）。これも actor の失敗として監督へ届くものではない。`faultCreate` の assert（`:158`）は #1150 の設計のとおり写していない。
+Panics in `preRestart` are already modeled as `preOk` (#336); Pekko logs `PreRestartException` and continues restarting (`dungeon/FaultHandling.scala:104-114`), so it is not an actor failure under this invariant. Panics in `postStop` are caught and published by `finishTerminate` before continuing (`dungeon/FaultHandling.scala:247-276`), and likewise do not reach supervision. The `faultCreate` assertion (`:158`) is omitted per the #1150 design.
