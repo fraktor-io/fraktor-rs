@@ -16,12 +16,13 @@ REPO = Path(__file__).resolve().parents[1]
 class ManifestCheckTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
+        shutil.copy(REPO / "Cargo.toml", self.root / "Cargo.toml")
         for manifest in (check.KERNEL, check.COPY):
             target = self.root / manifest
             target.parent.mkdir(parents=True)
             shutil.copy(REPO / manifest, target)
         # The path dependencies must resolve to the same directories in the copy.
-        for crate in ("crates/fraktor-actor-port", "tools/kernel-test-host"):
+        for crate in ("crates/fraktor-actor-port", "crates/fraktor-actor-kernel-domain", "tools/kernel-test-host"):
             (self.root / crate).mkdir(parents=True, exist_ok=True)
 
     def tearDown(self) -> None:
@@ -67,6 +68,14 @@ class ManifestCheckTest(unittest.TestCase):
 
     def test_a_target_dependency_changed_on_one_side_fails(self) -> None:
         self.edit(check.KERNEL, 'portable-atomic-util = { version = "0.2"', 'portable-atomic-util = { version = "0.3"')
+        self.assertEqual(check.main(["--repo", str(self.root)]), 1)
+
+    def test_a_workspace_dependency_path_mismatch_fails(self) -> None:
+        self.edit(
+            Path("Cargo.toml"),
+            'fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }',
+            'fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-kernel-domain" }',
+        )
         self.assertEqual(check.main(["--repo", str(self.root)]), 1)
 
 

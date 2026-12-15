@@ -34,20 +34,52 @@ KERNEL_ONLY_DEV_DEPENDENCIES: set[str] = set()
 COPY_ONLY_DEV_DEPENDENCIES = {"kernel-test-host"}
 
 
-def normalized(table: dict, manifest: Path, dropped: set[str]) -> dict:
-    """The dependency table without `dropped`, with each path made absolute."""
+def _resolve_workspace_dep(name: str, spec: dict, workspace_deps: dict, repo_root: Path | None) -> dict:
+    ws_spec = workspace_deps.get(name)
+    if isinstance(ws_spec, str):
+        merged: dict = {"version": ws_spec}
+    elif isinstance(ws_spec, dict):
+        merged = dict(ws_spec)
+        if "path" in merged and repo_root is not None:
+            merged["path"] = str((repo_root / merged["path"]).resolve())
+    else:
+        return dict(spec)
+    for key, value in spec.items():
+        if key != "workspace":
+            merged[key] = value
+    return merged
+
+
+def normalized(
+    table: dict, manifest: Path, dropped: set[str], workspace_deps: dict | None = None, repo_root: Path | None = None
+) -> dict:
+    """The dependency table without `dropped`, with workspace deps resolved and each path made absolute."""
     result = {}
+    ws_deps = workspace_deps or {}
     for name, spec in table.items():
         if name in dropped:
             continue
-        if isinstance(spec, dict) and "path" in spec:
+        if isinstance(spec, dict) and spec.get("workspace") is True:
+            spec = _resolve_workspace_dep(name, spec, ws_deps, repo_root)
+        elif isinstance(spec, dict) and "path" in spec:
             spec = dict(spec)
             spec["path"] = str((manifest.parent / spec["path"]).resolve())
+        if isinstance(spec, dict) and "path" in spec:
+            # Local path deps carry a crates.io version in the product workspace,
+            # while the standalone kernel-source-tests workspace is unpublished.
+            spec = {k: v for k, v in spec.items() if k != "version"}
         result[name] = spec
     return result
 
 
-def differences(bundle: dict, copy: dict, bundle_path: Path, copy_path: Path) -> list[str]:
+def differences(
+    bundle: dict,
+    copy: dict,
+    bundle_path: Path,
+    copy_path: Path,
+    workspace_deps: dict | None = None,
+    repo_root: Path | None = None,
+) -> list[str]:
     found = []
 
     def compare(label: str, left: dict, right: dict) -> None:
@@ -61,7 +93,7 @@ def differences(bundle: dict, copy: dict, bundle_path: Path, copy_path: Path) ->
 
     compare(
         "[dependencies]",
-        normalized(bundle.get("dependencies", {}), bundle_path, KERNEL_ONLY_DEPENDENCIES),
+        normalized(bundle.get("dependencies", {}), bundle_path, KERNEL_ONLY_DEPENDENCIES, workspace_deps, repo_root),
         normalized(copy.get("dependencies", {}), copy_path, set()),
     )
     bundle_targets = bundle.get("target", {})
@@ -76,7 +108,7 @@ def differences(bundle: dict, copy: dict, bundle_path: Path, copy_path: Path) ->
         for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
             compare(
                 f"[target.{target!r}.{kind}]",
-                normalized(bundle_targets[target].get(kind, {}), bundle_path, set()),
+                normalized(bundle_targets[target].get(kind, {}), bundle_path, set(), workspace_deps, repo_root),
                 normalized(copy_targets[target].get(kind, {}), copy_path, set()),
             )
     compare(
@@ -86,10 +118,22 @@ def differences(bundle: dict, copy: dict, bundle_path: Path, copy_path: Path) ->
     )
     compare(
         "[dev-dependencies]",
-        normalized(bundle.get("dev-dependencies", {}), bundle_path, KERNEL_ONLY_DEV_DEPENDENCIES),
+        normalized(
+            bundle.get("dev-dependencies", {}), bundle_path, KERNEL_ONLY_DEV_DEPENDENCIES, workspace_deps, repo_root
+        ),
         normalized(copy.get("dev-dependencies", {}), copy_path, COPY_ONLY_DEV_DEPENDENCIES),
     )
     return found
+
+
+def _load_workspace_deps(repo_root: Path) -> dict:
+    root_manifest = repo_root / "Cargo.toml"
+    if not root_manifest.is_file():
+        return {}
+    parsed = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
+    workspace = parsed.get("workspace")
+    deps = workspace.get("dependencies") if isinstance(workspace, dict) else None
+    return deps if isinstance(deps, dict) else {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,11 +142,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     bundle_path = args.repo / KERNEL
     copy_path = args.repo / COPY
+    workspace_deps = _load_workspace_deps(args.repo)
     found = differences(
         tomllib.loads(bundle_path.read_text(encoding="utf-8")),
         tomllib.loads(copy_path.read_text(encoding="utf-8")),
         bundle_path,
         copy_path,
+        workspace_deps=workspace_deps,
+        repo_root=args.repo,
     )
     for line in found:
         print(line)
