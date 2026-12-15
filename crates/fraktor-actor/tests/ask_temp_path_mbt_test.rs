@@ -243,9 +243,19 @@ impl Replay {
     let (registered, temp_name_prefix, path_contains_target) = match &self.current_replier {
       | None => (false, String::new(), false),
       | Some(replier) => {
+        let path = replier.path();
+        let resolved = self.spec.system().resolve_actor_ref(&path);
+        let registered = resolved == *replier;
+        let expected_terminated = self.phase == "completed";
+        assert_eq!(
+          replier.is_terminated(),
+          expected_terminated,
+          "temporary reply termination state must match phase {}",
+          self.phase
+        );
         let prefix = temp_name_prefix_of(replier);
-        let contains = replier.path().to_string().contains(&self.target);
-        (!replier.is_terminated(), prefix, contains)
+        let contains = path.to_string().contains(&self.target);
+        (registered, prefix, contains)
       },
     };
     Observation {
@@ -311,34 +321,90 @@ fn ask_temp_path_replays_positive_runs() {
   }
 }
 
+fn assert_mutant_divergence(
+  mutant_name: &str,
+  steps: &[Step],
+  expected_action: &str,
+  expected_model: &Observation,
+  expected_actual: &Observation,
+) {
+  assert!(!steps.is_empty(), "mutant {mutant_name} trace must not be empty");
+  let diff = replay_run(&format!("AskTempPathMutant-{mutant_name}"), steps)
+    .expect_err(&format!("mutant {mutant_name} must diverge from real runtime"));
+  assert_eq!(
+    diff.action, expected_action,
+    "mutant {mutant_name} diverged at unexpected action: got {}, expected {expected_action}",
+    diff.action
+  );
+  assert_eq!(&diff.model, expected_model, "mutant {mutant_name} model observation mismatch");
+  assert_eq!(&diff.actual, expected_actual, "mutant {mutant_name} actual observation mismatch");
+}
+
 #[test]
 fn ask_temp_path_rejects_each_mutant() {
   let ref_traces = load_traces(include_str!("ask_temp_path_ref_uses_selection_prefix_traces.json"));
   let sel_traces = load_traces(include_str!("ask_temp_path_selection_uses_ref_prefix_traces.json"));
   let drop_traces = load_traces(include_str!("ask_temp_path_complete_drops_path_traces.json"));
 
-  let mutants: [(&str, &[Step], &str); 3] = [
-    (
-      "ref_uses_selection_prefix",
-      &ref_traces.bug_ref_uses_selection_prefix_test,
-      "bugAskActorRefWithSelectionPrefix(\"myName\")",
-    ),
-    (
-      "selection_uses_ref_prefix",
-      &sel_traces.bug_selection_uses_ref_prefix_test,
-      "bugAskActorSelectionWithRefPrefix(\"myName\")",
-    ),
-    ("complete_drops_path", &drop_traces.bug_complete_drops_path_test, "bugCompleteDropsPath"),
-  ];
+  let ref_model = Observation {
+    phase: "pending".to_string(),
+    registered: true,
+    ask_kind: "actorRef".to_string(),
+    target: "myName".to_string(),
+    temp_name_prefix: "_user_myName".to_string(),
+    path_contains_target: true,
+    last_path_read_after_complete: false,
+    read_path_has_target: true,
+  };
+  let ref_actual = Observation { temp_name_prefix: "myName".to_string(), ..ref_model.clone() };
+  assert_mutant_divergence(
+    "ref_uses_selection_prefix",
+    &ref_traces.bug_ref_uses_selection_prefix_test,
+    "bugAskActorRefWithSelectionPrefix(\"myName\")",
+    &ref_model,
+    &ref_actual,
+  );
 
-  for (mutant_name, steps, expected_action) in mutants {
-    assert!(!steps.is_empty(), "mutant {mutant_name} trace must not be empty");
-    let diff = replay_run(&format!("AskTempPathMutant-{mutant_name}"), steps)
-      .expect_err(&format!("mutant {mutant_name} must diverge from real runtime"));
-    assert_eq!(
-      diff.action, expected_action,
-      "mutant {mutant_name} diverged at unexpected action: got {}, expected {expected_action}",
-      diff.action
-    );
-  }
+  let sel_model = Observation {
+    phase: "pending".to_string(),
+    registered: true,
+    ask_kind: "actorSelection".to_string(),
+    target: "myName".to_string(),
+    temp_name_prefix: "myName".to_string(),
+    path_contains_target: true,
+    last_path_read_after_complete: false,
+    read_path_has_target: true,
+  };
+  let sel_actual = Observation { temp_name_prefix: "_user_myName".to_string(), ..sel_model.clone() };
+  assert_mutant_divergence(
+    "selection_uses_ref_prefix",
+    &sel_traces.bug_selection_uses_ref_prefix_test,
+    "bugAskActorSelectionWithRefPrefix(\"myName\")",
+    &sel_model,
+    &sel_actual,
+  );
+
+  let drop_model = Observation {
+    phase: "completed".to_string(),
+    registered: false,
+    ask_kind: "actorRef".to_string(),
+    target: "pathPrefix".to_string(),
+    temp_name_prefix: String::new(),
+    path_contains_target: false,
+    last_path_read_after_complete: false,
+    read_path_has_target: false,
+  };
+  let drop_actual = Observation {
+    temp_name_prefix: "pathPrefix".to_string(),
+    path_contains_target: true,
+    read_path_has_target: true,
+    ..drop_model.clone()
+  };
+  assert_mutant_divergence(
+    "complete_drops_path",
+    &drop_traces.bug_complete_drops_path_test,
+    "bugCompleteDropsPath",
+    &drop_model,
+    &drop_actual,
+  );
 }
