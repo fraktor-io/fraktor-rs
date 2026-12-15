@@ -55,7 +55,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let data_access: Arc<dyn CustomerDataAccess> = Arc::new(ValidatingCustomerDataAccess);
   let repository = kit.spawn_named(customer_repository(data_access), "customer-repository");
   let probe = kit.create_test_probe::<UpdateResult>();
-  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let timeout = Duration::from_secs(3);
 
   let customers = [
     Customer { id: "123".to_owned(), version: 1, name: "Alice".to_owned(), address: "Fairy tail road 7".to_owned() },
