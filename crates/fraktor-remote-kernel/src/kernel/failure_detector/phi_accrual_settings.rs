@@ -21,6 +21,10 @@ use core::time::Duration;
 
 use super::FailureDetectorError;
 
+#[cfg(test)]
+#[path = "phi_accrual_settings_test.rs"]
+mod tests;
+
 /// Validated settings for [`super::PhiAccrualFailureDetector`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PhiAccrualSettings {
@@ -45,9 +49,9 @@ impl PhiAccrualSettings {
     }
   }
 
-  /// Sets the suspicion threshold (`must be > 0`).
+  /// Sets the suspicion threshold (`must be > 0`; positive infinity is accepted, matching Pekko).
   pub fn with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError> {
-    if !threshold.is_finite() || threshold <= 0.0 {
+    if threshold.is_nan() || threshold <= 0.0 {
       return Err(FailureDetectorError::NonPositiveThreshold);
     }
     self.threshold = threshold;

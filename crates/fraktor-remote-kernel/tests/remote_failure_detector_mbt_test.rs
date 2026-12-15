@@ -19,7 +19,7 @@
 
 mod support {
   mod remote_mbt;
-  pub(super) use remote_mbt::{call, load, mismatch};
+  pub(super) use remote_mbt::{call, load, mismatch, Mismatch};
 }
 
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -29,7 +29,7 @@ use fraktor_remote_kernel::kernel::failure_detector::{
 };
 use fraktor_remote_port::RemoteClockPort;
 use serde::Deserialize;
-use support::{call, load, mismatch};
+use support::{call, load, mismatch, Mismatch};
 
 const PEER: &str = "peer-1";
 
@@ -162,11 +162,19 @@ fn failure_detector_runs_replay() {
   }
 }
 
-fn assert_mutant(run: &str, fixture: &str, expected_action: &str) {
+fn monitored(oldest: u64, latest: u64, age: u64) -> DetectorState {
+  DetectorState { history: History { oldest, latest }, age, monitoring: true }
+}
+
+fn state(detector: DetectorState, observation: Observation) -> State {
+  State { watcher: WatcherSlice { detector, observation } }
+}
+
+fn assert_mutant(run: &str, fixture: &str, expected: Mismatch<State>) {
   let traces = load::<State>(fixture);
   let mut harness = Harness::new();
   let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must fail replay");
-  assert_eq!(diff.action, expected_action, "{run}");
+  assert_eq!(diff, expected, "{run}");
 }
 
 #[test]
@@ -176,9 +184,54 @@ fn failure_detector_rejects_each_mutant() {
   const THRESH: &str = include_str!("remote_failure_detector_bug_accept_at_threshold_traces.json");
   const MIN_SD: &str = include_str!("remote_failure_detector_bug_ignore_min_deviation_traces.json");
   const PAUSE: &str = include_str!("remote_failure_detector_bug_ignore_acceptable_pause_traces.json");
-  assert_mutant("bugRecordOutageInHistoryTest", OUTAGE, "receiveWith(1, true, true)");
-  assert_mutant("bugEvictNewestSampleTest", EVICT, "receiveWith(1, false, false)");
-  assert_mutant("bugAcceptAtThresholdTest", THRESH, "checkWith(pause, minDeviation, true)");
-  assert_mutant("bugIgnoreMinDeviationTest", MIN_SD, "checkWith(pause, 0, false)");
-  assert_mutant("bugIgnoreAcceptablePauseTest", PAUSE, "checkWith(0, minDeviation, false)");
+  assert_mutant(
+    "bugRecordOutageInHistoryTest",
+    OUTAGE,
+    Mismatch {
+      step: 5,
+      action: "receiveWith(1, true, true)".to_owned(),
+      actual: state(monitored(3, 5, 0), Observation::RecordedHeartbeat(monitored(3, 5, 8))),
+      expected: state(monitored(5, 8, 0), Observation::RecordedHeartbeat(monitored(3, 5, 8))),
+    },
+  );
+  assert_mutant(
+    "bugEvictNewestSampleTest",
+    EVICT,
+    Mismatch {
+      step: 5,
+      action: "receiveWith(1, false, false)".to_owned(),
+      actual: state(monitored(5, 4, 0), Observation::RecordedHeartbeat(monitored(3, 5, 4))),
+      expected: state(monitored(3, 4, 0), Observation::RecordedHeartbeat(monitored(3, 5, 4))),
+    },
+  );
+  assert_mutant(
+    "bugAcceptAtThresholdTest",
+    THRESH,
+    Mismatch {
+      step: 5,
+      action: "checkWith(pause, minDeviation, true)".to_owned(),
+      actual: state(monitored(3, 5, 8), Observation::CheckedAvailability(false)),
+      expected: state(monitored(3, 5, 8), Observation::CheckedAvailability(true)),
+    },
+  );
+  assert_mutant(
+    "bugIgnoreMinDeviationTest",
+    MIN_SD,
+    Mismatch {
+      step: 9,
+      action: "checkWith(pause, 0, false)".to_owned(),
+      actual: state(monitored(4, 4, 7), Observation::CheckedAvailability(true)),
+      expected: state(monitored(4, 4, 7), Observation::CheckedAvailability(false)),
+    },
+  );
+  assert_mutant(
+    "bugIgnoreAcceptablePauseTest",
+    PAUSE,
+    Mismatch {
+      step: 5,
+      action: "checkWith(0, minDeviation, false)".to_owned(),
+      actual: state(monitored(3, 5, 7), Observation::CheckedAvailability(true)),
+      expected: state(monitored(3, 5, 7), Observation::CheckedAvailability(false)),
+    },
+  );
 }

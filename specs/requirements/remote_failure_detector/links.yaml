@@ -30,11 +30,9 @@ scenarios:
     - advance
     - checkAvailability
     - expectedFirstHeartbeat
-    mbt_replays:
-    - mbt-replays/remote-failure-detector.json
-    rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
-    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::use_max_sample_size_heartbeats
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: Deferred to Stage 3B (RemoteWatcher) via GAP-RFD-001; firstResponseGraceAndSyntheticHeartbeatTest requires first-response grace timer and synthetic heartbeat wiring.
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:111-118
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:132-166
@@ -51,12 +49,9 @@ scenarios:
     - sendHeartbeat
     - advance
     - checkAvailability
-    mbt_replays:
-    - mbt-replays/remote-failure-detector.json
-    rust_tests:
-    - crates/fraktor-remote-kernel/tests/remote_failure_detector_mbt_test.rs::failure_detector_runs_replay
-    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::accept_some_configured_missing_heartbeats
-    - crates/fraktor-remote-kernel/tests/accrual_failure_detector_spec.rs::fail_after_configured_acceptable_missing_heartbeats
+    mbt_replays: []
+    rust_tests: []
+    mbt_excluded_reason: Deferred to Stage 3B (RemoteWatcher) via GAP-RFD-001; inFlightDoesNotResetElapsedTest requires RemoteWatcher in-flight heartbeat tracking.
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:136-140
     - remote/src/main/scala/org/apache/pekko/remote/PhiAccrualFailureDetector.scala:188-226
