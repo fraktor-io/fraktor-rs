@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Actor runtime bundle for fraktor-rs with optional std and Tokio adaptors"
+keywords = ["actor", "actors", "concurrency", "pekko", "fraktor"]
+categories = ["concurrency", "asynchronous", "no-std"]
 publish = false
 autotests = false
 exclude = ["**/*.qnt"]
@@ -27,10 +34,10 @@ tracing = ["std", "dep:tracing-core"]
 test-support = ["fraktor-actor-kernel/test-support"]
 
 [dependencies]
-fraktor-actor-adaptor-std = { path = "../fraktor-actor-adaptor-std", optional = true }
-fraktor-actor-adaptor-tokio = { path = "../fraktor-actor-adaptor-tokio", optional = true }
-fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-adaptor-std = { workspace = true, optional = true }
+fraktor-actor-adaptor-tokio = { workspace = true, optional = true }
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 # 0.1.36 is the first release with `FieldSet::value_set_all`, which takes the
 # values of a field set whose length is known only at run time (#1219).

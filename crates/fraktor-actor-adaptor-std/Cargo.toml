@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Standard library execution host and port adaptors for fraktor-rs actors"
+keywords = ["actor", "concurrency", "adaptor", "std", "fraktor"]
+categories = ["concurrency", "asynchronous"]
 publish = false
 exclude = ["**/*.qnt"]
 
@@ -13,7 +20,7 @@ workspace = true
 [dependencies]
 # Local time zone offsets for log timestamps (Pekko `Helpers.timestamp`, #304).
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-fraktor-actor-port = { path = "../fraktor-actor-port" }
+fraktor-actor-port = { workspace = true }
 getrandom = "0.3"
 
 [dev-dependencies]

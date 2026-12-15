@@ -145,14 +145,15 @@ class CopiedRepository(unittest.TestCase):
     def test_a_test_host_next_to_a_bundle_inherited_from_the_workspace_fails(self):
         root = self.root / "Cargo.toml"
         text = root.read_text(encoding="utf-8")
-        root.write_text(
-            text.replace(
-                "[workspace]\n",
-                '[workspace.dependencies]\nfraktor-actor = { path = "crates/fraktor-actor" }\n\n[workspace]\n',
-                1,
-            ),
-            encoding="utf-8",
-        )
+        if "[workspace.dependencies]\n" not in text:
+            root.write_text(
+                text.replace(
+                    "[workspace]\n",
+                    '[workspace.dependencies]\nfraktor-actor = { path = "crates/fraktor-actor" }\n\n[workspace]\n',
+                    1,
+                ),
+                encoding="utf-8",
+            )
         self.write(
             "crates/fraktor-actor-inherits/Cargo.toml",
             """\

@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-actor-typed"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Typed actor layer for fraktor-rs with compile-time message protocols"
+keywords = ["actor", "typed", "no-std", "concurrency", "fraktor"]
+categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
@@ -16,10 +23,10 @@ workspace = true
 # that need a test kit live in fraktor-testkit-typed, so no dev-dependency
 # reaches back to a test kit, the bundle or an adaptor.
 [dependencies]
-fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
-fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
-fraktor-actor-port = { path = "../fraktor-actor-port" }
-fraktor-actor-typed-domain = { path = "../fraktor-actor-typed-domain" }
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-port = { workspace = true }
+fraktor-actor-typed-domain = { workspace = true }
 # The lock of the stash buffer and the lazily read path of an erased
 # reference, the version and the features the kernel uses.
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "once"] }
