@@ -400,7 +400,10 @@ impl Harness {
     let before = self.observed_work();
     let stepped = self.mailbox.step();
     let spent = (self.observed_work() - before) as u32;
-    self.wake_scheduled = false;
+    // The cancel hook posts its own wake behind the first Resume. If its callback
+    // did not run, that wake precedes the next Resume and has no budget to spend.
+    self.wake_scheduled =
+      reset_budget && self.bnd.is_downstream_cancelled() && self.m.cancel_callbacks.load(SeqCst) == 0;
     if stepped && (reset_budget || !self.resume_pending) {
       self.current_limit = SYNC_LIMIT.saturating_sub(spent);
       self.resume_pending = self.mailbox.pending();
@@ -694,6 +697,24 @@ fn actor_graph_interpreter_driver_rejects_stale_cancelled_pull_mutant() {
   assert_eq!(diff.actual.current_limit, 0);
   assert_eq!(diff.actual.driver_state, "Stopped");
   assert_eq!(diff.actual.post_stop_count, 1);
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_dropped_cancel_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_dropped_cancel_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["cancelBehindSourceTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!((diff.step, diff.action), (8, Action::HandleResume));
+  assert_eq!((diff.actual.resume_pending, diff.expected.resume_pending), (true, false));
+  assert_eq!((diff.actual.async_pending, diff.actual.pending_events, diff.actual.current_limit), (0, 0, 0));
+  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 0);
+  assert_eq!(h.m.cancel_events.load(SeqCst), 0);
+  let wake = h.apply(Action::DeliverAsyncWake);
+  assert!(wake.resume_pending && h.mailbox.pending());
+  assert_eq!(wake.current_limit, 0);
+  assert_eq!(h.apply(Action::HandleResume).driver_state, "Stopped");
+  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 1);
+  assert_eq!(h.m.cancel_events.load(SeqCst), 1);
 }
 
 #[test]

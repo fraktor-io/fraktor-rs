@@ -243,19 +243,27 @@ module actor_graph_interpreter_driver {
     starvedDueTimer' = (resumeFireTimers and timerDue and not(fires)),
   }
 
+  // This graph has one downstream cancellation. Its callback stays queued until the
+  // connection closes and the driver stops. Source callbacks are counted separately.
+  val cancelQueued = driverState == "Running" and boundaryCancelled and shortCircuit == 0
+
   // A Resume turn without a backlog restarts the budget and drives the shells, firing due timers
   // only on a timer turn, and charges per event like the other turns (#355).
   action resumeShells = {
     val res = driveTurn(SYNC_LIMIT, resumeFireTimers, timerDue, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires)
+    // An earlier source callback and the outstanding pull can spend the whole turn.
+    // The wake posted by the cancel hook is ahead of the next self-sent Resume.
+    val cancelWake = cancelQueued and asyncPending > 0 and pendingEvents > 0 and not(res.timerFired)
+    val again = res.resumePending or cancelWake
     all {
       resumeTimers(res.timerFired), shortCircuit' = shortCircuit,
-      wakeScheduled' = false,
+      wakeScheduled' = cancelWake,
       asyncPending' = res.aPending,
       boundaryDemand' = res.bDemand,
       currentLimit' = res.rem,
       pendingEvents' = res.pEvents,
-      resumePending' = res.resumePending,
-      resumeFireTimers' = if (res.resumePending) not(resumeFireTimers) else true,
+      resumePending' = again,
+      resumeFireTimers' = if (again) not(resumeFireTimers) else true,
       deliveredCount' = res.delivered,
     }
   }
@@ -277,10 +285,11 @@ module actor_graph_interpreter_driver {
 
   // In the replay graph, the boundary hook runs as AsyncInput (ActorGraphInterpreter.scala:633-644).
   // Native Cancel is a SimpleBoundaryEvent (:73-78,350-355) and has no such callback cost.
-  // Cancel reuses the queued connection (GraphInterpreter.scala:920-934,651-673).
+  // Cancel reuses a queued pull or enqueues one event if the pull already ran
+  // (GraphInterpreter.scala:920-934,651-673). Both paths cost one callback and one event.
   action resumeCancellation = all {
     driverState' = "Stopped", postStopCount' = postStopCount + 1,
-    currentLimit' = SYNC_LIMIT - 1 - pendingEvents, pendingEvents' = 0,
+    currentLimit' = SYNC_LIMIT - 2, pendingEvents' = 0,
     asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     timerFires' = timerFires, boundaryDemand' = 0, deliveredCount' = deliveredCount,
     resumePending' = false, shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = starvedDueTimer,
@@ -289,7 +298,7 @@ module actor_graph_interpreter_driver {
   action handleResume = all {
     driverState == "Running", resumePending,
     boundaryCancelled' = boundaryCancelled, aborted' = aborted, lastAction' = "handleResume",
-    if (boundaryCancelled and pendingEvents > 0 and asyncPending == 0 and not(resumeFireTimers and timerDue))
+    if (cancelQueued and asyncPending == 0 and not(resumeFireTimers and timerDue))
       resumeCancellation
     else all {
       driverState' = driverState, postStopCount' = postStopCount,
