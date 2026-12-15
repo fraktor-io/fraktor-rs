@@ -109,6 +109,8 @@ struct Step {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Traces {
+  // The timeout waiter exists only with `blocking-api`.
+  #[cfg(feature = "blocking-api")]
   #[serde(default)]
   exit_process_on_phase_timeout_test: Vec<Step>,
   exit_process_waits_without_wait_clock_test: Vec<Step>,
@@ -225,6 +227,7 @@ fn timeout_exit_replays_with_and_without_a_wait_clock() {
   let _replays = REPLAYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let traces: Traces =
     itf::from_str(include_str!("../../fraktor-actor/tests/coordinated_shutdown_system_traces.json")).unwrap();
+  #[cfg(feature = "blocking-api")]
   replay(&traces.exit_process_on_phase_timeout_test).unwrap();
   replay(&traces.exit_process_waits_without_wait_clock_test).unwrap();
 }
