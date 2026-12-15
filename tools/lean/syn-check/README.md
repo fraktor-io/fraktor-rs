@@ -64,19 +64,23 @@ Lean の実行は `tools/lean/scripts/build.sh` から流す（#1697、#632）�
 
 `build.sh` 経由で `lake serve` を起動すると、言語サーバーが終了するまでロックを持ち続け、ほかの Lean の実行は待つ。エディタ利用に支障が出た場合は、必要な例外をその時点で検討する。[#1724 の裁定](https://github.com/fraktor-io/fraktor-rs/issues/1724#issuecomment-7608115795)
 
-手元でファイルを検査するには、エディタで保存してから下の `scripts/build.sh lake lean <ファイル>` を端末で実行する。`lake lean` は必要な import をビルドしてから指定したファイルを検査する。
-
 依存パッケージだけをビルドするときも、リポジトリのルートから `tools/lean/scripts/build.sh lake build +Aeneas` のように正規の入口を使う。入口を通せば、依存側のビルドもロックの中で動く。
+
+手元で流すのは次の再生成だけにする。
 
 ```sh
 scripts/build.sh run bash syn-check/extract.sh                        # judge を Lean に訳す（syn-check/.extract/Judge.lean）
 cp syn-check/.extract/Judge.lean syn-check/SynCheck/Judge.lean        # 訳し直したときだけ
-scripts/build.sh lake build SynCheck                                  # 証明を確かめる
-scripts/build.sh lake lean syn-check/Axioms.lean                      # 使う公理（ファイル1つでもロックを取る）
-scripts/build.sh run python3 syn-check/mutants.py                     # 壊したエンジンが落ちること
 ```
 
-`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通って列に並ぶ。
+証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。次のブロックはその参考で、手元では流さない。
+
+```sh
+scripts/build.sh lake build SynCheck                                  # 証明を確かめる
+scripts/build.sh lake lean syn-check/Axioms.lean                      # 使う公理
+```
+
+`mutants.py` は壊したエンジンが落ちることを確かめたいときだけ流す（`scripts/build.sh run python3 syn-check/mutants.py`）。`extract.sh` と `mutants.py` は直接流しても、自分で `build.sh` を通ってロックを取る。
 
 ## 結果を変えないこと
 

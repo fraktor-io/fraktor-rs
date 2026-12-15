@@ -34,9 +34,11 @@ holds_lock() {
 # Takes the lock on argv[1], runs argv[2:] as a child in a process group of its own, and holds the
 # lock until the child ends. The child does not inherit the locked descriptor, so a process it
 # leaves behind does not keep the lock. Ctrl-C, SIGTERM and SIGHUP go to the whole group, so
-# Charon, Aeneas or lake under a wrapper script stop with it instead of outliving the lock.
+# Charon, Aeneas or lake under a wrapper script stop with it instead of outliving the lock. After
+# such a signal the lock is held until the whole group has stopped, and a group still running
+# after 30 seconds is killed. A run that ends on its own may leave idle processes behind.
 take_lock='
-import fcntl, os, signal, subprocess, sys
+import fcntl, os, signal, subprocess, sys, time
 path, argv = sys.argv[1], sys.argv[2:]
 fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
 try:
@@ -45,7 +47,9 @@ except BlockingIOError:
     print(f"build.sh: another Lean run holds {path}; waiting for it to finish", file=sys.stderr, flush=True)
     fcntl.flock(fd, fcntl.LOCK_EX)
 child = subprocess.Popen(argv, preexec_fn=os.setpgrp)
+cancelled = []
 def forward(number, frame):
+    cancelled.append(number)
     try:
         os.killpg(child.pid, number)
     except ProcessLookupError:
@@ -53,6 +57,17 @@ def forward(number, frame):
 for passed in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(passed, forward)
 code = child.wait()
+def group_running():
+    try:
+        os.killpg(child.pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+deadline = time.monotonic() + 30
+while cancelled and group_running():
+    if time.monotonic() > deadline:
+        forward(signal.SIGKILL, None)
+    time.sleep(0.1)
 sys.exit(code if code >= 0 else 128 - code)
 '
 

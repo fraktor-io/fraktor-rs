@@ -15,10 +15,16 @@
 
 ## 実行
 
-手元で流すのは抽出の再生成だけにする。`lake build` と公理の確認は Draft の PR の CI で流す（#632）。`mutants.py` は負の対照を確かめたいときだけ流す。下のコマンドはどれも `tools/lean/scripts/build.sh` のロックの中で動く。
+手元で流すのは抽出の再生成だけにする（#632）。証明と公理の確認は Draft の PR の CI（`lean-verify.yml`）が流す。下の 1 つ目のブロックはその参考で、手元では流さない。
 
 ```sh
+# CI が流す（参考。手元では流さない）
 tools/lean/scripts/build.sh lake build FsmTransition
 tools/lean/scripts/build.sh lake env lean FsmTransition/Axioms.lean
+```
+
+`mutants.py` は負の対照を確かめたいときだけ流す。`tools/lean/scripts/build.sh` のロックの中で動く。
+
+```sh
 tools/lean/scripts/build.sh run python3 tools/lean/FsmTransition/mutants.py
 ```

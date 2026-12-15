@@ -65,9 +65,18 @@ class BuildScriptTest(unittest.TestCase):
 
     def spawn(self, command, **kwargs):
         process = subprocess.Popen(command, text=True, **kwargs)
-        self.addCleanup(process.communicate)
-        self.addCleanup(process.kill)
+        self.addCleanup(self.stop, process)
         return process
+
+    @staticmethod
+    def stop(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        process.communicate()
 
     def until(self, condition, message):
         deadline = time.monotonic() + 30
@@ -128,6 +137,7 @@ class BuildScriptTest(unittest.TestCase):
             f'while [ ! -e "{release}" ]; do sleep 0.05; done\necho "end $1" >> "{self.log}"\n',
         )
         first = self.spawn(self.command("run", "blocking", "1"), env=self.environ())
+        self.addCleanup(release.touch)
         self.until(lambda: self.calls() == ["start 1"], "the first run never started its command")
         waiting = self.root / "second.err"
         with waiting.open("w") as err:
@@ -158,6 +168,19 @@ class BuildScriptTest(unittest.TestCase):
         run.send_signal(signal.SIGTERM)
         run.wait(timeout=30)
         self.until(lambda: not alive(inner), "the inner process outlived the run")
+
+    def test_a_cancelled_run_keeps_the_lock_until_its_workers_stop(self):
+        started = self.root / "worker.started"
+        self.fake(
+            "slow-worker",
+            f"#!/bin/sh\ntrap 'sleep 1; echo stopped >> \"{self.log}\"; exit 0' TERM\n"
+            f'touch "{started}"\nwhile :; do sleep 0.1; done\n',
+        )
+        run = self.spawn(self.command("run", "sh", "-c", "slow-worker & wait"), env=self.environ())
+        self.until(started.exists, "the worker never started")
+        run.send_signal(signal.SIGTERM)
+        run.wait(timeout=30)
+        self.assertEqual(self.calls(), ["stopped"], "the run released the lock before its worker stopped")
 
     def test_a_nested_entry_does_not_wait_for_itself(self):
         script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"
