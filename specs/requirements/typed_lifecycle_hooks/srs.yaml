@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_lifecycle_hooks
+domain_code: TLH
+requirements:
+- id: SRS-TLH-000
+  parent: null
+  title: typed アクターの終わり方と MDC
+  description: ActorSystem の close、PoisonPill、停止時のコールバック、with_mdc の MDC の範囲を確かめる。
+  status: reverse-draft
+- id: SRS-TLH-001
+  parent: SRS-TLH-000
+  title: close は終了を待つ
+  description: close は別のディスパッチャのアクターも含めてシステムが終わってから戻り、期限までに終わらなければ誤りを返す。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/ActorSystem.scala:150-168
+- id: SRS-TLH-002
+  parent: SRS-TLH-000
+  title: PoisonPill はシグナルとして届く
+  description: PoisonPill はプロトコルの型によらずシグナルとして PoisonPillInterceptor に届き、アクターを止める。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:117-118
+- id: SRS-TLH-003
+  parent: SRS-TLH-000
+  title: 停止時のコールバック
+  description: stopped のコールバックは直前の振る舞いの PostStop が正常に終わった後に一度だけ走る。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/Behavior.scala:309-312
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:346-365
+- id: SRS-TLH-004
+  parent: SRS-TLH-000
+  title: with_mdc の MDC の範囲
+  description: 外側の with_mdc が勝ち、MDC は処理が正常に終わっても失敗しても消える。
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/WithMdcBehaviorInterceptor.scala:51-105

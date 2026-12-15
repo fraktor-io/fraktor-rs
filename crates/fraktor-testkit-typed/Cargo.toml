@@ -93,8 +93,16 @@ name = "typed_behavior_interceptor_mbt_test"
 path = "tests/typed_behavior_interceptor_mbt_test.rs"
 
 [[test]]
+name = "typed_actor_system_close_mbt_test"
+path = "tests/typed_actor_system_close_mbt_test.rs"
+
+[[test]]
 name = "typed_behavior_lifecycle_mbt_test"
 path = "tests/typed_behavior_lifecycle_mbt_test.rs"
+
+[[test]]
+name = "typed_stop_and_mdc_mbt_test"
+path = "tests/typed_stop_and_mdc_mbt_test.rs"
 
 [[test]]
 name = "typed_children_sweep_mbt_test"
