@@ -122,7 +122,10 @@ struct Replay {
   system: ActorSystem<()>,
   counters: Arc<Counters>,
   release: Sender<()>,
-  limit: Duration,
+  // A `close` that returns after this has waited for the blocked child: half
+  // of how long the child blocks, far past the limit, so a scheduler stall
+  // after a timely timeout cannot reach it.
+  over_limit_after: Duration,
   hook: Option<ClassicActorRef>,
   over_limit: bool,
   close_result: &'static str,
@@ -137,9 +140,9 @@ impl Replay {
       blocking: AtomicBool::new(false),
       released: Mutex::new(released),
     });
-    // Longer than any limit the replay sets, so a `close` that waits for the
-    // blocked child returns past its limit.
-    let blocked_for = TestKitSettings::new().dilated(Duration::from_secs(3));
+    // Far longer than any limit the replay sets, so a `close` that waits for
+    // the blocked child returns past its limit.
+    let blocked_for = TestKitSettings::new().dilated(Duration::from_secs(10));
     let executors =
       ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
     let limit = TestKitSettings::new().dilated(Duration::from_millis(300));
@@ -164,7 +167,15 @@ impl Replay {
       Behaviors::same()
     });
     let system = ActorSystem::with_setup(guardian, "TypedActorSystemCloseMbt", Arc::new(ChannelBoundary::new()), setup);
-    Self { system, counters, release, limit, hook: None, over_limit: false, close_result: "none" }
+    Self {
+      system,
+      counters,
+      release,
+      over_limit_after: blocked_for / 2,
+      hook: None,
+      over_limit: false,
+      close_result: "none",
+    }
   }
 
   fn observe(&self) -> Observed {
@@ -223,9 +234,7 @@ impl Replay {
       | "close" => {
         let started = Instant::now();
         self.close_result = if self.system.close().is_ok() { "ok" } else { "timedOut" };
-        // Past the limit by a wide margin: the blocked child keeps a `close`
-        // that waits for it three times as long as the limit.
-        self.over_limit = started.elapsed() > self.limit * 3;
+        self.over_limit = started.elapsed() > self.over_limit_after;
       },
       | other => panic!("unmapped Quint action {other}"),
     }

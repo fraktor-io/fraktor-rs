@@ -310,10 +310,17 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// `whenTerminated`. The wait drives the system itself, one message at a
   /// time, until the end is complete, the stops of actors on other
   /// dispatchers included, or the limit passes, as the kernel's
-  /// `ActorSystem::close` does; no step of it outlives the limit. The limit
-  /// is read from the `CoordinatedShutdownSettings` of the system's setup,
-  /// 60 seconds by default. Once it returns `Ok`,
-  /// [`when_terminated`](Self::when_terminated) has completed.
+  /// `ActorSystem::close` does. As in the original, the limit starts once
+  /// `terminate()` has returned. It is read from the
+  /// `CoordinatedShutdownSettings` of the system's setup, 60 seconds by
+  /// default. Once it returns `Ok`, [`when_terminated`](Self::when_terminated)
+  /// has completed.
+  ///
+  /// The limit is checked between steps. An actor whose dispatcher runs its
+  /// tasks on the calling thread, such as one of a boundary without a
+  /// dispatcher executor, runs its `PostStop` on the caller of `close`, so a
+  /// `PostStop` that blocks there holds `close` past the limit
+  /// (`docs/pekko-differences/583-typed-close-no-blocking.yaml`).
   ///
   /// Only with the `blocking-api` feature: a host that cannot block the
   /// caller has no `close`, and its caller drives the system after
