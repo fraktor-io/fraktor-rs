@@ -3355,7 +3355,7 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
         steps = job.get("steps") or []
         for step in steps:
             uses = str(step.get("uses", ""))
-            if uses.startswith("actions/checkout"):
+            if uses.lower().startswith("actions/checkout"):
                 errors.append(f"{name}: checks out code on pull_request_target")
             if "run" in step:
                 errors.append(f"{name}: runs a shell step on pull_request_target")
@@ -3441,9 +3441,10 @@ class LabelerWorkflowSafety(unittest.TestCase):
         self.assertIn(f"{LABELER_PIN} # v7.0.0", self.text)
 
     def test_a_checkout_step_does_not_pass(self):
-        checkout = {"uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"}
-        errors = self.mutated(lambda _, job: job["steps"].insert(0, checkout))
-        self.assertEqual(errors, ["label: checks out code on pull_request_target"])
+        for uses in ("actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Actions/Checkout@v4"):
+            with self.subTest(uses=uses):
+                errors = self.mutated(lambda _, job: job["steps"].insert(0, {"uses": uses}))
+                self.assertIn("label: checks out code on pull_request_target", errors)
 
     def test_sync_labels_true_or_unset_does_not_pass(self):
         expected = ["label: sync-labels is not false, so manual labels can be removed"]

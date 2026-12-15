@@ -307,7 +307,11 @@ jobs:
                 self.assertEqual(rules(wf), [])
 
     def test_a_checkout_on_pull_request_target_does_not_pass(self):
-        for uses in ("actions/checkout@v4", "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"):
+        for uses in (
+            "actions/checkout@v4",
+            "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+            "Actions/Checkout@v4",
+        ):
             with self.subTest(uses=uses):
                 self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), ["pull-request-target-checkout"])
 

@@ -127,7 +127,7 @@ def pull_request_target_checkout_violations(path: str, workflow: dict) -> list[V
         )
         for name, job in (workflow.get("jobs") or {}).items()
         for step in (job or {}).get("steps") or []
-        if str((step or {}).get("uses", "")).startswith("actions/checkout@")
+        if str((step or {}).get("uses", "")).lower().startswith("actions/checkout@")
     ]
 
 
