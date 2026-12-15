@@ -26,8 +26,11 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext, ClassicActorSystemProvider,
-    Props,
+    actor_ref::ActorRef as ClassicActorRef,
+    dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout},
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, ClassicActorSystemProvider, Props,
   },
   message::Message,
   timing::timeout::Timeout,
@@ -103,11 +106,22 @@ fn run_source<S: SourceStage<Mat = ActorRef<String>>>(
     thread::sleep(dilated(Duration::from_millis(2)));
   }
 }
-fn with_kit(name: &str, f: impl FnOnce(&mut ActorTestKit, &StreamSupervisor)) {
-  let mut kit = ActorTestKit::new(name);
+fn with_kit_setup(name: &str, setup: ActorSystemSetup, f: impl FnOnce(&mut ActorTestKit, &StreamSupervisor)) {
+  let mut kit = ActorTestKit::with_setup(name, setup);
   let sup = StreamSupervisor::start(kit.system().classic_system()).expect("sup");
   f(&mut kit, &sup);
   kit.shutdown_test_kit();
+}
+fn with_kit(name: &str, f: impl FnOnce(&mut ActorTestKit, &StreamSupervisor)) {
+  with_kit_setup(name, ActorSystemSetup::empty(), f);
+}
+fn bounded_default_mailbox() -> ActorSystemSetup {
+  let mut settings = DispatchSettings::new();
+  settings.define_mailbox(
+    "pekko.actor.default-mailbox",
+    MailboxDefinition::bounded(1, 0).with_push_timeout(PushTimeout::ZERO),
+  );
+  ActorSystemSetup::empty().with_setup(settings)
 }
 fn acking_pilot(kit: &mut ActorTestKit, p_ref: ActorRef<AckProto>) -> ActorRef<AckProto> {
   kit.spawn(Behaviors::receive_message(move |msg: AckProto| {
@@ -403,5 +417,18 @@ fn actor_sink_with_backpressure_delivers_message_typed_protocol() {
     assert!(matches!(&protocol(await_received(sup, &mut i, &rec, 2))[1], AckProto::Msg(_, x) if x == "Dabu!"));
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
     assert_eq!(protocol(await_received(sup, &mut i, &rec, 3))[2], AckProto::Complete);
+  });
+}
+#[test]
+fn actor_sink_delivery_actor_stops_under_bounded_default_mailbox() {
+  with_kit_setup("DeliveryBoundedDefaultMailbox", bounded_default_mailbox(), |kit, sup| {
+    let probe = kit.create_test_probe::<String>();
+    let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
+    let mut i = start_sink(sup, &sink);
+    let delivery = live_delivery_actor(kit, sup);
+    i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+    i.execute(LIMIT);
+    await_stopped(sup, &mut i, &delivery);
+    assert_eq!(probe.expect_message_within(dilated(Duration::from_secs(3)), "DONE".into()), "DONE");
   });
 }
