@@ -96,6 +96,9 @@ env:
   FRAKTOR_TEST_TIME_FACTOR: "3"
   MBT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || inputs.syn-check-base }}
 
+# Every job states its own token scopes (#641); none writes.
+permissions: {}
+
 jobs:
   check:
     # A pull_request that changes only Markdown runs docs-check instead
@@ -120,6 +123,10 @@ jobs:
     # more than half of it, before the job outgrows it again. Keep
     # CHECK_TIMEOUT_MINUTES equal to timeout-minutes.
     timeout-minutes: 54
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     env:
       CHECK_TIMEOUT_MINUTES: 54
       # Keep one test profile across Cargo steps and include its debug level in the rust-cache key.
@@ -415,6 +422,8 @@ jobs:
     # About 3x the slowest fast gates step seen in check (539 s in run
     # 49062708541) with its setup; the bound stops a runaway (#221).
     timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       # Some python tests start cargo and check:aislop runs cargo clippy; the
       # same test profile as check keeps their builds and cache key as before.
@@ -548,6 +557,8 @@ jobs:
             && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
       specs: ${{ steps.choose.outputs.specs }}
@@ -585,6 +596,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.quint-parts.outputs.matrix) }}
     timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
     outputs:
       ran: ${{ steps.ran.outputs.ran }}
     steps:
@@ -680,6 +693,8 @@ jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       no-std-reentry: ${{ steps.select.outputs.no-std-reentry }}
       kernel-no-std: ${{ steps.select.outputs.kernel-no-std }}
@@ -731,6 +746,10 @@ jobs:
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.pr-ci-jobs.outputs.docs-only == 'true' || github.event_name == 'workflow_dispatch' && inputs.jobs == 'docs-check') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     outputs:
       last-step-result: ${{ steps.fast_gates.outcome }}
     steps:
@@ -810,6 +829,8 @@ jobs:
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
@@ -853,6 +874,8 @@ jobs:
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
@@ -895,6 +918,8 @@ jobs:
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_LINKER: arm-linux-gnueabi-gcc
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER: qemu-arm -L /usr/arm-linux-gnueabi
@@ -958,6 +983,8 @@ jobs:
     # (run 47854422843), under half of it. With the aarch64-apple-darwin link
     # of #1974 a run with no cache took 7.3 minutes (run 47863488729), 43%.
     timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 17 || 5 }}
+    permissions:
+      contents: read
     steps:
       # The scenarios run build scripts; none of them needs the token.
       - uses: actions/checkout@v6
@@ -1002,6 +1029,8 @@ jobs:
     # The first three runs, one of them with a cold cache, took at most 1.1
     # minutes; 5 minutes is a floor (#221).
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       # The link runs build scripts; none of them needs the token.
       - uses: actions/checkout@v6
@@ -1028,6 +1057,8 @@ jobs:
             && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       RUSTFLAGS: -C instrument-coverage
       CARGO_TARGET_DIR: target/fsm-timer-scan-coverage
@@ -1065,6 +1096,8 @@ jobs:
             || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       RUSTFLAGS: -C instrument-coverage
       CARGO_TARGET_DIR: target/condition-one-coverage
@@ -1097,6 +1130,8 @@ jobs:
     # cleanup after the last step, which took up to 4.5 minutes on
     # 2026-12-04 and cancelled five runs (#933).
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
@@ -1172,6 +1207,10 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'bug-pr-mbt' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v6
         with:
