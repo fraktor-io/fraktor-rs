@@ -24,7 +24,10 @@ mod support {
   pub(super) use stream_mbt::{load, mismatch};
 }
 
-use std::sync::{Arc, Mutex};
+use std::{
+  iter::from_fn,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -43,6 +46,8 @@ enum Action {
   All,
   SingleSourcePull,
   IteratorPull,
+  UnknownIteratorPull,
+  ObserveIteratorEnd,
   FailedSourcePreStart,
 }
 
@@ -87,6 +92,13 @@ fn driver(run: &str) -> impl FnMut(Action) -> Snapshot {
   let (source, input): (_, &[i32]) = match run {
     | "singleAndIteratorSourceTest" => (RecoverSource::single(11), &[11]),
     | "iteratorExhaustionTest" => (RecoverSource::from_iterator(|| [11, 23].into_iter()), &[11, 23]),
+    | "unknownIteratorBoundTest" => {
+      let source = RecoverSource::from_iterator(|| {
+        let mut values = [11, 23].into_iter();
+        from_fn(move || values.next())
+      });
+      (source, &[11, 23])
+    },
     | "failedSourceEmitsErrorImmediatelyTest" => (RecoverSource::failed(failure.clone()), &[]),
     | _ => panic!("unknown run {run}"),
   };
@@ -105,7 +117,7 @@ fn driver(run: &str) -> impl FnMut(Action) -> Snapshot {
         }
       },
       | Action::FailedSourcePreStart => graph.init(),
-      | Action::SingleSourcePull | Action::IteratorPull => {
+      | Action::SingleSourcePull | Action::IteratorPull | Action::UnknownIteratorPull | Action::ObserveIteratorEnd => {
         graph.with_stage_context(1, |cx| cx.pull(InletId::new(0))).unwrap().unwrap();
       },
     }
@@ -130,8 +142,13 @@ fn driver(run: &str) -> impl FnMut(Action) -> Snapshot {
 #[test]
 fn basic_sources_replay() {
   let runs = load(include_str!("basic_sources_sinks_traces.json"));
-  assert_eq!(runs.len(), 3);
-  for run in ["singleAndIteratorSourceTest", "iteratorExhaustionTest", "failedSourceEmitsErrorImmediatelyTest"] {
+  assert_eq!(runs.len(), 4);
+  for run in [
+    "singleAndIteratorSourceTest",
+    "iteratorExhaustionTest",
+    "unknownIteratorBoundTest",
+    "failedSourceEmitsErrorImmediatelyTest",
+  ] {
     let rows = &runs[run];
     assert_eq!(mismatch(rows, driver(run)), None, "{run}");
   }
@@ -163,4 +180,14 @@ fn rejects_delayed_completion() {
   assert_eq!((diff.step, diff.action), (2, Action::IteratorPull));
   assert_eq!(diff.actual, Snapshot { phase: 1, emitted_count: 2, iter_remaining: 0 });
   assert_eq!(diff.expected, Snapshot { phase: 0, ..diff.actual });
+}
+
+#[test]
+fn rejects_premature_completion() {
+  let runs = load(include_str!("basic_sources_sinks_premature_completion_traces.json"));
+  let run = "unknownIteratorBoundTest";
+  let diff = mismatch(&runs[run], driver(run)).expect("an unknown bound cannot establish exhaustion");
+  assert_eq!((diff.step, diff.action), (2, Action::UnknownIteratorPull));
+  assert_eq!(diff.actual, Snapshot { phase: 0, emitted_count: 2, iter_remaining: 0 });
+  assert_eq!(diff.expected, Snapshot { phase: 1, ..diff.actual });
 }

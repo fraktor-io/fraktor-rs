@@ -1,4 +1,3 @@
-import HeavyQueueGuard
 import StreamIteratorCompletion
 
 #print axioms StreamIteratorCompletion.complete_on_last_push

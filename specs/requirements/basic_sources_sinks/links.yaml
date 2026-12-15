@@ -32,15 +32,19 @@ scenarios:
     quint_runs:
     - singleAndIteratorSourceTest
     - iteratorExhaustionTest
+    - unknownIteratorBoundTest
     - failedSourceEmitsErrorImmediatelyTest
     quint_invariants:
     - singleEmitsAtMostOne
     - iteratorBoundedBySource
     - iteratorCompletesOnLastPush
+    - unknownBoundAwaitsDemand
     - failedSourceNeverEmits
     quint_actions:
     - singleSourcePull
     - iteratorPull
+    - unknownIteratorPull
+    - observeIteratorEnd
     - failedSourcePreStart
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:

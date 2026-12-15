@@ -1,9 +1,9 @@
-import HeavyQueueGuard
 import StreamIteratorCompletion.Generated
 
 /- crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
-   iteratorPull and iteratorCompletesOnLastPush. Split the remaining upper bound
-   after a push into unknown, zero and positive cases. Only zero proves exhaustion. -/
+   iteratorPull and iteratorCompletesOnLastPush distinguish a zero upper bound
+   from a positive one. unknownIteratorPull and unknownBoundAwaitsDemand
+   supply the case for await_unknown_bound until next returns None. -/
 namespace StreamIteratorCompletion
 
 open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain.lifecycle.iterator_completion

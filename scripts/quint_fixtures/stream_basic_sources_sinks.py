@@ -5,9 +5,24 @@ from quint_fixtures import Mutant, stream_fixture
 
 FIXTURE = stream_fixture(
     "basic_sources_sinks",
-    runs=("singleAndIteratorSourceTest", "iteratorExhaustionTest", "failedSourceEmitsErrorImmediatelyTest"),
+    runs=(
+        "singleAndIteratorSourceTest",
+        "iteratorExhaustionTest",
+        "unknownIteratorBoundTest",
+        "failedSourceEmitsErrorImmediatelyTest",
+    ),
     fields=("phase", "emittedCount", "iterRemaining"),
     mutants=(
+        Mutant(
+            name="premature_completion",
+            edits=((
+                "iteratorEndObserved' = false, phase' = 0,",
+                "iteratorEndObserved' = false, phase' = if (iterRemaining == 1) 1 else 0,",
+            ),),
+            skips=(("unknownIteratorBoundTest", ("observeIteratorEnd",)),),
+            runs=("unknownIteratorBoundTest",),
+            violates=("unknownBoundAwaitsDemand", "unknownIteratorPull"),
+        ),
         Mutant(
             name="delayed_completion",
             edits=(("phase' = if (iterRemaining == 1) 1 else 0,", "phase' = 0,"),),
@@ -26,8 +41,8 @@ FIXTURE = stream_fixture(
         Mutant(
             name="false_success",
             edits=((
-                "opMode == 7,\n    phase == 0,\n    opMode' = opMode, phase' = 2,",
-                "opMode == 7,\n    phase == 0,\n    opMode' = opMode, phase' = 1,",
+                "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 2,",
+                "opMode == 7,\n    phase == 0,\n    iteratorEndObserved' = false,\n    opMode' = opMode, phase' = 1,",
             ),),
             runs=("failedSourceEmitsErrorImmediatelyTest",),
             violates=("failedSourceNeverEmits", "failedSourcePreStart"),
