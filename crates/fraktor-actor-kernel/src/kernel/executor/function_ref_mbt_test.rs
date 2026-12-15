@@ -23,7 +23,9 @@
 //! only place where something else can happen between two of them. So the
 //! driver keeps the steps between `BeginStop` and `FinishStop` as a
 //! script. At `FinishStop`, it runs the real stop and compares the
-//! state, including how many termination callbacks ran for each ref.
+//! state, including how many termination callbacks ran for each ref, whether
+//! a failing callback was reported as an `Error`, and whether its panic
+//! reached the caller (#578).
 
 use alloc::{
   collections::{BTreeMap, BTreeSet},
@@ -32,6 +34,7 @@ use alloc::{
   vec::Vec,
 };
 use core::{
+  any::{Any, TypeId},
   panic::AssertUnwindSafe,
   sync::atomic::{AtomicI64, AtomicUsize, Ordering},
 };
@@ -44,7 +47,10 @@ use serde::{Deserialize, Deserializer};
 
 use super::{death_watch_executor, Actor, ActorContext, ActorRef, EventStreamBus, Executor, Message, Props};
 use crate::kernel::{
-  actor::{DeadLetter, FunctionRef, Terminated},
+  actor::{
+    logging::{EventSink, LogEvent, LogLevel},
+    DeadLetter, FunctionRef, Terminated,
+  },
   event::EventClass,
   sync::{Arc, Weak},
   tests::{
@@ -54,8 +60,8 @@ use crate::kernel::{
 };
 
 use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
 use alloc::vec;
-use core::mem;
 use core::result;
 use std::env;
 use std::io;
@@ -66,6 +72,7 @@ const NAMED_RUN_SEED: &str = "0x896";
 const REMOVAL_RUN: &str = "removingARefReleasesOnlyItsOwnedKeyTest";
 const WRONG_PARENT_RUN: &str = "aDifferentParentCannotRemoveTheRefTest";
 const SIBLING_STOP_RUN: &str = "aCallbackStopsAnUnwatchedSiblingOnceTest";
+const FAILED_CALLBACK_RUN: &str = "aFailedCallbackIsReportedAndTheStopFinishesTest";
 const WATCH_ENDED_RUN: &str = "watchingAnEndedRefRegistersUntilUnwatchTest";
 const NO_SENDER_RUN: &str = "noSenderReachesTheFunctionAsNoneTest";
 const NO_SENDER_DEAD_LETTER_RUN: &str = "aNoSenderDeadLetterComesFromDeadLettersTest";
@@ -81,6 +88,26 @@ struct Payload;
 /// The value a termination callback panics with when the model's
 /// `callbackFails` asks it to.
 struct CallbackFailure;
+
+/// Counts the `Error` events the dispatcher publishes for a
+/// [`CallbackFailure`], as Pekko's `reportFailure` publishes a callback that
+/// throws (`AbstractDispatcher.scala:220-224`).
+struct CallbackFailureReports(Arc<AtomicUsize>);
+
+impl EventSink for CallbackFailureReports {
+  fn publish(&self, event: &dyn LogEvent) {
+    if event.level() == LogLevel::Error
+      && event.log_source() == DISPATCHER_LOG_SOURCE
+      && event.cause_type_id() == Some(TypeId::of::<CallbackFailure>())
+    {
+      self.0.fetch_add(1, Ordering::SeqCst);
+    }
+  }
+
+  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    self
+  }
+}
 
 /// What the termination callbacks do while the real stop of a parent runs.
 struct StopScript {
@@ -236,6 +263,7 @@ struct FunctionRefState {
   pending: Vec<i64>,
   stopper: i64,
   failed: bool,
+  reported: bool,
   escaped: bool,
 }
 
@@ -263,6 +291,7 @@ impl PartialEq for FunctionRefState {
       && self.dead_messages == other.dead_messages
       && self.none_seen == other.none_seen
       && self.dead_from_dead_letters == other.dead_from_dead_letters
+      && self.reported == other.reported
   }
 }
 
@@ -288,7 +317,9 @@ struct FunctionRefDriver {
   stop: Option<SteppedStop>,
   script: Arc<spin::Mutex<Option<StopScript>>>,
   failed: bool,
-  escaped: bool,
+  /// The `Error` reports of a [`CallbackFailure`] since the stop began.
+  reports: Arc<AtomicUsize>,
+  /// Whether a [`CallbackFailure`] reached the caller of the stop.
   caught_failure: bool,
 }
 
@@ -298,6 +329,8 @@ impl FunctionRefDriver {
     // The model is the contract of a system with a catcher: a termination
     // callback that fails does not cut the stop short (#637).
     executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    let reports = Arc::new(AtomicUsize::new(0));
+    executor.set_event_sink(Arc::new(CallbackFailureReports(Arc::clone(&reports))));
     let dead_letter_bus = EventStreamBus::new();
     executor.set_dead_letter_bus(dead_letter_bus.downgrade());
 
@@ -348,7 +381,7 @@ impl FunctionRefDriver {
     self.script = script;
     self.stop = None;
     self.failed = false;
-    self.escaped = false;
+    self.reports = reports;
     self.caught_failure = false;
     self._dead_letter_bus = dead_letter_bus;
     self.actor1 = actor1;
@@ -428,7 +461,7 @@ impl FunctionRefDriver {
   }
 
   /// Runs the real stop of the parent with the script the model built, and
-  /// keeps the callback's failure if it reaches this caller.
+  /// records whether the callback's failure reaches this caller.
   fn finish_stop(&mut self) -> Result {
     let stop = self.stop.take().ok_or_else(|| io::Error::other("finishStop outside a stepped stop"))?;
     for &r in &stop.before {
@@ -547,7 +580,7 @@ impl Default for FunctionRefDriver {
       stop: None,
       script: Arc::new(spin::Mutex::new(None)),
       failed: false,
-      escaped: false,
+      reports: Arc::new(AtomicUsize::new(0)),
       caught_failure: false,
     };
     driver.reset();
@@ -612,6 +645,11 @@ impl State<FunctionRefDriver> for FunctionRefState {
     let terminated_list = PairMultiset(terminated_map);
     let mut ended_refs = driver.ended_refs.lock().clone();
     ended_refs.sort_unstable();
+    let reported = match driver.reports.load(Ordering::SeqCst) {
+      | 0 => false,
+      | 1 => true,
+      | reports => return Err(io::Error::other(format!("one failure reported {reports} times")).into()),
+    };
 
     Ok(Self {
       registered,
@@ -629,7 +667,8 @@ impl State<FunctionRefDriver> for FunctionRefState {
       pending: driver.stop.as_ref().map(|stop| stop.pending.clone()).unwrap_or_default(),
       stopper: driver.stop.as_ref().map_or(-1, |stop| stop.actor),
       failed: driver.failed,
-      escaped: driver.escaped,
+      reported,
+      escaped: driver.caught_failure,
     })
   }
 }
@@ -704,8 +743,8 @@ impl Driver for FunctionRefDriver {
           .filter(|(_, (parent, fref))| *parent == a && self.is_registered(&fref.as_actor_ref()))
           .map(|(i, _)| i as i64)
           .collect();
-        self.failed = self.failed && !self.escaped;
-        self.escaped = false;
+        self.failed = false;
+        self.reports.store(0, Ordering::SeqCst);
         self.stop = Some(SteppedStop {
           actor: a,
           pending,
@@ -728,9 +767,10 @@ impl Driver for FunctionRefDriver {
         self.failed = true;
       },
       | "FinishStop" => self.finish_stop()?,
-      | "Escape" => {
-        self.escaped = mem::take(&mut self.caught_failure);
-      },
+      // Only the defect of #578 lets a failure escape. The implementation
+      // has nothing to do here: whether the failure reached the caller is
+      // read from the stop itself.
+      | "Escape" => {},
       | "StopActor" => {
         let a = pick_i64(step, "a")?;
         let both_alive = a == 1 && self.executor().is_live(&self.actor1) && self.executor().is_live(&self.actor2);
@@ -915,6 +955,14 @@ fn a_callback_stops_an_unwatched_sibling_once() {
   run_test(FunctionRefDriver::default(), named_run(SIBLING_STOP_RUN)).unwrap();
 }
 
+// #578: a failing termination callback is reported as an `Error`, the stop
+// finishes, and the failure never reaches the caller.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn a_failed_callback_is_reported_and_never_escapes() {
+  run_test(FunctionRefDriver::default(), named_run(FAILED_CALLBACK_RUN)).unwrap();
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn watching_an_ended_ref_registers_until_unwatch() {
@@ -1059,24 +1107,25 @@ fn function_ref_stepped_stop_rejects_each_mutant() {
         differs: |model, rust| model.ended_refs == [0, 1, 1] && rust.ended_refs == [0, 1],
       },
       RunMutant {
-        name: "keeps-the-escaped-failure",
-        from: "failed' = (failed and not(escaped)),",
-        to: "failed' = failed,",
-        run: "aNewStopForgetsAnEscapedFailureTest",
-        at: "BeginStop",
-        differs: |model, rust| model.failed && !rust.failed,
+        name: "drops-the-failure-unreported",
+        from: "action callbackFails: bool = callbackFailsWith(true)",
+        to: "action callbackFails: bool = callbackFailsWith(false)",
+        run: FAILED_CALLBACK_RUN,
+        at: "FinishStop",
+        differs: |model, rust| !model.reported && rust.reported,
       },
     ],
     FunctionRefDriver::default,
   );
 
-  // This run already exercises the broken action and expects its invariant to fail.
+  // #578: the run raises the failure again to the caller once the stop has
+  // ended, as the defect did; the implementation only reports it.
   rejected_as_named(
-    "escapes-before-the-stop-ends",
+    "rethrows-the-callback-failure",
     FunctionRefDriver::default(),
     Some("Escape"),
     |model, rust| model.escaped && !rust.escaped,
-    |observed| run_test(observed, named_run("bugAFailedCallbackLeavesBeforeTheStopEndsTest")),
+    |observed| run_test(observed, named_run("bugAFailedCallbackEscapesToTheCallerTest")),
   )
   .unwrap();
 }

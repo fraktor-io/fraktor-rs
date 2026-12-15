@@ -101,3 +101,5 @@ Controls are two tests from #702: `a_termination_callback_may_stop_another_funct
 ## Relation to #637
 
 #637 landed on `main` in #736 (`16cc57f3`). Termination finalization sits at the end of #637's driver (after `driver.armed = false`). Because #637 keeps driving even when a callback panics, execution always reaches this tail. When a system without a catcher unwinds, execution does not reach the tail and fatal cleanup handles it (see "Unchanged behavior" above). Because #637 carries the failure value out to the exit of `with_permit`, re-throwing happens after system termination callbacks and completion publishing.
+
+#578 removed that re-throw: a caught callback panic is now reported at once as an `Error` from `org.apache.pekko.dispatch.Dispatcher`, as Pekko's `reportFailure` reports a throwing termination callback (`AbstractDispatcher.scala:220-224`), and never reaches the caller.

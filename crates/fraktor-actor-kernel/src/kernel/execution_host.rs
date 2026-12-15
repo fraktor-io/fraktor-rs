@@ -61,11 +61,6 @@ pub(crate) fn settle_unwind<R>(body: impl FnOnce() -> R, settle: impl FnOnce()) 
 }
 
 /// Raises `payload` as a panic, as the code that threw it did.
-///
-/// A termination callback that panics does not cut the stop it runs in
-/// short: the kernel catches it through the system's `FailureCatcher`,
-/// finishes the stop, and hands the first value back to the thread that
-/// drove it once the outermost call into the system returns (#637).
 pub(crate) fn resume_panic(payload: PanicPayload) -> ! {
   execution_host().resume(payload)
 }
