@@ -25,6 +25,7 @@ extern crate fraktor_actor;
 use std::{
   collections::BTreeMap,
   convert::Infallible,
+  panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -69,6 +70,7 @@ struct TraceRow {
   bound_running_streams: BigIntField,
   bound_streams_abruptly_failed: BigIntField,
   bound_lifecycle_child_alive: bool,
+  shutdown_callback_panicked: bool,
   reentrant_double_abrupt: bool,
 }
 
@@ -80,6 +82,7 @@ struct ObservedState {
   bound_running_streams: usize,
   bound_streams_abruptly_failed: usize,
   bound_lifecycle_child_alive: bool,
+  shutdown_callback_panicked: bool,
   reentrant_double_abrupt: bool,
 }
 
@@ -101,6 +104,7 @@ impl TraceRow {
       bound_running_streams: self.bound_running_streams.as_usize(),
       bound_streams_abruptly_failed: self.bound_streams_abruptly_failed.as_usize(),
       bound_lifecycle_child_alive: self.bound_lifecycle_child_alive,
+      shutdown_callback_panicked: self.shutdown_callback_panicked,
       reentrant_double_abrupt: self.reentrant_double_abrupt,
     }
   }
@@ -115,6 +119,7 @@ struct CountingAbruptSubscriber {
   abrupt_count: Arc<AtomicUsize>,
   on_abrupt: ActorRef<()>,
   mat_for_reentry: TypedMaterializer,
+  panic_on_abrupt: Arc<AtomicBool>,
 }
 
 impl Subscriber<String> for CountingAbruptSubscriber {
@@ -130,6 +135,7 @@ impl Subscriber<String> for CountingAbruptSubscriber {
       // Exercise re-entrant shutdown from inside the stream error callback.
       self.mat_for_reentry.shutdown();
       self.on_abrupt.tell(());
+      assert!(!self.panic_on_abrupt.load(Ordering::Acquire), "subscriber on_error panic during shutdown");
     }
   }
 
@@ -143,6 +149,8 @@ struct Harness {
   lifecycle_child: ActorRef<Infallible>,
   actor_alive: Arc<AtomicBool>,
   abrupt_count: Arc<AtomicUsize>,
+  panic_on_abrupt: Arc<AtomicBool>,
+  shutdown_callback_panicked: bool,
   materialized_total: usize,
   ack_probe: TestProbe<()>,
   stopped_probe: TestProbe<()>,
@@ -168,6 +176,8 @@ impl Harness {
     let actor_alive_sig = actor_alive.clone();
     let abrupt_count = Arc::new(AtomicUsize::new(0));
     let abrupt_count_actor = abrupt_count.clone();
+    let panic_on_abrupt = Arc::new(AtomicBool::new(false));
+    let panic_on_abrupt_actor = panic_on_abrupt.clone();
     let mat_slot: Arc<Mutex<Option<TypedMaterializer>>> = Arc::new(Mutex::new(None));
     let mat_store = mat_slot.clone();
     let child_slot: Arc<Mutex<Option<ActorRef<Infallible>>>> = Arc::new(Mutex::new(None));
@@ -182,6 +192,7 @@ impl Harness {
       let ack = ack_ref.clone();
       let abrupt_notify = abrupt_ref.clone();
       let abrupt_counter = abrupt_count_actor.clone();
+      let panic_flag = panic_on_abrupt_actor.clone();
       let alive_flag = actor_alive_sig.clone();
       let stopped_notify = stopped_ref.clone();
 
@@ -193,6 +204,7 @@ impl Harness {
               abrupt_count: abrupt_counter.clone(),
               on_abrupt: abrupt_notify.clone(),
               mat_for_reentry: mat.clone(),
+              panic_on_abrupt: panic_flag.clone(),
             });
             let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(sub), mat.stream_materializer());
             ack.tell(());
@@ -220,6 +232,8 @@ impl Harness {
       lifecycle_child,
       actor_alive,
       abrupt_count,
+      panic_on_abrupt,
+      shutdown_callback_panicked: false,
       materialized_total: 0,
       ack_probe,
       stopped_probe,
@@ -237,6 +251,7 @@ impl Harness {
       bound_running_streams: self.bound_mat.retained_count(),
       bound_streams_abruptly_failed: failed,
       bound_lifecycle_child_alive: self.lifecycle_child.classic_ref().is_some_and(|child| !child.is_terminated()),
+      shutdown_callback_panicked: self.shutdown_callback_panicked,
       reentrant_double_abrupt: failed > self.materialized_total,
     }
   }
@@ -262,6 +277,19 @@ impl Harness {
       | "boundMaterializerShutdown" | "bugShutdownKeepsLifecycleChildAlive" => {
         let active_before = self.bound_mat.retained_count();
         self.bound_mat.shutdown();
+        for _ in 0..active_before {
+          self.abrupt_probe.expect_message_within(Duration::from_secs(3), ());
+        }
+        self.lifecycle_probe.expect_terminated_within(&self.lifecycle_child, Duration::from_secs(3));
+      },
+      | "boundMaterializerShutdownPanickingCallback" | "bugShutdownPanicKeepsLifecycleChildAlive" => {
+        let active_before = self.bound_mat.retained_count();
+        self.panic_on_abrupt.store(true, Ordering::Release);
+        let panic_result = catch_unwind(AssertUnwindSafe(|| {
+          self.bound_mat.shutdown();
+        }));
+        self.panic_on_abrupt.store(false, Ordering::Release);
+        self.shutdown_callback_panicked = panic_result.is_err();
         for _ in 0..active_before {
           self.abrupt_probe.expect_message_within(Duration::from_secs(3), ());
         }
@@ -342,6 +370,25 @@ fn stream_typed_materializer_rejects_shutdown_keeping_lifecycle_child_alive() {
     "{divergence:?}"
   );
   assert_eq!(divergence.action, "bugShutdownKeepsLifecycleChildAlive", "{divergence:?}");
+  assert!(divergence.expected.bound_lifecycle_child_alive, "{divergence:?}");
+  assert!(!divergence.actual.bound_lifecycle_child_alive, "{divergence:?}");
+}
+
+#[test]
+fn stream_typed_materializer_rejects_shutdown_panic_keeping_lifecycle_child_alive() {
+  let fixture = include_str!("stream_typed_materializer_shutdown_panic_keeps_lifecycle_child_alive_traces.json");
+  let divergence = replay_fixture(fixture, "NegPanicKeepChild")
+    .expect_err("negative control trace must diverge from real TypedMaterializer");
+  assert_eq!(
+    (divergence.run.as_str(), divergence.step),
+    ("bugShutdownPanicKeepsLifecycleChildAliveTest", 2),
+    "{divergence:?}"
+  );
+  assert_eq!(divergence.action, "bugShutdownPanicKeepsLifecycleChildAlive", "{divergence:?}");
+  assert!(divergence.expected.shutdown_callback_panicked, "{divergence:?}");
+  assert!(divergence.actual.shutdown_callback_panicked, "{divergence:?}");
+  assert!(!divergence.expected.bound_mat_active, "{divergence:?}");
+  assert!(!divergence.actual.bound_mat_active, "{divergence:?}");
   assert!(divergence.expected.bound_lifecycle_child_alive, "{divergence:?}");
   assert!(!divergence.actual.bound_lifecycle_child_alive, "{divergence:?}");
 }

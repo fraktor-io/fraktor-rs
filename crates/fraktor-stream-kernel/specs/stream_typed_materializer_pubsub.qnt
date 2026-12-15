@@ -22,6 +22,7 @@ module stream_typed_materializer_pubsub {
   var boundRunningStreams: int     // 0..2
   var boundStreamsAbruptlyFailed: int
   var boundLifecycleChildAlive: bool  // BoundMaterializerActor, the materializer's lifecycle child
+  var shutdownCallbackPanicked: bool  // true once a downstream shutdown callback unwound with a panic
 
   // PubSub.source & PubSub.sink state (single-source model: assumes no other subscribers on topic)
   var pubSubOverflowStrategy: str  // "dropHead" | "dropBuffer" | "fail"
@@ -53,6 +54,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = 0,
     pubSubDeadLetters' = 0,
     boundLifecycleChildAlive' = true,
+    shutdownCallbackPanicked' = false,
     reentrantDoubleAbrupt' = false,
   }
 
@@ -82,6 +84,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -104,6 +107,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = false,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -126,6 +130,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = false,
   }
 
@@ -152,6 +157,34 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = false,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
+  }
+
+  // Materializer.shutdown when a downstream stream's on_error callback panics during shutdown
+  // (#387 / #407 / #409): PoisonPill is enqueued to BoundMaterializerActor before invoking
+  // StreamMaterializer::shutdown callbacks, so the lifecycle child still terminates even when
+  // the callback unwinds.
+  action boundMaterializerShutdownPanickingCallback: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    boundRunningStreams > 0,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = 0,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + boundRunningStreams,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = false,
+    shutdownCallbackPanicked' = true,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -174,6 +207,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -196,6 +230,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -249,6 +284,7 @@ module stream_typed_materializer_pubsub {
       else
         pubSubDeadLetters + 1,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -271,6 +307,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -292,6 +329,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -313,6 +351,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -332,6 +371,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -339,6 +379,7 @@ module stream_typed_materializer_pubsub {
     materializeOnBoundActor,
     boundActorStops,
     boundMaterializerShutdown,
+    boundMaterializerShutdownPanickingCallback,
     reentrantStopIdempotent,
     pubSubSourceMaterialize,
     pubSubTopicConfirmSubscribe,
@@ -388,6 +429,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -409,6 +451,33 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
+    reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
+  }
+
+  // Mutant restoring the pre-#407 ordering where StreamMaterializer::shutdown runs before
+  // sending PoisonPill to BoundMaterializerActor, so a panicking on_error callback unwinds
+  // before the lifecycle child is stopped.
+  action bugShutdownPanicKeepsLifecycleChildAlive: bool = all {
+    boundActorAlive,
+    boundMatActive,
+    boundRunningStreams > 0,
+    systemAlive' = systemAlive,
+    boundActorAlive' = boundActorAlive,
+    boundMatActive' = false,
+    boundRunningStreams' = 0,
+    boundStreamsAbruptlyFailed' = boundStreamsAbruptlyFailed + boundRunningStreams,
+    pubSubOverflowStrategy' = pubSubOverflowStrategy,
+    topicAlive' = topicAlive,
+    pubSubSourceState' = pubSubSourceState,
+    pubSubBuffered' = pubSubBuffered,
+    pubSubDelivered' = pubSubDelivered,
+    pubSubDroppedOnCancel' = pubSubDroppedOnCancel,
+    pubSubDroppedOnOverflow' = pubSubDroppedOnOverflow,
+    pubSubPublished' = pubSubPublished,
+    pubSubDeadLetters' = pubSubDeadLetters,
+    boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = true,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -430,6 +499,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -450,6 +520,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished + 1,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = reentrantDoubleAbrupt,
   }
 
@@ -470,6 +541,7 @@ module stream_typed_materializer_pubsub {
     pubSubPublished' = pubSubPublished,
     pubSubDeadLetters' = pubSubDeadLetters,
     boundLifecycleChildAlive' = boundLifecycleChildAlive,
+    shutdownCallbackPanicked' = shutdownCallbackPanicked,
     reentrantDoubleAbrupt' = true,
   }
 
@@ -497,6 +569,20 @@ module stream_typed_materializer_pubsub {
       .expect(and {
         invariant,
         not(boundLifecycleChildAlive),
+        boundRunningStreams == 0,
+        boundStreamsAbruptlyFailed == 1,
+      })
+
+  run boundMaterializerShutdownPanickingCallbackTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(boundMaterializerShutdownPanickingCallback)
+      .then(reentrantStopIdempotent)
+      .then(boundActorStops)
+      .expect(and {
+        invariant,
+        not(boundLifecycleChildAlive),
+        shutdownCallbackPanicked,
         boundRunningStreams == 0,
         boundStreamsAbruptlyFailed == 1,
       })
@@ -593,6 +679,16 @@ module stream_typed_materializer_pubsub {
       .then(materializeOnBoundActor)
       .then(bugShutdownKeepsLifecycleChildAlive)
       .expect(not(stoppedMaterializerReleasesLifecycleChild) and not(invariant))
+
+  run bugShutdownPanicKeepsLifecycleChildAliveTest =
+    initWith("dropHead")
+      .then(materializeOnBoundActor)
+      .then(bugShutdownPanicKeepsLifecycleChildAlive)
+      .expect(and {
+        shutdownCallbackPanicked,
+        not(stoppedMaterializerReleasesLifecycleChild),
+        not(invariant),
+      })
 
   run bugLeakBufferOnPubSubCancelTest =
     initWith("dropHead")
