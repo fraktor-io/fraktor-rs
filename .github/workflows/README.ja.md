@@ -69,10 +69,10 @@ flowchart TD
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
-| [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`） | `gate` は `pull_request` で `ubuntu-latest`、`merge_group` で `[self-hosted, linux, ARM64, fraktor]`。`ci` は `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。PR の変更、または `merge_group` の `base_sha..head_sha` に対して選んだ `ci.yml` のジョブを実行する | `Fraktor CI Gate` |
-| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`）、`push`（`main`、docs 系 `paths-ignore` と `!**/*.qnt`）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` の主要・重量級 Linux ジョブは `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`。フォーク PR と `push: main` は `ubuntu-latest` へフォールバック。`windows` は `windows-latest`、`execution-host-link-check` は Linux・Windows・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`push: main` で `Swatinem/rust-cache@v2` を保存する | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
+| [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`） | `gate` は `pull_request` で `ubuntu-latest`、`merge_group` で `[self-hosted, linux, fraktor]`。`ci` は `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。PR の変更、または `merge_group` の `base_sha..head_sha` に対して選んだ `ci.yml` のジョブを実行する | `Fraktor CI Gate` |
+| [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`）、`push`（`main`、docs 系 `paths-ignore` と `!**/*.qnt`）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` の主要・重量級 Linux ジョブは `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`。`quint-parts`、`quint` の `specs`・`fixtures`・`mutants` パートは `[self-hosted, linux, fraktor, fraktor-pr]`（`merge_group` では `fraktor-pr` を外す）。フォーク PR と `push: main` は `ubuntu-latest` へフォールバック。`windows` は `windows-latest`、`execution-host-link-check` は Linux・Windows・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`push: main` で `Swatinem/rust-cache@v2` を保存する | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を独立実行する。`merge_group` では `docs-ci` 入力ツリー SHA-256 を照合する | `Docs CI Gate` |
-| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。`merge_group` のシャードと変更スペックフル検証、および定期フル実行（`max-parallel: 3`）は `[self-hosted, linux, ARM64, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
+| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。`merge_group` のシャードと変更スペックフル検証、および定期フル実行（`max-parallel: 3`）は `[self-hosted, linux, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
 | [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・`push: main`・定期実行で `[self-hosted, linux, ARM64, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
@@ -97,7 +97,7 @@ flowchart TD
 - **Quint Verify** は `merge_group.base_sha` に対して `scripts/quint_changes.py` と `scripts/quint_pr_shards.py` を実行し、PR 7 シャードと、`scripts/quint_full_frame.py` が選ぶ変更スペックとそれを import するスペックのフル予算検査を実行します。
 - **Lean Verify** は `scripts/lean_verify_ci.py changes --event merge_group` で選んだターゲットを `fraktor-lean` で証明します。
 
-3 つのワークフローは、検査を選ぶ前に、チェックアウトが `merge_group.head_sha` であることと、`merge_group.base_sha` がその第 1 親チェーン上にあることを確かめます（`ci.yml` の `check` と `docs-check`、`quint-verify.yml` と `lean-verify.yml` の `changes` ジョブの `Verify merge group parents`）。マージグループのセルフホストジョブは `[self-hosted, linux, ARM64, fraktor]` のプールを使います。どのゲートもマージグループを PR と同じ条件で判定し、どの選択器もフェイルクローズです。ベースや差分を読めないときはすべてのジョブを選びます。`docs-ci.yml` は引き続き自分の `docs-ci` 入力ツリー SHA-256（`scripts/merge_group_precondition_hash.py`。`docs/`、`website/`、`tools/doc-semantic-verify/`、`*.md`、Docs CI のスクリプトとワークフローについて、ソート済み `<path>\0<blob_sha>\n` のハッシュ）を記録して照合します。`Docs CI Gate` は必須チェックではありません。
+3 つのワークフローは、検査を選ぶ前に、チェックアウトが `merge_group.head_sha` であることと、`merge_group.base_sha` がその第 1 親チェーン上にあることを確かめます（`ci.yml` の `check` と `docs-check`、`quint-verify.yml` と `lean-verify.yml` の `changes` ジョブの `Verify merge group parents`）。マージグループのセルフホストジョブは `fraktor` のプールを使います（[セルフホストランナーのアーキテクチャ](#6-セルフホストランナーのアーキテクチャ)を参照）。どのゲートもマージグループを PR と同じ条件で判定し、どの選択器もフェイルクローズです。ベースや差分を読めないときはすべてのジョブを選びます。`docs-ci.yml` は引き続き自分の `docs-ci` 入力ツリー SHA-256（`scripts/merge_group_precondition_hash.py`。`docs/`、`website/`、`tools/doc-semantic-verify/`、`*.md`、Docs CI のスクリプトとワークフローについて、ソート済み `<path>\0<blob_sha>\n` のハッシュ）を記録して照合します。`Docs CI Gate` は必須チェックではありません。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
 
@@ -114,7 +114,7 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 
 ### 4. フォーク PR のセキュリティ分離と最小権限
 
-セルフホスト ARM64 ランナーはチェックアウトしたブランチのコードを実行するため、信頼できないフォーク PR を受け入れない設計にしています。
+セルフホストランナーはチェックアウトしたブランチのコードを実行するため、信頼できないフォーク PR を受け入れない設計にしています。
 
 - **セルフホストランナーのガード**: `ci.yml`、`quint-verify.yml`、`lean-verify.yml` では `github.event.pull_request.head.repo.full_name == github.repository` を満たす同一リポジトリ PR だけにセルフホストランナーを割り当て、フォーク PR は GitHub ホストの `ubuntu-latest` または `ubuntu-24.04` へフォールバックさせます。
 - **事前条件アーティファクトの制限**: `docs-ci.yml` の `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
@@ -136,7 +136,14 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 
 **キャッシュ保存方針とアーキテクチャ分離**:
 GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です。`Swatinem/rust-cache@v2` の保存を `push`（`refs/heads/main`）に限定することで、PR ごとの重複アップロードによるキャッシュ追い出しを防ぎつつ、PR やマージキューから温かいベースキャッシュを参照できます（`#230`）。
-また、複数アーキテクチャやシャード間でキャッシュが混線しないよう、`ci.yml` の Quint MBT キャッシュはシャード単位（`quint-mbt-${{ matrix.shard }}`）で分離し、`lean-verify.yml` の Aeneas・Lean Layer 1・Layer 2 キャッシュは `${{ runner.arch }}` をキーに含め、`.github/actions/quint-evaluator/action.yml` は `${{ runner.os }}-${{ runner.arch }}` ごとにキャッシュと SHA-256 ダイジェストを分離しています。
+また、複数アーキテクチャやシャード間でキャッシュが混線しないよう、固定した `j5ik2o/ci/actions/quint-verify` は Apalache のキャッシュキーに `${{ runner.arch }}` を含め、`ci.yml` の Quint MBT キャッシュはシャード単位（`quint-mbt-${{ matrix.shard }}`）で分離し、`lean-verify.yml` の Aeneas・Lean Layer 1・Layer 2 キャッシュは `${{ runner.arch }}` をキーに含め、`.github/actions/quint-evaluator/action.yml` は `${{ runner.os }}-${{ runner.arch }}` ごとにキャッシュと SHA-256 ダイジェストを分離しています。
+
+### 6. セルフホストランナーのアーキテクチャ
+
+`fraktor` プールには ARM64 と X64 の枠を混在させられます（#598）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
+
+- **アーキテクチャ非依存**のジョブは `[self-hosted, linux, fraktor]`（同一リポジトリの `pull_request` では `fraktor-pr` を追加）を求めるので、どちらのアーキテクチャの枠でも動きます。対象は `quint-parts`、`quint` の `specs`・`fixtures`・`mutants` パート、`Fraktor CI Gate` のマージグループ実行、`quint-verify.yml` のセルフホストジョブです。
+- **ARM64 限定**のジョブはネイティブの Rust コードをビルドして実行するため、ラベルに `ARM64` を残します。対象は `check`、`fast-gates`（Python の試験が Rust をビルドし、`check:aislop` が `cargo clippy` を走らせる）、`quint` の `mbt` パート、`no-std-reentry`、`kernel-no-std`、`execution-host-link-check` の Linux 行、`embedded-link-check`、`fsm-timer-scan-coverage`、`condition-one-coverage` です。Lean の `verify` は専用の `fraktor-lean` 枠のままです。
 
 ## 関連ドキュメント
 

@@ -542,10 +542,10 @@ jobs:
     runs-on: >-
       ${{ (github.event_name == 'merge_group'
            || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     timeout-minutes: 5
     outputs:
@@ -572,13 +572,19 @@ jobs:
     # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
+    # The mbt part runs Rust tests and stays on ARM64; the other parts run
+    # quint only, so any self-hosted architecture takes them (#598).
     runs-on: >-
       ${{ (github.event_name == 'merge_group'
            || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && (matrix.part == 'mbt'
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+            || fromJSON('["self-hosted", "linux", "fraktor"]'))
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && (matrix.part == 'mbt'
+                && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+                || fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]'))
             || 'ubuntu-latest') }}
     strategy:
       fail-fast: false
