@@ -465,6 +465,22 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("tools/lean/PoolDrain/Sub/Extra.Proof.lean contains `sorry`", err)
 
+    def test_unicode_identifier_import_resolves_to_its_file(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Proof₁.lean", "theorem bad : False := by sorry\n")
+        self.write(PROOFS, f"import PoolDrain.Sub.Proof₁\n{GOOD_PROOFS}")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Proof₁.lean contains `sorry`", err)
+
+    def test_imports_are_followed_through_non_proof_files(self) -> None:
+        self.write(PROOFS, f"import PoolDrain.Spec\n{GOOD_PROOFS}")
+        self.write("tools/lean/PoolDrain/Spec.lean", "import PoolDrain.Sub.Extra\ndef admit (n : Nat) : Nat := n\n")
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/PoolDrain/Spec.lean", err)
+
     def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
         self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
         self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)

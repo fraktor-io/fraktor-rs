@@ -46,7 +46,7 @@ NON_PROOF_LEAN_FILES = frozenset(
     }
 )
 
-LEAN_MODULE_COMPONENT = r"(?:«[^»\n]*»|[A-Za-z_][A-Za-z0-9_']*)"
+LEAN_MODULE_COMPONENT = r"(?:«[^»\n]*»|[^\s.«»]+)"
 LEAN_IMPORT_RE = re.compile(
     rf"^[ \t]*(?:(?:public|meta)\s+)*import\s+(?:all\s+)?({LEAN_MODULE_COMPONENT}(?:\.{LEAN_MODULE_COMPONENT})*)",
     re.MULTILINE,
@@ -161,28 +161,28 @@ def proof_files_for_target(root: Path, target: Target) -> list[Path]:
     if not target_dir.is_dir():
         return []
     target_dir_resolved = target_dir.resolve()
-    seed = [
-        path
-        for path in sorted(target_dir.glob("*.lean"))
-        if _is_proof_lean_file(path, root, target_dir_resolved, target)
-    ]
-    visited: dict[Path, Path] = {path.resolve(): path for path in seed}
     library_root = lean_dir / f"{target.name}.lean"
-    queue = [library_root, *seed] if library_root.is_file() else list(seed)
+    queue = sorted(target_dir.glob("*.lean"))
+    if library_root.is_file():
+        queue.insert(0, library_root)
+    seen = {path.resolve() for path in queue}
+    proofs = [path for path in queue if _is_proof_lean_file(path, root, target_dir_resolved, target)]
     while queue:
         current = queue.pop(0)
         masked = mask_lean_source(current.read_text(encoding="utf-8"))
         for module in LEAN_IMPORT_RE.findall(masked):
             components = [escaped or plain for escaped, plain in LEAN_MODULE_COMPONENT_RE.findall(module)]
             candidate = lean_dir.joinpath(*components[:-1], f"{components[-1]}.lean")
-            if not _is_proof_lean_file(candidate, root, target_dir_resolved, target):
+            if not candidate.is_file() or not candidate.resolve().is_relative_to(target_dir_resolved):
                 continue
             resolved = candidate.resolve()
-            if resolved in visited:
+            if resolved in seen:
                 continue
-            visited[resolved] = candidate
+            seen.add(resolved)
             queue.append(candidate)
-    return sorted(visited.values())
+            if _is_proof_lean_file(candidate, root, target_dir_resolved, target):
+                proofs.append(candidate)
+    return sorted(proofs)
 
 
 def proof_errors(root: Path, rust_path: str, target: Target) -> list[str]:
