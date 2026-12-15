@@ -30,7 +30,7 @@ translated from `crates/fraktor-actor/specs/dispatcher_inheritance.qnt`:
 | `callingThreadPrecedence`            | `calling_thread_always_selects_calling_thread` |
 | `explicitSlotPrecedence`             | `explicit_slot_precedes_fallbacks`             |
 | `builtinFactoryPrecedence`           | `builtin_factory_precedes_default_factory`     |
-| `selectExecutionContextTarget` (#2685 temporary diff in `1750-pinned-execution-context.yaml`) | `pinned_non_default_without_slot_is_unsupported` |
+| `selectExecutionContextTarget` / `pinnedRunsDedicated` | `pinned_non_default_without_slot_is_dedicated` |
 | `dispatcher_interceptor.qnt`         |                                                |
 | `registeredOnce`                     | `observer_begin_register_at_most_once`         |
 | `noUnregisterBeforeRegisterEnds`     | `observer_unregister_never_before_register_finishes` |
@@ -337,13 +337,14 @@ theorem builtin_factory_precedes_default_factory
       cases hasDefault <;>
         simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target]
 
-/- Informal: a non-default pinned dispatcher without an explicit slot is
-rejected with `PinnedUnsupported` (#1750, #2685). -/
-theorem pinned_non_default_without_slot_is_unsupported
+/- Informal: a non-default pinned dispatcher without an explicit slot
+selects `PinnedDedicated` (`named_execution_context.qnt::pinnedRunsDedicated`,
+Pekko `PinnedDispatcherConfigurator.dispatcher()`, #154). -/
+theorem pinned_non_default_without_slot_is_dedicated
     (hasBuiltin hasDefault hasPool : Bool) :
     dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target
       (some .Pinned) false false hasBuiltin hasDefault hasPool =
-      ok .PinnedUnsupported := by
+      ok .PinnedDedicated := by
   cases hasBuiltin <;> cases hasDefault <;> cases hasPool <;>
     simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target]
 
