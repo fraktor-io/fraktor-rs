@@ -48,7 +48,12 @@ FIXTURE = stream_fixture(
         # Inherited supervision is dropped: the stage keeps the default stopping decider.
         Mutant(
             name="drop_inherited_supervision",
-            edits=(("      observedSupervisionResume: st.fragSupervisionResume,", "      observedSupervisionResume: false,"),),
+            edits=(
+                (
+                    "      observedSupervisionResume: st.fragSupervisionResume,",
+                    "      observedSupervisionResume: false,",
+                ),
+            ),
             runs=("fromStageNestedInheritanceTest",),
             violates=("supervisionReachesStage", "materialize"),
         ),
