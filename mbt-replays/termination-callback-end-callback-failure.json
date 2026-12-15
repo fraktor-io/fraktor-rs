@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-actor/specs/termination_callback_end.qnt",
+  "source": "crates/fraktor-actor/tests/termination_callback_end_replay_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "termination-callback-end-callback-failure-defects"
+  ],
+  "package": "fraktor-actor",
+  "target": "termination_callback_end_replay_test",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor/tests/termination_callback_end_traces.json",
+  "generator": "scripts/termination_callback_end_traces.py",
+  "test": "termination_callback_end_replay_register_on_termination_failure_reported"
+}

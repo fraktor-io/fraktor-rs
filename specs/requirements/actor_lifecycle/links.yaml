@@ -150,23 +150,29 @@ scenarios:
     - termination_callback_end::registerOnTerminationReverseOrderTest
     - termination_callback_end::registerOnTerminationRejectedAfterEndTest
     - termination_callback_end::registerOnTerminationDuringShutdownTest
+    - termination_callback_end::registerOnTerminationFailureReportedTest
     quint_invariants:
     - termination_callback_end::registeredCallbacksRunInReverseOrder
     - termination_callback_end::registeredCallbacksRunOnlyOnEnd
     - termination_callback_end::postTerminationRegistrationRejected
+    - termination_callback_end::callbackFailureReportedOnceAndReturns
     - system_termination::registrationClosedInCallbacks
     - system_termination::refusedCallbackDropped
     quint_actions:
     - termination_callback_end::registerCb1
     - termination_callback_end::registerCb2
     - termination_callback_end::registerAfterEnd
+    - termination_callback_end::registerCbFail
     - system_termination::register
     - system_termination::runCallbacks
     - system_termination::callbacksReturn
     mbt_replays:
     - mbt-replays/termination-callback-end.json
+    - mbt-replays/termination-callback-end-callback-failure.json
     rust_tests:
     - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
+    - crates/fraktor-actor/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_register_on_termination_failure_reported
+    - crates/fraktor-actor/tests/system_termination_test.rs::issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns
     - crates/fraktor-actor/tests/actor_system_spec.rs::runs_termination_callbacks_in_order
     - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_termination_callback_when_already_terminated
     - crates/fraktor-actor/tests/actor_system_spec.rs::runs_or_rejects_termination_callback_when_shutting_down
@@ -746,6 +752,24 @@ negative_control_runs:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:266-289
+  termination_callback_end::bugRegisterOnTerminationFailureUnreportedTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end::callbackFailureReportedOnceAndReturns
+    mbt_replays:
+    - mbt-replays/termination-callback-end-callback-failure-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
+  termination_callback_end::bugRegisterOnTerminationFailureRethrownTest:
+    ears_ids:
+    - EARS-LC-004
+    breaks:
+    - termination_callback_end::callbackFailureReportedOnceAndReturns
+    mbt_replays:
+    - mbt-replays/termination-callback-end-callback-failure-defects.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
   system_termination::terminateAtOnceInTheReceiveTest:
     ears_ids:
     - EARS-LC-006
