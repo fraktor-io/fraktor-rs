@@ -511,6 +511,34 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::passes_use
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_armed(self) -> bool	remote-handshake-phase
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::on_reply_drained(self, advanced: bool, all_acked: bool) -> Self	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::on_upstream_finished(self, has_pending: bool) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::acked(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::apply_reply(self, reply_seq: SeqNo) -> (Self, bool)	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::capacity(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::clear(self) -> (Self, u64)	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::highest(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_empty(&self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_full(&self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::is_reply_uid_valid(peer_uid: u64, reply_uid: u64) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::new(capacity: u64) -> Self	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::should_clear_for_incarnation(observed_incarnation: u64, announced_incarnation: u64) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::try_allocate(self) -> Option<(Self, SeqNo)>	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::DeliveryWindow::unacknowledged_count(&self) -> u64	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::delivered(&self) -> bool	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::evaluate(last_received: SeqNo, incoming: SeqNo) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::next_last_received(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::reply_kind(&self) -> ReplyKind	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::ReceiptDecision::reply_seq(&self) -> SeqNo	stored-value
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::distance_from(self, earlier: Self) -> u64	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_after(self, other: Self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_at_most(self, other: Self) -> bool	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) -> Self	data-value
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
+pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
 pub const fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
@@ -1082,6 +1110,8 @@ pub const fraktor_remote_kernel_domain::framing::FrameLimits::DEFAULT: Self	data
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LEGACY: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-value
+pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
+pub const fraktor_remote_kernel_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_stream::dsl::Compression::MAX_BYTES_PER_CHUNK_DEFAULT: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_DECOMPRESS_MAX_BLOCK_SIZE: i32	data-value
 pub const fraktor_stream::dsl::Compression::ZSTD_DEFAULT_COMPRESSION_LEVEL: i32	data-value
@@ -1264,6 +1294,8 @@ pub enum fraktor_remote_kernel_domain::handshake::CallbackAction	remote-handshak
 pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
+pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
+pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_stream_kernel::async_time::StreamTimeoutKind	gap-stream-runtime
 pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
@@ -3723,6 +3755,7 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attribute::as_any(&self) -> &d
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::attribute_kind(&self) -> AttributeKind	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::attribute_type_id(&self) -> TypeId	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::is_mandatory(&self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attribute::kind() -> AttributeKind where Self: Sized	stream-attribute-lookup
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::and(&self, other: &Self) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::and_attribute<A: Attribute>(&self, attr: A) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::async_boundary() -> Self	gap-stream-runtime
@@ -5717,6 +5750,11 @@ pub fraktor_remote_kernel_domain::handshake::HandshakePhase::TimedOut	data-value
 pub fraktor_remote_kernel_domain::handshake::HandshakePhase::Waiting	data-value
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Deliver	remote-handshake-phase
 pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-handshake-phase
+pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
+pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
+pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
+pub fraktor_remote_kernel_domain::system_message::ReplyKind::Ack	data-value
+pub fraktor_remote_kernel_domain::system_message::ReplyKind::Nack	data-value
 pub fraktor_remote_port::TimerKey::AdvertisementResend	data-value
 pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
@@ -5866,10 +5904,15 @@ pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::RateTooHigh	gap
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::kind: AttributeKind	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::value_id: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::AsyncBoundary	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::CancellationStrategy	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Custom	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Dispatcher	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::InputBuffer	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::MaxFixedBufferSize	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Name	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SubscriptionTimeout	stream-attribute-lookup
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SupervisionStrategy	stream-attribute-lookup
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SyncProcessingLimit	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::boundary::BoundaryDemandError::NonPositiveRequest	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_remaining: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_size: u32	gap-stream-domain
@@ -6285,6 +6328,7 @@ pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
+pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
@@ -6794,6 +6838,9 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
+pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
+pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
 pub struct fraktor_stream::dsl::Compression	namespace-type
 pub struct fraktor_stream::dsl::FileIO	namespace-type
 pub struct fraktor_stream::dsl::Framing	namespace-type

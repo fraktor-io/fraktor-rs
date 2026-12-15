@@ -1,6 +1,16 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/actor_context_timers.qnt",
   "source": "crates/fraktor-testkit-typed/tests/actor_context_timers_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "actor-context-timers-cancel-inactive-emits-effect",
+    "actor-context-timers-single-timer-stays-active",
+    "actor-context-timers-start-scheduler-loses-records-after-take-over",
+    "actor-context-timers-take-over-resets-active-timers"
+  ],
   "package": "fraktor-testkit-typed",
   "target": "actor_context_timers_mbt_test",
   "test": "actor_context_timers_replays_the_selected_runs",

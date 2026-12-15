@@ -8,7 +8,9 @@
   "fixture": "crates/fraktor-stream-kernel/tests/actor_graph_interpreter_driver_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
-    "stream-actor-graph-interpreter-driver-mutants"
+    "stream-actor-graph-interpreter-driver-mutants",
+    "stream-actor-graph-interpreter-driver-short-circuit-mutant",
+    "stream-actor-graph-interpreter-driver-skip-backlog-mutant"
   ],
   "package": "fraktor-stream-kernel",
   "target": "actor_graph_interpreter_driver_mbt_test",

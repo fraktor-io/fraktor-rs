@@ -138,7 +138,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_receptionist_test` は実行例と同じ `guardian`・`ping_responder`・`pinger`・`ping_coordinator` を `ActorTestKit` 上で起動し、`Subscribe`・`message_adapter` を使った `Find`・`Deregister` による一覧更新を確かめる（`cargo test -p fraktor-examples --test typed_receptionist_test`）。
 - `typed_event_stream_test` は実行例と同じ `dead_letter_listener`・`all_dead_letter_listener`・`unhandled_worker` を `ActorTestKit` 上で起動し、`DeadLetter`・`Dropped`・`SuppressedDeadLetter`・`UnhandledMessage` の受信と型付きペイロード取り出しを確かめる（`cargo test -p fraktor-examples --test typed_event_stream_test`）。
 - `typed_routers_test` は実行例と同じ `log_pool`・`broadcast_pool`・`group_router`・`round_robin_group_router`・`consistent_hashing_pool`・`random_pool` を `ActorTestKit` 上で起動し、ラウンドロビン分散、ブロードキャスト配信、`Receptionist` 連携グループルーティング、およびコンシステントハッシュの同一キー固定を確かめる（`cargo test -p fraktor-examples --test typed_routers_test`）。
-- `typed_aggregator_test` は `ActorTestKit` 上で `aggregator` と `aggregate_quotes` を起動し、全応答の集約、`expected_replies` 件揃うまでの待機、`set_receive_timeout` による部分集約・空集約、および完了後の自己停止を確かめる（`cargo test -p fraktor-examples --test typed_aggregator_test`）。
+- `typed_aggregator_test` は `ActorTestKit` 上で `aggregator` と `aggregate_quotes` を起動し、全応答の集約、`expected_replies` 件揃うまでの待機、`set_receive_timeout` による部分集約・空集約、`expected_replies` が 0 のときに受信タイムアウトまでに届いた応答をすべて集約すること、および完了後の自己停止を確かめる（`cargo test -p fraktor-examples --test typed_aggregator_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

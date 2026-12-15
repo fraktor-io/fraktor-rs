@@ -48,7 +48,11 @@ impl Attribute for NameAttribute {
     self
   }
 
-  fn attribute_kind(&self) -> AttributeKind {
+  fn kind() -> AttributeKind {
     AttributeKind::Name
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 }

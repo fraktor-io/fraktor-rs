@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-remote-kernel"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Sans-IO Artery remoting kernel for fraktor-rs"
+keywords = ["actor", "remoting", "sans-io", "no-std", "fraktor"]
+categories = ["concurrency", "network-programming", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
@@ -15,9 +22,9 @@ default = []
 std = []
 
 [dependencies]
-fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
-fraktor-remote-kernel-domain = { path = "../fraktor-remote-kernel-domain" }
-fraktor-remote-port = { path = "../fraktor-remote-port" }
+fraktor-actor-kernel-domain = { workspace = true }
+fraktor-remote-kernel-domain = { workspace = true }
+fraktor-remote-port = { workspace = true }
 
 [dev-dependencies]
 serde = { version = "1.0", features = ["derive"] }
