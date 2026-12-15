@@ -47,6 +47,7 @@ UPDATE_LIMIT = 2
 HOLD_LABEL = "merge-hold"
 EJECTED_LABEL = "queue:ejected"
 SERIAL, PARALLEL = 1, 2
+SHADOW, ACT = "shadow", "act"
 
 
 @dataclass(frozen=True)
@@ -210,3 +211,49 @@ def overlaps(files: Mapping[int, Iterable[str]]) -> list[tuple[int, int, tuple[s
         for b in numbers[i + 1 :]
         if (shared := sets[a] & sets[b])
     ]
+
+
+def summary(
+    mode: str,
+    stage: int,
+    now: str,
+    pulls: list[Pull],
+    decision: Decision,
+    shared: list[tuple[int, int, tuple[str, ...]]],
+) -> str:
+    """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
+    by_number = {p.number: p for p in pulls}
+    rows = [
+        f"## Merge line ({mode}, stage {stage}, {now})",
+        "",
+        "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
+    ]
+    rows.append("|---|---|---|---|---|---|---|---|---|---|")
+    for i, n in enumerate(decision.order, 1):
+        p = by_number[n]
+        cells = [
+            str(i),
+            f"#{n}",
+            f"`{p.head[:8]}`",
+            _yes(p.bug),
+            str(p.lines),
+            p.checks,
+            _yes(p.current),
+            str(p.unresolved),
+            p.armed_at if p.auto_merge else "",
+            _yes(p.in_queue),
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    verb = "Applied" if mode == ACT else "Would apply"
+    rows += ["", f"### {verb} at {now}", ""]
+    for action in decision.actions:
+        reason = f" ({action.reason})" if action.reason else ""
+        rows.append(f"- {action.kind} #{action.pr} at `{action.head[:8]}`{reason}")
+    rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
+    rows += ["", "### Armed PRs touching the same files", ""]
+    rows += [f"- #{a} and #{b}: " + ", ".join(f"`{path}`" for path in paths) for a, b, paths in shared] or ["- none"]
+    return "\n".join(rows) + "\n"
+
+
+def _yes(flag: bool) -> str:
+    return "yes" if flag else ""

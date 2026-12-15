@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_line import (  # noqa: E402
+    ACT,
     CONFLICTING,
     EJECTED_LABEL,
     FAILURE,
@@ -35,6 +36,7 @@ from merge_line import (  # noqa: E402
     PARALLEL,
     PENDING,
     SERIAL,
+    SHADOW,
     SUCCESS,
     Action,
     Decision,
@@ -43,9 +45,9 @@ from merge_line import (  # noqa: E402
     decide,
     overlaps,
     review_gate,
+    summary,
 )
 
-SHADOW, ACT = "shadow", "act"
 BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 NOT_EJECTED = {"merged", "manual"}
@@ -269,7 +271,8 @@ def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
 
 def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
     checks = [
-        c for c in contexts
+        c
+        for c in contexts
         if c.get("name") == name and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == app
     ]
     return max(checks, key=_age, default=None)
@@ -278,7 +281,8 @@ def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
 def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
     check = latest_check(contexts, "CodeRabbit", "coderabbitai")
     statuses = [
-        c for c in contexts
+        c
+        for c in contexts
         if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
     ]
     status = max(statuses, key=_age, default=None)
@@ -400,52 +404,6 @@ def armed_files(run: Runner, repo: str, pulls: list[Pull], decision: Decision) -
         n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).splitlines()
         for n in sorted(armed)
     }
-
-
-def summary(
-    mode: str,
-    stage: int,
-    now: str,
-    pulls: list[Pull],
-    decision: Decision,
-    shared: list[tuple[int, int, tuple[str, ...]]],
-) -> str:
-    """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
-    by_number = {p.number: p for p in pulls}
-    rows = [
-        f"## Merge line ({mode}, stage {stage}, {now})",
-        "",
-        "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
-    ]
-    rows.append("|---|---|---|---|---|---|---|---|---|---|")
-    for i, n in enumerate(decision.order, 1):
-        p = by_number[n]
-        cells = [
-            str(i),
-            f"#{n}",
-            f"`{p.head[:8]}`",
-            _yes(p.bug),
-            str(p.lines),
-            p.checks,
-            _yes(p.current),
-            str(p.unresolved),
-            p.armed_at if p.auto_merge else "",
-            _yes(p.in_queue),
-        ]
-        rows.append("| " + " | ".join(cells) + " |")
-    verb = "Applied" if mode == ACT else "Would apply"
-    rows += ["", f"### {verb} at {now}", ""]
-    for action in decision.actions:
-        reason = f" ({action.reason})" if action.reason else ""
-        rows.append(f"- {action.kind} #{action.pr} at `{action.head[:8]}`{reason}")
-    rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
-    rows += ["", "### Armed PRs touching the same files", ""]
-    rows += [f"- #{a} and #{b}: " + ", ".join(f"`{path}`" for path in paths) for a, b, paths in shared] or ["- none"]
-    return "\n".join(rows) + "\n"
-
-
-def _yes(flag: bool) -> str:
-    return "yes" if flag else ""
 
 
 def main(argv: list[str] | None = None) -> int:
