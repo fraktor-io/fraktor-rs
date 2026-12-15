@@ -173,11 +173,12 @@ impl StreamMaterializer {
     let actor = supervisor.actor_ref().clone();
     let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
     self.supervisor_stopped = Some(Arc::from(stopped));
-    if self.clock.is_none() {
-      self.clock = supervisor.clock();
-    }
     self.supervisor = Some(supervisor.clone());
     self
+  }
+
+  fn effective_clock(&self, supervisor: &StreamSupervisor) -> Option<SharedClock> {
+    self.clock.clone().or_else(|| supervisor.clock())
   }
 
   /// Sets the [`SharedClock`] used to back [`StageTimerRegistry`] instances created during
@@ -193,7 +194,7 @@ impl StreamMaterializer {
   /// boundary signals (`PhasedFusingActorMaterializer.scala:475-596,829-875`).
   pub fn materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError> {
     let supervisor = self.active_supervisor()?;
-    let timers = self.clock.clone().map(StageTimerRegistry::new);
+    let timers = self.effective_clock(supervisor).map(StageTimerRegistry::new);
     let mut env =
       MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
     if let Some(ref registry) = timers {
@@ -237,7 +238,8 @@ impl StreamMaterializer {
         return Err(err);
       },
     };
-    if timers.is_none() && self.clock.is_none() && interpreter.defers_cancellation() {
+    let effective_clock = self.effective_clock(supervisor);
+    if timers.is_none() && effective_clock.is_none() && interpreter.defers_cancellation() {
       let err = StreamError::from_message(
         "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
       );
@@ -260,7 +262,7 @@ impl StreamMaterializer {
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
     }
-    if let Some(clock) = self.clock.clone() {
+    if let Some(clock) = effective_clock {
       shell = shell.with_clock(clock);
     }
     let stop_releases = Arc::new(LockCell::new(SupervisorAborts::new()));

@@ -929,6 +929,8 @@ pub const fn fraktor_stream_kernel_domain::graph_ops::WireTapBranch::controls_up
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::evaluate(actor_stopped: bool, current_limit: u32, has_pending_work: bool, was_resume_pending: bool) -> Self	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::is_resume_pending(self) -> bool	stream-actor-graph-interpreter-driver
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
@@ -7056,6 +7058,7 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PortBounds	stream-actor-ref-
 pub struct fraktor_stream_kernel_domain::graph_ops::PortSlot	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::DelayedCancellation	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-stream-domain

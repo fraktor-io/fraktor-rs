@@ -1482,6 +1482,12 @@
     "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
   },
   "stream-actor-graph-interpreter-driver": {
+    "lean": [
+      "tools/lean/StreamDriverResume/Proofs.lean#stopped_clears_resume_pending",
+      "tools/lean/StreamDriverResume/Proofs.lean#exhausted_budget_with_pending_work_arms_resume",
+      "tools/lean/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
+      "tools/lean/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending"
+    ],
     "mbt": [
       "stream-actor-graph-interpreter-driver"
     ],
