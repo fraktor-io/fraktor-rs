@@ -43,6 +43,7 @@ pub struct ActorGraphInterpreter {
   new_shells: Vec<GraphInterpreterShell>,
   short_circuit_queue: VecDeque<u64>,
   resume_pending: bool,
+  resume_fire_timers: bool,
   actor_stopped: bool,
   abrupt_stop: bool,
   aborted_shells: usize,
@@ -84,6 +85,7 @@ impl ActorGraphInterpreter {
       new_shells: Vec::new(),
       short_circuit_queue: VecDeque::new(),
       resume_pending: false,
+      resume_fire_timers: true,
       actor_stopped: false,
       abrupt_stop: false,
       aborted_shells: 0,
@@ -317,6 +319,7 @@ impl ActorGraphInterpreter {
     }
     self.short_circuit_queue.clear();
     self.resume_pending = false;
+    self.resume_fire_timers = true;
     aborted
   }
 
@@ -408,8 +411,10 @@ impl ActorGraphInterpreter {
     let rem = deadline.wrapping_sub(now);
     if rem <= 0 {
       self.cancel_scheduled_timer();
-      let self_ref = context.self_ref();
-      self_ref.tell(ActorGraphInterpreterCommand::TimerTick, self_ref.no_sender());
+      if !self.resume_pending {
+        let self_ref = context.self_ref();
+        self_ref.tell(ActorGraphInterpreterCommand::TimerTick, self_ref.no_sender());
+      }
       return;
     }
     if self.scheduled_timer.as_ref().is_some_and(|(armed, _)| *armed == deadline) {
@@ -445,6 +450,9 @@ impl Actor for ActorGraphInterpreter {
     let was_resume_pending = self.resume_pending;
     self.current_limit = self.sync_processing_limit;
     self.drive_active_shells(true);
+    if self.resume_pending && !was_resume_pending {
+      self.resume_fire_timers = false;
+    }
     self.finalize_turn(context, was_resume_pending);
     Ok(())
   }
@@ -465,6 +473,9 @@ impl Actor for ActorGraphInterpreter {
           self.current_limit = self.sync_processing_limit;
         }
         self.drive_active_shells(fire_timers);
+        if self.resume_pending && !was_resume_pending {
+          self.resume_fire_timers = !fire_timers;
+        }
         self.finalize_turn(context, was_resume_pending);
       },
       | ActorGraphInterpreterCommand::RescheduleTimers => {
@@ -472,8 +483,10 @@ impl Actor for ActorGraphInterpreter {
         self.sync_timers(context);
       },
       | ActorGraphInterpreterCommand::Resume => {
+        let fire_timers = self.resume_fire_timers;
         self.handle_resume();
-        self.drive_active_shells(false);
+        self.drive_active_shells(fire_timers);
+        self.resume_fire_timers = if self.resume_pending { !fire_timers } else { true };
         self.finalize_turn(context, false);
       },
       | ActorGraphInterpreterCommand::Shutdown => context.stop(&context.self_ref()),
