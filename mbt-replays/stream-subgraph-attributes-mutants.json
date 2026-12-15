@@ -9,7 +9,9 @@
     "crates/fraktor-stream-kernel/tests/subgraph_attributes_drop_subgraph_propagation_traces.json",
     "crates/fraktor-stream-kernel/tests/subgraph_attributes_outer_overrides_inner_traces.json",
     "crates/fraktor-stream-kernel/tests/subgraph_attributes_with_attributes_keeps_old_attr_traces.json",
-    "crates/fraktor-stream-kernel/tests/subgraph_attributes_from_partial_retains_partial_attrs_traces.json"
+    "crates/fraktor-stream-kernel/tests/subgraph_attributes_from_partial_retains_partial_attrs_traces.json",
+    "crates/fraktor-stream-kernel/tests/subgraph_attributes_drop_inherited_supervision_traces.json",
+    "crates/fraktor-stream-kernel/tests/subgraph_attributes_lookup_prefers_back_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-stream-kernel",

@@ -316,4 +316,18 @@ fn subgraph_attributes_rejects_broken_modes() {
   assert_eq!((actual.frag_disp, actual.frag_async), (expected.frag_disp, expected.frag_async));
   assert_eq!((actual.observed_disp, actual.observed_async, actual.observed_name_inner), (3, false, 3));
   assert_eq!((expected.observed_disp, expected.observed_async, expected.observed_name_inner), (2, true, 2));
+
+  let supervision_traces = load(include_str!("subgraph_attributes_drop_inherited_supervision_traces.json"));
+  let mut harness = Harness::new();
+  let diff = mismatch(&supervision_traces["fromStageNestedInheritanceTest"], |a| harness.apply(a))
+    .expect("dropped inherited supervision must diverge");
+  assert_eq!((diff.step, diff.action, diff.actual.st.observed_supervision_resume), (5, Action::Materialize, true));
+  assert!(!diff.expected.st.observed_supervision_resume);
+
+  let back_traces = load(include_str!("subgraph_attributes_lookup_prefers_back_traces.json"));
+  let mut harness = Harness::new();
+  let diff = mismatch(&back_traces["fromStageNestedInheritanceTest"], |a| harness.apply(a))
+    .expect("a lookup preferring the outer layers must diverge");
+  assert_eq!((diff.step, diff.action, diff.actual.st.observed_disp), (5, Action::Materialize, 2));
+  assert_eq!(diff.expected.st.observed_disp, 5);
 }

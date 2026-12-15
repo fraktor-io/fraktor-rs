@@ -45,5 +45,24 @@ FIXTURE = stream_fixture(
             runs=("fromPartialReplaceAttributesTest",),
             violates=("mostSpecificDispWins", "materialize"),
         ),
+        # Inherited supervision is dropped: the stage keeps the default stopping decider.
+        Mutant(
+            name="drop_inherited_supervision",
+            edits=(("      observedSupervisionResume: st.fragSupervisionResume,", "      observedSupervisionResume: false,"),),
+            runs=("fromStageNestedInheritanceTest",),
+            violates=("supervisionReachesStage", "materialize"),
+        ),
+        # The lookup lets the last (least specific) set layer win instead of the first.
+        Mutant(
+            name="lookup_prefers_back",
+            edits=(
+                (
+                    "    layers.foldl(0, (found, tag) => if (found > 0) found else tag)",
+                    "    layers.foldl(0, (found, tag) => if (tag > 0) tag else found)",
+                ),
+            ),
+            runs=("fromStageNestedInheritanceTest",),
+            violates=("concatLookupPrefersFront", "embedInOuterFragment"),
+        ),
     ),
 )
