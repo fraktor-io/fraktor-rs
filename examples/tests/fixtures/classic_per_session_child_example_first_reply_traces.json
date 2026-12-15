@@ -1,0 +1,3 @@
+{
+"duplicateTest":[{"action":"init","alice":{"done":false,"keys":false,"wallet":false},"bobby":{"done":false,"keys":false,"wallet":false}},{"action":"deliver(\"Alice\", \"wallet\")","alice":{"done":true,"keys":false,"wallet":true},"bobby":{"done":false,"keys":false,"wallet":false}},{"action":"deliver(\"Alice\", \"wallet\")","alice":{"done":true,"keys":false,"wallet":true},"bobby":{"done":false,"keys":false,"wallet":false}},{"action":"deliver(\"Alice\", \"keys\")","alice":{"done":true,"keys":false,"wallet":true},"bobby":{"done":false,"keys":false,"wallet":false}},{"action":"deliver(\"Alice\", \"keys\")","alice":{"done":true,"keys":false,"wallet":true},"bobby":{"done":false,"keys":false,"wallet":false}}]
+}

@@ -15,6 +15,8 @@ pub mod classic_backoff_supervisor;
 pub mod classic_consistent_hashing_router;
 #[cfg(feature = "std")]
 pub mod classic_graceful_stop;
+#[cfg(feature = "std")]
+pub mod classic_per_session_child;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
 pub mod typed_aggregator;
