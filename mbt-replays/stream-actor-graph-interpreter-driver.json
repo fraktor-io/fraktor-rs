@@ -10,7 +10,9 @@
   "negative_controls": [
     "stream-actor-graph-interpreter-driver-mutants",
     "stream-actor-graph-interpreter-driver-short-circuit-mutant",
-    "stream-actor-graph-interpreter-driver-skip-backlog-mutant"
+    "stream-actor-graph-interpreter-driver-skip-backlog-mutant",
+    "stream-actor-graph-interpreter-driver-async-budget-mutant",
+    "stream-actor-graph-interpreter-driver-timer-budget-mutant"
   ],
   "package": "fraktor-stream-kernel",
   "target": "actor_graph_interpreter_driver_mbt_test",

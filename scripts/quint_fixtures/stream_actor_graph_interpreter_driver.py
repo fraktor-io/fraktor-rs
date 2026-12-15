@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122)."""
+"""Fixture for `crates/fraktor-stream-kernel/specs/actor_graph_interpreter_driver.qnt` (#122, #355, #356, #511)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ FIXTURE = stream_fixture(
         "stageTimerAutoFireTest",
         "boundaryDemandAndCancelTest",
         "syncLimitResumeTest",
+        "timerSyncLimitResumeTest",
         "timerDueFiresOnResumeTest",
         "shortCircuitTimerOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
@@ -25,6 +26,7 @@ FIXTURE = stream_fixture(
         "boundaryDemand",
         "boundaryCancelled",
         "currentLimit",
+        "pendingEvents",
         "resumePending",
         "deliveredCount",
         "timerFires",
@@ -52,8 +54,8 @@ FIXTURE = stream_fixture(
             name="starve_timer_on_resume",
             edits=(
                 (
-                    "resumeTimers(resumeFireTimers and timerDue), shortCircuit' = shortCircuit,",
-                    "resumeTimers(false), shortCircuit' = shortCircuit,",
+                    "    val res = driveTurn(SYNC_LIMIT, resumeFireTimers, timerDue,",
+                    "    val res = driveTurn(SYNC_LIMIT, false, timerDue,",
                 ),
             ),
             runs=("timerDueFiresOnResumeTest",),
@@ -82,6 +84,42 @@ FIXTURE = stream_fixture(
             ),
             runs=("shortCircuitTimerOnResumeTest",),
             skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
+        ),
+        Mutant(
+            name="undercharged_async_budget",
+            edits=(
+                (
+                    "      currentLimit' = res.rem,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = (resumePending or res.resumePending),\n"
+                    "      resumeFireTimers' = if (not(resumePending) and res.resumePending) true else resumeFireTimers,",
+                    "      currentLimit' = SYNC_LIMIT - 1,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = resumePending,\n"
+                    "      resumeFireTimers' = resumeFireTimers,",
+                ),
+            ),
+            runs=("syncLimitResumeTest",),
+            skips=(("syncLimitResumeTest", ("handleResume", "completeGraph")),),
+            violates=("noLostAsyncWake", "deliverAsyncWake"),
+        ),
+        Mutant(
+            name="undercharged_timer_budget",
+            edits=(
+                (
+                    "      currentLimit' = res.rem,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = (resumePending or res.resumePending),\n"
+                    "      resumeFireTimers' = if (not(resumePending) and res.resumePending) false else resumeFireTimers,",
+                    "      currentLimit' = SYNC_LIMIT - 1,\n"
+                    "      pendingEvents' = res.pEvents,\n"
+                    "      resumePending' = resumePending,\n"
+                    "      resumeFireTimers' = resumeFireTimers,",
+                ),
+            ),
+            runs=("timerSyncLimitResumeTest",),
+            skips=(("timerSyncLimitResumeTest", ("handleResume", "completeGraph")),),
+            violates=("suspendedRequiresResume", "deliverTimerTick"),
         ),
     ),
 )
