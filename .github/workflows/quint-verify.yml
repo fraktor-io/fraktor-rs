@@ -148,17 +148,22 @@ jobs:
       # The specs whose .qnt (or an imported .qnt) or registration the change
       # touches are checked with their full budget too (#1463), on a
       # self-hosted runner. A change that touches none starts no such job.
-      # The base is the filter's: a PR's merge commit's first parent, the
-      # main it merges into, or a merge group's base_sha (#576).
-      # pull_request.base.sha can be older than that parent, and a diff from
-      # it carries the specs other PRs changed on main since (#1590 ran
-      # listeners_order.qnt from #1573).
+      # A pull_request diffs against the first parent of the merge commit it
+      # checks out, the main it merges into: pull_request.base.sha can be
+      # older than that parent, and a diff from it carries the specs other
+      # PRs changed on main since (#1590 ran listeners_order.qnt from #1573).
+      # A merge group diffs against its base_sha (#576).
       - name: Select the specs to check with their full budget
         id: full
         shell: bash
         env:
-          BASE: ${{ steps.filter.outputs.base }}
-        run: python3 scripts/quint_full_frame.py --base "$BASE" --output "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            base="$MERGE_GROUP_BASE"
+          fi
+          python3 scripts/quint_full_frame.py --base "$base" --output "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   quint-verify-pr:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
