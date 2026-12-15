@@ -369,7 +369,7 @@ Note that "mailbox suspension" mentioned in the prompt does not appear in these 
 | Routing | Empty-string or very long string messages | Only type name and recipient path formatting vary; routing stays unchanged | Included in routing PBT inputs |
 | Listener | Limit of 1 | Suspends on the very first message with suspension suffix | Quint `limit1`; unit tests |
 | Listener | Limit of 0 (`Off`) | Listener does not subscribe; zero counts and zero logs | Unit tests (L7) |
-| Listener | Suspend duration of 0 | Without advancing the manual clock, `now == deadline`, so L5 prevents resumption; counter advances while staying `Suspended`. The first message after advancing 1 tick resumes with 0 skipped (M7) | Quint `limit2shortTest`; PBT duration set |
+| Listener | Suspend duration of 0 | Without advancing the manual clock, `now == deadline`, so L5 prevents resumption; counter advances while staying `Suspended`. The first message after advancing 1 tick resumes, and the counter resets to 0 (M7) | Quint `limit2shortTest`; PBT duration set |
 | Listener | Infinite suspend duration (`None`) | Never resumes; logs nothing after hitting limit | Unit tests |
 | Listener | Dead letter arriving at exact deadline | Must not resume (L5); behavior flips between 1 tick before and 1 tick after | Quint `deadlineIsStrict`; PBT advances around deadline |
 | Listener | Many dead letters arriving during suspension | Counter increments and resumed skipped count grows; `count - limit - 1` never underflows because resume only occurs after reaching limit | PBT; Quint |
