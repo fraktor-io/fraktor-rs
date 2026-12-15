@@ -2,7 +2,7 @@
   "spec": "crates/fraktor-actor/specs/death_watch_debug.qnt",
   "source": "crates/fraktor-actor/tests/death_watch_debug_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
+  "target_crate": "fraktor-actor-kernel",
   "role": "negative",
   "mode": "fixture",
   "package": "fraktor-actor",

@@ -2,7 +2,7 @@
   "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
   "source": "crates/fraktor-actor/tests/dispatcher_fallback_executor_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor",
+  "target_crate": "fraktor-actor-kernel",
   "role": "negative",
   "mode": "fixture",
   "package": "fraktor-actor",
