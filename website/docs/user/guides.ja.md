@@ -34,19 +34,39 @@ system.attach_wait_driver();
 `fraktor-actor` の `tokio` フィーチャを有効にし、`fraktor_actor::adaptor::spawn_system` で起動します。
 
 ```rust
-use fraktor_actor::adaptor::spawn_system;
-use fraktor_examples::adaptor_greeter::AdaptorGreeterActor;
-use tokio::runtime::Builder;
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use std::time::Duration;
 
-let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-let executor = Builder::new_current_thread().enable_time().build()?;
-let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
-  (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
-});
+use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
+use tokio::{runtime::Builder, time::timeout};
+
+fn main() -> std::io::Result<()> {
+  let limit = Duration::from_secs(5);
+  let executor = Builder::new_current_thread().enable_time().build()?;
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
+    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
+  });
+
+  let (answer, shutdown) = executor.block_on(async {
+    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), dead_letters);
+    let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
+    let shutdown = timeout(limit, running.shutdown()).await;
+    (answer, shutdown)
+  });
+  executor.shutdown_timeout(limit);
+  shutdown.expect("shutdown timed out").expect("driver failed").expect("termination failed");
+  let message = answer.expect("ask timed out").expect("ask failed");
+  let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
+  println!("adaptor=tokio");
+  println!("tell={}", reply.last_hello);
+  println!("ask={}", reply.greeting);
+  Ok(())
+}
 ```
 
-`async fn` の中から `greeter.ask(...)` を `.await` で待機し、終了時は `running.shutdown().await` を呼びます。完全なサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
+単一スレッドのランタイムは `executor.block_on` の中でアクターシステムを駆動します。リクエストがタイムアウトした場合も終了を待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
 
 ## リクエスト・レスポンスを実装する
 
@@ -137,6 +157,8 @@ fn supervised_counter() -> Behavior<Command> {
 ### タイマー
 
 `Behaviors::with_timers` でビヘイビアを包むと、`TimerScheduler<T>` を通じてキー付きの単発・周期タイマーを予約できます。
+
+`typed_timer_buncher` は最初の要素でタイマーを開始し、2 件目以降にだけ件数を判定します。`max_size = 1` の場合、最初の要素も後続の要素も最初の期限まで保持します。件数で送信するには 2 以上を指定してください。
 
 ```rust
 use std::{num::NonZeroUsize, time::Duration};
@@ -271,11 +293,17 @@ mat.shutdown();
 
 ## `no_std` 組み込み互換性を確認する
 
-アクターコードが `no_std` + `alloc` カーネルの範囲に収まっているかは、既定の `std` フィーチャを外して `thumbv7em-none-eabihf` 向けにチェックして確認します。
+次のコマンドはサンプルライブラリを組み込みターゲット向けに検査し、ホスト上でサンプルのテストを実行します。
 
 ```sh
 cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
 cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
+
+自分のコードは、自分のワークスペースで次のように検査します。`my-app` を対象の Cargo パッケージ名に置き換えてください。
+
+```sh
+cargo check -p my-app --no-default-features --target thumbv7em-none-eabihf
 ```
 
 仮想クロックと手動駆動ループで独自の `fraktor-actor-port` を実装する例は `examples/examples/custom_port_minimal.rs` にあります。

@@ -34,19 +34,39 @@ Run the complete example with `cargo run -p fraktor-examples --example adaptor_s
 Enable the `tokio` feature on `fraktor-actor` and launch the system with `fraktor_actor::adaptor::spawn_system`:
 
 ```rust
-use fraktor_actor::adaptor::spawn_system;
-use fraktor_examples::adaptor_greeter::AdaptorGreeterActor;
-use tokio::runtime::Builder;
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use std::time::Duration;
 
-let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-let executor = Builder::new_current_thread().enable_time().build()?;
-let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
-  (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
-});
+use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::adaptor_greeter::{AdaptorGreeterActor, GreeterCommand, GreeterReply};
+use tokio::{runtime::Builder, time::timeout};
+
+fn main() -> std::io::Result<()> {
+  let limit = Duration::from_secs(5);
+  let executor = Builder::new_current_thread().enable_time().build()?;
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let (running, (greeter, dead_letters)) = spawn_system(executor.handle(), "adaptor-tokio-hello", setup, |system| {
+    (system.actor_of(AdaptorGreeterActor::props()), system.dead_letters())
+  });
+
+  let (answer, shutdown) = executor.block_on(async {
+    greeter.tell(GreeterCommand::RecordHello("fraktor".into()), dead_letters);
+    let answer = timeout(limit, greeter.ask(GreeterCommand::AskGreeting("fraktor".into()))).await;
+    let shutdown = timeout(limit, running.shutdown()).await;
+    (answer, shutdown)
+  });
+  executor.shutdown_timeout(limit);
+  shutdown.expect("shutdown timed out").expect("driver failed").expect("termination failed");
+  let message = answer.expect("ask timed out").expect("ask failed");
+  let reply = message.downcast_ref::<GreeterReply>().expect("unexpected reply");
+  println!("adaptor=tokio");
+  println!("tell={}", reply.last_hello);
+  println!("ask={}", reply.greeting);
+  Ok(())
+}
 ```
 
-Inside an `async fn`, await `greeter.ask(...)` directly with `.await` and shut down with `running.shutdown().await`. Run the full example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
+The current-thread runtime drives the actor system inside `executor.block_on`. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
 
 ## Implement request-response messaging
 
@@ -137,6 +157,8 @@ See `typed_supervision_strategies`, `typed_supervision_lifecycle`, `typed_superv
 ### Timers
 
 Wrap a behavior in `Behaviors::with_timers` to schedule keyed single-shot or periodic messages on a `TimerScheduler<T>`:
+
+In `typed_timer_buncher`, the first item starts the timer. Only later items trigger a size check. With `max_size = 1`, the batch keeps the first item and any later arrivals until the original deadline. Use a size of at least two for size-triggered delivery.
 
 ```rust
 use std::{num::NonZeroUsize, time::Duration};
@@ -271,11 +293,17 @@ Run `cargo run -p fraktor-examples --example stream_quickstart_sample` to see de
 
 ## Verify `no_std` embedded compatibility
 
-To confirm that your actor code stays within the `no_std` + `alloc` kernel subset, compile against `thumbv7em-none-eabihf` without default `std` features:
+These commands check the sample library for the embedded target and run its test on the host.
 
 ```sh
 cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
 cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
+
+To check your own code, run this in your workspace. Replace `my-app` with your Cargo package name.
+
+```sh
+cargo check -p my-app --no-default-features --target thumbv7em-none-eabihf
 ```
 
 See `examples/examples/custom_port_minimal.rs` for an example that supplies a custom `fraktor-actor-port` virtual clock and manual drive loop.

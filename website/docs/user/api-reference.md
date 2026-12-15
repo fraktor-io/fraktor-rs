@@ -6,10 +6,10 @@ This page lists the workspace crates, their `no_std` compatibility, and their pr
 
 ## Rustdoc
 
-To generate and browse the complete API documentation locally from a checkout, run:
+From the repository root, enable both optional actor features to include `fraktor_actor::adaptor::spawn_system` and `SpawnedActorSystem` (`tokio`) as well as `TracingLogger` (`tracing`).
 
 ```sh
-cargo doc --workspace --no-deps --open
+cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing --open
 ```
 
 ## Import conventions
@@ -42,7 +42,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 
 | Crate | `std` / runtime | Role |
 | :--- | :--- | :--- |
-| `fraktor-actor` | Optional (`std` default, `tokio` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
+| `fraktor-actor` | Optional (`std` default, `tokio` and `tracing` optional) | Bundle crate that exposes `adaptor` and links one `ExecutionHost` (`links = "fraktor_actor_execution_host"`) |
 | `fraktor-actor-adaptor-std` | `std` | Standard-library port implementations (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`) |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio runtime integration (`TokioClock`, `TokioSpawner`, `TokioChannel`) |
 
@@ -55,7 +55,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | `fraktor-stream-kernel-domain` | Yes (zero deps) | Pure value objects and decision logic extracted for Lean 4 verification |
 | `fraktor-stream-kernel` | Yes (`alloc`) | `kernel` (`attributes`, `boundary`, `dsl`, `error`, `materializer`), `async_map`, `async_time` |
 | `fraktor-stream-adaptor-std` | `std` | Standard-library IO adaptor implementing `fraktor-stream-port` |
-| `fraktor-stream-adaptor-deflate` | `std` | Deflate codec adaptor implementing `fraktor-stream-port` |
+| `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | Deflate codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream-adaptor-zstd` | `std` | Zstd codec adaptor implementing `fraktor-stream-port` |
 | `fraktor-stream` | `std` | Stream bundle exposing `dsl` with standard adaptors wired |
 
@@ -73,7 +73,7 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | :--- | :--- | :--- |
 | `fraktor-testkit-typed` | `std` | `actor_test_kit`, `behavior_test_kit`, `logging_test_kit`, `test_probe`, `TestKitSettings` |
 | `fraktor-testkit` | `std` | `fraktorspec`, `test_kit`, `test_actor_ref`, `test_fsm_ref`, `event_filter`, `manual_scheduler`, `default_timeout`, `implicit_sender` |
-| `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `TestSource`) |
+| `fraktor-stream-testkit` | `std` | `testkit` (`TestSubscriber`, `TestPublisher`, `TestSink`, `GraphSourceProbe`) |
 
 ## Related pages
 

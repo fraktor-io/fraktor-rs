@@ -92,12 +92,14 @@ Cargo でビルドして実行します。
 cargo run
 ```
 
-次の出力が得られます。
+アプリケーション自身が標準出力に書き込むのは次の2行です。
 
 ```text
 Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
+
+その後、時刻付きの `CoordinatedShutdown` の INFO ログが標準出力に1行表示されることがあります。`system.terminate()` が終了処理を開始すると、ランタイムが終了理由 `ActorSystemTerminateReason` を記録するためです。
 
 `main` 内の各呼び出しの役割は次のとおりです。
 

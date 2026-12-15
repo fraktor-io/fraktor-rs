@@ -108,7 +108,7 @@ cargo test -p fraktor-examples
 | `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `spawn_system` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` embedded library check and host test | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf` |
+| `no_std_minimal` | `no_std` + `alloc` embedded library check and host test | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
 
 ## Integration test examples (`examples/tests/`)
 

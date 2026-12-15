@@ -92,12 +92,14 @@ Execute the binary with Cargo:
 cargo run
 ```
 
-You should see this output:
+The application itself writes these two lines to standard output.
 
 ```text
 Hello, fraktor!
 Greeting confirmed for fraktor.
 ```
+
+You may also see one timestamped `CoordinatedShutdown` INFO line on standard output after these messages. When `system.terminate()` starts shutdown, the runtime logs `ActorSystemTerminateReason` as the reason.
 
 Here is what each call in `main` does:
 

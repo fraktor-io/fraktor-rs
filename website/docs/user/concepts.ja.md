@@ -38,7 +38,7 @@
 - `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadFactory`、`DispatcherExecutor`、`DeadlineTimer` などの環境トレイトを定義します。
 - `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。
 - `fraktor-actor-adaptor-tokio` は Tokio との統合（`TokioClock`, `TokioSpawner`, `TokioChannel`）を提供します。
-- `fraktor-actor` はバンドルクレートとして、Cargo の `links = "fraktor_actor_execution_host"` を用いて最終バイナリに実行ホストを 1 つだけリンクし、依存グラフ内での重複定義を防ぎます。
+- `fraktor-actor` は `links = "fraktor_actor_execution_host"` を宣言します。Cargo は同じ依存グラフ内で同じ値を宣言するパッケージの重複を拒否します。キーを省略した実装は検出できません。このリポジトリでは、テスト以外でホストのシンボルを定義するパッケージがこのキーを宣言しているかを `scripts/check_execution_host_definers.py` で検査します。
 
 ## リアクティブストリームとバックプレッシャ
 
@@ -50,7 +50,9 @@
 
 `Source` と `Sink`（必要に応じて 1 つ以上の `Flow` を経由）を接続すると `RunnableGraph` になります。`graph.run(&materializer)` または `source.run_with(&sink, &materializer)` を呼ぶと、実行リソースが割り当てられて処理が始まります。
 
-要素の配送は Reactive Streams の需要駆動（デマンド駆動）バックプレッシャに従います。`Subscriber` は `on_subscribe` で受け取った `Subscription` に対し、`Subscription::request(n)` で明示的に要求件数を伝えます。上流は要求された件数を超えて要素を送り出さないため、生産側が消費側より速くてもメモリ使用量を抑えられます。実行終了時は `StreamMaterializer::shutdown` でストリームリソースを解放します。
+要素の配送は Reactive Streams の需要駆動（デマンド駆動）バックプレッシャに従います。`Subscriber` は `on_subscribe` で受け取った `Subscription` に対し、`Subscription::request(n)` で明示的に要求件数を伝えます。上流は要求された件数を超えて要素を送り出さないため、生産側が消費側より速くてもメモリ使用量を抑えられます。
+
+`StreamMaterializer::shutdown` は実行中のストリームを中断し、新たなマテリアライズを拒否します。購読中のサブスクライバーには `AbruptTerminationError` が届くことがあります。すべての要素が必要な場合は、ストリームの完了を待ってからマテリアライザを終了してください。
 
 ## Apache Pekko v2.0.0 互換性と形式検証
 

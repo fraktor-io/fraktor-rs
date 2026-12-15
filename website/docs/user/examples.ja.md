@@ -108,7 +108,7 @@ cargo test -p fraktor-examples
 | `adaptor_std_hello` | 標準ライブラリアダプター（`fraktor-actor-adaptor-std`）での `tell` と同期 `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `spawn_system` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | 仮想クロックと手動駆動ループによる独自 `fraktor-actor-port` 実装 | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` 組み込みチェックとホストテスト | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf` |
+| `no_std_minimal` | `no_std` + `alloc` 組み込みチェックとホストテスト | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
 
 ## 統合テスト形式のサンプル（`examples/tests/`）
 

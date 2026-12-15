@@ -6,10 +6,10 @@
 
 ## Rustdoc
 
-手元のチェックアウトから API ドキュメント全体を生成して閲覧するには、次のコマンドを実行してください。
+リポジトリのルートで次のコマンドを実行します。`tokio` を有効にすると `fraktor_actor::adaptor::spawn_system` と `SpawnedActorSystem` が、`tracing` を有効にすると `TracingLogger` が API ドキュメントに含まれます。
 
 ```sh
-cargo doc --workspace --no-deps --open
+cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tracing --open
 ```
 
 ## インポート規約
@@ -42,7 +42,7 @@ cargo doc --workspace --no-deps --open
 
 | クレート | `std` / ランタイム | 役割 |
 | :--- | :--- | :--- |
-| `fraktor-actor` | 選択可（既定 `std`、`tokio` オプション） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
+| `fraktor-actor` | 選択可（既定 `std`、`tokio` と `tracing` は任意） | `adaptor` モジュールを公開し、`ExecutionHost` を 1 つだけリンクするバンドル（`links = "fraktor_actor_execution_host"`） |
 | `fraktor-actor-adaptor-std` | `std` | 標準ライブラリ向けのポート実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`） |
 | `fraktor-actor-adaptor-tokio` | Tokio | Tokio ランタイム統合（`TokioClock`, `TokioSpawner`, `TokioChannel`） |
 
@@ -55,7 +55,7 @@ cargo doc --workspace --no-deps --open
 | `fraktor-stream-kernel-domain` | 対応（依存ゼロ） | Lean 4 検証のために抽出した純粋値オブジェクトと判定ロジック |
 | `fraktor-stream-kernel` | 対応（`alloc`） | `kernel`（`attributes`、`boundary`、`dsl`、`error`、`materializer`）、`async_map`、`async_time` |
 | `fraktor-stream-adaptor-std` | `std` | `fraktor-stream-port` を実装する標準ライブラリ IO アダプター |
-| `fraktor-stream-adaptor-deflate` | `std` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
+| `fraktor-stream-adaptor-deflate` | `no_std` + `alloc` | `fraktor-stream-port` を実装する Deflate コーデックアダプター |
 | `fraktor-stream-adaptor-zstd` | `std` | `fraktor-stream-port` を実装する Zstd コーデックアダプター |
 | `fraktor-stream` | `std` | 標準アダプターを接続した `dsl` を提供するストリームバンドル |
 
@@ -73,7 +73,7 @@ cargo doc --workspace --no-deps --open
 | :--- | :--- | :--- |
 | `fraktor-testkit-typed` | `std` | `actor_test_kit`、`behavior_test_kit`、`logging_test_kit`、`test_probe`、`TestKitSettings` |
 | `fraktor-testkit` | `std` | `fraktorspec`、`test_kit`、`test_actor_ref`、`test_fsm_ref`、`event_filter`、`manual_scheduler`、`default_timeout`、`implicit_sender` |
-| `fraktor-stream-testkit` | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`TestSource`） |
+| `fraktor-stream-testkit` | `std` | `testkit`（`TestSubscriber`、`TestPublisher`、`TestSink`、`GraphSourceProbe`） |
 
 ## 関連ページ
 

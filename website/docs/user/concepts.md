@@ -38,7 +38,7 @@ This separation keeps the same kernel code portable across standard-library serv
 - `fraktor-actor-port` defines environment traits including `ExecutionHost`, `Clock`, `TaskSpawner`, `ThreadFactory`, `DispatcherExecutor`, and `DeadlineTimer`.
 - `fraktor-actor-adaptor-std` implements those traits on the Rust standard library (`StdExecutionHost`, `SystemClock`, `ChannelBoundary`).
 - `fraktor-actor-adaptor-tokio` integrates with Tokio (`TokioClock`, `TokioSpawner`, `TokioChannel`).
-- `fraktor-actor` is the bundle crate that links exactly one `ExecutionHost` into the final binary using Cargo's `links = "fraktor_actor_execution_host"` key, preventing duplicate host symbols in one dependency graph.
+- `fraktor-actor` declares `links = "fraktor_actor_execution_host"`. Cargo rejects two packages with that same value in one dependency graph. It cannot detect a provider that omits the key. In this repository, `scripts/check_execution_host_definers.py` checks that packages defining host symbols outside tests declare the key.
 
 ## Reactive streams and backpressure
 
@@ -50,7 +50,9 @@ This separation keeps the same kernel code portable across standard-library serv
 
 Connecting a `Source` to a `Sink` (optionally through one or more `Flow` stages) produces a `RunnableGraph`. Calling `graph.run(&materializer)` or `source.run_with(&sink, &materializer)` allocates runtime resources and starts execution.
 
-Delivery follows Reactive Streams demand-driven backpressure: a `Subscriber` receives a `Subscription` in `on_subscribe` and explicitly pulls elements by calling `Subscription::request(n)`. Upstream producers never push more elements than requested, bounding memory usage even when producers are faster than consumers. Calling `StreamMaterializer::shutdown` tears down active stream resources cleanly.
+Delivery follows Reactive Streams demand-driven backpressure: a `Subscriber` receives a `Subscription` in `on_subscribe` and explicitly pulls elements by calling `Subscription::request(n)`. Upstream producers never push more elements than requested, bounding memory usage even when producers are faster than consumers.
+
+`StreamMaterializer::shutdown` aborts active streams and rejects new materializations. An active subscriber can receive `AbruptTerminationError`. If you need all elements, wait for the stream to complete before shutting down the materializer.
 
 ## Pekko v2.0.0 compatibility and formal verification
 
