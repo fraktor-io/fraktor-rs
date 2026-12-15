@@ -10,7 +10,7 @@ English | [日本語](overview.ja.md)
 
 ### `no_std`-first runtime
 
-The actor, stream, and remote kernels do not call the Rust standard library or an async runtime directly. They depend only on `core`, `alloc`, and trait boundaries in `*-port` crates. The same kernel code compiles for standard-library hosts and for embedded targets such as `thumbv7em-none-eabihf`.
+The actor, stream, and remote kernels do not call the Rust standard library or an async runtime directly. They depend only on `core`, `alloc`, trait boundaries in `*-port` crates, zero-dependency `*-domain` crates, and lower kernels (the stream kernel builds on the actor kernel). The same kernel code compiles for standard-library hosts and for embedded targets such as `thumbv7em-none-eabihf`.
 
 ### Apache Pekko v2.0.0 compatibility
 
@@ -51,9 +51,8 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-stream-adaptor-std` | Standard-library implementations of `fraktor-stream-port` | `std` |
 | `fraktor-stream-adaptor-deflate` | Deflate and gzip codec adaptor backed by `miniz_oxide` | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-zstd` | Zstandard codec adaptor backed by `zstd` | `std` |
+| `fraktor-stream-typed` | Typed actor integration for streams (`ActorSource`, `ActorSink`, typed materializer, typed delivery) | `no_std` + `alloc` |
 | `fraktor-stream` | Public bundle combining the stream kernel and adaptors | `std` |
-
-`fraktor-stream-typed` (typed actor integration for streams) is planned and is not yet a member of the workspace `Cargo.toml`.
 
 ### Remote subsystem
 

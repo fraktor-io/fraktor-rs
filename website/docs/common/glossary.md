@@ -58,7 +58,7 @@ The architectural boundary separating `no_std` runtime kernels from host environ
 
 ## Stash
 
-A bounded buffer inside an actor that temporarily holds incoming messages while the actor is in a state that cannot process them yet (such as waiting for initialization). Once the actor transitions to a ready behavior, it unstashes buffered messages in arrival order.
+A bounded buffer inside an actor that temporarily holds incoming messages while the actor is in a state that cannot process them yet (such as waiting for initialization). Changing behavior does not replay the buffer. The actor must call `unstash_all`, or the typed `StashBuffer::unstash` for a bounded number of messages, to process buffered messages in arrival order. Until then the messages stay buffered.
 
 ## Stream
 

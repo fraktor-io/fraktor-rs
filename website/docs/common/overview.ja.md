@@ -10,7 +10,7 @@
 
 ### `no_std` を前提としたランタイム
 
-アクター・ストリーム・リモートの各カーネルは、Rust 標準ライブラリや非同期ランタイムを直接呼び出しません。依存先は `core`、`alloc`、および `*-port` クレートのトレイト境界に限られます。そのため、同じカーネルコードが標準ライブラリ環境だけでなく `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。
+アクター・ストリーム・リモートの各カーネルは、Rust 標準ライブラリや非同期ランタイムを直接呼び出しません。依存先は `core`、`alloc`、`*-port` クレートのトレイト境界、外部依存を持たない `*-domain` クレート、下位のカーネル（ストリームカーネルはアクターカーネルの上に載ります）に限られます。そのため、同じカーネルコードが標準ライブラリ環境だけでなく `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。
 
 ### Apache Pekko v2.0.0 との互換性
 
@@ -51,9 +51,8 @@
 | `fraktor-stream-adaptor-std` | 標準ライブラリによる `fraktor-stream-port` 実装 | `std` |
 | `fraktor-stream-adaptor-deflate` | `miniz_oxide` を使う deflate・gzip コーデックアダプター | `no_std` + `alloc` |
 | `fraktor-stream-adaptor-zstd` | `zstd` を使う Zstandard コーデックアダプター | `std` |
+| `fraktor-stream-typed` | 型付きアクターとストリームの連携（`ActorSource`、`ActorSink`、型付きマテリアライザー、型付き配送） | `no_std` + `alloc` |
 | `fraktor-stream` | ストリームカーネルとアダプターを束ねる公開バンドル | `std` |
-
-型付きアクターとストリームを連携させる `fraktor-stream-typed` は計画中であり、現在のワークスペース `Cargo.toml` にはまだ含まれていません。
 
 ### リモートサブシステム
 

@@ -18,12 +18,12 @@ Some differences come directly from the Rust language model or from supporting `
 
 - **Explicit cloning and sharing:** In Java/Scala, references are implicitly shared on the garbage-collected heap. In Rust, sending a payload to multiple actors or retaining a value after passing it requires explicit `Clone` or `Arc` sharing, and cross-thread shared references require `Sync` in addition to `Send`.
 - **Exclusive mutable borrows:** Rust enforces aliasing rules (`&mut`) at compile time. Callback reentrancy and nested stash operations cannot hold overlapping mutable references to the same actor cell, so state is extracted or queued before invoking user callbacks.
-- **No universal reference identity or `finally` on `Drop`:** Rust values do not carry a JVM object identity or universal `equals` implementation unless a type implements `PartialEq`/`Eq`. Cleanup runs deterministically via `Drop`, and panics during `Drop` cannot be wrapped in a Java-style `finally` block.
+- **No universal reference identity or `finally` on `Drop`:** Rust values do not carry a JVM object identity or universal `equals` implementation unless a type implements `PartialEq`/`Eq`. Cleanup runs deterministically via `Drop` on normal scope exit and during unwinding. Under `panic = "abort"`, a panic terminates the process without running `Drop`, so cleanup must not rely on it in that configuration. Panics during `Drop` cannot be wrapped in a Java-style `finally` block.
 
 ### `no_std` and execution host boundaries
 
 - **No implicit blocking or thread interruption:** In `no_std` builds, the kernel has no built-in OS threads, thread-interrupt flags, or blocking wait primitives. Blocking APIs (such as `ActorSystem::close`) are gated behind the `blocking-api` / `std` features, and deterministic single-thread hosts drive execution explicitly through `run_until_idle`.
-- **Panic and unwinding behavior:** JVM fatal exceptions and stack overflows can be observed differently from Rust panics. Under `no_std` or `panic = "abort"`, panics cannot be caught via `std::panic::catch_unwind`, and after a fatal unwind `fraktor-rs` avoids re-entering user code.
+- **Panic and unwinding behavior:** JVM fatal exceptions and stack overflows can be observed differently from Rust panics. Under `no_std` or `panic = "abort"`, panics cannot be caught via `std::panic::catch_unwind`. After a fatal error, the actor system exits the process when `FatalErrorSettings::exit_on_fatal_error` is on, which is the default and mirrors Pekko's `jvm-exit-on-fatal-error`. When it is off, the system terminates in order instead. That termination runs `post_stop` and each termination callback once, and it does not repeat actor hooks that the fatal unwind interrupted.
 - **Pluggable clocks and randomness:** Wall-clock timestamps, monotonic timers, and actor system UIDs are supplied through `fraktor-actor-port` traits rather than global OS calls.
 
 ### Zero-cost generics and strong domain types
