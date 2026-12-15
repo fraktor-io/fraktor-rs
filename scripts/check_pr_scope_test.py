@@ -26,6 +26,8 @@ REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import check_workflows_check_pr  # noqa: E402
+from select_fast_gates import python_tests  # noqa: E402
+from select_fast_gates_inputs import RUN_ELSEWHERE  # noqa: E402
 
 CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 AISLOP_CLI = REPO / "node_modules" / "aislop" / "dist" / "cli.js"
@@ -108,6 +110,9 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
             "select_check_pr_jobs.py",
         ):
             shutil.copy(SCRIPTS / name, repo / "scripts" / name)
+        for path in {*(test.path for test in python_tests(REPO)), *RUN_ELSEWHERE}:
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text("", encoding="utf-8")
 
         env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",

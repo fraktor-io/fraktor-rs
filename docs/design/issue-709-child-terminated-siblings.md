@@ -1,86 +1,88 @@
-# 設計：#709 子の終了フックに渡す「残りの子」から、実行中の子が抜け落ちる
+# Design: #709 Running child omitted from remaining children passed to child-terminated hook
 
-- 状態：案 B に決定（運用担当、2026-12-03）。2 本目の試験も残す。実装は `run_child_terminated_hook` の 1 行で、ビルドの再開後に §6 の 1〜3 を測る
-- 基点：main の `37a7d86d0`（#702 のマージ後）。設計と RED は #702 の HEAD（`76dedd452`）の上で書き、載せ直した
-- 試験：`crates/fraktor-actor/tests/child_terminated_siblings_test.rs`（直す前は RED を想定。ローカルの Rust ビルドを止めている間に書いたので、検証は GitHub の CI に任せる）
+English | [日本語](./issue-709-child-terminated-siblings.ja.md)
 
-## 1. 原典の振る舞い（Pekko v2.0.0）
+- Status: Option B selected (operations, 2026-12-03). Keep the second test as well. The fix is one line in `run_child_terminated_hook`; measure §6 items 1 through 3 after builds resume.
+- Base: `main` `37a7d86d0` (after merging #702). The design and RED tests were written on #702 HEAD (`76dedd452`) and rebased.
+- Tests: `crates/fraktor-actor/tests/child_terminated_siblings_test.rs` (expected RED before the fix; written while local Rust builds were paused, so verification runs on GitHub CI).
 
-- 子の終了を処理する `FaultHandling.handleChildTerminated`（`dungeon/FaultHandling.scala:327-351`）は、最初に `removeChildAndGetStateChange(child)` でその子を親の子の一覧から外す（:328）。そのあと、`actor.supervisorStrategy.handleChildTerminated(this, child, children)` を呼ぶ（:335）。
-- `children` は `childrenRefs.children` である（`dungeon/Children.scala:46`）。これは子の一覧にある `ChildRestartStats` のすべてで、名前の予約（`ChildNameReserved`）だけを除く（`dungeon/ChildrenContainer.scala:134-135`、停止中の一覧は `:197-198`）。
-- 子が一覧から外れるのは、親がその子の終了を処理したときだけである。次の子も `children` に入る。
-  - 受信を処理している最中の子
-  - まだ開始していない子
-  - 止まり終えて mailbox を閉じたが、親がまだその終了の通知を処理していない子
+## 1. Upstream behavior (Pekko v2.0.0)
 
-## 2. いまの実装と原因
+- `FaultHandling.handleChildTerminated` (`dungeon/FaultHandling.scala:327-351`) first removes the terminated child from the parent's children map via `removeChildAndGetStateChange(child)` (`:328`), then calls `actor.supervisorStrategy.handleChildTerminated(this, child, children)` (`:335`).
+- `children` is `childrenRefs.children` (`dungeon/Children.scala:46`). It includes every `ChildRestartStats` in the children map and excludes only reserved names (`ChildNameReserved`, `dungeon/ChildrenContainer.scala:134-135`; terminating container at `:197-198`).
+- A child leaves this list only when the parent processes that child's termination. `children` still includes:
+  - A child currently processing a message.
+  - A child that has not started yet.
+  - A child that has finished stopping and closed its mailbox, whose termination notice the parent has not processed yet.
 
-- 普通の親のフックは `run_child_terminated_hook`（`executor_value.rs:4969`）が呼ぶ。残りの子は `open_children_of(&parent)`（`:1405`）で作る。
-- `open_children_of` は、`children_of`（`ActorTree::children_of`。生成から親が終了の通知を処理するまでの子の一覧で、コメントにも「Pekko's `children`」とある）を `has_cell` で絞る。
-- `has_cell` は、セルが mailbox の枠に入っている（`CellSlot::Present`）ときだけ真である（`mailbox.rs:515-517`）。次の場合は偽になる。
-  - `CellSlot::Empty`：実行中でセルが外に出ている、またはまだセルができていない
-  - `CellSlot::Closed`：mailbox が閉じている
-- このため、残りの子から次の 2 種類が抜ける。
-  1. **実行中の子**（#709 の報告）：兄弟 A の `receive` から `context.system().run_until_idle()` で系を入れ子で回し、その中で親が B の終了を処理すると、A のセルは外に出ているので A が抜ける。#702 で同じスレッドからの再入ができるようになって、初めて届く経路である（main では `already borrowed` で panic する）。
-  2. **止まり終えて、通知がまだ処理されていない子**：A と B がほぼ同時に止まると、親が A の通知を処理する時点で B はもう止まり終えているので、B が抜ける。`finish_terminate`（`executor_value.rs:4794`）は、親へ `DeathWatchNotification` を送ったあと、最後に `s.actors.remove(&target.key())` で実行器の表から子を消す。このため `mailbox_of` が `None` になり、`has_cell` は偽になる。子の木（`tree`）から消えるのは、親が通知を処理するとき（`handle_child_terminated` の `tree.remove_cell`）なので、`children_of` にはまだ残っている。こちらは #702 と関係なく、main でも届くと読んでいる（コードを読んだだけで、まだ実行していない。§6 の 1）。
-- 絞り込みは、子の一覧をセルの表から作っていた頃（#252 の `children_of` は「セルが mailbox にある子」を返していた）の名残である。子の木（`ActorTree`）が入ったあとも、`open_children_of` としてそのまま残っている。
-- `/user` の判断の経路（`run_user_guardian_child_terminated_hook`）は、`top_level_actors()` で `tree.children_of` をそのまま使い、絞り込んでいない。普通の親と `/user` で、渡す子の一覧が食い違っている。
-- `open_children_of` を呼んでいるのは `run_child_terminated_hook` の 1 か所だけである。
+## 2. Current implementation and root cause
 
-## 3. 外から見える影響
+- Normal parent hooks are invoked by `run_child_terminated_hook` (`executor_value.rs:4969`), which builds the remaining children list with `open_children_of(&parent)` (`:1405`).
+- `open_children_of` filters `children_of` (`ActorTree::children_of`, which tracks children from creation until the parent processes their termination notice and is commented as "Pekko's `children`") using `has_cell`.
+- `has_cell` returns `true` only when the cell sits in the mailbox slot (`CellSlot::Present`, `mailbox.rs:515-517`). It returns `false` when:
+  - `CellSlot::Empty`: the cell is checked out while running, or not yet created.
+  - `CellSlot::Closed`: the mailbox is closed.
+- As a result, two kinds of children are dropped from the remaining children list:
+  1. **Running child** (reported in #709). When sibling `A`'s `receive` drives the system reentrantly with `context.system().run_until_idle()` and the parent processes `B`'s termination inside it, `A`'s cell is checked out, so `A` is omitted. This path became reachable when #702 added same-thread re-entry (on `main`, it panics with `already borrowed`).
+  2. **Stopped child whose notice is still queued.** When `A` and `B` stop nearly simultaneously, `B` has already finished stopping by the time the parent processes `A`'s notice, so `B` is omitted. `finish_terminate` (`executor_value.rs:4794`) sends `DeathWatchNotification` to the parent and then removes the child from the executor table via `s.actors.remove(&target.key())`. That makes `mailbox_of` return `None` and `has_cell` return `false`. Because `tree.remove_cell` runs only when the parent handles the notice (`handle_child_terminated`), `B` is still in `children_of`. By code inspection, this path is reachable even on `main` without #702 (unverified by execution yet; see §6 item 1).
+- This filter is left over from #252, when `children_of` was built from the cell table ("children with a cell in their mailbox"). After `ActorTree` was introduced, `open_children_of` remained.
+- The `/user` path (`run_user_guardian_child_terminated_hook`) uses `tree.children_of` directly via `top_level_actors()` without filtering. Normal parents and `/user` therefore pass inconsistent child lists.
+- `run_child_terminated_hook` is the only caller of `open_children_of`.
 
-フックが「残りの子が空か」で判断を分けると、空でないのに空と見えて、その判断が早まる。たとえば、最後の子がいなくなったら親を止める、代わりの子を作る、といった判断である。深刻度は issue のとおり minor である。
+## 3. Observable impact
 
-## 4. 選択肢（coordinator 案）
+When a hook branches on whether the remaining children list is empty (such as stopping the parent when the last child exits or spawning a replacement), it sees an empty list too early. Severity is minor, as stated in the issue.
 
-| 案 | 中身 | 原典との一致 | 変更の量 |
+## 4. Options considered
+
+| Option | Change | Match with upstream | Diff size |
 |:---|:---|:---|:---|
-| A | `open_children_of` の絞り込みを「実行器の表にあって、mailbox が閉じていない」（`CellSlot::Closed` 以外）に変える。実行中の子と、セルがまだない子を残りの子に入れる。issue の本文の方針どおり | 抜け 1 は直る。抜け 2 は残る（止まり終えた子は表から消えているため） | mailbox に「閉じているか」を読む口を足し、`open_children_of` を書き換える |
-| B（推奨） | `open_children_of` を消し、`run_child_terminated_hook` で `children_of(&parent)` をそのまま使う | 抜け 1 と抜け 2 の両方が直り、原典の `children` と一致する。`/user` の経路とも揃う | 関数を 1 つ消し、呼び出しを 1 行変えるだけ。mailbox に口を足さない |
+| A | Change `open_children_of` to keep children present in the executor table whose mailbox is not `CellSlot::Closed`, keeping running and not-yet-created children (matches the issue description) | Fixes omission 1; omission 2 remains because stopped children are removed from the table | Add a closed-check accessor on mailbox and rewrite `open_children_of` |
+| B (recommended) | Delete `open_children_of` and use `children_of(&parent)` directly in `run_child_terminated_hook` | Fixes both omissions 1 and 2, matching upstream `children` and the `/user` path | Delete one function and change one call line; no new mailbox accessor |
 
-推奨は B である。次の 3 点が理由である。
+Option B is recommended for three reasons:
 
-- `children_of` は、原典の `children` と同じ期間の子を持つように作ってある（生成から、親が終了の通知を処理するまで）。そこから mailbox の状態で絞る理由は、原典にない。
-- 「閉じた mailbox と実行中を区別する」（issue の方針）を `children` の判断に持ち込むと、抜け 2 が残る。原典は区別せず、子の一覧に載っているかどうかだけで決める。
-- `/user` の経路と同じ作りになり、残りの子の作り方が 1 つにまとまる。
+- `children_of` already spans the same lifetime as upstream `children` (from creation until the parent processes the termination notice). Upstream has no mailbox-state filter.
+- Distinguishing closed mailboxes from running cells (the issue's initial direction) leaves omission 2 unfixed. Upstream checks only membership in the children container.
+- It unifies normal parents with `/user`, leaving a single way to compute remaining children.
 
-参考値（Jev `jev-latest`、2026-12-03）：A と B のどちらを採るかは B を選び、確率は A 0.01、B 0.99、確信度は 0.98 だった。「B で既存の試験が通るか」の確率は 0.74 だった。Jev に渡したのは §1〜§4 の要約だけで、リポジトリは見ていない。通るかどうかは、ビルドの再開後に実行して決める（§6 の 2）。
+Reference estimate (Jev `jev-latest`, 2026-12-03): selected Option B with probability 0.01 for A, 0.99 for B, and confidence 0.98. Estimated probability that existing tests pass under B was 0.74. Jev received only the summary of §1 through §4 without repository access; actual test results will be measured after builds resume (§6 item 2).
 
-B の注意点は次のとおりである。
+Caveats for Option B:
 
-- 止まり終えた子の `ActorRef` がフックに渡る。原典も同じで、フックから `context.stop` や `tell` をしても dead letters に行くだけである。
-- 抜け 2 の直しは、#709 の報告の範囲を少し超える。B を採らない場合は、`the_hook_lists_a_stopped_sibling_whose_notice_is_still_queued` の試験を外し、抜け 2 を別の issue に切る。
+- The hook may receive an `ActorRef` for a child that has already finished stopping. Upstream behaves the same way; `context.stop` or `tell` on that ref routes to dead letters.
+- Fixing omission 2 goes slightly beyond the #709 report. If Option B is not chosen, remove `the_hook_lists_a_stopped_sibling_whose_notice_is_still_queued` and file omission 2 as a separate issue.
 
-## 5. RED の試験
+## 5. RED tests
 
-`crates/fraktor-actor/tests/child_terminated_siblings_test.rs` に 2 本を書いた。どちらも、`default_strategy().with_child_terminated(...)` のフックが受け取った（終わった子の名前、残りの子の名前の列）を記録して比べる。
+Added two tests in `crates/fraktor-actor/tests/child_terminated_siblings_test.rs`. Both record the `(terminated_child_name, remaining_child_names)` tuples received by `default_strategy().with_child_terminated(...)`.
 
-| 試験 | 筋書き | 原典での期待 | いまの実装の予想 | A | B |
+| Test | Scenario | Upstream expectation | Predicted on current code | A | B |
 |:---|:---|:---|:---|:---|:---|
-| `the_hook_lists_a_sibling_that_is_running_its_receive` | 親の `pre_start` で `b` と `a` を作る。`a` の `receive` で `b` を止め、`context.system().run_until_idle()` を呼ぶ | `[("b", ["a"])]` | `[("b", [])]`（RED） | 緑 | 緑 |
-| `the_hook_lists_a_stopped_sibling_whose_notice_is_still_queued` | 親の `pre_start` で `a` と `b` を作る。試験のスレッドから `a`、`b` の順に止め、`run_until_idle()` を呼ぶ | `[("a", ["b"]), ("b", [])]` | `[("a", []), ("b", [])]`（RED） | RED のまま | 緑 |
+| `the_hook_lists_a_sibling_that_is_running_its_receive` | Parent spawns `b` and `a` in `pre_start`. In `a`'s `receive`, stop `b` and call `context.system().run_until_idle()` | `[("b", ["a"])]` | `[("b", [])]` (RED) | Green | Green |
+| `the_hook_lists_a_stopped_sibling_whose_notice_is_still_queued` | Parent spawns `a` and `b` in `pre_start`. Test thread stops `a`, then `b`, then calls `run_until_idle()` | `[("a", ["b"]), ("b", [])]` | `[("a", []), ("b", [])]` (RED) | Still RED | Green |
 
-## 5a. Quint の仕様と MBT
+## 5a. Quint specification and MBT
 
-既存の Quint の仕様（`actor_termination.qnt` ほか）は、フックに渡す子の一覧をモデルにしていない。そこで、原典だけを読んで最小の仕様を足した。
+Existing Quint specs (`actor_termination.qnt` and others) do not model the child list passed to the hook. Added a minimal spec written solely from upstream:
 
-- 仕様：`crates/fraktor-actor/specs/child_terminated_siblings.qnt`。親が 1 つ、子が `a` と `b` の 2 つである。子は `beginReceive` から `endReceive` までメッセージを処理し、処理していない間だけ止まれる（`stop`、通知は親の列に積まれる）。`parentRun` は、原典の `processAllSystemMessages` と同じく、積まれた通知を順にすべて処理し、そのたびにフックの呼び出し（終わった子と、残りの子の集合）を記録する。
-- 不変条件 `invariant`：i 番目のフックの呼び出しが受け取る子は、全部の子から、i 番目までに処理した子を除いたものと等しい。実行中の子も、止まり終えて通知を待っている子も含む。
-- `quint test` の run は 2 本で、§5 の 2 つの筋書きに当たる（`runningSiblingTest`、`queuedSiblingTest`）。CI の quint ジョブ（`scripts/quint-check-specs.sh`）が、型検査、run、`invariant` の 20 手 1 万本のランダム実行を流す。
-- fixture：`crates/fraktor-actor/tests/child_terminated_siblings_traces.json`。`scripts/child_terminated_siblings_traces.py` が、seed `0x709` の `quint test --out-itf` から、`input`、`target`、`calls` だけを平文 JSON に書き出す（`--check` で差分を確かめられる）。
-- 再生：`child_terminated_siblings_test.rs` の `replay_running_sibling_test` と `replay_queued_sibling_test` が fixture を読み、各手のあとで、実装のフックの呼び出しが仕様の `calls` と一致するかを比べる。`begin_receive` から `end_receive` までの手は、その子の `receive` の中で `context.system()` を通して行う。統合テストなので `#[ignore]` は付けない。
-- 負の対照（仕様の側、実測済み）：`parentRun` が記録する残りの子を「開いている子」（`container` から実行中の子と止まった子を除いたもの。修正前の `has_cell` の絞り込みに当たる）に変えた版を作った。その版では、`quint run --invariant=invariant` が違反を見つけ、`quint test` の 2 本も落ちた（2026-12-04）。
-- 負の対照（実装の側、未実測）：修正前の `open_children_of` に戻した実装に再生を当てると、`replay_running_sibling_test` は `parent_run` で `[{b, {}}]`、`replay_queued_sibling_test` は `parent_run` で `[{a, {}}, {b, {}}]` となって落ちる見込みである。ローカルの Rust ビルドを止めているため、ビルドの再開後に実測する。
+- Spec: `crates/fraktor-actor/specs/child_terminated_siblings.qnt`. One parent and two children (`a` and `b`). A child handles messages between `beginReceive` and `endReceive` and can stop only while idle (`stop` queues a notice for the parent). Like upstream `processAllSystemMessages`, `parentRun` processes all queued notices in order and records each hook call `(terminated_child, remaining_children_set)`.
+- Invariant `invariant`: the remaining children passed to the `i`-th hook call equal all children minus those processed up through call `i`, including running children and stopped children whose notices are still queued.
+- Two `quint test` runs match the two scenarios in §5 (`runningSiblingTest` and `queuedSiblingTest`). The CI quint job (`scripts/quint-check-specs.sh`) runs typechecking, both runs, and 10,000 random 20-step runs against `invariant`.
+- Fixture: `crates/fraktor-actor/tests/child_terminated_siblings_traces.json`. `scripts/child_terminated_siblings_traces.py` extracts only `input`, `target`, and `calls` from `quint test --out-itf` with seed `0x709` into plain JSON (`--check` verifies no drift).
+- Replay: `replay_running_sibling_test` and `replay_queued_sibling_test` in `child_terminated_siblings_test.rs` read the fixture and check after each step that the implementation's hook calls match `calls`. Steps between `begin_receive` and `end_receive` run inside that child's `receive` via `context.system()`. Both are integration tests with no `#[ignore]`.
+- Negative control (spec side, measured): Modified `parentRun` to record only "open children" (removing running and stopped children from `container`, matching the old `has_cell` filter). `quint run --invariant=invariant` found a violation and both `quint test` runs failed (2026-12-04).
+- Negative control (implementation side, unmeasured): Replaying against the pre-fix `open_children_of` should fail at `parent_run` with `[{b, {}}]` in `replay_running_sibling_test` and `[{a, {}}, {b, {}}]` in `replay_queued_sibling_test`. Measure after local Rust builds resume.
 
-## 6. 確かめたいこと（ビルドの再開後）
+## 6. Checks after builds resume
 
-1. 2 本の試験がコンパイルでき、§5 の「いまの実装の予想」のとおりに落ちるか。2 本目は、手で回す実行器が `a` → `b` → 親の順に動き、親が `a` の通知を処理する時点で `b` の mailbox がもう閉じていることを前提にしている。この順が違うと試験の前提が崩れるので、落ち方の中身まで確かめる。
-2. B に変えたあと、既存の試験で残りの子を見るものが通るか。特に `supervision_all_for_one_regression.rs` の `the_child_terminated_hook_keeps_the_failed_sender_while_the_failed_child_waits`（残りの子 `[failed]`、続いて `[]` を期待）。この試験の `failed` は子を待っていて mailbox は開いているので、B でも同じ結果になる見込みである。兄弟がまとめて止まる `sibling_termination_hook_cannot_stop_the_failed_child_before_its_reply`（`:609-624`、`all_for_one(0, …)`）のフックは、残りの子の引数を読まない（`move |context, _, _|`）ので、B で受け取る列が変わっても結果は変わらない。`with_child_terminated` を使う試験のうち、残りの子を読むのは、`:1240`、`user_guardian_child_terminated_spec.rs`、`executor_value_test.rs:7970`（`set_guardian_strategy`）だけである（grep で確認）。後ろの 2 つは `/user` の経路なので、変更の影響を受けない。本番のコードで `with_child_terminated` を使う所はない。
-3. `cargo test -p fraktor-actor` の全体と `scripts/check_pr.sh`（GitHub の CI で流す）。既存の仕様（`actor_termination.qnt` ほか）は変えない。
-4. §5a の実装の側の負の対照。
+1. Confirm both tests compile and fail as predicted in §5. The second test assumes the manual executor runs `a`, then `b`, then parent, so `b`'s mailbox is already closed when the parent handles `a`'s notice. Verify the actual failure output to confirm that ordering holds.
+2. Confirm existing tests that inspect remaining children still pass under Option B. In particular, `the_child_terminated_hook_keeps_the_failed_sender_while_the_failed_child_waits` in `supervision_all_for_one_regression.rs` expects `[failed]` then `[]`; because `failed` is waiting on children and its mailbox is open, Option B should match. In `sibling_termination_hook_cannot_stop_the_failed_child_before_its_reply` (`:609-624`, `all_for_one(0, ...)`), the hook ignores the remaining children argument (`move |context, _, _|`), so Option B does not affect it. By `grep`, the only tests using `with_child_terminated` that read remaining children are `:1240`, `user_guardian_child_terminated_spec.rs`, and `executor_value_test.rs:7970` (`set_guardian_strategy`). The latter two use the `/user` path and are unaffected. No production code calls `with_child_terminated`.
+3. Run the full `cargo test -p fraktor-actor` suite and `scripts/check_pr.sh` (on GitHub CI). Do not modify existing specs (`actor_termination.qnt`, etc.).
+4. Run the implementation-side negative control from §5a.
 
-## 7. 変えないもの
+## 7. Unchanged components
 
-- `run_user_guardian_child_terminated_hook` と `top_level_actors`（もともと原典どおり）
-- 公開 API（`SupervisorStrategy::with_child_terminated` の引数の型と意味の文書は、「残りの子」の定義が原典に戻るだけで、形は変わらない）
-- `docs/pekko-differences.md`：この差は記録されていない。直す PR で、記録の要否を判断する
+- `run_user_guardian_child_terminated_hook` and `top_level_actors` (already match upstream).
+- Public API (`SupervisorStrategy::with_child_terminated` keeps its signature; its documentation restores the upstream definition of remaining children).
+- `docs/pekko-differences/`: this divergence was never recorded there; decide whether any entry is needed in the fix PR.

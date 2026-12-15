@@ -32,7 +32,9 @@ import sys
 # and simulates only its own specs. scripts/quint_fixture_checks.py splits
 # fixtures into three shards (#2691).
 # scripts/quint_mbt_checks.py splits mbt into three shards (#127, #168).
-PARTS = (("specs", 20, 4), ("mbt", 15, 3), ("fixtures", 25, 3), ("mutants", 5, 1))
+# Each limit carries 15 extra minutes until Node is preinstalled on the self-hosted
+# runners: a slow setup-node npm cache restore alone took 13 minutes (#589, #567).
+PARTS = (("specs", 35, 4), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"

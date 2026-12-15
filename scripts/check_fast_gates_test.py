@@ -20,13 +20,15 @@ REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import run_fast_gates_parallel as parallel_runner  # noqa: E402
-from select_fast_gates import GATE_INPUTS, PYTHON_TESTS  # noqa: E402
+from select_fast_gates import GATE_INPUTS, python_tests  # noqa: E402
+from select_fast_gates_inputs import RUN_ELSEWHERE  # noqa: E402
 
+PYTHON_TESTS = python_tests(REPO)
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
 RECORDER = '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
 GATE_COMMANDS = {
     "public-api": "uv run python3 scripts/check_public_api_verif_coverage.py",
-    "python": "uv run python3 scripts/local_rust_pause_guard_test.py",
+    "python": "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py",
     "ledger": "uv run --with pyyaml python3 scripts/check_pekko_differences.py",
     "license": "uv run python3 tools/license-headers/license_headers.py --check"
     " --manifest docs/design/issue-206-file-origin.tsv",
@@ -69,6 +71,8 @@ class FastGatesTest(unittest.TestCase):
             "select_fast_gates_ledger.py",
         ):
             self.write(f"scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
+        for path in {*(test.path for test in PYTHON_TESTS), *RUN_ELSEWHERE}:
+            self.write(path, "")
         self.write("crates/a/src/lib.rs")
         self.write("docs/pekko-differences/219.yaml")
         self.write("docs/licensed.md")
@@ -167,11 +171,15 @@ class FastGatesTest(unittest.TestCase):
         }
         for path, gates in cases.items():
             with self.subTest(path=path):
+                tracked = (self.repo / path).exists()
                 changed = self.write(path)
                 try:
                     self.assert_gates(*gates)
                 finally:
-                    changed.unlink()
+                    if tracked:
+                        self.git("checkout", "-q", "--", path)
+                    else:
+                        changed.unlink()
 
     def test_docs_only_change_runs_public_hygiene_without_hygiene_gate(self) -> None:
         for path in ("docs/guides/enforcement.md", "README.md"):
@@ -253,7 +261,7 @@ class FastGatesTest(unittest.TestCase):
         self.assert_gates("python", "aislop")
         calls = self.log.read_text(encoding="utf-8").splitlines()
         for test in ("review_threads_gate_test.py", "merge_queue_gate_test.py"):
-            self.assertIn(f"uv run python3 tools/merge-gate/{test}", calls)
+            self.assertIn(f"uv run --with pyyaml python3 tools/merge-gate/{test}", calls)
 
     def test_merge_base_ignores_upstream_only_changes(self) -> None:
         self.git("switch", "-q", "main")
@@ -349,7 +357,7 @@ class FastGatesTest(unittest.TestCase):
             text=True,
             check=True,
         )
-        return [line.split(" ", 1)[1] for line in result.stdout.splitlines()]
+        return result.stdout.splitlines()
 
     def test_registry_change_runs_the_quick_python_tests_only(self) -> None:
         self.write("mbt-replays/stash.json")
@@ -429,6 +437,22 @@ class FastGatesTest(unittest.TestCase):
         self.assertEqual(self.python_test_calls("--skip-aislop", ci=True), everything)
         self.write("scripts/check_fast_gates.sh", (SCRIPTS / "check_fast_gates.sh").read_text(encoding="utf-8") + "\n")
         self.assertEqual(self.python_test_calls(), everything)
+
+    def test_every_python_test_runs_with_pyyaml(self) -> None:
+        result = self.run_gates("--all", "--skip-aislop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text(encoding="utf-8").splitlines()
+        for test in PYTHON_TESTS:
+            with self.subTest(test=test.path):
+                self.assertIn(f"uv run --with pyyaml python3 {test.path}", calls)
+                self.assertNotIn(f"uv run python3 {test.path}", calls)
+
+    def test_a_failing_python_test_selection_fails_the_fast_gates(self) -> None:
+        self.git("rm", "-q", min(RUN_ELSEWHERE))
+        result = self.run_gates("--all", "--skip-aislop")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RUN_ELSEWHERE", result.stderr)
+        self.assertNotIn("fast gates: ALL PASS", result.stdout)
 
     def test_skipped_python_tests_are_reported(self) -> None:
         self.write("mbt-replays/stash.json")
