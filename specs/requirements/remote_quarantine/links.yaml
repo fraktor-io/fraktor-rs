@@ -108,12 +108,10 @@ scenarios:
   SCN-RQU-005:
     quint_runs:
     - idleStopPreservesMarkerUntilRemovalTest
-    - removedAssociationRejectsInboundTest
     quint_invariants:
     - markerLifetime
     - removalRequiresExpiry
     - removedInstanceCannotSend
-    - removedInstanceParksNoInbound
     quint_actions:
     - stopIdleLanes
     - tickUnused
@@ -121,13 +119,11 @@ scenarios:
     - sendProbe
     - sendControl
     - offerOrdinary
-    - deferInbound
     - recreate
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
-    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::removed_association_rejects_inbound_packets
     - crates/fraktor-remote-kernel/tests/actor_ref_resolve_cache_quarantine_spec.rs::not_use_cached_quarantined_association
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:356-369
@@ -182,6 +178,26 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-651
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
+  SCN-RQU-008:
+    quint_runs:
+    - removedAssociationRejectsInboundTest
+    quint_invariants:
+    - removedInstanceParksNoInbound
+    quint_actions:
+    - tickUnused
+    - removeUnused
+    - deferInbound
+    - recreate
+    - handshake
+    mbt_replays:
+    - mbt-replays/remote-quarantine.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
+    - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::removed_association_rejects_inbound_packets
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1178-1179
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1240-1263
 negative_control_runs:
   bugPublishBeforeInstallingMarkerTest:
     ears_ids:
@@ -254,9 +270,10 @@ negative_control_runs:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
   bugAcceptInboundOnRemovedAssociationTest:
     ears_ids:
-    - EARS-RQU-009
+    - EARS-RQU-010
     breaks:
     - removedInstanceParksNoInbound
+    note: The run applies the step of mutantAcceptRemovedInboundStep, deferInboundWith(parkedPacket, true), after removeFirst.
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:

@@ -43,3 +43,9 @@
     前提 受信封筒が association を保持したまま受信検査を待っている
     もし その UID を検疫して association を期限後に除去し、新しい association に同じ UID を登録する
     ならば 保留した封筒は除去された association の検疫に従って破棄し、新しい association に届いた封筒は配信する
+
+  @SCN-RQU-008 @EARS-RQU-010 @status:reverse-draft
+  シナリオ: 除去された association は新しい受信封筒を保持しない
+    前提 検疫済みの association が期限後にレジストリから除去された
+    もし 除去された association に同じ UID の封筒が届き、その後に association を作り直して同じ UID とハンドシェイクする
+    ならば 除去された association は封筒を保持せず、作り直した association にも受信検査を待つ封筒は残らない

@@ -863,6 +863,19 @@
     ],
     "scope": "ピア UID ごとに受信表を広告して版を選ぶ。送信は設置を終えた版と辞書を使い、ピア交代で表を初期化する。"
   },
+  "remote-quarantine-admission": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#removed_parks_no_inbound",
+      "tools/lean/RemoteDomain/Proofs.lean#live_parks_inbound_only_into_empty_slot"
+    ],
+    "mbt": [
+      "remote-quarantine"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_quarantine.qnt#removedInstanceParksNoInbound"
+    ],
+    "scope": "A removed association parks no new inbound envelope; a live association parks one only into an empty slot."
+  },
   "remote-quarantine-runtime": {
     "mbt": [
       "remote-quarantine"

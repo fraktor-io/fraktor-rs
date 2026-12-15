@@ -90,3 +90,12 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:471-477
   - remote/src/test/scala/org/apache/pekko/remote/artery/ActorRefResolveCacheQuarantineSpec.scala:42-65
+- id: EARS-RQU-010
+  parent: SRS-RQU-003
+  pattern: state_driven
+  text: association がレジストリから除去された状態の間、association は新しく受け取った封筒を受信検査の前に保持することを拒まなければならない。
+  status: reverse-draft
+  sources:
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1178-1179
+  - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1240-1263

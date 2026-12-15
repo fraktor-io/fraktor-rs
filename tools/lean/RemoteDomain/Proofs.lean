@@ -41,6 +41,8 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `select_loop_matches`, `select_matches_version` | `remote_compression.qnt` | `selectTable`, `lookupMatchesTable` |
 | `lookup_within_table` | `remote_compression.qnt` | `decompress(_, _, true)`, `lookupMatchesTable` |
 | `bucket_within_width`, `bucket_at_1024_is_mathematical_remainder` | `remote_compression.qnt` | `bucket`, `bucketBoundsTest` |
+| `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
+| `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -58,6 +60,7 @@ abbrev HandshakePhase := handshake.handshake_phase.HandshakePhase
 abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
 abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
+abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
 
@@ -1000,5 +1003,21 @@ theorem bucket_at_1024_is_mathematical_remainder (hash1 hash2 row : I32) :
   rw [← Int.toNat_emod (y := 1024) hm (by decide)]
   congr 1
   rw [Int.emod_emod_of_dvd _ hdiv, wrap, Int.add_emod, wrap, ← Int.add_emod]
+
+/- Informal: a removed association is detached from the registry, so it parks no inbound
+envelope whether or not its slot is free. -/
+theorem removed_parks_no_inbound (slotOccupied : Bool) :
+    quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound .Removed slotOccupied = ok false := by
+  simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
+
+/- Informal: an association that is not removed parks an inbound envelope exactly when no frame
+is already parked. -/
+theorem live_parks_inbound_only_into_empty_slot (state : QuarantineStreamState) (slotOccupied : Bool)
+    (live : state ≠ .Removed) :
+    quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound state slotOccupied =
+      ok (!slotOccupied) := by
+  cases state with
+  | Removed => exact absurd rfl live
+  | Active | Idle => simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
 
 end RemoteDomain.Proofs
