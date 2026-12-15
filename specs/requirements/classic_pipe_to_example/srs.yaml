@@ -15,3 +15,11 @@ requirements:
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
   - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
+- id: SRS-CPT-002
+  parent: SRS-CPT-000
+  title: Isolate operations across supervised restarts
+  description: Default supervision stops a killed actor. If a parent chooses restart, a completion from the old repository must not consume a new operation, even when both use the same customer ID and slot.
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:214-223
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-296

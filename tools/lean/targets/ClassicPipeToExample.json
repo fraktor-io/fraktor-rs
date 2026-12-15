@@ -1,0 +1,13 @@
+{
+  "rust_paths": [
+    "examples/src/classic_pipe_to/customer_repository.rs",
+    "examples/src/classic_pipe_to/completed.rs",
+    "examples/src/classic_pipe_to/update_result.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ClassicPipeToExample.lean",
+    "tools/lean/ClassicPipeToExample/*"
+  ],
+  "axioms_file": null,
+  "extract": null
+}

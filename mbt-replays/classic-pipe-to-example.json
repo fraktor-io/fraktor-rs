@@ -13,9 +13,12 @@
   "test": "classic_pipe_to_mbt_test::classic_pipe_to_replays",
   "fixture": "examples/tests/fixtures/classic_pipe_to_example_traces.json",
   "negative_controls": [
-    "classic-pipe-to-example-over-capacity"
+    "classic-pipe-to-example-over-capacity",
+    "classic-pipe-to-example-early-rejection",
+    "classic-pipe-to-example-stale-completion"
   ],
   "target_files": [
-    "examples/src/classic_pipe_to/customer_repository.rs"
+    "examples/src/classic_pipe_to/customer_repository.rs",
+    "examples/src/classic_pipe_to/completed.rs"
   ]
 }

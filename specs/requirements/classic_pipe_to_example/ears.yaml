@@ -10,3 +10,11 @@ requirements:
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
   - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
+- id: EARS-CPT-002
+  parent: SRS-CPT-002
+  pattern: event_driven
+  text: 再起動前の更新結果が届いたとき、リポジトリは再利用中の処理枠を解放せず、現在の更新の完了時にその依頼者だけに一度返信しなければならない。
+  status: reverse-draft
+  sources:
+  - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:214-223
+  - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-296

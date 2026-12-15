@@ -27,14 +27,41 @@ scenarios:
     pekko_sources:
     - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
     - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
+  SCN-CPT-002:
+    quint_runs:
+    - classic_pipe_to_example::restartTest
+    quint_actions:
+    - classic_pipe_to_example::restart
+    - classic_pipe_to_example::completeOld
+    quint_invariants:
+    - classic_pipe_to_example::staleIsolated
+    mbt_replays:
+    - mbt-replays/classic-pipe-to-example.json
+    rust_tests:
+    - examples/tests/classic_pipe_to_mbt_test.rs::classic_pipe_to_replays
+    - examples/tests/classic_pipe_to_restart_test.rs::classic_pipe_to_default_supervision_stops_on_kill
+    - examples/tests/classic_pipe_to_restart_test.rs::classic_pipe_to_queued_completion_cannot_release_a_reused_slot
+    - examples/tests/classic_pipe_to_restart_test.rs::classic_pipe_to_late_storage_reply_cannot_release_a_reused_slot
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:214-223
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:278-296
 negative_control_runs:
   classic_pipe_to_example::capacityTest:
     ears_ids:
     - EARS-CPT-001
     breaks:
     - classic_pipe_to_example::bounded
+    - classic_pipe_to_example::rejectedOnlyAtCapacity
     mbt_replays:
     - mbt-replays/classic-pipe-to-example-over-capacity.json
+    - mbt-replays/classic-pipe-to-example-early-rejection.json
+  classic_pipe_to_example::restartTest:
+    ears_ids:
+    - EARS-CPT-002
+    breaks:
+    - classic_pipe_to_example::staleIsolated
+    mbt_replays:
+    - mbt-replays/classic-pipe-to-example-stale-completion.json
 source_cases:
 - node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala
   case: contain a sample for pipeToSelf

@@ -16,6 +16,8 @@
 
 //! One temporary reply adapter per pending storage request.
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, FunctionRef, Status},
   message::Message,
@@ -30,7 +32,7 @@ const CAPACITY: usize = 10;
 pub struct CustomerRepository {
   store: ActorRef,
   timeout: Timeout,
-  pending: [Option<FunctionRef>; CAPACITY],
+  pending: [Option<(Arc<Update>, FunctionRef)>; CAPACITY],
 }
 
 impl CustomerRepository {
@@ -47,6 +49,9 @@ impl CustomerRepository {
       return;
     };
 
+    // An allocation identifies one ask even if a restart reuses both the slot and customer ID.
+    let operation = Arc::new(update);
+    let owner = Arc::clone(&operation);
     let repository = ctx.self_ref();
     let adapter = ctx.add_function_ref(move |_, reply| {
       let result = if let Some(error) = reply.downcast_ref::<Status>().and_then(Status::cause) {
@@ -56,10 +61,13 @@ impl CustomerRepository {
       } else {
         UpdateResult::Failed(update.0, "Unexpected storage reply".into())
       };
-      repository.tell(Completed { slot, requester: requester.clone(), result }, repository.no_sender());
+      repository.tell(
+        Completed { slot, operation: Arc::clone(&operation), requester: requester.clone(), result },
+        repository.no_sender(),
+      );
     });
     let recipient = adapter.as_actor_ref();
-    self.pending[slot] = Some(adapter);
+    self.pending[slot] = Some((owner, adapter));
     self.store.ask_with_timeout(update, self.timeout).pipe_to(recipient);
   }
 }
@@ -69,10 +77,19 @@ impl Actor for CustomerRepository {
     if let Some(update) = message.downcast_ref::<Update>() {
       self.update(ctx, *update);
     } else if let Some(done) = message.downcast_ref::<Completed>() {
-      if let Some(adapter) = self.pending[done.slot].take() {
+      let entry = &mut self.pending[done.slot];
+      if let Some((_, adapter)) = entry.take_if(|(owner, _)| Arc::ptr_eq(owner, &done.operation)) {
         ctx.remove_function_ref(&adapter);
         ctx.tell(&done.requester, done.result.clone());
       }
+    }
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    // The default pre_restart hook calls this before the new instance starts.
+    for (_, adapter) in self.pending.iter_mut().filter_map(Option::take) {
+      ctx.remove_function_ref(&adapter);
     }
     Ok(())
   }

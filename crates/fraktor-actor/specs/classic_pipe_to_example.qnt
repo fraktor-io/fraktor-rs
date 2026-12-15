@@ -1,38 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pekko v2.0.0 InteractionPatternsSpec.scala:594-646, PipeToSupport.scala:31-35.
-// Given ten pending updates, the next update must fail without reaching storage.
-// When a piped result reaches the mailbox, reply to its requester and free one slot.
-// Until delivery, even a completed ask occupies its slot. Stopping the repository
-// discards pending callbacks with the actor. Callbacks only enqueue messages.
+// The default supervisor stops on Kill (FaultHandling.scala:220). For the restart
+// trace a one-for-one parent restarts the repository with one outstanding ask.
+// A callback only enqueues a message. Removing the old adapter cannot retract
+// a queued completion, so ownership must be checked again in the mailbox.
 module classic_pipe_to_example {
   var pending: int
   var event: str
+  var generation: int
+  var old: int
 
-  action init = all { pending' = 0, event' = "idle" }
+  action init = all { pending' = 0, event' = "idle", generation' = 0, old' = -1 }
 
   action update = {
     val full = pending == 10
     all {
       pending' = if (full) pending else pending + 1,
       event' = if (full) "rejected" else "started",
+      generation' = generation, old' = old,
     }
   }
 
-  action complete(success: bool): bool = all {
+  pure def classify(hasCause: bool, isUnit: bool): str =
+    if (hasCause) "failed" else if (isUnit) "saved" else "unexpected"
+
+  action complete(kind: str): bool = all {
     pending > 0,
     pending' = pending - 1,
-    event' = if (success) "saved" else "failed",
+    event' = classify(kind == "failure", kind == "unit"),
+    generation' = generation, old' = old,
   }
 
-  action step = any { update, complete(true), complete(false) }
+  action restart = all {
+    pending == 1, old == -1,
+    pending' = 0, event' = "restarted", generation' = generation + 1, old' = generation,
+  }
+
+  action completeOld = all {
+    old >= 0, pending > 0,
+    val ownsSlot = old == generation
+    all {
+      pending' = if (ownsSlot) pending - 1 else pending,
+      event' = if (ownsSlot) "old-reply" else "ignored",
+      generation' = generation, old' = -1,
+    }
+  }
+
+  action step = any {
+    update, restart, completeOld,
+    nondet kind = Set("failure", "unit", "other").oneOf()
+    complete(kind),
+  }
   val bounded = pending >= 0 and pending <= 10
   val rejectedOnlyAtCapacity = event != "rejected" or pending == 10
-  val invariant = bounded and rejectedOnlyAtCapacity
+  val staleIsolated = event != "old-reply" and (event != "ignored" or pending > 0)
+  val invariant = bounded and rejectedOnlyAtCapacity and staleIsolated
 
-  run repliesTest = init.then(update).then(update).then(complete(false)).then(complete(true))
-    .expect(pending == 0 and event == "saved")
+  run repliesTest = init.then(update).then(update).then(complete("failure")).then(complete("unit"))
+    .then(update).then(complete("other")).expect(pending == 0 and event == "unexpected")
   run capacityTest = init.then(update).then(update).then(update).then(update).then(update)
     .then(update).then(update).then(update).then(update).then(update).then(update)
-    .expect(event == "rejected").then(complete(false)).then(update)
+    .expect(event == "rejected").then(complete("failure")).then(update)
     .expect(pending == 10 and event == "started")
+  run restartTest = init.then(update).then(restart).then(update).then(completeOld)
+    .expect(pending == 1 and event == "ignored").then(complete("unit"))
+    .expect(pending == 0 and event == "saved")
 }

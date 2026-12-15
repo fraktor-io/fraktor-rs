@@ -16,12 +16,15 @@
 
 //! Private mailbox message from a single storage ask.
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 
-use super::UpdateResult;
+use super::{Update, UpdateResult};
 
 pub(super) struct Completed {
   pub(super) slot: usize,
+  pub(super) operation: Arc<Update>,
   pub(super) requester: ActorRef,
   pub(super) result: UpdateResult,
 }

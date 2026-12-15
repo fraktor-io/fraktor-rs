@@ -46,6 +46,12 @@
       ],
       "lines": 657
     },
+    "actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala": {
+      "lines": 679
+    },
+    "actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala": {
+      "lines": 360
+    },
     "actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala": {
       "lines": 122
     }
