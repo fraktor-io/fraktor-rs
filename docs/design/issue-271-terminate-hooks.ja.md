@@ -83,7 +83,7 @@ function ref の閉鎖と所有関係の解消には二つの時点がある。E
 | 外部ケースなしの原典4件、主2件（うち carried 1）、excluded 1、not_built 1。各名は別、承認済み。 | green と対象 red の完了検査が通り、green の lineage が通る。主にない引き継ぎを使う変形では主1＋別ファイル1。 |
 | 上例の原典だけを5件にする。次に正例からそれぞれ承認、alternative を消す、passing を1にする、または区分をまたいで同じ名を使う。 | 各入力で不一致の id と原因が出る。原典不足を gate の成功で埋めない。三組の重複を別々に試し、総数だけは一致させる。 |
 
-muse は E2542 のフック前の stop_function_refs_of を外し、E2549 の呼び出しを唯一の所有参照の閉鎖点にする。フックの分岐を抜けた後、キューを閉じて親・watcher に通知する前に実行する。系の終了でもこの finish に合流させる。系の callback 登録 API や CoordinatedShutdown の phase 実装はこの変更の前提にしない。§2 の LIFO の出力をセルの post_stop 順に当てはめない。
+実装者は E2542 のフック前の stop_function_refs_of を外し、E2549 の呼び出しを唯一の所有参照の閉鎖点にする。フックの分岐を抜けた後、キューを閉じて親・watcher に通知する前に実行する。系の終了でもこの finish に合流させる。系の callback 登録 API や CoordinatedShutdown の phase 実装はこの変更の前提にしない。§2 の LIFO の出力をセルの post_stop 順に当てはめない。
 
 ## 6. Quint の範囲と見直し
 

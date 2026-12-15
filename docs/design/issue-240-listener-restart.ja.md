@@ -43,7 +43,7 @@ Pekko v2.0.0 はシステムのログ用リスナーを1つ保持し、有効な
 
 既存の `dead_letter_routing_property_test.rs:413–432` は、現役のリスナーの上限到達後に `Terminated.target()` が自分の参照と一致することを検査する。この検査と上表を合わせて、一律に通知を捨てる実装も検出できる。
 
-**muse へ。** §3の変更箇所は `Executor` の初期化、`Executor::start_dead_letter_listener`、内部メッセージ `StopDeadLetterListener`、`Executor::deliver`。世代の照合を `take` より先に行う。置き換え時の購読解除と停止には既存の `ActorSystem::start_dead_letter_listener` を使う。
+**実装者へ。** §3の変更箇所は `Executor` の初期化、`Executor::start_dead_letter_listener`、内部メッセージ `StopDeadLetterListener`、`Executor::deliver`。世代の照合を `take` より先に行う。置き換え時の購読解除と停止には既存の `ActorSystem::start_dead_letter_listener` を使う。
 
 ## 6. 差の一覧
 

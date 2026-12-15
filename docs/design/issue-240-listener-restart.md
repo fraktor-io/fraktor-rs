@@ -43,7 +43,7 @@ The registry overhead reported in the #230 review was about 0 to 3 ns/message on
 
 Existing `dead_letter_routing_property_test.rs:413-432` checks that `Terminated.target()` matches the active listener's own reference after it reaches its limit. Combining that check with the table above also catches an implementation that drops stop notices unconditionally.
 
-**For muse.** Section 3 modifies `Executor` initialization, `Executor::start_dead_letter_listener`, the internal `StopDeadLetterListener` message, and `Executor::deliver`. Compare the generation before calling `take`. Use the existing `ActorSystem::start_dead_letter_listener` for unsubscribing and stopping on replacement.
+**For the implementer.** Section 3 modifies `Executor` initialization, `Executor::start_dead_letter_listener`, the internal `StopDeadLetterListener` message, and `Executor::deliver`. Compare the generation before calling `take`. Use the existing `ActorSystem::start_dead_letter_listener` for unsubscribing and stopping on replacement.
 
 ## 6. Pekko differences list
 

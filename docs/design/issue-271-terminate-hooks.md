@@ -83,7 +83,7 @@ Cross-bucket overlap shared with #463 is checked once in this shared helper. #46
 | 4 upstream cases with no `outside`, 2 in main (including 1 `carried`), 1 `excluded`, 1 `not_built`, distinct approved names. | Completion checks pass for both `green` and target `red`, and `lineage` passes for `green`. In the variant with carry-over from another file: 1 in main + 1 in another file. |
 | Change only upstream count to 5 in the example above. Next, starting from the valid case, remove approval, remove `alternative`, set `passing` to 1, or reuse a name across buckets. | Each input reports the mismatched id and cause. Gate success does not mask missing upstream cases. Test all three cross-bucket overlap pairs separately while keeping the total matching. |
 
-For muse: remove the pre-hook `stop_function_refs_of` at E2542 and make the call at E2549 the sole close point for owned refs. Run it after exiting the hook branch, before closing the queue and notifying the parent and watchers. Route system termination through this same `finish`. Do not make system callback registration APIs or `CoordinatedShutdown` phases prerequisites for this change. Do not apply §2's LIFO callback order to cell `post_stop` ordering.
+For the implementer: remove the pre-hook `stop_function_refs_of` at E2542 and make the call at E2549 the sole close point for owned refs. Run it after exiting the hook branch, before closing the queue and notifying the parent and watchers. Route system termination through this same `finish`. Do not make system callback registration APIs or `CoordinatedShutdown` phases prerequisites for this change. Do not apply §2's LIFO callback order to cell `post_stop` ordering.
 
 ## 6. Quint scope and review
 
