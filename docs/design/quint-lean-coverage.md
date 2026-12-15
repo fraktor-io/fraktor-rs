@@ -80,6 +80,13 @@
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `def` | `clearQueues` | L | `tools/lean/RemoteDomain/Proofs.lean::clear_resets_window_and_counts_discarded` | Aeneas extraction and proof of window clear and discarded count (Part of #441) |
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `def` | `admittedFromPeer` | L | `tools/lean/RemoteDomain/Proofs.lean::clear_incarnation_and_uid_guards` | Aeneas extraction and proof of peer UID admission and incarnation clear guard (Part of #441) |
 | `crates/fraktor-remote-kernel/specs/remote_system_message.qnt` | `action` | `upstreamFinished` | L | `tools/lean/RemoteDomain/Proofs.lean::delivery_phase_draining_and_stopped` | Aeneas extraction and proof of `DeliveryPhase` draining and terminal stop transitions (Part of #441) |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `def` | `added` | L | `tools/lean/EventSubclassLinks/Proofs.lean::mem_added` | 宣言で足す経路の特徴づけ（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `action` | `declare` | L | `tools/lean/EventSubclassLinks/Proofs.lean::mem_declare`, `tools/lean/EventSubclassLinks/Proofs.lean::declare_invariant`, `tools/lean/EventSubclassLinks/Proofs.lean::declare_refines` | Aeneas 抽出＋洗練証明、宣言の後も不変条件が保たれる証明（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `noSelfRoute` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_noSelfRoute` | Aeneas 抽出の洗練証明（`declare_refines`）を通したモデルの不変条件証明（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `directRouted` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_directRouted` | Aeneas 抽出の洗練証明（`declare_refines`）を通したモデルの不変条件証明（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `transitive` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_transitive` | Aeneas 抽出の洗練証明（`declare_refines`）を通したモデルの不変条件証明（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `witnessed` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_witnessed` | Aeneas 抽出の洗練証明（`declare_refines`）を通したモデルの不変条件証明（#431） |
+| `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `recipesValid` | L | `tools/lean/EventSubclassLinks/Proofs.lean::added_recipesValid` | Aeneas 抽出の洗練証明（`declare_refines`）を通したモデルの不変条件証明（#431） |
 
 ## Quint 外の Lean 証明モジュール
 

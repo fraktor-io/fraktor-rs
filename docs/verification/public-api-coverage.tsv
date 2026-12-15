@@ -345,6 +345,11 @@ pub const fn fraktor_actor_typed_domain::context::PipePollState::on_poll_start(s
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_run_dropped(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_system_stop(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_wake(self) -> (Self, bool)	pipe-poll-state
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassLinks::new() -> Self	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_above(&self) -> bool	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_below(&self) -> bool	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::from(&self) -> K	typed-event-subclass-links
+pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::to(&self) -> K	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::apply(self, action: ReceptionistAction) -> ReceptionistTransition	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::ends_service_watch(self) -> bool	typed-receptionist-membership
 pub const fn fraktor_actor_typed_domain::receptionist::Membership::holds_a_role(self) -> bool	typed-receptionist-membership
@@ -3437,6 +3442,8 @@ pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate(&se
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, interval: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay(&self, key: impl Into<TimerKey>, msg: T, delay: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, delay: Duration)	gap-typed-runtime
+pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
+pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::register(&mut self, key: &K, actor: A, instance: S) -> bool	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::service_terminated(&mut self, actor: &A) -> Vec<K>	typed-receptionist
@@ -6275,6 +6282,7 @@ pub mod fraktor_actor_typed::stash	namespace
 pub mod fraktor_actor_typed::timer	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::context	namespace
+pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
@@ -6743,6 +6751,8 @@ pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
+pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
