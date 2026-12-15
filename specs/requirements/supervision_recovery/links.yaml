@@ -35,15 +35,14 @@ scenarios:
     - failWithRestart
     - onErrorContinueMatch
     - failWithStop
-    mbt_replays:
-    - mbt-replays/stream-supervision-recovery.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_rejects_broken_modes
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_excludes_bug_modes
     - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_resume
     - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::support_restart
     - crates/fraktor-stream-testkit/tests/flow_supervision_spec.rs::stop_and_complete_stream_with_failure_by_default
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_try_map_shares_the_decider_path
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_try_map_shares_the_decider_path
     - crates/fraktor-stream-testkit/tests/flow_on_error_continue_spec.rs::can_complete_with_all_exceptions
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/Supervision.scala:20-106
@@ -59,10 +58,9 @@ scenarios:
     - recoverMatch
     - onErrorCompleteMatch
     - wireTapFailIsolated
-    mbt_replays:
-    - mbt-replays/stream-supervision-recovery.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_recover_spec.rs::recover_when_there_is_a_handler
     - crates/fraktor-stream-testkit/tests/flow_on_error_complete_spec.rs::can_complete_with_all_exceptions
     - crates/fraktor-stream-testkit/tests/flow_wire_tap_spec.rs::not_cause_subsequent_stages_to_be_failed_if_throws
@@ -81,10 +79,9 @@ scenarios:
     - recoverWithSwitch
     - recoverWithExhausted
     - mapErrorTransform
-    mbt_replays:
-    - mbt-replays/stream-supervision-recovery.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/supervision_recovery_mbt_test.rs::supervision_recovery_runs_replay
+    - crates/fraktor-stream-kernel/tests/supervision_recovery_test.rs::supervision_recovery_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::terminate_with_exception_after_set_number_of_retries
     - crates/fraktor-stream-testkit/tests/flow_recover_with_spec.rs::exhaust_retries_with_failed_source_and_then_fail
     - crates/fraktor-stream-testkit/tests/flow_map_error_spec.rs::map_error_when_there_is_a_handler

@@ -28,11 +28,10 @@ scenarios:
     quint_actions:
     - cancelImmediate
     - onCompleteSignal
-    mbt_replays:
-    - mbt-replays/stream-cancellation-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_rejects_broken_modes
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_excludes_bug_modes
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::propagate_failure_propagates_failure
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::fail_stage_fails_if_no_failure_cancellation
     - crates/fraktor-stream-testkit/tests/flow_on_complete_spec.rs::yield_the_first_error
@@ -48,10 +47,9 @@ scenarios:
     - cancelScheduleDelay
     - upstreamComplete
     - delayTimerExpire
-    mbt_replays:
-    - mbt-replays/stream-cancellation-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_applies_given_strategy_after_delay
     - crates/fraktor-stream-testkit/tests/cancellation_strategy_spec.rs::after_delay_prevents_further_elements_from_coming_through
     pekko_sources:
@@ -68,10 +66,9 @@ scenarios:
     - doOnFirstElem
     - doOnFirstRestart
     - doOnCancelTrigger
-    mbt_replays:
-    - mbt-replays/stream-cancellation-lifecycle.json
+    mbt_excluded_reason: pending-issue:#680 the spec models several operators as one state machine and must be split per operator before a real replay exists; the hand-written scenario tests below cover the runs.
     rust_tests:
-    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_mbt_test.rs::cancellation_lifecycle_runs_replay
+    - crates/fraktor-stream-kernel/tests/cancellation_lifecycle_test.rs::cancellation_lifecycle_follows_witness_scenarios
     - crates/fraktor-stream-testkit/tests/flow_do_on_first_spec.rs::restart_and_continue_with_pass_through_once_f_succeeds_on_retry
     - crates/fraktor-stream-testkit/tests/flow_do_on_cancel_spec.rs::be_invoked_once_on_downstream_cancellation_on_failure
     pekko_sources:
