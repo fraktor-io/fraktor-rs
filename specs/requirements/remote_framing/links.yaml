@@ -309,7 +309,7 @@ negative_control_runs:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
   remote_framing::bugAcceptDefaultOverConfiguredMagicTest:
     ears_ids:
-    - EARS-RFR-001
+    - EARS-RFR-002
     breaks:
     - remote_framing::acceptedConnectionMagic
     mbt_replays:
@@ -456,3 +456,9 @@ source_cases:
   case: accept legacy AKKA magic
   scenarios:
   - SCN-RFR-001
+gaps:
+- id: GAP-RFR-001
+  issue: '#555'
+  reason: No Quint negative-control run breaks the sender-side requirement EARS-RFR-001 (send the first tcp-magic element and the streamId). The Header in remote_outbound_framing.qnt carries only the lane, not the magic, so a mutant that sends the wrong magic cannot be detected on the real path. bugAcceptDefaultOverConfiguredMagicTest breaks receiver acceptance of configured magic and belongs to EARS-RFR-002. Tracked in #555.
+  ears_ids:
+  - EARS-RFR-001

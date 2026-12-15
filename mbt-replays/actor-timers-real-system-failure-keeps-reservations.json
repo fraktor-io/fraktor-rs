@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/actor_timers_real_system.qnt",
   "source": "crates/fraktor-testkit-typed/tests/actor_timers_real_system_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-testkit-typed",
   "target": "actor_timers_real_system_mbt_test",
   "test": "actor_timers_real_system_rejects_leaking_reservations_after_failure",

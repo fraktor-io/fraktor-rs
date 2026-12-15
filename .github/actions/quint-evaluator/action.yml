@@ -56,8 +56,10 @@ runs:
       with:
         path: ${{ steps.evaluator.outputs.dir }}
         key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.version }}-${{ steps.evaluator.outputs.executable_sha256 }}
+    # Runs on a cache hit too: a hit saved by a runner whose workspace sits at
+    # another depth restores the evaluator outside its directory (#598). The
+    # script exits at once when the evaluator is in place with its digest.
     - name: fetch the Rust evaluator
-      if: steps.evaluator_cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}

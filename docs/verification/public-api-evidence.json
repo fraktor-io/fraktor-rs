@@ -270,6 +270,25 @@
     ],
     "scope": "Register, cancel, and clean up CoordinatedShutdown process shutdown hooks via ShutdownHooks port and ShardBoundary::shutdown_hooks, controlled by run-by-jvm-shutdown-hook and pekko.jvm-shutdown-hooks."
   },
+  "coordinated-shutdown-process-exit": {
+    "lean": [
+      "tools/lean/SystemTerminateDecision/Proofs.lean#decide_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#should_exit_now_refines",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#running_hook_never_exits_after_terminate",
+      "tools/lean/SystemTerminateDecision/Proofs.lean#exit_off_never_exits"
+    ],
+    "scope": "CoordinatedShutdown actor-system-terminate process exit decision (#144)."
+  },
+  "coordinated-shutdown-process-exit-std": {
+    "exclude": "pending-issue:#549",
+    "reason": "StdProcessExit ends the calling process, so its evidence is a child-process test tracked in #549."
+  },
+  "coordinated-shutdown-process-exit-port": {
+    "mbt": [
+      "coordinated-shutdown-system"
+    ],
+    "scope": "The run reaches ProcessExit::exit through ShardBoundary::process_exit with the configured exit code, and only when the replayed model exits the process (#144)."
+  },
   "data-value": {
     "exclude": "pure-dto-accessor",
     "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
@@ -1226,6 +1245,28 @@
     ],
     "scope": "Protobuf が対応するワイヤ型をビット表現に変換し、ビット表現から復元する。"
   },
+  "remote-system-message-domain": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
+      "tools/lean/RemoteDomain/Proofs.lean#seq_no_next_none_at_max",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_rejects_full_window",
+      "tools/lean/RemoteDomain/Proofs.lean#try_allocate_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_releases_only_prefix",
+      "tools/lean/RemoteDomain/Proofs.lean#apply_reply_preserves_within_capacity",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_in_order_and_duplicate_suppression",
+      "tools/lean/RemoteDomain/Proofs.lean#receipt_decision_suppresses_duplicates",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_resets_window_and_counts_discarded",
+      "tools/lean/RemoteDomain/Proofs.lean#clear_incarnation_and_uid_guards",
+      "tools/lean/RemoteDomain/Proofs.lean#delivery_phase_draining_and_stopped"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#withinCapacity",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#replyReleasesOnlyPrefix",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#receiptIsInOrder",
+      "crates/fraktor-remote-kernel/specs/remote_system_message.qnt#checksUidAtReceipt"
+    ],
+    "scope": "Prove monotonic SeqNo, cumulative Ack(n) prefix release, duplicate/gap receipt decisions, buffer-size overflow rejection, incarnation clear guards, and DeliveryPhase draining transitions in Lean 4."
+  },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
@@ -1547,6 +1588,23 @@
       "tools/lean/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
     ],
     "scope": "parallelism の検証、保持数の上限、callback の段階ごとの判定、未完了の先頭の行の止め、decider の答えの保持を示す。"
+  },
+  "stream-attribute-lookup": {
+    "lean": [
+      "tools/lean/StreamDomain/Proofs.lean#most_specific_picks_head_match",
+      "tools/lean/StreamDomain/Proofs.lean#least_specific_picks_tail_match",
+      "tools/lean/StreamDomain/Proofs.lean#is_async_iff_boundary_or_dispatcher"
+    ],
+    "mbt": [
+      "stream-attributes-resolution"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/attributes_lookup_property_test.rs#get_and_get_first_agree_with_the_domain_lookup_on_generated_nested_lists"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/attributes_resolution.qnt#invariant"
+    ],
+    "scope": "Every built-in attribute type has its own AttributeKind, and Attributes::get / get_first resolve built-in kinds through AttributeLookup::resolve_most_specific / resolve_least_specific; user-defined attributes stay Custom and keep the downcast scan."
   },
   "stream-bidi-coupled-runtime": {
     "mbt": [

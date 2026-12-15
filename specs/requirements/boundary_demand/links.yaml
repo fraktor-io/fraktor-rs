@@ -170,7 +170,7 @@ source_cases:
 gaps:
   - id: GAP-SBD-001
     kind: missing-in-quint
-    issue: "#1"
+    issue: "#484"
     note: >-
       stream_test_kit_spec.rs の probe_to_strict_with_failing_source_panics、
       probe_expect_next_or_error_with_right_element_and_error、probe_expect_error_returns_same_error_instance

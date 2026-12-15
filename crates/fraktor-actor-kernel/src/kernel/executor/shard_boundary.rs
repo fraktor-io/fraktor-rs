@@ -23,7 +23,7 @@ use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{DispatcherExecutorFactory, ThreadFactory, WakeSignal};
+use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, ThreadFactory, WakeSignal};
 
 /// The transport that carries the messages that have no mailbox to go to.
 ///
@@ -132,6 +132,16 @@ pub trait ShardBoundary: Send + Sync {
   ///
   /// [`CoordinatedShutdown::add_cancellable_jvm_shutdown_hook`]: crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown::add_cancellable_jvm_shutdown_hook
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
+    None
+  }
+
+  /// Returns the process-exit port used by coordinated shutdown when
+  /// `exit-jvm` (`exit_process`) is enabled, if the platform can exit a host
+  /// process.
+  ///
+  /// Standard-library boundaries return `StdProcessExit`, which calls
+  /// `std::process::exit`. Bare-metal or `no_std` boundaries inherit `None`.
+  fn process_exit(&self) -> Option<Arc<dyn ProcessExit>> {
     None
   }
 

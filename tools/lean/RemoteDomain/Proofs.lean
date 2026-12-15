@@ -44,6 +44,11 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `select_loop_matches`, `select_matches_version` | `remote_compression.qnt` | `selectTable`, `lookupMatchesTable` |
 | `lookup_within_table` | `remote_compression.qnt` | `decompress(_, _, true)`, `lookupMatchesTable` |
 | `bucket_within_width`, `bucket_at_1024_is_mathematical_remainder` | `remote_compression.qnt` | `bucket`, `bucketBoundsTest` |
+| `seq_no_next_strictly_monotonic`, `seq_no_next_none_at_max` | `remote_system_message.qnt` | `offerWith` (`seq = d.highest + 1`) |
+| `try_allocate_rejects_full_window`, `try_allocate_preserves_within_capacity` | `remote_system_message.qnt` | `offerWith`, `withinCapacity` |
+| `apply_reply_releases_only_prefix`, `apply_reply_preserves_within_capacity` | `remote_system_message.qnt` | `prefix`, `completeReplyWith`, `replyReleasesOnlyPrefix` |
+| `receipt_decision_in_order_and_duplicate_suppression`, `receipt_decision_suppresses_duplicates` | `remote_system_message.qnt` | `receiveWith`, `receiptIsInOrder` |
+| `clear_resets_window_and_counts_discarded`, `clear_incarnation_and_uid_guards`, `delivery_phase_draining_and_stopped` | `remote_system_message.qnt` | `clearQueues`, `clearDelivery`, `admittedFromPeer`, `upstreamFinished` |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -63,6 +68,11 @@ abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
+abbrev SeqNo := system_message.seq_no.SeqNo
+abbrev ReplyKind := system_message.reply_kind.ReplyKind
+abbrev DeliveryPhase := system_message.delivery_phase.DeliveryPhase
+abbrev ReceiptDecision := system_message.receipt_decision.ReceiptDecision
+abbrev DeliveryWindow := system_message.delivery_window.DeliveryWindow
 
 -- ============================================================================
 -- 1. Framing (`remote_framing.qnt`)
@@ -1106,5 +1116,249 @@ theorem bucket_at_1024_is_mathematical_remainder (hash1 hash2 row : I32) :
   rw [← Int.toNat_emod (y := 1024) hm (by decide)]
   congr 1
   rw [Int.emod_emod_of_dvd _ hdiv, wrap, Int.add_emod, wrap, ← Int.add_emod]
+
+-- ============================================================================
+-- 5. System Message Delivery (`remote_system_message.qnt`, #441)
+-- ============================================================================
+
+private theorem u64_saturating_sub_val (x y : U64) :
+    (core.num.U64.saturating_sub x y).val = x.val - y.val := by
+  simp only [core.num.U64.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+  have hmax : Max.max 0 (x.bv.toNat - y.bv.toNat) = x.bv.toNat - y.bv.toNat :=
+    Nat.max_eq_right (Nat.zero_le _)
+  rw [hmax]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+/- Informal: `SeqNo::next` advances by exactly one when below `u64::MAX` (`remote_system_message.qnt`: `offerWith`). -/
+theorem seq_no_next_strictly_monotonic (s : SeqNo) :
+    system_message.seq_no.SeqNo.next s ⦃ r =>
+      ∀ n, r = some n → n.raw.val = s.raw.val + 1 ∧ s.raw.val < n.raw.val ⦄ := by
+  unfold system_message.seq_no.SeqNo.next
+  simp only [lift, bind_ok]
+  have hspec := U64.checked_add_bv_spec s.raw 1#u64
+  cases h : U64.checked_add s.raw 1#u64 with
+  | none => simp
+  | some next_raw =>
+    rw [h] at hspec
+    simp only [WP.spec_ok]
+    intro n hn
+    cases hn
+    exact ⟨by scalar_tac, by scalar_tac⟩
+
+/- Informal: `SeqNo::next` returns `none` if and only if `s.raw = u64::MAX`. -/
+theorem seq_no_next_none_at_max (s : SeqNo) :
+    system_message.seq_no.SeqNo.next s ⦃ r => r = none ↔ s.raw.val = U64.max ⦄ := by
+  unfold system_message.seq_no.SeqNo.next
+  simp only [lift, bind_ok]
+  have hspec := U64.checked_add_bv_spec s.raw 1#u64
+  cases h : U64.checked_add s.raw 1#u64 with
+  | none =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, true_iff]
+    scalar_tac
+  | some next_raw =>
+    rw [h] at hspec
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    scalar_tac
+
+/- Informal: when the unacknowledged count reaches `capacity` (`system-message-buffer-size`),
+`try_allocate` returns `none` so the caller quarantines the peer without advancing `highest`
+(`remote_system_message.qnt`: `offerWith`, `withinCapacity`). -/
+theorem try_allocate_rejects_full_window (w : DeliveryWindow)
+    (hfull : w.highest.raw.val - w.acked.raw.val ≥ w.capacity.val) :
+    system_message.delivery_window.DeliveryWindow.try_allocate w = ok none := by
+  unfold system_message.delivery_window.DeliveryWindow.try_allocate
+    system_message.delivery_window.DeliveryWindow.is_full
+    system_message.delivery_window.DeliveryWindow.unacknowledged_count
+    system_message.seq_no.SeqNo.distance_from
+  simp only [bind_ok]
+  have hdist := u64_saturating_sub_val w.highest.raw w.acked.raw
+  have hge : core.num.U64.saturating_sub w.highest.raw w.acked.raw ≥ w.capacity := by
+    scalar_tac
+  simp [hge]
+
+/- Informal: `try_allocate` preserves `acked ≤ highest` and `withinCapacity` (`highest - acked ≤ capacity`)
+while returning a strictly greater `SeqNo` (`remote_system_message.qnt`: `offerWith`, `withinCapacity`). -/
+theorem try_allocate_preserves_within_capacity (w : DeliveryWindow)
+    (hord : w.acked.raw.val ≤ w.highest.raw.val) :
+    system_message.delivery_window.DeliveryWindow.try_allocate w ⦃ r =>
+      ∀ w' seq, r = some (w', seq) →
+        seq = w'.highest ∧
+        seq.raw.val = w.highest.raw.val + 1 ∧
+        w'.acked = w.acked ∧
+        w'.capacity = w.capacity ∧
+        w'.acked.raw.val ≤ w'.highest.raw.val ∧
+        w'.highest.raw.val - w'.acked.raw.val ≤ w'.capacity.val ⦄ := by
+  unfold system_message.delivery_window.DeliveryWindow.try_allocate
+    system_message.delivery_window.DeliveryWindow.is_full
+    system_message.delivery_window.DeliveryWindow.unacknowledged_count
+    system_message.seq_no.SeqNo.distance_from
+  simp only [bind_ok]
+  have hdist := u64_saturating_sub_val w.highest.raw w.acked.raw
+  split
+  · simp
+  · rename_i hnotfull
+    have hlt : w.highest.raw.val - w.acked.raw.val < w.capacity.val := by scalar_tac
+    step with seq_no_next_strictly_monotonic w.highest as ⟨ o, ho ⟩
+    cases o with
+    | none => simp
+    | some next =>
+      have hnext := ho next rfl
+      simp only [WP.spec_ok]
+      intro w' seq hpair
+      cases hpair
+      refine ⟨rfl, hnext.1, rfl, rfl, by scalar_tac, by scalar_tac⟩
+
+/- Informal: `apply_reply` implements `prefix(acked, highest, seq)` from `remote_system_message.qnt`
+(`replyReleasesOnlyPrefix`), advancing `acked` iff `acked < seq ≤ highest` and leaving stale or
+future replies as no-ops. -/
+theorem apply_reply_releases_only_prefix (w : DeliveryWindow) (seq : SeqNo) :
+    system_message.delivery_window.DeliveryWindow.apply_reply w seq ⦃ r =>
+      r.1.highest = w.highest ∧
+      r.1.capacity = w.capacity ∧
+      (if w.acked.raw.val < seq.raw.val ∧ seq.raw.val ≤ w.highest.raw.val
+        then r.1.acked = seq ∧ r.2 = true
+        else r.1 = w ∧ r.2 = false) ⦄ := by
+  unfold system_message.delivery_window.DeliveryWindow.apply_reply
+    system_message.seq_no.SeqNo.is_at_most
+    system_message.seq_no.SeqNo.is_after
+  simp only [bind_ok]
+  split
+  · rename_i hle
+    split
+    · rename_i hgt
+      have hcond : w.acked.raw.val < seq.raw.val ∧ seq.raw.val ≤ w.highest.raw.val := by
+        constructor <;> scalar_tac
+      simp [hcond]
+    · rename_i hng
+      have hcond : ¬ (w.acked.raw.val < seq.raw.val ∧ seq.raw.val ≤ w.highest.raw.val) := by
+        scalar_tac
+      simp [hcond]
+  · rename_i hnle
+    have hcond : ¬ (w.acked.raw.val < seq.raw.val ∧ seq.raw.val ≤ w.highest.raw.val) := by
+      scalar_tac
+    simp [hcond]
+
+/- Informal: `apply_reply` preserves `acked ≤ highest` and `withinCapacity`. -/
+theorem apply_reply_preserves_within_capacity (w : DeliveryWindow) (seq : SeqNo)
+    (hord : w.acked.raw.val ≤ w.highest.raw.val)
+    (hcap : w.highest.raw.val - w.acked.raw.val ≤ w.capacity.val) :
+    system_message.delivery_window.DeliveryWindow.apply_reply w seq ⦃ r =>
+      r.1.acked.raw.val ≤ r.1.highest.raw.val ∧
+      r.1.highest.raw.val - r.1.acked.raw.val ≤ r.1.capacity.val ⦄ := by
+  step with apply_reply_releases_only_prefix w seq as ⟨ res, hhi, hcapEq, hbranch ⟩
+  split at hbranch
+  · rename_i hcond
+    rcases hbranch with ⟨ hack, _ ⟩
+    rw [hhi, hcapEq, hack]
+    constructor <;> scalar_tac
+  · rcases hbranch with ⟨ heq, _ ⟩
+    rw [heq]
+    exact ⟨hord, hcap⟩
+
+/- Informal: `ReceiptDecision::evaluate` matches all four clauses of `receiptIsInOrder` in
+`remote_system_message.qnt` (`receiveWith`): in-order delivers and emits `Ack(incoming)`,
+gaps suppress delivery and emit `Nack(last_received)`, and duplicates suppress delivery and
+emit `Ack(last_received)`. -/
+theorem receipt_decision_in_order_and_duplicate_suppression (last_received incoming : SeqNo)
+    (hmax : last_received.raw.val < U64.max) :
+    system_message.receipt_decision.ReceiptDecision.evaluate last_received incoming ⦃ r =>
+      ∃ d, r = some d ∧
+        d.delivered = decide (incoming.raw.val = last_received.raw.val + 1) ∧
+        d.reply_kind = (if incoming.raw.val > last_received.raw.val + 1 then .Nack else .Ack) ∧
+        d.reply_seq = (if d.delivered then incoming else last_received) ∧
+        d.next_last_received = (if d.delivered then incoming else last_received) ⦄ := by
+  unfold system_message.receipt_decision.ReceiptDecision.evaluate
+    system_message.seq_no.SeqNo.next
+  simp only [lift, bind_ok]
+  have hspec := U64.checked_add_bv_spec last_received.raw 1#u64
+  cases h : U64.checked_add last_received.raw 1#u64 with
+  | none =>
+    rw [h] at hspec
+    exfalso
+    scalar_tac
+  | some expected_raw =>
+    rw [h] at hspec
+    have hexp : expected_raw.val = last_received.raw.val + 1 := by scalar_tac
+    unfold system_message.seq_no.SeqNo.impl.raw
+    simp only [bind_ok]
+    split
+    · rename_i heq
+      have hval : incoming.raw.val = last_received.raw.val + 1 := by scalar_tac
+      have hnotgt : ¬ (incoming.raw.val > last_received.raw.val + 1) := by scalar_tac
+      simp only [WP.spec_ok]
+      refine ⟨_, rfl, by simp [hval], by simp [hnotgt], rfl, rfl⟩
+    · rename_i hneq
+      split
+      · rename_i hgt
+        have hval_ne : ¬ (incoming.raw.val = last_received.raw.val + 1) := by scalar_tac
+        have hval_gt : incoming.raw.val > last_received.raw.val + 1 := by scalar_tac
+        simp only [WP.spec_ok]
+        refine ⟨_, rfl, by simp [hval_ne], by simp [hval_gt], rfl, rfl⟩
+      · rename_i hngt
+        have hval_ne : ¬ (incoming.raw.val = last_received.raw.val + 1) := by scalar_tac
+        have hval_ngt : ¬ (incoming.raw.val > last_received.raw.val + 1) := by scalar_tac
+        simp only [WP.spec_ok]
+        refine ⟨_, rfl, by simp [hval_ne], by simp [hval_ngt], rfl, rfl⟩
+
+/- Informal: duplicate system messages (`incoming ≤ last_received`) are never delivered and emit
+cumulative `Ack(last_received)` (`remote_system_message.qnt`: `receiveWith`, `receiptIsInOrder`). -/
+theorem receipt_decision_suppresses_duplicates (last_received incoming : SeqNo)
+    (hmax : last_received.raw.val < U64.max)
+    (hdup : incoming.raw.val ≤ last_received.raw.val) :
+    system_message.receipt_decision.ReceiptDecision.evaluate last_received incoming ⦃ r =>
+      ∃ d, r = some d ∧ d.delivered = false ∧ d.reply_kind = .Ack ∧
+        d.reply_seq = last_received ∧ d.next_last_received = last_received ⦄ := by
+  step with receipt_decision_in_order_and_duplicate_suppression last_received incoming hmax as ⟨ r, d, hr, hdel, hkind, hseq, hnext ⟩
+  have hne : ¬ (incoming.raw.val = last_received.raw.val + 1) := by scalar_tac
+  have hngt : ¬ (incoming.raw.val > last_received.raw.val + 1) := by scalar_tac
+  simp only [hne, decide_false] at hdel
+  simp only [hngt, ↓reduceIte] at hkind
+  simp only [hdel, Bool.false_eq_true, ↓reduceIte] at hseq hnext
+  exact ⟨d, hr, hdel, hkind, hseq, hnext⟩
+
+/- Informal: `clear` resets `acked` and `highest` to `SeqNo::ZERO` while returning the exact
+count of discarded unacknowledged messages (`remote_system_message.qnt`: `clearQueues`). -/
+theorem clear_resets_window_and_counts_discarded (w : DeliveryWindow) :
+    system_message.delivery_window.DeliveryWindow.clear w ⦃ r =>
+      r.1.acked = system_message.seq_no.SeqNo.ZERO ∧
+      r.1.highest = system_message.seq_no.SeqNo.ZERO ∧
+      r.1.capacity = w.capacity ∧
+      r.2.val = w.highest.raw.val - w.acked.raw.val ⦄ := by
+  unfold system_message.delivery_window.DeliveryWindow.clear
+    system_message.delivery_window.DeliveryWindow.unacknowledged_count
+    system_message.delivery_window.DeliveryWindow.new
+    system_message.seq_no.SeqNo.distance_from
+  simp only [bind_ok, WP.spec_ok, true_and]
+  exact u64_saturating_sub_val w.highest.raw w.acked.raw
+
+/- Informal: incarnation clear and reply UID admission match `remote_system_message.qnt`
+(`clearDelivery`, `admittedFromPeer`). -/
+theorem clear_incarnation_and_uid_guards (obs ann peer rep : U64) :
+    system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation obs ann =
+      ok (decide (ann.val ≤ obs.val)) ∧
+    system_message.delivery_window.DeliveryWindow.is_reply_uid_valid peer rep =
+      ok (decide (rep = peer)) := by
+  unfold system_message.delivery_window.DeliveryWindow.should_clear_for_incarnation
+    system_message.delivery_window.DeliveryWindow.is_reply_uid_valid
+  exact ⟨by congr 1, rfl⟩
+
+/- Informal: `DeliveryPhase` draining and terminal-stop transitions match `remote_system_message.qnt`
+(`upstreamFinished`, `completeReplyWith`, `stoppedStageDoesNotReopenTest`). -/
+theorem delivery_phase_draining_and_stopped (p : DeliveryPhase) (has_pending advanced all_acked : Bool) :
+    (system_message.delivery_phase.DeliveryPhase.on_upstream_finished .Open false = ok (some .Stopped)) ∧
+    (system_message.delivery_phase.DeliveryPhase.on_upstream_finished .Open true = ok (some .Draining)) ∧
+    (system_message.delivery_phase.DeliveryPhase.on_upstream_finished .Stopped has_pending = ok none) ∧
+    (system_message.delivery_phase.DeliveryPhase.on_reply_drained .Draining advanced all_acked =
+      ok (if advanced && all_acked then .Stopped else .Draining)) ∧
+    (system_message.delivery_phase.DeliveryPhase.on_reply_drained .Stopped advanced all_acked = ok .Stopped) ∧
+    (p = .Stopped → system_message.delivery_phase.DeliveryPhase.is_running p = ok false) := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_⟩
+  · cases advanced <;> cases all_acked <;>
+      simp [system_message.delivery_phase.DeliveryPhase.on_reply_drained]
+  · simp [system_message.delivery_phase.DeliveryPhase.on_reply_drained]
+  · intro hp
+    subst hp
+    rfl
 
 end RemoteDomain.Proofs
