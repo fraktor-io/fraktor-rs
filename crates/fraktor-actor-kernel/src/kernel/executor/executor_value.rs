@@ -133,7 +133,7 @@ mod tests;
 
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::actor_system::{ExtensionRegistry, SystemUid};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use crate::kernel::actor::supervision::GuardianSupervisorStrategy;
 use crate::kernel::actor::Actor;
 use crate::kernel::dispatch::DispatcherPrerequisites;
@@ -1206,6 +1206,7 @@ pub(crate) struct SharedTables {
   dead_letters: Arc<ActorRef>,
   dead_letters_shared: Arc<DeadLettersShared>,
   pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
+  custom_scheduler: Option<Arc<dyn Scheduler>>,
   default_task_executor: Arc<dyn TaskExecutor>,
   dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
@@ -1367,6 +1368,7 @@ impl Executor {
       Arc::clone(&boundary),
       failure_catcher.clone(),
     ));
+    let custom_scheduler = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
     let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
@@ -1510,6 +1512,7 @@ impl Executor {
         dead_letters,
         dead_letters_shared,
         scheduler,
+        custom_scheduler,
         default_task_executor,
         dispatcher_task_executor,
         dispatcher_execution_context,
@@ -2210,6 +2213,7 @@ impl SharedTables {
       self.scheduler_weak(),
       self.default_task_executor_weak(),
     )
+    .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
   fn create_dead_letters(
@@ -2884,7 +2888,12 @@ impl SharedTables {
 
   /// Returns the system's scheduler trait object.
   pub(crate) fn scheduler(&self) -> Arc<dyn Scheduler> {
-    Arc::clone(&self.scheduler) as Arc<dyn Scheduler>
+    self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
+  }
+
+  /// Returns the custom scheduler installed by [`SchedulerSetup`], if any.
+  pub(crate) fn custom_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
+    self.custom_scheduler.as_ref().map(Arc::clone)
   }
 
   /// Returns the system's concrete revolving-wheel scheduler.

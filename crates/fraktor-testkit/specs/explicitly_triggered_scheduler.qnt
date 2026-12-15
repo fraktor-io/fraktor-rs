@@ -24,12 +24,24 @@
 //      `time_passes` calls succeed).
 //   3. Callback re-entrancy: calling `time_passes` from inside a callback
 //      panics and releases `AdvanceGuard` without corrupting the clock.
+//
+// The kernel `Scheduler` trait on ManualScheduler (#573), from Pekko v2.0.0
+// ExplicitlyTriggeredScheduler.scala:98-132:
+// - A task scheduled through the trait (`stoppable`) may return
+//   `RepeatControl::Stop`, fraktor's form of a body that throws: the job is
+//   dropped and never runs again, and its handle is not marked cancelled.
+//   A stop on the immediate run of a zero initial delay drops it before the
+//   handle exists (in-flight transition before the caller holds the handle).
+// - `cancel` marks the handle cancelled whatever it returns, so
+//   `is_cancelled` is true after cancelling a completed or dropped task.
 module explicitly_triggered_scheduler {
   type TaskSlot = {
     active: bool,
     repeating: bool,
     nextDue: int,
     slotRuns: int,
+    stoppable: bool,
+    flagged: bool,
   }
 
   pure val EMPTY_SLOT: TaskSlot = {
@@ -37,6 +49,8 @@ module explicitly_triggered_scheduler {
     repeating: false,
     nextDue: 0,
     slotRuns: 0,
+    stoppable: false,
+    flagged: false,
   }
 
   pure def firesInWindow(slot: TaskSlot, target: int): int =
@@ -75,6 +89,7 @@ module explicitly_triggered_scheduler {
   var reentrantRejected: bool
   var inFlightCancelled: int
   var callbackPanics: int
+  var lastIsCancelled: bool
   var ops: int
 
   def getSlot(id: int): TaskSlot =
@@ -104,10 +119,19 @@ module explicitly_triggered_scheduler {
     reentrantRejected' = false,
     inFlightCancelled' = 0,
     callbackPanics' = 0,
+    lastIsCancelled' = false,
     ops' = 0,
   }
 
-  action scheduleRepeating(id: int, initialDelay: int, interval: int): bool = all {
+  action scheduleRepeating(id: int, initialDelay: int, interval: int): bool =
+    scheduleRepeatingVia(id, initialDelay, interval, false)
+
+  // The same registration made through the kernel `Scheduler` trait
+  // (`schedule_with_fixed_delay`), whose task may return `RepeatControl::Stop`.
+  action scheduleTaskRepeating(id: int, initialDelay: int, interval: int): bool =
+    scheduleRepeatingVia(id, initialDelay, interval, true)
+
+  action scheduleRepeatingVia(id: int, initialDelay: int, interval: int, stoppable: bool): bool = all {
     schedulerAlive,
     id == 1 or id == 2 or id == 3,
     not(getSlot(id).active),
@@ -123,6 +147,8 @@ module explicitly_triggered_scheduler {
         repeating: true,
         nextDue: nextDue,
         slotRuns: delta,
+        stoppable: stoppable,
+        flagged: false,
       }),
       fired' = fired + delta,
       now' = now,
@@ -132,6 +158,7 @@ module explicitly_triggered_scheduler {
       reentrantRejected' = reentrantRejected,
       inFlightCancelled' = inFlightCancelled,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
   }
@@ -150,6 +177,8 @@ module explicitly_triggered_scheduler {
         repeating: false,
         nextDue: now + delay,
         slotRuns: delta,
+        stoppable: false,
+        flagged: false,
       }),
       fired' = fired + delta,
       now' = now,
@@ -159,6 +188,7 @@ module explicitly_triggered_scheduler {
       reentrantRejected' = reentrantRejected,
       inFlightCancelled' = inFlightCancelled,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
   }
@@ -169,7 +199,7 @@ module explicitly_triggered_scheduler {
     val slot = getSlot(id)
     val canCancel = schedulerAlive and slot.active
     all {
-      setSlot(id, if (canCancel) { ...slot, active: false } else slot),
+      setSlot(id, if (canCancel) { ...slot, active: false, flagged: true } else { ...slot, flagged: true }),
       lastCancelResult' = canCancel,
       expectedAfterCancellation' = activeRegistrationsExcept(if (canCancel) id else 0),
       now' = now,
@@ -178,6 +208,7 @@ module explicitly_triggered_scheduler {
       reentrantRejected' = reentrantRejected,
       inFlightCancelled' = inFlightCancelled,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
   }
@@ -202,6 +233,7 @@ module explicitly_triggered_scheduler {
       reentrantRejected' = reentrantRejected,
       inFlightCancelled' = inFlightCancelled,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
   }
@@ -231,6 +263,7 @@ module explicitly_triggered_scheduler {
       schedulerAlive' = schedulerAlive,
       reentrantRejected' = reentrantRejected,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
   }
@@ -253,6 +286,7 @@ module explicitly_triggered_scheduler {
       setSlot(id, { ...slot, active: false, slotRuns: slot.slotRuns + 1 }),
       fired' = fired + 1,
       callbackPanics' = callbackPanics + 1,
+      lastIsCancelled' = lastIsCancelled,
       schedulerAlive' = schedulerAlive,
       lastCancelResult' = lastCancelResult,
       expectedAfterCancellation' = -1,
@@ -285,8 +319,89 @@ module explicitly_triggered_scheduler {
       expectedAfterCancellation' = -1,
       inFlightCancelled' = inFlightCancelled,
       callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
       ops' = ops + 1,
     }
+  }
+
+  // A task scheduled through the trait returns `RepeatControl::Stop` when it
+  // runs at its deadline: the registration is dropped, as a throwing body is
+  // in Pekko, and the handle is left unmarked.
+  action stopInCallback(id: int, amount: int): bool = all {
+    schedulerAlive,
+    id == 1 or id == 2 or id == 3,
+    getSlot(id).active,
+    getSlot(id).repeating,
+    getSlot(id).stoppable,
+    ops < 8,
+    val slot = getSlot(id)
+    val target = now + amount
+    all {
+      target == slot.nextDue,
+      id == 1 or slotDueAfter(s1, target),
+      id == 2 or slotDueAfter(s2, target),
+      id == 3 or slotDueAfter(s3, target),
+      now' = target,
+      setSlot(id, { ...slot, active: false, slotRuns: slot.slotRuns + 1 }),
+      fired' = fired + 1,
+      schedulerAlive' = schedulerAlive,
+      lastCancelResult' = lastCancelResult,
+      expectedAfterCancellation' = -1,
+      reentrantRejected' = reentrantRejected,
+      inFlightCancelled' = inFlightCancelled,
+      callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
+      ops' = ops + 1,
+    }
+  }
+
+  // In-flight before the handle exists: a zero initial delay runs the task
+  // during the trait call, and it returns `RepeatControl::Stop` there.
+  action scheduleTaskStoppingAtOnce(id: int, interval: int): bool = all {
+    schedulerAlive,
+    id == 1 or id == 2 or id == 3,
+    not(getSlot(id).active),
+    interval == 5,
+    ops < 8,
+    all {
+      setSlot(id, {
+        active: false,
+        repeating: true,
+        nextDue: now,
+        slotRuns: 1,
+        stoppable: true,
+        flagged: false,
+      }),
+      fired' = fired + 1,
+      now' = now,
+      schedulerAlive' = schedulerAlive,
+      lastCancelResult' = lastCancelResult,
+      expectedAfterCancellation' = -1,
+      reentrantRejected' = reentrantRejected,
+      inFlightCancelled' = inFlightCancelled,
+      callbackPanics' = callbackPanics,
+      lastIsCancelled' = lastIsCancelled,
+      ops' = ops + 1,
+    }
+  }
+
+  // `Cancellable::is_cancelled` of the handle of `id`.
+  action queryCancelled(id: int): bool = all {
+    id == 1 or id == 2 or id == 3,
+    ops < 8,
+    lastIsCancelled' = getSlot(id).flagged,
+    now' = now,
+    schedulerAlive' = schedulerAlive,
+    s1' = s1,
+    s2' = s2,
+    s3' = s3,
+    fired' = fired,
+    lastCancelResult' = lastCancelResult,
+    expectedAfterCancellation' = expectedAfterCancellation,
+    reentrantRejected' = reentrantRejected,
+    inFlightCancelled' = inFlightCancelled,
+    callbackPanics' = callbackPanics,
+    ops' = ops + 1,
   }
 
   // Rust abnormal transition 2 (Drop): dropping the scheduler invalidates all
@@ -305,6 +420,7 @@ module explicitly_triggered_scheduler {
     reentrantRejected' = reentrantRejected,
     inFlightCancelled' = inFlightCancelled,
     callbackPanics' = callbackPanics,
+    lastIsCancelled' = lastIsCancelled,
     ops' = ops + 1,
   }
 
@@ -321,13 +437,15 @@ module explicitly_triggered_scheduler {
     reentrantRejected' = reentrantRejected,
     inFlightCancelled' = inFlightCancelled,
     callbackPanics' = callbackPanics,
+    lastIsCancelled' = lastIsCancelled,
     ops' = ops,
   }
 
   action step = any {
     scheduleRepeating(1, 0, 5),
     scheduleRepeating(1, 5, 5),
-    scheduleRepeating(2, 5, 5),
+    scheduleTaskRepeating(2, 5, 5),
+    scheduleTaskStoppingAtOnce(3, 5),
     scheduleOnce(1, 5),
     scheduleOnce(2, 1),
     cancelTask(1),
@@ -335,6 +453,7 @@ module explicitly_triggered_scheduler {
     cancelInCallback(1, s1.nextDue - now),
     panicInCallback(1, s1.nextDue - now),
     reentrantTimePasses(1, s1.nextDue - now),
+    stopInCallback(2, s2.nextDue - now),
     timePasses(2),
     timePasses(7),
     dropScheduler,
@@ -351,8 +470,13 @@ module explicitly_triggered_scheduler {
     not(schedulerAlive) implies (not(s1.active) and not(s2.active) and not(s3.active)
       and (expectedAfterCancellation >= 0 implies not(lastCancelResult)))
 
+  // A handle that reports itself cancelled has no pending run behind it.
+  val cancelledHandleHasNoPendingRun =
+    (s1.flagged implies not(s1.active)) and (s2.flagged implies not(s2.active)) and (s3.flagged implies not(s3.active))
+
   val invariant =
     nonNegativeClock
+      and cancelledHandleHasNoPendingRun
       and activeDeadlinesInFuture
       and oneShotAtMostOnce
       and firedNonNegative
@@ -470,4 +594,35 @@ module explicitly_triggered_scheduler {
       .then(dropScheduler)
       .then(cancelTask(1))
       .expect(not(schedulerAlive) and not(lastCancelResult) and fired == 0 and invariant)
+
+  // #573: a trait task that returns Stop at its deadline is not run again,
+  // and its handle stays unmarked; cancelling it afterwards removes nothing.
+  run stopInCallbackRetiresTaskTest =
+    init
+      .then(scheduleTaskRepeating(2, 5, 5))
+      .then(stopInCallback(2, 5))
+      .then(timePasses(10))
+      .then(queryCancelled(2))
+      .then(cancelTask(2))
+      .expect(now == 15 and fired == 1 and not(lastIsCancelled) and not(lastCancelResult) and invariant)
+
+  // #573: Stop on the immediate run of a zero initial delay, before the
+  // caller holds the handle.
+  run stopOnImmediateRunTest =
+    init
+      .then(scheduleTaskStoppingAtOnce(3, 5))
+      .then(timePasses(10))
+      .then(queryCancelled(3))
+      .expect(now == 10 and fired == 1 and not(s3.active) and not(lastIsCancelled) and invariant)
+
+  // #573, ExplicitlyTriggeredScheduler.scala:124-132: cancel marks the handle
+  // whatever it returns, here after the one-shot already ran.
+  run cancelMarksHandleWhateverItReturnsTest =
+    init
+      .then(scheduleOnce(1, 5))
+      .then(queryCancelled(1))
+      .then(timePasses(5))
+      .then(cancelTask(1))
+      .then(queryCancelled(1))
+      .expect(fired == 1 and not(lastCancelResult) and lastIsCancelled and invariant)
 }

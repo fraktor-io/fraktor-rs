@@ -208,6 +208,7 @@ impl ActorSystem {
     let when_terminated = Executor::lend(&executor, |executor| executor.termination_future());
     let dead_letters = Executor::lend(&executor, |executor| executor.dead_letters_weak());
     let scheduler = Executor::lend(&executor, |executor| executor.revolver_scheduler());
+    let custom_scheduler = Executor::lend(&executor, |executor| executor.custom_scheduler());
     let default_task_executor = Executor::lend(&executor, |executor| executor.default_task_executor());
     let execution_context = Executor::lend(&executor, |executor| executor.execution_context());
     let system = WeakActorSystem::new(
@@ -217,7 +218,8 @@ impl ActorSystem {
       dead_letters.clone(),
       Arc::downgrade(&scheduler),
       Arc::downgrade(&default_task_executor),
-    );
+    )
+    .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade));
     let debug = setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults);
     let logging = setup.get::<LoggingSettings>().copied().unwrap_or_else(LoggingSettings::defaults);
     // Pekko ActorSystem.scala:984-985 makes the stream and starts its stdout
@@ -243,6 +245,7 @@ impl ActorSystem {
       boundary: boundary_weak,
       dead_letters,
       scheduler,
+      custom_scheduler,
       default_task_executor,
       execution_context,
       event_stream,

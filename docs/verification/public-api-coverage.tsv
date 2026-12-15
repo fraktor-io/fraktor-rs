@@ -2033,6 +2033,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn() -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause_type(&self) -> &'static str	gap-actor-executor
@@ -6448,6 +6449,7 @@ pub struct fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor	ga
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup	gap-actor-config
+pub struct fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup	scheduler-setup-injection
 pub struct fraktor_actor_kernel::kernel::actor::supervision::ActorError	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::CauseReadBusy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureCause	gap-actor-executor
@@ -7104,7 +7106,7 @@ pub trait fraktor_actor_kernel::kernel::actor::logging::LogEvent	gap-actor-event
 pub trait fraktor_actor_kernel::kernel::actor::logging::LoggingFilter: Send + Sync	gap-actor-event
 pub trait fraktor_actor_kernel::kernel::actor::logging::StdOutLogger	gap-actor-event
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::Cancellable: Send + Sync	gap-actor-time
-pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Send + Sync	gap-actor-time
+pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Any + Send + Sync	scheduler-setup-injection
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::setup::Setup: Any + Send + Sync + fmt::Debug	gap-actor-config

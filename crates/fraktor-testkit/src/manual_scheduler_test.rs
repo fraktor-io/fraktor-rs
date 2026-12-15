@@ -35,6 +35,10 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+use fraktor_actor_kernel::kernel::actor::scheduler::{
+  FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+};
+
 use super::ManualScheduler;
 use super::ManualSchedulerTask;
 
@@ -386,4 +390,46 @@ fn a_callback_can_register_a_child_within_or_beyond_the_current_target() {
       assert_eq!(*executions.lock().unwrap(), vec![Duration::from_secs(4)]);
     }
   }
+}
+
+fn noop_task() -> Arc<dyn SchedulerTask> {
+  Arc::new(FnSchedulerTask::new(|| {}))
+}
+
+fn inline() -> Arc<dyn TaskExecutor> {
+  Arc::new(InlineTaskExecutor::new())
+}
+
+#[test]
+fn the_scheduler_trait_refuses_what_the_inherent_api_panics_on() {
+  let scheduler = ManualScheduler::new();
+
+  let zero_period = scheduler.schedule_with_fixed_delay(Duration::ZERO, Duration::ZERO, noop_task(), inline());
+  assert!(matches!(zero_period, Err(ScheduleError::InvalidPeriod(_))));
+  let zero_rate = scheduler.schedule_at_fixed_rate(Duration::from_secs(1), Duration::ZERO, noop_task(), inline());
+  assert!(matches!(zero_rate, Err(ScheduleError::InvalidPeriod(_))));
+
+  scheduler.time_passes(Duration::from_secs(1));
+  let too_far = Scheduler::schedule_once(&scheduler, Duration::MAX, noop_task(), inline());
+  assert!(matches!(too_far, Err(ScheduleError::DelayTooLong(_))));
+  let next_too_far = scheduler.schedule_at_fixed_rate(Duration::ZERO, Duration::MAX, noop_task(), inline());
+  assert!(matches!(next_too_far, Err(ScheduleError::DelayTooLong(_))));
+}
+
+#[test]
+fn a_task_scheduled_through_the_trait_runs_on_the_manual_clock() {
+  let scheduler = ManualScheduler::new();
+  let runs = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&runs);
+  let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::new(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+  }));
+
+  let once = Scheduler::schedule_once(&scheduler, Duration::from_secs(2), task, inline()).expect("accepted");
+  scheduler.time_passes(Duration::from_secs(1));
+  assert_eq!(runs.load(Ordering::SeqCst), 0);
+  scheduler.time_passes(Duration::from_secs(1));
+  assert_eq!(runs.load(Ordering::SeqCst), 1);
+  assert!(!once.is_cancelled());
+  assert_eq!(scheduler.max_frequency(), 42.0);
 }

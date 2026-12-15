@@ -24,9 +24,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 
+use fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl;
+
 use super::registration::Registration;
 use super::registration_id::RegistrationId;
-use super::Callback;
+use super::Round;
 
 /// The scheduler's current time and the registrations keyed by identifier.
 ///
@@ -72,7 +74,7 @@ pub(crate) struct AdvanceGuard<'a> {
 pub(crate) struct RunningRegistration<'a> {
   shared: &'a SharedState,
   id: RegistrationId,
-  callback: Callback,
+  callback: Round,
 }
 
 impl Drop for AdvanceGuard<'_> {
@@ -82,9 +84,13 @@ impl Drop for AdvanceGuard<'_> {
 }
 
 impl RunningRegistration<'_> {
-  /// Runs the callback and restores the next deadline if the repeat is still registered.
+  /// Runs the callback and restores the next deadline if the repeat is still
+  /// registered and the callback asked to continue; otherwise dropping the
+  /// running registration retires it.
   pub(crate) fn run(self, next_deadline: Option<Duration>) {
-    (self.callback)();
+    if (self.callback)() == RepeatControl::Stop {
+      return;
+    }
     if let Some(deadline) = next_deadline {
       if let Some(entry) = self.shared.lock().registrations.get_mut(&self.id) {
         entry.deadline = Some(deadline);
