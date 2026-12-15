@@ -119,6 +119,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 55 | `typed_pipe_to_self` | `ActorContext::pipe_to_self` で非同期 `Future` の結果をアクターのメッセージループへ安全に戻し、同時実行数を上限で制御する | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#pipeToSelf`） |
 | 56 | `typed_receptionist` | `Receptionist` による型付きサービス発見（`Register`・`Subscribe`・`message_adapter` を用いた `Find`・`Deregister`） | 中級 | typed | `cluster-typed/src/test/scala/docs/org/apache/pekko/cluster/typed/ReceptionistExample.scala`（`#ping-service`, `#pinger`, `#pinger-guardian`, `#find`, `#deregister`） |
 | 57 | `typed_event_stream` | 型付き `EventStream` の `DeadLetter` 購読と `AllDeadLetters` 親チャネル購読（`DeadLetter`・`Dropped`・`SuppressedDeadLetter`・`UnhandledMessage`） | 中級 | typed | `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamDocSpec.scala`（`#listen-to-dead-letters`, `#listen-to-super-class`） |
+| 58 | `typed_routers` | 型付き `Routers`（`Routers::pool`・`PoolRouter::with_broadcast_predicate`・`Receptionist` 連携の `Routers::group`・ラウンドロビン/コンシステントハッシュ/ランダムの各ルーティング戦略） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala`（`#pool`, `#broadcast`, `#group`, `#strategy`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -135,6 +136,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_pipe_to_self_test` は `ActorTestKit` 上で `customer_repository` を起動し、`UpdateSuccess`・`UpdateFailure`、`MAX_OPERATIONS_IN_PROGRESS`（10 件）到達時の拒否、および進行中 Future 完了後の回復を確かめる（`cargo test -p fraktor-examples --test typed_pipe_to_self_test`）。
 - `typed_receptionist_test` は実行例と同じ `guardian`・`ping_responder`・`pinger`・`ping_coordinator` を `ActorTestKit` 上で起動し、`Subscribe`・`message_adapter` を使った `Find`・`Deregister` による一覧更新を確かめる（`cargo test -p fraktor-examples --test typed_receptionist_test`）。
 - `typed_event_stream_test` は実行例と同じ `dead_letter_listener`・`all_dead_letter_listener`・`unhandled_worker` を `ActorTestKit` 上で起動し、`DeadLetter`・`Dropped`・`SuppressedDeadLetter`・`UnhandledMessage` の受信と型付きペイロード取り出しを確かめる（`cargo test -p fraktor-examples --test typed_event_stream_test`）。
+- `typed_routers_test` は実行例と同じ `log_pool`・`broadcast_pool`・`group_router`・`round_robin_group_router`・`consistent_hashing_pool`・`random_pool` を `ActorTestKit` 上で起動し、ラウンドロビン分散、ブロードキャスト配信、`Receptionist` 連携グループルーティング、およびコンシステントハッシュの同一キー固定を確かめる（`cargo test -p fraktor-examples --test typed_routers_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
