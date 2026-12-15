@@ -271,32 +271,36 @@ def contains(run: Runner, repo: str, base: str, head: str) -> bool:
     return compare["behind_by"] == 0
 
 
+def request(repo: str, node_ids: dict[int, str], a: Action) -> list[str]:
+    """The `gh` arguments that carry out one action."""
+    issue = f"repos/{repo}/issues/{a.pr}"
+    requests = {
+        "arm": lambda: ["api", "graphql", "-f", f"query={ARM}", "-f", f"id={node_ids[a.pr]}", "-f", f"head={a.head}"],
+        "update_branch": lambda: [
+            *("api", "-X", "PUT", f"repos/{repo}/pulls/{a.pr}/update-branch"),
+            *("-f", f"expected_head_sha={a.head}"),
+        ],
+        "label_ejected": lambda: ["api", "-X", "POST", f"{issue}/labels", "-f", f"labels[]={EJECTED_LABEL}"],
+        "unlabel_ejected": lambda: ["api", "-X", "DELETE", f"{issue}/labels/{EJECTED_LABEL}"],
+        "comment_conflict": lambda: [
+            "api",
+            "-X",
+            "POST",
+            f"{issue}/comments",
+            "-f",
+            f"body={conflict_comment(a.head)}",
+        ],
+    }
+    return requests[a.kind]()
+
+
 def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Action, ...]) -> None:
     """Attempt every action; a head that moved since the read fails only its own action. Any
     failure fails the run after the rest are applied."""
     failed = []
     for a in actions:
         try:
-            if a.kind == "arm":
-                graphql(run, ARM, id=node_ids[a.pr], head=a.head)
-            elif a.kind == "label_ejected":
-                run(["api", "-X", "POST", f"repos/{repo}/issues/{a.pr}/labels", "-f", f"labels[]={EJECTED_LABEL}"])
-            elif a.kind == "comment_conflict":
-                run(
-                    [
-                        "api",
-                        "-X",
-                        "POST",
-                        f"repos/{repo}/issues/{a.pr}/comments",
-                        "-f",
-                        f"body={conflict_comment(a.head)}",
-                    ]
-                )
-            elif a.kind == "unlabel_ejected":
-                run(["api", "-X", "DELETE", f"repos/{repo}/issues/{a.pr}/labels/{EJECTED_LABEL}"])
-            else:
-                path = f"repos/{repo}/pulls/{a.pr}/update-branch"
-                run(["api", "-X", "PUT", path, "-f", f"expected_head_sha={a.head}"])
+            run(request(repo, node_ids, a))
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             failed.append(f"{a.kind} #{a.pr}: {error}")
     if failed:
