@@ -26,7 +26,7 @@ Close stops acceptance under the gate and collects any new arrivals remaining in
 
 When unwinding while open, the message whose processing was attempted counts as consumed. For multiple items, the guard prepends the unprocessed tail in FIFO order ahead of new arrivals and sets the flag under the gate. In the single-item case, new arrivals received during processing remain in the queue. On unwind after close, the unprocessed tail is dropped outside the gate. In both single-item and multi-item cases, the existing `RunGuard` returns or drops the cell, repairs the flag on unwind, clears the scheduled bit, and reschedules. Rescheduling checks the actual queue.
 
-In the existing Quint model, all elements present in an open queue move into the taken sequence. Taking a length-1 sequence by value yields the same model queue, taken sequence, and delivery record. Buffer capacity, the real gate, and unwind after close are outside the model. [#323 design and model mapping](issue-323-mailbox-close-drain.md#5-quint-候補と再現手順)
+In the existing Quint model, all elements present in an open queue move into the taken sequence. Taking a length-1 sequence by value yields the same model queue, taken sequence, and delivery record. Buffer capacity, the real gate, and unwind after close are outside the model. [#323 design and model mapping](issue-323-mailbox-close-drain.md)
 
 ## Locking in single-item allocation and state transitions
 
