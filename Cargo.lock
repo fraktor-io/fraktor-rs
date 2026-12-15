@@ -404,6 +404,8 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-stream-kernel",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

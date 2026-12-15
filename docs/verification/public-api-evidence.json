@@ -2039,6 +2039,15 @@
     "exclude": "test-harness",
     "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-test-sink-probe": {
+    "mbt": [
+      "stream-test-sink-probe"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/test_sink_probe.qnt#invariant"
+    ],
+    "scope": "TestSink.Probe の期待が届いた信号を消費して通るか、要素や終端の不一致、時間切れ、toStrict の失敗で AssertionError を出すかを再生する。"
+  },
   "stream-request": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#non_positive_request_rejected",
