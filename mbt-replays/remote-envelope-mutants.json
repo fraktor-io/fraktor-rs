@@ -12,7 +12,8 @@
     "crates/fraktor-remote-kernel/tests/remote_envelope_accept_future_version_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_envelope_truncate_uid_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_envelope_accept_negative_literal_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_envelope_keep_buffer_traces.json"
+    "crates/fraktor-remote-kernel/tests/remote_envelope_keep_buffer_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_envelope_wrong_ack_layout_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",
