@@ -128,14 +128,10 @@ fi
 if selected python; then
   echo "==> [1/5] python tests"
   python_tests="$(python3 scripts/select_fast_gates.py --python-tests "$@")"
-  while read -r kind test; do
+  needs_yaml=1
+  while IFS= read -r test; do
     [ -n "$test" ] || continue
-    if [ "$kind" = yaml ]; then
-      needs_yaml=1
-      queue_task "python" "$test" uv run --with pyyaml python3 "$test"
-    else
-      queue_task "python" "$test" uv run python3 "$test"
-    fi
+    queue_task "python" "$test" uv run --with pyyaml python3 "$test"
   done <<< "$python_tests"
   queue_task "python" "scripts/mbt_registry.py" uv run python3 scripts/mbt_registry.py check
   queue_task "python" "scripts/check_mbt_gate.py" uv run python3 scripts/check_mbt_gate.py --io-adaptor
