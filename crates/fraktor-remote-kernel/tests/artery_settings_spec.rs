@@ -30,6 +30,8 @@ fn default_to_pekk_then_akka_in_configuration_order() {
   let defaults = ArterySettings::default();
   assert_eq!(defaults.advanced().tcp_magic_values(), &[magic("PEKK"), magic("AKKA")]);
   assert_eq!(defaults.advanced().tcp_magic(), magic("PEKK"));
+  // `reference.conf:921` configures `tcp-magic = ["PEKK", "AKKA"]`.
+  assert_eq!(defaults, ArterySettings::from_tcp_magic_strings(&["PEKK", "AKKA"]));
 }
 
 #[test]

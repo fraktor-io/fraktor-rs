@@ -231,6 +231,24 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-126
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:129-131
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140
+  SCN-RFR-012:
+    quint_runs:
+    - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
+    quint_invariants:
+    - remote_tcp_magic_settings::acceptedStartsWithFirstSetting
+    - remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder
+    quint_actions:
+    - remote_tcp_magic_settings::add
+    - remote_tcp_magic_settings::build
+    mbt_replays:
+    - mbt-replays/remote-tcp-magic-settings.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::default_to_pekk_then_akka_in_configuration_order
+    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    pekko_sources:
+    - remote/src/main/resources/reference.conf:921
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
 negative_control_runs:
   remote_tcp_magic_settings::bugKeepDuplicatesTest:
     ears_ids: [EARS-RFR-009]
@@ -348,7 +366,7 @@ source_cases:
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
   case: default to PEKK then AKKA, in configuration order
   scenarios:
-  - SCN-RFR-001
+  - SCN-RFR-012
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
   case: preserve configuration order
   scenarios:

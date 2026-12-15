@@ -67,3 +67,9 @@
     前提 tcp-magic が空か、PEK のように UTF-8 で4バイトに満たない値を含む
     もし 設定を読み込む
     ならば 読み込みは失敗し、4バイトに満たない値ではその値と実際のバイト数を示す
+
+  @SCN-RFR-012 @EARS-RFR-001 @EARS-RFR-009 @status:reverse-draft
+  シナリオ: 既定の tcp-magic は PEKK と AKKA の順になる
+    前提 tcp-magic を設定しない
+    もし 既定の設定を使う
+    ならば 送信側の magic は PEKK になり、受理する magic は PEKK と AKKA をこの順に持ち、設定 ["PEKK", "AKKA"] を読み込んだ結果と一致する
