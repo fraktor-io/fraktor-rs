@@ -33,7 +33,7 @@ English | [日本語](./issue-709-child-terminated-siblings.ja.md)
 
 When a hook branches on whether the remaining children list is empty (such as stopping the parent when the last child exits or spawning a replacement), it sees an empty list too early. Severity is minor, as stated in the issue.
 
-## 4. Options (coordinator proposal)
+## 4. Options considered
 
 | Option | Change | Match with upstream | Diff size |
 |:---|:---|:---|:---|
@@ -85,4 +85,4 @@ Existing Quint specs (`actor_termination.qnt` and others) do not model the child
 
 - `run_user_guardian_child_terminated_hook` and `top_level_actors` (already match upstream).
 - Public API (`SupervisorStrategy::with_child_terminated` keeps its signature; its documentation restores the upstream definition of remaining children).
-- `docs/pekko-differences.md`: this divergence was never recorded there; decide whether any entry is needed in the fix PR.
+- `docs/pekko-differences/`: this divergence was never recorded there; decide whether any entry is needed in the fix PR.

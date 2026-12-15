@@ -33,7 +33,7 @@
 
 フックが「残りの子が空か」で判断を分けると、空でないのに空と見えて、その判断が早まる。たとえば、最後の子がいなくなったら親を止める、代わりの子を作る、といった判断である。深刻度は issue のとおり minor である。
 
-## 4. 選択肢（coordinator 案）
+## 4. 検討した選択肢
 
 | 案 | 中身 | 原典との一致 | 変更の量 |
 |:---|:---|:---|:---|
@@ -85,4 +85,4 @@ B の注意点は次のとおりである。
 
 - `run_user_guardian_child_terminated_hook` と `top_level_actors`（もともと原典どおり）
 - 公開 API（`SupervisorStrategy::with_child_terminated` の引数の型と意味の文書は、「残りの子」の定義が原典に戻るだけで、形は変わらない）
-- `docs/pekko-differences.md`：この差は記録されていない。直す PR で、記録の要否を判断する
+- `docs/pekko-differences/`：この差は記録されていない。直す PR で、記録の要否を判断する
