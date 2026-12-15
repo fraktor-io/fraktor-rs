@@ -13,7 +13,7 @@ import unittest
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
@@ -116,9 +116,17 @@ def _patterns_match(patterns: Any, value: str) -> bool:
     return not any(_pattern_matches(p, value) for p in negatives)
 
 
+TARGET_SELECTORS = frozenset({"matchManagers", "matchFileNames", "matchPackageNames"})
+
+
+def _is_conditional(rule: dict[str, Any]) -> bool:
+    """A rule with selectors on the update itself (`matchUpdateTypes`, `matchCurrentVersion`, ...)
+    applies to some updates of a target and not others."""
+    return any(key.startswith(("match", "exclude")) and key not in TARGET_SELECTORS for key in rule)
+
+
 def _rule_applies(rule: dict[str, Any], target: Target) -> bool:
-    """Every selector of a rule must match. Selectors that depend on the update itself
-    (`matchUpdateTypes`, `matchCurrentVersion`, ...) are assumed to match, so an override is never missed."""
+    """Every target selector of a rule must match."""
     managers = rule.get("matchManagers")
     if isinstance(managers, list) and target.manager not in managers:
         return False
@@ -127,13 +135,27 @@ def _rule_applies(rule: dict[str, Any], target: Target) -> bool:
     )
 
 
-def effective_setting(rules: list[dict[str, Any]], target: Target, key: str) -> Any:
-    """The value of `key` after every rule matching the target applies in order, later rules winning."""
+def worst_case_setting(rules: list[dict[str, Any]], target: Target, key: str, unsafe: Callable[[Any], bool]) -> Any:
+    """The value of `key` for the worst update of the target, later matching rules winning.
+
+    A conditional rule covers only some updates, so it can make the value unsafe but never safe again.
+    """
     value = None
     for rule in rules:
-        if key in rule and _rule_applies(rule, target):
-            value = rule[key]
+        if key not in rule or not _rule_applies(rule, target):
+            continue
+        if _is_conditional(rule) and not unsafe(rule[key]):
+            continue
+        value = rule[key]
     return value
+
+
+def _enabled(value: Any) -> bool:
+    return value is not False
+
+
+def _automerged(value: Any) -> bool:
+    return value is True
 
 
 USES_RE = re.compile(r"^\s*-?\s*uses:\s*['\"]?([^@\s'\"]+)@", re.MULTILINE)
@@ -214,13 +236,13 @@ def _check_package_rules(config: dict[str, Any], targets: ProtectedTargets) -> l
         errors.append("internal /^fraktor-/ workspace crates must be disabled for cargo")
 
     for target in targets.quint:
-        if effective_setting(dict_rules, target, "enabled") is not False:
+        if _enabled(worst_case_setting(dict_rules, target, "enabled", _enabled)):
             errors.append(f"a later packageRule re-enables @informalsystems/quint in {target.file}")
     for target in targets.internal_crates:
-        if effective_setting(dict_rules, target, "enabled") is not False:
+        if _enabled(worst_case_setting(dict_rules, target, "enabled", _enabled)):
             errors.append(f"a later packageRule re-enables internal crate {target.package} in {target.file}")
     for target in targets.actions:
-        if effective_setting(dict_rules, target, "automerge") is True:
+        if _automerged(worst_case_setting(dict_rules, target, "automerge", _automerged)):
             errors.append(f"a later packageRule turns on github-actions automerge for {target.package} in {target.file}")
 
     for manager in ("cargo", "npm", "pip_requirements"):
@@ -420,6 +442,30 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as tmp:
                     errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
                 self.assertTrue(any("later packageRule" in err for err in errors), errors)
+
+    def test_a_conditional_rule_cannot_restore_a_broken_hold(self) -> None:
+        unconditional_breaks = {
+            "quint": {"matchPackageNames": ["@informalsystems/quint"], "enabled": True},
+            "internal crates": {"matchManagers": ["cargo"], "matchPackageNames": ["/^fraktor-/"], "enabled": True},
+            "github-actions": {"matchManagers": ["github-actions"], "automerge": True},
+        }
+        for name, broken in unconditional_breaks.items():
+            with self.subTest(hold=name):
+                patch_only_restore = {key: value for key, value in broken.items() if key.startswith("match")}
+                patch_only_restore["matchUpdateTypes"] = ["patch"]
+                patch_only_restore.update({key: not value for key, value in broken.items() if not key.startswith("match")})
+                cfg = copy.deepcopy(self._valid_config())
+                cfg["packageRules"] += [broken, patch_only_restore]
+                with tempfile.TemporaryDirectory() as tmp:
+                    errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
+                self.assertTrue(any("later packageRule" in err for err in errors), errors)
+
+    def test_a_conditional_rule_that_breaks_a_hold_is_rejected(self) -> None:
+        cfg = copy.deepcopy(self._valid_config())
+        cfg["packageRules"].append({"matchPackageNames": ["@informalsystems/quint"], "matchUpdateTypes": ["major"], "enabled": True})
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
+        self.assertTrue(any("@informalsystems/quint" in err and "later packageRule" in err for err in errors), errors)
 
     def test_a_rule_whose_other_selectors_miss_leaves_the_holds_intact(self) -> None:
         misses = {
