@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Tests of the merge line, version 1 (#569): the decision and its GitHub adaptor, without network."""
+"""Tests of the merge line (#569, #584): the decision and its GitHub adaptor, without network."""
 
 from __future__ import annotations
 
+import contextlib
+import io as text_io
 import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import merge_line_github as io  # noqa: E402
-from merge_line import CONFLICTING, FAILURE, PENDING, SUCCESS, Action, Pull, base_candidates, decide  # noqa: E402
+from merge_line import CONFLICTING, FAILURE, PARALLEL, PENDING, SERIAL, SUCCESS, Action, Pull, base_candidates, decide  # noqa: E402
 
 
 def pr(n: int, **kw) -> Pull:
@@ -20,17 +23,21 @@ def pr(n: int, **kw) -> Pull:
     return Pull(number=n, **fields)
 
 
-def acts(*pulls: Pull) -> list[tuple[str, int]]:
-    return [(a.kind, a.pr) for a in decide(pulls).actions]
+def acts(*pulls: Pull, stage: int = SERIAL) -> list[tuple[str, int]]:
+    return [(a.kind, a.pr) for a in decide(pulls, stage=stage).actions]
+
+
+def serial(pulls, queued_outside=()):
+    return decide(pulls, queued_outside, stage=SERIAL)
 
 
 class Order(unittest.TestCase):
     def test_bug_prs_come_first_then_the_oldest_created(self):
-        decision = decide([pr(3), pr(1), pr(4, bug=True), pr(2, bug=True)])
+        decision = serial([pr(3), pr(1), pr(4, bug=True), pr(2, bug=True)])
         self.assertEqual(decision.order, (2, 4, 1, 3))
 
     def test_a_larger_change_comes_before_an_older_one_of_the_same_kind(self):
-        decision = decide([pr(1, lines=10), pr(2, lines=900), pr(3, lines=900), pr(4, bug=True, lines=1)])
+        decision = serial([pr(1, lines=10), pr(2, lines=900), pr(3, lines=900), pr(4, bug=True, lines=1)])
         self.assertEqual(decision.order, (4, 2, 3, 1))
 
     def test_a_bug_pr_takes_the_head(self):
@@ -39,10 +46,10 @@ class Order(unittest.TestCase):
 
 class AutoMerge(unittest.TestCase):
     def test_only_the_head_gets_auto_merge_pinned_to_its_head_commit(self):
-        self.assertEqual(decide([pr(1), pr(2), pr(3)]).actions, (Action("arm", 1, f"{1:040d}"),))
+        self.assertEqual(serial([pr(1), pr(2), pr(3)]).actions, (Action("arm", 1, f"{1:040d}"),))
 
     def test_no_auto_merge_while_the_merge_queue_holds_a_pr(self):
-        decision = decide([pr(1, in_queue=True), pr(2)])
+        decision = serial([pr(1, in_queue=True), pr(2)])
         self.assertEqual(decision.actions, ())
         self.assertIn("#1", decision.waits[0])
 
@@ -50,17 +57,17 @@ class AutoMerge(unittest.TestCase):
         self.assertEqual(acts(pr(1, auto_merge=True), pr(2)), [])
 
     def test_a_pr_github_has_not_judged_mergeable_is_passed_over(self):
-        decision = decide([pr(1, mergeable="UNKNOWN"), pr(2)])
+        decision = serial([pr(1, mergeable="UNKNOWN"), pr(2)])
         self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2)])
         self.assertIn("#1 waits: GitHub reports it UNKNOWN/CLEAN", decision.waits)
 
     def test_a_pr_blocked_by_anything_else_is_passed_over(self):
-        decision = decide([pr(1, merge_state="BLOCKED"), pr(2, merge_state="BLOCKED")])
+        decision = serial([pr(1, merge_state="BLOCKED"), pr(2, merge_state="BLOCKED")])
         self.assertEqual(decision.actions, ())
         self.assertIn("#1 waits: GitHub reports it MERGEABLE/BLOCKED", decision.waits)
 
     def test_an_empty_line_does_nothing(self):
-        self.assertEqual(decide([]).actions, ())
+        self.assertEqual(serial([]).actions, ())
 
 
 class Skips(unittest.TestCase):
@@ -77,7 +84,7 @@ class Skips(unittest.TestCase):
         self.assertEqual(acts(pr(1, mergeable=CONFLICTING), pr(2)), [("arm", 2)])
 
     def test_a_pending_head_is_skipped_and_the_next_green_current_pr_is_armed(self):
-        decision = decide([pr(1, checks=PENDING), pr(2)])
+        decision = serial([pr(1, checks=PENDING), pr(2)])
         self.assertEqual(decision.actions, (Action("arm", 2, f"{2:040d}"),))
         self.assertIn("#1 skipped: required checks are pending", decision.waits)
 
@@ -107,7 +114,7 @@ class UpdateBranch(unittest.TestCase):
         )
 
     def test_when_the_first_ready_pr_already_carries_auto_merge_no_other_pr_is_armed(self):
-        decision = decide([pr(1, auto_merge=True, armed_at="2026-12-15T07:00:00Z"), pr(2)])
+        decision = serial([pr(1, auto_merge=True, armed_at="2026-12-15T07:00:00Z"), pr(2)])
         self.assertEqual(decision.actions, ())
         self.assertIn("#1 already carries auto-merge (since 2026-12-15T07:00:00Z)", decision.waits)
 
@@ -118,9 +125,61 @@ class UpdateBranch(unittest.TestCase):
 class BaseCandidates(unittest.TestCase):
     def test_main_is_compared_only_for_green_prs_no_one_has_to_act_on(self):
         self.assertEqual(
-            base_candidates([pr(1, unresolved=1), pr(2), pr(3, checks=PENDING), pr(4, hold=True), pr(5)]), [2, 5]
+            base_candidates([pr(1, unresolved=1), pr(2), pr(3, checks=PENDING), pr(4, hold=True), pr(5)], stage=SERIAL),
+            [2, 5],
         )
-        self.assertEqual(base_candidates([pr(1, in_queue=True), pr(2)]), [])
+        self.assertEqual(base_candidates([pr(1, in_queue=True), pr(2)], stage=SERIAL), [])
+
+
+class Parallel(unittest.TestCase):
+    """Stage 2 (#584), the default: the merge group runs the checks, so every ready PR is armed."""
+
+    def test_by_default_every_eligible_pr_is_armed_in_line_order_pinned_to_its_head(self):
+        self.assertEqual(
+            decide([pr(3), pr(1, lines=50), pr(2, bug=True)]).actions,
+            tuple(Action("arm", n, f"{n:040d}") for n in (2, 1, 3)),
+        )
+
+    def test_hold_red_pending_conflicting_and_unresolved_prs_are_skipped(self):
+        decision = decide(
+            [
+                pr(1, hold=True),
+                pr(2, checks=FAILURE),
+                pr(3, checks=PENDING),
+                pr(4, mergeable=CONFLICTING),
+                pr(5, unresolved=1),
+                pr(6),
+                pr(7),
+            ]
+        )
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 6), ("arm", 7)])
+        for n in range(1, 6):
+            self.assertTrue(any(w.startswith(f"#{n} skipped") for w in decision.waits), n)
+
+    def test_a_pr_behind_main_or_not_ready_on_github_is_not_armed(self):
+        pulls = [pr(1, current=False), pr(2, mergeable="UNKNOWN"), pr(3, merge_state="BLOCKED"), pr(4)]
+        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 4), ("update_branch", 1)])
+
+    def test_a_pr_that_already_carries_auto_merge_is_not_armed_again_and_does_not_stop_the_rest(self):
+        self.assertEqual(acts(pr(1, auto_merge=True), pr(2), stage=PARALLEL), [("arm", 2)])
+
+    def test_a_non_empty_merge_queue_does_not_stop_the_line(self):
+        decision = decide([pr(1, in_queue=True, auto_merge=True), pr(2), pr(3, current=False)], (9,))
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2), ("update_branch", 3)])
+        self.assertIn("#1 is in the merge queue", decision.waits)
+
+    def test_a_queued_pr_is_never_updated(self):
+        self.assertEqual(
+            acts(pr(1, in_queue=True, current=False), pr(2, current=False), stage=PARALLEL), [("update_branch", 2)]
+        )
+
+    def test_the_first_two_green_prs_behind_main_are_updated(self):
+        pulls = [pr(1, current=False), pr(2), pr(3, current=False), pr(4, current=False)]
+        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 2), ("update_branch", 1), ("update_branch", 3)])
+
+    def test_main_is_compared_for_green_prs_outside_the_queue_even_while_it_holds_some(self):
+        pulls = [pr(1, in_queue=True), pr(2), pr(3, checks=PENDING)]
+        self.assertEqual(base_candidates(pulls, (9,)), [2])
 
 
 class Idempotency(unittest.TestCase):
@@ -294,14 +353,19 @@ class AdaptorReadLine(unittest.TestCase):
         self.assertEqual(len(lists), 2)
         self.assertIn("cursor=c1", lists[1])
 
-    def test_a_fork_pr_in_the_merge_queue_stops_the_line(self):
+    def test_a_fork_pr_in_the_merge_queue_stops_the_line_in_stage_1(self):
         fake = self.fake(fork_queued=True)
-        line = io.read_line(fake, REPO)
+        line = io.read_line(fake, REPO, SERIAL)
         self.assertEqual(line.queued_outside, (4,))
         self.assertFalse(any("compare/" in " ".join(args) for args in fake.calls))
-        decision = decide(line.pulls, line.queued_outside)
+        decision = decide(line.pulls, line.queued_outside, stage=SERIAL)
         self.assertEqual(decision.actions, ())
         self.assertIn("#4", decision.waits[0])
+
+    def test_a_fork_pr_in_the_merge_queue_does_not_stop_the_line_in_stage_2(self):
+        line = io.read_line(self.fake(fork_queued=True), REPO)
+        self.assertEqual((line.queued_outside, line.pulls[0].current), ((4,), True))
+        self.assertEqual([(a.kind, a.pr) for a in decide(line.pulls, line.queued_outside).actions], [("arm", 1)])
 
     def test_labels_or_review_threads_past_the_first_hundred_fail_the_run(self):
         for field in ("labels", "reviewThreads"):
@@ -331,6 +395,26 @@ class AdaptorReadLine(unittest.TestCase):
             io.read_line(fake, REPO)
 
 
+class AdaptorStage(unittest.TestCase):
+    def shadow_run(self, *stage: str) -> str:
+        fake = AdaptorReadLine().fake(fork_queued=True)
+        out = text_io.StringIO()
+        with (
+            mock.patch.object(io, "gh", fake),
+            mock.patch.dict("os.environ", {}, clear=True),
+            contextlib.redirect_stdout(out),
+        ):
+            io.main(["--repo", REPO, *stage])
+        return out.getvalue()
+
+    def test_the_stage_flag_selects_the_rule_and_defaults_to_stage_2(self):
+        self.assertIn("- arm #1 at", self.shadow_run())
+        self.assertIn("stage 2", self.shadow_run())
+        stage_1 = self.shadow_run("--stage", "1")
+        self.assertNotIn("- arm #1 at", stage_1)
+        self.assertIn("merge queue holds #4: nothing moves", stage_1)
+
+
 class AdaptorApply(unittest.TestCase):
     def test_auto_merge_and_update_branch_pin_the_head_commit(self):
         fake = FakeGh({})
@@ -340,6 +424,20 @@ class AdaptorApply(unittest.TestCase):
         self.assertIn("mergeMethod:SQUASH", " ".join(arm))
         self.assertEqual(update[:4], ["api", "-X", "PUT", "repos/o/r/pulls/2/update-branch"])
         self.assertIn("expected_head_sha=" + "b" * 40, update)
+
+    def test_a_failed_action_does_not_stop_the_others_and_the_run_still_fails(self):
+        calls = []
+
+        def stale_first(args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise RuntimeError("gh api: head commit moved")
+            return json.dumps({"data": {}})
+
+        actions = (Action("arm", 1, "a" * 40), Action("arm", 2, "b" * 40), Action("update_branch", 3, "c" * 40))
+        with self.assertRaisesRegex(RuntimeError, "arm #1"):
+            io.apply(stale_first, REPO, {1: "PR_1", 2: "PR_2"}, actions)
+        self.assertEqual(len(calls), 3)
 
 
 class AdaptorRetry(unittest.TestCase):

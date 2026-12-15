@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Run the merge line once, version 1 (#569): read GitHub, decide, and act in act mode.
+"""Run the merge line once (#569, #584): read GitHub, decide, and act in act mode.
 
   merge_line_github.py --mode shadow   write the line and its decisions to the job summary
   merge_line_github.py --mode act      also enable auto-merge and update branches
+  merge_line_github.py --stage 1       version 1: one PR at a time, nothing moves while the
+                                       merge queue holds a PR (default 2: every ready PR)
 
 `gh` reads the credential from GH_TOKEN. In act mode it must be the GitHub App token:
 auto-merge, the merge group and update-branch started with GITHUB_TOKEN start no workflow
@@ -25,7 +27,19 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from merge_line import FAILURE, HOLD_LABEL, PENDING, SUCCESS, Action, Decision, Pull, base_candidates, decide  # noqa: E402
+from merge_line import (  # noqa: E402
+    FAILURE,
+    HOLD_LABEL,
+    PARALLEL,
+    PENDING,
+    SERIAL,
+    SUCCESS,
+    Action,
+    Decision,
+    Pull,
+    base_candidates,
+    decide,
+)
 
 SHADOW, ACT = "shadow", "act"
 BUG_LABEL = "bug"
@@ -142,7 +156,7 @@ def list_open(run: Runner, owner: str, name: str) -> list[dict]:
         cursor = page["pageInfo"]["endCursor"]
 
 
-def read_line(run: Runner, repo: str) -> Line:
+def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     """The open non-draft PRs to main from this repository, their node ids for the mutations, and
     the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
     owner, name = repo.split("/")
@@ -156,7 +170,7 @@ def read_line(run: Runner, repo: str) -> Line:
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
     pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
-    candidates = base_candidates(pulls, outside)
+    candidates = base_candidates(pulls, outside, stage)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
         pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
@@ -200,18 +214,27 @@ def contains(run: Runner, repo: str, base: str, head: str) -> bool:
 
 
 def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Action, ...]) -> None:
+    """Attempt every action; a head that moved since the read fails only its own action. Any
+    failure fails the run after the rest are applied."""
+    failed = []
     for a in actions:
-        if a.kind == "arm":
-            graphql(run, ARM, id=node_ids[a.pr], head=a.head)
-        else:
-            run(["api", "-X", "PUT", f"repos/{repo}/pulls/{a.pr}/update-branch", "-f", f"expected_head_sha={a.head}"])
+        try:
+            if a.kind == "arm":
+                graphql(run, ARM, id=node_ids[a.pr], head=a.head)
+            else:
+                path = f"repos/{repo}/pulls/{a.pr}/update-branch"
+                run(["api", "-X", "PUT", path, "-f", f"expected_head_sha={a.head}"])
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            failed.append(f"{a.kind} #{a.pr}: {error}")
+    if failed:
+        raise RuntimeError("; ".join(failed))
 
 
-def summary(mode: str, now: str, pulls: list[Pull], decision: Decision) -> str:
+def summary(mode: str, stage: int, now: str, pulls: list[Pull], decision: Decision) -> str:
     """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
     by_number = {p.number: p for p in pulls}
     rows = [
-        f"## Merge line ({mode}, {now})",
+        f"## Merge line ({mode}, stage {stage}, {now})",
         "",
         "| # | PR | head | bug | lines | checks | contains main | unresolved | auto-merge since | in queue |",
     ]
@@ -245,17 +268,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="merge_line_github.py")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--mode", choices=(SHADOW, ACT), default=SHADOW)
+    parser.add_argument("--stage", type=int, choices=(SERIAL, PARALLEL), default=PARALLEL)
     args = parser.parse_args(argv)
     if not args.repo:
         raise SystemExit("--repo or GITHUB_REPOSITORY is required")
     run = retrying(gh)
-    line = read_line(run, args.repo)
+    line = read_line(run, args.repo, args.stage)
     pulls, node_ids = line.pulls, line.node_ids
-    decision = decide(pulls, line.queued_outside)
+    decision = decide(pulls, line.queued_outside, args.stage)
     if args.mode == ACT:
         apply(run, args.repo, node_ids, decision.actions)
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    text = summary(args.mode, now, pulls, decision)
+    text = summary(args.mode, args.stage, now, pulls, decision)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

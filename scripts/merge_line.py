@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Decide the next move of the merge line, version 1 (#569). Pure: no clock, no network.
+"""Decide the next move of the merge line (#569, #584). Pure: no clock, no network.
 
 The line is every open, non-draft PR to `main` from this repository (a merge group of a
 fork PR alone fails its precondition check), ordered `bug` label first, then larger change
 first (additions plus deletions), then oldest created first. A PR is skipped while its owner
 or a reviewer must act (a failed required check, an unresolved review thread, a conflict, the
-`merge-hold` label) and while its required checks are still running.
+`merge-hold` label) and while its required checks are still running. A PR is ready when it is
+green, contains the current `main`, is reported mergeable by GitHub and has a ready merge state
+(nothing else, such as a required review, blocks it).
 
-- While any PR is in the merge queue, nothing moves: the merge group only compares
-  fingerprints today, so one PR goes in at a time.
-- The first PR that is green, contains the current `main`, is reported mergeable by GitHub
-  and has a clean merge state (nothing else, such as a required review, blocks it) gets
-  auto-merge (squash, pinned to its head commit). When that PR already carries auto-merge,
-  no other PR is armed.
-- The first two green PRs that are behind `main` get update-branch, whether or not a PR is
-  armed, so the next ones are ready when the armed one merges.
+Stage 2 (`PARALLEL`, the default): the merge group runs the change-relevant checks (#585), so
+the queue tests several PRs at once. Every ready PR that does not carry auto-merge yet gets it
+(squash, pinned to its head commit), whatever the merge queue holds.
+
+Stage 1 (`SERIAL`, version 1): while any PR is in the merge queue, nothing moves. Otherwise the
+first ready PR gets auto-merge; when it already carries auto-merge, no other PR is armed.
+
+In both stages the first two green PRs behind `main` (not in the merge queue) get
+update-branch, whether or not a PR is armed, so the next ones are ready when the armed ones
+merge.
 
 The decision reads only GitHub state, so running it twice changes nothing twice: a PR that
 already carries auto-merge is not armed again, and an updated PR is pending until its new
@@ -32,6 +36,7 @@ MERGEABLE, CONFLICTING = "MERGEABLE", "CONFLICTING"
 READY_MERGE_STATES = frozenset({"CLEAN", "UNSTABLE", "HAS_HOOKS"})
 UPDATE_LIMIT = 2
 HOLD_LABEL = "merge-hold"
+SERIAL, PARALLEL = 1, 2
 
 
 @dataclass(frozen=True)
@@ -84,42 +89,46 @@ def owner_must_act(p: Pull) -> str | None:
     return None
 
 
-def base_candidates(pulls: Iterable[Pull], queued_outside: Iterable[int] = ()) -> list[int]:
+def base_candidates(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int = PARALLEL) -> list[int]:
     """The PRs whose `current` the decision reads: the green PRs no one has to act on."""
     order = line_order(pulls)
-    if any(p.in_queue for p in order) or any(True for _ in queued_outside):
+    if stage == SERIAL and (any(p.in_queue for p in order) or any(True for _ in queued_outside)):
         return []
     return [p.number for p in _green(order)]
 
 
 def _green(order: list[Pull]) -> list[Pull]:
-    return [p for p in order if owner_must_act(p) is None and p.checks == SUCCESS]
+    return [p for p in order if owner_must_act(p) is None and p.checks == SUCCESS and not p.in_queue]
 
 
 def _ready(p: Pull) -> bool:
     return p.current and p.mergeable == MERGEABLE and p.merge_state in READY_MERGE_STATES
 
 
-def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = ()) -> Decision:
+def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int = PARALLEL) -> Decision:
     """`queued_outside` are PRs in the merge queue that are not in the line (a fork or draft PR)."""
     order = line_order(pulls)
     numbers = tuple(p.number for p in order)
     queued = [p.number for p in order if p.in_queue] + sorted(queued_outside)
-    if queued:
+    if stage == SERIAL and queued:
         return Decision(numbers, (), (f"merge queue holds {', '.join(f'#{n}' for n in queued)}: nothing moves",))
-    waits = [f"#{p.number} skipped: {reason}" for p in order if (reason := owner_must_act(p))]
+    waits = [f"#{p.number} is in the merge queue" for p in order if p.in_queue]
+    waits += [f"#{p.number} skipped: {reason}" for p in order if (reason := owner_must_act(p))]
     waits += [
         f"#{p.number} skipped: required checks are {p.checks}"
         for p in order
         if not owner_must_act(p) and p.checks != SUCCESS
     ]
     green = _green(order)
+    ready = [p for p in green if _ready(p)]
+    if stage == SERIAL:
+        ready = ready[:1]
     actions = []
-    target = next((p for p in green if _ready(p)), None)
-    if target is not None and target.auto_merge:
-        waits.append(f"#{target.number} already carries auto-merge (since {target.armed_at or 'unknown'})")
-    elif target is not None:
-        actions.append(Action("arm", target.number, target.head))
+    for p in ready:
+        if p.auto_merge:
+            waits.append(f"#{p.number} already carries auto-merge (since {p.armed_at or 'unknown'})")
+        else:
+            actions.append(Action("arm", p.number, p.head))
     for p in green:
         if p.current and not _ready(p):
             waits.append(f"#{p.number} waits: GitHub reports it {p.mergeable}/{p.merge_state}")
