@@ -159,7 +159,7 @@ instruction、output-contract（`test-report`、`testing-review`）、workflow r
 **run の成果を捨てない設計（2026-11-12 のオーナー方針）**
 
 方針は「非対話の run が needs_human や ABORT で終わっても、その run の作業成果を
-破棄しない」である。次は 0.75.0 の CLI のヘルプ、changelog、manager の knowledge、
+破棄しない」である。次は 0.75.0 の CLI のヘルプ、変更履歴、manager の knowledge、
 実装の読みによる。実走では確かめていない。
 
 | | 手動の CLI（`takt --pipeline --skip-git`） | manager のタスク |
