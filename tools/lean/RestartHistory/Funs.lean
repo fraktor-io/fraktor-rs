@@ -1444,6 +1444,148 @@ def actor.selection_anchor.SelectionAnchor.for_unparseable
   : Result actor.selection_anchor.SelectionAnchor := do
   ok actor.selection_anchor.SelectionAnchor.DeadLetters
 
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCloneClone.clone
+  (self : actor.system_terminate_decision.SystemTerminateDecision) :
+  Result actor.system_terminate_decision.SystemTerminateDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:9-28:14 -/
+@[reducible]
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCloneClone
+  : core.clone.Clone actor.system_terminate_decision.SystemTerminateDecision
+  := {
+  clone :=
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:16-28:20 -/
+@[reducible]
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreMarkerCopy
+  : core.marker.Copy actor.system_terminate_decision.SystemTerminateDecision
+  := {
+  cloneInst :=
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:22-28:27
+    Visibility: public -/
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreFmtDebug.fmt
+  (self : actor.system_terminate_decision.SystemTerminateDecision)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | actor.system_terminate_decision.SystemTerminateDecision.DoNothing =>
+    core.fmt.Formatter.write_str f (toStr "DoNothing")
+  | actor.system_terminate_decision.SystemTerminateDecision.ExitImmediately =>
+    core.fmt.Formatter.write_str f (toStr "ExitImmediately")
+  | actor.system_terminate_decision.SystemTerminateDecision.TerminateOnly =>
+    core.fmt.Formatter.write_str f (toStr "TerminateOnly")
+  | actor.system_terminate_decision.SystemTerminateDecision.TerminateAndExit =>
+    core.fmt.Formatter.write_str f (toStr "TerminateAndExit")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:22-28:27 -/
+@[reducible]
+def actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreFmtDebug
+  : core.fmt.Debug actor.system_terminate_decision.SystemTerminateDecision := {
+  fmt :=
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision> for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpPartialEqSystemTerminateDecision.eq
+  (self : actor.system_terminate_decision.SystemTerminateDecision)
+  (other : actor.system_terminate_decision.SystemTerminateDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision> for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpPartialEqSystemTerminateDecision
+  : core.cmp.PartialEq actor.system_terminate_decision.SystemTerminateDecision
+  actor.system_terminate_decision.SystemTerminateDecision := {
+  eq :=
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpPartialEqSystemTerminateDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpPartialEqSystemTerminateDecision
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.system_terminate_decision.SystemTerminateDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 28:40-28:42 -/
+@[reducible]
+impl_def
+  actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpEq :
+  core.cmp.Eq actor.system_terminate_decision.SystemTerminateDecision := {
+  partialEqInst :=
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpPartialEqSystemTerminateDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.system_terminate_decision.SystemTerminateDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::should_exit_now]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 71:2-73:3
+    Visibility: public -/
+def actor.system_terminate_decision.SystemTerminateDecision.should_exit_now
+  (exit_process : Bool) (running_shutdown_hook : Bool) : Result Bool := do
+  if exit_process
+  then ok (¬ running_shutdown_hook)
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::decide]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 51:2-63:3
+    Visibility: public -/
+def actor.system_terminate_decision.SystemTerminateDecision.decide
+  (terminate_actor_system : Bool) (exit_process : Bool)
+  (running_shutdown_hook : Bool) :
+  Result actor.system_terminate_decision.SystemTerminateDecision
+  := do
+  if terminate_actor_system
+  then
+    let b ←
+      actor.system_terminate_decision.SystemTerminateDecision.should_exit_now
+        exit_process running_shutdown_hook
+    if b
+    then
+      ok
+        actor.system_terminate_decision.SystemTerminateDecision.TerminateAndExit
+    else
+      ok actor.system_terminate_decision.SystemTerminateDecision.TerminateOnly
+  else
+    if exit_process
+    then
+      ok
+        actor.system_terminate_decision.SystemTerminateDecision.ExitImmediately
+    else ok actor.system_terminate_decision.SystemTerminateDecision.DoNothing
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
     Visibility: public -/

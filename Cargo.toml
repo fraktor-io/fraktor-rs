@@ -26,6 +26,38 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+edition = "2021"
+rust-version = "1.95"
+license = "Apache-2.0"
+authors = ["Junichi Kato <j5ik2o@gmail.com>"]
+repository = "https://github.com/fraktor-io/fraktor-rs"
+homepage = "https://github.com/fraktor-io/fraktor-rs"
+
+[workspace.dependencies]
+fraktor-actor = { version = "0.0.0", path = "crates/fraktor-actor" }
+fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-std" }
+fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-tokio" }
+fraktor-actor-kernel = { version = "0.0.0", path = "crates/fraktor-actor-kernel" }
+fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/fraktor-actor-kernel-domain" }
+fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }
+fraktor-actor-typed = { version = "0.0.0", path = "crates/fraktor-actor-typed" }
+fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/fraktor-actor-typed-domain" }
+fraktor-remote-kernel = { version = "0.0.0", path = "crates/fraktor-remote-kernel" }
+fraktor-remote-kernel-domain = { version = "0.0.0", path = "crates/fraktor-remote-kernel-domain" }
+fraktor-remote-port = { version = "0.0.0", path = "crates/fraktor-remote-port" }
+fraktor-stream = { version = "0.0.0", path = "crates/fraktor-stream" }
+fraktor-stream-adaptor-deflate = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-deflate" }
+fraktor-stream-adaptor-std = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-std" }
+fraktor-stream-adaptor-zstd = { version = "0.0.0", path = "crates/fraktor-stream-adaptor-zstd" }
+fraktor-stream-kernel = { version = "0.0.0", path = "crates/fraktor-stream-kernel" }
+fraktor-stream-kernel-domain = { version = "0.0.0", path = "crates/fraktor-stream-kernel-domain" }
+fraktor-stream-port = { version = "0.0.0", path = "crates/fraktor-stream-port" }
+fraktor-stream-testkit = { version = "0.0.0", path = "crates/fraktor-stream-testkit" }
+fraktor-stream-typed = { version = "0.0.0", path = "crates/fraktor-stream-typed" }
+fraktor-testkit = { version = "0.0.0", path = "crates/fraktor-testkit" }
+fraktor-testkit-typed = { version = "0.0.0", path = "crates/fraktor-testkit-typed" }
+
 [workspace.lints.rust]
 dropping_copy_types = "deny"
 

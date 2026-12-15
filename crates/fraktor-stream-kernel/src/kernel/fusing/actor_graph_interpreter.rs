@@ -447,13 +447,13 @@ impl ActorGraphInterpreter {
 impl Actor for ActorGraphInterpreter {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.bind_shell_wakers(context);
-    let was_resume_pending = self.resume_pending;
     self.current_limit = self.sync_processing_limit;
     self.drive_active_shells(true);
-    if self.resume_pending && !was_resume_pending {
+    if self.resume_pending {
       self.resume_fire_timers = false;
     }
-    self.finalize_turn(context, was_resume_pending);
+    // No `Resume` is in flight before the first turn, so a backlog queued before start needs one.
+    self.finalize_turn(context, false);
     Ok(())
   }
 
@@ -484,8 +484,16 @@ impl Actor for ActorGraphInterpreter {
       },
       | ActorGraphInterpreterCommand::Resume => {
         let fire_timers = self.resume_fire_timers;
-        self.handle_resume();
-        self.drive_active_shells(fire_timers);
+        if fire_timers {
+          // Due timers poll before the short-circuit backlog can spend the whole budget.
+          self.resume_pending = false;
+          self.current_limit = self.sync_processing_limit;
+          self.drive_active_shells(true);
+          while self.drain_short_circuit_step() {}
+        } else {
+          self.handle_resume();
+          self.drive_active_shells(false);
+        }
         self.resume_fire_timers = if self.resume_pending { !fire_timers } else { true };
         self.finalize_turn(context, false);
       },

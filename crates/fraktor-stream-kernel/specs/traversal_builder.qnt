@@ -655,6 +655,8 @@ module traversal_builder_replay {
   var state: Snapshot
   var values: List[List[int]]
   var scopeName: str
+  var keepExpected: List[int]
+  var hasKeepExpected: bool
 
   action createBuilder = all {
     state' = {
@@ -664,90 +666,142 @@ module traversal_builder_replay {
     },
     values' = [[1]],
     scopeName' = "",
+    keepExpected' = [],
+    hasKeepExpected' = false,
   }
 
   action rejectIncomplete = all {
     state.unwiredOuts > 0,
+    not(state.complete),
     state' = { ...state, acquireError: true },
     values' = values,
     scopeName' = scopeName,
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
   }
 
   action wireOut = all {
     state.unwiredOuts > 0,
+    not(state.complete),
     state' = { ...state, unwiredOuts: state.unwiredOuts - 1 },
     values' = values,
     scopeName' = scopeName,
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
   }
 
   action rewireFirst = all {
     not(state.complete),
+    not(state.rewiredFirstTo),
     state' = { ...state, linearDefaultOffset: 1, rewiredFirstTo: true },
     values' = values,
     scopeName' = scopeName,
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
   }
 
   action completeTraversal = all {
     state.unwiredOuts == 0,
+    not(state.complete),
     state' = { ...state, complete: true, firstAtomicOffset: state.linearDefaultOffset, wires: [1, 2], ops: ["atomic"] },
     values' = values,
     scopeName' = scopeName,
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
   }
 
   action appendSecond = all {
     state.complete,
+    not(state.materialized),
+    not(state.materializationError),
+    values.length() == 1,
     state' = { ...state, ops: state.ops.append("atomic") },
     values' = values.append([2]),
     scopeName' = scopeName,
+    keepExpected' = [],
+    hasKeepExpected' = false,
   }
 
   action keepLeft = all {
+    state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("pop") },
     values' = [values[0]],
     scopeName' = scopeName,
+    keepExpected' = values[0],
+    hasKeepExpected' = true,
   }
 
   action keepRight = all {
+    state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("compose") },
     values' = [values[1]],
     scopeName' = scopeName,
+    keepExpected' = values[1],
+    hasKeepExpected' = true,
   }
 
   action keepBoth = all {
+    state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     values.length() == 2,
     state' = { ...state, ops: state.ops.append("compose") },
     values' = [values[0].concat(values[1])],
     scopeName' = scopeName,
+    keepExpected' = values[0].concat(values[1]),
+    hasKeepExpected' = true,
   }
 
   action keepNone = all {
+    state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     values.length() == 2,
     state' = { ...state, ops: state.ops.concat(["pop", "pop", "pushNotUsed"]) },
     values' = [[]],
     scopeName' = scopeName,
+    keepExpected' = [],
+    hasKeepExpected' = true,
   }
 
   action appendTransform = all {
+    state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     values.length() == 1,
+    values[0].length() > 0,
     state' = { ...state, ops: state.ops.append("transform") },
     values' = [[values[0][0] + 100]],
     scopeName' = scopeName,
+    keepExpected' = [],
+    hasKeepExpected' = false,
   }
 
   action wrapAsyncIsland = all {
     state.complete,
+    not(state.materialized),
+    not(state.materializationError),
+    scopeName == "",
     state' = {
       ...state,
       ops: ["pushAttributes", "enterIsland"].concat(state.ops).concat(["exitIsland", "popAttributes"]),
     },
     values' = values,
     scopeName' = "island",
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
   }
 
   action materializePlan = all {
     state.complete,
+    not(state.materialized),
+    not(state.materializationError),
     val success = values.length() == 1
     all {
       state' = {
@@ -760,7 +814,52 @@ module traversal_builder_replay {
       },
       values' = values,
       scopeName' = scopeName,
+      keepExpected' = keepExpected,
+      hasKeepExpected' = hasKeepExpected,
     }
+  }
+
+  action idle = all {
+    state.materialized or state.materializationError,
+    state' = state,
+    values' = values,
+    scopeName' = scopeName,
+    keepExpected' = keepExpected,
+    hasKeepExpected' = hasKeepExpected,
+  }
+
+  action init = createBuilder
+
+  action step = any {
+    rejectIncomplete,
+    wireOut,
+    rewireFirst,
+    completeTraversal,
+    appendSecond,
+    keepLeft,
+    keepRight,
+    keepBoth,
+    keepNone,
+    appendTransform,
+    wrapAsyncIsland,
+    materializePlan,
+    idle,
+  }
+
+  val noCompleteWhileUnwired =
+    state.unwiredOuts > 0 implies not(state.complete)
+
+  val keepSelectionMatchesPekko =
+    hasKeepExpected implies (values.length() == 1 and values[0] == keepExpected)
+
+  val materializationStackConsistent =
+    (state.materialized implies (state.complete and not(state.materializationError) and values.length() == 1 and state.result == values[0])) and
+    (state.materializationError implies (state.complete and not(state.materialized) and values.length() != 1 and state.result == []))
+
+  val invariant = and {
+    noCompleteWhileUnwired,
+    keepSelectionMatchesPekko,
+    materializationStackConsistent,
   }
 
   action prepareTraversal =

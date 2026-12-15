@@ -30,6 +30,12 @@ one; a call from main-pr-ci.yml and every other event take a group of their
 own (#1839). In a merge group, Fraktor CI Gate and quint-parts take a
 self-hosted runner (#1839).
 
+Every self-hosted job, or matrix row of one, is classified as
+architecture-independent or ARM64-only in SELF_HOSTED_RUNNERS (#598). An
+independent job asks for no CPU label, so an ARM64 or an X64 slot of the
+fraktor pool takes it; an ARM64-only job asks for ARM64. A self-hosted job
+missing from the table fails the test.
+
 Each merge group cancels the unfinished merge group runs whose branch is gone
 and that were created before it (#1815). It leaves alone a run whose branch
 exists, a later run, a run of another event and a finished run, cancels
@@ -42,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +70,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PR = 42
 PR_HEAD = "a" * 40
 REPOSITORY = "fraktor-io/fraktor-rs"
+TOKEN = "not-a-real-token"
 
 
 def parse(text: str) -> dict:
@@ -670,7 +678,9 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(mbt["run"].strip(), 'PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py')
         mbt_check = next(step for step in job["steps"] if step.get("name") == "MBT replays are selected")
         self.assertEqual(mbt_check["run"].strip(), "python3 scripts/quint_mbt_checks.py --check-selection")
-        rust_caches = [step for step in job["steps"] if step.get("uses") == "Swatinem/rust-cache@v2"]
+        rust_caches = [
+            step for step in job["steps"] if str(step.get("uses", "")).lower().startswith("swatinem/rust-cache@")
+        ]
         self.assertEqual(len(rust_caches), 2)
         self.assertEqual(rust_caches[0]["if"], "${{ matrix.part == 'mbt' && matrix.shard != 2 }}")
         self.assertEqual(rust_caches[0]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
@@ -1189,21 +1199,26 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
 
         for name in SELF_HOSTED_PR_JOBS:
             runs_on = self.ci["jobs"][name]["runs-on"]
-            self.assertEqual(evaluate(runs_on, same_pr), SELF_HOSTED_PR_LABELS, name)
-            self.assertEqual(evaluate(runs_on, fork_pr), "ubuntu-latest", name)
-            self.assertEqual(evaluate(runs_on, deleted_fork_pr), "ubuntu-latest", name)
-            self.assertEqual(evaluate(runs_on, ci_context("push")), "ubuntu-latest", name)
-            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), SELF_HOSTED_LABELS, name)
+            rows = [row for workflow, job_id, row in SELF_HOSTED_RUNNERS if (workflow, job_id) == ("ci.yml", name)]
+            for row in rows:
+                arm64 = SELF_HOSTED_RUNNERS[("ci.yml", name, row)][0] == ARM64_ONLY
+                pr_labels, labels = (ARM64_PR_LABELS, ARM64_LABELS) if arm64 else (COMMON_PR_LABELS, COMMON_LABELS)
+                matrix = {"matrix": {"part": row}}
+                self.assertEqual(evaluate(runs_on, {**same_pr, **matrix}), pr_labels, (name, row))
+                self.assertEqual(evaluate(runs_on, {**fork_pr, **matrix}), "ubuntu-latest", (name, row))
+                self.assertEqual(evaluate(runs_on, {**deleted_fork_pr, **matrix}), "ubuntu-latest", (name, row))
+                self.assertEqual(evaluate(runs_on, {**ci_context("push"), **matrix}), "ubuntu-latest", (name, row))
+                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), **matrix}), labels, (name, row))
 
         # execution-host-link-check: ubuntu-latest row uses fraktor-pr for same-repo PR,
         # ubuntu-latest for fork PR; macos-15-intel always stays macos-15-intel.
         link_runs_on = self.ci["jobs"]["execution-host-link-check"]["runs-on"]
-        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "ubuntu-latest"}}), ARM64_PR_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "ubuntu-latest"}}), "ubuntu-latest")
         self.assertEqual(evaluate(link_runs_on, {**same_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         self.assertEqual(evaluate(link_runs_on, {**fork_pr, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
         merge_group = ci_context("merge_group")
-        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), SELF_HOSTED_LABELS)
+        self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "ubuntu-latest"}}), ARM64_LABELS)
         self.assertEqual(evaluate(link_runs_on, {**merge_group, "matrix": {"os": "macos-15-intel"}}), "macos-15-intel")
 
         # Gate runs on ubuntu-latest for all PRs (same-repo, fork, deleted fork) (#2081).
@@ -1216,7 +1231,7 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         unguarded = self.ci["jobs"]["check"]["runs-on"].replace(
             "&& github.event.pull_request.head.repo.full_name == github.repository", ""
         )
-        self.assertEqual(evaluate(unguarded, fork_pr), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(unguarded, fork_pr), ARM64_PR_LABELS)
 
     def test_check_workflows_check_pr_matches_updated_ci(self):
         # Negative control 5 (#2043): check_workflows_check_pr STEPS must drop the removed light step.
@@ -1786,8 +1801,10 @@ class CheckTimeLimit(unittest.TestCase):
         self.assertIn("elapsed * 2 > limit", steps[-1]["run"])
 
 
-SELF_HOSTED_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
-SELF_HOSTED_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
+ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]
+ARM64_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
+COMMON_LABELS = ["self-hosted", "linux", "fraktor"]
+COMMON_PR_LABELS = ["self-hosted", "linux", "fraktor", "fraktor-pr"]
 
 
 def ci_context(
@@ -1869,7 +1886,7 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
 
     def test_a_merge_group_runs_them_self_hosted(self):
         for job, runs_on in self.runs_on.items():
-            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), SELF_HOSTED_LABELS, job)
+            self.assertEqual(evaluate(runs_on, ci_context("merge_group")), COMMON_LABELS, job)
 
     def test_gate_uses_ubuntu_latest_for_pr_and_other_non_merge_group_events(self):
         runs_on = self.runs_on["gate"]
@@ -1881,7 +1898,7 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
 
     def test_quint_parts_uses_fraktor_pr_for_same_repo_pr_and_github_otherwise(self):
         runs_on = self.runs_on["quint-parts"]
-        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), SELF_HOSTED_PR_LABELS)
+        self.assertEqual(evaluate(runs_on, ci_context("pull_request")), COMMON_PR_LABELS)
         self.assertEqual(evaluate(runs_on, ci_context("pull_request", head_repo="fork/fraktor-rs")), "ubuntu-latest")
         for event in ("push", "workflow_dispatch"):
             self.assertEqual(evaluate(runs_on, ci_context(event)), "ubuntu-latest", event)
@@ -1890,21 +1907,22 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
         # The runner input measures quint as a merge group runs it (#2541); other events ignore it.
         ci = load("ci.yml")
         self.assertEqual(ci["on"]["workflow_dispatch"]["inputs"]["runner"]["default"], "ubuntu-latest")
-        for job in ("quint-parts", "quint"):
+        for job, part, labels, pr_labels in (
+            ("quint-parts", None, COMMON_LABELS, COMMON_PR_LABELS),
+            ("quint", "specs", COMMON_LABELS, COMMON_PR_LABELS),
+            ("quint", "mbt", ARM64_LABELS, ARM64_PR_LABELS),
+        ):
             runs_on = ci["jobs"][job]["runs-on"]
-            for runner, expected in (("fraktor", SELF_HOSTED_LABELS), ("ubuntu-latest", "ubuntu-latest")):
-                context = {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}}
-                self.assertEqual(evaluate(runs_on, context), expected, (job, runner))
-            for event, expected in (
-                ("push", "ubuntu-latest"),
-                ("merge_group", SELF_HOSTED_LABELS),
-                ("pull_request", SELF_HOSTED_PR_LABELS),
-            ):
-                context = {**ci_context(event), "inputs": {"runner": "fraktor"}}
-                self.assertEqual(evaluate(runs_on, context), expected, (job, event))
+            matrix = {"matrix": {"part": part}}
+            for runner, expected in (("fraktor", labels), ("ubuntu-latest", "ubuntu-latest")):
+                context = {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}, **matrix}
+                self.assertEqual(evaluate(runs_on, context), expected, (job, part, runner))
+            for event, expected in (("push", "ubuntu-latest"), ("merge_group", labels), ("pull_request", pr_labels)):
+                context = {**ci_context(event), "inputs": {"runner": "fraktor"}, **matrix}
+                self.assertEqual(evaluate(runs_on, context), expected, (job, part, event))
 
     def test_before_the_merge_group_queued_behind_github(self):
-        self.assertNotEqual(evaluate("ubuntu-latest", ci_context("merge_group")), SELF_HOSTED_LABELS)
+        self.assertNotEqual(evaluate("ubuntu-latest", ci_context("merge_group")), ARM64_LABELS)
         pre_2081_gate = (
             "${{ github.event_name == 'merge_group'"
             ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')'
@@ -1913,8 +1931,169 @@ class MergeGroupGateTakesASelfHostedRunner(unittest.TestCase):
             ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]\')'
             " || 'ubuntu-latest') }}"
         )
-        self.assertEqual(evaluate(pre_2081_gate, ci_context("pull_request")), SELF_HOSTED_PR_LABELS)
-        self.assertEqual(evaluate(pre_2081_gate, ci_context("merge_group")), SELF_HOSTED_LABELS)
+        self.assertEqual(evaluate(pre_2081_gate, ci_context("pull_request")), ARM64_PR_LABELS)
+        self.assertEqual(evaluate(pre_2081_gate, ci_context("merge_group")), ARM64_LABELS)
+
+
+INDEPENDENT = "architecture-independent"
+ARM64_ONLY = "ARM64-only"
+APALACHE = "Apalache on the JVM; the action keys its cache with runner.arch"
+QUINT = "quint on node; its evaluator is pinned per architecture"
+
+# Every self-hosted job, or matrix row of one, picks a side (#598). An
+# architecture-independent job asks for no CPU label, so the ARM64 slots and
+# the x64 slot both take it; an ARM64-only job keeps asking for ARM64. A key is
+# (workflow, job, row), where row is the matrix value runs-on reads, or "".
+SELF_HOSTED_RUNNERS = {
+    ("ci.yml", "check", ""): (ARM64_ONLY, "builds and runs the Rust workspace tests; #167 keeps Rust tests on ARM64"),
+    ("ci.yml", "fast-gates", ""): (ARM64_ONLY, "python tests build Rust, and check:aislop runs cargo clippy"),
+    ("ci.yml", "quint-parts", ""): (INDEPENDENT, "a python script picks the quint parts"),
+    ("ci.yml", "quint", "specs"): (INDEPENDENT, QUINT),
+    ("ci.yml", "quint", "fixtures"): (INDEPENDENT, QUINT),
+    ("ci.yml", "quint", "mutants"): (INDEPENDENT, QUINT),
+    ("ci.yml", "quint", "mbt"): (ARM64_ONLY, "replays the traces with native Rust tests (cargo test)"),
+    ("ci.yml", "no-std-reentry", ""): (ARM64_ONLY, "native Rust tests (cargo test)"),
+    ("ci.yml", "kernel-no-std", ""): (ARM64_ONLY, "native Rust tests (cargo test)"),
+    ("ci.yml", "execution-host-link-check", "ubuntu-latest"): (ARM64_ONLY, "links with the host linker"),
+    ("ci.yml", "embedded-link-check", ""): (ARM64_ONLY, "builds Rust and its build scripts on the host"),
+    ("ci.yml", "fsm-timer-scan-coverage", ""): (ARM64_ONLY, "coverage counts of a native test binary"),
+    ("ci.yml", "condition-one-coverage", ""): (ARM64_ONLY, "coverage counts of a native test binary"),
+    ("main-pr-ci.yml", "gate", ""): (INDEPENDENT, "a shell step reads the job results"),
+    ("quint-verify.yml", "quint-verify-pr", ""): (INDEPENDENT, APALACHE),
+    ("quint-verify.yml", "quint-verify-full-changed", ""): (INDEPENDENT, APALACHE),
+    ("quint-verify.yml", "quint-time-margin", ""): (INDEPENDENT, "a python script reads the job logs"),
+    ("quint-verify.yml", "quint-verify-full", ""): (INDEPENDENT, APALACHE),
+    ("lean-verify.yml", "verify", ""): (ARM64_ONLY, "the fraktor-lean slot, whose image carries the Lean toolchain"),
+}
+
+# The matrix rows whose value runs-on reads; quint's matrix is built by ci_quint_parts.
+RUNNER_ROWS = {
+    ("ci.yml", "quint"): ("part", [part for part, _, _ in ci_quint_parts.PARTS]),
+    ("ci.yml", "execution-host-link-check"): ("os", None),
+}
+
+
+def runner_contexts() -> list[tuple[str, dict]]:
+    contexts = []
+    for event in ("pull_request", "merge_group", "push", "schedule"):
+        contexts.append((event, {**ci_context(event), "inputs": {"jobs": "all", "runner": "ubuntu-latest"}}))
+    for runner in ("fraktor", "ubuntu-latest"):
+        contexts.append(("workflow_dispatch", {**ci_context("workflow_dispatch"), "inputs": {"runner": runner}}))
+    fork = ci_context("pull_request", head_repo="fork/fraktor-rs")
+    contexts.append(("fork pull_request", {**fork, "inputs": {"jobs": "all"}}))
+    return contexts
+
+
+def runner_rows(workflow: str, job_id: str, job: dict) -> list[tuple[str, dict]]:
+    if (workflow, job_id) not in RUNNER_ROWS:
+        return [("", {})]
+    key, values = RUNNER_ROWS[(workflow, job_id)]
+    return [(value, {key: value}) for value in values or job["strategy"]["matrix"][key]]
+
+
+def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
+    """Each self-hosted runner a job can ask for, checked against its side."""
+    gaps, seen = [], set()
+    for workflow, document in workflows.items():
+        for job_id, job in document.get("jobs", {}).items():
+            runs_on = job.get("runs-on")
+            if "self-hosted" not in str(runs_on):
+                continue
+            for row, matrix in runner_rows(workflow, job_id, job):
+                key = (workflow, job_id, row)
+                side = SELF_HOSTED_RUNNERS.get(key, (None, ""))[0]
+                contexts = runner_contexts() if isinstance(runs_on, str) else [("every event", {})]
+                for event, context in contexts:
+                    labels = evaluate(runs_on, {**context, "matrix": matrix}) if context else runs_on
+                    if not isinstance(labels, list) or "self-hosted" not in labels:
+                        continue
+                    seen.add(key)
+                    name = f"{workflow} {job_id}{f' ({row})' if row else ''} on {event}"
+                    if side is None:
+                        gaps.append(f"{name}: self-hosted job without a side in SELF_HOSTED_RUNNERS")
+                        break
+                    if event.startswith("fork"):
+                        gaps.append(f"{name}: a fork PR reaches a self-hosted runner")
+                    if "X64" in labels:
+                        gaps.append(f"{name}: asks for X64")
+                    if side == ARM64_ONLY and "ARM64" not in labels:
+                        gaps.append(f"{name}: ARM64-only job does not ask for ARM64")
+                    if side == INDEPENDENT and "ARM64" in labels:
+                        gaps.append(f"{name}: architecture-independent job asks for ARM64")
+                    pool_event = event in ("pull_request", "merge_group") and "fraktor" in labels
+                    if pool_event and ("fraktor-pr" in labels) != (event == "pull_request"):
+                        gaps.append(f"{name}: fraktor-pr must be asked for on pull_request only")
+    unseen = SELF_HOSTED_RUNNERS.keys() - seen
+    gaps += [f"{' '.join(key)}: listed in SELF_HOSTED_RUNNERS but never self-hosted" for key in sorted(unseen)]
+    return gaps
+
+
+class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
+    def setUp(self):
+        self.workflows = all_workflows()
+
+    def test_every_self_hosted_job_asks_for_the_labels_of_its_side(self):
+        self.assertEqual(runner_label_gaps(self.workflows), [])
+
+    def test_the_independent_jobs_take_the_common_pool(self):
+        for (workflow, job_id, row), (side, _) in SELF_HOSTED_RUNNERS.items():
+            runs_on = self.workflows[workflow]["jobs"][job_id]["runs-on"]
+            if side != INDEPENDENT or not isinstance(runs_on, str):
+                continue
+            matrix = {"part": row} if row else {}
+            with self.subTest(workflow=workflow, job=job_id, row=row):
+                self.assertEqual(evaluate(runs_on, {**ci_context("merge_group"), "matrix": matrix}), COMMON_LABELS)
+                if workflow != "main-pr-ci.yml":
+                    pr = {**ci_context("pull_request"), "matrix": matrix}
+                    self.assertEqual(evaluate(runs_on, pr), COMMON_PR_LABELS)
+
+    def test_every_quint_part_picks_a_side(self):
+        parts = {row for workflow, job_id, row in SELF_HOSTED_RUNNERS if job_id == "quint"}
+        self.assertEqual(parts, {part for part, _, _ in ci_quint_parts.PARTS})
+
+    def test_a_new_self_hosted_job_without_a_side_is_caught(self):
+        self.workflows["ci.yml"]["jobs"]["new-job"] = {"runs-on": ["self-hosted", "linux", "fraktor"]}
+        self.assertIn(
+            "ci.yml new-job on every event: self-hosted job without a side in SELF_HOSTED_RUNNERS",
+            runner_label_gaps(self.workflows),
+        )
+
+    def test_dropping_arm64_from_an_arm64_only_job_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["check"]
+        job["runs-on"] = job["runs-on"].replace('"ARM64", ', "")
+        self.assertIn(
+            "ci.yml check on merge_group: ARM64-only job does not ask for ARM64", runner_label_gaps(self.workflows)
+        )
+
+    def test_the_mbt_part_on_the_common_pool_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["quint"]
+        job["runs-on"] = job["runs-on"].replace("matrix.part == 'mbt'", "matrix.part == 'none'")
+        self.assertIn(
+            "ci.yml quint (mbt) on merge_group: ARM64-only job does not ask for ARM64",
+            runner_label_gaps(self.workflows),
+        )
+
+    def test_before_598_the_independent_jobs_asked_for_arm64(self):
+        before = (
+            "${{ github.event_name == 'merge_group'"
+            ' && fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')'
+            " || 'ubuntu-latest' }}"
+        )
+        self.workflows["main-pr-ci.yml"]["jobs"]["gate"]["runs-on"] = before
+        self.assertEqual(
+            runner_label_gaps(self.workflows),
+            ["main-pr-ci.yml gate on merge_group: architecture-independent job asks for ARM64"],
+        )
+
+    def test_a_fork_pr_on_a_self_hosted_runner_is_caught(self):
+        job = self.workflows["ci.yml"]["jobs"]["quint-parts"]
+        job["runs-on"] = job["runs-on"].replace(
+            "&& github.event.pull_request.head.repo.full_name == github.repository", ""
+        )
+        self.assertIn(
+            "ci.yml quint-parts on fork pull_request: a fork PR reaches a self-hosted runner",
+            runner_label_gaps(self.workflows),
+        )
 
 
 def queue_run(
@@ -2230,11 +2409,16 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
 
 
 class LineCountWorkflowTests(unittest.TestCase):
-    """Read-only tokei line-count workflow stays pinned, least-privilege, and off merge_group (#417)."""
+    """Tokei line-count workflow stays pinned, least-privilege, and off merge_group (#417).
+
+    Only the main-only publish-badges job may write, and it pushes the badges
+    branch through GIT_ASKPASS without the token in any URL or argument (#502).
+    """
 
     def setUp(self):
         self.workflow = load("line-count.yml")
         self.job = self.workflow["jobs"]["line-count"]
+        self.publish = self.workflow["jobs"]["publish-badges"]
 
     def test_triggers_permissions_and_runner_are_read_only_and_off_merge_group(self):
         on = self.workflow["on"]
@@ -2249,8 +2433,8 @@ class LineCountWorkflowTests(unittest.TestCase):
 
     def test_actions_and_binary_digest_are_pinned(self):
         sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-        uses_steps = [step for step in self.job["steps"] if "uses" in step]
-        self.assertGreaterEqual(len(uses_steps), 2)
+        uses_steps = [step for job in self.workflow["jobs"].values() for step in job["steps"] if "uses" in step]
+        self.assertGreaterEqual(len(uses_steps), 4)
         for step in uses_steps:
             self.assertRegex(step["uses"], sha_pin)
             if step["uses"].startswith("actions/checkout@"):
@@ -2313,6 +2497,163 @@ class LineCountWorkflowTests(unittest.TestCase):
             self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
             self.assertIn("| **Total** | **1** | **23** | **12** | **8** | **3** |", text)
 
+    def test_runs_are_queued_not_cancelled_so_a_badge_push_is_never_interrupted(self):
+        self.assertIs(self.workflow["concurrency"]["cancel-in-progress"], False)
+        self.assertIn("${{ github.ref }}", self.workflow["concurrency"]["group"])
+
+    def test_publish_badges_is_the_only_writer_and_runs_only_on_main(self):
+        self.assertEqual(self.publish["needs"], ["line-count"])
+        self.assertEqual(self.publish["permissions"], {"contents": "write"})
+        self.assertEqual(self.publish["runs-on"], "ubuntu-latest")
+        self.assertEqual(self.publish["timeout-minutes"], 10)
+        writers = [name for name, job in self.workflow["jobs"].items() if "permissions" in job]
+        self.assertEqual(writers, ["publish-badges"])
+        guard = self.publish["if"]
+        self.assertTrue(evaluate(guard, {"github": {"ref": "refs/heads/main"}}))
+        for ref in ("refs/heads/feature", "refs/pull/1/merge", "refs/heads/gh-readonly-queue/main/pr-1", "refs/tags/v1"):
+            with self.subTest(ref=ref):
+                self.assertFalse(evaluate(guard, {"github": {"ref": ref}}))
+
+    def publish_step(self) -> dict:
+        return next(s for s in self.publish["steps"] if s.get("name") == "Publish badges branch")
+
+    def render_step(self) -> dict:
+        return next(s for s in self.publish["steps"] if s.get("name") == "Render badges")
+
+    def test_badges_are_rendered_in_a_step_without_the_token(self):
+        self.assertNotIn("env", self.render_step())
+        self.assertIn("scripts/render_loc_badges.py", self.render_step()["run"])
+        self.assertNotIn("render_loc_badges", self.publish_step()["run"])
+
+    def test_askpass_helper_answers_username_and_password_from_the_environment(self):
+        run = self.publish_step()["run"]
+        body = run.split("<<'ASKPASS'\n", 1)[1].split("\nASKPASS\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / "askpass.sh"
+            helper.write_text(body + "\n", encoding="utf-8")
+            env = {"PATH": os.environ.get("PATH", ""), "BADGES_TOKEN": TOKEN}
+            answers = {
+                "Username for 'https://github.com': ": "x-access-token\n",
+                "Password for 'https://x-access-token@github.com': ": f"{TOKEN}\n",
+            }
+            for prompt, expected in answers.items():
+                with self.subTest(prompt=prompt):
+                    res = subprocess.run(["sh", str(helper), prompt], env=env, capture_output=True, text=True, check=True)
+                    self.assertEqual(res.stdout, expected)
+
+    def test_token_reaches_git_only_through_askpass(self):
+        step = self.publish_step()
+        self.assertEqual(step["env"], {"BADGES_TOKEN": "${{ github.token }}"})
+        self.assertEqual([s["name"] for s in self.publish["steps"] if "env" in s], ["Publish badges branch"])
+        run = step["run"]
+        self.assertNotIn("${{", run)
+        self.assertNotIn("x-access-token:", run)
+        self.assertNotIn("@github.com", run)
+        self.assertIn('remote="https://github.com/${GITHUB_REPOSITORY}.git"', run)
+        self.assertIn("chmod 700", run)
+        self.assertIn("export GIT_ASKPASS=", run)
+        self.assertIn("GIT_TERMINAL_PROMPT=0", run)
+        self.assertIn("trap 'rm -rf \"$work\"' EXIT", run)
+        token_lines = [line.strip() for line in run.splitlines() if "BADGES_TOKEN" in line]
+        self.assertEqual(token_lines, ["*) printf '%s\\n' \"$BADGES_TOKEN\" ;;"])
+        for step in self.publish["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                self.assertIs(step["with"]["persist-credentials"], False)
+
+    def run_publish(self, root: Path, bare: Path, sha: str) -> subprocess.CompletedProcess:
+        tokei_dir = root / "tokei"
+        tokei_dir.mkdir(exist_ok=True)
+        (tokei_dir / "loc.json").write_text(
+            json.dumps({"Rust": {"code": 4321}, "Total": {"code": 1_234_567}}), encoding="utf-8"
+        )
+        summary = root / "summary.md"
+        summary.touch()
+        shim_dir = root / "shim"
+        shim_dir.mkdir(exist_ok=True)
+        real_git = subprocess.run(["sh", "-c", "command -v git"], capture_output=True, text=True, check=True).stdout.strip()
+        shim = shim_dir / "git"
+        shim.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{root / "git-argv.log"}"\nexec "{real_git}" "$@"\n')
+        shim.chmod(0o755)
+        env = {
+            "PATH": f"{shim_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(root),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{bare}.insteadOf",
+            "GIT_CONFIG_VALUE_0": f"https://github.com/{REPOSITORY}.git",
+            "RUNNER_TEMP": str(root),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_SHA": sha,
+        }
+        shutil.rmtree(root / "badges", ignore_errors=True)
+        steps = [(self.render_step(), {}), (self.publish_step(), {"BADGES_TOKEN": TOKEN})]
+        for step, step_env in steps:
+            res = subprocess.run(
+                ["bash", "-c", step["run"]],
+                cwd=ROOT,
+                env={**env, **step_env},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                return res
+        argv = (root / "git-argv.log").read_text(encoding="utf-8")
+        self.assertNotIn(TOKEN, argv + res.stdout + res.stderr)
+        return res
+
+    def bare_remote(self, root: Path) -> tuple[Path, str]:
+        bare = root / "remote.git"
+        git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        subprocess.run([*git, "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        seed = root / "seed"
+        subprocess.run([*git, "init", "-q", "-b", "main", str(seed)], check=True)
+        subprocess.run([*git, "-C", str(seed), "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        subprocess.run([*git, "-C", str(seed), "push", "-q", str(bare), "main"], check=True)
+        sha = subprocess.run(
+            ["git", "-C", str(bare), "rev-parse", "main"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return bare, sha
+
+    def test_publish_force_pushes_a_single_commit_orphan_badges_branch(self):
+        download = next(s for s in self.publish["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual(download["with"]["name"], "line-count-loc-json")
+        self.assertEqual(download["with"]["path"], "${{ runner.temp }}/tokei")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare, sha = self.bare_remote(root)
+            for _ in range(2):
+                res = self.run_publish(root, bare, sha)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(bare), *args], capture_output=True, text=True, check=True
+                ).stdout.strip()
+
+            self.assertEqual(git("rev-list", "--count", "badges"), "1")
+            self.assertEqual(git("rev-list", "--max-parents=0", "badges"), git("rev-parse", "badges"))
+            self.assertEqual(git("ls-tree", "--name-only", "badges").split(), ["loc-rust.json", "loc.json"])
+            total = json.loads(git("show", "badges:loc.json"))
+            rust = json.loads(git("show", "badges:loc-rust.json"))
+            self.assertEqual((total["schemaVersion"], total["message"]), (1, "1.2M"))
+            self.assertEqual((rust["schemaVersion"], rust["message"]), (1, "4k"))
+            self.assertEqual(git("rev-parse", "main"), sha)
+
+    def test_publish_skips_a_rerun_whose_commit_is_no_longer_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare, _ = self.bare_remote(root)
+            res = self.run_publish(root, bare, "0" * 40)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            refs = subprocess.run(
+                ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"], capture_output=True, text=True, check=True
+            ).stdout.split()
+            self.assertEqual(refs, ["refs/heads/main"])
+            self.assertIn("Skipped badge publish", (root / "summary.md").read_text(encoding="utf-8"))
+
 
 def _match_gha_glob(pattern: str, path: str) -> bool:
     """Match a GitHub Actions path filter glob against a repository-relative POSIX path."""
@@ -2368,6 +2709,22 @@ def codeql_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 
         "run_attempt": attempt,
     }
     return {"github": github, "inputs": {}}
+
+
+def codeql_main_run(event: str = "push", run_id: int = 6000) -> dict:
+    github = {
+        "event_name": event,
+        "event": {},
+        "ref": "refs/heads/main",
+        "workflow": "CodeQL",
+        "run_id": str(run_id),
+        "run_attempt": "1",
+    }
+    return {"github": github, "inputs": {}}
+
+
+# The cancel condition before the main-push fix, kept as the negative control.
+BEFORE_CODEQL_CANCEL = "${{ github.event.action == 'synchronize' || github.event_name == 'push' }}"
 
 
 class CodeqlWorkflowTests(unittest.TestCase):
@@ -2462,6 +2819,19 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertTrue(
             cancels(BEFORE_SECURITY_GROUP, "true", current, codeql_run("synchronize", attempt="2", run_id=5000))
         )
+
+    def test_a_push_to_main_never_cancels_the_running_analysis_of_main(self):
+        running = codeql_main_run("push", run_id=6000)
+        for newer in (
+            codeql_main_run("push", run_id=6001),
+            codeql_main_run("schedule", run_id=6001),
+            codeql_main_run("workflow_dispatch", run_id=6001),
+        ):
+            with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(cancels(self.group, self.cancel, running, newer))
+        # Negative control: a cancelled Rust analysis uploads a failed SARIF and
+        # leaves main's tool status as "unsuccessful execution".
+        self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codeql_main_run("push", run_id=6001)))
 
 
 if __name__ == "__main__":

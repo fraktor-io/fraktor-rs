@@ -709,6 +709,18 @@ negative_control_runs:
     ears_ids: [EARS-ES-030]
     breaks: [event_stream_subchannel::publishDeliversExactEffectiveSubscribers]
     mbt_replays: [mbt-replays/event-stream-subchannel-publish-delivers-stale.json]
+  event_bus_classification::bugDuplicateSubscribeReturnsTrueTest:
+    ears_ids: [EARS-ES-032]
+    breaks: [event_bus_classification::replyMatchesPreviousPair]
+    mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
+  event_bus_classification::bugMissingUnsubscribeReturnsTrueTest:
+    ears_ids: [EARS-ES-032]
+    breaks: [event_bus_classification::replyMatchesPreviousPair]
+    mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
+  event_bus_classification::bugPublishDropsDeliveryTest:
+    ears_ids: [EARS-ES-033]
+    breaks: [event_bus_classification::deliveryMatchesPairs]
+    mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
 
 # 原典のケース（ledger/nodes.yaml のノード ID とケース名を親にする）。
 source_cases:
@@ -959,12 +971,4 @@ source_cases:
     case: filter warning with cause
     scenarios: [SCN-ES-028]
 
-gaps:
-  - id: GAP-ES-005
-    kind: negative-control-gap
-    issue: "#110"
-    ears_ids: [EARS-ES-032, EARS-ES-033]
-    note: >-
-      scripts/quint_fixtures/event_bus_classification.py が購読の戻り値と解除後の配信を壊すトレースを生成し、
-      mbt-replays/event-bus-classification-mutants.json の Rust 試験が拒否する。
-      生成された変異は .qnt に独立した run 名を持たず、EARS から negative_control_runs で結べない。
+gaps: []

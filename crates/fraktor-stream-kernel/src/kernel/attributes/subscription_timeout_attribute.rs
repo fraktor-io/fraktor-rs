@@ -18,6 +18,8 @@
 
 use core::any::Any;
 
+use fraktor_stream_kernel_domain::attributes::AttributeKind;
+
 use super::{Attribute, SubscriptionTimeoutMode};
 
 /// Mandatory attribute configuring fanout publisher subscription timeout behavior.
@@ -53,6 +55,14 @@ impl SubscriptionTimeoutAttribute {
 impl Attribute for SubscriptionTimeoutAttribute {
   fn as_any(&self) -> &dyn Any {
     self
+  }
+
+  fn kind() -> AttributeKind {
+    AttributeKind::SubscriptionTimeout
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {

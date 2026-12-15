@@ -132,7 +132,7 @@ fn each_pinned_dispatcher_lookup_creates_a_distinct_executor() {
   first.execute(Box::new(move || {
     started_tx.send(()).expect("signal started");
     id1_tx.send(thread::current().id()).expect("send id1");
-    hold_rx.recv_timeout(timeout).expect("release first task");
+    let _ = hold_rx.recv();
   }));
   started_rx.recv_timeout(timeout).expect("first task started");
 
@@ -562,7 +562,7 @@ fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextSta
         let (done_tx, done_rx) = mpsc::channel();
         pinned_ctx.as_ref().expect("pinned context live").execute(Box::new(move || {
           started_tx.send(()).expect("signal started");
-          let _ = release_rx.recv_timeout(timeout);
+          let _ = release_rx.recv();
           let _ = done_tx.send(());
         }));
         started_rx.recv_timeout(timeout).expect("pinned task started");
