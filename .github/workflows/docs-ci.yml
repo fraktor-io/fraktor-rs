@@ -25,21 +25,24 @@ concurrency:
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 jobs:
-  merge-group-precondition:
-    name: Check merge_group Docs CI precondition
-    if: ${{ github.event_name == 'merge_group' }}
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
+  detect-doc-changes:
+    name: Detect doc changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      run-website: ${{ steps.detect.outputs.run-website }}
+      run-semantic-verify: ${{ steps.detect.outputs.run-semantic-verify }}
+      run_docs_hygiene: ${{ steps.detect.outputs.run_docs_hygiene }}
+      docs-changed: ${{ steps.detect.outputs.docs-changed }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge group checks its own tree, so the checkout must be the group's
+      # head and the group's base must be on its first-parent chain (#637).
       - name: Verify merge group parents
+        if: github.event_name == 'merge_group'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
@@ -58,41 +61,12 @@ jobs:
             echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
             exit 1
           fi
-      - name: Verify Docs CI merge_group precondition against official PR artifact
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py verify
-          --kind docs-ci
-          --repo "$GITHUB_REPOSITORY"
-          --merge-group-head-ref "$MERGE_GROUP_HEAD_REF"
-          --merge-group-base-sha "$MERGE_GROUP_BASE_SHA"
-          --merge-group-head-sha "$MERGE_GROUP_HEAD_SHA"
-          --workflow-file .github/workflows/docs-ci.yml
-
-  detect-doc-changes:
-    name: Detect doc changes
-    if: ${{ github.event_name != 'merge_group' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      run-website: ${{ steps.detect.outputs.run-website }}
-      run-semantic-verify: ${{ steps.detect.outputs.run-semantic-verify }}
-      run_docs_hygiene: ${{ steps.detect.outputs.run_docs_hygiene }}
-      docs-changed: ${{ steps.detect.outputs.docs-changed }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
       - name: Detect docs CI target changes
         id: detect
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_SHA: ${{ github.sha }}
         run: |
@@ -101,6 +75,9 @@ jobs:
           head="HEAD"
           if [[ "$EVENT" == "pull_request" ]]; then
             base="HEAD^1"
+            head="HEAD"
+          elif [[ "$EVENT" == "merge_group" ]]; then
+            base="$MERGE_GROUP_BASE"
             head="HEAD"
           elif [[ "$EVENT" == "push" ]]; then
             base="$PUSH_BEFORE"
@@ -115,8 +92,7 @@ jobs:
     name: Docs public hygiene
     needs: detect-doc-changes
     if: >-
-      ${{ github.event_name != 'merge_group'
-        && !cancelled()
+      ${{ !cancelled()
         && needs.detect-doc-changes.result == 'success'
         && needs.detect-doc-changes.outputs.run_docs_hygiene == 'true' }}
     runs-on: ubuntu-latest
@@ -132,8 +108,7 @@ jobs:
     name: Website check
     needs: detect-doc-changes
     if: >-
-      ${{ github.event_name != 'merge_group'
-        && !cancelled()
+      ${{ !cancelled()
         && needs.detect-doc-changes.result == 'success'
         && needs.detect-doc-changes.outputs.run-website == 'true' }}
     runs-on: ubuntu-latest
@@ -174,8 +149,7 @@ jobs:
     name: Doc semantic verify
     needs: detect-doc-changes
     if: >-
-      ${{ github.event_name != 'merge_group'
-        && !cancelled()
+      ${{ !cancelled()
         && needs.detect-doc-changes.result == 'success'
         && needs.detect-doc-changes.outputs.run-semantic-verify == 'true' }}
     runs-on: ubuntu-latest
@@ -195,48 +169,6 @@ jobs:
       - name: Public hygiene check
         run: python3 scripts/check_public_hygiene.py
 
-  record-precondition:
-    name: Record Docs CI precondition
-    needs: [detect-doc-changes, docs-hygiene, website-check, doc-semantic-verify]
-    if: >-
-      ${{ always() && !cancelled()
-        && github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && needs.detect-doc-changes.result == 'success'
-        && ((needs.detect-doc-changes.outputs.run_docs_hygiene == 'true' && needs.docs-hygiene.result == 'success')
-            || (needs.detect-doc-changes.outputs.run_docs_hygiene == 'false' && needs.docs-hygiene.result == 'skipped'))
-        && ((needs.detect-doc-changes.outputs.run-website == 'true' && needs.website-check.result == 'success')
-            || (needs.detect-doc-changes.outputs.run-website == 'false' && needs.website-check.result == 'skipped'))
-        && ((needs.detect-doc-changes.outputs.run-semantic-verify == 'true' && needs.doc-semantic-verify.result == 'success')
-            || (needs.detect-doc-changes.outputs.run-semantic-verify == 'false' && needs.doc-semantic-verify.result == 'skipped')) }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Record Docs CI merge_group precondition
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py record
-          --kind docs-ci
-          --repo "$GITHUB_REPOSITORY"
-          --pr-number "$PR_NUMBER"
-          --pr-head-sha "$PR_HEAD_SHA"
-          --output "$RUNNER_TEMP/precondition.json"
-      - name: Upload Docs CI merge_group precondition artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: docs-ci-precondition-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/precondition.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
   gate:
     name: Docs CI Gate
     needs:
@@ -244,8 +176,6 @@ jobs:
       - docs-hygiene
       - website-check
       - doc-semantic-verify
-      - record-precondition
-      - merge-group-precondition
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -255,7 +185,6 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           DETECT_RESULT: ${{ needs.detect-doc-changes.result }}
           RUN_HYGIENE: ${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}
           HYGIENE_RESULT: ${{ needs.docs-hygiene.result }}
@@ -263,19 +192,8 @@ jobs:
           WEBSITE_RESULT: ${{ needs.website-check.result }}
           RUN_SEMANTIC_VERIFY: ${{ needs.detect-doc-changes.outputs.run-semantic-verify }}
           SEMANTIC_RESULT: ${{ needs.doc-semantic-verify.result }}
-          RECORD_RESULT: ${{ needs.record-precondition.result }}
-          PRECONDITION_RESULT: ${{ needs.merge-group-precondition.result }}
         run: |
-          if [[ "$EVENT" == merge_group ]]; then
-            if [[ "$PRECONDITION_RESULT" != success ]]; then
-              printf 'Docs CI merge_group precondition required but returned %s\n' \
-                "${PRECONDITION_RESULT:-<missing>}" >&2
-              exit 1
-            fi
-            printf 'Docs CI Gate passed: event=%s precondition=%s\n' "$EVENT" "$PRECONDITION_RESULT"
-            exit 0
-          fi
-          if [[ "$EVENT" != pull_request && "$EVENT" != push && "$EVENT" != workflow_dispatch ]]; then
+          if [[ "$EVENT" != pull_request && "$EVENT" != merge_group && "$EVENT" != push && "$EVENT" != workflow_dispatch ]]; then
             printf 'Unexpected event for Docs CI Gate: %s\n' "${EVENT:-<missing>}" >&2
             exit 1
           fi
@@ -325,17 +243,5 @@ jobs:
             printf 'Unexpected run-semantic-verify output: %s\n' "${RUN_SEMANTIC_VERIFY:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$EVENT" == pull_request ]]; then
-            if [[ "$SAME_REPO" == true && "$RECORD_RESULT" != success ]]; then
-              printf 'Docs CI precondition record required for same-repo PR but returned %s\n' \
-                "${RECORD_RESULT:-<missing>}" >&2
-              exit 1
-            fi
-            if [[ "$RECORD_RESULT" != success && "$RECORD_RESULT" != skipped ]]; then
-              printf 'Docs CI precondition record returned %s\n' \
-                "${RECORD_RESULT:-<missing>}" >&2
-              exit 1
-            fi
-          fi
-          printf 'Docs CI Gate passed: event=%s hygiene=%s (%s), website=%s (%s), semantic-verify=%s (%s), record=%s\n' \
-            "$EVENT" "$RUN_HYGIENE" "$HYGIENE_RESULT" "$RUN_WEBSITE" "$WEBSITE_RESULT" "$RUN_SEMANTIC_VERIFY" "$SEMANTIC_RESULT" "${RECORD_RESULT:-<missing>}"
+          printf 'Docs CI Gate passed: event=%s hygiene=%s (%s), website=%s (%s), semantic-verify=%s (%s)\n' \
+            "$EVENT" "$RUN_HYGIENE" "$HYGIENE_RESULT" "$RUN_WEBSITE" "$WEBSITE_RESULT" "$RUN_SEMANTIC_VERIFY" "$SEMANTIC_RESULT"
