@@ -425,9 +425,7 @@ class CheckPrTest(unittest.TestCase):
         messages = self.messages(ci=ci)
         self.assertEqual(len(messages), 1, messages)
         self.assertIn("job `fast-gates` の step `aislop twice` が", messages[0])
-        moved = self.ci.replace(
-            "      - name: Fast gates (docs-only)\n", "      - name: Fast gates\n"
-        )
+        moved = self.ci.replace("      - name: Fast gates (docs-only)\n", "      - name: Fast gates\n")
         messages = self.messages(ci=moved)
         self.assertEqual(len(messages), 2, messages)
         self.assertIn("job `docs-check` の step `Fast gates` が", messages[0])
@@ -597,6 +595,7 @@ class CheckPrJobsTest(unittest.TestCase):
                 "scripts/select_check_pr_jobs.py": check_workflows_check_pr.JOB_SELECTION,
                 "scripts/mbt_test_selection.py": check_workflows_check_pr.MBT_SELECTION,
                 "scripts/check_workflows_check_pr.py": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+                "scripts/select_formal_targets.py": check_workflows_check_pr.NO_FORMAL_TARGETS,
             }
             for name, text in stubs.items():
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -606,6 +605,7 @@ class CheckPrJobsTest(unittest.TestCase):
             check_workflows_check_pr.write(bin_dir / "cargo", check_workflows_check_pr.CARGO)
             check_workflows_check_pr.write(bin_dir / "git", check_workflows_check_pr.GIT)
             check_workflows_check_pr.write(bin_dir / "jq", check_workflows_check_pr.JQ)
+            check_workflows_check_pr.write(bin_dir / "rustup", check_workflows_check_pr.RUSTUP)
             for tool in check_workflows_check_pr.TOOLS:
                 check_workflows_check_pr.write(bin_dir / tool, "#!/bin/sh\n")
             (bin_dir / "python3").symlink_to(sys.executable)
@@ -614,7 +614,6 @@ class CheckPrJobsTest(unittest.TestCase):
             env = {
                 "PATH": f"{bin_dir}:/usr/bin:/bin",
                 "HOME": temporary,
-                "FRAKTOR_CHECK_PR_QUEUED": "1",
                 "FRAKTOR_CHECK_PR_LOG_DIR": str(root / "logs"),
                 "CHECK_PR_CARGO_LOG": str(root / "cargo.log"),
                 "CHECK_PR_SCOPE": "",
@@ -623,7 +622,7 @@ class CheckPrJobsTest(unittest.TestCase):
                 "CHECK_PR_SCRIPT_LOG": str(root / "scripts.log"),
             }
             return subprocess.run(
-                ["bash", str(scripts / "check_pr.sh"), "--core-only"],
+                ["bash", str(scripts / "check_pr.sh")],
                 cwd=repo,
                 env=env,
                 capture_output=True,

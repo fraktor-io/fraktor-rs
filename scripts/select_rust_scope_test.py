@@ -213,12 +213,11 @@ class SelectRustScopeTest(unittest.TestCase):
             env = {
                 "PATH": f"{root / 'bin'}:/usr/bin:/bin",
                 "HOME": str(root),
-                "FRAKTOR_CHECK_PR_QUEUED": "1",
                 "FRAKTOR_CHECK_PR_LOG_DIR": str(root / "logs"),
                 "STUB_CARGO_LOG": str(cargo_log),
             }
             result = subprocess.run(
-                ["bash", str(scripts_dir / "check_pr.sh"), "--core-only"],
+                ["bash", str(scripts_dir / "check_pr.sh")],
                 cwd=repo,
                 env=env,
                 capture_output=True,
@@ -252,6 +251,7 @@ class SelectRustScopeTest(unittest.TestCase):
         ):
             self._write_exec(scripts_dir / name, "pass\n")
         self._write_exec(scripts_dir / "check_fast_gates.sh", "#!/bin/sh\nexit 0\n")
+        self._write_exec(scripts_dir / "select_formal_targets.py", "print('{\"targets\": []}')\n")
         differential = scripts_dir.parent / "tools" / "quint-shards-domain" / "differential.py"
         differential.parent.mkdir(parents=True)
         self._write_exec(differential, "pass\n")
@@ -278,6 +278,7 @@ class SelectRustScopeTest(unittest.TestCase):
         bin_dir = root / "bin"
         bin_dir.mkdir()
         os.symlink(sys.executable, bin_dir / "python3")
+        self._write_exec(bin_dir / "rustup", "#!/bin/sh\necho thumbv7em-none-eabihf\n")
         self._write_exec(
             bin_dir / "git",
             "#!/bin/sh\n"
