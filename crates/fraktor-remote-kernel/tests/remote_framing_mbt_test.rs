@@ -310,6 +310,12 @@ fn remote_framing_rejects_each_mutant() {
   assert_eq!(expected, Connection { phase: Tag { tag: "StreamId".into() }, magic: "WRON".into(), ..actual });
 
   let (step, action, actual, expected) =
+    divergence(include_str!("remote_framing_default_magic_over_configured_traces.json"), "legacyAndCustomMagicTest");
+  assert_eq!((step, action.as_str(), actual.phase.tag.as_str()), (5, "readMagic(4, \"PEKK\")", "Failed"));
+  assert_eq!(actual.accepted, ["TEST", "AKKA"]);
+  assert_eq!(expected, Connection { phase: Tag { tag: "StreamId".into() }, magic: "PEKK".into(), ..actual });
+
+  let (step, action, actual, expected) =
     divergence(include_str!("remote_framing_unknown_stream_traces.json"), "bugRouteUnknownStreamTest");
   assert_eq!(
     (step, action.as_str(), actual.phase.tag.as_str(), actual.count),

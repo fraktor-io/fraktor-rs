@@ -1,68 +1,70 @@
-# #1225 EventStream のログの設定を複数の文脈から同時に変える
+# #1225 Concurrent updates to EventStream logging settings from multiple contexts
 
-対象：[#1225](https://github.com/fraktor-io/fraktor-rs/issues/1225)（#256 のコメント 7190615529 からの切り出し）。原典は Pekko v2.0.0 の `actor/src/main/scala/org/apache/pekko/event/Logging.scala`（`LoggingBus`）と `EventStream.scala`。
+English | [日本語](./issue-1225-event-stream-logging-guard.ja.md)
 
-## 1. いまの形と、同時に呼んだときに起きること
+Target: [#1225](https://github.com/fraktor-io/fraktor-rs/issues/1225) (split out from #256 comment 7190615529). Upstream references are Pekko v2.0.0 `actor/src/main/scala/org/apache/pekko/event/Logging.scala` (`LoggingBus`) and `EventStream.scala`.
 
-| 操作 | main の形 | 同時に呼んだとき |
+## 1. Current implementation and concurrent failure modes
+
+| Operation | Implementation on `main` | Under concurrent calls |
 |---|---|---|
-| `init_unsubscriber` | 確かめる・入れるを `setup` の1つの lock で行う（#462、PR #549） | 成功は1つ。`event_stream_init.qnt` と `concurrent_init_unsubscriber_succeeds_for_exactly_one_caller` で確かめ済み。この issue では変えない |
-| `set_log_level` | 前の level を読む（lock）→ 購読を足し引きする（lock なし）→ level を保存する（lock） | 2つの呼び出しが同じ前の level から差分を計算し、後から保存した level と購読がずれる。例：Warning から、一方は Debug へ、もう一方は Error へ。結果は level が Error なのに Info と Debug を購読したまま |
-| `start_unhandled_message_forwarder` | 確かめる（lock）→ 印を付ける（別の lock） | 両方が確かめを通り、forwarder が2つ立つ。`UnhandledMessage` 1件が `Debug` 2件になる |
+| `init_unsubscriber` | Checks and installs under one `setup` lock (#462, PR #549). | Exactly one caller succeeds. Verified by `event_stream_init.qnt` and `concurrent_init_unsubscriber_succeeds_for_exactly_one_caller`. Unchanged in this issue. |
+| `set_log_level` | Reads previous level (lock), adjusts subscriptions (unlocked), stores new level (lock). | Two callers compute diffs from the same previous level, leaving subscriptions out of sync with the stored level. For example, from `Warning`, one updates to `Debug` and the other to `Error`, leaving `Info` and `Debug` subscribed while the stored level is `Error`. |
+| `start_unhandled_message_forwarder` | Checks flag (lock), then sets flag (separate lock). | Both pass the check and spawn two forwarders, turning one `UnhandledMessage` into two `Debug` events. |
 
-`set_log_level` の全体を `setup` の lock で囲む形は取れない。subscribe の先の `register_with_unsubscriber` が `setup` を取り直すので、同じ lock に再入して止まる（#256 のコメントの指摘）。
+Wrapping all of `set_log_level` in the `setup` lock does not work because `subscribe` calls `register_with_unsubscriber`, which re-acquires `setup` and deadlocks (#256 comment).
 
-## 2. 原典の形
+## 2. Upstream design
 
-- `LoggingBus.setLogLevel` は、本体の全体を `guard`（`ReentrantLock`）の中で行う。`loggers` と `_logLevel` は `guard` で守り、unsubscriber の状態（`initiallySubscribedOrUnsubscriber`）は別の `AtomicReference` にある。subscribe は `guard` を取らない。
-- `ReentrantLock` なので、持っているスレッドは入り直せる。`FunctionRef` の `!` は呼び手のスレッドで handler を呼ぶので、subscribe が出す Debug を受けた `FunctionRef` が `setLogLevel` を呼ぶと、同じスレッドの再入として通る。ほかのスレッドは待つ。
-- `startDefaultLoggers` は、各 logger の購読を済ませてから、`guard` の中で `loggers` と `_logLevel` をまとめて書く。
-- `UnhandledMessageForwarder` は `systemActorOf(..., "UnhandledMessageForwarder")` で立てる。2回目は名前の重複で断られ（`InvalidActorNameException` を無視）、forwarder は1つになる。
+- `LoggingBus.setLogLevel` executes its entire body inside `guard` (`ReentrantLock`). `loggers` and `_logLevel` are guarded by `guard`, while unsubscriber state (`initiallySubscribedOrUnsubscriber`) lives in a separate `AtomicReference`. `subscribe` does not acquire `guard`.
+- Because `guard` is a `ReentrantLock`, the owning thread can re-enter. `FunctionRef`'s `!` invokes its handler on the caller thread, so a `FunctionRef` receiving the `Debug` emitted by `subscribe` can call `setLogLevel` re-entrantly while other threads wait.
+- `startDefaultLoggers` finishes subscribing each logger first, then writes `loggers` and `_logLevel` together under `guard`.
+- `UnhandledMessageForwarder` is spawned via `systemActorOf(..., "UnhandledMessageForwarder")`. A second attempt fails with duplicate name (`InvalidActorNameException`, ignored), leaving one forwarder.
 
-## 3. 設計
+## 3. Design
 
-### 3.1 再入できる guard（`event/reentrant_guard.rs`）
+### 3.1 Re-entrant guard (`event/reentrant_guard.rs`)
 
-`ReentrantGuard` は、持ち主の文脈と深さを持つ guard である。値は守らず、相互排除だけを受け持つ（原典の `guard` と同じ）。守る値は、これまでどおり `setup` の短い lock の中に置く。こうすると、内側の呼び出しが外側の変えている値を `&mut` で二重に借りることがない。
+`ReentrantGuard` tracks an owner context and nesting depth. Like upstream `guard`, it provides mutual exclusion only and owns no data. Protected values stay inside short `setup` locks so inner re-entrant calls never create aliasing `&mut` borrows of outer state.
 
-- 文脈は `ExecutionHost::context_id`（std ではスレッド）で名指す。host が名指さないときは、`GatedExecutor::declared_context` と同じく boundary の `reentry_context_id` を使う。`usize::MAX` は「文脈なし」として扱う。
-- 空いていれば、呼び手の文脈を持ち主にして深さを 1 にする。持ち主と同じ文脈なら深さを足して通す。別の文脈なら、空くまで待つ。待つ側は回らずに、execution host の待ちの信号（`ExecutionHost::new_wait_signal`）で眠る。断られたことと待ち手としての登録は、持ち主が出るときと同じ lock の中で行うので、その間に持ち主が出ても起こし損ねない。持ち主は最後の entry を出るときに、待ち手をすべて起こす（`BlockingBoundedQueue` の送り手の待ちと同じ形）。回って待つと、持ち主より優先度の高い割り込みやタスクが待ち手になったとき、持ち主が二度と進めない（PR #1345 の Cursor Bugbot の指摘）。
-- host が呼び手を止められない（`new_wait_signal` が `None`）ときに別の文脈が guard を持っていたら、待てば回るしかないので、何が起きたかを書いた panic にする。系の permit が D5 で別の文脈の使用を断るのと同じ扱いである。
-- 持たれているのに呼び手が文脈を名指せないときは、自分の再入か別の文脈かを見分けられない。待てば自分を待ち続けることがあるので、何が起きたかを書いた panic にする。kernel の `sync::lock` が D5 で「re-entrant or concurrent use」を panic にするのと同じ扱いである。
-- `Entered` を落とすたびに深さを 1 減らし、0 になったら持ち主を外す。panic で巻き戻っても外れる。
+- Contexts are identified by `ExecutionHost::context_id` (the thread on `std`). When the host provides no ID, it falls back to the boundary's `reentry_context_id`, matching `GatedExecutor::declared_context`. `usize::MAX` represents "no context".
+- When free, the guard records the caller's context with depth 1. When owned by the same context, it increments depth and proceeds. Another context sleeps on an execution host wait signal (`ExecutionHost::new_wait_signal`) instead of spinning. Refusal and waiter registration happen under the same lock as owner exit so wakeups are never missed. On exiting the outermost entry, the owner wakes all waiters (same pattern as `BlockingBoundedQueue`). Spinning would starve the owner if a higher-priority interrupt or task became a waiter (Cursor Bugbot finding on PR #1345).
+- If the host cannot block callers (`new_wait_signal` returns `None`) while another context holds the guard, waiting would require spinning, so it panics with a diagnostic message, matching how the system permit rejects another context in D5.
+- If the guard is held and the caller has no identifiable context, re-entry cannot be distinguished from another context and waiting could self-deadlock, so it panics with a diagnostic message, matching kernel `sync::lock` panicking on "re-entrant or concurrent use" in D5.
+- Dropping `Entered` decrements depth and clears the owner at 0, even during panic unwinding.
 
-置き場所は `event` の private なモジュールにした。いまの利用者は `EventStream` だけで、`sync` に置くと親での再エクスポートが要る（再エクスポートは後で決める方針）。`event_stream` の子にすると、`event` が `event_stream` から再エクスポートしているので module-wiring の規則（末端モジュールの直属親だけが再エクスポートできる）に反する。ほかでも要るようになったら `sync` へ移す。
+The module is private inside `event`. `EventStream` is the sole user today; putting it in `sync` would require a parent re-export (policy pending), and putting it under `event_stream` would violate `module-wiring` because `event` re-exports from `event_stream` (only a direct parent of a leaf module may re-export). Move it to `sync` if other callers arise.
 
-### 3.2 `EventStream` の変更
+### 3.2 Changes to `EventStream`
 
-- `logging_guard: Arc<ReentrantGuard>` を足す。clone は共有する。
-- `set_log_level`：guard に入る → `logging_setup()` で level と loggers を読む → `level_changes(previous, level)` の順に購読を足し引きする → level を保存する → guard を出る。`level_changes` は原典の2つの for と同じく、足すものを先に、引くものを後に並べる（main は level ごとに足す・引くを交互に見ていた。1回の呼び出しでは足す level と引く level は重ならないので、購読の結果は同じで、出る Debug の順だけが原典に揃う）。
-- `start_default_loggers`：購読を済ませてから、guard の中で loggers と level をまとめて書く（原典の順）。main は loggers を最初に書いていた。
-- `start_unhandled_message_forwarder`：確かめると印を付けるを `setup` の1つの lock で行う。
-- lock の順序：guard → `setup`（短く）・bus の表（短く）。`setup` や bus の表を持ったまま guard を取る経路は無い。subscribe は guard を取らないので、guard を持ったまま subscribe を呼んでも止まらない。
+- Add `logging_guard: Arc<ReentrantGuard>`, shared across clones.
+- `set_log_level`: enter guard, read level and loggers via `logging_setup()`, apply subscription additions and removals in `level_changes(previous, level)` order, store the new level, and exit guard. Like upstream's two `for` loops, `level_changes` lists additions before removals (`main` previously interleaved add/remove per level; because added and removed levels are disjoint in a single call, the final subscriptions match and only `Debug` emission order aligns with upstream).
+- `start_default_loggers`: subscribe loggers first, then write loggers and level together under the guard (upstream order; `main` previously wrote loggers first).
+- `start_unhandled_message_forwarder`: check and set the flag under one `setup` lock.
+- Lock ordering: guard before short `setup` and bus table locks. No path acquires the guard while holding `setup` or bus tables. `subscribe` does not acquire the guard, so calling `subscribe` under the guard cannot deadlock.
 
-公開のシグネチャは変えない。足した関数（`logging_setup`、`change_logger_subscriptions`、`context`、`level_changes`）は private である。
+No public signatures change. Added helpers (`logging_setup`, `change_logger_subscriptions`, `context`, `level_changes`) are private.
 
-### 3.3 原典との差
+### 3.3 Differences from upstream
 
-残らない。同じ文脈の再入は通り、別の文脈は待つ。文脈を名指せない host で guard が持たれているときの panic は、原典には無い状況（スレッドを持たない host）に限る。
+None remain. Same-context re-entry passes and other contexts wait. The panic when a host without context IDs encounters a held guard applies only to threadless hosts that do not exist upstream.
 
-## 4. #256（5a、permit を待つ形）との境目
+## 4. Boundary with #256 (5a, permit waiting)
 
-- この変更は 5a を待たない。`EventStream` の操作は、いまでも複数のスレッドから呼べる（`concurrent_init_unsubscriber_succeeds_for_exactly_one_caller` がそうしている）。guard は系の permit と関わらない。並行の試験も、系の permit を取らない範囲（`set_log_level`、`start_unhandled_message_forwarder`）で書ける。
-- 5a で見ること：guard の中で呼ぶ subscribe と unsubscribe は、boundary への post（`BoundaryGate::post`。待たない）と、購読者への tell をする。5a のあとも、guard を持ったまま permit を待つ経路を作らないこと。permit を持つアクターが `set_log_level` で guard を待ち、guard を持つ側が permit を待つと、止まる。tell は mailbox に積むだけで permit を取らない（`ActorRef::tell` → `send_message`）ので、いまは経路が無い。
-- 5b（`BlockingBoundedQueue`）で見ること：`pushTimeOut > 0` の bounded mailbox への tell は待つ。原典でも `guard` を持ったまま待つが、待ちは `pushTimeOut` で終わる。
+- This change does not wait on 5a. `EventStream` operations are already callable from multiple threads (as in `concurrent_init_unsubscriber_succeeds_for_exactly_one_caller`), and the guard is independent of the system permit. Concurrent tests cover permit-free operations (`set_log_level` and `start_unhandled_message_forwarder`).
+- Check in 5a: `subscribe` and `unsubscribe` called under the guard perform non-blocking boundary posts (`BoundaryGate::post`) and `tell` calls to subscribers. Even after 5a, never introduce a path that waits for the permit while holding the guard, or an actor holding the permit and calling `set_log_level` would deadlock against a guard holder waiting for the permit. `tell` only enqueues onto a mailbox without acquiring the permit (`ActorRef::tell` -> `send_message`), so no such path exists today.
+- Check in 5b (`BlockingBoundedQueue`): `tell` to a bounded mailbox with `pushTimeOut > 0` waits. Upstream also waits while holding `guard`, bounded by `pushTimeOut`.
 
-## 5. 確かめ方
+## 5. Verification
 
-- Quint：`crates/fraktor-actor/specs/event_stream_logging.qnt`（新規。原典の `LoggingBus` だけから書いた）。2つの文脈、深さ 2 まで、forwarder を立てる呼び手 2つ。
-  - 不変条件：`otherContextsWait`（呼び出しが進んでいる文脈は1つまで）、`guardMatchesCalls`（持ち主と深さが進行中の呼び出しと合う）、`noSelfWait`（持ち主は自分を待たない）、`loggersFollowTheLevel`（呼び出しが無く、入れ子が起きていなければ、購読は保存した level が受ける level と一致）、`oneForwarder`。
-  - 入れ子の呼び出しのあとの購読は、原典も約束しない（外側が、内側より前に計算した差分を続ける）。そのため `loggersFollowTheLevel` は入れ子の無い trace に限る。
-  - 負の対照：(i) guard なしの読む・足し引き・保存（main の形）、(ii) 持ち主が入り直せない guard（`spin::Mutex` で囲んだ形）、(iii) forwarder の確かめると印を2つの lock に分けた形（main の形）。どれも `invariant` を破る。
-- Rust の再生：`event_stream_logging_mbt_test.rs`。2つの文脈は、driver が guard に文脈を直接名指して1スレッドで回す。比べる状態は、ストリームのふるまいから読む（各 level の event を1件ずつ publish して logger に届いた level、`UnhandledMessage` 1件が変わった `Debug` の数、保存した level、持ち主が断られたか）。負の対照の3つは、それぞれ名指した差（購読と level、`stuck`、forwarder の数）で退けられる。
-- 並行の試験（`event_stream_test.rs`）：8スレッドで `set_log_level` を同時に呼び、購読が保存した level と一致すること。8スレッドで forwarder を同時に立て、1つになること。`FunctionRef` の handler の中から `set_log_level` を呼び、外側の呼び出しが止まらずに終わること（別スレッドで回し、10秒で失敗にする）。guard の単体の試験（`reentrant_guard_test.rs`）。
+- Quint: `crates/fraktor-actor/specs/event_stream_logging.qnt` (new, written solely from upstream `LoggingBus`). Models two contexts up to depth 2 and two callers starting the forwarder.
+  - Invariants: `otherContextsWait` (at most one context has active calls), `guardMatchesCalls` (owner and depth match active calls), `noSelfWait` (owner never waits on itself), `loggersFollowTheLevel` (when idle and no nesting occurred, subscriptions match the stored level), and `oneForwarder`.
+  - Upstream does not guarantee subscription consistency after nested calls (the outer call continues applying the diff computed before the inner call), so `loggersFollowTheLevel` is scoped to non-nested traces.
+  - Negative controls: (i) unguarded read/update/store (`main` behavior), (ii) non-reentrant guard (`spin::Mutex`), and (iii) split-lock forwarder check/flag (`main` behavior). All three violate `invariant`.
+- Rust replay: `event_stream_logging_mbt_test.rs`. The driver runs single-threaded by supplying explicit context IDs to the guard. Observed state is read through stream behavior (publishing one event per level to see which levels reach the logger, counting `Debug` events from one `UnhandledMessage`, reading the stored level, and checking whether the owner was blocked). All three negative controls are rejected on their specific divergences (subscriptions vs. level, `stuck`, forwarder count).
+- Concurrency tests (`event_stream_test.rs`): 8 threads calling `set_log_level` concurrently end with subscriptions matching the stored level; 8 threads starting the forwarder concurrently produce one forwarder; calling `set_log_level` from inside a `FunctionRef` handler completes without blocking the outer call (run on a separate thread with a 10-second timeout). Unit tests for the guard live in `reentrant_guard_test.rs`.
 
-## 6. この issue で扱わないこと
+## 6. Out of scope
 
-- `start_unsubscriber` は、確かめる（lock）→ handle を作る → `install_unsubscriber_once` の順で、同時に呼ぶと負けた側の handle が残る。原典の `EventStreamUnsubscriber.start` も呼ぶたびにアクターを立て、負けたアクターは残る。原典と同じなので変えない。
-- `stop_default_loggers` は、原典と同じく guard を取らずに loggers を読む。
+- `start_unsubscriber` checks (lock), creates a handle, and calls `install_unsubscriber_once`, leaving a losing handle under concurrent calls. Upstream `EventStreamUnsubscriber.start` similarly spawns an actor per call and leaves losing actors behind, so this stays unchanged.
+- `stop_default_loggers` reads loggers without acquiring the guard, matching upstream.

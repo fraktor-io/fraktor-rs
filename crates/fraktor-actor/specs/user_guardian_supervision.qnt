@@ -170,4 +170,70 @@ module user_guardian_supervision {
         and not(state.preRestart)
         and invariant
     )
+
+  // --- Negative controls (broken actions outside `step` must violate `invariant`) ---
+
+  action failChildBugDecidesInChildTurn = all {
+    state.input == "ready",
+    state' = { ...state, input: "fail_child", decided: true, failedPending: true },
+  }
+
+  action drainStopBugTerminatesSystem = all {
+    state.strategy == "stop",
+    state.failedPending and not(state.killPending),
+    state' = {
+      ...receiveFailed(state),
+      input: "drain_stop",
+      childStopped: true,
+      watchedTerminated: true,
+      addressTerminated: false,
+      existenceConfirmed: true,
+      userStopping: true,
+      systemTerminated: true,
+    },
+  }
+
+  action drainStopBugWrongTerminatedFlags = all {
+    state.strategy == "stop",
+    state.failedPending and not(state.killPending),
+    state' = {
+      ...receiveFailed(state),
+      input: "drain_stop",
+      childStopped: true,
+      watchedTerminated: true,
+      addressTerminated: true,
+      existenceConfirmed: false,
+    },
+  }
+
+  action drainEscalateBugLeavesSystemAlive = all {
+    state.strategy == "escalate",
+    state.failedPending and not(state.killPending),
+    state' = {
+      ...receiveFailed(state),
+      input: "drain_escalate",
+      childStopped: true,
+      userStopping: true,
+      systemTerminated: false,
+    },
+  }
+
+  run bugDecidedInChildTurnTest = initWith("restart")
+    .then(failChildBugDecidesInChildTurn)
+    .expect(state.failedPending and state.decided and not(invariant))
+
+  run bugStopTerminatesSystemTest = initWith("stop")
+    .then(failChild)
+    .then(drainStopBugTerminatesSystem)
+    .expect(state.decided and state.systemTerminated and not(invariant))
+
+  run bugStopWrongTerminatedFlagsTest = initWith("stop")
+    .then(failChild)
+    .then(drainStopBugWrongTerminatedFlags)
+    .expect(state.decided and state.addressTerminated and not(state.existenceConfirmed) and not(invariant))
+
+  run bugEscalateLeavesSystemAliveTest = initWith("escalate")
+    .then(failChild)
+    .then(drainEscalateBugLeavesSystemAlive)
+    .expect(state.decided and not(state.systemTerminated) and not(invariant))
 }

@@ -11,6 +11,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "typed_aggregator_test"
+path = "tests/typed_aggregator_test.rs"
+
+[[test]]
 name = "typed_event_stream_test"
 path = "tests/typed_event_stream_test.rs"
 
