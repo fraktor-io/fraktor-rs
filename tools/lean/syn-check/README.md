@@ -60,7 +60,7 @@ ln -s <Aeneas の release を展開した場所> .aeneas
 mkdir -p .lake && ln -s <ビルド済みの Mathlib を持つ packages> .lake/packages
 ```
 
-Lean の実行は `tools/lean/scripts/build.sh` から流す（#1697、#632）。このスクリプトは Mac 全体で1つのロック（`$HOME/.cache/fraktor-rs/lean.lock`）を取ってから実行し、ほかの Lean の実行がロックを持っていれば終わるまで待つ。Mac 全体で同時に流す Lean は1本で、`LEAN_NUM_THREADS` の既定値は 4。手元で流すのは Charon と Aeneas による抽出の再生成までで、証明の検査（`lake build` と公理の確認）は Draft の PR の CI で流す。`mutants.py` は負の対照を確かめたいときだけ流す。
+Lean の実行は `tools/lean/scripts/build.sh` から流す（#1697、#632）。このスクリプトは Mac 全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取ってから実行し、ほかの Lean の実行がロックを持っていれば終わるまで待つ。Mac 全体で同時に流す Lean は1本で、`LEAN_NUM_THREADS` の既定値は 4。手元で流すのは Charon と Aeneas による抽出の再生成までで、証明の検査（`lake build` と公理の確認）は Draft の PR の CI で流す。`mutants.py` は負の対照を確かめたいときだけ流す。
 
 `build.sh` 経由で `lake serve` を起動すると、言語サーバーが終了するまでロックを持ち続け、ほかの Lean の実行は待つ。エディタ利用に支障が出た場合は、必要な例外をその時点で検討する。[#1724 の裁定](https://github.com/fraktor-io/fraktor-rs/issues/1724#issuecomment-7608115795)
 

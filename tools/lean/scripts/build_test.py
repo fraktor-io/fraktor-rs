@@ -179,6 +179,16 @@ class BuildScriptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["lake build"])
 
+    def test_the_default_lock_is_shared_across_repositories(self):
+        home = self.root / "home"
+        environ = self.environ({"HOME": str(home)})
+        del environ["FRAKTOR_LEAN_LOCK_FILE"]
+        result = subprocess.run(
+            self.command("lake", "build"), env=environ, capture_output=True, text=True, timeout=60, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((home / ".cache" / "lean" / "lean.lock").is_file())
+
     def test_holds_lock(self):
         self.assertEqual(self.build("holds-lock").returncode, 1)
         self.assertEqual(self.build("holds-lock", env={"GITHUB_ACTIONS": "true"}).returncode, 0)

@@ -9,7 +9,7 @@
 #   build.sh holds-lock             exits 0 when this process already holds the Lean lock or runs on GitHub Actions, else 1
 #
 # Every entry takes one lock for the whole machine first ($FRAKTOR_LEAN_LOCK_FILE, default
-# $HOME/.cache/fraktor-rs/lean.lock), so one Lean run (regeneration with Charon and Aeneas, or lake)
+# $HOME/.cache/lean/lean.lock), so one Lean run (regeneration with Charon and Aeneas, or lake)
 # runs at a time on the Mac: a second run waits for the first. Concurrent Lean runs took the Mac
 # down on 2026-12-07. The kernel releases the lock when its holder exits, however it exits. A
 # script started under the lock that calls build.sh again does not wait for itself
@@ -19,7 +19,7 @@ unset CDPATH
 
 lean_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 self="$lean_dir/scripts/build.sh"
-lock_file="${FRAKTOR_LEAN_LOCK_FILE:-$HOME/.cache/fraktor-rs/lean.lock}"
+lock_file="${FRAKTOR_LEAN_LOCK_FILE:-$HOME/.cache/lean/lean.lock}"
 export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-4}"
 
 usage() {
