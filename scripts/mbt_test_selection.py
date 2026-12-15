@@ -267,12 +267,17 @@ def package_name(manifest):
 
 
 def report_build_failure(stdout, stderr):
+    limit = 20
+    diagnostic_count = 0
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             event = None
         if isinstance(event, dict) and event.get("reason") == "compiler-message":
+            diagnostic_count += 1
+            if diagnostic_count > limit:
+                continue
             message = event.get("message")
             if isinstance(message, dict):
                 level = message.get("level", "diagnostic")
@@ -280,6 +285,8 @@ def report_build_failure(stdout, stderr):
             print(line.rstrip(), file=sys.stderr)
         elif "error" in line.lower() or "warning" in line.lower():
             print(line, file=sys.stderr)
+    if diagnostic_count > limit:
+        print(f"... {diagnostic_count - limit} more diagnostics omitted", file=sys.stderr)
     lines = stderr.splitlines()
     for line in lines[:-50]:
         if "error" in line.lower() or "warning" in line.lower():

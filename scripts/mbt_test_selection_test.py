@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -509,6 +511,16 @@ class RunTests(unittest.TestCase):
         self.assertIn("cargo ran test", result.stdout)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CalledProcessError", self.only_record()["error"])
+
+    def test_failed_list_build_limits_compiler_diagnostics(self):
+        messages = [
+            json.dumps({"reason": "compiler-message", "message": {"rendered": f"error: failure {i}"}})
+            for i in range(23)
+        ]
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            selection.report_build_failure("\n".join(messages), "")
+        expected = [f"error: failure {i}" for i in range(20)]
+        self.assertEqual(output.getvalue().splitlines(), [*expected, "... 3 more diagnostics omitted"])
 
     def test_a_failed_list_is_recorded_and_the_command_still_runs(self):
         self.install()
