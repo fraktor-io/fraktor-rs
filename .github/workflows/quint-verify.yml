@@ -177,9 +177,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7]
-    # 30 until the JDK is preinstalled on the self-hosted runners (#587, #567):
-    # a slow setup-java download alone took about 7 of the 15 minutes.
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
