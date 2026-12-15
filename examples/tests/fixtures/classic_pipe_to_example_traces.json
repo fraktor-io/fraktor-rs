@@ -1,0 +1,4 @@
+{
+"repliesTest":[{"action":"init","event":"idle"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"complete(false)","event":"failed"},{"action":"complete(true)","event":"saved"}],
+"capacityTest":[{"action":"init","event":"idle"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"rejected"},{"action":"complete(false)","event":"failed"},{"action":"update","event":"started"}]
+}

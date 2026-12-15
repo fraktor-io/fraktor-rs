@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor/specs/classic_pipe_to_example.qnt",
+  "source": "examples/tests/classic_pipe_to_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-examples",
+  "mode": "fixture",
+  "package": "fraktor-examples",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "classic_pipe_to_mbt_test::classic_pipe_to_replays",
+  "fixture": "examples/tests/fixtures/classic_pipe_to_example_traces.json",
+  "negative_controls": [
+    "classic-pipe-to-example-over-capacity"
+  ],
+  "target_files": [
+    "examples/src/classic_pipe_to/customer_repository.rs"
+  ]
+}

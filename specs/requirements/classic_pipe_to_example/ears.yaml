@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_pipe_to_example
+domain_code: CPT
+requirements:
+- id: EARS-CPT-001
+  parent: SRS-CPT-001
+  pattern: event_driven
+  text: 更新依頼を受け取ったとき、リポジトリは処理中の更新が 10 件なら依頼を断り、それ以外なら保存結果を元の依頼者に返して処理枠を 1 件分空けなければならない。
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
+  - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35

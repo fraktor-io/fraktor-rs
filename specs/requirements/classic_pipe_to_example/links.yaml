@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_pipe_to_example
+domain_code: CPT
+quint:
+  specs:
+  - spec: crates/fraktor-actor/specs/classic_pipe_to_example.qnt
+    model_internal:
+    - step
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+scenarios:
+  SCN-CPT-001:
+    quint_runs:
+    - classic_pipe_to_example::repliesTest
+    - classic_pipe_to_example::capacityTest
+    quint_actions:
+    - classic_pipe_to_example::update
+    - classic_pipe_to_example::complete
+    quint_invariants:
+    - classic_pipe_to_example::bounded
+    - classic_pipe_to_example::rejectedOnlyAtCapacity
+    mbt_replays:
+    - mbt-replays/classic-pipe-to-example.json
+    rust_tests:
+    - examples/tests/classic_pipe_to_mbt_test.rs::classic_pipe_to_replays
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
+    - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
+negative_control_runs:
+  classic_pipe_to_example::capacityTest:
+    ears_ids:
+    - EARS-CPT-001
+    breaks:
+    - classic_pipe_to_example::bounded
+    mbt_replays:
+    - mbt-replays/classic-pipe-to-example-over-capacity.json
+source_cases:
+- node: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala
+  case: contain a sample for pipeToSelf
+  line: 594
+  scenarios:
+  - SCN-CPT-001

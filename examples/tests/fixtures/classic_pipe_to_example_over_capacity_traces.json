@@ -1,0 +1,3 @@
+{
+"capacityTest":[{"action":"init","event":"idle"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"update","event":"started"},{"action":"complete(false)","event":"failed"},{"action":"update","event":"started"}]
+}

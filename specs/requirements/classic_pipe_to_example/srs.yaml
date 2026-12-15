@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_pipe_to_example
+domain_code: CPT
+requirements:
+- id: SRS-CPT-000
+  parent: null
+  title: Classic customer repository
+  description: Pipe storage replies through the actor mailbox while bounding concurrent updates.
+  status: reverse-draft
+- id: SRS-CPT-001
+  parent: SRS-CPT-000
+  title: Correlate and bound storage requests
+  description: Preserve the caller and customer ID for each of at most ten pending updates and release capacity on either outcome.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:594-646
+  - actor/src/main/scala/org/apache/pekko/pattern/PipeToSupport.scala:31-35
