@@ -47,6 +47,14 @@ FIXTURE = Fixture(
             edits=(("pure val longestReadableLiteral = 32767", "pure val longestReadableLiteral = 65535"),),
             runs=("rejectNegativeLiteralLengthTest",),
         ),
+        # The ACK row of requiredOuter reads `version` as length-delimited, so the decoder
+        # rejects a conforming ACK; conformingControlAccepted lists that layout independently.
+        Mutant(
+            name="wrong_ack_layout",
+            edits=(("else Set(addressKey, varint(2))", "else Set(addressKey, lengthDelimited(2))"),),
+            runs=("protobufControlLayoutsTest",),
+            violates=("conformingControlAccepted", "decode"),
+        ),
         Mutant(
             name="keep_buffer",
             edits=(("action closeDecoder = closeWith(true)", "action closeDecoder = closeWith(false)"),),
