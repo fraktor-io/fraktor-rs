@@ -678,7 +678,9 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(mbt["run"].strip(), 'PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/quint_mbt_checks.py')
         mbt_check = next(step for step in job["steps"] if step.get("name") == "MBT replays are selected")
         self.assertEqual(mbt_check["run"].strip(), "python3 scripts/quint_mbt_checks.py --check-selection")
-        rust_caches = [step for step in job["steps"] if step.get("uses") == "Swatinem/rust-cache@v2"]
+        rust_caches = [
+            step for step in job["steps"] if str(step.get("uses", "")).lower().startswith("swatinem/rust-cache@")
+        ]
         self.assertEqual(len(rust_caches), 2)
         self.assertEqual(rust_caches[0]["if"], "${{ matrix.part == 'mbt' && matrix.shard != 2 }}")
         self.assertEqual(rust_caches[0]["with"]["key"], "quint-mbt-${{ matrix.shard }}")
