@@ -3738,6 +3738,7 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attribute::as_any(&self) -> &d
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::attribute_kind(&self) -> AttributeKind	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::attribute_type_id(&self) -> TypeId	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attribute::is_mandatory(&self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attribute::kind() -> AttributeKind where Self: Sized	stream-attribute-lookup
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::and(&self, other: &Self) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::and_attribute<A: Attribute>(&self, attr: A) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::async_boundary() -> Self	gap-stream-runtime
@@ -5856,10 +5857,15 @@ pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::RateTooHigh	gap
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::kind: AttributeKind	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::value_id: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::AsyncBoundary	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::CancellationStrategy	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Custom	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Dispatcher	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::InputBuffer	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::MaxFixedBufferSize	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::Name	gap-stream-domain
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SubscriptionTimeout	stream-attribute-lookup
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SupervisionStrategy	stream-attribute-lookup
+pub fraktor_stream_kernel_domain::attributes::AttributeKind::SyncProcessingLimit	stream-attribute-lookup
 pub fraktor_stream_kernel_domain::boundary::BoundaryDemandError::NonPositiveRequest	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_remaining: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::batch_size: u32	gap-stream-domain

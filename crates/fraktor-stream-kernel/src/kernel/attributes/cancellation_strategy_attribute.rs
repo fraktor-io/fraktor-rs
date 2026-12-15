@@ -18,6 +18,8 @@
 
 use core::any::Any;
 
+use fraktor_stream_kernel_domain::attributes::AttributeKind;
+
 use super::Attribute;
 use crate::kernel::stage::CancellationStrategy;
 
@@ -44,6 +46,14 @@ impl CancellationStrategyAttribute {
 impl Attribute for CancellationStrategyAttribute {
   fn as_any(&self) -> &dyn Any {
     self
+  }
+
+  fn kind() -> AttributeKind {
+    AttributeKind::CancellationStrategy
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {
