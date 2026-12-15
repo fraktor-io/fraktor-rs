@@ -28,8 +28,7 @@ scenarios:
     - mergeProducerPush
     - mergeConsumerPull
     - mergeProducerFinish
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:263-298
@@ -49,8 +48,7 @@ scenarios:
     - mergeConsumerPull
     - mergeProducerFinish
     - mergeDrainComplete
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:184-190
@@ -67,8 +65,7 @@ scenarios:
     - mergeProcessRegister
     - mergeProducerPush
     - mergeConsumerCancel
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:346-362
@@ -88,8 +85,7 @@ scenarios:
     - broadcastPublish
     - broadcastConsume0
     - broadcastConsume1
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:623-632
@@ -114,8 +110,7 @@ scenarios:
     - broadcastConsumerReachesEnd
     - broadcastHubStop
     - broadcastUpstreamFail
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:712-723
@@ -136,8 +131,7 @@ scenarios:
     - broadcastPublish
     - broadcastConsumerCancel0
     - broadcastConsumerCancel1
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:655-688
@@ -157,8 +151,7 @@ scenarios:
     - partitionPublishTo1
     - partitionPublishDrop
     - partitionConsume
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1339-1359
@@ -176,8 +169,7 @@ scenarios:
     - partitionUnregister0
     - partitionUnregister1
     - partitionConsume
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1422-1429
@@ -192,8 +184,7 @@ scenarios:
     - partitionRegister1
     - partitionPublishTo0
     - partitionUpstreamFail
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1433-1475
@@ -211,8 +202,7 @@ scenarios:
     - partitionUpstreamFinish
     - partitionConsume
     - partitionConsumerCompletes
-    mbt_replays:
-    - mbt-replays/stream-hub.json
+    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Hub.scala:1370-1381
