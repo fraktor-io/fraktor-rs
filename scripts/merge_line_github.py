@@ -42,7 +42,7 @@ from merge_line import (  # noqa: E402
     base_candidates,
     decide,
     overlaps,
-    review_wait_since,
+    review_gate,
 )
 
 SHADOW, ACT = "shadow", "act"
@@ -265,37 +265,42 @@ def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
     return max(pushed, ready)
 
 
-def reviewed_head(r: dict, contexts: list[dict]) -> bool:
+def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
+    checks = [
+        c for c in contexts
+        if c.get("name") == name and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == app
+    ]
+    return max(checks, key=_age, default=None)
+
+
+def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
+    check = latest_check(contexts, "CodeRabbit", "coderabbitai")
+    if check and check["status"] != "COMPLETED":
+        return PENDING
     if any(
         (review.get("author") or {}).get("login") == "coderabbitai"
         and (review.get("commit") or {}).get("oid") == r["headRefOid"]
         and review["submittedAt"]
         for review in r["reviews"]["nodes"]
     ):
-        return True
-    statuses = [
-        c for c in contexts
-        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
-    ]
-    checks = [
-        c for c in contexts
-        if c.get("name") == "CodeRabbit"
-        and ((c.get("checkSuite") or {}).get("app") or {}).get("slug") == "coderabbitai"
-    ]
-    latest = max(checks, key=_age, default=None)
-    if latest:
-        if latest["status"] != "COMPLETED":
-            return False
-        if latest["conclusion"] in {"SUCCESS", "SKIPPED"}:
-            return True
-        message = latest.get("title")
+        return SUCCESS
+    if check:
+        if check["conclusion"] in {"SUCCESS", "SKIPPED"}:
+            return SUCCESS
+        message = check.get("title")
     else:
+        statuses = [
+            c for c in contexts
+            if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
+        ]
         status = max(statuses, key=_age, default=None)
         if not status or status["state"] == "PENDING":
-            return False
+            return None
         message = status.get("description")
     text = (message or "").lower()
-    return "rate limit" in text or "skipped" in text
+    if "rate limit" in text or "skipped" in text:
+        return SUCCESS
+    return FAILURE if check else None
 
 
 def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
@@ -313,6 +318,7 @@ def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
         if connection["totalCount"] > len(connection["nodes"]):
             raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
     labels = {label["name"] for label in r["labels"]["nodes"]}
+    bugbot = latest_check(contexts["nodes"], "Cursor Bugbot", "cursor")
     return Pull(
         number=r["number"],
         head=r["headRefOid"],
@@ -320,8 +326,11 @@ def to_pull(r: dict, required: frozenset[str], now: dt.datetime) -> Pull:
         bug=BUG_LABEL in labels,
         lines=r["additions"] + r["deletions"],
         hold=HOLD_LABEL in labels,
-        review_wait_since=review_wait_since(
-            review_start(r, head_commit, contexts["nodes"]), now, reviewed_head(r, contexts["nodes"])
+        review=review_gate(
+            review_start(r, head_commit, contexts["nodes"]),
+            now,
+            coderabbit_state(r, contexts["nodes"]),
+            bugbot_running=bugbot is not None and bugbot["status"] != "COMPLETED",
         ),
         checks=required_checks(contexts["nodes"], required, ready_since(r["ready"]["nodes"])),
         unresolved=sum(1 for t in r["reviewThreads"]["nodes"] if not t["isResolved"]),
@@ -421,7 +430,10 @@ def summary(
         ]
         rows.append("| " + " | ".join(cells) + " |")
     verb = "Applied" if mode == ACT else "Would apply"
-    rows += ["", f"### {verb} at {now}", ""] + [f"- {a.kind} #{a.pr} at `{a.head[:8]}`" for a in decision.actions]
+    rows += ["", f"### {verb} at {now}", ""]
+    for action in decision.actions:
+        reason = f" ({action.reason})" if action.reason else ""
+        rows.append(f"- {action.kind} #{action.pr} at `{action.head[:8]}`{reason}")
     rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
     rows += ["", "### Armed PRs touching the same files", ""]
     rows += [f"- #{a} and #{b}: " + ", ".join(f"`{path}`" for path in paths) for a, b, paths in shared] or ["- none"]

@@ -9,6 +9,8 @@ or a reviewer must act (a failed required check, an unresolved review thread, a 
 `merge-hold` label) and while its required checks are still running. A PR is ready when it is
 green, is reported mergeable by GitHub and has a ready merge state (nothing else, such as a
 required review, blocks it); in stage 1 it must also contain the current `main`.
+Before arming, wait for CodeRabbit and any active Cursor Bugbot run for up to an hour.
+If CodeRabbit has neither reviewed nor started a check, allow 15 minutes for it to start.
 
 Stage 2 (`PARALLEL`, the default): the merge group runs the change-relevant checks on `main`
 plus the PR (#585), so the queue tests several PRs at once and a PR behind `main` is tested on
@@ -40,10 +42,33 @@ SUCCESS, PENDING, FAILURE = "success", "pending", "failure"
 MERGEABLE, CONFLICTING = "MERGEABLE", "CONFLICTING"
 READY_MERGE_STATES = frozenset({"CLEAN", "UNSTABLE", "HAS_HOOKS"})
 REVIEW_GRACE = dt.timedelta(minutes=15)
+REVIEW_CAP = dt.timedelta(minutes=60)
 UPDATE_LIMIT = 2
 HOLD_LABEL = "merge-hold"
 EJECTED_LABEL = "queue:ejected"
 SERIAL, PARALLEL = 1, 2
+
+
+@dataclass(frozen=True)
+class ReviewGate:
+    wait: str = ""
+    override: str = ""
+
+
+def review_gate(since: str, now: dt.datetime, coderabbit: str | None, bugbot_running: bool) -> ReviewGate:
+    elapsed = now - dt.datetime.fromisoformat(since.replace("Z", "+00:00"))
+    waiting = []
+    if coderabbit in (PENDING, FAILURE) or (coderabbit is None and elapsed < REVIEW_GRACE):
+        waiting.append("CodeRabbit")
+    if bugbot_running:
+        waiting.append("Cursor Bugbot")
+    if not waiting:
+        return ReviewGate()
+    detail = f"{' and '.join(waiting)} on this head (since {since})"
+    if elapsed >= REVIEW_CAP:
+        minutes = int(REVIEW_CAP.total_seconds() // 60)
+        return ReviewGate(override=f"{minutes}-minute limit reached for {detail}")
+    return ReviewGate(wait=f"waiting for {detail}")
 
 
 @dataclass(frozen=True)
@@ -67,7 +92,7 @@ class Pull:
     ejected_at: str = ""
     ejected_label: bool = False
     conflict_noted: bool = False
-    review_wait_since: str = ""
+    review: ReviewGate = ReviewGate()
 
 
 @dataclass(frozen=True)
@@ -75,6 +100,7 @@ class Action:
     kind: str  # "arm", "update_branch", "label_ejected", "unlabel_ejected" or "comment_conflict"
     pr: int
     head: str
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,12 +130,6 @@ def ejected(p: Pull, stage: int) -> str | None:
     if stage == PARALLEL and p.ejected_at:
         return f"the merge queue removed this head with a failure at {p.ejected_at}; waits for a new push"
     return None
-
-
-def review_wait_since(since: str, now: dt.datetime, reviewed: bool) -> str:
-    if reviewed or now >= dt.datetime.fromisoformat(since.replace("Z", "+00:00")) + REVIEW_GRACE:
-        return ""
-    return since
 
 
 def _skip(p: Pull, stage: int) -> str | None:
@@ -151,8 +171,8 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
     for p in green:
         if not _ready(p, stage):
             continue
-        if p.review_wait_since and not p.auto_merge:
-            waits.append(f"#{p.number} skipped: waiting for CodeRabbit on this head (since {p.review_wait_since})")
+        if p.review.wait and not p.auto_merge:
+            waits.append(f"#{p.number} skipped: {p.review.wait}")
         else:
             ready.append(p)
     if stage == SERIAL:
@@ -162,7 +182,7 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
         if p.auto_merge:
             waits.append(f"#{p.number} already carries auto-merge (since {p.armed_at or 'unknown'})")
         else:
-            actions.append(Action("arm", p.number, p.head))
+            actions.append(Action("arm", p.number, p.head, p.review.override))
     for p in green:
         if (p.current or stage == PARALLEL) and not _ready(p, stage):
             waits.append(f"#{p.number} waits: GitHub reports it {p.mergeable}/{p.merge_state}")

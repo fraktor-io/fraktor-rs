@@ -483,7 +483,8 @@ class HeadReview(unittest.TestCase):
         node["createdAt"] = "2026-12-15T11:16:57Z"
         node["ready"]["nodes"] = [{"createdAt": time} for time in ready]
         node["reviews"]["nodes"] = [
-            {"author": {"login": login}, "commit": {"oid": oid}, "submittedAt": "2026-12-15T16:02:00Z"} for login, oid in reviews
+            {"author": {"login": login}, "commit": {"oid": oid}, "submittedAt": "2026-12-15T16:02:00Z"}
+            for login, oid in reviews
         ]
         commit = node["commits"]["nodes"][0]["commit"]
         commit["committedDate"] = "2026-12-15T11:07:27Z"
@@ -511,6 +512,39 @@ class HeadReview(unittest.TestCase):
 
     def test_draft_time_does_not_consume_review_grace(self):
         self.assertFalse(self.decision(ready=["2026-12-15T16:02:46Z"]).actions)
+
+    def check(self, name="CodeRabbit", status="IN_PROGRESS", conclusion=None):
+        app = "cursor" if name == "Cursor Bugbot" else "coderabbitai"
+        suite = {"app": {"slug": app}, "createdAt": "2026-12-15T16:00:00Z"}
+        return dict(run_check(conclusion, status, name), checkSuite=suite)
+
+    def test_active_coderabbit_run_outlasts_grace_even_with_a_review(self):
+        for status in ("QUEUED", "IN_PROGRESS"):
+            for reviews in ([], [("coderabbitai", pr(1).head)]):
+                with self.subTest(status=status, reviews=reviews):
+                    result = self.decision(at="16:51:00", checks=[self.check(status=status)], reviews=reviews)
+                    self.assertFalse(result.actions)
+
+    def test_hour_cap_arms_and_explains_both_outstanding_checks(self):
+        checks = [self.check(), self.check("Cursor Bugbot")]
+        self.assertFalse(self.decision(at="16:59:59", checks=checks).actions)
+        result = self.decision(at="17:00:00", checks=checks)
+        self.assertEqual(result.actions[0].kind, "arm")
+        report = io.summary(io.SHADOW, PARALLEL, "", [pr(1)], result, [])
+        for reason in ("60-minute", "CodeRabbit", "Cursor Bugbot"):
+            self.assertIn(reason, report)
+        self.assertFalse(self.decision(at="17:00:00", checks=checks, threads=[False]).actions)
+
+    def test_bugbot_in_progress_blocks_until_any_conclusion(self):
+        reviews = [("coderabbitai", pr(1).head)]
+        result = self.decision(reviews=reviews, checks=[self.check("Cursor Bugbot")])
+        self.assertFalse(result.actions)
+        self.assertIn("Cursor Bugbot", result.waits[0])
+        done = self.check("Cursor Bugbot", "COMPLETED", "FAILURE")
+        self.assertTrue(self.decision(reviews=reviews, checks=[done]).actions)
+
+    def test_absent_bugbot_does_not_block(self):
+        self.assertTrue(self.decision(checks=[self.check(status="COMPLETED", conclusion="SUCCESS")]).actions)
 
     def test_explicit_skip_or_rate_limit_status_counts(self):
         status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
