@@ -64,8 +64,8 @@ use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 fn exercises_context() {
   let kit = ActorTestKit::new("Sample");
   let _ = kit.spawn(Behaviors::receive(|ctx, _: ()| {
-    let _ = ctx.self_ref();
     BODY
+    let _ = ctx.self_ref();
     Behaviors::same()
   }));
 }
@@ -717,6 +717,20 @@ fn non_actor_test_kit_test() {
             "block": "#[cfg({flag})]\n    {{\n      let _ = ctx.spawn();\n    }}",
             "helper_body": "drive(ctx);",
             "turbofish_call": "#[cfg({flag})]\n    drive_with::<A, B>(ctx.spawn());",
+            "nested_turbofish": "#[cfg({flag})]\n    drive_with::<Vec<A>, fn() -> B, C>(ctx.spawn());",
+            "type_commas": "#[cfg({flag})]\n    const _: Pair<A, B> = pair(ctx.spawn());",
+            "block_condition": "#[cfg({flag})]\n    if {{ ready() }} {{\n      let _ = ctx.spawn();\n    }}",
+            "match_block_scrutinee": (
+                "#[cfg({flag})]\n    match {{ x }} {{\n      _ => {{\n        let _ = ctx.spawn();\n      }}\n    }}"
+            ),
+            "for_pattern_braces": "#[cfg({flag})]\n    for S {{ a }} in items {{\n      let _ = ctx.spawn();\n    }}",
+            "while_let_pattern_braces": (
+                "#[cfg({flag})]\n    while let S {{ a }} = next() {{\n      let _ = ctx.spawn();\n    }}"
+            ),
+            "labeled_loop": (
+                "#[cfg({flag})]\n    'outer: loop {{\n      let _ = ctx.spawn();\n      break 'outer;\n    }}"
+            ),
+            "labeled_block": "#[cfg({flag})]\n    'done: {{\n      let _ = ctx.spawn();\n    }}",
         }
         unrelated_macro = "#[cfg({flag})]\nmacro_rules! unused {{\n  () => {{}};\n}}\n\n"
         for flag, other, covered in (("any()", "not(any())", False), ("not(any())", "any()", True)):

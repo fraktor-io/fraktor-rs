@@ -20,12 +20,12 @@ OUTER_ATTR_START = re.compile(r"\s*#\s*\[")
 PATH_ATTR_MASKED = re.compile(r"#\s*\[\s*path\s*=")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]')
 BLOCK_HEAD = re.compile(
-    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|default|extern|unsafe)\s+)*"
+    r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|default|extern|unsafe)\s+)*"
     r"(?:fn|mod|impl|struct|enum|trait|union|if|match|loop|while|for|unsafe)\b|"
-    r"(?:async\s+(?:move\s+)?|extern\s*|[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{"
+    r"(?:async\s+(?:move\s+)?|extern\s*|[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
 )
 LET_HEAD = re.compile(r"let\b")
-ELSE_NEXT = re.compile(r"\s*else\b")
+BLOCK_CONTINUES = re.compile(r"\s*(?:(?:else|in|as)\b|[{=!<>&|+\-*/%.?^])")
 
 
 def matching_brace(text: str, open_pos: int, pair: str = "{}") -> int:
@@ -229,22 +229,22 @@ def _attributed_end(masked: str, attr_end: int) -> int:
     start = _skip_outer_attributes(masked, attr_end)
     block_like = BLOCK_HEAD.match(masked, start) is not None
     comma_ends = not block_like and not LET_HEAD.match(masked, start)
-    depth = turbofish = 0
+    depth = generics = 0
     for index in range(start, len(masked)):
-        char = masked[index]
-        if char == "<" and masked.endswith("::", 0, index):
-            turbofish += 1
-        elif char == ">" and turbofish:
-            turbofish -= 1
+        char, previous = masked[index], masked[index - 1]
+        if char == "<" and (previous.isalnum() or previous in "_:"):
+            generics += 1
+        elif char == ">" and generics and previous not in "-=":
+            generics -= 1
         elif char in "([{":
             depth += 1
         elif char in ")]}":
             if depth == 0:
                 return index
             depth -= 1
-            if depth == 0 and char == "}" and block_like and not ELSE_NEXT.match(masked, index + 1):
+            if depth == 0 and char == "}" and block_like and not BLOCK_CONTINUES.match(masked, index + 1):
                 return index + 1
-        elif depth == 0 and (char == ";" or (char == "," and comma_ends and not turbofish)):
+        elif depth == 0 and (char == ";" or (char == "," and comma_ends and not generics)):
             return index + 1
     return len(masked)
 
