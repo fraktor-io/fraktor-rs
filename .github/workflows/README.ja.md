@@ -2,52 +2,46 @@
 
 [English](README.md) | 日本語 | [`.github/` ディレクトリ構成](../index.ja.md)
 
-`fraktor-io/fraktor-rs` では、負荷の高いビルドや検証を `pull_request` で実行し、マージキュー（`merge_group`）では事前条件フィンガープリントの照合だけを行う構成を採っています。
-Rust のビルド、モデルベーステスト（MBT）、Quint モデル検査、Lean 4 証明は `pull_request` で実行し、検証済みの決定的な事前条件アーティファクトを記録します。
-マージキューに入った時点では、`ubuntu-latest` 上でフェイルクローズのフィンガープリント照合のみを実行するため、セルフホストランナーを消費せずに安全性を保ちます。
+`fraktor-io/fraktor-rs` では、負荷の高いビルドや検証を `pull_request` で実行し、マージキュー（`merge_group`）でも変更に応じて選んだ検査をキューのツリーに対して実行します。
+Rust のビルド、モデルベーステスト（MBT）、Quint モデル検査、Lean 4 証明は `pull_request` で実行します。
+マージキューの各エントリ（`main + PR1 + ... + PRn`）でも、その変更が選ぶ検査を同じ選択器で再実行します。キューは複数のエントリを並列に検証し、失敗したエントリだけを外します（#576）。
 
 ## 3 層の実行モデル
 
 ```mermaid
 flowchart TD
-    subgraph L1["第 1 層: pull_request (全検証とフィンガープリント記録)"]
+    subgraph L1["第 1 層: pull_request (変更に応じた検証)"]
         PR_Event["main 向け pull_request"]
         Main_PR["main-pr-ci.yml が ci.yml を呼び出し (Rust, fast-gates, Quint MBT, no_std)"]
         Docs_PR["docs-ci.yml (docs-hygiene, website-check, doc-semantic-verify)"]
         Quint_PR["quint-verify.yml (PR 7 シャードと変更スペックのフル検証)"]
         Lean_PR["lean-verify.yml (Charon, Aeneas, Lean 4 証明)"]
         Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, ledger-domain-differential.yml"]
-        Record["record-precondition (同一リポジトリ PR のみ: ツリーまたは入力 SHA-256 を記録)"]
+        Record["record-precondition (docs-ci.yml、同一リポジトリ PR のみ: docs-ci 入力 SHA-256 を記録)"]
 
         PR_Event --> Main_PR
         PR_Event --> Docs_PR
         PR_Event --> Quint_PR
         PR_Event --> Lean_PR
         PR_Event --> Aux_PR
-        Main_PR --> Record
         Docs_PR --> Record
-        Quint_PR --> Record
-        Lean_PR --> Record
     end
 
-    subgraph L2["第 2 層: merge_group (ubuntu-latest のみでフェイルクローズ照合)"]
+    subgraph L2["第 2 層: merge_group (キューのツリーで変更に応じた検査)"]
         MG_Event["merge_group checks_requested"]
-        MG_Main["main-pr-ci.yml (ci.yml をスキップし親コミットと HEAD ツリーを照合)"]
+        MG_Main["main-pr-ci.yml が ci.yml を呼ぶ (base_sha..head_sha から選んだジョブ)"]
         MG_Docs["docs-ci.yml (親コミットと docs-ci 入力 SHA-256 を照合)"]
-        MG_Quint["quint-verify.yml (変更があれば quint 入力 SHA-256 を照合)"]
-        MG_Lean["lean-verify.yml (変更があれば lean 入力 SHA-256 を照合)"]
+        MG_Quint["quint-verify.yml (変更スペックとそれを import するスペックの PR シャードとフル予算)"]
+        MG_Lean["lean-verify.yml (変更ターゲットの Lean 証明)"]
         MG_Other["bug-pr-mbt.yml, requirements-trace.yml, merge-group-sweep.yml"]
-        MG_Gates["必須ゲート: Fraktor CI Gate, Docs CI Gate, Quint Verify Gate, Lean Verify Gate, Bug PR MBT evidence"]
+        MG_Gates["必須ゲート: Fraktor CI Gate, Quint Verify Gate, Lean Verify Gate"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
         MG_Event --> MG_Quint
         MG_Event --> MG_Lean
         MG_Event --> MG_Other
-        Record -. "GitHub API 経由でアーティファクト照合" .-> MG_Main
         Record -. "GitHub API 経由でアーティファクト照合" .-> MG_Docs
-        Record -. "GitHub API 経由でアーティファクト照合" .-> MG_Quint
-        Record -. "GitHub API 経由でアーティファクト照合" .-> MG_Lean
         MG_Main --> MG_Gates
         MG_Docs --> MG_Gates
         MG_Quint --> MG_Gates
@@ -75,11 +69,11 @@ flowchart TD
 
 | ワークフロー | トリガー | 実行環境（ランナー） | 役割 | 必須ゲートジョブ名 |
 |---|---|---|---|---|
-| [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`） | `merge-group-precondition`・`record-precondition`・`gate` は `ubuntu-latest`。`pull_request` のみ `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。同一リポジトリ PR では `ci.yml` 実行後に `main-pr-ci` 事前条件を記録し、`merge_group` では `ci.yml` を再実行せず `HEAD^{tree}` を照合する | `Fraktor CI Gate` |
+| [`main-pr-ci.yml`](main-pr-ci.yml) (`Main PR CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`） | `gate` は `pull_request` で `ubuntu-latest`、`merge_group` で `[self-hosted, linux, ARM64, fraktor]`。`ci` は `ci.yml` を呼び出す | `main` 向け PR とマージキューの主ワークフロー。PR の変更、または `merge_group` の `base_sha..head_sha` に対して選んだ `ci.yml` のジョブを実行する | `Fraktor CI Gate` |
 | [`ci.yml`](ci.yml) (`CI`) | `pull_request`（`branches-ignore: [main]`）、`push`（`main`、docs 系 `paths-ignore` と `!**/*.qnt`）、`workflow_call`、`workflow_dispatch` | 同一リポジトリ `pull_request` の主要・重量級 Linux ジョブは `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`。フォーク PR と `push: main` は `ubuntu-latest` へフォールバック。`windows` は `windows-latest`、`execution-host-link-check` は Linux・Windows・macOS | Rust 本体、fast-gates、Quint/MBT リプレイ、`no_std`、カバレッジ、Windows、`docs-check` を実行する再利用ワークフロー。`push: main` で `Swatinem/rust-cache@v2` を保存する | 直接はなし（`main-pr-ci.yml` の `Fraktor CI Gate` が集約） |
 | [`docs-ci.yml`](docs-ci.yml) (`Docs CI`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`）、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch` | 全ジョブ `ubuntu-latest` | ドキュメントの公開衛生検査、Web サイトのビルドと検証、ドキュメント意味検証を独立実行する。`merge_group` では `docs-ci` 入力ツリー SHA-256 を照合する | `Docs CI Gate` |
-| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・事前条件・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。定期フル実行は `[self-hosted, linux, ARM64, fraktor]`（`max-parallel: 3`） | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で実行する。`merge_group` では `quint` 入力 SHA-256 を照合する | `Quint Verify Gate` |
-| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・事前条件・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`push: main`・定期実行で `[self-hosted, linux, ARM64, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を実行する。`merge_group` では `lean` 入力 SHA-256 を照合する | `Lean Verify Gate` |
+| [`quint-verify.yml`](quint-verify.yml) (`Quint Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`schedule`（`0 18 * * 6`、週次）、`workflow_dispatch` | 変更検知・ゲートは `ubuntu-latest`。同一リポジトリ PR のシャードと変更スペックフル検証は `[self-hosted, linux, ARM64, fraktor, fraktor-pr]`（フォーク PR は `ubuntu-latest`）。`merge_group` のシャードと変更スペックフル検証、および定期フル実行（`max-parallel: 3`）は `[self-hosted, linux, ARM64, fraktor]` | Apalache による `.qnt` 仕様のモデル検査を PR 7 シャードと変更スペックのフル予算で、`pull_request` と `merge_group` の両方で実行する | `Quint Verify Gate` |
+| [`lean-verify.yml`](lean-verify.yml) (`Lean Verify`) | `pull_request`、`merge_group`（`checks_requested`）、`push`（`main`）、`workflow_dispatch`、`schedule`（`0 18 * * 0`、週次） | 変更検知・ゲートは `ubuntu-latest`。`verify` は同一リポジトリ PR・`merge_group`・`push: main`・定期実行で `[self-hosted, linux, ARM64, fraktor-lean]`（フォーク PR は `ubuntu-24.04`） | `tools/lean/targets/*.json` に基づく Charon・Aeneas 抽出、Lean 4 証明と公理検査、Rust 対応検査を、変更ターゲットについて `pull_request` と `merge_group` の両方で実行する | `Lean Verify Gate` |
 | [`bug-pr-mbt.yml`](bug-pr-mbt.yml) (`Bug PR MBT`) | `pull_request`（`main`: `opened`, `reopened`, `synchronize`）、`merge_group`（`checks_requested`） | `ubuntu-latest` | `bug` Issue を閉じる PR を判定し、MBT 証跡を報告（`scripts/bug_pr_mbt.py`）するとともに、シフトレフト記述を強制検証（`scripts/bug_pr_shift_left.py --enforce`）する | `Bug PR MBT evidence` |
 | [`requirements-trace.yml`](requirements-trace.yml) (`Requirements trace`) | `pull_request`（`main`: `opened`, `synchronize`, `reopened`、要件・crate・ledger・replay・検証ツールにパス限定）、`merge_group`（`checks_requested`） | `ubuntu-latest` | 今回の変更が要件トレーサビリティの新たな切れ目を増やしていないかを差分で検査する | なし（`Requirements trace (changed)`、非必須） |
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
@@ -94,25 +88,15 @@ flowchart TD
 
 ## 設計の詳細
 
-### 1. フェイルクローズな `merge_group` フィンガープリント照合
+### 1. `merge_group` での変更に応じた検査
 
-`merge_group` で Rust の全ビルド、Quint モデル検査、Lean 4 証明を毎回やり直すと、ランナー消費が倍増してマージキューの処理が滞ります。
-一方で、`main` が更新されたり複数の PR が合成されたりした状態で検証を省くと、未検証のコードが `main` に入る危険が生じます。
+マージキューのエントリは、`main` に先行エントリの PR と自分の PR を重ねたツリーで、どの PR の実行もこのツリーを検証していません。そこで Main PR CI、Quint Verify、Lean Verify は、`merge_group.base_sha` と `merge_group.head_sha` の差分から PR と同じ選択器で検査を選び、そのツリーで実行します（#576）。
 
-この両立のため、`merge_group` を `ubuntu-latest` 上の暗号学的フィンガープリント照合に置き換えています。
+- **Main PR CI** は `ci.yml` を呼びます。`pr-ci-jobs` が `scripts/select_pr_ci_jobs.py --event merge_group` を実行し、`main` 向け PR と同じパス規則を当てます。docs-only の変更は `docs-check` だけを実行し、それ以外の変更は `check`、`fast-gates`（GitHub Actions 上の `scripts/select_fast_gates.py` が選ぶすべての高速ゲート）、`quint-parts` と `quint`、`id-allocator`、`windows`、およびパスが選ぶ重いジョブを実行します。Quint の入力を変えないグループでは `scripts/ci_quint_parts.py` が `specs=unchanged` を返し、`Fraktor CI Gate` は理由を示して通します。
+- **Quint Verify** は `merge_group.base_sha` に対して `scripts/quint_changes.py` と `scripts/quint_pr_shards.py` を実行し、PR 7 シャードと、`scripts/quint_full_frame.py` が選ぶ変更スペックとそれを import するスペックのフル予算検査を実行します。
+- **Lean Verify** は `scripts/lean_verify_ci.py changes --event merge_group` で選んだターゲットを `fraktor-lean` で証明します。
 
-- `main-pr-ci.yml` の `ci` ジョブには `if: ${{ github.event_name != 'merge_group' }}` を指定し、`merge_group` では `ci.yml` を呼び出しません。
-- 同一リポジトリの `pull_request`（`github.event.pull_request.head.repo.full_name == github.repository`）で `ci` が成功すると、`record-precondition` が `scripts/check_merge_group_precondition.py record --kind main-pr-ci` を実行し、`HEAD^{tree}` を記録したアーティファクト `main-pr-ci-precondition-pr-<number>-<head_sha>` をアップロードします。
-- `merge_group` では `merge-group-precondition` が `ubuntu-latest` 上で動作し、`HEAD` が `merge_group.head_sha` と一致することと `merge_group.base_sha` が第 1 親チェーン上にあることを検証したうえで（`Verify merge group parents`）、`scripts/check_merge_group_precondition.py verify --kind main-pr-ci` を実行します。
-- 照合スクリプトは Git 履歴と GitHub REST API からマージグループに含まれる PR を特定し、そのワークフローと `head_sha` の公式な成功済み `pull_request` 実行からアーティファクトを取得して、現在のツリーと完全一致するか確認します。
-
-`docs-ci.yml`、`quint-verify.yml`、`lean-verify.yml` も同じ仕組みを使い、`scripts/merge_group_precondition_hash.py` でそれぞれの閉じた入力集合に対する決定的な SHA-256（ソート済み `<path>\0<blob_sha>\n` のハッシュ）を照合します。
-
-- `--kind docs-ci`: `docs/`、`website/`、`tools/doc-semantic-verify/`、`*.md`、Docs CI 関連スクリプトとワークフローを対象とし、`Verify merge group parents` と閉じたシンボリックリンク検査も実施します。
-- `--kind quint`: `*.qnt`、`quint-verify.json`、`quint-verify/`、`scripts/quint_*.py`、`scripts/mbt_registry.py`、事前条件スクリプト、`quint-verify.yml` を対象とします。
-- `--kind lean`: `tools/lean/`、ルートの `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`、`scripts/lean_*`、事前条件スクリプト、`lean-verify.yml`、`tools/lean/targets/*.json` に定義された `rust_paths`・`lean_paths`、さらに Git ツリーの blob から直接展開したローカル Cargo `path` 依存の推移閉包までを対象とします。
-
-照合はすべてフェイルクローズで動作します。親コミット検証の失敗、許可されないシンボリックリンク（mode `120000`）、または GitHub API エラーは直ちに終了コード 1 で停止します。一方、候補 PR のアーティファクト照合では、`scripts/check_merge_group_precondition.py` がマージグループ内の検出済み PR をすべて検査し、欠落・対象外（フォーク PR など）・JSON 破損・ハッシュ不一致の候補を読み飛ばしながら、いずれかの同一リポジトリ PR の公式アーティファクトが現在のツリーと一致すれば通過させます。すべての候補を確認しても一致するアーティファクトが見つからない場合にのみ終了コード 1 で失敗します。同一リポジトリ PR の場合は最新 `main` へのリベースと PR CI の再実行で復旧できますが、フォーク PR はリベースして CI を再実行しても事前条件アーティファクトを記録できないため、フォーク PR のみを含むマージグループは検証に失敗し続けます。その場合はメンテナーが同一リポジトリの PR を作成またはミラーリングして復旧します。
+3 つのワークフローは、検査を選ぶ前に、チェックアウトが `merge_group.head_sha` であることと、`merge_group.base_sha` がその第 1 親チェーン上にあることを確かめます（`ci.yml` の `check` と `docs-check`、`quint-verify.yml` と `lean-verify.yml` の `changes` ジョブの `Verify merge group parents`）。マージグループのセルフホストジョブは `[self-hosted, linux, ARM64, fraktor]` のプールを使います。どのゲートもマージグループを PR と同じ条件で判定し、どの選択器もフェイルクローズです。ベースや差分を読めないときはすべてのジョブを選びます。`docs-ci.yml` は引き続き自分の `docs-ci` 入力ツリー SHA-256（`scripts/merge_group_precondition_hash.py`。`docs/`、`website/`、`tools/doc-semantic-verify/`、`*.md`、Docs CI のスクリプトとワークフローについて、ソート済み `<path>\0<blob_sha>\n` のハッシュ）を記録して照合します。`Docs CI Gate` は必須チェックではありません。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
 
@@ -123,26 +107,18 @@ flowchart TD
 - **`ci.yml` の `on.push.paths-ignore`**: `push: main` では `docs/**/*.md`、`website/**`、`tools/doc-semantic-verify/**`、およびルート直下の `README.md`・`README.ja.md`・`AGENTS.md`・`AGENTS.ja.md`・`CLAUDE.md`・`CHANGELOG.md`・`CHANGELOG.ja.md`・`SECURITY.md` を除外対象とします（`!**/*.qnt` で `.qnt` のみ再包含）。これらの除外パスだけを変更したマージは `ci.yml` を起動せず、`ci-push-main` 並列グループに入りません。一方、PR 側で `select_pr_ci_jobs.py` が `docs-only` と判定するそれ以外の Markdown パス（例: `scripts/issue-263/README.md`）は push 除外対象外であり、`ci-push-main` に入り得ます。
 - **`scripts/detect_docs_ci_changes.py`（`docs-ci.yml` 側）**: `docs-hygiene`、`website-check`、`doc-semantic-verify` の要否を独立判定し、差分エラー時にはリポジトリに実在するチェックをすべて有効にします。最終段の `Docs CI Gate` は、必要なジョブが成功し不要なジョブがスキップされたことを厳密に確認します。
 
-### 3. 直列の投機的リベーススタッキング
+### 3. マージキューエントリの並列検証
 
-複数の PR が同時にマージ準備を終えたとき、1 本ずつマージして残りをリベースし直すと、毎回フル CI の待ち時間が発生します。
-`merge_group` のフィンガープリント照合を使うと、次のように直列スタックで待ち時間を省けます。
-
-1. 差分サイズが大きい順に PR を直線的に積み、すべての PR のベースを `main` に設定します（最大差分を `main` 直下に置く）。
-2. スタックしたブランチを一斉に push し、全 PR の `pull_request` ワークフローを並列実行してそれぞれの事前条件アーティファクトを記録します。
-3. 最下段の PR から順にマージキューへ投入します。スカッシュマージ時の `merge_group` ツリーがすでに検証済みの `HEAD^{tree}` と一致するため、数秒で通過します。
-4. 上段の PR も、下段の PR を取り込んだ状態と同じツリーで検証済みのため、Rust・Quint・Lean を再実行せずに連続でマージできます。
-
-仮に別の PR が割り込んで `main` が進んだ場合は、`merge_group` のツリーハッシュがアーティファクトと一致しなくなり、フェイルクローズで停止してリベース後の再検証を促します。
+PR を積み重ねる必要はありません。各 PR を `main` に向けてキューへ投入すると、キューは最大 `max_entries_to_build` 件のエントリを、それぞれ先行エントリのツリーの上で同時に検証し、検査に失敗したエントリだけを外します。記録済みのツリーと比べないため、`main` への docs-only のマージがほかの PR を無効にすることもありません。
 
 ### 4. フォーク PR のセキュリティ分離と最小権限
 
 セルフホスト ARM64 ランナーはチェックアウトしたブランチのコードを実行するため、信頼できないフォーク PR を受け入れない設計にしています。
 
 - **セルフホストランナーのガード**: `ci.yml`、`quint-verify.yml`、`lean-verify.yml` では `github.event.pull_request.head.repo.full_name == github.repository` を満たす同一リポジトリ PR だけにセルフホストランナーを割り当て、フォーク PR は GitHub ホストの `ubuntu-latest` または `ubuntu-24.04` へフォールバックさせます。
-- **事前条件アーティファクトの制限**: `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
-- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブの `contents: write`、`merge-group-sweep.yml` の `actions: write`）。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`main-pr-ci.yml`（`merge-group-precondition`・`record-precondition`）、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
-- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、4 つの `record-precondition` ジョブ（`main-pr-ci.yml`、`docs-ci.yml`、`quint-verify.yml`、`lean-verify.yml`）と `line-count.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml` と `line-count.yml` の `actions/checkout@11d5960a...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2` は、固定した SHA-256 ダイジェストで検証します。
+- **事前条件アーティファクトの制限**: `docs-ci.yml` の `record-precondition` も `head.repo.full_name == github.repository` を条件としており、フォーク PR が公式な事前条件アーティファクトを登録することはできません。
+- **最小権限と `persist-credentials: false`**: ワークフロー既定の `permissions` を `contents: read` または `{}` に限定し、書き込み権限は狭いジョブだけに付与しています（`quint-net.yml` と `requirements-trace-daily.yml` の `issues: write`、`spec-port-gaps.yml` の `publish` ジョブの `contents: write`、`merge-group-sweep.yml` の `actions: write`）。`merge-line.yml` は `GITHUB_TOKEN` を読み取り専用のままにし、変更は act モードで作る GitHub App のインストールトークンだけで行います。`docs-ci.yml`、`ignored-tests.yml`、`line-count.yml`、`merge-group-sweep.yml`、`merge-line.yml`、`quint-net.yml`、`requirements-trace.yml`、`requirements-trace-daily.yml`、`security.yml`、`spec-port-gaps.yml` のチェックアウト、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の一部ジョブでは `persist-credentials: false` を指定して `.git/config` へ認証情報を残しません。一方、`lean-verify.yml`、`ledger-domain-differential.yml`、および `ci.yml`・`bug-pr-mbt.yml`・`quint-verify.yml` の残りのチェックアウトは `persist-credentials: false` を省略しており、ジョブ終了時のクリーンアップまで既定の認証情報を保持します。
+- **コミット SHA ピン留めとバイナリダイジェスト検証**: フルコミット SHA で固定しているのは、`docs-ci.yml` の `record-precondition` ジョブと `line-count.yml` の `actions/upload-artifact@ea165f8d...`、`security.yml` と `line-count.yml` の `actions/checkout@11d5960a...`、`security.yml` の `aquasecurity/trivy-action@ed142fd0...`、`quint-verify.yml` の `j5ik2o/ci/actions/quint-verify@e6ce0887...` です。それ以外のアーティファクト操作はメジャーバージョンタグ参照を使っており、`ci.yml` は `actions/upload-artifact@v7`、`lean-verify.yml` の `verify` ジョブは `actions/upload-artifact@v4`、`spec-port-gaps.yml` は `actions/upload-artifact@v4` と `actions/download-artifact@v4` を指定しています。また `.github/actions/quint-evaluator/action.yml` の `quint_evaluator`、`lean-verify.yml` の Aeneas・Lean リリース、`line-count.yml` の `tokei` `v12.1.2` は、固定した SHA-256 ダイジェストで検証します。
 
 ### 5. ワークフローの静的自己検証とキャッシュ衛生
 
