@@ -1150,11 +1150,19 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
 
     def test_the_fast_gates_job_runs_where_check_runs(self):
         # The halves of the check before #2704 run together: the same needs,
-        # if and runner, so neither runs without the other.
+        # if and runner, so neither runs without the other. A Draft PR alone
+        # skips check and runs the fast gates on GitHub's runner (#640).
         check, fast_gates = self.ci["jobs"]["check"], self.ci["jobs"]["fast-gates"]
-        for key in ("needs", "if", "runs-on"):
-            with self.subTest(key=key):
-                self.assertEqual(fast_gates[key], check[key])
+        self.assertEqual(fast_gates["needs"], check["needs"])
+        guard = " && !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        self.assertEqual(fast_gates["if"], check["if"].replace(guard, ""))
+        fork = ci_context("pull_request", head_repo="attacker/fraktor-rs")
+        for ctx in (ci_context("pull_request"), fork, ci_context("merge_group"), ci_context("push")):
+            with self.subTest(event=ctx["github"]["event_name"]):
+                self.assertEqual(evaluate(fast_gates["runs-on"], ctx), evaluate(check["runs-on"], ctx))
+        draft = ci_context("pull_request")
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        self.assertEqual(evaluate(fast_gates["runs-on"], draft), "ubuntu-latest")
 
     def test_the_fast_gates_job_survives_the_skipped_pr_ci_jobs(self):
         # Negative control (#2477, #249): without `!cancelled()` the job is skipped
@@ -2832,6 +2840,404 @@ class CodeqlWorkflowTests(unittest.TestCase):
         # Negative control: a cancelled Rust analysis uploads a failed SARIF and
         # leaves main's tool status as "unsuccessful execution".
         self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codeql_main_run("push", run_id=6001)))
+
+
+class ScorecardWorkflowTests(unittest.TestCase):
+    """OpenSSF Scorecard publishes from main only, with pinned allowlisted actions and least privilege (#504)."""
+
+    SHA_PIN = re.compile(r"^(?P<action>[^@]+)@[0-9a-f]{40}$")
+    # The Scorecard API rejects published results from a job using any other action.
+    PUBLISH_ALLOWLIST = {
+        "actions/checkout",
+        "actions/upload-artifact",
+        "github/codeql-action/upload-sarif",
+        "ossf/scorecard-action",
+    }
+
+    def setUp(self):
+        self.workflow = load("scorecard.yml")
+        self.job = self.workflow["jobs"]["analysis"]
+
+    def step(self, action: str) -> dict:
+        return next(s for s in self.job["steps"] if s["uses"].split("@")[0] == action)
+
+    def test_triggers_never_run_for_pull_requests_or_merge_groups(self):
+        on = self.workflow["on"]
+        self.assertEqual(set(on), {"branch_protection_rule", "schedule", "push", "workflow_dispatch"})
+        self.assertEqual(on["push"], {"branches": ["main"]})
+        self.assertEqual(len(on["schedule"]), 1)
+
+    def test_publishing_runs_only_on_the_default_branch(self):
+        condition = self.job["if"]
+        self.assertTrue(evaluate(condition, {"github": {"ref_name": "main", "event": {"repository": {"default_branch": "main"}}}}))
+        self.assertFalse(evaluate(condition, {"github": {"ref_name": "topic", "event": {"repository": {"default_branch": "main"}}}}))
+
+    def test_permissions_are_least_privilege(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            self.job["permissions"],
+            {"security-events": "write", "id-token": "write", "contents": "read", "actions": "read"},
+        )
+
+    def test_job_meets_the_scorecard_publish_restrictions(self):
+        for scope in (self.workflow, self.job):
+            self.assertNotIn("env", scope)
+            self.assertNotIn("defaults", scope)
+        self.assertNotIn("container", self.job)
+        self.assertNotIn("services", self.job)
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        self.assertIsInstance(self.job["timeout-minutes"], int)
+        for step in self.job["steps"]:
+            self.assertNotIn("run", step)
+            match = self.SHA_PIN.match(step["uses"])
+            self.assertIsNotNone(match, step["uses"])
+            self.assertIn(match["action"], self.PUBLISH_ALLOWLIST)
+
+    def test_checkout_drops_credentials_and_results_are_published_as_sarif(self):
+        self.assertIs(self.step("actions/checkout")["with"]["persist-credentials"], False)
+        analysis = self.step("ossf/scorecard-action")["with"]
+        self.assertEqual(analysis["results_file"], "results.sarif")
+        self.assertEqual(analysis["results_format"], "sarif")
+        self.assertIs(analysis["publish_results"], True)
+        artifact = self.step("actions/upload-artifact")["with"]
+        self.assertEqual(artifact["path"], "results.sarif")
+        self.assertEqual(artifact["retention-days"], 5)
+        self.assertEqual(self.step("github/codeql-action/upload-sarif")["with"]["sarif_file"], "results.sarif")
+
+    def test_a_newer_run_never_cancels_one_in_progress(self):
+        concurrency = self.workflow["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], False)
+        self.assertIn("github.ref", concurrency["group"])
+
+
+
+# A Draft PR runs only the jobs on GitHub's runners; marking it ready runs the
+# heavy jobs on the self-hosted runners (#640).
+PR_WORKFLOWS = ("main-pr-ci.yml", "ci.yml", "quint-verify.yml", "lean-verify.yml")
+HEAVY_WORKFLOWS = ("ci.yml", "quint-verify.yml", "lean-verify.yml")
+# Needs outputs of a change that touches every input: every heavy job is chosen.
+EVERY_INPUT_CHANGED = {
+    "pr-ci-jobs": {
+        "docs-only": "false",
+        **{job: "true" for job in HEAVY_SELECTED_CI_JOBS},
+    },
+    "quint-parts": {"specs": "true", "matrix": "[]"},
+    "changes": {"should_run": "true", "full_count": "1", "full_minutes": "30"},
+    "quint-full-specs": {},
+}
+LEAN_LABELS = ["self-hosted", "linux", "ARM64", "fraktor-lean"]
+HEAVY_PR_RUNNERS = {
+    "ci.yml": {
+        "check": [ARM64_PR_LABELS],
+        "fast-gates": [ARM64_PR_LABELS],
+        # The specs, fixtures and mutants parts of quint ask for no CPU label
+        # (#600); its mbt part, pinned by MergeGroupGateTakesASelfHostedRunner, stays on ARM64.
+        "quint-parts": [COMMON_PR_LABELS],
+        "quint": [COMMON_PR_LABELS],
+        "no-std-reentry": [ARM64_PR_LABELS],
+        "kernel-no-std": [ARM64_PR_LABELS],
+        "execution-host-link-check": [ARM64_PR_LABELS, "macos-15-intel"],
+        "embedded-link-check": [ARM64_PR_LABELS],
+        "fsm-timer-scan-coverage": [ARM64_PR_LABELS],
+        "condition-one-coverage": [ARM64_PR_LABELS],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "quint-verify-pr": [COMMON_PR_LABELS],
+        "quint-verify-full-changed": [COMMON_PR_LABELS],
+        "quint-time-margin": [COMMON_PR_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+    "lean-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "verify": [LEAN_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+}
+DRAFT_RUNNERS = {
+    "ci.yml": {
+        "fast-gates": ["ubuntu-latest"],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "gate": ["ubuntu-latest"]},
+}
+MERGE_GROUP_RUNNERS = {
+    "ci.yml": {
+        **{
+            job: [ARM64_LABELS]
+            for job in HEAVY_PR_RUNNERS["ci.yml"]
+            if job not in ("pr-ci-jobs", "id-allocator", "windows", "quint-parts", "quint")
+        },
+        "quint-parts": [COMMON_LABELS],
+        "quint": [COMMON_LABELS],
+        "execution-host-link-check": [ARM64_LABELS, "macos-15-intel"],
+        "pr-ci-jobs": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "quint-verify.yml": {
+        "changes": ["ubuntu-latest"],
+        "quint-verify-pr": [COMMON_LABELS],
+        "quint-verify-full-changed": [COMMON_LABELS],
+        "quint-time-margin": [COMMON_LABELS],
+        "gate": ["ubuntu-latest"],
+    },
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS], "gate": ["ubuntu-latest"]},
+}
+PUSH_MAIN_RUNNERS = {
+    "ci.yml": {
+        **{job: ["ubuntu-latest"] for job in ("check", "fast-gates", "quint-parts", "quint", "no-std-reentry")},
+        **{job: ["ubuntu-latest"] for job in ("kernel-no-std", "embedded-link-check", "fsm-timer-scan-coverage")},
+        "execution-host-link-check": ["ubuntu-latest", "macos-15-intel"],
+        "condition-one-coverage": ["ubuntu-latest"],
+        "id-allocator": ["ubuntu-latest"],
+        "windows": ["windows-latest"],
+    },
+    "lean-verify.yml": {"changes": ["ubuntu-latest"], "verify": [LEAN_LABELS]},
+}
+
+
+def run_context(event: str, action: str = "", draft: bool | None = None, attempt: str = "1") -> dict:
+    ctx = ci_context(event, attempt=int(attempt))
+    ctx["github"]["base_ref"] = "main" if event == "pull_request" else ""
+    ctx["github"]["event"]["action"] = action
+    if draft is not None:
+        ctx["github"]["event"]["pull_request"]["draft"] = draft
+    ctx["inputs"] = {}
+    return ctx
+
+
+def started_jobs(workflow: dict, ctx: dict) -> dict[str, list]:
+    """The jobs a run starts, with the runner of each matrix row, for a change touching every input.
+
+    A job whose `if` holds no `always()` or `cancelled()` is skipped when a need
+    was skipped, as GitHub skips it.
+    """
+    jobs = workflow["jobs"]
+    ran: dict[str, bool] = {}
+
+    def runs(name: str) -> bool:
+        if name not in ran:
+            job = jobs[name]
+            needs = job.get("needs") or []
+            direct = [needs] if isinstance(needs, str) else list(needs)
+            condition = str(job.get("if", "success()"))
+            if not re.search(r"\b(?:always|cancelled)\s*\(", condition) and not all(map(runs, direct)):
+                ran[name] = False
+                return False
+            results = {
+                need: {"result": "success" if runs(need) else "skipped", "outputs": EVERY_INPUT_CHANGED.get(need, {})}
+                for need in direct
+            }
+            for call, value in STATUS_FUNCTIONS:
+                condition = condition.replace(call, value)
+            ran[name] = bool(evaluate(condition, {**ctx, "needs": results}))
+        return ran[name]
+
+    started = {}
+    for name, job in jobs.items():
+        if "runs-on" not in job or not runs(name):
+            continue
+        rows = (job.get("strategy") or {}).get("matrix", {}).get("os") or [None]
+        runs_on = job["runs-on"]
+        started[name] = [
+            evaluate(runs_on, {**ctx, "matrix": {"os": row}}) if "${{" in str(runs_on) else runs_on for row in rows
+        ]
+    return started
+
+
+def self_hosted(started: dict[str, list]) -> list[str]:
+    return sorted(name for name, runners in started.items() if any(isinstance(r, list) and "self-hosted" in r for r in runners))
+
+
+def gate_env(workflow: dict, ctx: dict, needs: dict) -> dict[str, str]:
+    """The env of the gate step, each expression evaluated as GitHub turns it into a string."""
+    env = {}
+    for key, expression in workflow["jobs"]["gate"]["steps"][0]["env"].items():
+        value = evaluate(str(expression), {**ctx, "needs": needs})
+        env[key] = "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+    return env
+
+
+def run_gate(workflow: dict, ctx: dict, needs: dict) -> subprocess.CompletedProcess:
+    with tempfile.NamedTemporaryFile("r", suffix=".md") as summary:
+        env = {**os.environ, **gate_env(workflow, ctx, needs), "GITHUB_STEP_SUMMARY": summary.name}
+        result = subprocess.run(
+            ["bash", "-c", workflow["jobs"]["gate"]["steps"][0]["run"]], env=env, capture_output=True, text=True
+        )
+        result.summary = Path(summary.name).read_text(encoding="utf-8")
+    return result
+
+
+def draft_needs(
+    name: str, light: str = "success", fast_gates: str | None = None, heavy: str = "skipped", due: bool = True
+) -> dict:
+    """The needs of each gate for a run whose light jobs ended `light` and heavy jobs ended `heavy`.
+
+    `due` says whether the change selected any heavy job of Quint or Lean.
+    """
+    if name == "main-pr-ci.yml":
+        outputs = {
+            "fast-gates-result": light if fast_gates is None else fast_gates,
+            "docs-only": "false",
+            "check-result": "" if heavy == "skipped" else heavy,
+            "full-check": "",
+        }
+        return {"ci": {"result": light, "outputs": outputs}}
+    selected = {"should_run": "true", "full_count": "1"} if due else {"should_run": "false", "full_count": "0"}
+    changes = {"result": light, "outputs": selected}
+    if name == "quint-verify.yml":
+        return {
+            "changes": changes,
+            "quint-verify-pr": {"result": heavy, "outputs": {}},
+            "quint-verify-full-changed": {"result": heavy, "outputs": {}},
+        }
+    return {"changes": changes, "verify": {"result": heavy, "outputs": {}}}
+
+
+DRAFT_REASON = "skipped because the PR is a Draft"
+
+
+class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
+    """A Draft PR takes no self-hosted runner; ready_for_review and later pushes run the heavy jobs (#640)."""
+
+    def setUp(self):
+        self.workflows = {name: load(name) for name in PR_WORKFLOWS}
+
+    def test_a_draft_pr_takes_no_self_hosted_runner(self):
+        for action in ("opened", "synchronize", "reopened"):
+            for name in HEAVY_WORKFLOWS:
+                with self.subTest(action=action, workflow=name):
+                    started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=True))
+                    self.assertEqual(self_hosted(started), [])
+                    self.assertEqual({job: started[job] for job in started if job != "gate"}, {
+                        job: runners for job, runners in DRAFT_RUNNERS[name].items() if job != "gate"
+                    })
+
+    def test_marking_ready_and_pushing_after_run_the_heavy_jobs(self):
+        for action in ("ready_for_review", "synchronize", "opened", "reopened"):
+            for name in HEAVY_WORKFLOWS:
+                with self.subTest(action=action, workflow=name):
+                    started = started_jobs(self.workflows[name], run_context("pull_request", action, draft=False))
+                    self.assertEqual(started, HEAVY_PR_RUNNERS[name])
+
+    def test_marking_a_pr_ready_starts_a_run_of_every_pr_workflow(self):
+        for name in PR_WORKFLOWS:
+            with self.subTest(workflow=name):
+                types = (self.workflows[name]["on"]["pull_request"] or {}).get("types", DEFAULT_PR_TYPES)
+                self.assertEqual(sorted(types), sorted([*DEFAULT_PR_TYPES, "ready_for_review"]))
+
+    def test_merge_group_and_push_to_main_run_the_same_jobs_on_the_same_runners(self):
+        for name, expected in MERGE_GROUP_RUNNERS.items():
+            with self.subTest(event="merge_group", workflow=name):
+                self.assertEqual(started_jobs(self.workflows[name], run_context("merge_group")), expected)
+        for name, expected in PUSH_MAIN_RUNNERS.items():
+            with self.subTest(event="push", workflow=name):
+                self.assertEqual(started_jobs(self.workflows[name], run_context("push")), expected)
+        self.assertNotIn("push", self.workflows["quint-verify.yml"]["on"])
+        self.assertNotIn("push", self.workflows["main-pr-ci.yml"]["on"])
+
+    def test_the_ready_run_waits_for_the_draft_run_instead_of_cancelling_it(self):
+        # Both runs share the PR's group, so the ready run's suite is the
+        # newest on the head and holds the required check; the Draft run is
+        # short and is not cancelled midway.
+        for name in PR_WORKFLOWS:
+            if name == "ci.yml":
+                continue
+            with self.subTest(workflow=name):
+                concurrency = self.workflows[name]["concurrency"]
+                draft = run_context("pull_request", "synchronize", draft=True)
+                ready = run_context("pull_request", "ready_for_review", draft=False)
+                self.assertEqual(evaluate(concurrency["group"], ready), evaluate(concurrency["group"], draft))
+                self.assertFalse(evaluate(str(concurrency["cancel-in-progress"]), ready))
+
+    def test_each_gate_passes_a_draft_and_says_why_the_heavy_checks_were_skipped(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                result = run_gate(self.workflows[name], run_context("pull_request", "opened", draft=True), draft_needs(name))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(DRAFT_REASON, result.stdout)
+                self.assertIn(DRAFT_REASON, result.summary)
+
+    def test_a_draft_gate_still_fails_a_failed_light_job(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                ctx = run_context("pull_request", "opened", draft=True)
+                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name, light="failure")).returncode, 0)
+
+    def test_a_draft_gate_fails_a_fast_gates_job_that_did_not_pass(self):
+        # ci.result counts a skipped job as a pass (#2477), so the gate reads
+        # the fast gates' own result on a Draft too.
+        ctx = run_context("pull_request", "opened", draft=True)
+        for result in ("skipped", "cancelled", "failure", ""):
+            with self.subTest(fast_gates=result):
+                needs = draft_needs("main-pr-ci.yml", fast_gates=result)
+                self.assertNotEqual(run_gate(self.workflows["main-pr-ci.yml"], ctx, needs).returncode, 0)
+
+    def test_a_draft_gate_fails_a_heavy_job_that_ran(self):
+        ctx = run_context("pull_request", "opened", draft=True)
+        for name in ("quint-verify.yml", "lean-verify.yml"):
+            for heavy in ("success", "failure", "cancelled"):
+                with self.subTest(workflow=name, heavy=heavy):
+                    result = run_gate(self.workflows[name], ctx, draft_needs(name, heavy=heavy))
+                    self.assertNotEqual(result.returncode, 0)
+
+    def test_a_draft_with_no_heavy_job_due_passes_without_the_draft_notice(self):
+        ctx = run_context("pull_request", "opened", draft=True)
+        for name in ("quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                result = run_gate(self.workflows[name], ctx, draft_needs(name, due=False))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
+
+    def test_a_draft_runs_cargo_fmt_in_the_fast_gates_job(self):
+        # check runs cargo fmt and a Draft skips check, so fast-gates runs it
+        # on a Draft only and each run formats once.
+        steps = self.workflows["ci.yml"]["jobs"]["fast-gates"]["steps"]
+        fmt = next(step for step in steps if step.get("name") == "cargo fmt")
+        self.assertEqual(fmt["run"], "cargo fmt --check")
+        for draft, expected in ((True, True), (False, False)):
+            with self.subTest(draft=draft):
+                self.assertEqual(bool(evaluate(fmt["if"], run_context("pull_request", "opened", draft=draft))), expected)
+        for event in ("merge_group", "push"):
+            with self.subTest(event=event):
+                self.assertFalse(evaluate(fmt["if"], run_context(event)))
+
+    def test_a_ready_pr_does_not_pass_with_the_heavy_jobs_skipped(self):
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            for action in ("ready_for_review", "synchronize"):
+                with self.subTest(workflow=name, action=action):
+                    ctx = run_context("pull_request", action, draft=False)
+                    result = run_gate(self.workflows[name], ctx, draft_needs(name))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn(DRAFT_REASON, result.stdout + result.summary)
+
+    def test_a_merge_group_never_takes_the_draft_branch(self):
+        # A merge_group payload carries no pull_request, so a gate given a
+        # skipped heavy job fails it however the run came to be.
+        for name in ("main-pr-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+            with self.subTest(workflow=name):
+                ctx = run_context("merge_group")
+                ctx["github"]["event"]["pull_request"]["draft"] = True
+                self.assertNotEqual(run_gate(self.workflows[name], ctx, draft_needs(name)).returncode, 0)
+
+    def test_dropping_the_draft_guard_puts_a_draft_back_on_the_self_hosted_runners(self):
+        # Negative control: the guard each heavy job carries is what keeps a
+        # Draft off the self-hosted runners.
+        guard = "&& !(github.event_name == 'pull_request' && github.event.pull_request.draft)"
+        for name in HEAVY_WORKFLOWS:
+            with self.subTest(workflow=name):
+                text = (WORKFLOWS / name).read_text(encoding="utf-8")
+                self.assertIn(guard, text)
+                unguarded = parse(text.replace(guard, "").replace("!github.event.pull_request.draft && ", ""))
+                started = started_jobs(unguarded, run_context("pull_request", "opened", draft=True))
+                self.assertNotEqual(self_hosted(started), [])
 
 
 if __name__ == "__main__":

@@ -2123,6 +2123,15 @@
     ],
     "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
   },
+  "stream-subgraph-attributes": {
+    "mbt": [
+      "stream-subgraph-attributes"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/subgraph_attributes.qnt#invariant"
+    ],
+    "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
+  },
   "stream-tcp-port": {
     "exclude": "pending-issue:#1900",
     "reason": "TCP のポート契約と通知。読み取り再開、書き込み完了、正常・異常切断の順序は段 10 の TCP 実装で照合する。"
@@ -2716,5 +2725,24 @@
       "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "remote-tcp-magic-settings": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
+    ],
+    "mbt": [
+      "remote-tcp-magic-settings"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedCoversSettings",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedInFirstOccurrenceOrder",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedIsDistinct",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedSettingsAreLongEnough",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
+    ],
+    "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
   }
 }

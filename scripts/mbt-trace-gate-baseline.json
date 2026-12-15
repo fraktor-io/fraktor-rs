@@ -13,12 +13,6 @@
   },
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/calling_thread_dispatch.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/closed_mailbox_routing.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
@@ -32,24 +26,6 @@
   {
     "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
     "path": "crates/fraktor-actor/specs/dead_letter_listener.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/death_watch_debug.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/dispatch_failure_reporting.qnt",
-    "issue": "#2175",
-    "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
-  },
-  {
-    "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-    "path": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
     "issue": "#2175",
     "reason": "legacy registry schema: no entry carries `role`/`negative_controls`, so the negative replays it has are not declared"
   },

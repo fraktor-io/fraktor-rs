@@ -22,6 +22,10 @@ workspace = true
 # domain for public value objects (scripts/check_crate_dependencies.py). Its tests
 # that need a test kit live in fraktor-testkit-typed, so no dev-dependency
 # reaches back to a test kit, the bundle or an adaptor.
+[features]
+# `ActorSystem::close`, which blocks the caller until the system has ended.
+blocking-api = ["fraktor-actor-kernel/blocking-api"]
+
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-kernel-domain = { workspace = true }

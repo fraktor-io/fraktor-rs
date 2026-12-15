@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Verify Phase 1 -> Phase 2 (Quint) -> Phase 3 (Lean) formal gates in scripts/check_pr.sh (#2062)."""
+"""Verify that scripts/check_pr.sh runs Quint Verify and Lean Verify after the core gates (#2062, #632).
+
+The core gates (fast gates, Rust, the ci.yml jobs) are stand-ins here, so each test runs only the
+formal half."""
 
 from __future__ import annotations
 
@@ -29,6 +32,22 @@ SELECTOR_STUB = (
 )
 
 
+def write_executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def stub_core_gates(repo: Path, bin_dir: Path) -> None:
+    """Stand-ins for everything check_pr.sh runs before the formal gates, with nothing in scope."""
+    write_executable(repo / "scripts" / "local_rust_pause_guard.py", "pass\n")
+    write_executable(repo / "scripts" / "select_rust_scope.py", "print('')\n")
+    write_executable(repo / "scripts" / "select_check_pr_jobs.py", "print('')\n")
+    write_executable(repo / "scripts" / "check_fast_gates.sh", "#!/bin/sh\nexit 0\n")
+    write_executable(bin_dir / "cargo", "#!/bin/sh\nexit 0\n")
+    write_executable(bin_dir / "rustup", "#!/bin/sh\necho thumbv7em-none-eabihf\n")
+
+
 class CheckPrFormalGateTest(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -39,7 +58,6 @@ class CheckPrFormalGateTest(unittest.TestCase):
         (self.repo / "tools" / "lean" / "scripts").mkdir(parents=True)
         (self.repo / "tools" / "lean" / ".aeneas" / "backends" / "lean").mkdir(parents=True)
         shutil.copy(SCRIPTS / "check_pr.sh", self.repo / "scripts" / "check_pr.sh")
-        self.write(self.repo / "scripts" / "local_rust_pause_guard.py", "pass\n")
         self.write(self.repo / "scripts" / "select_formal_targets.py", SELECTOR_STUB)
         self.write(
             self.repo / "scripts" / "lean_regenerate_check.py",
@@ -49,33 +67,21 @@ class CheckPrFormalGateTest(unittest.TestCase):
         )
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        self.write(self.bin / "heavy-queue-remote-check", RECORD_SH)
+        stub_core_gates(self.repo, self.bin)
+        self.write(self.bin / "git", "#!/bin/sh\necho deadbeef\n")
         os.symlink(sys.executable, self.bin / "python3")
+        self.quint = self.repo / "node_modules" / ".bin" / "quint"
         self.log = self.root / "calls.log"
         self.log.touch()
 
-    @staticmethod
-    def write(path: Path, text: str) -> None:
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
-
-    def commit_axioms(self, *names: str) -> None:
-        for name in names:
-            path = self.repo / "tools" / "lean" / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("#print axioms t\n", encoding="utf-8")
-        for args in (
-            ("init", "-q", "-b", "main"),
-            ("add", "."),
-            ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base"),
-        ):
-            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+    write = staticmethod(write_executable)
 
     def run_check_pr(self, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "HOME": str(self.root),
             "CHECK_PR_FORMAL_LOG": str(self.log),
+            "FRAKTOR_CHECK_PR_LOG_DIR": str(self.root / "logs"),
             **extra,
         }
         return subprocess.run(
@@ -88,34 +94,8 @@ class CheckPrFormalGateTest(unittest.TestCase):
             check=False,
         )
 
-    def test_direct_queued_bypass_without_core_only_exits_2(self) -> None:
-        result = self.run_check_pr(FRAKTOR_CHECK_PR_QUEUED="1")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("FRAKTOR_CHECK_PR_QUEUED=1 cannot bypass", result.stderr)
-
-    def test_direct_core_only_without_queued_exits_2(self) -> None:
-        result = self.run_check_pr("--core-only")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("--core-only is internal", result.stderr)
-
-    def test_mac_fallback_with_local_and_queued_and_core_only_succeeds(self) -> None:
-        # Mirrors heavy-queue-remote-check's run_on_mac fallback invocation.
-        self.write(
-            self.bin / "heavy-queue-remote-check",
-            "#!/bin/sh\n"
-            'printf "remote-fallback %s\\n" "$*" >> "$CHECK_PR_FORMAL_LOG"\n'
-            'FRAKTOR_CHECK_PR_LOCAL=1 FRAKTOR_CHECK_PR_QUEUED=1 bash "$PWD/scripts/check_pr.sh" --core-only\n',
-        )
-        self.write(self.repo / "scripts" / "select_rust_scope.py", "print('')\n")
-        self.write(self.repo / "scripts" / "select_check_pr_jobs.py", "print('')\n")
-        self.write(self.repo / "scripts" / "select_fast_gates.py", "print('')\n")
-        self.write(self.repo / "scripts" / "check_fast_gates.sh", "#!/bin/sh\nexit 0\n")
-        self.write(self.bin / "git", "#!/bin/sh\necho deadbeef\n")
-        result = self.run_check_pr(FRAKTOR_CHECK_PR_LOG_DIR=str(self.root / "logs"))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_spark_phase1_then_host_phase2_full_steps_and_phase3_lean(self) -> None:
-        self.write(self.bin / "heavy-queue-quint-verify", RECORD_SH)
+    def test_quint_verify_with_full_steps_then_lean_build_and_axioms(self) -> None:
+        self.write(self.quint, RECORD_SH)
         self.write(self.bin / "lake", "#!/bin/sh\n")
         self.write(
             self.repo / "tools" / "lean" / "scripts" / "build.sh",
@@ -129,13 +109,14 @@ class CheckPrFormalGateTest(unittest.TestCase):
         result = self.run_check_pr(STUB_QUINT_TARGETS=json.dumps(quint), STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(calls[0], f"heavy-queue-remote-check --repo {self.repo.resolve()} --core-only")
         self.assertEqual(
-            calls[1],
-            f"heavy-queue-quint-verify --repo {self.repo.resolve()} -- --main s --invariant inv --max-steps 12 crates/a/specs/s.qnt",
+            calls,
+            [
+                "quint verify --main s --invariant inv --max-steps 12 crates/a/specs/s.qnt",
+                "build.sh lake build RestartHistory",
+                "build.sh lake env lean RestartHistory/Axioms.lean",
+            ],
         )
-        self.assertEqual(calls[2], "build.sh lake build RestartHistory")
-        self.assertEqual(calls[3], "build.sh lake env lean RestartHistory/Axioms.lean")
 
     def test_rust_changed_lean_target_runs_regeneration_and_fails_on_drift(self) -> None:
         self.write(self.bin / "lake", "#!/bin/sh\n")
@@ -159,7 +140,7 @@ class CheckPrFormalGateTest(unittest.TestCase):
         )
         result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("uses sorry", result.stderr)
+        self.assertIn("uses sorry", result.stdout + result.stderr)
 
         lean_ax = [{"name": "RestartHistory", "axioms_file": "RestartHistory/Axioms.lean", "rust_changed": False}]
         self.write(
@@ -168,18 +149,20 @@ class CheckPrFormalGateTest(unittest.TestCase):
         )
         result_ax = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean_ax))
         self.assertEqual(result_ax.returncode, 1, result_ax.stdout + result_ax.stderr)
-        self.assertIn("axioms check failed", result_ax.stderr)
+        self.assertIn("axioms check failed", result_ax.stdout + result_ax.stderr)
 
         self.write(self.repo / "tools" / "lean" / "scripts" / "build.sh", "#!/bin/sh\nexit 0\n")
         result_empty = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean_ax))
         self.assertEqual(result_empty.returncode, 1, result_empty.stdout + result_empty.stderr)
-        self.assertIn("empty axioms output", result_empty.stderr)
+        self.assertIn("empty axioms output", result_empty.stdout + result_empty.stderr)
 
-    def test_phase3_lean_runs_once_through_heavy_queue_lean_verify_without_mac_lean(self) -> None:
-        self.write(self.bin / "heavy-queue-lean-verify", RECORD_SH)
-        self.write(self.repo / "tools" / "lean" / "scripts" / "build.sh", RECORD_SH)
-        shutil.rmtree(self.repo / "tools" / "lean" / ".aeneas")
-        self.commit_axioms("RestartHistory/Axioms.lean", "RoundUp/Axioms.lean")
+    def test_lean_builds_every_target_once_then_audits_each_axioms_file(self) -> None:
+        self.write(self.bin / "lake", "#!/bin/sh\n")
+        self.write(
+            self.repo / "tools" / "lean" / "scripts" / "build.sh",
+            '#!/bin/sh\nprintf "build.sh %s\\n" "$*" >> "$CHECK_PR_FORMAL_LOG"\n'
+            'if [ "$2" = "env" ]; then echo "\'t\' depends on axioms: [propext]"; fi\n',
+        )
         lean = [
             {"name": "RestartHistory", "axioms_file": "RestartHistory/Axioms.lean", "rust_changed": False},
             {"name": "FraktorBits", "axioms_file": None, "rust_changed": False},
@@ -187,79 +170,52 @@ class CheckPrFormalGateTest(unittest.TestCase):
         ]
         result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(
-            calls[1:],
+            self.log.read_text(encoding="utf-8").splitlines(),
             [
-                f"heavy-queue-lean-verify --repo {self.repo.resolve()} --dir tools/lean"
-                " --axioms RestartHistory/Axioms.lean --axioms RoundUp/Axioms.lean"
-                " -- -R RestartHistory FraktorBits RoundUp"
+                "build.sh lake build RestartHistory FraktorBits RoundUp",
+                "build.sh lake env lean RestartHistory/Axioms.lean",
+                "build.sh lake env lean RoundUp/Axioms.lean",
             ],
         )
 
-    def test_phase3_lean_verify_failure_exit_code_fails_check_pr(self) -> None:
-        self.commit_axioms("FraktorBits/Axioms.lean")
-        lean = [{"name": "FraktorBits", "axioms_file": "FraktorBits/Axioms.lean", "rust_changed": False}]
-        for code in (1, 70, 75):
-            self.write(self.bin / "heavy-queue-lean-verify", f"#!/bin/sh\nexit {code}\n")
-            result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
-            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+    def test_a_failing_lean_build_fails_check_pr(self) -> None:
+        self.write(self.bin / "lake", "#!/bin/sh\n")
+        self.write(self.repo / "tools" / "lean" / "scripts" / "build.sh", "#!/bin/sh\nexit 3\n")
+        lean = [{"name": "FraktorBits", "axioms_file": None, "rust_changed": False}]
+        result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("ALL PASS", result.stdout)
 
-    def test_phase3_axioms_file_not_in_head_runs_on_the_mac_through_build_sh(self) -> None:
-        self.write(self.bin / "heavy-queue-lean-verify", RECORD_SH)
+    def test_regeneration_runs_before_the_lean_build(self) -> None:
         self.write(self.bin / "lake", "#!/bin/sh\n")
         self.write(
             self.repo / "tools" / "lean" / "scripts" / "build.sh",
-            '#!/bin/sh\nprintf "build.sh %s\\n" "$*" >> "$CHECK_PR_FORMAL_LOG"\n'
-            'if [ "$2" = "env" ]; then echo "\'t\' depends on axioms: [propext]"; fi\n',
+            '#!/bin/sh\nprintf "build.sh %s\\n" "$*" >> "$CHECK_PR_FORMAL_LOG"\n',
         )
-        self.commit_axioms("RestartHistory/Axioms.lean")
-        (self.repo / "tools" / "lean" / "NewTarget").mkdir()
-        (self.repo / "tools" / "lean" / "NewTarget" / "Axioms.lean").write_text("#print axioms t\n", encoding="utf-8")
-        lean = [
-            {"name": "RestartHistory", "axioms_file": "RestartHistory/Axioms.lean", "rust_changed": False},
-            {"name": "NewTarget", "axioms_file": "NewTarget/Axioms.lean", "rust_changed": False},
-        ]
-        result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("tools/lean/NewTarget/Axioms.lean is not in HEAD", result.stdout)
-        self.assertEqual(
-            self.log.read_text(encoding="utf-8").splitlines()[1:],
-            [
-                "build.sh lake build RestartHistory NewTarget",
-                "build.sh lake env lean RestartHistory/Axioms.lean",
-                "build.sh lake env lean NewTarget/Axioms.lean",
-            ],
-        )
-
-    def test_phase3_regeneration_stays_on_the_mac_before_remote_lean(self) -> None:
-        self.write(self.bin / "heavy-queue-lean-verify", RECORD_SH)
-        self.write(self.bin / "lake", "#!/bin/sh\n")
-        self.write(self.repo / "tools" / "lean" / "scripts" / "build.sh", RECORD_SH)
         lean = [{"name": "FraktorBits", "axioms_file": None, "rust_changed": True}]
         result = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(calls[1], f"lean_regenerate_check --root {self.repo.resolve()} FraktorBits")
         self.assertEqual(
-            calls[2], f"heavy-queue-lean-verify --repo {self.repo.resolve()} --dir tools/lean -- -R FraktorBits"
+            self.log.read_text(encoding="utf-8").splitlines(),
+            [f"lean_regenerate_check --root {self.repo.resolve()} FraktorBits", "build.sh lake build FraktorBits"],
         )
 
         shutil.rmtree(self.repo / "tools" / "lean" / ".aeneas")
         result_no_aeneas = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result_no_aeneas.returncode, 2, result_no_aeneas.stdout + result_no_aeneas.stderr)
-        self.assertIn(".aeneas", result_no_aeneas.stderr)
+        self.assertIn(".aeneas", result_no_aeneas.stdout + result_no_aeneas.stderr)
 
     def test_negative_control_missing_tools_exit_2(self) -> None:
         quint = [{"spec": "crates/a/specs/s.qnt", "main": "s", "invariant": "inv", "max_steps": 5}]
         result_q = self.run_check_pr(STUB_QUINT_TARGETS=json.dumps(quint))
         self.assertEqual(result_q.returncode, 2, result_q.stdout + result_q.stderr)
-        self.assertIn("heavy-queue-quint-verify", result_q.stderr)
+        self.assertIn("node_modules/.bin/quint", result_q.stdout + result_q.stderr)
 
         lean = [{"name": "FraktorBits", "axioms_file": None, "rust_changed": False}]
         result_l = self.run_check_pr(STUB_LEAN_TARGETS=json.dumps(lean))
         self.assertEqual(result_l.returncode, 2, result_l.stdout + result_l.stderr)
-        self.assertIn("lake", result_l.stderr)
+        self.assertIn("lake", result_l.stdout + result_l.stderr)
 
 
 class DiffPathNegativeControlTest(unittest.TestCase):
@@ -286,7 +242,6 @@ class DiffPathNegativeControlTest(unittest.TestCase):
             src = SCRIPTS / name
             if src.is_file():
                 shutil.copy(src, self.repo / "scripts" / name)
-        (self.repo / "scripts" / "local_rust_pause_guard.py").write_text("pass\n", encoding="utf-8")
         (self.repo / "crates" / "demo" / "specs" / "demo.qnt").write_text(
             "module demo {\n  var x: int\n  action init = x' = 0\n  action step = x' = x\n  val invariant = x == 0\n}\n",
             encoding="utf-8",
@@ -313,7 +268,7 @@ class DiffPathNegativeControlTest(unittest.TestCase):
         )
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        self.write(self.bin / "heavy-queue-remote-check", "#!/bin/sh\nexit 0\n")
+        stub_core_gates(self.repo, self.bin)
         os.symlink(sys.executable, self.bin / "python3")
         self.git("init", "-b", "main")
         self.git("config", "user.email", "test@example.com")
@@ -321,16 +276,17 @@ class DiffPathNegativeControlTest(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-m", "base")
 
-    @staticmethod
-    def write(path: Path, text: str) -> None:
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
+    write = staticmethod(write_executable)
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
 
     def run_check_pr(self) -> subprocess.CompletedProcess[str]:
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.root)}
+        env = {
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "HOME": str(self.root),
+            "FRAKTOR_CHECK_PR_LOG_DIR": str(self.root / "logs"),
+        }
         return subprocess.run(
             ["bash", str(self.repo / "scripts" / "check_pr.sh")],
             cwd=self.repo,
@@ -343,7 +299,7 @@ class DiffPathNegativeControlTest(unittest.TestCase):
 
     def test_broken_qnt_in_diff_is_selected_and_fails(self) -> None:
         self.write(
-            self.bin / "heavy-queue-quint-verify",
+            self.repo / "node_modules" / ".bin" / "quint",
             '#!/bin/sh\nfor a in "$@"; do last="$a"; done\n'
             'if grep -q "BROKEN_INVARIANT" "$last"; then echo "[violation] counterexample" >&2; exit 1; fi\n',
         )
@@ -352,7 +308,7 @@ class DiffPathNegativeControlTest(unittest.TestCase):
         )
         result = self.run_check_pr()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("counterexample", result.stderr)
+        self.assertIn("counterexample", result.stdout + result.stderr)
 
     def test_broken_lean_type_error_in_diff_is_selected_and_fails(self) -> None:
         self.write(self.bin / "lake", "#!/bin/sh\n")

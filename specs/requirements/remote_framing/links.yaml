@@ -7,12 +7,15 @@ quint:
     model_internal: [init, step, reopen]
   - spec: crates/fraktor-remote-kernel/specs/remote_outbound_framing.qnt
     model_internal: [init, step]
+  - spec: crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt
+    model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
   - remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
+  - remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
 scenarios:
   SCN-RFR-001:
     quint_runs:
@@ -185,7 +188,86 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:153-157
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:189-209
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
+  SCN-RFR-010:
+    quint_runs:
+    - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
+    - remote_tcp_magic_settings::truncationBeforeDeduplicationTest
+    - remote_tcp_magic_settings::threeDistinctValuesTest
+    quint_invariants:
+    - remote_tcp_magic_settings::acceptedStartsWithFirstSetting
+    - remote_tcp_magic_settings::acceptedIsDistinct
+    - remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder
+    - remote_tcp_magic_settings::acceptedCoversSettings
+    quint_actions:
+    - remote_tcp_magic_settings::add
+    - remote_tcp_magic_settings::build
+    mbt_replays:
+    - mbt-replays/remote-tcp-magic-settings.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::drop_duplicates_keeping_the_first_occurrence
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::truncate_each_value_to_4_bytes_and_deduplicate_after_truncating
+    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::a_setting_takes_its_first_four_bytes_and_shorter_settings_are_rejected
+    - crates/fraktor-remote-kernel-domain/src/framing_test.rs::only_the_first_occurrence_of_a_magic_is_kept
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
+  SCN-RFR-011:
+    quint_runs:
+    - remote_tcp_magic_settings::rejectionTest
+    quint_invariants:
+    - remote_tcp_magic_settings::acceptedSettingsAreLongEnough
+    - remote_tcp_magic_settings::rejectionNamesTheFirstShortSetting
+    quint_actions:
+    - remote_tcp_magic_settings::add
+    - remote_tcp_magic_settings::build
+    mbt_replays:
+    - mbt-replays/remote-tcp-magic-settings.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::reject_a_value_shorter_than_4_utf8_bytes
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::reject_an_empty_list
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-126
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:129-131
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140
+  SCN-RFR-012:
+    quint_runs:
+    - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
+    quint_invariants:
+    - remote_tcp_magic_settings::acceptedStartsWithFirstSetting
+    - remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder
+    quint_actions:
+    - remote_tcp_magic_settings::add
+    - remote_tcp_magic_settings::build
+    mbt_replays:
+    - mbt-replays/remote-tcp-magic-settings.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/artery_settings_spec.rs::default_to_pekk_then_akka_in_configuration_order
+    - crates/fraktor-remote-kernel/tests/remote_tcp_magic_settings_mbt_test.rs::tcp_magic_settings_replay
+    pekko_sources:
+    - remote/src/main/resources/reference.conf:921
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
 negative_control_runs:
+  remote_tcp_magic_settings::bugKeepDuplicatesTest:
+    ears_ids: [EARS-RFR-009]
+    breaks: [remote_tcp_magic_settings::acceptedIsDistinct]
+    mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
+  remote_tcp_magic_settings::bugSwapOrderTest:
+    ears_ids: [EARS-RFR-009]
+    breaks: [remote_tcp_magic_settings::acceptedInFirstOccurrenceOrder]
+    mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
+  remote_tcp_magic_settings::bugAcceptShortTest:
+    ears_ids: [EARS-RFR-010]
+    breaks: [remote_tcp_magic_settings::acceptedSettingsAreLongEnough]
+    mbt_replays: [mbt-replays/remote-tcp-magic-settings-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:138-140
   remote_outbound_framing::bugReviveRejectedChunkTest:
     ears_ids: [EARS-RFR-008]
     breaks: [remote_outbound_framing::rejectedBufferIsFrozen]
@@ -281,6 +363,34 @@ negative_control_runs:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
 source_cases:
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: default to PEKK then AKKA, in configuration order
+  scenarios:
+  - SCN-RFR-012
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: preserve configuration order
+  scenarios:
+  - SCN-RFR-010
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: use the first configured value as the outbound magic
+  scenarios:
+  - SCN-RFR-010
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: drop duplicates, keeping the first occurrence
+  scenarios:
+  - SCN-RFR-010
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: truncate each value to 4 bytes, and de-duplicate after truncating
+  scenarios:
+  - SCN-RFR-010
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: reject a value shorter than 4 UTF-8 bytes
+  scenarios:
+  - SCN-RFR-011
+- node: remote/src/test/scala/org/apache/pekko/remote/artery/ArterySettingsSpec.scala
+  case: reject an empty list
+  scenarios:
+  - SCN-RFR-011
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
   case: grab streamId from connection header
   scenarios:

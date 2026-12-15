@@ -1553,9 +1553,11 @@ module death_watch {
     dwnSys != Set(),
     nondet d = oneOf(dwnSys)
     val dActor = d._2
+    val dNp = d._3
     val dUid = d._4
     val wUid = if (dActor == "c") watchingChildUid.get(s) else 1
     val isWatching = watching.contains((s, dActor)) and (wUid == dUid)
+    val isParentCleanup = s == "p" and dActor == "c" and dNp and dUid == childUid
     all {
       d._1 == s,
       isEarliestSys(watchSys, dwnSys, s, d._5),
@@ -1566,8 +1568,10 @@ module death_watch {
       watchingChildUid' = if (isWatching and dActor == "c") watchingChildUid.set(s, 0) else watchingChildUid,
       phase' = phase, watchedBy' = watchedBy,
       normalMsgs' = normalMsgs, terminatedQueued' = terminatedQueued,
-      termDeliveryBudget' = termDeliveryBudget, deliveredTermSeqs' = deliveredTermSeqs, normal' = normal, childHeld' = childHeld,
-      parentDwnHandled' = parentDwnHandled, delivered' = delivered,
+      termDeliveryBudget' = termDeliveryBudget, deliveredTermSeqs' = deliveredTermSeqs, normal' = normal,
+      childHeld' = if (isParentCleanup) false else childHeld,
+      parentDwnHandled' = if (isParentCleanup) true else parentDwnHandled,
+      delivered' = delivered,
       deadLetters' = deadLetters,
       parentRestartUnwatched' = parentRestartUnwatched, childUid' = childUid,
       childRestarts' = childRestarts,
@@ -2882,6 +2886,101 @@ module death_watch {
         not(invariant),
         phase.get("c") == PhaseOpen,
         delivered == List(("w", "c", false, 1)),
+      })
+
+  // SupervisorHierarchySpec.scala:792-815 (GAP-SUP-008):
+  // Supervisor "p" watches its own child "c". Allowed restarts keep "c" alive
+  // without sending DWN or Terminated; exceeding MaxChildRestarts stops "c",
+  // releases child tracking on the internal parent DWN (not(childHeld) and
+  // parentDwnHandled), and delivers Terminated("c") to "p" once.
+  run supervisorRestartSilentUntilRetryLimitTest =
+    init
+      .then(watch("p", "c"))
+      .then(deliverWatch("c"))
+      .then(failChild)
+      .expect(and {
+        invariant,
+        childRestarts == 1,
+        phase.get("c") == PhaseOpen,
+        childHeld,
+        watching.contains(("p", "c")),
+        dwnSys == Set(),
+        normalMsgs == Set(),
+        delivered == List(),
+      })
+      .then(failChild)
+      .expect(and {
+        invariant,
+        childRestarts == 2,
+        phase.get("c") == PhaseOpen,
+        childHeld,
+        watching.contains(("p", "c")),
+        dwnSys == Set(),
+        normalMsgs == Set(),
+        delivered == List(),
+      })
+      .then(failChild)
+      .expect(and {
+        invariant,
+        childRestarts == 2,
+        phase.get("c") == PhaseStopping,
+        childHeld,
+        dwnSys == Set(),
+      })
+      .then(finishStop("c"))
+      .expect(and {
+        invariant,
+        phase.get("c") == PhaseClosed,
+        childHeld,
+        dwnSys.map(m => (m._1, m._2, m._3, m._4)) == Set(("p", "c", true, 1)),
+        owedTerminated.contains(("p", "c", 1)),
+      })
+      .then(deliverDWN("p"))
+      .expect(and {
+        invariant,
+        not(childHeld),
+        parentDwnHandled,
+        not(watching.contains(("p", "c"))),
+        terminatedQueued.contains(("p", "c", 1)),
+        normal.get("p") == 1,
+        delivered == List(),
+      })
+      .then(receiveTerminated("p"))
+      .expect(and {
+        invariant,
+        phase.get("c") == PhaseClosed,
+        not(childHeld),
+        parentDwnHandled,
+        dwnSys == Set(),
+        normalMsgs == Set(),
+        terminatedQueued == Set(),
+        normal.get("p") == 0,
+        delivered == List(("p", "c", true, 1)),
+        deadLetters == List(),
+      })
+
+  // Negative control for SupervisorHierarchySpec.scala:792-815 (GAP-SUP-008):
+  // After "c" exceeds MaxChildRestarts and stops, "p" handles the internal
+  // parent DWN (releasing "c": not(childHeld) and parentDwnHandled) but drops
+  // the watching supervisor's Terminated, failing stoppedWatcherReceivesTerminated.
+  run supervisorRestartLimitDropTerminatedTest =
+    init
+      .then(watch("p", "c"))
+      .then(deliverWatch("c"))
+      .then(failChild)
+      .then(failChild)
+      .then(failChild)
+      .then(finishStop("c"))
+      .then(deliverDwnDropTerminatedFault("p"))
+      .expect(and {
+        not(stoppedWatcherReceivesTerminated),
+        not(invariant),
+        phase.get("c") == PhaseClosed,
+        childRestarts == 2,
+        not(childHeld),
+        parentDwnHandled,
+        normal.get("p") == 0,
+        delivered == List(),
       })
 
   // NKOTBWatcher watches and receives Terminated for each new ActorRef

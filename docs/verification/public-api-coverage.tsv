@@ -283,6 +283,8 @@ pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> 
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed::actor_system::Settings::restart_stash_capacity(&self) -> usize	gap-typed-runtime
 pub const fn fraktor_actor_typed::actor_system::Settings::with_restart_stash_capacity(mut self, capacity: usize) -> Self	gap-typed-runtime
+pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	stored-value
+pub const fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	stored-value
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::critical_log_level(&self) -> LogLevel	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::critical_log_level_after(&self) -> u32	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
@@ -303,6 +305,7 @@ pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::with_stop
 pub const fn fraktor_actor_typed::behavior::Behaviors::supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T>	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::exception(&self) -> &ActorError	message-adaption-failure
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::new(exception: ActorError) -> Self	message-adaption-failure
+pub const fn fraktor_actor_typed::behavior::PoisonPillInterceptor::new() -> Self	data-value
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
@@ -353,6 +356,8 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -494,6 +499,7 @@ pub const fn fraktor_remote_kernel_domain::framing::StreamId::from_byte(byte: u8
 pub const fn fraktor_remote_kernel_domain::framing::StreamId::to_byte(self) -> u8	remote-framing-stream-id
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::bytes(self) -> [u8; 4]	stored-value
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
+pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
@@ -634,13 +640,13 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_po
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::bottom(&self) -> &FlowShape<I2, O2>	stream-graph-fragment-composition
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::new(top: FlowShape<I1, O1>, bottom: FlowShape<I2, O2>) -> Self	stream-graph-fragment-composition
 pub const fn fraktor_stream_kernel::kernel::graph_ops::BidiShape::top(&self) -> &FlowShape<I1, O1>	stream-graph-fragment-composition
+pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::inlet(&self) -> Inlet<In>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::new(inlet: Inlet<In>, outlet: Outlet<Out>) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::outlet(&self) -> Outlet<Out>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-graph-fragment-composition
-pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(partial: PartialGraph<S, M>) -> Self	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletId	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::port(self) -> usize	gap-stream-runtime
@@ -1404,6 +1410,7 @@ pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::new(policy: IdGenerator
 pub fn fraktor_actor_adaptor_std::id::RandomIdGenerator::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError::policy(&self) -> IdGeneratorPolicy	gap-host-sync
 pub fn fraktor_actor_adaptor_std::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	gap-host-sync
+pub fn fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks::shared() -> Arc<dyn ShutdownHooks>	coordinated-shutdown-hooks
 pub fn fraktor_actor_adaptor_std::user_name() -> Option<String>	gap-host-sync
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::new() -> Self	tokio-channel
 pub fn fraktor_actor_adaptor_tokio::TokioChannel::signal(&self) -> Arc<TokioSignal>	tokio-channel
@@ -3018,6 +3025,7 @@ pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::resolve_actor_ref<T: Se
 pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::to_serialization_format<T>(&self, reference: &ActorRef<T>) -> String	typed-actor-ref-resolver
 pub fn fraktor_actor_typed::actor_system::ActorSystem::address(&self) -> &Address	stored-value
 pub fn fraktor_actor_typed::actor_system::ActorSystem::classic(&self) -> &ClassicActorSystem	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::close(&mut self) -> Result<(), TerminationWaitError>	actor-close
 pub fn fraktor_actor_typed::actor_system::ActorSystem::dead_letters<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::execution_context(&self) -> Arc<dyn TaskExecutor>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::guardian(&self) -> &ActorRef<T>	gap-typed-runtime
@@ -3093,7 +3101,9 @@ pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_receive(&self,
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_signal(&self, ctx: &mut dyn ActorContext<O>, signal: &Signal, target: &SignalTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_start(&self, ctx: &mut dyn ActorContext<O>, target: &PreStartTarget<'_, I>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::around_supervisor_signal(&self, ctx: &mut dyn ActorContext<O>, signal: SupervisorSignal, target: &Behavior<I>, rewrap: Option<RewrapBehaviorFn<'_, I>>) -> Result<Behavior<I>, ActorError>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::is_poison_pill_interceptor(&self) -> bool	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::is_same(&self, other: &AnyBehaviorInterceptor<'_>) -> bool	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::is_with_mdc_interceptor(&self) -> bool	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::supervisor_matcher(&self) -> Option<Option<TypeId>>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::BehaviorInterceptor::transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::empty<T: 'static>() -> Behavior<T>	gap-typed-runtime
@@ -3109,6 +3119,7 @@ pub fn fraktor_actor_typed::behavior::Behaviors::receive_with_signal<T, F, G>(on
 pub fn fraktor_actor_typed::behavior::Behaviors::same<T: 'static>() -> Behavior<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::setup<T, F>(factory: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::stopped<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::stopped_with_post_stop<T, F>(post_stop: F) -> Behavior<T> where T: 'static, F: Fn() + Send + Sync + 'static	typed-next-behavior-step
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
@@ -3120,6 +3131,7 @@ pub fn fraktor_actor_typed::behavior::Behaviors::try_setup<T, F>(factory: F) -> 
 pub fn fraktor_actor_typed::behavior::Behaviors::try_with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T> where T: 'static, F: Fn(StashBuffer<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_with_timers<T, F>(factory: F) -> Behavior<T> where T: Clone + Send + Sync + 'static, F: Fn(TimerScheduler<T>) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::unhandled<T: 'static>() -> Behavior<T>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::with_mdc<T, F>(static_mdc: BTreeMap<String, String>, mdc_for_message: F, behavior: Behavior<T>) -> Behavior<T> where T: Send + 'static, F: Fn(&T) -> BTreeMap<String, String> + Send + Sync + 'static	typed-transform-messages
 pub fn fraktor_actor_typed::behavior::Behaviors::with_stash<T, F>(capacity: usize, factory: F) -> Behavior<T> where T: 'static, F: Fn(StashBuffer<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::with_timers<T, F>(factory: F) -> Behavior<T> where T: Clone + Send + Sync + 'static, F: Fn(TimerScheduler<T>) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ChildFailed::actor_ref(&self) -> &ActorRef<Infallible>	gap-typed-runtime
@@ -3301,6 +3313,7 @@ pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration)	gap-typed-runtime
+pub fn fraktor_actor_typed::logging::ActorLogger::clear_mdc(&self)	typed-transform-messages
 pub fn fraktor_actor_typed::logging::ActorLogger::debug(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::describe_failure(&self, _error: &ActorError) -> Option<ActorError>	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::error(&self, message: &str)	gap-actor-event
@@ -3309,6 +3322,7 @@ pub fn fraktor_actor_typed::logging::ActorLogger::info(&self, message: &str)	gap
 pub fn fraktor_actor_typed::logging::ActorLogger::is_enabled(&self, _level: LogLevel) -> bool	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::log(&self, level: LogLevel, message: &str, cause: Option<FailureCause>, marker: Option<&str>)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::log_with_marker(&self, level: LogLevel, marker: &str, message: &str)	gap-actor-event
+pub fn fraktor_actor_typed::logging::ActorLogger::set_mdc(&self, _mdc: &BTreeMap<String, String>)	typed-transform-messages
 pub fn fraktor_actor_typed::logging::ActorLogger::trace(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::warn(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::warn_with_cause(&self, message: &str, cause: FailureCause)	gap-actor-event
@@ -3448,6 +3462,10 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -3584,6 +3602,7 @@ pub fn fraktor_remote_kernel_domain::envelope_header::Varint::encode(value: u64,
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::decode(bytes: [u8; 4], limit: u32) -> Result<Self, FrameLengthError>	remote-framing-length
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
+pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_port::FrameSinkPort::on_frame(&mut self, stream_id: u8, frame: &[u8])	remote-framing-sink
 pub fn fraktor_remote_port::RemoteClockPort::now_nanos(&self) -> u64	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization-pending
@@ -4016,8 +4035,12 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::join_mat<N: Send + 's
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::reversed(self) -> BidiFlow<I2, O2, I1, O1, M>	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::new(output_ports: usize, eager_cancel: bool) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::Broadcast::with_non_eager_cancel_outputs(output_ports: usize, eager_cancel: bool, non_eager_cancel_outputs: &[usize]) -> Result<Self, JunctionConfigError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::add_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::async_boundary(self) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::materialize(&self, env: &MaterializationEnv) -> Result<(GraphInterpreter, M), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::named(self, name: impl Into<String>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::stage_count(&self) -> usize	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::Concat::new(input_ports: usize) -> Result<Self, JunctionConfigError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> G::Shape	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::add_mat<G: GraphStage>(&mut self, stage: impl Into<StageRef<G>>) -> (G::Shape, Mat<G::Mat>)	stream-blueprint-reuse
@@ -4057,6 +4080,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_to(&self, bu
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_with_attributes(&self, builder: &mut GraphDsl, inherited: &Attributes) -> Result<(S, Mat<M>), GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::async_boundary(self) -> Self	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::create(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Result<Self, GraphWiringError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_partial(mut partial: PartialGraph<S, M>) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> GraphFragment<S, N>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name: impl Into<String>) -> Self	stream-graph-fragment-composition
@@ -5534,6 +5558,7 @@ pub fraktor_actor_typed::behavior::PartialReceive::Handled(Behavior<T>)	data-val
 pub fraktor_actor_typed::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::MessageAdaptionFailure(MessageAdaptionFailure)	message-adaption-failure
+pub fraktor_actor_typed::behavior::Signal::PoisonPill	data-value
 pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
@@ -6184,6 +6209,7 @@ pub macro fraktor_actor_port::define_execution_host!	gap-ports
 pub mod fraktor_actor::adaptor	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
 pub mod fraktor_actor_adaptor_std::id	namespace
+pub mod fraktor_actor_adaptor_std::shutdown_hooks	namespace
 pub mod fraktor_actor_kernel::kernel	namespace
 pub mod fraktor_actor_kernel::kernel::actor	namespace
 pub mod fraktor_actor_kernel::kernel::actor::actor_path	namespace
@@ -6278,6 +6304,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
+pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -6378,6 +6405,7 @@ pub struct fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration	gap-host-s
 pub struct fraktor_actor_adaptor_std::dns::UnsupportedHostDnsPlatformError	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::RandomIdGenerator	gap-host-sync
 pub struct fraktor_actor_adaptor_std::id::UnsupportedIdGeneratorPolicyError	gap-host-sync
+pub struct fraktor_actor_adaptor_std::shutdown_hooks::StdShutdownHooks	coordinated-shutdown-hooks
 pub struct fraktor_actor_adaptor_tokio::TokioChannel<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
@@ -6705,6 +6733,8 @@ pub struct fraktor_actor_typed::behavior::ChildFailed	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::DeathPactException	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::MessageAdaptionFailure	message-adaption-failure
 pub struct fraktor_actor_typed::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::behavior::PoisonPill	data-value
+pub struct fraktor_actor_typed::behavior::PoisonPillInterceptor<M: Send + 'static>	typed-transform-messages
 pub struct fraktor_actor_typed::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::ReceiveTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::RestartSupervisorStrategy	gap-typed-runtime
@@ -6747,6 +6777,8 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
