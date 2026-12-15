@@ -100,6 +100,18 @@ Keep both `PUSH_RELEASE_TAG` switches set to `'false'` until these prerequisites
 2. In a separate PR, remove `publish = false` only from the libraries intended for publication. Keep examples and other private packages unpublished.
 3. For each release crate, configure a crates.io Trusted Publisher for GitHub repository `fraktor-io/fraktor-rs` and workflow `lib-release.yml`. For an unregistered crate, agree on a first-publication procedure with the maintainers. This workflow requires OIDC and has no fallback credential.
 
+### Release ordering before activation
+
+**Current behavior.** The tag writer and publisher use separate concurrency groups. The publisher reads the latest tag once before the upload loop. If a newer tag appears and the registry still lists only older versions of the next crate, the active run can send that crate for the superseded release. Even a final tag check can miss a change between the check and the send, or read a stale ref. Successful checksum and origin checks alone cannot establish release order.
+
+The queue orders runs by when they start waiting. Two independent bumps can reach it in reverse order even below capacity. If `v0.1.2` is tagged first, the gate rejects `v0.1.1`. The audit below can identify that gap. It cannot restore the older release through the normal gate.
+
+**Required before activation, currently unimplemented.** Keep both switches off until the following controls are in place.
+
+- Starting from a verified baseline, inspect changes along the first-parent history of `main` in commit order. Identify the oldest unfinished version and verify its PR, SHA, tag and registry evidence before considering any later version. A matching tag alone does not mark the version complete.
+- Require all tag and publication writers, including manual paths, to share durable exclusive ownership from version selection until the registry has accepted every target crate and its origin and checksum have been verified. Preserve ownership across workflow handoffs. Bind each handoff to the version, commit and a new ownership generation. Prevent former owners from writing even if they resume after a timeout.
+- If ownership or acceptance is uncertain, stop all further sends and version advances. Reconcile read-only and ask maintainers to decide how to handle gaps or unresolved sends. A registry delay cannot distinguish an unsent crate from an accepted upload. Do not infer permission to retry from a missing record.
+
 ### Check queued version bumps
 
 The bump workflow serializes runs for the same ref with `queue: max`. Up to 100 runs may wait. Check for gaps after a cancellation, overflow, out-of-order completion or a rejected or uncertain tag push. A newer tag can block an older bump. Two runs that both see an absent tag can select the same commit. Selection does not guarantee tag creation. The workflow pushes without force and never replaces a conflicting tag.

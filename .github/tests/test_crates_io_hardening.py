@@ -33,6 +33,39 @@ crates = load_crates_io()
 SHA = "a" * 40
 
 
+class ReleaseOrderingExamples(unittest.TestCase):
+    """Check recorded interleavings independently of how a publisher prevents stale sends."""
+
+    def assert_safe_sends(self, events):
+        current = observed = None
+        for event, tag in events:
+            if event == "advance":
+                current = tag
+            elif event == "read":
+                observed = tag
+            elif event == "send":
+                self.assertEqual(tag, observed, "send differs from the last tag read")
+                self.assertEqual(tag, current, "superseded release sent")
+            else:
+                self.fail(f"unknown event {event}")
+
+    def test_stable_release_and_stopped_sender_are_safe(self):
+        stable = [("advance", "v0.1.1"), ("read", "v0.1.1"), ("send", "v0.1.1")]
+        self.assert_safe_sends(stable + [("read", "v0.1.1"), ("send", "v0.1.1")])
+        self.assert_safe_sends(stable + [("advance", "v0.1.2"), ("read", "v0.1.2")])
+
+    def test_recheck_cannot_cover_an_intervening_tag_or_a_stale_read(self):
+        first = [("advance", "v0.1.1"), ("read", "v0.1.1"), ("send", "v0.1.1")]
+        for scenario, race in (
+            ("after-check", [("read", "v0.1.1"), ("advance", "v0.1.2")]),
+            ("stale-git", [("advance", "v0.1.2"), ("read", "v0.1.1")]),
+        ):
+            with self.subTest(scenario=scenario):
+                self.assert_safe_sends(first + race)
+                with self.assertRaisesRegex(AssertionError, "superseded release sent"):
+                    self.assert_safe_sends(first + race + [("send", "v0.1.1")])
+
+
 class PublishWindowTests(unittest.TestCase):
     def setUp(self):
         self.now = 0
