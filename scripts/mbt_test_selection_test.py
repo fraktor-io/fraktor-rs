@@ -374,6 +374,15 @@ FAKE_CARGO = textwrap.dedent("""\
     if "--no-run" not in sys.argv:
         print("cargo ran", *sys.argv[1:])
         sys.exit({status})
+    print("Compiling sample", file=sys.stderr)
+    if {build_status}:
+        print(json.dumps({{"reason": "compiler-message", "message": {{"rendered": "error[E0001]: bad type"}}}}))
+        print(json.dumps({{"reason": "compiler-message", "message": {{"message": "unused field", "level": "warning"}}}}))
+        print("error: wrapper failed")
+        print("warning: retry exhausted", file=sys.stderr)
+        for i in range(55):
+            print(f"build line {{i}}", file=sys.stderr)
+        sys.exit({build_status})
     for target, executable in (("lib_target", "{libtest}"), ("plain", "{plain}")):
         print(json.dumps({{"reason": "compiler-artifact", "manifest_path": "{manifest}",
                           "target": {{"name": target, "kind": ["lib"]}}, "profile": {{"test": True}},
@@ -395,7 +404,7 @@ class RunTests(unittest.TestCase):
         (crate / "Cargo.toml").write_text('[package]\nname = "sample"\n\n[[test]]\nname = "plain"\nharness = false\n')
         self.lists = self.base / "lists"
 
-    def install(self, cargo_status=0):
+    def install(self, cargo_status=0, build_status=0):
         libtest = self.bin / "libtest"
         libtest.write_text(FAKE_LIBTEST.format(python=sys.executable))
         cargo = self.bin / "cargo"
@@ -403,6 +412,7 @@ class RunTests(unittest.TestCase):
             FAKE_CARGO.format(
                 python=sys.executable,
                 status=cargo_status,
+                build_status=build_status,
                 libtest=libtest,
                 plain=self.bin / "missing",
                 manifest=self.root / "crates/sample/Cargo.toml",
@@ -442,6 +452,7 @@ class RunTests(unittest.TestCase):
         self.install()
         result = self.run_wrapped("cargo", "test", "-p", "sample", "--lib", "--", "_mbt_test", "--ignored")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
         self.assertIn("cargo ran test -p sample --lib -- _mbt_test --ignored", result.stdout)
         record = self.only_record()
         self.assertIsNone(record["error"])
@@ -484,6 +495,20 @@ class RunTests(unittest.TestCase):
     def test_the_command_status_is_kept(self):
         self.install(cargo_status=3)
         self.assertEqual(self.run_wrapped("cargo", "test").returncode, 3)
+
+    def test_failed_list_build_reports_diagnostics_and_stderr_tail(self):
+        self.install(build_status=101)
+        result = self.run_wrapped("cargo", "test", "--locked", "--workspace")
+        self.assertIn("error[E0001]: bad type", result.stderr)
+        self.assertIn("warning: unused field", result.stderr)
+        self.assertIn("error: wrapper failed", result.stderr)
+        self.assertIn("warning: retry exhausted", result.stderr)
+        self.assertNotIn("build line 4\n", result.stderr)
+        self.assertIn("build line 5\n", result.stderr)
+        self.assertIn("build line 54\n", result.stderr)
+        self.assertIn("cargo ran test", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CalledProcessError", self.only_record()["error"])
 
     def test_a_failed_list_is_recorded_and_the_command_still_runs(self):
         self.install()
