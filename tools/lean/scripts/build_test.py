@@ -23,6 +23,19 @@ echo "{name} $*" >> "{log}"
 """
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return (
+        subprocess.run(
+            ["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, check=False
+        ).stdout.strip()[:1]
+        != "Z"
+    )
+
+
 HOLD_LOCK = """
 import fcntl, sys
 f = open(sys.argv[1], "w")
@@ -133,6 +146,18 @@ class BuildScriptTest(unittest.TestCase):
         self.addCleanup(lambda: os.kill(int(pid.read_text()), signal.SIGKILL))
         with self.lock.open("w") as probe:
             fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_a_signal_to_the_run_reaches_every_process_it_started(self):
+        pid = self.root / "inner.pid"
+        run = self.spawn(
+            self.command("run", "sh", "-c", f'sleep 300 >/dev/null 2>&1 & echo $! > "{pid}"; wait'), env=self.environ()
+        )
+        self.until(lambda: pid.exists() and pid.read_text().strip(), "the run never started its inner process")
+        inner = int(pid.read_text())
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(inner)], capture_output=True, check=False))
+        run.send_signal(signal.SIGTERM)
+        run.wait(timeout=30)
+        self.until(lambda: not alive(inner), "the inner process outlived the run")
 
     def test_a_nested_entry_does_not_wait_for_itself(self):
         script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"

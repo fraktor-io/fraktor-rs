@@ -31,9 +31,10 @@ holds_lock() {
   [ "${GITHUB_ACTIONS:-}" = true ] || [ "${FRAKTOR_LEAN_LOCK_HELD:-}" = "$lock_file" ]
 }
 
-# Takes the lock on argv[1], runs argv[2:] as a child, and holds the lock until the child ends.
-# The child does not inherit the locked descriptor, so a process it leaves behind does not keep
-# the lock. Ctrl-C reaches the child through the terminal; SIGTERM and SIGHUP are passed on.
+# Takes the lock on argv[1], runs argv[2:] as a child in a process group of its own, and holds the
+# lock until the child ends. The child does not inherit the locked descriptor, so a process it
+# leaves behind does not keep the lock. Ctrl-C, SIGTERM and SIGHUP go to the whole group, so
+# Charon, Aeneas or lake under a wrapper script stop with it instead of outliving the lock.
 take_lock='
 import fcntl, os, signal, subprocess, sys
 path, argv = sys.argv[1], sys.argv[2:]
@@ -43,10 +44,14 @@ try:
 except BlockingIOError:
     print(f"build.sh: another Lean run holds {path}; waiting for it to finish", file=sys.stderr, flush=True)
     fcntl.flock(fd, fcntl.LOCK_EX)
-child = subprocess.Popen(argv)
-signal.signal(signal.SIGINT, signal.SIG_IGN)
-for passed in (signal.SIGTERM, signal.SIGHUP):
-    signal.signal(passed, lambda number, frame: child.send_signal(number))
+child = subprocess.Popen(argv, preexec_fn=os.setpgrp)
+def forward(number, frame):
+    try:
+        os.killpg(child.pid, number)
+    except ProcessLookupError:
+        pass
+for passed in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(passed, forward)
 code = child.wait()
 sys.exit(code if code >= 0 else 128 - code)
 '
