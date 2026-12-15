@@ -260,6 +260,9 @@ module actor_event_bus_order {
 
   // `stop(s)`: a watched subscriber is dissociated on both sides; one that is
   // not watched leaves the table as it is.
+  // The Rust replay processes termination cleanup synchronously, so this
+  // action preserves the sequence without introducing a gap. Revisit this
+  // model if termination cleanup becomes asynchronous.
   action stopWith(s: int, bothSides: bool, label: str): bool = all {
     not(stopped.contains(s)),
     classifierKeys' = if (watched.contains(s) and bothSides) classifierKeys.exclude(classifiersOf(s)) else classifierKeys,
@@ -332,8 +335,8 @@ module actor_event_bus_order {
   }
 
   // The full model checks Pekko v2.0.0's one-argument unsubscribe
-  // (event/EventBus.scala:332-364, 412-414). Rust ActorEventBus only removes
-  // individual pairs, so replay cannot also remove the actor as a classifier (#661).
+  // (event/EventBus.scala:332-364, 412-414). Until ActorEventBus exposes
+  // unsubscribe_all (#661), replay can remove only individual pairs.
   action stepMbt = {
     nondet s = SUBSCRIBERS.oneOf()
     nondet c = CLASSIFIERS.oneOf()
