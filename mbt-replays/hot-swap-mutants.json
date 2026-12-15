@@ -1,5 +1,9 @@
 {
   "source": "crates/fraktor-actor/tests/hot_swap_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "hot_swap_mbt_test",
   "job": "check",
