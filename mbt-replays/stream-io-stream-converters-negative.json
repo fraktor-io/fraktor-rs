@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/io_stream_converters_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream-kernel",
+  "target": "io_stream_converters_mbt_test",
+  "test": "blocking_streams_reject_double_close_and_overwritten_failure",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/io_stream_converters_double_close_traces.json",
+    "crates/fraktor-stream-kernel/tests/io_stream_converters_overwrite_failure_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}
