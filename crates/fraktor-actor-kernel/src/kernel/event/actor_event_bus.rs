@@ -33,6 +33,7 @@ use crate::kernel::event::EventStream;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::{LockCell, SpinLockFactory};
+use fraktor_actor_kernel_domain::event::NotificationSequence;
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -113,12 +114,17 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
         let Some(event_stream) = event_stream.upgrade() else {
           return;
         };
-        let Some(unregistered) = borrow(&shared, |shared| shared.terminate(target)) else {
+        let Some(sequence) = borrow(&shared, |shared| shared.terminate(target)) else {
           return;
         };
         removal_pending.store(true, Ordering::Release);
         if debug {
-          publish_detach_debug(|event| event_stream.publish(event), &name, target, unregistered);
+          publish_detach_debug(
+            |event| event_stream.publish(event),
+            &name,
+            target,
+            sequence.emits_unregister_debug(debug),
+          );
         }
       }
     };
@@ -142,9 +148,9 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// the subscriber with the unsubscriber again (`EventBus.scala:309-330`,
   /// `:419-422`). Each processed Register reports `registered watch`, while
   /// the watch itself is one watch however many pairs there are
-  /// (`ActorClassificationUnsubscriber.scala:44-50`). A subscriber that had
-  /// already stopped is unsubscribed at once, the way
-  /// `ActorClassificationUnsubscriber` answers `watch` for a stopped actor.
+  /// (`ActorClassificationUnsubscriber.scala:44-50`). Processing Register for
+  /// an already stopped subscriber triggers immediate cleanup. A sequence gap
+  /// leaves the new pair in the table without starting a watch.
   pub fn subscribe(&mut self, subscriber: ActorRef, to: ActorRef) -> bool {
     self.apply_pending_removals();
     if !self.subscriptions.add(&to, &subscriber) {
@@ -154,11 +160,16 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
       return true;
     }
     if self.system.is_actor_terminated(&subscriber) {
-      if let Some(unregistered) = borrow(&self.shared, |shared| shared.terminate(&subscriber)) {
+      if let Some(sequence) = borrow(&self.shared, |shared| shared.terminate(&subscriber)) {
         self.removal_pending.store(true, Ordering::Release);
         self.apply_pending_removals();
         if self.debug {
-          publish_detach_debug(|event| self.event_stream.publish(event), &self.name, &subscriber, unregistered);
+          publish_detach_debug(
+            |event| self.event_stream.publish(event),
+            &self.name,
+            &subscriber,
+            sequence.emits_unregister_debug(self.debug),
+          );
         }
       }
     } else if self.debug {
@@ -172,25 +183,22 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   ///
   /// Mirrors `ManagedActorClassification.unsubscribe`: a pair the table holds
   /// answers `true` and one it does not hold answers `false`. Each removed pair
-  /// unregisters the subscriber from the unsubscriber whatever pairs it still
-  /// holds (`EventBus.scala:366-383`, `:427-430`), and the unsubscriber then
-  /// stops watching it and reports `unregistered watch`
-  /// (`ActorClassificationUnsubscriber.scala:55-61`). A subscriber that stops
-  /// after such a removal is therefore not dissociated: its other pairs stay,
-  /// and `publish` sends to it as to any stopped actor.
+  /// sends Unregister even if other pairs remain (`EventBus.scala:366-383`,
+  /// `:427-430`). Processing the message ends the watch and, with debugging
+  /// enabled, reports `unregistered watch`. A sequence gap leaves the watch
+  /// unchanged (`ActorClassificationUnsubscriber.scala:55-64`).
   pub fn unsubscribe(&mut self, subscriber: &ActorRef, from: &ActorRef) -> bool {
     self.apply_pending_removals();
     if !self.subscriptions.remove(from, subscriber) {
       return false;
     }
-    let (processed, removed_watch) = borrow(&self.shared, |shared| {
-      if shared.sequence_blocked {
-        return (false, None);
-      }
-      (true, shared.unwatch(subscriber))
+    let (sequence, removed_watch) = borrow(&self.shared, |shared| {
+      let sequence = shared.sequence;
+      let watch = if sequence.processes_notifications() { shared.unwatch(subscriber) } else { None };
+      (sequence, watch)
     });
     drop(removed_watch);
-    if processed && self.debug {
+    if sequence.emits_unregister_debug(self.debug) {
       let unregistered = format!("unregistered watch of {} in {}", subscriber.path(), self.name);
       self.event_stream.publish(Debug::new(self.name.clone(), DEBUG_LOG_CLASS, &unregistered));
     }
@@ -352,7 +360,7 @@ impl Subscriptions {
 /// Keep identities here so an empty classifier does not retain an actor.
 struct SharedSubscriptions {
   classifier_keys: BTreeSet<(u64, u32)>,
-  sequence_blocked: bool,
+  sequence: NotificationSequence,
   watched: Vec<ActorRef>,
   pending_removals: Vec<ActorRef>,
 }
@@ -361,7 +369,7 @@ impl SharedSubscriptions {
   fn new() -> Self {
     Self {
       classifier_keys: BTreeSet::new(),
-      sequence_blocked: false,
+      sequence: NotificationSequence::InOrder,
       watched: Vec::new(),
       pending_removals: Vec::new(),
     }
@@ -369,7 +377,7 @@ impl SharedSubscriptions {
 
   /// Returns whether the unsubscriber processed Register.
   fn register(&mut self, subscriber: &ActorRef, classifier: &ActorRef) -> bool {
-    if self.sequence_blocked {
+    if !self.sequence.processes_notifications() {
       return false;
     }
     self.classifier_keys.insert(classifier.key());
@@ -379,17 +387,15 @@ impl SharedSubscriptions {
     true
   }
 
-  /// Returns the outcome of Unregister for a watched actor. Removing a
-  /// classifier advances the sequence without sending a message, so all
-  /// subsequent notifications stay stashed (ActorClassificationUnsubscriber.scala:35-64).
-  fn terminate(&mut self, target: &ActorRef) -> Option<bool> {
+  /// Returns the sequence at the point where a watched actor's Unregister arrives.
+  fn terminate(&mut self, target: &ActorRef) -> Option<NotificationSequence> {
     let watched = self.unwatch(target)?;
     self.pending_removals.push(watched);
-    if self.classifier_keys.contains(&target.key()) {
-      self.sequence_blocked = true;
+    self.sequence = self.sequence.after_dissociation(self.classifier_keys.contains(&target.key()));
+    if !self.sequence.processes_notifications() {
       self.classifier_keys.clear();
     }
-    Some(!self.sequence_blocked)
+    Some(self.sequence)
   }
 
   fn unwatch(&mut self, subscriber: &ActorRef) -> Option<ActorRef> {
