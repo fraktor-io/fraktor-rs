@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io as text_io
 import json
 import sys
@@ -277,6 +278,7 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "isInMergeQueue": queued,
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
+        "reviews": {"nodes": []},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
         "ready": {"nodes": list(ready)},
@@ -473,6 +475,53 @@ class AdaptorChecksSinceReady(unittest.TestCase):
         self.assertIn("ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT])", query)
         shared = query[query.index("timelineItems(last:100") :]
         self.assertNotIn("READY_FOR_REVIEW_EVENT", shared[: shared.index("}}}")])
+
+
+class HeadReview(unittest.TestCase):
+    def decision(self, *, at="16:04:59", reviews=(), checks=(), ready=(), threads=()):
+        node = pr_node(1, checks=both_gates() + list(checks), threads=threads)
+        node["createdAt"] = "2026-12-15T11:16:57Z"
+        node["ready"]["nodes"] = [{"createdAt": time} for time in ready]
+        node["reviews"]["nodes"] = [
+            {"author": {"login": login}, "commit": {"oid": oid}} for login, oid in reviews
+        ]
+        commit = node["commits"]["nodes"][0]["commit"]
+        commit["committedDate"] = "2026-12-15T11:07:27Z"
+        suite = "2026-12-15T11:16:56Z" if ready else "2026-12-15T16:00:00Z"
+        commit["statusCheckRollup"]["contexts"]["nodes"][0]["checkSuite"] = {"createdAt": suite}
+        now = dt.datetime.fromisoformat(f"2026-12-15T{at}+00:00")
+        with mock.patch.object(io.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            return decide([io.to_pull(node, REQUIRED)])
+
+    def test_waits_for_review_even_when_required_checks_pass(self):
+        result = self.decision()
+        self.assertFalse(result.actions)
+        self.assertIn("waiting for CodeRabbit on this head (since 2026-12-15T16:00:00Z)", result.waits[0])
+
+    def test_old_head_and_other_reviewers_do_not_count(self):
+        self.assertFalse(self.decision(reviews=[("coderabbitai", "old"), ("other", pr(1).head)]).actions)
+
+    def test_review_of_this_head_allows_arming_but_never_overrides_threads(self):
+        reviews = [("coderabbitai", pr(1).head)]
+        self.assertEqual(self.decision(reviews=reviews).actions, (Action("arm", 1, pr(1).head),))
+        self.assertFalse(self.decision(reviews=reviews, threads=[False]).actions)
+
+    def test_grace_expires_at_fifteen_minutes(self):
+        self.assertFalse(self.decision(at="16:14:59").actions)
+        self.assertTrue(self.decision(at="16:15:00").actions)
+
+    def test_draft_time_does_not_consume_review_grace(self):
+        self.assertFalse(self.decision(ready=["2026-12-15T16:02:46Z"]).actions)
+
+    def test_completed_check_from_the_app_counts(self):
+        check = run_check(name="CodeRabbit")
+        check["checkSuite"] = {"app": {"slug": "coderabbitai"}, "createdAt": "2026-12-15T16:00:00Z"}
+        for conclusion, title in (("SUCCESS", "Finished"), ("SKIPPED", "Skipped"), ("NEUTRAL", "Rate limited")):
+            with self.subTest(title=title):
+                self.assertTrue(self.decision(checks=[dict(check, conclusion=conclusion, title=title)]).actions)
+        self.assertFalse(self.decision(checks=[dict(check, status="IN_PROGRESS")]).actions)
+        self.assertFalse(self.decision(checks=[dict(check, checkSuite=None)]).actions)
 
 
 class AdaptorReadLine(unittest.TestCase):
