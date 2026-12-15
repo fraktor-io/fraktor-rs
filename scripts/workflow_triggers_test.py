@@ -587,17 +587,17 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
         self.assertEqual(
             legs,
             [
-                ("specs 1/4", 20),
-                ("specs 2/4", 20),
-                ("specs 3/4", 20),
-                ("specs 4/4", 20),
-                ("mbt 1/3", 15),
-                ("mbt 2/3", 15),
-                ("mbt 3/3", 15),
-                ("fixtures 1/3", 25),
-                ("fixtures 2/3", 25),
-                ("fixtures 3/3", 25),
-                ("mutants", 5),
+                ("specs 1/4", 35),
+                ("specs 2/4", 35),
+                ("specs 3/4", 35),
+                ("specs 4/4", 35),
+                ("mbt 1/3", 30),
+                ("mbt 2/3", 30),
+                ("mbt 3/3", 30),
+                ("fixtures 1/3", 40),
+                ("fixtures 2/3", 40),
+                ("fixtures 3/3", 40),
+                ("mutants", 20),
             ],
         )
         for name in (
