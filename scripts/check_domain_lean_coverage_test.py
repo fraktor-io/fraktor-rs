@@ -7,12 +7,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_domain_lean_coverage  # noqa: E402
@@ -34,6 +36,11 @@ class DomainLeanCoverageTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        base_env = mock.patch.dict(os.environ)
+        base_env.start()
+        self.addCleanup(base_env.stop)
+        for name in ("GITHUB_EVENT_NAME", "MBT_BASE_SHA"):
+            os.environ.pop(name, None)
         self.write(f"{SRC}/lib.rs", "#![no_std]\n//! Domain.\npub mod executor;\n")
         self.write(
             f"{SRC}/executor.rs",
@@ -442,6 +449,25 @@ class DomainLeanCoverageTest(unittest.TestCase):
         code, err = self.run_main(self.root)
         self.assertEqual(code, 1)
         self.assertIn("states no theorem", err)
+
+    def test_escaped_module_names_resolve_like_plain_names(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        for module in ("PoolDrain.Sub.Extra", "PoolDrain.Sub.«Extra»", "«PoolDrain».«Sub».Extra"):
+            self.write(PROOFS, f"import {module}\n{GOOD_PROOFS}")
+            code, err = self.run_main(self.root)
+            self.assertEqual(code, 1, module)
+            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+
+    def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
+        self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
+        self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
+        self.assertEqual(self.run_main(self.root), (0, ""))
+
+        self.write("tools/lean/PoolDrain/Nested/Deep.lean", "theorem bad : False := by sorry\n")
+        code, err = self.run_main(self.root)
+        self.assertEqual(code, 1)
+        self.assertIn("tools/lean/PoolDrain/Nested/Deep.lean contains `sorry`", err)
+        self.assertNotIn("tools/lean/PoolDrain.lean", err)
 
     def test_proofs_lean_cyclic_missing_and_external_imports(self) -> None:
         self.write("tools/lean/OtherTarget/Proofs.lean", GOOD_PROOFS)

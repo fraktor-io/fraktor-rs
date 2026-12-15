@@ -46,10 +46,12 @@ NON_PROOF_LEAN_FILES = frozenset(
     }
 )
 
+LEAN_MODULE_COMPONENT = r"(?:«[^»\n]*»|[A-Za-z_][A-Za-z0-9_']*)"
 LEAN_IMPORT_RE = re.compile(
-    r"^[ \t]*(?:(?:public|meta)\s+)*import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)\b",
+    rf"^[ \t]*(?:(?:public|meta)\s+)*import\s+(?:all\s+)?({LEAN_MODULE_COMPONENT}(?:\.{LEAN_MODULE_COMPONENT})*)",
     re.MULTILINE,
 )
+LEAN_MODULE_COMPONENT_RE = re.compile(r"«([^»\n]*)»|([^.«»]+)")
 
 RUST_WIRING_ITEM_RE = re.compile(
     r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:mod\s+(?:r#)?[A-Za-z_][A-Za-z0-9_]*|use\s+[^;]+|extern\s+crate\s+[^;]+)\s*;"
@@ -165,12 +167,14 @@ def proof_files_for_target(root: Path, target: Target) -> list[Path]:
         if _is_proof_lean_file(path, root, target_dir_resolved, target)
     ]
     visited: dict[Path, Path] = {path.resolve(): path for path in seed}
-    queue = list(seed)
+    library_root = lean_dir / f"{target.name}.lean"
+    queue = [library_root, *seed] if library_root.is_file() else list(seed)
     while queue:
         current = queue.pop(0)
         masked = mask_lean_source(current.read_text(encoding="utf-8"))
         for module in LEAN_IMPORT_RE.findall(masked):
-            candidate = lean_dir.joinpath(*module.split(".")).with_suffix(".lean")
+            components = [escaped or plain for escaped, plain in LEAN_MODULE_COMPONENT_RE.findall(module)]
+            candidate = lean_dir.joinpath(*components).with_suffix(".lean")
             if not _is_proof_lean_file(candidate, root, target_dir_resolved, target):
                 continue
             resolved = candidate.resolve()
