@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import mbt_test_selection_build  # noqa: E402
 import mbt_registry  # noqa: E402
 import mbt_test_selection as selection  # noqa: E402
 from mbt_registry_fixture import write_registry  # noqa: E402
@@ -518,7 +519,7 @@ class RunTests(unittest.TestCase):
             for i in range(23)
         ]
         with contextlib.redirect_stderr(io.StringIO()) as output:
-            selection.report_build_failure("\n".join(messages), "")
+            mbt_test_selection_build.report_build_failure("\n".join(messages), "")
         expected = [f"error: failure {i}" for i in range(20)]
         self.assertEqual(output.getvalue().splitlines(), [*expected, "... 3 more diagnostics omitted"])
 
@@ -528,7 +529,7 @@ class RunTests(unittest.TestCase):
             for i, level in enumerate(["warning"] * 20 + ["error"])
         ]
         with contextlib.redirect_stderr(io.StringIO()) as output:
-            selection.report_build_failure("\n".join(messages), "")
+            mbt_test_selection_build.report_build_failure("\n".join(messages), "")
         expected = ["error: 20", *(f"warning: {i}" for i in range(19)), "... 1 more diagnostics omitted"]
         self.assertEqual(output.getvalue().splitlines(), expected)
 
