@@ -18,6 +18,8 @@
 
 use core::any::Any;
 
+use fraktor_stream_kernel_domain::attributes::AttributeKind;
+
 use super::Attribute;
 
 /// Mandatory attribute bounding synchronous event processing before yielding via `Resume`.
@@ -46,6 +48,14 @@ impl SyncProcessingLimitAttribute {
 impl Attribute for SyncProcessingLimitAttribute {
   fn as_any(&self) -> &dyn Any {
     self
+  }
+
+  fn kind() -> AttributeKind {
+    AttributeKind::SyncProcessingLimit
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 
   fn is_mandatory(&self) -> bool {

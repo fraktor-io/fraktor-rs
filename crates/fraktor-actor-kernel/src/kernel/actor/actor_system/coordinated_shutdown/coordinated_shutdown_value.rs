@@ -42,19 +42,24 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdownError, CoordinatedShutdownFuture, CoordinatedShutdownSettings, JvmExitReason, Reason,
   ShutdownPhase,
 };
+use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
 use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture, WeakActorSystem};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, FnSchedulerTask, ScheduleError, Scheduler, TaskExecutor,
 };
+#[cfg(feature = "blocking-api")]
+use crate::kernel::execution_host::wait_time;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{Arc, LockCell, Weak};
-use fraktor_actor_port::shutdown_hook::ShutdownHooks;
+use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::PanicPayload;
+#[cfg(feature = "blocking-api")]
+use fraktor_actor_port::ThreadFactory;
+use fraktor_actor_port::{PanicPayload, ProcessExit};
 
 #[cfg(test)]
 #[path = "coordinated_shutdown_value_test.rs"]
@@ -114,7 +119,7 @@ impl CoordinatedShutdown {
     executor: Arc<dyn TaskExecutor>,
     log: ShutdownLog,
     system: WeakActorSystem,
-    shutdown_hooks: Option<(String, Arc<dyn ShutdownHooks>)>,
+    platform: SystemPlatform,
     locks: &'static dyn LockFactory,
   ) -> Self {
     let shared = Arc::new_cyclic(|this| Shared {
@@ -130,8 +135,8 @@ impl CoordinatedShutdown {
       terminates_system: AtomicBool::new(false),
       termination_panic: LockCell::new(locks.new_lock(), "CoordinatedShutdown::termination_panic", None),
       system,
+      platform,
       termination_watcher: Arc::new(TerminationWatcher::new(locks)),
-      shutdown_hooks,
       actor_system_jvm_hook: LockCell::new(locks.new_lock(), "CoordinatedShutdown::actor_system_jvm_hook", None),
       hook_seq: AtomicUsize::new(0),
       active_hooks: Arc::new(AtomicUsize::new(0)),
@@ -190,24 +195,44 @@ impl CoordinatedShutdown {
     let system = self.shared.system.clone();
     let shared = self.shared.this.clone();
     let added = self.add_task(PHASE_ACTOR_SYSTEM_TERMINATE, "terminate-system", move || {
-      let terminating = shared.upgrade().is_some_and(|shared| {
+      let resolved = shared.upgrade().map(|shared| {
         let reason = shared.reason.with(|reason| reason.clone());
-        shared.settings.terminate_actor_system(reason.as_deref())
+        let (r, s) = (reason.as_deref(), &shared.settings);
+        let exit = ProcessExitContext {
+          exit_code: s.exit_code(r),
+          #[cfg(feature = "blocking-api")]
+          phase_timeout: s.phases().get(PHASE_ACTOR_SYSTEM_TERMINATE).map_or(Duration::ZERO, ShutdownPhase::timeout),
+          process_exit: shared.platform.process_exit(),
+          #[cfg(feature = "blocking-api")]
+          thread_factory: shared.platform.thread_factory(),
+          exited: Arc::new(AtomicBool::new(false)),
+        };
+        (s.terminate_actor_system(r), s.exit_process(r), exit)
       });
       // The system ends when the task is first polled, after every task of
       // the phase has been started, as the original's `finalTerminate` only
       // starts the end and the other tasks of the phase run beside it.
       async move {
-        if !terminating {
+        let Some((terminate_actor_system, exit_process, exit)) = resolved else {
           return Ok(());
+        };
+        match SystemTerminateDecision::decide(terminate_actor_system, exit_process, is_running_jvm_hook()) {
+          | SystemTerminateDecision::DoNothing => Ok(()),
+          | SystemTerminateDecision::ExitImmediately => {
+            exit.exit_now();
+            Ok(())
+          },
+          | SystemTerminateDecision::TerminateOnly => terminate_system(&system, &shared, when_terminated).await,
+          | SystemTerminateDecision::TerminateAndExit => {
+            #[cfg(feature = "blocking-api")]
+            exit.spawn_timeout_exit_waiter(&when_terminated, wait_time());
+            let outcome = terminate_system(&system, &shared, when_terminated).await;
+            if outcome.is_ok() && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook()) {
+              exit.exit_now();
+            }
+            outcome
+          },
         }
-        if let Err(payload) = catch_unwind(|| system.final_terminate()) {
-          if let Some(shared) = shared.upgrade() {
-            let replaced = shared.termination_panic.with(|slot| slot.replace(payload));
-            drop(replaced);
-          }
-        }
-        when_terminated.await.map(drop).map_err(|failure| Box::new(failure) as Box<dyn Error + Send + Sync>)
       }
     });
     self.shared.terminates_system.store(added.is_ok(), Ordering::Release);
@@ -375,7 +400,8 @@ impl CoordinatedShutdown {
   ///
   /// Mirrors `CoordinatedShutdown.addCancellableJvmShutdownHook`
   /// (`CoordinatedShutdown.scala:829-874`). When a shutdown run has already
-  /// started, when the system's boundary supplies no [`ShutdownHooks`]
+  /// started, when the system's boundary supplies no
+  /// [`ShutdownHooks`](fraktor_actor_port::shutdown_hook::ShutdownHooks)
   /// registry, or when process shutdown is already in progress, this returns
   /// an already-cancelled handle.
   pub fn add_cancellable_jvm_shutdown_hook<F>(&self, hook: F) -> Arc<dyn Cancellable>
@@ -386,11 +412,11 @@ impl CoordinatedShutdown {
     if already_started {
       return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
     }
-    let Some((system_name, hooks)) = self.shared.shutdown_hooks.as_ref() else {
+    let Some(hooks) = self.shared.platform.shutdown_hooks() else {
       return Arc::from(Box::new(AlreadyCancelled::new()) as Box<dyn Cancellable>);
     };
     let seq = self.shared.hook_seq.fetch_add(1, Ordering::AcqRel) + 1;
-    let name = format!("{system_name}-shutdown-hook-{seq}");
+    let name = format!("{}-shutdown-hook-{seq}", self.shared.platform.system_name());
     let settled = Arc::new(AtomicBool::new(false));
     let active_hooks = Arc::clone(&self.shared.active_hooks);
     active_hooks.fetch_add(1, Ordering::AcqRel);
@@ -401,9 +427,9 @@ impl CoordinatedShutdown {
       drop(guard);
     });
     match hooks.add_hook(&name, boxed) {
-      | Ok(id) => Arc::from(
-        Box::new(ShutdownHookHandle::new(Arc::clone(hooks), id, settled, active_hooks)) as Box<dyn Cancellable>
-      ),
+      | Ok(id) => {
+        Arc::from(Box::new(ShutdownHookHandle::new(hooks, id, settled, active_hooks)) as Box<dyn Cancellable>)
+      },
       | Err(error) => {
         self.shared.log(LogLevel::Warning, format!("Could not addJvmShutdownHook, due to: {error}"));
         if !settled.swap(true, Ordering::AcqRel) {
@@ -620,8 +646,8 @@ struct Shared {
   /// The unwind of the system's end, kept for the call that drives the run.
   termination_panic: LockCell<Option<PanicPayload>>,
   system: WeakActorSystem,
+  platform: SystemPlatform,
   termination_watcher: Arc<TerminationWatcher>,
-  shutdown_hooks: Option<(String, Arc<dyn ShutdownHooks>)>,
   actor_system_jvm_hook: LockCell<Option<Arc<dyn Cancellable>>>,
   hook_seq: AtomicUsize,
   active_hooks: Arc<AtomicUsize>,
@@ -1018,5 +1044,56 @@ fn finite_duration(duration: Duration) -> String {
   match duration.as_millis() {
     | 1 => String::from("1 millisecond"),
     | millis => format!("{millis} milliseconds"),
+  }
+}
+
+/// Calls `final_terminate` on `system` and awaits `when_terminated`, recording
+/// any unwind payload for the driving call to resume.
+async fn terminate_system(
+  system: &WeakActorSystem,
+  shared: &Weak<Shared>,
+  when_terminated: TerminationFuture,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+  if let Err(payload) = catch_unwind(|| system.final_terminate()) {
+    if let Some(shared) = shared.upgrade() {
+      let replaced = shared.termination_panic.with(|slot| slot.replace(payload));
+      drop(replaced);
+    }
+  }
+  when_terminated.await.map(drop).map_err(|failure| Box::new(failure) as Box<dyn Error + Send + Sync>)
+}
+
+#[derive(Clone)]
+struct ProcessExitContext {
+  exit_code: i32,
+  #[cfg(feature = "blocking-api")]
+  phase_timeout: Duration,
+  process_exit: Option<Arc<dyn ProcessExit>>,
+  #[cfg(feature = "blocking-api")]
+  thread_factory: Option<Arc<dyn ThreadFactory>>,
+  exited: Arc<AtomicBool>,
+}
+
+impl ProcessExitContext {
+  fn exit_now(&self) {
+    if let Some(process_exit) = self.process_exit.as_ref().filter(|_| !self.exited.swap(true, Ordering::AcqRel)) {
+      process_exit.exit(self.exit_code);
+    }
+  }
+
+  #[cfg(feature = "blocking-api")]
+  /// Starts no waiter without a wait clock, which the phase timeout needs.
+  fn spawn_timeout_exit_waiter(&self, when_terminated: &TerminationFuture, wait_clock: Option<Duration>) {
+    let Some(thread_factory) = wait_clock.and(self.process_exit.as_ref()).and(self.thread_factory.clone()) else {
+      return;
+    };
+    let (exit, when_terminated) = (self.clone(), when_terminated.clone());
+    thread_factory.spawn(Box::new(move || {
+      if when_terminated.try_await_result(exit.phase_timeout).is_err()
+        && SystemTerminateDecision::should_exit_now(true, is_running_jvm_hook())
+      {
+        exit.exit_now();
+      }
+    }));
   }
 }

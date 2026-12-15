@@ -101,6 +101,7 @@ mod stubbed {
       | Signal::MessageAdaptionFailure(_) => "MessageAdaptionFailure",
       | Signal::Supervisor(SupervisorSignal::ResetRestartCount { .. }) => "ResetRestartCount",
       | Signal::Supervisor(SupervisorSignal::ScheduledRestart { .. }) => "ScheduledRestart",
+      | Signal::PoisonPill => "PoisonPill",
     }
   }
 
@@ -415,6 +416,7 @@ mod supervised_actor {
       | Signal::ChildFailed(failed) => format!("ChildFailed({})", failed.terminated().actor_ref().path()),
       | Signal::MessageAdaptionFailure(_) => String::from("MessageAdaptionFailure"),
       | Signal::Supervisor(other) => format!("{other:?}"),
+      | Signal::PoisonPill => String::from("PoisonPill"),
     })
   }
 
@@ -1195,6 +1197,7 @@ mod backoff {
       | Signal::MessageAdaptionFailure(_) => "MessageAdaptionFailure",
       | Signal::Supervisor(SupervisorSignal::ResetRestartCount { .. }) => "ResetRestartCount",
       | Signal::Supervisor(SupervisorSignal::ScheduledRestart { .. }) => "ScheduledRestart",
+      | Signal::PoisonPill => "PoisonPill",
     }
   }
 
@@ -1855,6 +1858,7 @@ mod nesting {
       | Signal::MessageAdaptionFailure(_) => "MessageAdaptionFailure",
       | Signal::Supervisor(SupervisorSignal::ResetRestartCount { .. }) => "ResetRestartCount",
       | Signal::Supervisor(SupervisorSignal::ScheduledRestart { .. }) => "ScheduledRestart",
+      | Signal::PoisonPill => "PoisonPill",
     }
   }
 

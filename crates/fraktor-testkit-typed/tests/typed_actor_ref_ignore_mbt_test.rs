@@ -197,7 +197,7 @@ impl LiveHarness {
           | Signal::PostStop => {
             alive.store(false, Ordering::SeqCst);
           },
-          | Signal::PreRestart | Signal::MessageAdaptionFailure(_) | Signal::Supervisor(_) => {},
+          | Signal::PreRestart | Signal::MessageAdaptionFailure(_) | Signal::Supervisor(_) | Signal::PoisonPill => {},
         }
         Behaviors::same()
       },

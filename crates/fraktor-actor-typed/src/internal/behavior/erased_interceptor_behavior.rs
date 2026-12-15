@@ -57,6 +57,10 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
   /// nested beneath it in the behavior stack.
   fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool;
 
+  /// Returns this stack without the interceptors `predicate` holds for, or
+  /// `None` when it has none of them.
+  fn without_interceptors(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> Option<Behavior<O>>;
+
   /// Formats this intercepted behavior for `Debug`.
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result;
 }

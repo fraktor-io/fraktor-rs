@@ -101,3 +101,5 @@
 ## #637 との関係
 
 #637 は #736（`16cc57f3`）で main に入った。終了の確定は、#637 の駆動の末尾（`driver.armed = false` のあと）に置いた。#637 では callback が panic しても駆動は最後まで回るので、この末尾には必ず届く。catcher のない系で巻き戻る場合は、末尾に届かないまま fatal の後片付けに任せる（上の「変えないもの」）。#637 の失敗の値は `with_permit` の出口まで持ち越されるので、投げ直しは、系の終了 callback と完了の公開のあとになる。
+
+#578 でこの投げ直しはなくなった。捕まえた callback の panic はその場で `org.apache.pekko.dispatch.Dispatcher` からの `Error` として報告し、呼び手には届かない。原典の `reportFailure` が、例外を投げた終了 callback を報告するのと同じ（`AbstractDispatcher.scala:220-224`）。

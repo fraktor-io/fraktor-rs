@@ -1,0 +1,18 @@
+{
+  "issue": 578,
+  "behavior": "A termination callback that panics under the system's FailureCatcher does not cut the stop short and never reaches the caller that drove it; the dispatcher reports it as an Error, as Pekko's Future.andThen hands a throwing callback to reportFailure (ActorSystem.scala:1335-1363, AbstractDispatcher.scala:220-224)",
+  "spec": "crates/fraktor-actor/specs/function_ref.qnt",
+  "module": "function_ref",
+  "run": "aFailedCallbackIsReportedAndTheStopFinishesTest",
+  "replay": "function-ref-callback-failure",
+  "evidence": {
+    "operation": "Stop a parent that owns two function references while a termination callback panics on the end of the first one",
+    "observation": "The stop returns normally, every reference and the parent end, and one Error from org.apache.pekko.dispatch.Dispatcher carries the panic as its cause (the replay compares reported and escaped)",
+    "pending": {
+      "reach": "The CI job URL is fixed once the PR is opened.",
+      "quint": "bugAFailedCallbackEscapesToTheCallerTest and bugAFailedCallbackGoesUnreportedTest break the invariant under quint test; the CI job URL is fixed once the PR is opened.",
+      "rust": "function_ref_stepped_stop_rejects_each_mutant rejects callbackFailsBugUnreported at FinishStop on reported and escapeBugRethrow at Escape on escaped; the CI job URL is fixed once the PR is opened.",
+      "before_fix": "On the base main (43c114073e) the executor keeps the panic and raises it again when the outermost call returns, and publishes no Error: the positive replay diverges at FinishStop on reported and escaped, and the negative controls are not rejected as named."
+    }
+  }
+}

@@ -1,6 +1,16 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/actor_context_log_real_system.qnt",
   "source": "crates/fraktor-testkit-typed/tests/actor_context_log_real_system_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "actor-context-log-real-system-drops-trace",
+    "actor-context-log-real-system-ignores-set-logger-name",
+    "actor-context-log-real-system-ignores-stream-level",
+    "actor-context-log-real-system-noop-logger"
+  ],
   "package": "fraktor-testkit-typed",
   "target": "actor_context_log_real_system_mbt_test",
   "test": "actor_context_log_real_system_replays_the_runs",

@@ -57,7 +57,7 @@ jobs:
     # `fraktor-pr` slots (#2081).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || 'ubuntu-latest' }}
     # The gate takes seconds; 5 minutes is a floor, not a measured multiple (#221).
     timeout-minutes: 5

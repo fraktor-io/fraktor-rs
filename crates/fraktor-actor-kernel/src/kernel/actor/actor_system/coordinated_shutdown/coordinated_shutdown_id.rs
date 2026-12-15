@@ -69,7 +69,7 @@ impl CoordinatedShutdownId {
       system.internal_task_executor(),
       log,
       system.downgrade(),
-      system.shutdown_hooks().map(|hooks| (String::from(system.name()), hooks)),
+      system.platform.clone(),
       &SpinLockFactory,
     );
     coordinated.init(system);

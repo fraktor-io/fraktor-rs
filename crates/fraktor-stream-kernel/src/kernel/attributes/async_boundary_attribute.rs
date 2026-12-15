@@ -31,7 +31,11 @@ impl Attribute for AsyncBoundaryAttribute {
     self
   }
 
-  fn attribute_kind(&self) -> AttributeKind {
+  fn kind() -> AttributeKind {
     AttributeKind::AsyncBoundary
+  }
+
+  fn attribute_kind(&self) -> AttributeKind {
+    Self::kind()
   }
 }

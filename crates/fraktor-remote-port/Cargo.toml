@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-remote-port"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "no_std sans-IO port traits for the fraktor-rs Artery remote kernel"
+keywords = ["actor", "remoting", "ports", "no-std", "fraktor"]
+categories = ["concurrency", "network-programming", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 

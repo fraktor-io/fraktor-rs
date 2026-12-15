@@ -1,0 +1,3 @@
+{
+"bugSwapOrderTest":[{"action":"init","settings":[],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"add(\"AKKAX\")","settings":["AKKAX"],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"add(\"\u00c4\u00d6\")","settings":["AKKAX","\u00c4\u00d6"],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"add(\"PEKK\")","settings":["AKKAX","\u00c4\u00d6","PEKK"],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"buildWith(true, true, false)","settings":["AKKAX","\u00c4\u00d6","PEKK"],"outcome":{"tag":"Accepted","value":["AKKA","PEKK","\u00c4\u00d6"]}}]
+}

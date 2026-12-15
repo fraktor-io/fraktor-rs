@@ -1,0 +1,3 @@
+{
+"bugAcceptShortTest":[{"action":"init","settings":[],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"add(\"PEKK\")","settings":["PEKK"],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"add(\"PEK\")","settings":["PEKK","PEK"],"outcome":{"tag":"Pending","value":{"#tup":[]}}},{"action":"buildWith(true, false, true)","settings":["PEKK","PEK"],"outcome":{"tag":"Accepted","value":["PEKK","PEK"]}}]
+}

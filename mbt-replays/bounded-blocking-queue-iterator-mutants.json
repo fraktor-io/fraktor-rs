@@ -1,5 +1,9 @@
 {
   "source": "crates/fraktor-actor/tests/bounded_blocking_queue_iterator_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-actor",
   "target": "bounded_blocking_queue_iterator_mbt_test",
   "job": "check",

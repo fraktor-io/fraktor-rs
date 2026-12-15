@@ -59,6 +59,7 @@ def init_git(path):
     git(path, "init", "-q")
     git(path, "config", "user.email", "test@example.com")
     git(path, "config", "user.name", "Test")
+    git(path, "config", "commit.gpgsign", "false")
 
 
 def run_cli(*args):
@@ -354,3 +355,7 @@ class CliWorkflowTest(unittest.TestCase):
         self.assertEqual(rc_rm, 1)
         self.assertIn("unrecognized-header", out_rm)
         self.assertEqual(dns_path.read_text(encoding="utf-8"), headed_dns)
+
+
+if __name__ == "__main__":
+    unittest.main()

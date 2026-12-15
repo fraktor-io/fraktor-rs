@@ -3,8 +3,9 @@
 """Python-test discovery of select_fast_gates.py on throwaway repositories (#72).
 
 Each repository holds copies of the selector modules and check_test_files_run.py,
-an empty file for every path the override tables name, and a workflow that runs
-each RUN_ELSEWHERE test in full, so both scripts pass before a case changes it.
+a test file with an entry point for every path the override tables name, and a
+workflow that runs each RUN_ELSEWHERE test in full, so both scripts pass before a
+case changes it.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ COPIED = (
 )
 SELECTOR = ("scripts/select_fast_gates.py", "scripts/select_fast_gates_inputs.py", "scripts/check_fast_gates.sh")
 NEW_TEST = "tools/brand-new/brand_new_test.py"
+RUNNABLE_TEST = 'import unittest\n\nif __name__ == "__main__":\n    unittest.main()\n'
 # Variables that point Git at another repository; a caller such as a Git hook may export them.
 GIT_LOCATION_VARIABLES = subprocess.run(
     ["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True
@@ -58,7 +60,7 @@ class DiscoveryTest(unittest.TestCase):
             self.write(f"scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
         self.write("scripts/check_fast_gates.sh", (SCRIPTS / "check_fast_gates.sh").read_text(encoding="utf-8"))
         for path in {*SLOW_TEST_INPUTS, *RUN_ELSEWHERE, *EXTRA_TESTS}:
-            self.write(path)
+            self.write(path, RUNNABLE_TEST)
         runs = "".join(f"      - run: python3 {path}\n" for path in sorted(RUN_ELSEWHERE))
         self.write(".github/workflows/runners.yml", f"jobs:\n  check:\n    steps:\n{runs}")
         self.git("add", "-A")
@@ -115,7 +117,7 @@ class DiscoveryTest(unittest.TestCase):
     def test_a_new_test_file_is_selected_and_accepted_without_editing_the_selector(self) -> None:
         before = self.selected()
         self.assertNotIn(NEW_TEST, before)
-        self.add(NEW_TEST)
+        self.add(NEW_TEST, RUNNABLE_TEST)
         self.assertEqual(self.selected(), sorted([*before, NEW_TEST]))
         self.assertEqual(self.unrun(), {})
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

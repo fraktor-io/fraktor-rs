@@ -201,4 +201,44 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Idle : quarantine.quarantine_stream_state.QuarantineStreamState
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
 
+/-- [fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive system_message.delivery_phase.DeliveryPhase where
+| Open : system_message.delivery_phase.DeliveryPhase
+| Draining : system_message.delivery_phase.DeliveryPhase
+| Stopped : system_message.delivery_phase.DeliveryPhase
+
+/-- [fraktor_remote_kernel_domain::system_message::seq_no::SeqNo]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/seq_no.rs', lines 24:0-26:1
+    Visibility: public -/
+structure system_message.seq_no.SeqNo where
+  raw : Std.U64
+
+/-- [fraktor_remote_kernel_domain::system_message::delivery_window::DeliveryWindow]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/delivery_window.rs', lines 27:0-31:1
+    Visibility: public -/
+structure system_message.delivery_window.DeliveryWindow where
+  acked : system_message.seq_no.SeqNo
+  highest : system_message.seq_no.SeqNo
+  capacity : Std.U64
+
+/-- [fraktor_remote_kernel_domain::system_message::reply_kind::ReplyKind]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/reply_kind.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive system_message.reply_kind.ReplyKind where
+| Ack : system_message.reply_kind.ReplyKind
+| Nack : system_message.reply_kind.ReplyKind
+
+/-- [fraktor_remote_kernel_domain::system_message::receipt_decision::ReceiptDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/system_message/receipt_decision.rs', lines 23:0-28:1
+    Visibility: public -/
+structure system_message.receipt_decision.ReceiptDecision where
+  delivered : Bool
+  reply_kind : system_message.reply_kind.ReplyKind
+  reply_seq : system_message.seq_no.SeqNo
+  next_last_received : system_message.seq_no.SeqNo
+
 end fraktor_remote_kernel_domain

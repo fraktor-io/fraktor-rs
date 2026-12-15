@@ -21,11 +21,15 @@
 use std::{
   convert::Infallible,
   panic::{self, AssertUnwindSafe},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
 };
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect, Spawned, TestInbox};
 
@@ -155,4 +159,17 @@ fn the_test_kit_of_a_child_takes_over_what_the_child_did_while_it_started() {
   kit.expect_effect(&Effect::Spawned(Spawned::new(grandchild, "grandchild")));
   assert_eq!(kit.self_inbox().receive_all(), vec!["to myself".to_owned()]);
   assert_eq!(kit.context_mut().dead_letters().receive_all(), vec!["lost".to_owned()]);
+}
+
+// Behavior.interpretSignal (Behavior.scala:309-311) runs the stop callback of a
+// stopped behavior when it interprets PostStop.
+#[test]
+fn post_stop_signal_runs_the_stop_callback() {
+  let calls = Arc::new(AtomicUsize::new(0));
+  let counter = Arc::clone(&calls);
+  let mut kit = BehaviorTestKit::new(Behaviors::stopped_with_post_stop::<String, _>(move || {
+    counter.fetch_add(1, Ordering::SeqCst);
+  }));
+  kit.signal(&Signal::PostStop);
+  assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
