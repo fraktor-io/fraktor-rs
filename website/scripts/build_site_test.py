@@ -32,6 +32,12 @@ extra_javascript = ["assets/lang-switch.js"]
 
 nav = [
   {{ "Home" = "index.md" }},
+  {{ "Common" = [
+    {{ "Overview" = "common/overview.md" }},
+    {{ "Architecture" = "common/architecture.md" }},
+    {{ "Pekko Differences" = "common/pekko-differences.md" }},
+    {{ "Glossary" = "common/glossary.md" }},
+  ] }},
 ]
 
 [project.theme]
@@ -264,8 +270,38 @@ class LocaleConfigTests(unittest.TestCase):
         parsed = tomllib.loads(rendered)
         self.assertEqual(parsed["project"]["site_url"], "https://docs.fraktor.io/ja/")
         self.assertEqual(parsed["project"]["theme"]["language"], "ja")
-        self.assertEqual(parsed["project"]["nav"], [{"ホーム": "index.md"}])
+        self.assertEqual(
+            parsed["project"]["nav"],
+            [
+                {"ホーム": "index.md"},
+                {
+                    "共通": [
+                        {"概要": "common/overview.md"},
+                        {"アーキテクチャ": "common/architecture.md"},
+                        {"Pekko との違い": "common/pekko-differences.md"},
+                        {"用語集": "common/glossary.md"},
+                    ]
+                },
+            ],
+        )
         self.assertEqual(parsed["project"]["copyright"], EXPECTED_COPYRIGHT)
+
+    def test_render_locale_config_translates_every_label_of_the_site_nav(self) -> None:
+        site_config = (Path(__file__).resolve().parent.parent / "zensical.toml").read_text(encoding="utf-8")
+        en_nav = tomllib.loads(site_config)["project"]["nav"]
+        ja_nav = tomllib.loads(build_site.render_locale_config(site_config, "ja"))["project"]["nav"]
+
+        def labels(nav: list[dict[str, object]]) -> list[str]:
+            found: list[str] = []
+            for entry in nav:
+                for label, target in entry.items():
+                    found.append(label)
+                    if isinstance(target, list):
+                        found.extend(labels(target))
+            return found
+
+        untranslated = set(labels(en_nav)) & set(labels(ja_nav))
+        self.assertEqual(untranslated, set())
 
     def test_render_locale_config_rejects_missing_wip_exclusion(self) -> None:
         bad_config = BASE_CONFIG.replace('exclude_docs = "wip/**"', 'exclude_docs = ""')
@@ -438,11 +474,8 @@ class WhitelistStagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             docs_src = root / "docs"
-            (docs_src / "wip").mkdir(parents=True)
-            (docs_src / "assets").mkdir(parents=True)
-            (docs_src / "index.md").write_text("# Home\n\nEnglish | [日本語](index.ja.md)\n", encoding="utf-8")
-            (docs_src / "index.ja.md").write_text("# ホーム\n\n[English](index.md) | 日本語\n", encoding="utf-8")
-            (docs_src / "assets" / "lang-switch.js").write_text("// ok\n", encoding="utf-8")
+            shutil.copytree(build_site.DEFAULT_DOCS_SRC, docs_src)
+            (docs_src / "wip").mkdir(parents=True, exist_ok=True)
             (docs_src / "wip" / "draft.md").write_text(f"# Draft\n\n{canary}\n", encoding="utf-8")
             (docs_src / "wip" / "draft.ja.md").write_text(f"# 下書き\n\n{canary}\n", encoding="utf-8")
             cfg = root / "zensical.toml"

@@ -1,53 +1,55 @@
-# #531 消去付き報告中の平均ゲージ取得
+# #531 Acquiring average gauges during report-and-clear
 
-対象は `fraktor-testkit` の `MetricsKit::report_and_clear_metrics` と `average_gauge`。同名・同型の通常取得は、出力中も既存の平均ゲージの状態を共有する。報告前に11、writer 実行中に再取得したゲージへ33を加えると、両ハンドルが22を読む。write または flush が失敗した後も、元のハンドル、再取得したハンドル、登録から参照する状態は共通である。 [#531](https://github.com/fraktor-io/fraktor-rs/issues/531)
+English | [日本語](./issue-531-reporting-average-gauge.ja.md)
 
-## #528 の33は明示消去後の再登録で保護する
+The scope is `MetricsKit::report_and_clear_metrics` and `average_gauge` in `fraktor-testkit`. A normal lookup with the same name and kind shares the existing average gauge state even while reporting is in progress. If 11 is added before reporting and 33 is added to the gauge re-acquired while the writer runs, both handles read 22. Even after a write or flush fails, the original handle, the re-acquired handle, and the registered entry share the same state. [#531](https://github.com/fraktor-io/fraktor-rs/issues/531)
 
-main `61bc2e613e695b7a2f718b51cfa9c33a59a9b34e` では、報告前に登録を `take_metrics` で持ち出す。空いたキーへの通常取得は新しいゲージを作るため、#528 の試験は33を残すことを確かめていた。通常取得を共有に変えると、再報告に出る値は22になる。別キーで報告前に登録されていたゲージと、報告中に新しく登録したゲージも失敗後に残る。 [#528 の試験](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs#L226)
+## Protecting #528's 33 via explicit clear and re-registration
 
-同名のゲージだけを置換する公開 API はない。既存の `clear_metrics()` で現在の登録を明示的に消去し、そのキーを取得し直すと、新しいゲージを登録できる。報告中にこの順で33を加えた後に出力が失敗した場合は、登録済みの33が復元より優先する。報告が持ち出した別キーは現行どおり復元される。新しい API は設けず、この経路を通常取得とは別の試験で固定する。
+On `main` `61bc2e613e695b7a2f718b51cfa9c33a59a9b34e`, the registry is taken out with `take_metrics` before reporting. Because a normal lookup on the vacated key creates a new gauge, the #528 test verified that 33 remained. Changing normal lookup to share state makes the re-reported value 22. Gauges registered under other keys before reporting and gauges newly registered during reporting also remain after a failure. [#528 test](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs#L226)
 
-## 出力・復元・ロックの境界
+There is no public API to replace only a single named gauge. Calling the existing `clear_metrics()` to explicitly clear current registrations and then acquiring that key again registers a new gauge. If 33 is added in that sequence during reporting and output fails, the newly registered 33 takes precedence over restoration. Other keys taken out by the report are restored as before. No new API is added, and this path is pinned in a test separate from normal lookup.
 
-- 出力するキーは報告開始時に選ぶ。`ConsoleReporter` は最初の write より前に値を読み取る。writer 中の追加登録や更新を最初の出力へ反映しない。成功時と flush 失敗時の出力には `same=11` が出る。
-- 成功時は最終 flush 後にレジストリのロック内で、その時点の登録全件を消去する。write や flush の途中で追加した別キーも消す。出力で失敗した場合は初回出力の境界を保ち、失敗後に再報告できるようにする。
-- レジストリのロックと writer の呼び出しを分離する。writer 稼働中も登録できる。出力ロックによる直列化は維持し、同じ kit から報告を再入させる契約は追加しない。
-- `ConsoleReporter` の失敗分類と呼び出し側での扱いは現行どおり。ファイルディスクリプタ取得の元のエラー、先に起きた write 失敗の優先、書式エラー時の復元、write・flush 失敗時の復元を既存の試験で検査する。 [報告コード](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs#L374) · [出力コード](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/src/metrics_kit/console_reporter.rs#L160)
+## Output, restoration, and lock boundaries
 
-## 登録を保持するだけでは現在の消去と複数報告に影響する
+- Keys to output are selected when reporting starts. `ConsoleReporter` reads values before the first write. Registrations or updates during writer execution are not reflected in the first output. Both successful output and output before a flush failure print `same=11`.
+- On success, after the final flush, all current registrations at that moment are cleared under the registry lock. Other keys added during write or flush are cleared as well. On output failure, the initial output boundary is preserved so the metrics can be reported again afterward.
+- The registry lock and writer invocation stay separate. Registrations can proceed while the writer is running. Serialization via the output lock is preserved, and no contract is added for re-entrant reporting from the same kit.
+- Failure classification in `ConsoleReporter` and caller handling stay unchanged. Existing tests verify the original file-descriptor acquisition error, priority of an earlier write failure, restoration on formatting error, and restoration on write or flush failure. [Reporting code](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs#L374) · [Output code](https://github.com/fraktor-io/fraktor-rs/blob/61bc2e613e695b7a2f718b51cfa9c33a59a9b34e/crates/fraktor-testkit/src/metrics_kit/console_reporter.rs#L160)
 
-| 順序 | 現行と維持する境界 |
+## Simply keeping registrations affects clearing and concurrent reports
+
+| Sequence | Current behavior and boundary to preserve |
 |---|---|
-| A が報告用の登録を持ち出す。writer 中に明示消去し、同名を取り直す。A が失敗する | 明示消去後の取得は新しいゲージを作る。A の復元は新しいゲージを優先し、未再登録のキーを戻す。明示消去だけで A の復元は取り消されない。 |
-| A が出力している間に B が通常報告または定期報告のスナップショットを取る | B の出力対象はその時点の登録。A の持ち出し分は B の出力対象へ再び入らない。 |
-| A が出力している間に B も消去付き報告を始める | B はその時点の登録を別に持ち出し、出力ロックを待つ。A の成功消去後も、B は出力用・復元用のデータを保持する。B が失敗すれば、復元時点で登録済みのキーを優先して残りを `or_insert` で戻す。 |
+| A takes out registrations for reporting. While the writer runs, an explicit clear occurs and the same name is acquired again. A fails | Acquisition after explicit clear creates a new gauge. A's restoration prefers the new gauge and restores keys that were not re-registered. Explicit clear alone does not cancel A's restoration. |
+| While A is writing output, B takes a snapshot for normal or scheduled reporting | B outputs only the current registrations at that time. Entries taken out by A do not re-enter B's output. |
+| While A is writing output, B also starts report-and-clear | B takes out the current registrations separately and waits for the output lock. Even after A's successful clear, B retains its own data for output and restoration. If B fails, it prefers keys already registered at restoration time and puts the rest back with `or_insert`. |
 
-持ち出しをレジストリの複製に置き換える案では、B が A と同じキーを出力し得る。また、明示消去後に A が失敗した場合、復元を省いた実装では持ち出していたキーに相当するデータが戻らない。逆に、すべての報告の開始を出力ロックへ移す案では、B がスナップショットを取る時点が変わる。両案とも取得操作以外に観測可能な影響がある。
+Replacing take-out with cloning the registry would allow B to output the same keys as A. In addition, if an implementation omitted restoration when A failed after an explicit clear, data corresponding to the taken-out keys would not return. Moving the start of all reports under the output lock instead would change when B takes its snapshot. Both alternatives have observable effects outside gauge acquisition.
 
-## 影響を絞る候補は報告中の取得経路に限る
+## Narrowing the impact to the in-flight acquisition path
 
-候補は、現在の持ち出しと復元を残し、持ち出したゲージへの参照を `average_gauge` の取得に限って使う方法である。実装を進める場合の上限は `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs` の内部状態と、取得・持ち出し・復元・消去の処理。レポーター、ゲージ型、公開 API、ロック順を変更する理由はない。
+The candidate approach keeps the current take-out and restoration flow, and uses references to taken-out gauges only for `average_gauge` lookups. Implementation changes stay within the internal state and acquisition, take-out, restoration, and clear routines in `crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs`. There is no reason to change the reporter, gauge types, public API, or lock ordering.
 
-1. **持ち出しと公開。** 現在の登録を持ち出す処理と、取得候補の公開を同じレジストリロックで行う。候補は報告ごとに識別し、出力ロックの待機中から有効とする。通常・定期報告と `registered_metrics()` は現在登録だけを参照する。出力対象のキーは持ち出し時に決まり、値は出力ロック取得後、最初の write より前に読み取る。
-2. **取得。** `average_gauge` は現在登録を優先する。現在登録が同型ならそのハンドル、異型なら従来の `KindConflict` を返す。未登録なら、同じキーを含む最新の有効候補を調べる。平均ゲージなら現在登録へ挿入せずハンドルを返す。候補が異型なら、そこで検索を終えて新しい平均ゲージを登録する。より古い報告に同名の平均ゲージがあっても参照しない。ほかの登録 API は現在登録だけを参照する。
-3. **成功または明示消去。** 成功の確定または `clear_metrics()` のレジストリロック取得を境界として、現在登録とその時点までに公開済みの全候補を同時に消す。後続報告 B は、先行 A の出力ロック解放から成功消去までに writer に入り得る。B が待機中でも出力中でも、公開済みなら同じ処理で無効化する。B が所有する出力用・復元用のデータは保持する。B の出力開始時には候補を再公開しない。
-4. **失敗または unwind。** 報告が失敗したときは、元のデータを `or_insert` で復元し、当該報告の候補だけを同じレジストリロック内で除去する。先行報告 A の失敗で後続 B の候補は消えない。writer がパニックして unwind する場合は当該候補だけを除去し、持ち出した登録は現行どおり復元しない。出力ロックが poison され、待機中だった別の報告がロック取得時に unwind する場合も、その報告自身の候補だけを除去する。
+1. **Take-out and publication.** Taking out the current registrations and publishing lookup candidates happen under the same registry lock. Candidates are identified per report and become active while waiting for the output lock. Normal reporting, scheduled reporting, and `registered_metrics()` read only the current registrations. Output keys are fixed at take-out, and values are read after acquiring the output lock and before the first write.
+2. **Acquisition.** `average_gauge` checks current registrations first. If a current entry has the same kind, it returns that handle; if it has a different kind, it returns `KindConflict` as before. If unregistered, it inspects the newest active candidate containing that key. If it is an average gauge, it returns that handle without inserting it into current registrations. If the candidate has a different kind, search stops there and a new average gauge is registered; older reports with an average gauge of the same name are not consulted. Other registration APIs read only current registrations.
+3. **Success or explicit clear.** Acquiring the registry lock to finalize success or execute `clear_metrics()` clears both current registrations and all candidates published up to that point together. A subsequent report B may enter its writer between A releasing the output lock and A executing its success clear. Whether B is waiting or writing, its published candidate is invalidated by the same step. B keeps the output and restoration data it owns and does not republish its candidate when starting output.
+4. **Failure or unwind.** When a report fails, it restores its original data with `or_insert` and removes only its own candidate under the same registry lock. Failure of an earlier report A does not remove a later report B's candidate. If a writer panics and unwinds, only that report's candidate is removed, and its taken-out registrations are not restored, matching current behavior. If the output lock is poisoned and another waiting report unwinds while acquiring the lock, only that report's own candidate is removed.
 
-変更先は1ファイルに収まる見込みだが、単純な複製への置き換えで済む差分ではない。この候補は、重なった報告の参照の有効期間と消去・復元の順序を追加で持つ。製品の差分量や重なった場合の挙動は独立照合で判断する。
+Although the change fits in one file, it is not a simple replacement with cloning. This candidate adds lifetime tracking for overlapping report references and ordering between clear and restoration. Production diff size and overlapping-report behavior will be evaluated during independent verification.
 
-## 固定する試験
+## Tests to lock in
 
-| 条件 | 観測する結果 |
+| Condition | Observed result |
 |---|---|
-| 最初の write 中、同名・同型の通常取得 | 11と33を加えた状態を共有し、両ハンドルで22。正常・write 失敗・flush 失敗の各ケースで検査する。 |
-| 正常または flush 失敗 | 初回の出力全体が writer 開始前の見本とバイト単位で一致する。最初の write 失敗では0バイトで flush に達しない。 |
-| write／flush が失敗して復帰 | 両ハンドルと登録の `same=22`。再報告にも22が出る。別キー `old-only=22` と `late=44` も残る。さらに元のハンドルへの更新を、再取得したハンドルと登録が共有する。 |
-| 正常に復帰 | 登録は空。次の報告も計測を出さない。既存試験で flush 中の別キー追加も検査する。 |
-| 明示消去後の再登録と失敗 | 新しい33を残し、未再登録の持ち出し分を復元する。write、flush、書式、取得の各失敗を既存の経路で検査する。 |
-| 対照 | 別名は独立し、報告外の同名は共有する。writer が待っている間に別スレッドの登録を完了させる。 |
-| 先行成功と後続失敗 | 先行と後続の候補が待機中に取得できる。先行成功後は新規取得になる。後続は持ち出したキーと値を出力し、失敗後は未再登録分を復元する。再登録した値は優先する。 |
-| 先行失敗と後続出力 | 先行分を復元しても後続の候補から同じゲージを取得できる。先行のキーは後続の出力に混ざらない。 |
-| 報告が重なった状態で明示消去 | 公開済みの両候補が取得対象から外れる。各報告が失敗した場合は、保持しているデータをそれぞれ復元する。 |
-| 最新の有効候補が異型 | 現在登録の異型は従来どおり競合を返す。両報告が持ち出した後、古い平均ゲージへ遡らず新しいゲージを登録する。 |
-| writer のパニックと出力ロックの poison | 先行は writer で unwind し、後続は出力ロック取得で unwind する。両報告の候補は残らず、元のキーを新規登録できる。 |
+| Normal same-name, same-kind lookup during first write | State with 11 and 33 added is shared, and both handles read 22. Verified for success, write failure, and flush failure. |
+| Success or flush failure | Entire initial output matches the pre-writer sample byte for byte. First-write failure writes 0 bytes and does not reach flush. |
+| Return after write or flush failure | Both handles and the registered entry read `same=22`, and a subsequent report prints 22. Separate keys `old-only=22` and `late=44` remain. Further updates on the original handle are shared with the re-acquired handle and the registered entry. |
+| Return after success | Registrations are empty, and the next report emits no metrics. Existing tests also cover adding another key during flush. |
+| Re-registration after explicit clear, followed by failure | The new 33 remains, and taken-out keys that were not re-registered are restored. Write, flush, formatting, and acquisition failures are verified on existing paths. |
+| Controls | Distinct names stay independent, and same-name lookups outside reporting share state. Registration from another thread completes while the writer waits. |
+| Earlier report succeeds and later report fails | Both earlier and later candidates can be acquired while waiting. After the earlier report succeeds, acquisition creates a new gauge. The later report outputs its taken-out keys and values, restores un-re-registered entries on failure, and preserves re-registered values. |
+| Earlier report fails and later report outputs | Even after the earlier report restores its entries, the same gauge can be acquired from the later candidate. Earlier keys do not mix into the later output. |
+| Explicit clear with overlapping reports | Both published candidates are removed from lookup. If each report fails, each restores the data it holds. |
+| Newest active candidate has a different kind | A different kind in current registrations returns a conflict as before. After both reports take out entries, a new gauge is registered instead of falling back to an older average gauge. |
+| Writer panic and output lock poison | The earlier report unwinds in the writer, and the later report unwinds when acquiring the output lock. Neither report leaves a candidate behind, and the original key can be newly registered. |

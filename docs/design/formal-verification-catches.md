@@ -66,7 +66,7 @@
 uv run python3 scripts/formal_verification_catches.py check
 ```
 
-`scripts/select_fast_gates.py` の `PYTHON_TESTS` に登録された `scripts/formal_verification_catches_test.py` が `scripts/check_fast_gates.sh` の `python` ゲートから自動実行され、実データ全件に対する `check`・集計・負例検証を検査する。
+`scripts/formal_verification_catches_test.py` は追跡中の `*_test.py` として `scripts/select_fast_gates.py` が自動で見つけ、`scripts/check_fast_gates.sh` の `python` ゲートから実行される。実データ全件に対する `check`・集計・負例検証を検査する。
 
 ### 3.2 `N/M` 集計（定期報告・PR 添付用）
 
