@@ -133,6 +133,11 @@ fn main() {
 
 The bundle `fraktor-actor` enables the `std` feature by default and also offers `tokio`. Convenience re-exports for users will be settled before the first release, so import types from their defining crates as shown above.
 
+### Migrating to the split actor kernel
+
+- If you match type names in logs or `Message::payload_type_name()`, update the prefix for kernel and ask types to `fraktor_actor_kernel::kernel::`. Public imports through `fraktor_actor` still work.
+- The `fraktor-actor` bundle registers the execution host for you. If you [provide your own host](website/docs/common/architecture.md) and enable `fraktor-actor-kernel/blocking-api`, implement `DeadlineTimer` and register the host once with `define_execution_host!(Host, deadlines)`. Without that feature, `define_execution_host!(Host)` still works.
+
 ## Documentation
 
 - See [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) for automatically generated notes on each version.

@@ -133,6 +133,11 @@ fn main() {
 
 バンドルの `fraktor-actor` は既定で `std` の feature を有効にしており、`tokio` も選べます。利用者向けの再エクスポートは最初のリリース前に整備する予定のため、現時点では上の例のように定義元の crate パスから import します。
 
+### アクターカーネル分割後の移行手順
+
+- ログや `Message::payload_type_name()` で型名を照合している場合は、カーネルと ask 関連の型名の接頭辞を `fraktor_actor_kernel::kernel::` に変更してください。`fraktor_actor` 経由の公開パスはそのまま使えます。
+- `fraktor-actor` は実行ホストを自動で登録します。[独自の実行ホストを使う](website/docs/common/architecture.ja.md)場合、`fraktor-actor-kernel/blocking-api` が有効なら、`DeadlineTimer` を実装し、`define_execution_host!(Host, deadlines)` で一度だけ登録してください。無効なら従来の `define_execution_host!(Host)` を使えます。
+
 ## ドキュメント
 
 - 各バージョンの変更点は [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) で自動生成されるリリースノートにまとめます。
