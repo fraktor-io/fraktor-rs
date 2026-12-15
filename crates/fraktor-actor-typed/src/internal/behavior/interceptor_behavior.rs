@@ -57,6 +57,16 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
     Self::new(self.interceptor.clone(), nested)
   }
 
+  fn view(&self) -> AnyBehaviorInterceptor<'_> {
+    AnyBehaviorInterceptor::new(
+      self.interceptor.as_ref(),
+      self.interceptor.supervisor_matcher(),
+      self.interceptor.transform_messages_info(),
+      self.interceptor.is_poison_pill_interceptor(),
+      self.interceptor.is_with_mdc_interceptor(),
+    )
+  }
+
   fn rewrap_boxed(&self, nested: &Behavior<I>) -> Box<dyn Any + Send> {
     Box::new(Behavior::intercepted(Arc::new(self.replace_nested(nested.clone()))))
   }
@@ -184,15 +194,16 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
   }
 
   fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
-    let view = AnyBehaviorInterceptor::new(
-      self.interceptor.as_ref(),
-      self.interceptor.supervisor_matcher(),
-      self.interceptor.transform_messages_info(),
-    );
-    if predicate(&view) {
-      return true;
+    predicate(&self.view()) || self.nested.exists_interceptor_in_stack(predicate)
+  }
+
+  fn without_interceptors(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> Option<Behavior<O>> {
+    let inner = self.nested.without_interceptors(predicate);
+    if predicate(&self.view()) {
+      let nested: Box<dyn Any> = Box::new(inner.unwrap_or_else(|| self.nested.clone()));
+      return nested.downcast::<Behavior<O>>().ok().map(|nested| *nested);
     }
-    self.nested.exists_interceptor_in_stack(predicate)
+    inner.map(|inner| Behavior::intercepted(Arc::new(self.replace_nested(inner))))
   }
 
   fn fmt_debug(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

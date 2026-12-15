@@ -175,7 +175,7 @@ workspace = true
 fraktor-actor = { path = "../fraktor-actor" }
 fraktor-actor-kernel = { path = "../fraktor-actor-kernel" }
 fraktor-actor-kernel-domain = { path = "../fraktor-actor-kernel-domain" }
-fraktor-actor-typed = { path = "../fraktor-actor-typed" }
+fraktor-actor-typed = { path = "../fraktor-actor-typed", features = ["blocking-api"] }
 fraktor-testkit = { path = "../fraktor-testkit" }
 regex-lite = "=0.1.9"
 

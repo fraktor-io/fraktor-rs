@@ -7698,10 +7698,10 @@ nodes:
     module: actor-typed-tests
     class: ActorSystemSpec
     test_cases_approx: 1
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典3件のうち L32（typed ActorSystem の settings.toString での username 伏せ字。ActorSystem::with_setup と settings、#1664）と L56（Scala の Using / Rust の Drop による自動終了）を typed_actor_system_spec.rs へ移植して通る。残る1件 L50（typed ActorSystem::close）は未移植のまま総数に含める。'
+    reason: 'All 3 cases (L32 settings.toString username redaction, L50 ActorSystem::close, L56 Drop auto-termination) pass in typed_actor_system_spec.rs (#425).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec']
     premise_flags: []
@@ -7710,13 +7710,18 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/typed_actor_system_spec.rs
+    tests_not_counted:
+    - test: close_method_awaits_the_stop_of_actors_on_a_pinned_dispatcher
+      kind: auxiliary
+      reason: 'Regression test that ActorSystem::close returns after children on a pinned dispatcher have stopped (#425).'
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorSystemSpec.scala
   name: actor-typed-tests:ActorSystemSpec
   kind: test
@@ -8981,7 +8986,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: '原典18件のうち Protocol transformer interceptor の2件（combine with another interceptor・combine with transformMessages）を #1822 で intercept_spec.rs へ移植済み。残りの同型 interceptor・MDC・PoisonPillInterceptor ケースは後続で移植する。'
+    reason: '6 of the 18 cases pass in intercept_spec.rs: the 2 Protocol transformer interceptor cases ported in #1822 and L306 (signal based PoisonPill), L400 (intercept PostStop), L493 (combine with MDC) and L513 (combine with PoisonPillInterceptor) (#425). The other 12 follow in #522.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'await-assert', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -8990,12 +8995,16 @@ nodes:
     coverage: approx
   cases:
     total: 18
-    ported: 2
-    passing: 2
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/intercept_spec.rs
+    tests_not_counted:
+    - test: with_mdc_clears_the_message_mdc_when_the_behavior_panics
+      kind: auxiliary
+      reason: 'Regression test that Behaviors::with_mdc clears the per-message MDC when the behavior panics, as the original clears it in a finally (#425).'
   goal: null
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/InterceptTest.java
   name: actor-typed-tests:InterceptTest
