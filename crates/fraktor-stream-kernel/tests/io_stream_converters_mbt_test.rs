@@ -21,8 +21,8 @@ extern crate fraktor_actor;
 use std::{
   collections::BTreeMap,
   sync::{
-    Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
   },
 };
 
@@ -40,7 +40,7 @@ use serde::Deserialize;
 
 #[derive(Default, Clone)]
 struct Reader {
-  fail:   Arc<AtomicBool>,
+  fail: Arc<AtomicBool>,
   closes: Arc<AtomicUsize>,
 }
 
@@ -97,12 +97,12 @@ fn start(stages: Vec<StageLogic>) -> GraphInterpreter {
 }
 
 struct Streams {
-  input:         GraphInterpreter,
-  output:        GraphInterpreter,
-  reader:        Reader,
+  input: GraphInterpreter,
+  output: GraphInterpreter,
+  reader: Reader,
   writer_closes: Arc<AtomicUsize>,
-  read_result:   IoResultFuture,
-  write_result:  IoResultFuture,
+  read_result: IoResultFuture,
+  write_result: IoResultFuture,
 }
 
 impl Streams {
@@ -159,14 +159,14 @@ impl Streams {
     let input = outcome(&self.read_result);
     let output = outcome(&self.write_result);
     State {
-      iss_closes:          self.reader.closes.load(Ordering::SeqCst),
-      iss_mat:             input,
+      iss_closes: self.reader.closes.load(Ordering::SeqCst),
+      iss_mat: input,
       iss_mat_completions: previous.iss_mat_completions + usize::from(input != 0 && previous.iss_mat != input),
-      iss_stopped:         self.input.stage(0).is_finalized(),
-      oss_closes:          self.writer_closes.load(Ordering::SeqCst),
-      oss_mat:             output,
+      iss_stopped: self.input.stage(0).is_finalized(),
+      oss_closes: self.writer_closes.load(Ordering::SeqCst),
+      oss_mat: output,
       oss_mat_completions: previous.oss_mat_completions + usize::from(output != 0 && previous.oss_mat != output),
-      oss_stopped:         self.output.stage(1).is_finalized(),
+      oss_stopped: self.output.stage(1).is_finalized(),
     }
   }
 }
@@ -182,27 +182,27 @@ fn outcome(result: &IoResultFuture) -> u8 {
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct State {
-  iss_closes:          usize,
-  iss_mat:             u8,
+  iss_closes: usize,
+  iss_mat: u8,
   iss_mat_completions: usize,
-  iss_stopped:         bool,
-  oss_closes:          usize,
-  oss_mat:             u8,
+  iss_stopped: bool,
+  oss_closes: usize,
+  oss_mat: u8,
   oss_mat_completions: usize,
-  oss_stopped:         bool,
+  oss_stopped: bool,
 }
 
 #[derive(Deserialize)]
 struct Step {
   action: String,
-  st:     State,
+  st: State,
 }
 
 #[derive(Debug)]
 struct Divergence {
-  action:   String,
+  action: String,
   expected: State,
-  actual:   State,
+  actual: State,
 }
 
 fn replay(json: &str, count: usize) -> Result<(), Divergence> {
