@@ -25,7 +25,11 @@ BLOCK_HEAD = re.compile(
     r"(?:async\s+(?:move\s+)?|extern\s*|[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
 )
 LET_HEAD = re.compile(r"let\b")
-BLOCK_CONTINUES = re.compile(r"\s*(?:(?:else|in|as)\b|[{=!<>&|+\-*/%.?^])")
+PATTERN_GATE = re.compile(r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(for)\b|(?:if|while)\s+(let)\b)")
+ELSE_NEXT = re.compile(r"\s*else\b")
+WORD = re.compile(r"\w+")
+GROUP_PAIRS = {"(": "()", "[": "[]", "{": "{}"}
+EXPRESSION_KEYWORDS = frozenset({"if", "match", "while", "in", "let", "return"})
 
 
 def matching_brace(text: str, open_pos: int, pair: str = "{}") -> int:
@@ -224,28 +228,53 @@ def _skip_outer_attributes(masked: str, pos: int) -> int:
     return pos
 
 
+def _is_assignment(masked: str, index: int) -> bool:
+    return masked[index] == "=" and masked[index + 1 : index + 2] not in ("=", ">") and masked[index - 1] not in "=!<>"
+
+
 def _attributed_end(masked: str, attr_end: int) -> int:
-    """Return the exclusive end of the item, statement, or block an outer attribute ending at `attr_end` applies to."""
+    """Return the exclusive end of the item, statement, or block an outer attribute ending at `attr_end` applies to.
+
+    A depth-0 brace group is the body only outside generics, past a `for .. in` / `if let .. =` pattern, and not in
+    expression position (after a keyword such as `if` or `match`, or an operator), so condition, scrutinee, pattern,
+    and const-generic braces stay in the header. A match arm ends at the block after `=>`.
+    """
     start = _skip_outer_attributes(masked, attr_end)
     block_like = BLOCK_HEAD.match(masked, start) is not None
     comma_ends = not block_like and not LET_HEAD.match(masked, start)
-    depth = generics = 0
-    for index in range(start, len(masked)):
+    gate_match = PATTERN_GATE.match(masked, start) if block_like else None
+    gate = None if gate_match is None else ("in" if gate_match.group(1) else "=")
+    generics, expression, arrow, index = 0, False, False, start
+    while index < len(masked):
         char, previous = masked[index], masked[index - 1]
-        if char == "<" and (previous.isalnum() or previous in "_:"):
-            generics += 1
-        elif char == ">" and generics and previous not in "-=":
-            generics -= 1
-        elif char in "([{":
-            depth += 1
+        after_arrow, arrow = arrow, False
+        if char.isspace():
+            arrow = after_arrow
+        elif word := WORD.match(masked, index):
+            gate = None if word.group() == gate == "in" else gate
+            expression, index = word.group() in EXPRESSION_KEYWORDS, word.end()
+            continue
         elif char in ")]}":
-            if depth == 0:
-                return index
-            depth -= 1
-            if depth == 0 and char == "}" and block_like and not BLOCK_CONTINUES.match(masked, index + 1):
-                return index + 1
-        elif depth == 0 and (char == ";" or (char == "," and comma_ends and not generics)):
+            return index
+        elif char == ";" or (char == "," and comma_ends and not generics):
             return index + 1
+        elif char in "([" or (char == "{" and not after_arrow and (generics or gate or expression or not block_like)):
+            index, expression = matching_brace(masked, index, GROUP_PAIRS[char]), False
+        elif char == "{":
+            close = matching_brace(masked, index)
+            if not (block_like and ELSE_NEXT.match(masked, close + 1)):
+                return close + 1
+            index, expression = close, False
+        elif char == "<" and (previous.isalnum() or previous in "_:"):
+            generics += 1
+        elif char == ">" and previous not in "-=" and generics:
+            generics, expression = generics - 1, False
+        elif char == "=" and masked.startswith("=>", index) and not block_like:
+            arrow, index = True, index + 1
+        elif char not in ":'":
+            gate = None if gate == "=" and _is_assignment(masked, index) else gate
+            expression = char != "?" and not (char == "!" and previous.isalnum())
+        index += 1
     return len(masked)
 
 

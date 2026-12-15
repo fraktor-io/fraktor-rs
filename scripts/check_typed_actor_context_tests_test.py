@@ -731,6 +731,13 @@ fn non_actor_test_kit_test() {
                 "#[cfg({flag})]\n    'outer: loop {{\n      let _ = ctx.spawn();\n      break 'outer;\n    }}"
             ),
             "labeled_block": "#[cfg({flag})]\n    'done: {{\n      let _ = ctx.spawn();\n    }}",
+            "const_generic_signature": (
+                "#[cfg({flag})]\n    fn local() -> W<{{ N + 1 }}> {{\n      let _ = ctx.spawn();\n    }}"
+            ),
+            "postfix_call_scrutinee": (
+                "#[cfg({flag})]\n    match {{ || () }}() {{\n"
+                "      _ => {{\n        let _ = ctx.spawn();\n      }}\n    }}"
+            ),
         }
         unrelated_macro = "#[cfg({flag})]\nmacro_rules! unused {{\n  () => {{}};\n}}\n\n"
         for flag, other, covered in (("any()", "not(any())", False), ("not(any())", "any()", True)):
@@ -745,6 +752,18 @@ fn non_actor_test_kit_test() {
                     if not covered:
                         self.assertIn("ActorContext::spawn", stderr)
                         self.assertNotIn("ActorContext::self_ref", stderr)
+
+    def test_enabled_code_after_cfg_disabled_block_still_counts(self) -> None:
+        bodies = {
+            "match_arm_block_without_comma": (
+                "match v {\n      #[cfg(any())]\n      0 => {}\n"
+                "      _ => {\n        let _ = ctx.spawn();\n      }\n    }"
+            ),
+            "block_statement_after_if": "#[cfg(any())]\n    if true {}\n    {\n      let _ = ctx.spawn();\n    }",
+        }
+        for name, body in bodies.items():
+            with self.subTest(case=name):
+                self.assert_files_cover({"integration.rs": SPAWN_ONLY_IN_BODY_TEST.replace("BODY", body)}, covered=True)
 
 
 if __name__ == "__main__":
