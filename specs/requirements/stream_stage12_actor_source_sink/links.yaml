@@ -28,6 +28,7 @@ scenarios:
     - sourceBufferWithinBound
     - sourceBackpressureOverflowRejected
     - sourceTerminalStopsActorAndClearsBuf
+    - sourceBridgeTracksBackpressureSource
     quint_actions:
     - sourceCreateOrReject
     - sourceEnqueueBuffered
@@ -54,6 +55,7 @@ scenarios:
     - actorSinkBufferedElementDefersCompletionTest
     - actorSinkBackpressureProtocolTest
     - actorSinkTargetTerminationTest
+    - actorSinkFailStopsBridgeTest
     quint_invariants:
     - sinkInitPrecedesElements
     - sinkNoCompleteWithPendingElement
@@ -61,6 +63,7 @@ scenarios:
     - sinkTerminalMessageAtMostOnce
     - sinkDeadTargetCancelsStream
     - noReentrantDoubleSend
+    - sinkBridgeStopsOnStreamEnd
     quint_actions:
     - sinkSendElementNoBackpressure
     - sinkSendInit
@@ -116,6 +119,20 @@ negative_control_runs:
     - EARS-TAS-005
     breaks:
     - noReentrantDoubleSend
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSinkLeakBridgeAfterCompleteTest:
+    ears_ids:
+    - EARS-TAS-003
+    breaks:
+    - sinkBridgeStopsOnStreamEnd
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSourceLeakBridgeAfterCancelTest:
+    ears_ids:
+    - EARS-TAS-001
+    breaks:
+    - sourceBridgeTracksBackpressureSource
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
 source_cases:

@@ -54,13 +54,13 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
         ErasedContextView::<T>::with_nested(erased, self.nested, self.rewrap, TypeId::of::<O>() != TypeId::of::<T>());
-      return self.nested.interpret_message(&mut view, message);
+      return Ok(self.nested.interpret_message(&mut view, message)?.into_behavior());
     }
     if TypeId::of::<O>() == TypeId::of::<T>() {
       let nested: Behavior<O> =
         *(Box::new(self.nested.clone()) as Box<dyn Any>).downcast::<Behavior<O>>().expect("O equals T");
       let message_o: O = *(Box::new(message) as Box<dyn Any>).downcast::<O>().expect("O equals T");
-      let next = nested.interpret_message(ctx, message_o)?;
+      let next = nested.interpret_message(ctx, message_o)?.into_behavior();
       return Ok(*(Box::new(next) as Box<dyn Any>).downcast::<Behavior<T>>().expect("O equals T"));
     }
     panic!("ActorContext must support erased context view for heterogeneous interception");

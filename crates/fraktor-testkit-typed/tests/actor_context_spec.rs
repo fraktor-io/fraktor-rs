@@ -37,7 +37,10 @@ use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, supervision::Ac
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ReceiveTarget, Signal, SupervisorStrategy},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, DeathPactException, PartialReceive, ReceiveTarget, Signal,
+    SupervisorStrategy,
+  },
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
@@ -50,7 +53,7 @@ fn an_actor_context_must_be_usable_from_behavior_interpret_message() {
   // The original only compiles this behavior and never runs it.
   fn behavior() -> Behavior<String> {
     Behaviors::try_receive(|ctx: &mut dyn ActorContext<String>, message: String| {
-      behavior().interpret_message(ctx, message)
+      behavior().interpret_message(ctx, message).map(PartialReceive::into_behavior)
     })
   }
   assert!(behavior().is_alive());
@@ -201,10 +204,10 @@ fn counting_behavior(decoration: Decoration, reply: ActorRef<usize>) -> Behavior
       | Command::Ping => {
         let next = counter.fetch_add(1, Ordering::SeqCst) + 1;
         reply.tell(next);
-        Ok(Some(Behaviors::same()))
+        Ok(PartialReceive::Handled(Behaviors::same()))
       },
       | Command::Fail => Err(ActorError::from(TestException::new("Boom"))),
-      | _ => Ok(None),
+      | other => Ok(PartialReceive::Unhandled(other)),
     })
   }))
 }
@@ -219,8 +222,10 @@ fn expect_child_made(probe: &TestProbe<Event>) -> ActorRef<Command> {
 
 /// A child that stops on `Stop`.
 fn stopping_child(decoration: Decoration) -> Behavior<Command> {
-  decoration
-    .decorate(Behaviors::receive_partial(|_, command| matches!(command, Command::Stop).then(Behaviors::stopped)))
+  decoration.decorate(Behaviors::receive_partial(|_, command| match command {
+    | Command::Stop => PartialReceive::Handled(Behaviors::stopped()),
+    | other => PartialReceive::Unhandled(other),
+  }))
 }
 
 // An ActorContext must "canonicalize behaviors" (ActorContextSpec.scala:100-134).
@@ -496,7 +501,7 @@ fn an_actor_context_must_not_stop_non_child_actor() {
     let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, command| match command {
       | Command::Ping => {
         reply.tell(Event::Pong);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
       | Command::StopRef(actor) => {
         let thrown = panic::catch_unwind(AssertUnwindSafe(|| {
@@ -505,9 +510,9 @@ fn an_actor_context_must_not_stop_non_child_actor() {
         }));
         assert!(thrown.is_err(), "stopping a non-child did not fail");
         reply.tell(Event::Missed);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })));
     actor.tell(Command::Ping);
     probe.expect_message(Event::Pong);
@@ -686,9 +691,9 @@ fn an_actor_context_must_return_the_right_context_info() {
       if message == "info" {
         let system = context.system();
         reply.tell((system.name().to_owned(), system.address().clone(), system.path().clone(), context.self_ref()));
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       } else {
-        None
+        PartialReceive::Unhandled(message)
       }
     })));
     actor.tell(String::from("info"));
@@ -738,9 +743,9 @@ fn an_actor_context_must_not_have_problems_stopping_already_stopped_child() {
       | Command::StopRef(actor) => {
         context.stop(&actor);
         reply.tell(Event::Pong);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })
   }));
   let child = expect_child_made(&probe);
@@ -761,14 +766,14 @@ fn an_actor_context_must_set_small_receive_timeout() {
     let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, command| match command {
       | Command::ReceiveTimeout => {
         reply.tell(Event::GotReceiveTimeout);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
       | Command::SetTimeout(duration) => {
         context.set_receive_timeout(duration, Command::ReceiveTimeout);
         reply.tell(Event::TimeoutSet);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })));
     actor.tell(Command::SetTimeout(timeout));
     probe.expect_message(Event::TimeoutSet);
@@ -805,7 +810,7 @@ fn an_actor_context_must_set_large_receive_timeout() {
           reply.tell(String::from("timeout set"));
         },
       }
-      Some(Behaviors::same())
+      PartialReceive::Handled(Behaviors::same())
     })));
     actor.tell(String::from("1 minute"));
     probe.expect_message(String::from("timeout set"));
@@ -827,9 +832,9 @@ fn an_actor_context_must_schedule_a_message() {
     let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, command| match command {
       | Command::Ping => {
         let _cancellable = context.schedule_once(delay, &reply, Event::Pong);
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       },
-      | _ => None,
+      | other => PartialReceive::Unhandled(other),
     })));
     actor.tell(Command::Ping);
     probe.expect_message(Event::Pong);
@@ -848,10 +853,10 @@ fn an_actor_context_must_create_a_named_adapter() {
     let actor = kit.spawn(decoration.decorate(Behaviors::receive_partial(move |context, message: String| {
       if message == "message" {
         messages_ref.tell((context.self_ref(), "received message".to_owned()));
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       } else {
         probe_ref.tell(context.spawn_message_adapter_named(|s: String| s, &message));
-        Some(Behaviors::same())
+        PartialReceive::Handled(Behaviors::same())
       }
     })));
     let adapter_name = "hello";

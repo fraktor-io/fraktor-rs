@@ -19,7 +19,7 @@ use std::io::{self, Write};
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, PartialReceive},
   stash::StashBuffer,
 };
 use fraktor_examples::run_example;
@@ -57,10 +57,12 @@ fn active(buffer: StashBuffer<Command>, state: String, events: ActorRef<String>)
   Behaviors::receive_message_partial(move |message| match message {
     | Command::Get(reply_to) => {
       reply_to.tell(state.clone());
-      Some(Behaviors::same())
+      PartialReceive::Handled(Behaviors::same())
     },
-    | Command::Save { value, reply_to } => Some(saving(buffer.clone(), value, reply_to, events.clone())),
-    | Command::InitialState(_) | Command::SaveSuccess => None,
+    | Command::Save { value, reply_to } => {
+      PartialReceive::Handled(saving(buffer.clone(), value, reply_to, events.clone()))
+    },
+    | other @ (Command::InitialState(_) | Command::SaveSuccess) => PartialReceive::Unhandled(other),
   })
 }
 

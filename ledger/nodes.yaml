@@ -9685,6 +9685,13 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/receive_partial_spec.rs
+    tests_not_counted:
+    - test: an_unhandled_message_event_must_carry_the_message_each_declining_behavior_leaves
+      kind: auxiliary
+      reason: "Added in #400: Behaviors::empty and the four receive_partial constructors publish the very message they give back in UnhandledMessage, and nothing for a handled one. Not an upstream case."
+    - test: a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back
+      kind: auxiliary
+      reason: "Added in #400: BehaviorTestKit sees the unhandled behavior when each of the five gives a message back through Behavior::interpret_message. Not an upstream case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/receptionist/ReceptionistApiSpec.scala
@@ -38641,6 +38648,9 @@ nodes:
     - test: actor_sink_with_backpressure_delivers_message_typed_protocol
       kind: auxiliary
       reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+    - test: actor_sink_delivery_actor_stops_under_bounded_default_mailbox
+      kind: auxiliary
+      reason: "Auxiliary test added in #384: the internal TypedDeliveryActor bridge pins an unbounded FIFO mailbox so PoisonPill is never rejected by a bounded default mailbox on stream shutdown. Not an upstream case (Pekko needs no bridge)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest

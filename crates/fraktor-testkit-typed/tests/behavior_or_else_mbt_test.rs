@@ -29,7 +29,10 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, ReceiveTarget, Signal, SignalTarget},
+  behavior::{
+    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,
+    SignalTarget,
+  },
   context::ActorContext,
 };
 use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, TestInbox};
@@ -134,7 +137,7 @@ impl BehaviorInterceptor<Ping> for OrElseInterceptor {
   ) -> Result<Behavior<Ping>, ActorError> {
     let mut index = 0;
     while let Some(handler) = self.handler(index) {
-      let next = handler.interpret_message(ctx, message.clone())?;
+      let next = handler.interpret_message(ctx, message.clone())?.into_behavior();
       if next.is_unhandled() {
         index += 1;
       } else if !next.is_alive() {
@@ -173,14 +176,14 @@ fn handler1(count: i32, probes: Arc<ProbeCounters>) -> Behavior<Ping> {
       probes.last_matched.store(1, Ordering::SeqCst);
       probes.last_invoked.fetch_add(1, Ordering::SeqCst);
       reply_to.tell(Pong(next_count));
-      Some(handler1(next_count, Arc::clone(&probes)))
+      PartialReceive::Handled(handler1(next_count, Arc::clone(&probes)))
     },
     | Ping::Stop1 => {
       probes.last_matched.store(1, Ordering::SeqCst);
       probes.last_invoked.fetch_add(1, Ordering::SeqCst);
-      Some(Behaviors::stopped())
+      PartialReceive::Handled(Behaviors::stopped())
     },
-    | _ => None,
+    | other => PartialReceive::Unhandled(other),
   })
 }
 
@@ -211,9 +214,9 @@ fn handler3(count: i32, probes: Arc<ProbeCounters>) -> Behavior<Ping> {
       probes.last_matched.store(3, Ordering::SeqCst);
       probes.last_invoked.fetch_add(1, Ordering::SeqCst);
       reply_to.tell(Pong(next_count));
-      Some(handler3(next_count, Arc::clone(&probes)))
+      PartialReceive::Handled(handler3(next_count, Arc::clone(&probes)))
     },
-    | _ => None,
+    | other => PartialReceive::Unhandled(other),
   })
 }
 
@@ -396,7 +399,7 @@ fn apply_message_step(
 ) {
   probes.reset_step();
   let expect_fallback = matches!(message, Ping::Other);
-  match behavior.interpret_message(ctx, message) {
+  match behavior.interpret_message(ctx, message).map(PartialReceive::into_behavior) {
     | Ok(next) => {
       if next.is_unhandled() {
         state.unhandled_count += 1;
