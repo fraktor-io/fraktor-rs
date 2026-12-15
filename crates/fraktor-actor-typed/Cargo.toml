@@ -23,7 +23,8 @@ workspace = true
 # that need a test kit live in fraktor-testkit-typed, so no dev-dependency
 # reaches back to a test kit, the bundle or an adaptor.
 [features]
-# `ActorSystem::close`, which blocks the caller until the system has ended.
+# Enables blocking close and standalone AskPattern. ActorContext::ask uses
+# kernel deadlines with this feature and the actor scheduler without it.
 blocking-api = ["fraktor-actor-kernel/blocking-api"]
 
 [dependencies]

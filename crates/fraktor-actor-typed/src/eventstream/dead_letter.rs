@@ -16,7 +16,8 @@
 
 //! A dead letter event carrying a typed or classic message.
 
-use core::fmt;
+use alloc::boxed::Box;
+use core::{any::Any, fmt};
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef, actor::DeadLetter as ClassicDeadLetter,
@@ -76,9 +77,16 @@ impl DeadLetter {
     if let Some(direct) = raw.downcast_ref::<T>() {
       return Some(f(direct));
     }
-    let carried = raw.downcast_ref::<CarriedMessage<T>>()?;
+    if let Some(carried) = raw.downcast_ref::<CarriedMessage<T>>() {
+      let lent = LentMessage::lend(carried);
+      return lent.message().map(f);
+    }
+    let carried = raw.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()?;
+    if !carried.carries::<T>() {
+      return None;
+    }
     let lent = LentMessage::lend(carried);
-    lent.message().map(f)
+    lent.message().and_then(|boxed| boxed.downcast_ref::<T>()).map(f)
   }
 }
 

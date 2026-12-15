@@ -8105,10 +8105,10 @@ nodes:
     module: actor-typed-tests
     class: AskSpec
     test_cases_approx: 12
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'Ported 11 of 12 cases using standalone AskPattern::ask and AskPattern::ask_with_status (Part of #427). Excluded 1 case ("provide a symbolic alias that works the same", AskSpec.scala:103-107) because ? is a reserved Try operator in Rust; covered by explicit AskPattern::ask test succeed_when_the_actor_is_alive.'
   needs:
     testkit: ['actor-test-kit', 'test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -8116,14 +8116,23 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
-    excluded: []
+    total: 12
+    ported: 11
+    passing: 11
+    excluded:
+    - name: "provide a symbolic alias that works the same"
+      reason: "Pekko v2.0.0 AskSpec.scala:103-107 tests Scala AskPattern.Askable.? symbolic alias (AskPattern.scala:85-87). In Rust, ? is a reserved Try operator and cannot be defined as an infix method on ActorRef<T>. Substitute test: succeed_when_the_actor_is_alive in crates/fraktor-testkit-typed/tests/ask_spec.rs."
+      approved_by: "owner (2026-12-15)"
+      approved_at: 2026-12-15
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/ask_spec.rs
+    tests_not_counted:
+    - test: zero_timeout_fails_at_once_but_still_sends_the_request_with_a_dead_letters_reply_to
+      kind: auxiliary
+      reason: "Added in #427. Pins AskPattern.askClassic (AskPattern.scala:152-158, 170-183): a zero timeout fails the ask at once yet still sends the request with the dead-letters reply-to. Not an upstream AskSpec case."
   goal: null
+  verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/BehaviorBuilderTest.java
   name: actor-typed-tests:BehaviorBuilderTest
   kind: test

@@ -2455,6 +2455,15 @@
     ],
     "scope": "IgnoreActorRef singleton identity, message discarding without dead letters, watch/unwatch no-op, ask timeout, and classic round-trip adaptation."
   },
+  "typed-ask-pattern": {
+    "mbt": [
+      "typed-ask-pattern"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_ask_pattern.qnt#invariant"
+    ],
+    "scope": "Standalone typed AskPattern (ask, ask_with_status, TypedAskFuture, TypedStatusAskFuture) request, reply, StatusReply error, timeout, future drop, terminated target, zero timeout, and late-reply dead-letter lifecycle."
+  },
   "typed-actor-ref-resolver": {
     "mbt": [
       "typed-context-delegate-resolver"
