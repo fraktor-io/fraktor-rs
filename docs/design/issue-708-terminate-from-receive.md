@@ -1,76 +1,77 @@
-# #708　受信の中から呼んだ ActorSystem::terminate を外側の run の終わりまで延ばす
+# #708: Defer `ActorSystem::terminate` called from `receive` until the outer run ends
 
-対象は #702 の HEAD `76dedd45`（枝 `j5ik2o/issue-392-std-reentry`）で、行番号はそこでのものである。原典は Apache Pekko v2.0.0（`9fbd2283`）。#702 は main に入った（`37a7d86d`）。#393 も main に入った（`d89b284f`）。実装は main `d89b284f` の上に載せ直した。ローカルの Rust ビルドを止めている間に書いたので、RED、実装、MBT は手元でコンパイルしておらず、検証は CI に任せる。
+English | [日本語](./issue-708-terminate-from-receive.ja.md)
 
-## 原典の振る舞い
+The inspected code is HEAD `76dedd45` of #702 (branch `j5ik2o/issue-392-std-reentry`), and line numbers below refer to that commit. Upstream is Apache Pekko v2.0.0 (`9fbd2283`). #702 merged into `main` (`37a7d86d`), and #393 also merged into `main` (`d89b284f`). The implementation was rebased onto `main` `d89b284f`. Because it was written while local Rust builds were paused, the RED test, implementation, and MBT were not compiled locally and verification is delegated to CI.
 
-- `ActorSystem.scala:1120-1135` の `terminate()` は、`terminating` を立てて `finalTerminate()` を呼び、`whenTerminated` を返す。協調停止を使う設定でも、最後は `finalTerminate()` に着く。
-- `ActorSystem.scala:1143-1148` の `finalTerminate()` は、dead letter のリスナーを止め、`guardian.stop()` を呼ぶだけである。`/user` の停止は、system message の `Terminate` として非同期に進む。
-- そのため、アクターの `receive` から `terminate()` を呼んでも、その受信は最後まで続く。そのアクターの `postStop` は、受信が戻ったあとに `Terminate` を処理するときに走る。`whenTerminated` は、`/user`、`/system`、root の順に止まり終えてから、一度だけ完了する（`ActorRefProvider.scala:464-468`）。
+## Upstream behavior
 
-## fraktor の今の振る舞い（#702 の HEAD）
+- `terminate()` (`ActorSystem.scala:1120-1135`) sets `terminating`, calls `finalTerminate()`, and returns `whenTerminated`. Even with coordinated shutdown enabled, it ends at `finalTerminate()`.
+- `finalTerminate()` (`ActorSystem.scala:1143-1148`) stops the dead-letter listener and calls `guardian.stop()`. Stopping `/user` proceeds asynchronously as a `Terminate` system message.
+- As a result, calling `terminate()` from an actor's `receive` lets that receive run to completion. That actor's `postStop` runs later when `Terminate` is processed after `receive` returns. `whenTerminated` completes once after `/user`, `/system`, and root finish stopping in order (`ActorRefProvider.scala:464-468`).
 
-1. `ActorSystem::terminate`（`actor_system_value.rs:848`）は `Executor::lend` で `terminate_system()` を呼ぶ。受信中のスレッドが同じ系の実行許可を持っていると、#688 の使い回しでこの呼び出しが通る（`Executor::lend`、`executor_value.rs:7859-7863`）。
-2. `terminate_system()`（`executor_value.rs:6321`）は、`in_run_depth` を見ずに、その場で系を最後まで止める。
-3. `drive_branch()`（`executor_value.rs:6481-6502`）は、受信中のアクターを止めきれない。そのアクターのセルは mailbox の外にあるからである。空回りが4回続くと抜ける。
-4. `stop_all()` が mailbox を閉じ、積まれた `Terminate` を捨てる。終了の future は受信の途中で完了する。
-5. 受信が戻ると、`release_cell()` がセルを落とすだけになる。そのアクターの `post_stop` は一度も走らない。
+## Current fraktor behavior (#702 HEAD)
 
-この経路に届くのは、利用者が `ActorSystem` を外部の mutex などで共有し、`WeakActorSystem` で系を駆動している場合である。main では同じ呼び出しが `already borrowed` で panic していたので、退行ではない。
+1. `ActorSystem::terminate` (`actor_system_value.rs:848`) calls `terminate_system()` via `Executor::lend`. When the receiving thread already holds the execution permit for the same system, permit reuse from #688 allows the call (`Executor::lend`, `executor_value.rs:7859-7863`).
+2. `terminate_system()` (`executor_value.rs:6321`) ignores `in_run_depth` and terminates the system immediately.
+3. `drive_branch()` (`executor_value.rs:6481-6502`) cannot stop the currently receiving actor because its cell is checked out of its mailbox. It exits after four idle iterations.
+4. `stop_all()` closes mailboxes and drops the queued `Terminate`. The termination future completes mid-receive.
+5. When `receive` returns, `release_cell()` only drops the cell. The actor's `post_stop` never runs.
 
-## 原因
+This path is reached when the caller shares `ActorSystem` behind an external mutex and drives the system through `WeakActorSystem`. On `main`, the same call panicked with `already borrowed`, so this is not a regression.
 
-明示の終了だけが、入れ子の run の中から呼ばれても延ばされない。系の中から決まる終了（`/user` が止まり終えたとき、`stop_user_guardian` の `reserve_termination`、`executor_value.rs:2961`）は、すでに予約として扱われている。予約は、最外の run の終わりの `settle_after_run`（`executor_value.rs:5962-5980`）か、次の呼び出しの入口（`with_permit`、`executor_value.rs:7889-7899`）で、`in_run_depth == 0` かつ待ちの仕事が無いときに消費される。明示の終了はこの仕組みを通らない。
+## Root cause
 
-## 最小の設計
+Explicit termination is not deferred when called from a nested run. Termination triggered from inside the system (when `/user` finishes stopping via `reserve_termination` in `stop_user_guardian`, `executor_value.rs:2961`) already uses a reservation. That reservation is consumed either in `settle_after_run` at the end of the outermost run (`executor_value.rs:5962-5980`) or at the next permit entry (`with_permit`, `executor_value.rs:7889-7899`) when `in_run_depth == 0` and no queued work remains. Explicit termination bypasses this mechanism.
 
-`terminate_system()` の入口で、次の順に判定する。
+## Minimal design
 
-1. 系がもう終わっていれば、何もしない（今と同じ）。
-2. `terminating_system` が立っていれば、何もしない（今と同じ。終了処理の中の `post_stop` から呼ばれた場合）。
-3. **新規。** `in_run_depth > 0` なら、`termination_reserved` を立てて戻る。`terminating_system` は立てない。
-4. それ以外は、今と同じく、その場で系を止める。
+Check the following conditions in order at the entry of `terminate_system()`:
 
-判定 3 は `inner` のロックの中で、判定 2 と同じ閉包で行う。これで次のようになる。
+1. If the system is already terminated, do nothing (unchanged).
+2. If `terminating_system` is set, do nothing (unchanged; covers calls from `post_stop` during shutdown).
+3. **New.** If `in_run_depth > 0`, set `termination_reserved` and return. Do not set `terminating_system`.
+4. Otherwise, terminate the system immediately as before.
 
-- `receive` から呼んだ `terminate()` は、予約だけして戻る。返す future は未完了のままである。
-- 受信が戻ってセルが mailbox に戻ったあと、最外の run の `settle_after_run` が予約を消費し、`in_run_depth == 0` で `terminate_system()` を呼ぶ。`drive_branch()` は呼んだアクターも普通に止めるので、`post_stop` が一度走る。そのあと future が一度だけ完了する。
-- 判定を `ActorSystem::terminate` ではなく `terminate_system()` に置くのは、ほかの入口（`settle_after_run`、`with_permit` の入口、#393 の巻き戻し後の終了）も同じ規則に従わせるためである。どの入口も `in_run_depth == 0` で呼ぶので、振る舞いは変わらない。
+Perform check 3 inside the `inner` lock in the same closure as check 2. This produces the following behavior:
 
-公開 API は変わらない。no_std の系では、受信の中からの再入がまだ拒まれる（#689）ので、この経路に届かない。
+- `terminate()` called from `receive` only reserves termination and returns a pending future.
+- After `receive` returns and the cell returns to its mailbox, `settle_after_run` on the outermost run consumes the reservation and calls `terminate_system()` with `in_run_depth == 0`. `drive_branch()` stops the calling actor normally, so `post_stop` runs once and the future completes once afterward.
+- Placing the check in `terminate_system()` instead of `ActorSystem::terminate` keeps all entry points (`settle_after_run`, `with_permit` entry, and post-unwind termination from #393) under one rule. All other entry points call it at `in_run_depth == 0`, so their behavior is unchanged.
 
-### 採らなかった案
+Public APIs do not change. On `no_std` systems, re-entry from inside `receive` is still rejected (#689), so this path is not reached.
 
-- **その場で `stop_user_guardian()` を呼ぶ案。** 原典の `guardian.stop()` に形は近い。ただ、`terminate_system()` がしている dead letter のリスナーの停止や、`/system` を先に止める順序（`TerminationOrder::SystemFirst`）を別に持つことになる。入口が2つに分かれるので、採らない。
-- **`ActorSystem::terminate` だけで深さを見る案。** 入口ごとに同じ判定を持つことになる。#393 の巻き戻し後の終了も `terminate_system()` を直接呼ぶので、採らない。
+### Rejected alternatives
 
-## 原典と残る差（確かめてから一覧に載せるか決める）
+- **Call `stop_user_guardian()` immediately.** Closer in shape to upstream `guardian.stop()`, but it would duplicate `terminate_system()` logic for stopping dead-letter listeners and `TerminationOrder::SystemFirst`. Rejected to avoid two entry paths.
+- **Check depth only in `ActorSystem::terminate`.** Every entry point would need its own check, and post-unwind termination from #393 calls `terminate_system()` directly. Rejected.
 
-予約は、待ちの仕事（`manual`）が空になるまで消費されない。原典では、`/user` の停止は system message として普通のメッセージより先に処理される（`dispatch/Mailbox.scala:265`、`287-290`）ので、各アクターが処理する残りのメッセージは fraktor より少ない。自分に送り続けるアクターがいると、予約がいつまでも消費されない。これは予約の仕組みがもとから持つ性質で、#708 で新しく入るものではない。すでに差の一覧にあるかを確かめ、無ければ別の issue にする。
+## Remaining difference from upstream (verify before adding to the list)
 
-## #393 との関係
+The reservation is not consumed until queued work (`manual`) is empty. Upstream processes `/user` shutdown as a system message ahead of normal messages (`dispatch/Mailbox.scala:265`, `287-290`), so actors process fewer remaining messages than in fraktor. An actor that keeps sending messages to itself prevents the reservation from ever being consumed. This property belongs to the existing reservation mechanism and is not new to #708. Check whether it is already listed in the differences list; if not, open a separate issue.
 
-- #393 の off の経路は、最外の呼び出しで panic を受け取ったあと、`with_permit` を取り直して `terminate_system()` を呼ぶ。このとき `in_run_depth` は巻き戻しで 0 に戻っているので、判定 3 には当たらない。
-- #393 は、`termination_reserved` が立っている間の配送の panic を「終了処理中の配送」として扱い、その場では発火させない（4つの一時的なずれの3つ目）。#708 のあとは、受信から `terminate()` を呼んだあとの同じ run の中の panic も、これに入る。原典では、`terminate()` のあとでも致命的な失敗は uncaught handler に届く。この点は、#393 で立てた #737 の本文と差の一覧の行（3つ目の場合）に、#708 のあとの形で書いてある。
+## Relation to #393
 
-## RED
+- The #393 `off` path catches the panic at the outermost call, reacquires `with_permit`, and calls `terminate_system()`. By then unwinding has reset `in_run_depth` to `0`, so check 3 does not trigger.
+- #393 treats a delivery panic while `termination_reserved` is set as a delivery during shutdown and does not fire immediately (the third of four temporary divergences). After #708, a panic in the same run after calling `terminate()` from `receive` also falls into this case. Upstream still sends fatal failures after `terminate()` to the uncaught handler. This is recorded in the post-#708 form in #737 (opened by #393) and in the third row of the differences list.
 
-`crates/fraktor-actor/tests/system_reentry_test.rs` の `terminate_from_receive_runs_the_callers_post_stop_before_the_end`。系を `Arc<Mutex<Option<ActorSystem>>>` で共有し、`WeakActorSystem` で駆動する。アクターは `receive` で共有の系の `terminate()` を呼び、そのときの future の完了を記録する。`post_stop` も記録する。
+## RED test
 
-- 期待：記録が `["receive returns, terminated false", "post_stop"]` の順になる。そのあと future が完了し、waker が一度だけ起きる。
-- 今の振る舞いで予想する失敗：記録が `["receive returns, terminated true"]` になる（future が受信の途中で完了し、`post_stop` が走らない）。ビルドの再開後に測る。
+`terminate_from_receive_runs_the_callers_post_stop_before_the_end` in `crates/fraktor-actor/tests/system_reentry_test.rs`. It shares the system via `Arc<Mutex<Option<ActorSystem>>>` and drives it through `WeakActorSystem`. In `receive`, the actor calls `terminate()` on the shared system and records whether the returned future is already completed. It also records `post_stop`.
 
-## ビルドの再開後に確かめること
+- Expected: log order is `["receive returns, terminated false", "post_stop"]`, after which the future completes and wakes the waker once.
+- Predicted failure on current behavior: log is `["receive returns, terminated true"]` (future completes mid-receive and `post_stop` never runs). Measure after builds resume.
 
-1. RED が、上の予想どおりの理由で落ちること。drive_branch の空回りで止まらず、panic もしないこと。
-2. 設計を入れたあと、RED が通ること。`system_reentry_test`、`when_terminated_test`、`actor_system_value` の単体テストが変わらず通ること。
-3. TestActorRef の `receive_directly`（`InRunGuard` を持つ）から `terminate()` を呼んだ場合も、同じく延ばされ、`settle_after_run` で消費されること。
-4. 終了処理の中の `post_stop` から `terminate()` を呼んだ場合（判定 2）に、予約が残らないこと。`drive_branch` は回るたびに `termination_reserved` を下ろすので、残らない見込みである。
-5. 「原典と残る差」の節の性質が、差の一覧にすでにあるか。
+## Checks after builds resume
+
+1. Confirm the RED test fails for the predicted reason without getting stuck in `drive_branch` idle loops or panicking.
+2. Confirm the RED test passes after applying the design, and that `system_reentry_test`, `when_terminated_test`, and `actor_system_value` unit tests continue to pass.
+3. Confirm calling `terminate()` from `TestActorRef::receive_directly` (which holds `InRunGuard`) is also deferred and consumed by `settle_after_run`.
+4. Confirm calling `terminate()` from `post_stop` during shutdown (check 2) leaves no stale reservation. `drive_branch` clears `termination_reserved` on each pass, so none should remain.
+5. Check whether the property in "Remaining difference from upstream" is already in the differences list.
 
 ## MBT
 
-- 仕様：`crates/fraktor-actor/specs/terminate_from_receive.qnt`。受信から `terminate()` を呼ぶ場合を扱う既存の .qnt は無かった（`system_termination.qnt` は終了の順序を扱い、受信の途中の呼び出しを持たない）。そこで、原典の `ActorSystem.scala:1120-1148`、`dispatch/Mailbox.scala:287-290`、`ActorRefProvider.scala:464-468` だけを読んで書いた。不変条件は、`terminate()` が受信の中で完了を返さないこと、`postStop` が受信の戻りのあとで一度だけ走ること、完了が `postStop` のあとで一度だけ起きることである。
-- 再生：`crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs`。固定の fixture `crates/fraktor-actor/tests/terminate_from_receive_traces.json` を読む（`scripts/terminate_from_receive_traces.py` で作り直せ、`--check` でずれを検出する）。トレースの各状態の `log` が、実装で観測した順序の先頭と一致することを確かめる。
-- 負の対照：ビルドの再開後に測る。修正前の振る舞いでは、観測が `["receive", "terminate:completed", "receiveReturns"]` になり、トレースの3つ目の状態（`terminate:pending`）で落ちると予想している。
-
+- Spec: `crates/fraktor-actor/specs/terminate_from_receive.qnt`. No existing `.qnt` spec covered calling `terminate()` from `receive` (`system_termination.qnt` models shutdown ordering without mid-receive calls). Wrote this spec solely from upstream `ActorSystem.scala:1120-1148`, `dispatch/Mailbox.scala:287-290`, and `ActorRefProvider.scala:464-468`. Invariants: `terminate()` does not return completed inside `receive`, `postStop` runs once after `receive` returns, and completion happens once after `postStop`.
+- Replay: `crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs`. Reads the pinned fixture `crates/fraktor-actor/tests/terminate_from_receive_traces.json` (regenerated by `scripts/terminate_from_receive_traces.py`, drift checked with `--check`). Verifies that each trace state's `log` matches the prefix of the observed sequence.
+- Negative control (to be measured after builds resume): On the pre-fix behavior, observations should be `["receive", "terminate:completed", "receiveReturns"]` and fail at the third trace state (`terminate:pending`).

@@ -1,24 +1,26 @@
-# #719 CoordinatedShutdown の phase グラフと型付き設定
+# #719: `CoordinatedShutdown` phase graph and typed settings
 
-[#203](https://github.com/fraktor-io/fraktor-rs/issues/203) の子 [#719](https://github.com/fraktor-io/fraktor-rs/issues/719)。原典は Pekko v2.0.0 の `CoordinatedShutdown.scala` と `CoordinatedShutdownSpec.scala` で、ケース 1〜3・15〜17・21 の7件を移す。状態遷移を持たない静的な設定とソートなので、Quint の仕様は書かない。
+English | [日本語](./issue-719-coordinated-shutdown-phases.ja.md)
 
-## 置き場所と形
+Sub-issue [#719](https://github.com/fraktor-io/fraktor-rs/issues/719) of [#203](https://github.com/fraktor-io/fraktor-rs/issues/203). Upstream is Pekko v2.0.0 `CoordinatedShutdown.scala` and `CoordinatedShutdownSpec.scala`. Ports 7 cases: 1 through 3, 15 through 17, and 21. Because this covers only static configuration and sorting with no state transitions, no Quint spec is written.
 
-すべて no_std の kernel の `kernel::actor_system::coordinated_shutdown` に置く。
+## Placement and shape
 
-- 入力は `CoordinatedShutdownConfig`（公開フィールド）。`Default` が `reference.conf` の `pekko.coordinated-shutdown` を写す。phase ごとの入力は `ShutdownPhaseConfig`、理由ごとの上書きは `ShutdownReasonOverride` で、省いた値は `None` にする。
-- `CoordinatedShutdownSettings::try_from(config)` が検証して作る。phase の既定値（全体の期限、`recover = true`、`enabled = true`）を補い、期限をミリ秒に切り捨て、原典と同じ深さ優先でソートする。エラーは `CoordinatedShutdownSettingsError` で、原典の2つの例外を分ける。`run-by-actor-system-terminate=on` と `terminate-actor-system=off` の組み合わせ（ケース 21）は `Configuration(ConfigurationException)`（原典の `ConfigurationException`）、phase の循環は `PhaseCycle`（原典の `IllegalArgumentException`）で拒む。既存の `defaults()`・`with_close_actor_system_timeout`・`Setup` はそのまま残す。
-- 検証済みの値は公開の読み出しで返す。子 B・C が使う値だけに絞った。`ordered_phases()`、`phases()`（`ShutdownPhase` の `depends_on`・`timeout`・`recover`・`enabled`）、理由を受け取る `terminate_actor_system`・`exit_process`・`exit_code`、`run_by_shutdown_hook`・`run_by_actor_system_terminate`・`close_actor_system_timeout`。子 B・C で phase を進める処理と系の終了がこの値を読む。`depends_on` だけは子 B・C が読まないが、原典の `Phase.dependsOn`（v2.0.0 では `Phase` は `private[pekko]`）を写した値で、ケース 15 が確かめる主張そのものなので残す。
-- 理由は `Reason` トレイト（`Any + Send + Sync + Debug`）。上書きの鍵は理由の `TypeId` で、原典のクラス名にあたる。この PR で足す理由は、既定の上書きが名指しする `ClusterDowningReason` と `ClusterJoinUnsuccessfulReason` だけにした。
+Place everything in `kernel::actor_system::coordinated_shutdown` inside the `no_std` kernel.
 
-## 試験の観測
+- Input is `CoordinatedShutdownConfig` (public fields). `Default` mirrors `pekko.coordinated-shutdown` in `reference.conf`. Per-phase input uses `ShutdownPhaseConfig` and per-reason overrides use `ShutdownReasonOverride`, representing omitted values as `None`.
+- `CoordinatedShutdownSettings::try_from(config)` validates and constructs settings. It fills phase defaults (global timeout, `recover = true`, `enabled = true`), truncates timeouts to milliseconds, and runs the same depth-first topological sort as upstream. Errors use `CoordinatedShutdownSettingsError`, distinguishing upstream's two exceptions: the invalid combination `run-by-actor-system-terminate=on` with `terminate-actor-system=off` (case 21) returns `Configuration(ConfigurationException)` (upstream `ConfigurationException`), and phase cycles return `PhaseCycle` (upstream `IllegalArgumentException`). Existing `defaults()`, `with_close_actor_system_timeout`, and `Setup` stay unchanged.
+- Expose validated values through public accessors, scoped to what sub-issues B and C use: `ordered_phases()`, `phases()` (`ShutdownPhase`'s `depends_on`, `timeout`, `recover`, `enabled`), reason-taking `terminate_actor_system`, `exit_process`, `exit_code`, and `run_by_shutdown_hook`, `run_by_actor_system_terminate`, `close_actor_system_timeout`. Phase execution and system shutdown in sub-issues B and C read these values. Only `depends_on` is unused by sub-issues B and C, but it mirrors upstream `Phase.dependsOn` (`Phase` is `private[pekko]` in v2.0.0) and is the exact property asserted by case 15, so keep it.
+- Reasons implement the `Reason` trait (`Any + Send + Sync + Debug`). Override keys use the reason's `TypeId`, corresponding to upstream class names. This PR adds only `ClusterDowningReason` and `ClusterJoinUnsuccessfulReason`, which default overrides reference.
 
-試験は公開の口だけを使う（試験専用の口は製品コードに置かない）。ケース 1・2 は phase のグラフを `CoordinatedShutdownConfig::phases` に入れ、`ordered_phases()` の順序と `try_from` の失敗を見る。原典の `topologicalSort` を直接呼ぶ代わりに、同じソートを設定の検証から通す。ケース 3・16・17 は既定の設定、ケース 15 は `phases()` の各値、ケース 2 は `PhaseCycle`、ケース 21 は `Configuration` の値で返ることを見る。
+## Test observations
 
-原典は循環を拡張の生成時、組み合わせを `ActorSystem.Settings` の生成時に拒み、どちらも `ActorSystem` の生成が失敗する。この移植では設定の値そのものを作れないので、拒む時点はそれより早いが、拒んだ設定で系が動き出さない点は同じで、原典とのずれには数えない。
+Tests use public APIs only (no test-only hooks in production code). Cases 1 and 2 feed phase graphs into `CoordinatedShutdownConfig::phases` and inspect `ordered_phases()` ordering and `try_from` failures, exercising the same sort through settings validation rather than calling upstream's `topologicalSort` directly. Cases 3, 16, and 17 verify default settings; case 15 verifies `phases()` fields; case 2 verifies `PhaseCycle`; case 21 verifies `Configuration`.
 
-## 採らなかったもの
+Upstream rejects cycles during extension creation and rejects the invalid flag combination during `ActorSystem.Settings` creation, both causing `ActorSystem` construction to fail. In this port, construction of the settings value itself fails earlier, which still prevents the system from starting with invalid settings and is not counted as a divergence from upstream.
 
-- 前の設計の `test_support` の観測口は、オーナーの裁定（製品コードに試験専用の処理を置かない）により採らない。
-- phase の名前の型（`PhaseName`）は置かない。原典は名前を検証せず、範囲や書式の決まりが無いので、文字列のままにした。
-- 内部の `CoordinatedShutdown` と `init` は、この段では呼ぶ製品のコードが無いので置かない。子 B で足す。
+## Not included
+
+- `test_support` observation hooks from an earlier design are omitted per the owner decision (no test-only code in production).
+- No wrapper type (`PhaseName`) for phase names. Upstream does not validate names or constrain their range or format, so plain strings are used.
+- Internal `CoordinatedShutdown` and `init` have no production callers at this stage and are deferred to sub-issue B.

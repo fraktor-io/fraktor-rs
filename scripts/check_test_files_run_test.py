@@ -58,12 +58,21 @@ class TestFilesRunTests(unittest.TestCase):
         self.write("scripts/check_fast_gates.sh", "uv run --with pyyaml python3 scripts/report_qnt_gaps_test.py\n")
         self.assertEqual(self.unrun(), {})
 
-    def test_a_test_in_the_python_tests_of_the_fast_gates_passes(self):
-        self.write(
-            "scripts/select_fast_gates_inputs.py",
-            'PYTHON_TESTS = (\n    PythonTest("scripts/report_qnt_gaps_test.py", yaml=True),\n)\n',
-        )
+    def test_a_test_the_fast_gates_select_passes(self):
+        self.write("scripts/select_fast_gates.py", 'print("scripts/report_qnt_gaps_test.py")\n')
         self.assertEqual(self.unrun(), {})
+
+    def test_a_test_the_fast_gates_do_not_select_is_still_checked(self):
+        self.write("scripts/select_fast_gates.py", 'print("scripts/other_test.py")\n')
+        self.assertEqual(self.unrun(), {"scripts/report_qnt_gaps_test.py": "一部だけ流れている（EvidencePolicyTests）"})
+
+    def test_a_failing_selector_fails_the_check(self):
+        self.write("scripts/select_fast_gates.py", 'import sys\nsys.exit("error: no tracked *_test.py")\n')
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+            code = check_test_files_run.main(["--root", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertIn("no tracked *_test.py", errors.getvalue())
 
     def test_a_full_run_in_a_workflow_passes(self):
         self.write(".github/workflows/ci.yml", CI_BEFORE.replace(" EvidencePolicyTests", ""))
@@ -152,7 +161,9 @@ class TestFilesRunTests(unittest.TestCase):
             code = check_test_files_run.main(["--root", str(self.root)])
         self.assertEqual(code, 1)
         self.assertIn(
-            'scripts/select_fast_gates_inputs.py の PYTHON_TESTS に `PythonTest("scripts/report_qnt_gaps_test.py", ...)` を足す',
+            "scripts/report_qnt_gaps_test.py: 一部だけ流れている（EvidencePolicyTests）。"
+            "Run scripts/report_qnt_gaps_test.py in full from the runner that RUN_ELSEWHERE in"
+            " scripts/select_fast_gates_inputs.py names for it, or drop it from RUN_ELSEWHERE so the fast gates run it",
             errors.getvalue(),
         )
 

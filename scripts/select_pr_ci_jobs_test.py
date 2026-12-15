@@ -106,10 +106,7 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
 
     def test_stream_kernel_runs_no_std_reentry_and_skips_other_five(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-stream-kernel.
-        files = [
-            "crates/fraktor-stream-kernel/src/lib.rs",
-            "crates/fraktor-stream-kernel-domain/src/attributes.rs",
-        ]
+        files = ["crates/fraktor-stream-kernel/src/lib.rs", "crates/fraktor-stream-kernel-domain/src/attributes.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), _only("no-std-reentry"))
 
     def test_testkit_typed_only_skips_all_six(self) -> None:
@@ -196,8 +193,22 @@ class SelectPrCiJobsFailClosedTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["docs/guide.md", path]), ALL_TRUE)
 
-    def test_non_pull_request_events_enable_all_six_when_not_docs_only(self) -> None:
-        for event in ("merge_group", "push", "workflow_dispatch", ""):
+    def test_a_merge_group_to_main_selects_as_a_pull_request_does(self) -> None:
+        # #576: a merge group runs the heavy jobs its own change selects.
+        for paths in (
+            ["crates/fraktor-actor/specs/frequency_sketch.qnt"],
+            ["crates/fraktor-stream-kernel/src/lib.rs"],
+            ["tools/lean/Demo.lean"],
+            ["crates/fraktor-actor-kernel/src/lib.rs"],
+        ):
+            expected = mod.select_pr_ci_jobs("pull_request", paths)
+            for base_ref in ("main", "refs/heads/main"):
+                with self.subTest(paths=paths, base_ref=base_ref):
+                    self.assertEqual(mod.select_pr_ci_jobs("merge_group", paths, base_ref=base_ref), expected)
+        self.assertNotEqual(mod.select_pr_ci_jobs("merge_group", ["tools/lean/Demo.lean"]), ALL_TRUE)
+
+    def test_other_events_enable_all_six_when_not_docs_only(self) -> None:
+        for event in ("push", "workflow_dispatch", ""):
             with self.subTest(event=event):
                 self.assertEqual(mod.select_pr_ci_jobs(event, ["crates/fraktor-stream-kernel/src/lib.rs"]), ALL_TRUE)
         for event in ("workflow_dispatch", ""):
@@ -357,8 +368,13 @@ class DocsOnlyTests(unittest.TestCase):
                 paths = ["README.md", "website/zensical.toml", bad_path]
                 with self.subTest(event=event, bad_path=bad_path):
                     self.assertFalse(mod.docs_only(event, paths, base_ref=base_ref))
-                    if event in ("merge_group", "push"):
+                    if event == "push":
                         self.assertEqual(mod.select_pr_ci_jobs(event, paths, base_ref=base_ref), ALL_TRUE)
+                    if event == "merge_group":
+                        self.assertEqual(
+                            mod.select_pr_ci_jobs(event, paths, base_ref=base_ref),
+                            mod.select_pr_ci_jobs("pull_request", paths),
+                        )
 
     def test_other_events_targets_and_unknown_changes_fail_closed(self) -> None:
         for event in ("workflow_dispatch", "schedule", ""):
@@ -723,8 +739,11 @@ class CiWorkflowWiringTests(unittest.TestCase):
 
     def test_merge_group_and_dispatch_keep_their_conditions(self) -> None:
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
+        all_true = {job: "true" for job in mod.HEAVY_JOBS}
         for job in mod.HEAVY_JOBS:
-            self.assertFalse(self._runs(job, _context("merge_group", None)), job)
+            # A merge group runs the heavy jobs its change selects, as a PR does (#576).
+            self.assertTrue(self._runs(job, _context("merge_group", all_true)), job)
+            self.assertFalse(self._runs(job, _context("merge_group", all_false)), job)
             self.assertTrue(self._runs(job, _context("workflow_dispatch", None, "all")), job)
             self.assertTrue(self._runs(job, _context("workflow_dispatch", None, job)), job)
             self.assertFalse(self._runs(job, _context("workflow_dispatch", None, "check")), job)
@@ -824,31 +843,27 @@ class FraktorCiGateTests(unittest.TestCase):
             "DOCS_ONLY": "",
             "DOCS_CHECK_RESULT": "",
             "QUINT_RAN": "true",
-            "SAME_REPO": "true" if event == "pull_request" else "false",
-            "RECORD_RESULT": "success" if event == "pull_request" else "skipped",
-            "PRECONDITION_RESULT": "success" if event == "merge_group" else "skipped",
             **extra,
         }
         return subprocess.run(["bash", "-e", "-c", self.script], env=env, capture_output=True).returncode
 
     def test_gate_does_not_read_the_heavy_jobs(self) -> None:
-        self.assertEqual(self.gate["needs"], ["ci", "record-precondition", "merge-group-precondition"])
+        self.assertEqual(self.gate["needs"], "ci")
         for value in self.gate["steps"][0]["env"].values():
             self.assertNotRegex(value, "|".join(re.escape(job) for job in mod.HEAVY_JOBS))
 
     def test_gate_passes_success_and_fails_failure_or_cancelled(self) -> None:
-        self.assertEqual(self._exit_code("success"), 0)
-        self.assertEqual(self._exit_code("skipped", "merge_group", "", PRECONDITION_RESULT="success"), 0)
-        for result in ("failure", "cancelled", "skipped", ""):
-            self.assertEqual(self._exit_code(result), 1, result)
-            self.assertEqual(self._exit_code("skipped", "merge_group", "", PRECONDITION_RESULT=result), 1, result)
+        for event, specs in (("pull_request", "false"), ("merge_group", "true"), ("merge_group", "unchanged")):
+            self.assertEqual(self._exit_code("success", event, specs), 0, (event, specs))
+            for result in ("failure", "cancelled", "skipped", ""):
+                self.assertEqual(self._exit_code(result, event, specs), 1, (event, specs, result))
 
     def test_a_run_whose_quint_job_did_not_finish_fails(self) -> None:
         # #2477: a skipped quint job left the workflow's result success on pull_request.
         for ran in ("", "false"):
             self.assertEqual(self._exit_code("success", "pull_request", "false", QUINT_RAN=ran), 1, ran)
 
-    def test_docs_only_pull_request_passes_on_the_docs_check_alone(self) -> None:
+    def test_docs_only_pull_request_and_merge_group_pass_on_the_docs_check_alone(self) -> None:
         skipped_check = {
             "CHECK_RESULT": "",
             "FAST_GATES_RESULT": "",
@@ -857,10 +872,13 @@ class FraktorCiGateTests(unittest.TestCase):
             "QUINT_RAN": "",
             "DOCS_ONLY": "true",
         }
-        self.assertEqual(self._exit_code("success", **skipped_check, DOCS_CHECK_RESULT="success"), 0)
-        for result in ("failure", "cancelled", "skipped", ""):
-            self.assertEqual(self._exit_code("success", **skipped_check, DOCS_CHECK_RESULT=result), 1, result)
-        self.assertEqual(self._exit_code("failure", **skipped_check, DOCS_CHECK_RESULT="success"), 1)
+        for event in ("pull_request", "merge_group"):
+            self.assertEqual(self._exit_code("success", event, **skipped_check, DOCS_CHECK_RESULT="success"), 0, event)
+            for result in ("failure", "cancelled", "skipped", ""):
+                self.assertEqual(
+                    self._exit_code("success", event, **skipped_check, DOCS_CHECK_RESULT=result), 1, result
+                )
+            self.assertEqual(self._exit_code("failure", event, **skipped_check, DOCS_CHECK_RESULT="success"), 1, event)
 
     def test_docs_only_is_ignored_for_other_events_and_when_not_true(self) -> None:
         skipped_check = {
@@ -871,10 +889,6 @@ class FraktorCiGateTests(unittest.TestCase):
             "QUINT_RAN": "",
             "DOCS_CHECK_RESULT": "success",
         }
-        self.assertEqual(
-            self._exit_code("success", "merge_group", **skipped_check, DOCS_ONLY="true", PRECONDITION_RESULT="skipped"),
-            1,
-        )
         self.assertEqual(self._exit_code("success", "push", **skipped_check, DOCS_ONLY="true"), 1)
         for docs_only in ("", "false", "TRUE"):
             self.assertEqual(self._exit_code("success", **skipped_check, DOCS_ONLY=docs_only), 1, docs_only)
