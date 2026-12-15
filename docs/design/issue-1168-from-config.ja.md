@@ -41,7 +41,7 @@ pub struct FromConfig {
 
 ## 重ね合わせで落ちる値
 
-次の値は、この移植の型に入れる場所が無く、重ね合わせで落ちる。`docs/pekko-differences/` に行を足し、issue で扱う。
+次の値は、この移植の型に入れる場所が無く、重ね合わせで落ちる。まだ落ちる値（下で「戻した」と書いていないもの）は、`docs/pekko-differences/` に行を足し、issue で扱う。
 
 - （#1217 で戻した）節の `resizer` と `pool-dispatcher`、`FromConfig.withResizer`・`withSupervisorStrategy`、`overrideUnsetConfig` が写す `supervisorStrategy`・`resizer`。`RouterConfig` と `FromConfig` が持ち、`Deploy::routed_props` が重ねる。routee は Pool の `supervisorStrategy` で監督され（未設定なら `Pool.defaultSupervisorStrategy`）、`pool-dispatcher` のある節では `pekko.actor.deployment.<path>.pool-dispatcher` の dispatcher で動く（`Pool.enrichWithPoolDispatcher`）。resizer が Pool の大きさを変える振る舞いは #1357。
 - 節が ConsistentHashing で `Props` のルーターが別の種類の Pool か Group のとき、原典の `ConsistentHashingPool.withFallback`・`ConsistentHashingGroup.withFallback`（`ConsistentHashing.scala:357-361・427-431`）は `IllegalArgumentException` を投げる。`ActorCreationError` にこの区分が無いので、移植は節の ConsistentHashing を使う。`hashMapping` は移植の型に無い（#1218）。

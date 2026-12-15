@@ -41,7 +41,7 @@ Applying the same section repeatedly produces the same result: a Pool or Group s
 
 ## Values dropped during overlay
 
-The following values had no storage in the port's types and were dropped during overlay. Add an entry for each one under `docs/pekko-differences/` and track it in an issue.
+The following values had no storage in the port's types and were dropped during overlay. For each value that is still dropped (not marked as restored below), add an entry under `docs/pekko-differences/` and track it in an issue.
 
 - (Restored in #1217) Section `resizer` and `pool-dispatcher`, `FromConfig.withResizer` and `withSupervisorStrategy`, and `supervisorStrategy` and `resizer` copied by `overrideUnsetConfig`. `RouterConfig` and `FromConfig` hold these fields and `Deploy::routed_props` merges them. Routees are supervised by the Pool's `supervisorStrategy` (defaulting to `Pool.defaultSupervisorStrategy`), and sections with `pool-dispatcher` run routees on `pekko.actor.deployment.<path>.pool-dispatcher` (`Pool.enrichWithPoolDispatcher`). Dynamic Pool resizing by the resizer is tracked in #1357.
 - When the section specifies `ConsistentHashing` and `Props` specifies a different Pool or Group kind, upstream `ConsistentHashingPool.withFallback` and `ConsistentHashingGroup.withFallback` (`ConsistentHashing.scala:357-361, 427-431`) throw `IllegalArgumentException`. Because `ActorCreationError` lacks this variant, the port uses the section's `ConsistentHashing`. `hashMapping` is not yet in the port's types (#1218).
