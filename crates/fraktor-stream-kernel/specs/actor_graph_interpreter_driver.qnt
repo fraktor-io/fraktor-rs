@@ -16,32 +16,38 @@ module actor_graph_interpreter_driver {
   var aborted: bool
   var postStopCount: int
   var lastAction: str
+  var shortCircuit: int
+  var resumeFireTimers: bool
+  var starvedDueTimer: bool
 
   action init = all {
     driverState' = "Created", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = 0, boundaryCancelled' = false, currentLimit' = 2, resumePending' = false,
     deliveredCount' = 0, timerFires' = 0, aborted' = false, postStopCount' = 0, lastAction' = "init",
+    shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = false,
   }
 
   action startDriver = all {
-    driverState == "Created", driverState' = "Running", currentLimit' = 2, resumePending' = false, lastAction' = "startDriver",
+    driverState == "Created", driverState' = "Running", currentLimit' = 2, lastAction' = "startDriver",
+    resumePending' = (shortCircuit > 0), resumeFireTimers' = not(shortCircuit > 0),
+    shortCircuit' = shortCircuit, starvedDueTimer' = starvedDueTimer,
     asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, deliveredCount' = deliveredCount,
     timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
   }
 
   action enqueueAsyncInput = all {
-    driverState == "Running", asyncPending < 2,
+    driverState == "Running", shortCircuit == 0, asyncPending < 2,
     asyncPending' = asyncPending + 1,
     wakeScheduled' = true,
-    lastAction' = "enqueueAsyncInput", driverState' = driverState, timerArmed' = timerArmed, timerDue' = timerDue,
+    lastAction' = "enqueueAsyncInput", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer, driverState' = driverState, timerArmed' = timerArmed, timerDue' = timerDue,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
     resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
   }
 
   action deliverAsyncWake = all {
     driverState == "Running", wakeScheduled, driverState' = driverState, timerArmed' = timerArmed, timerDue' = timerDue,
-    boundaryCancelled' = boundaryCancelled, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "deliverAsyncWake",
+    boundaryCancelled' = boundaryCancelled, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "deliverAsyncWake", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     if (asyncPending > 0 and currentLimit > 0) all {
       asyncPending' = asyncPending - 1, currentLimit' = currentLimit - 1,
       wakeScheduled' = (asyncPending - 1 > 0 and currentLimit - 1 > 0),
@@ -56,14 +62,14 @@ module actor_graph_interpreter_driver {
   }
 
   action scheduleStageTimer = all {
-    driverState == "Running", not(timerArmed), timerArmed' = true, timerDue' = false, lastAction' = "scheduleStageTimer",
+    driverState != "Stopped", not(timerArmed), timerArmed' = true, timerDue' = false, lastAction' = "scheduleStageTimer", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
     deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
   }
 
   action clockAdvanceDue = all {
-    driverState == "Running", timerArmed, not(timerDue), timerDue' = true, lastAction' = "clockAdvanceDue",
+    driverState == "Running", timerArmed, not(timerDue), timerDue' = true, lastAction' = "clockAdvanceDue", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
     resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
@@ -71,7 +77,7 @@ module actor_graph_interpreter_driver {
 
   action deliverTimerTick = all {
     driverState == "Running", timerDue,
-    lastAction' = "deliverTimerTick",
+    lastAction' = "deliverTimerTick", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
     deliveredCount' = deliveredCount, aborted' = aborted, postStopCount' = postStopCount,
@@ -84,43 +90,75 @@ module actor_graph_interpreter_driver {
   }
 
   action boundaryRequest = all {
-    driverState == "Running", not(boundaryCancelled), boundaryDemand < 2, boundaryDemand' = boundaryDemand + 1, lastAction' = "boundaryRequest",
+    driverState == "Running", shortCircuit == 0, not(boundaryCancelled), boundaryDemand < 2, boundaryDemand' = boundaryDemand + 1, lastAction' = "boundaryRequest", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
     deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
   }
 
   action boundaryCancel = all {
-    driverState == "Running", not(boundaryCancelled), boundaryDemand' = 0, boundaryCancelled' = true, lastAction' = "boundaryCancel",
+    driverState == "Running", not(boundaryCancelled), boundaryDemand' = 0, boundaryCancelled' = true, lastAction' = "boundaryCancel", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     currentLimit' = currentLimit, resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
+  }
+
+  action enqueueShortCircuit = all {
+    driverState == "Created", shortCircuit < 5, shortCircuit' = shortCircuit + 1, lastAction' = "enqueueShortCircuit",
+    driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
+    boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
+    deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
+    resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
+  }
+
+  // A Resume turn alternates between firing due timers and not, so neither starves the other (#356).
+  action resumeTimers(fires: bool): bool = all {
+    timerArmed' = if (fires) false else timerArmed,
+    timerDue' = (timerDue and not(fires)),
+    timerFires' = if (fires and timerFires < 2) timerFires + 1 else timerFires,
+    starvedDueTimer' = (resumeFireTimers and timerDue and not(fires)),
+  }
+
+  action resumeShells = all {
+    resumeTimers(resumeFireTimers and timerDue), shortCircuit' = shortCircuit,
+    if (resumeFireTimers and timerDue) (
+      if (asyncPending > 0) all {
+        asyncPending' = asyncPending - 1, currentLimit' = 0, wakeScheduled' = false,
+        resumePending' = (asyncPending - 1 > 0), resumeFireTimers' = not(asyncPending - 1 > 0),
+        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
+        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
+      } else all {
+        asyncPending' = asyncPending, currentLimit' = 1, wakeScheduled' = wakeScheduled, resumePending' = false, resumeFireTimers' = true,
+        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
+      }
+    ) else (
+      if (asyncPending > 0) all {
+        asyncPending' = asyncPending - 1, currentLimit' = 1, wakeScheduled' = (asyncPending - 1 > 0), resumePending' = false, resumeFireTimers' = true,
+        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
+        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
+      } else all {
+        asyncPending' = asyncPending, currentLimit' = 2, wakeScheduled' = wakeScheduled, resumePending' = false, resumeFireTimers' = true,
+        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
+      }
+    ),
+  }
+
+  // A timer turn fires due timers before the short-circuit backlog spends the budget of 2 (#511).
+  action resumeShortCircuit = {
+    val timersFirst = resumeFireTimers and timerDue
+    val drained = if (timersFirst or shortCircuit < 2) 1 else 2
+    all {
+      resumeTimers(timersFirst), shortCircuit' = shortCircuit - drained,
+      currentLimit' = if (timersFirst) 0 else 2 - drained,
+      resumePending' = (shortCircuit - drained > 0),
+      resumeFireTimers' = if (shortCircuit - drained > 0) not(resumeFireTimers) else true,
+      asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
+    }
   }
 
   action handleResume = all {
     driverState == "Running", resumePending, driverState' = driverState,
     boundaryCancelled' = boundaryCancelled, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "handleResume",
-    timerArmed' = if (timerDue) false else timerArmed,
-    timerDue' = false,
-    timerFires' = if (timerDue and timerFires < 2) timerFires + 1 else timerFires,
-    if (timerDue) (
-      if (asyncPending > 0) all {
-        asyncPending' = asyncPending - 1, currentLimit' = 0, wakeScheduled' = false, resumePending' = (asyncPending - 1 > 0),
-        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
-        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
-      } else all {
-        asyncPending' = asyncPending, currentLimit' = 1, wakeScheduled' = wakeScheduled, resumePending' = false,
-        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
-      }
-    ) else (
-      if (asyncPending > 0) all {
-        asyncPending' = asyncPending - 1, currentLimit' = 1, wakeScheduled' = (asyncPending - 1 > 0), resumePending' = false,
-        boundaryDemand' = if (boundaryDemand > 0 and not(boundaryCancelled)) boundaryDemand - 1 else boundaryDemand,
-        deliveredCount' = if (boundaryDemand > 0 and not(boundaryCancelled) and deliveredCount < 2) deliveredCount + 1 else deliveredCount,
-      } else all {
-        asyncPending' = asyncPending, currentLimit' = 2, wakeScheduled' = wakeScheduled, resumePending' = false,
-        boundaryDemand' = boundaryDemand, deliveredCount' = deliveredCount,
-      }
-    ),
+    if (shortCircuit > 0) resumeShortCircuit else resumeShells,
   }
 
   action completeGraph = all {
@@ -128,23 +166,25 @@ module actor_graph_interpreter_driver {
     driverState' = "Stopped", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
     resumePending' = false, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = false, postStopCount' = postStopCount + 1, lastAction' = "completeGraph",
+    shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = starvedDueTimer,
   }
 
   action abortDriver = all {
     driverState == "Running", driverState' = "Stopped", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = 0, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
     resumePending' = false, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = true, postStopCount' = postStopCount + 1, lastAction' = "abortDriver",
+    shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = starvedDueTimer,
   }
 
   action idle = all {
     driverState == "Stopped", driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled,
     timerArmed' = timerArmed, timerDue' = timerDue, boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled,
     currentLimit' = currentLimit, resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires,
-    aborted' = aborted, postStopCount' = postStopCount, lastAction' = "idle",
+    aborted' = aborted, postStopCount' = postStopCount, lastAction' = "idle", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
   }
 
   action step = any {
-    startDriver, enqueueAsyncInput, deliverAsyncWake, scheduleStageTimer, clockAdvanceDue,
+    enqueueShortCircuit, startDriver, enqueueAsyncInput, deliverAsyncWake, scheduleStageTimer, clockAdvanceDue,
     deliverTimerTick, boundaryRequest, boundaryCancel, handleResume, completeGraph, abortDriver, idle,
   }
 
@@ -154,7 +194,7 @@ module actor_graph_interpreter_driver {
   val abruptStopRunsPostStop = aborted implies (driverState == "Stopped" and postStopCount == 1)
   val cancelledHasZeroDemand = boundaryCancelled implies boundaryDemand == 0
   val timerDueRequiresArmed = timerDue implies timerArmed
-  val noStarvedTimerOnResume = (lastAction == "handleResume") implies not(timerDue)
+  val noStarvedTimerOnResume = not(starvedDueTimer)
   val invariant = all { noLostAsyncWake, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand, timerDueRequiresArmed, noStarvedTimerOnResume }
 
   run asyncCallbackAutoProgressTest = init.then(startDriver).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 1 and postStopCount == 1 and not(aborted))
@@ -162,5 +202,6 @@ module actor_graph_interpreter_driver {
   run boundaryDemandAndCancelTest = init.then(startDriver).then(boundaryRequest).then(boundaryCancel).then(completeGraph).expect(driverState == "Stopped" and boundaryCancelled and boundaryDemand == 0 and postStopCount == 1)
   run syncLimitResumeTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 2 and asyncPending == 0 and not(resumePending))
   run timerDueFiresOnResumeTest = init.then(startDriver).then(scheduleStageTimer).then(boundaryRequest).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(clockAdvanceDue).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and deliveredCount == 2 and asyncPending == 0 and not(timerArmed) and not(resumePending) and postStopCount == 1)
+  run shortCircuitTimerOnResumeTest = init.then(scheduleStageTimer).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(startDriver).then(clockAdvanceDue).then(handleResume).then(handleResume).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and shortCircuit == 0 and not(timerArmed) and not(resumePending) and not(starvedDueTimer) and postStopCount == 1)
   run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleStageTimer).then(abortDriver).expect(driverState == "Stopped" and aborted and postStopCount == 1 and not(timerArmed))
 }

@@ -1,39 +1,41 @@
-# 設計：#1150 停止していない子に届いた Recreate
+# Design: #1150 Recreate delivered to an unsuspended child
 
-[Issue #1150](https://github.com/fraktor-io/fraktor-rs/issues/1150) の直し方を記す。原典は Pekko v2.0.0 である。
+English | [日本語](./issue-1150-unsuspended-recreate.ja.md)
 
-## 原典の流れと fraktor の対応
+This document describes the fix for [Issue #1150](https://github.com/fraktor-io/fraktor-rs/issues/1150). The upstream reference is Pekko v2.0.0.
 
-| 原典 | fraktor（直した後） |
+## Upstream flow and fraktor mapping
+
+| Upstream | fraktor (after fix) |
 |:---|:---|
-| `dungeon/FaultHandling.scala:93-96`（インスタンスが無ければ `faultCreate`） | `fault_recreate` の `!cell.is_created()` の枝（変えない） |
-| `:115-117`（`isNormal` でなければ `faultResume`） | `is_waiting` の枝（変えない） |
-| `:102-111`（`preRestart`、失敗は `PreRestartException` を publish） | `pre_restart` と、その失敗の publish（変えない） |
-| `:110`・`ActorCell.scala:737-740`（`clearActorFields`。`currentMessage` と `behaviorStack` を消し、`actor` は残す） | `set_failed_message(None)` と `restore_stack(old_stack)`（変えない） |
-| `:113`（`assert(mailbox.isSuspended, ...)`） | ここに、停止していないかの確かめを置く。関数の先頭にあった `debug_assert!` は消す |
-| `ActorCell.scala:542-543`（`systemInvoke` は `NonFatal` の `AssertionError` を `handleInvokeFailure(Nil, e)` に回す） | `handle_invoke_failure` に `FailureKind::NonException` の `Failure` を渡す。`finish_recreate` には進まない |
-| `dungeon/FaultHandling.scala:215-234`（自分を suspend し、`currentMessage` が null なので perpetrator は自分、子を全部 suspend、親へ `Failed`） | `handle_invoke_failure`。失敗の記録は直前に消してあるので、perpetrator は自分になる |
-| `actor/FaultHandling.scala:218-223・308・371`（`AssertionError` は `Exception` ではなく、`defaultDecider` に当たる枝が無いので Escalate） | `FailureKind::NonException` を足し、既定の答えを Escalate にする。`stopping_strategy`（`case _: Exception => Stop`）と `all_for_one`（`List(classOf[Exception])`）も Escalate を返す |
+| `dungeon/FaultHandling.scala:93-96` (`faultCreate` when no instance exists) | `!cell.is_created()` branch in `fault_recreate` (unchanged) |
+| `:115-117` (`faultResume` when not `isNormal`) | `is_waiting` branch (unchanged) |
+| `:102-111` (`preRestart`, publishing `PreRestartException` on failure) | `pre_restart` and publishing its failure (unchanged) |
+| `:110`, `ActorCell.scala:737-740` (`clearActorFields` clears `currentMessage` and `behaviorStack`, keeping `actor`) | `set_failed_message(None)` and `restore_stack(old_stack)` (unchanged) |
+| `:113` (`assert(mailbox.isSuspended, ...)`) | Place the suspension check here. Remove the `debug_assert!` at the top of the function |
+| `ActorCell.scala:542-543` (`systemInvoke` routes a `NonFatal` `AssertionError` to `handleInvokeFailure(Nil, e)`) | Pass a `Failure` with `FailureKind::NonException` to `handle_invoke_failure`. Do not proceed to `finish_recreate` |
+| `dungeon/FaultHandling.scala:215-234` (suspends self, perpetrator is self because `currentMessage` is null, suspends all children, sends `Failed` to parent) | `handle_invoke_failure`. Because the failed message was just cleared, perpetrator is self |
+| `actor/FaultHandling.scala:218-223, 308, 371` (`AssertionError` is not an `Exception`, so `defaultDecider` has no matching branch and escalates) | Add `FailureKind::NonException` and make the default decision `Escalate`. `stopping_strategy` (`case _: Exception => Stop`) and `all_for_one` (`List(classOf[Exception])`) also return `Escalate` |
 
-親が Restart を選ぶと、次の `Recreate` が届く。c1 はインスタンスを持ったままなので（`clearActorFields` は `actor` を消さない）、`faultCreate` には変わらない。古いインスタンスの `preRestart` がもう一度走り、今度は suspend 済みなので確かめを通って `finish_recreate` に進む。issue の本文の「次の `Recreate` は `faultCreate` に変わる」は誤りで、#1150 にコメントで訂正した。
+When the parent chooses `Restart`, the next `Recreate` arrives. Because `c1` still holds its instance (`clearActorFields` does not clear `actor`), it does not turn into `faultCreate`. The old instance's `preRestart` runs again, and because `c1` is now suspended, the check passes and execution proceeds to `finish_recreate`. The statement in the issue body that the next `Recreate` turns into `faultCreate` was incorrect and was corrected in a comment on #1150.
 
-## debug と release で同じ振る舞い
+## Identical behavior in debug and release builds
 
-確かめは `cfg` の無い普通の `if !mailbox.is_suspended()` にする。どちらのビルドでも、c1 自身の失敗として親の判断へ進む。catcher の無い系（test-support の `without_failure_catcher`）では、`postRestart` の失敗の経路と同じく `panic!` する。どの失敗も catcher が無ければ呼び出し元へ抜ける系だからである。
+Implement the check as a plain `if !mailbox.is_suspended()` without `cfg`. In both builds, it proceeds to the parent's supervision decision as a failure of `c1` itself. In a system without a catcher (`without_failure_catcher` in test-support), it calls `panic!` just like the `postRestart` failure path, because any failure propagates to the caller when no catcher exists.
 
-失敗の message は、原典の `assert` と同じく `assertion failed: mailbox must be suspended during restart, status=<状態の語>` とする。状態の語は fraktor のメールボックスの値で、ビットの並びは原典と違う（`mailbox_status.rs` の説明のとおり）。
+Format the failure message like upstream's `assert`: `assertion failed: mailbox must be suspended during restart, status=<status word>`. The status word is fraktor's mailbox status value, whose bit layout differs from upstream as documented in `mailbox_status.rs`.
 
-## 範囲の外
+## Out of scope
 
-`faultCreate` の `assert(mailbox.isSuspended)`（`dungeon/FaultHandling.scala:158`）は写さない。今までの `debug_assert!` は `fault_recreate` の先頭にあり、インスタンスの無い枝も見ていた。仕様（`actor_termination.qnt`）では、停止していない actor で `faultCreate` が走ることは不変条件 `recreateWhileSuspended` が禁じており、quint のランダムな探索でも破れない。届く経路が見つかったときに別の issue で扱う。
+Do not port `assert(mailbox.isSuspended)` in `faultCreate` (`dungeon/FaultHandling.scala:158`). The previous `debug_assert!` sat at the start of `fault_recreate` and also covered the no-instance branch. In the specification (`actor_termination.qnt`), the invariant `recreateWhileSuspended` forbids `faultCreate` from running on an unsuspended actor, and Quint's random exploration cannot violate it. If a reachable path is found later, handle it in a separate issue.
 
-## 仕様と再生
+## Specification and replay
 
-`actor_termination.qnt` の `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` を、原典どおり、c1 が失敗して p の判断で再起動する形に直す。不変条件は2つに分ける。
+Update `aStaleFailedEnvelopeSkipsSuspendAndRecreatesUnsuspendedTest` in `actor_termination.qnt` so that `c1` fails and restarts under `p`'s decision, matching upstream. Split the invariant into two parts.
 
-- `recreateWhileSuspended`：再起動の後半と `faultCreate` は、必ず suspend 済みの actor で走る。例外は無い。
-- `recreateReachesASuspendedActor`：停止していない actor に `Recreate` が届くのは、古い `Failed` の封筒で `Suspend` を飛ばされたとき（#482）だけである。
+- `recreateWhileSuspended`: The second half of restart and `faultCreate` always run on a suspended actor with no exceptions.
+- `recreateReachesASuspendedActor`: `Recreate` reaches an unsuspended actor only when a stale `Failed` envelope skips `Suspend` (#482).
 
-壊れたモード `RecreateUnsuspended`（直す前の release の振る舞い）を足す。Rust の再生と負の対照は、#881 の再生の run を状態14 より先へ伸ばす形で足す。
+Add the broken mode `RecreateUnsuspended` for the pre-fix release behavior. Add the Rust replay and negative control by extending the replay run from #881 past state 14.
 
-#1278 で、`RecreateUnsuspended` のモードは `step` に入れない bug の action（`assertBugGoesOnRestarting`）に替え、assert の失敗を巻き戻しの action（`unwind`）に分けた（`docs/design/issue-1278-actor-termination-assert-unwind.md`）。
+In #1278, the `RecreateUnsuspended` mode was replaced with a bug action excluded from `step` (`assertBugGoesOnRestarting`), and the assertion failure was separated into an `unwind` action (`docs/design/issue-1278-actor-termination-assert-unwind.md`).

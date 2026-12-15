@@ -18,10 +18,11 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
-from select_fast_gates import GATE_INPUTS, PYTHON_TESTS, PythonTest, python_tests_for  # noqa: E402
+from select_fast_gates import GATE_INPUTS, PythonTest, python_tests, python_tests_for  # noqa: E402
 from select_fast_gates_audit_test import GATE_AUDIT_COMMANDS  # noqa: E402
 
 AUDIT_TEST = "scripts/select_fast_gates_audit_test.py"
+PYTHON_TESTS = tuple(python_tests(REPO))
 
 # Slow-test input patterns intentionally excluded from GATE_INPUTS["python"] (#2445).
 # Changes to these files are checked locally by ledger/license/hygiene/aislop gates
@@ -150,7 +151,7 @@ class FastGateImportClosureTest(unittest.TestCase):
                     path
                     for path in code_read_by(test.path)
                     if not any(fnmatchcase(path, pattern) for pattern in GATE_INPUTS["python"])
-                    or test not in python_tests_for({path})
+                    or test not in python_tests_for(PYTHON_TESTS, {path})
                 )
                 self.assertEqual(missed, [], f"a change to these does not run {test.path}; add them to its inputs")
 

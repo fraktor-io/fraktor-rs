@@ -59,6 +59,16 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/system_terminate_decision.rs', lines 29:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.system_terminate_decision.SystemTerminateDecision where
+| DoNothing : actor.system_terminate_decision.SystemTerminateDecision
+| ExitImmediately : actor.system_terminate_decision.SystemTerminateDecision
+| TerminateOnly : actor.system_terminate_decision.SystemTerminateDecision
+| TerminateAndExit : actor.system_terminate_decision.SystemTerminateDecision
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/

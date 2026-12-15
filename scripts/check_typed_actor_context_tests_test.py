@@ -52,6 +52,26 @@ fn exercises_context() {
 """
 
 
+HARNESS_CARGO_TOML = (
+    '[package]\nname = "fraktor-testkit-typed"\nversion = "0.0.0"\nautotests = false\n\n'
+    '[[test]]\nname = "integration"\npath = "tests/integration.rs"\n'
+)
+
+SPAWN_ONLY_IN_BODY_TEST = """\
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+#[test]
+fn exercises_context() {
+  let kit = ActorTestKit::new("Sample");
+  let _ = kit.spawn(Behaviors::receive(|ctx, _: ()| {
+    BODY
+    let _ = ctx.self_ref();
+    Behaviors::same()
+  }));
+}
+"""
+
+
 class TypedActorContextTestsGateTest(unittest.TestCase):
     def make_workspace(
         self,
@@ -568,6 +588,198 @@ fn non_actor_test_kit_test() {
                 code, stdout, stderr = self.run_cli(root)
                 self.assertEqual(code, 0, stderr)
                 self.assertIn("2/2 covered, 0 missing", stdout)
+
+    def assert_files_cover(self, files: dict[str, str], covered: bool) -> str:
+        root = self.make_workspace(cargo_toml=HARNESS_CARGO_TOML, tests=files)
+        code, stdout, stderr = self.run_cli(root)
+        if covered:
+            self.assertEqual(code, 0, stderr)
+            self.assertIn("2/2 covered, 0 missing", stdout)
+        else:
+            self.assertEqual(code, 1, stdout)
+        return stderr
+
+    def test_inner_cfg_disabled_module_and_descendants_do_not_count(self) -> None:
+        cases = {
+            "external_child_file": {
+                "integration.rs": "mod suite {\n  mod child;\n}\n",
+                "suite/child.rs": "#![cfg(any())]\n" + SAMPLE_REAL_TEST,
+            },
+            "external_child_descendant": {
+                "integration.rs": "mod suite {\n  mod child;\n}\n",
+                "suite/child.rs": "#![cfg(any())]\nmod grand;\n",
+                "suite/child/grand.rs": SAMPLE_REAL_TEST,
+            },
+            "registered_root_file": {"integration.rs": "#![allow(unused)]\n#![cfg(any())]\n" + SAMPLE_REAL_TEST},
+            "inline_body_with_out_of_line_child": {
+                "integration.rs": "mod suite {\n  #![cfg(any())]\n  mod child;\n}\n",
+                "suite/child.rs": SAMPLE_REAL_TEST,
+            },
+            "inline_body_with_inline_test": {
+                "integration.rs": f"mod suite {{\n  #![cfg(any())]\n{SAMPLE_REAL_TEST}}}\n"
+            },
+        }
+        for name, files in cases.items():
+            with self.subTest(case=name):
+                stderr = self.assert_files_cover(files, covered=False)
+                self.assertIn("ActorContext::self_ref", stderr)
+                self.assertIn("ActorContext::spawn", stderr)
+
+        for attr in ("#![cfg(not(any()))]", "#![cfg(test)]", "#![allow(dead_code)]"):
+            with self.subTest(enabled_inner_attr=attr):
+                self.assert_files_cover(
+                    {
+                        "integration.rs": "mod suite {\n  mod child;\n}\n",
+                        "suite/child.rs": f"{attr}\n{SAMPLE_REAL_TEST}",
+                    },
+                    covered=True,
+                )
+                self.assert_files_cover(
+                    {"integration.rs": f"mod suite {{\n  {attr}\n{SAMPLE_REAL_TEST}}}\n"}, covered=True
+                )
+
+    def test_cfg_trailing_comma_evaluates_like_plain_predicate(self) -> None:
+        test_fn = SAMPLE_REAL_TEST.replace("#[test]\n", "ATTR\n#[test]\n")
+        for predicate in ("any(),", "all(unix, any(),)", "all(any(),),"):
+            with self.subTest(module=predicate):
+                self.assert_files_cover(
+                    {
+                        "integration.rs": f"#[cfg({predicate})]\nmod real_system_test;\n",
+                        "real_system_test.rs": SAMPLE_REAL_TEST,
+                    },
+                    covered=False,
+                )
+                self.assert_files_cover(
+                    {"integration.rs": f"#[cfg({predicate})]\nmod suite {{\n{SAMPLE_REAL_TEST}}}\n"}, covered=False
+                )
+            with self.subTest(test_fn=predicate):
+                self.assert_files_cover(
+                    {"integration.rs": test_fn.replace("ATTR", f"#[cfg({predicate})]")}, covered=False
+                )
+
+        for predicate in ("not(any()),", "all(),", "all(not(any()),)"):
+            with self.subTest(enabled=predicate):
+                self.assert_files_cover(
+                    {
+                        "integration.rs": f"#[cfg({predicate})]\nmod real_system_test;\n",
+                        "real_system_test.rs": SAMPLE_REAL_TEST,
+                    },
+                    covered=True,
+                )
+                self.assert_files_cover(
+                    {"integration.rs": test_fn.replace("ATTR", f"#[cfg({predicate})]")}, covered=True
+                )
+
+    def test_inline_module_path_attribute_relocates_out_of_line_children(self) -> None:
+        self.assert_files_cover(
+            {"integration.rs": '#[path = "."]\nmod suite {\n  mod child;\n}\n', "child.rs": SAMPLE_REAL_TEST},
+            covered=True,
+        )
+        self.assert_files_cover(
+            {
+                "integration.rs": '#[allow(unused)]\n#[path = "nested"]\nmod other {\n  mod deep;\n}\n',
+                "nested/deep.rs": SAMPLE_REAL_TEST,
+            },
+            covered=True,
+        )
+        for literal in ('r"."', 'r#"."#', '"\\x2e"'):
+            with self.subTest(path_literal=literal):
+                self.assert_files_cover(
+                    {
+                        "integration.rs": f"#[path = {literal}]\nmod suite {{\n  mod child;\n}}\n",
+                        "child.rs": SAMPLE_REAL_TEST,
+                    },
+                    covered=True,
+                )
+        # In a non-mod-rs file, a top-level inline `#[path]` is relative to the file's directory.
+        self.assert_files_cover(
+            {
+                "integration.rs": "mod sub;\n",
+                "sub.rs": '#[path = "x"]\nmod inl {\n  mod leaf;\n}\n',
+                "x/leaf.rs": SAMPLE_REAL_TEST,
+            },
+            covered=True,
+        )
+        self.assert_files_cover(
+            {
+                "integration.rs": "mod sub;\n",
+                "sub.rs": '#[path = "x"]\nmod inl {\n  mod leaf;\n}\n',
+                "sub/x/leaf.rs": SAMPLE_REAL_TEST,
+            },
+            covered=False,
+        )
+        # Negative control: with `#[path = "."]` Rust ignores `suite/child.rs`.
+        stderr = self.assert_files_cover(
+            {"integration.rs": '#[path = "."]\nmod suite {\n  mod child;\n}\n', "suite/child.rs": SAMPLE_REAL_TEST},
+            covered=False,
+        )
+        self.assertIn("ActorContext::self_ref", stderr)
+
+    def test_cfg_disabled_statement_block_and_helper_do_not_count(self) -> None:
+        helper_pair = (
+            "#[cfg({flag})]\nfn drive(ctx: &mut Ctx) {{\n  let _ = ctx.spawn();\n}}\n\n"
+            "#[cfg({other})]\nfn drive(_ctx: &mut Ctx) {{}}\n\n"
+        )
+        bodies = {
+            "let_statement": "#[cfg({flag})]\n    let _ = ctx.spawn();",
+            "expression_statement": "#[cfg({flag})]\n    ctx.spawn();",
+            "block": "#[cfg({flag})]\n    {{\n      let _ = ctx.spawn();\n    }}",
+            "helper_body": "drive(ctx);",
+            "turbofish_call": "#[cfg({flag})]\n    drive_with::<A, B>(ctx.spawn());",
+            "nested_turbofish": "#[cfg({flag})]\n    drive_with::<Vec<A>, fn() -> B, C>(ctx.spawn());",
+            "type_commas": "#[cfg({flag})]\n    const _: Pair<A, B> = pair(ctx.spawn());",
+            "block_condition": "#[cfg({flag})]\n    if {{ ready() }} {{\n      let _ = ctx.spawn();\n    }}",
+            "match_block_scrutinee": (
+                "#[cfg({flag})]\n    match {{ x }} {{\n      _ => {{\n        let _ = ctx.spawn();\n      }}\n    }}"
+            ),
+            "for_pattern_braces": "#[cfg({flag})]\n    for S {{ a }} in items {{\n      let _ = ctx.spawn();\n    }}",
+            "while_let_pattern_braces": (
+                "#[cfg({flag})]\n    while let S {{ a }} = next() {{\n      let _ = ctx.spawn();\n    }}"
+            ),
+            "labeled_loop": (
+                "#[cfg({flag})]\n    'outer: loop {{\n      let _ = ctx.spawn();\n      break 'outer;\n    }}"
+            ),
+            "labeled_block": "#[cfg({flag})]\n    'done: {{\n      let _ = ctx.spawn();\n    }}",
+            "const_generic_signature": (
+                "#[cfg({flag})]\n    fn local() -> W<{{ N + 1 }}> {{\n      let _ = ctx.spawn();\n    }}"
+            ),
+            "postfix_call_scrutinee": (
+                "#[cfg({flag})]\n    match {{ || () }}() {{\n"
+                "      _ => {{\n        let _ = ctx.spawn();\n      }}\n    }}"
+            ),
+            "unsafe_condition": "#[cfg({flag})]\n    if unsafe {{ true }} {{\n      let _ = ctx.spawn();\n    }}",
+            "closure_params": "#[cfg({flag})]\n    |a: (), b: ()| {{\n      let _ = ctx.spawn();\n    }};",
+            "closure_or_pattern": "#[cfg({flag})]\n    |(true | false): bool| {{\n      let _ = ctx.spawn();\n    }};",
+            "spaced_turbofish": "#[cfg({flag})]\n    drive_with:: <A, B>(ctx.spawn());",
+        }
+        unrelated_macro = "#[cfg({flag})]\nmacro_rules! unused {{\n  () => {{}};\n}}\n\n"
+        for flag, other, covered in (("any()", "not(any())", False), ("not(any())", "any()", True)):
+            for name, body in bodies.items():
+                with self.subTest(case=name, flag=flag):
+                    source = SPAWN_ONLY_IN_BODY_TEST.replace("BODY", body.format(flag=flag)).replace(
+                        "#[test]\n", unrelated_macro.format(flag=flag) + "#[test]\n"
+                    )
+                    if name == "helper_body":
+                        source = helper_pair.format(flag=flag, other=other) + source
+                    stderr = self.assert_files_cover({"integration.rs": source}, covered=covered)
+                    if not covered:
+                        self.assertIn("ActorContext::spawn", stderr)
+                        self.assertNotIn("ActorContext::self_ref", stderr)
+
+    def test_enabled_code_after_cfg_disabled_block_still_counts(self) -> None:
+        bodies = {
+            "match_arm_block_without_comma": (
+                "match v {\n      #[cfg(any())]\n      0 => {}\n"
+                "      _ => {\n        let _ = ctx.spawn();\n      }\n    }"
+            ),
+            "block_statement_after_if": "#[cfg(any())]\n    if true {}\n    {\n      let _ = ctx.spawn();\n    }",
+            "qualified_braced_macro": "#[cfg(any())]\n    std::assert! { true }\n    let _ = ctx.spawn();",
+            "numeric_comparison": "#[cfg(any())]\n    if 1<2 {}\n    let _ = ctx.spawn();",
+            "const_block": "#[cfg(any())]\n    const { let _ = 1; }\n    let _ = ctx.spawn();",
+        }
+        for name, body in bodies.items():
+            with self.subTest(case=name):
+                self.assert_files_cover({"integration.rs": SPAWN_ONLY_IN_BODY_TEST.replace("BODY", body)}, covered=True)
 
 
 if __name__ == "__main__":

@@ -41,12 +41,18 @@
 // (`callbackFails`); nothing else happens while the stop runs. A reference ends
 // only if it is still registered, as `sendTerminated` empties
 // `_watchedBy` once (`ActorRef.scala:899-927`). A failure does not cut
-// the stop short: `finishStop` still ends the parent, and the failure
-// leaves (`escape`) only afterwards, as the `try`/`finally` chain of
-// `finishTerminate` does (`dungeon/FaultHandling.scala:247-276`). The
-// Rust tests for these runs are the `issue637_` tests in
-// `tests/system_termination_test.rs`; `function_ref_mbt_test.rs` replays
-// the traces, the stepped stop included.
+// the stop short: `finishStop` still ends the parent, as the `try`/`finally`
+// chain of `finishTerminate` does (`dungeon/FaultHandling.scala:247-276`).
+//
+// #578: a failure never leaves to the caller that drove the stop. Pekko runs
+// a termination callback in `Future.andThen` on the system dispatcher, which
+// hands what it throws to `reportFailure` (`ActorSystem.scala:1335-1363`), and
+// that publishes an `Error` (`AbstractDispatcher.scala:220-224`). So
+// `callbackFails` reports the failure at once (`reported`), and `escaped`
+// stays false; the defect of #578 raised the kept failure again once the
+// stop had ended (`escapeBugRethrow`). The Rust tests for these runs are the
+// `issue637_` and `issue578_` tests in `tests/system_termination_test.rs`;
+// `function_ref_mbt_test.rs` replays the traces, the stepped stop included.
 module function_ref {
   type Action = Init | AddRef({ parent: int }) | RemoveRef({ r: int })
     | RecreateParentAtSamePath | RejectWrongParent({ r: int })
@@ -75,6 +81,9 @@ module function_ref {
   var pending: List[int]
   var stopper: int
   var failed: bool
+  // The failure of the current stop has been published as an `Error` (#578).
+  var reported: bool
+  // A failure reached the caller that drove the stop; only a defect sets it.
   var escaped: bool
   // The sends whose function received no sender (`None`), and the dead
   // letters of sends to an ended reference whose sender is the system's
@@ -111,6 +120,7 @@ module function_ref {
     pending' = [],
     stopper' = -1,
     failed' = false,
+    reported' = false,
     escaped' = false,
     noneSeen' = 0,
     deadFromDeadLetters' = 0,
@@ -131,6 +141,7 @@ module function_ref {
     pending' = pending,
     stopper' = stopper,
     failed' = failed,
+    reported' = reported,
     escaped' = escaped,
   }
 
@@ -580,10 +591,11 @@ module function_ref {
     pending' = range(0, 8).foldl([], (acc, r) =>
       if (r < nextRef and registered.contains(r) and parentOfRef(parentOf, r) == a) acc.append(r) else acc),
     stopper' = a,
-    // A failure that has left belonged to an earlier outermost call; one
-    // that has not left yet is still kept by the current one (#819).
-    failed' = (failed and not(escaped)),
-    escaped' = false,
+    // A failure belongs to the stop it ran in: it has been reported, and
+    // nothing of it is kept for a later stop (#578).
+    failed' = false,
+    reported' = false,
+    escaped' = escaped,
     keepRefVars,
   }
 
@@ -599,6 +611,7 @@ module function_ref {
     pending' = pending.tail(),
     stopper' = stopper,
     failed' = failed,
+    reported' = reported,
     escaped' = escaped,
   }
 
@@ -617,17 +630,24 @@ module function_ref {
     endRefs(Set(pending.head()), ownedKeys.filter(p => p._1 != pending.head())),
   }
 
-  // A termination callback fails while the stop runs. The stop goes on.
-  action callbackFails: bool = all {
+  // A termination callback fails while the stop runs. The failure is
+  // reported at once, and the stop goes on.
+  action callbackFailsWith(report: bool): bool = all {
     stopper != -1,
     not(failed),
     lastAction' = CallbackFails,
     failed' = true,
+    reported' = report,
     pending' = pending,
     stopper' = stopper,
     escaped' = escaped,
     keepRefVars,
   }
+
+  action callbackFails: bool = callbackFailsWith(true)
+
+  // The defect of #578: the failure is dropped without a report.
+  action callbackFailsBugUnreported: bool = callbackFailsWith(false)
 
   // The parent ends once every reference of its snapshot is past.
   action finishStop: bool = all {
@@ -639,6 +659,7 @@ module function_ref {
     stopper' = -1,
     pending' = pending,
     failed' = failed,
+    reported' = reported,
     escaped' = escaped,
     registered' = registered,
     parentOf' = parentOf,
@@ -657,8 +678,9 @@ module function_ref {
     clock' = clock,
   }
 
-  // The kept failure leaves once the stop has ended.
-  action escape: bool = all {
+  // The defect of #578: the failure is kept and raised again to the caller
+  // once the stop has ended, where Pekko only reports it.
+  action escapeBugRethrow: bool = all {
     failed,
     not(escaped),
     stopper == -1,
@@ -667,27 +689,14 @@ module function_ref {
     pending' = pending,
     stopper' = stopper,
     failed' = failed,
-    keepRefVars,
-  }
-
-  // The defect of #637: the failure leaves while the stop still runs, so
-  // the rest of the snapshot and the parent's own end are skipped.
-  action escapeBugBeforeTheStopEnds: bool = all {
-    failed,
-    not(escaped),
-    stopper != -1,
-    lastAction' = Escape,
-    escaped' = true,
-    pending' = pending,
-    stopper' = stopper,
-    failed' = failed,
+    reported' = reported,
     keepRefVars,
   }
 
   action step = any {
     init, addRefStep, removeRefStep, stopActorStep,
     watchByActorStep, watchByRefStep, watchByRefDeliveryStep, unwatchByRefStep, sendToStep,
-    beginStopStep, stopNextRef, callbackFails, finishStop, escape,
+    beginStopStep, stopNextRef, callbackFails, finishStop,
   }
 
   // The steps `function_ref_stepped_stop_mbt` replays: references, the two
@@ -695,7 +704,7 @@ module function_ref {
   // stopping a sibling and a callback failing come up often.
   action stoppingStep = any {
     addRefStep, watchByRefStep, watchByActorStep, removeRefStep,
-    beginStopStep, stopNextRef, callbackFails, finishStop, escape,
+    beginStopStep, stopNextRef, callbackFails, finishStop,
   }
 
   def endNoticeSet: Set[(int, int)] = endNotices.foldl(Set(), (s, p) => s.union(Set(p)))
@@ -709,8 +718,10 @@ module function_ref {
   val ownedKeysMatchLiveRefs = ownedKeys == parentOf.filter(p => registered.contains(p._1))
   // Each reference ends at most once, however many stops reach it.
   val refEndsOnce = endLog.foldl(Set(), (s, e) => s.union(Set(e._2))).size() == endLog.length()
-  // A failure of a callback leaves only after the stop it ran in has ended.
-  val escapedOnlyAfterTheStopEnds = not(escaped) or stopper == -1
+  // A failure of a callback never reaches the caller that drove the stop (#578).
+  val callbackFailureNeverEscapes = not(escaped)
+  // A failure of a callback is reported as an `Error` (#578).
+  val callbackFailureIsReported = not(failed) or reported
   // A function receives no sender exactly for the sends from noSender (#1720).
   val noSenderReachesTheFunctionAsNone = noneSeen == noSenderRuns
   // A dead letter of a send from noSender comes from the dead letters (#1720).
@@ -718,7 +729,8 @@ module function_ref {
   val invariant =
     terminatedExactlyOnce and terminatedOnlyAfterEnd and noForwardAfterRemoval
       and watchSurvivesUntilUnwatchOrSelfStop and noOrphanRefs
-      and ownedKeysMatchLiveRefs and refEndsOnce and escapedOnlyAfterTheStopEnds
+      and ownedKeysMatchLiveRefs and refEndsOnce and callbackFailureNeverEscapes
+      and callbackFailureIsReported
       and noSenderReachesTheFunctionAsNone and noSenderDeadLetterComesFromDeadLetters
 
   run removalNotifiesWatchersExactlyOnceTest =
@@ -910,7 +922,7 @@ module function_ref {
       .then(finishStop)
       .expect(endLog.foldl([], (ended, e) => ended.append(e._2)) == [0, 1] and invariant)
 
-  run aFailedCallbackLetsTheStopFinishBeforeItLeavesTest =
+  run aFailedCallbackIsReportedAndTheStopFinishesTest =
     init
       .then(addRef(2))
       .then(addRef(2))
@@ -919,25 +931,34 @@ module function_ref {
       .then(callbackFails)
       .then(stopNextRef)
       .then(finishStop)
-      .then(escape)
-      .expect(escaped and registered == Set() and aliveActors == Set(1) and invariant)
+      .expect(reported and not(escaped) and registered == Set() and aliveActors == Set(1) and invariant)
 
-  run bugAFailedCallbackLeavesBeforeTheStopEndsTest =
+  // Negative control (#578): the failure is raised again to the caller once
+  // the stop has ended.
+  run bugAFailedCallbackEscapesToTheCallerTest =
     init
       .then(addRef(2))
       .then(addRef(2))
       .then(beginStop(2))
       .then(stopNextRef)
       .then(callbackFails)
-      .then(escapeBugBeforeTheStopEnds)
-      .expect(not(escapedOnlyAfterTheStopEnds))
+      .then(stopNextRef)
+      .then(finishStop)
+      .then(escapeBugRethrow)
+      .expect(not(callbackFailureNeverEscapes) and not(invariant))
 
-  run aNewStopForgetsAnEscapedFailureTest =
+  // Negative control (#578): the failure is dropped without a report.
+  run bugAFailedCallbackGoesUnreportedTest =
+    init
+      .then(beginStop(2))
+      .then(callbackFailsBugUnreported)
+      .expect(not(callbackFailureIsReported) and not(invariant))
+
+  run aNewStopStartsWithoutAFailureTest =
     init
       .then(beginStop(2))
       .then(callbackFails)
       .then(finishStop)
-      .then(escape)
       .then(beginStop(1))
-      .expect(not(failed) and not(escaped))
+      .expect(not(failed) and not(reported) and not(escaped) and invariant)
 }

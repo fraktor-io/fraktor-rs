@@ -542,10 +542,10 @@ jobs:
     runs-on: >-
       ${{ (github.event_name == 'merge_group'
            || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || 'ubuntu-latest') }}
     timeout-minutes: 5
     outputs:
@@ -572,13 +572,19 @@ jobs:
     # Merge groups run on `fraktor`, same-repo PRs on `fraktor-pr` (#2043),
     # and fork PRs / push / workflow_dispatch stay on `ubuntu-latest` unless a
     # workflow_dispatch asks for `fraktor` with the runner input (#2541).
+    # The mbt part runs Rust tests and stays on ARM64; the other parts run
+    # quint only, so any self-hosted architecture takes them (#598).
     runs-on: >-
       ${{ (github.event_name == 'merge_group'
            || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor')
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        && (matrix.part == 'mbt'
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+            || fromJSON('["self-hosted", "linux", "fraktor"]'))
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
-            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            && (matrix.part == 'mbt'
+                && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+                || fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]'))
             || 'ubuntu-latest') }}
     strategy:
       fail-fast: false
@@ -800,12 +806,14 @@ jobs:
   # example for a board. It is its own job so the check job keeps its time.
   no-std-reentry:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
     steps:
@@ -841,12 +849,14 @@ jobs:
   # product defines no test-only host (#1021, #931 S10).
   kernel-no-std:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 20
     steps:
@@ -887,7 +897,7 @@ jobs:
   # qemu-user, on armv5te, which has no 64-bit atomics.
   id-allocator:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -925,7 +935,7 @@ jobs:
   # the control of the real kernel crate with blocking-api (#950).
   execution-host-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -937,9 +947,12 @@ jobs:
         os: [ubuntu-latest, macos-15-intel]
     runs-on: >-
       ${{ matrix.os == 'ubuntu-latest'
-        && github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+        && (github.event_name == 'merge_group'
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+            || (github.event_name == 'pull_request'
+                && github.event.pull_request.head.repo.full_name == github.repository
+                && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+                || matrix.os))
         || matrix.os }}
     # The first three runs took at most 1.0 minute; 5 minutes is a floor
     # with room for a cold cache (#221). The Intel macOS runner is slower: its
@@ -984,12 +997,14 @@ jobs:
   # system runs it.
   embedded-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
     # The first three runs, one of them with a cold cache, took at most 1.1
     # minutes; 5 minutes is a floor (#221).
     timeout-minutes: 5
@@ -1010,12 +1025,14 @@ jobs:
 
   fsm-timer-scan-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
     timeout-minutes: 15
     env:
       RUSTFLAGS: -C instrument-coverage
@@ -1044,12 +1061,14 @@ jobs:
   # setup and the teardown cancel out of the difference.
   condition-one-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]')
+        || (github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]')
+            || 'ubuntu-latest') }}
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
     env:
@@ -1077,7 +1096,7 @@ jobs:
   # and its real-host test runs only on Windows.
   windows:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
     runs-on: windows-latest
     # About 3x the slowest successful run in the 200 runs up to 2026-12-04
     # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's

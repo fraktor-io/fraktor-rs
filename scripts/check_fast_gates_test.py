@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,13 +21,36 @@ REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
 import run_fast_gates_parallel as parallel_runner  # noqa: E402
-from select_fast_gates import GATE_INPUTS, PYTHON_TESTS  # noqa: E402
+from select_fast_gates import GATE_INPUTS, python_tests  # noqa: E402
+from select_fast_gates_inputs import RUN_ELSEWHERE  # noqa: E402
 
+PYTHON_TESTS = python_tests(REPO)
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
 RECORDER = '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
+REAL_UV = shutil.which("uv")
+
+
+def uv_stub() -> str:
+    """Record uv calls, but forward the selector's PyYAML ledger read to the real uv (#592).
+
+    On a python3 without PyYAML the selector reads ledger/nodes.yaml through `uv run --with pyyaml`;
+    a recording uv answers with nothing and forces the every-crate-file fallback. The fixture's HOME
+    is empty, so the forwarded call uses the host uv cache, and drops the PYTHONPATH that hides PyYAML.
+    """
+    if REAL_UV is None:
+        return RECORDER
+    cache = subprocess.run([REAL_UV, "cache", "dir"], capture_output=True, text=True, check=True).stdout.strip()
+    forward = f"env -u PYTHONPATH UV_CACHE_DIR={shlex.quote(cache)} {shlex.quote(REAL_UV)}"
+    return (
+        '#!/bin/sh\ncase "$*" in "run --quiet --with pyyaml python3 -c "*) '
+        f'exec {forward} "$@" ;; esac\n' + RECORDER.removeprefix("#!/bin/sh\n")
+    )
+
+
+UV_STUB = uv_stub()
 GATE_COMMANDS = {
     "public-api": "uv run python3 scripts/check_public_api_verif_coverage.py",
-    "python": "uv run python3 scripts/local_rust_pause_guard_test.py",
+    "python": "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py",
     "ledger": "uv run --with pyyaml python3 scripts/check_pekko_differences.py",
     "license": "uv run python3 tools/license-headers/license_headers.py --check"
     " --manifest docs/design/issue-206-file-origin.tsv",
@@ -54,7 +78,7 @@ class FastGatesTest(unittest.TestCase):
         for tool in ("uv", "npm", "cargo"):
             stub = workspace / "bin" / tool
             stub.parent.mkdir(exist_ok=True)
-            stub.write_text(RECORDER, encoding="utf-8")
+            stub.write_text(UV_STUB if tool == "uv" else RECORDER, encoding="utf-8")
             stub.chmod(0o755)
         (self.repo / "node_modules").mkdir()
         self.write(".gitignore", "/node_modules/\n/pekko/\n")
@@ -69,6 +93,8 @@ class FastGatesTest(unittest.TestCase):
             "select_fast_gates_ledger.py",
         ):
             self.write(f"scripts/{name}", (SCRIPTS / name).read_text(encoding="utf-8"))
+        for path in {*(test.path for test in PYTHON_TESTS), *RUN_ELSEWHERE}:
+            self.write(path, "")
         self.write("crates/a/src/lib.rs")
         self.write("docs/pekko-differences/219.yaml")
         self.write("docs/licensed.md")
@@ -167,11 +193,15 @@ class FastGatesTest(unittest.TestCase):
         }
         for path, gates in cases.items():
             with self.subTest(path=path):
+                tracked = (self.repo / path).exists()
                 changed = self.write(path)
                 try:
                     self.assert_gates(*gates)
                 finally:
-                    changed.unlink()
+                    if tracked:
+                        self.git("checkout", "-q", "--", path)
+                    else:
+                        changed.unlink()
 
     def test_docs_only_change_runs_public_hygiene_without_hygiene_gate(self) -> None:
         for path in ("docs/guides/enforcement.md", "README.md"):
@@ -253,7 +283,7 @@ class FastGatesTest(unittest.TestCase):
         self.assert_gates("python", "aislop")
         calls = self.log.read_text(encoding="utf-8").splitlines()
         for test in ("review_threads_gate_test.py", "merge_queue_gate_test.py"):
-            self.assertIn(f"uv run python3 tools/merge-gate/{test}", calls)
+            self.assertIn(f"uv run --with pyyaml python3 tools/merge-gate/{test}", calls)
 
     def test_merge_base_ignores_upstream_only_changes(self) -> None:
         self.git("switch", "-q", "main")
@@ -349,7 +379,7 @@ class FastGatesTest(unittest.TestCase):
             text=True,
             check=True,
         )
-        return [line.split(" ", 1)[1] for line in result.stdout.splitlines()]
+        return result.stdout.splitlines()
 
     def test_registry_change_runs_the_quick_python_tests_only(self) -> None:
         self.write("mbt-replays/stash.json")
@@ -430,6 +460,22 @@ class FastGatesTest(unittest.TestCase):
         self.write("scripts/check_fast_gates.sh", (SCRIPTS / "check_fast_gates.sh").read_text(encoding="utf-8") + "\n")
         self.assertEqual(self.python_test_calls(), everything)
 
+    def test_every_python_test_runs_with_pyyaml(self) -> None:
+        result = self.run_gates("--all", "--skip-aislop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text(encoding="utf-8").splitlines()
+        for test in PYTHON_TESTS:
+            with self.subTest(test=test.path):
+                self.assertIn(f"uv run --with pyyaml python3 {test.path}", calls)
+                self.assertNotIn(f"uv run python3 {test.path}", calls)
+
+    def test_a_failing_python_test_selection_fails_the_fast_gates(self) -> None:
+        self.git("rm", "-q", min(RUN_ELSEWHERE))
+        result = self.run_gates("--all", "--skip-aislop")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RUN_ELSEWHERE", result.stderr)
+        self.assertNotIn("fast gates: ALL PASS", result.stdout)
+
     def test_skipped_python_tests_are_reported(self) -> None:
         self.write("mbt-replays/stash.json")
         report = self.repo.parent / "skipped.txt"
@@ -457,6 +503,17 @@ class FastGatesTest(unittest.TestCase):
                 self.assertIn("uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check", calls)
 
     def test_ledger_registered_crate_files_select_ledger_gate(self) -> None:
+        self.assert_only_ledger_registered_crate_files_select_ledger()
+
+    @unittest.skipIf(REAL_UV is None, "uv is not installed")
+    def test_ledger_registered_crate_files_select_ledger_gate_without_pyyaml(self) -> None:
+        hidden = self.log.parent / "no-pyyaml"
+        hidden.mkdir()
+        (hidden / "yaml.py").write_text('raise ImportError("PyYAML hidden by the fixture")\n', encoding="utf-8")
+        self.env["PYTHONPATH"] = str(hidden)
+        self.assert_only_ledger_registered_crate_files_select_ledger()
+
+    def assert_only_ledger_registered_crate_files_select_ledger(self) -> None:
         self.write(
             "ledger/nodes.yaml",
             "nodes:\n"

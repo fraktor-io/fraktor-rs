@@ -33,7 +33,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
 use fraktor_examples::{
   run_example,
-  typed_aggregator::{aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, RequestQuote},
+  typed_aggregator::{aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, Quote, RequestQuote},
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
@@ -68,11 +68,12 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "all replies: {}", format_quotes(&complete))?;
 
   let partial_timeout = settings.dilated(Duration::from_millis(200));
-  let h1_partial = hotel1.clone();
+  let known_quote = Quote { hotel: "Hotel1".to_owned(), price: 120 };
   let silent_partial = silent.clone();
   let _partial = kit.spawn(aggregator(
     move |reply_to| {
-      h1_partial.tell(RequestQuote { reply_to: reply_to.clone() });
+      // Told during setup, so the quote is queued before the receive timeout is armed.
+      reply_to.tell(known_quote.clone());
       silent_partial.tell(RequestQuote { reply_to });
     },
     2,

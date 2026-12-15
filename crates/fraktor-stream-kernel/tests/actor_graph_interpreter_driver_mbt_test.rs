@@ -39,12 +39,15 @@ use std::{
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, PoisonPill},
+  actor::{
+    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
+    ActorContext, PoisonPill, Props,
+  },
   dispatch::{
     DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   executor::ShardBoundary,
-  message::Envelope,
+  message::{Envelope, Message},
 };
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution};
 use fraktor_stream_kernel::{
@@ -53,6 +56,7 @@ use fraktor_stream_kernel::{
     attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
     boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
     error::{AbruptTerminationError, StreamError},
+    fusing::{ActorGraphInterpreter, GraphInterpreterShell},
     graph_ops::{ClosedGraph, GraphDsl, GraphFragment, GraphStage},
     interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
     materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer},
@@ -68,6 +72,8 @@ use support::{load, mismatch, TestTime};
 
 const TIMER_KEY: TimerKey = TimerKey::new(1);
 const TIMER_DELAY: Duration = Duration::from_millis(20);
+/// A timer scheduled before the driver starts: far enough that the real scheduler never ticks it.
+const SEEDED_TIMER_DELAY: Duration = Duration::from_secs(3600);
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
 const OUT0: OutletId = OutletId::new(0);
@@ -76,6 +82,7 @@ const OUT0: OutletId = OutletId::new(0);
 #[serde(rename_all = "camelCase")]
 enum Action {
   Init,
+  EnqueueShortCircuit,
   StartDriver,
   EnqueueAsyncInput,
   DeliverAsyncWake,
@@ -106,6 +113,9 @@ struct State {
   aborted: bool,
   post_stop_count: usize,
   last_action: String,
+  short_circuit: usize,
+  resume_fire_timers: bool,
+  starved_due_timer: bool,
 }
 
 #[derive(Default)]
@@ -233,6 +243,35 @@ fn wire_graph(
   (gi, cb, srx.recv().expect("subscribed"), rx)
 }
 
+/// The seeded interpreter's short-circuit backlog, budget and `resume_pending` after its last turn.
+type Backlog = Arc<Mutex<(usize, u32, bool)>>;
+
+/// Hosts the seeded interpreter and records its backlog through the public accessors after every
+/// turn, so the replay compares the production queue rather than a count it derives itself.
+struct Observed(ActorGraphInterpreter, Backlog);
+impl Observed {
+  fn record(&self) {
+    *self.1.lock().unwrap() = (self.0.short_circuit_len(), self.0.current_limit(), self.0.is_resume_pending());
+  }
+}
+impl Actor for Observed {
+  fn pre_start(&mut self, cx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let started = self.0.pre_start(cx);
+    self.record();
+    started
+  }
+
+  fn receive(&mut self, cx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let received = self.0.receive(cx, message);
+    self.record();
+    received
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    Actor::post_stop(&mut self.0)
+  }
+}
+
 type Task = Box<dyn FnOnce() + Send>;
 
 /// The interpreter actor's dispatcher in the replay: each queued task is one mailbox run of at
@@ -275,12 +314,28 @@ struct Harness {
   bnd: Arc<ActorOutputBoundary<i32>>,
   m: Arc<Metrics>,
   s: (usize, bool, u32, bool, bool),
+  short_circuit: usize,
+  backlog: Backlog,
+  seeded_timer: bool,
+  fire_timers: bool,
+  starved: bool,
 }
 
 impl Harness {
   fn new() -> Self {
     let mailbox = StepExecutor::default();
-    Self { live: None, mailbox, bnd: ActorOutputBoundary::new(), m: Arc::default(), s: (0, false, 2, false, false) }
+    Self {
+      live: None,
+      mailbox,
+      bnd: ActorOutputBoundary::new(),
+      m: Arc::default(),
+      s: (0, false, 2, false, false),
+      short_circuit: 0,
+      backlog: Backlog::default(),
+      seeded_timer: false,
+      fire_timers: true,
+      starved: false,
+    }
   }
 
   fn run(&mut self) {
@@ -299,7 +354,7 @@ impl Harness {
         let disp =
           Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(self.mailbox.clone()), Throughput::new(1));
         let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
-        let sys = ActorSystem::with_setup("DriverMbt", Arc::new(ChannelBoundary::new()), setup);
+        let mut sys = ActorSystem::with_setup("DriverMbt", Arc::new(ChannelBoundary::new()), setup);
         let sup = StreamSupervisor::start(&sys).expect("supervisor");
         let clk = SharedClock::new(self.m.clone());
         let timers = StageTimerRegistry::new(clk.clone());
@@ -307,10 +362,22 @@ impl Harness {
           .and(&Attributes::from_attribute(DispatcherAttribute::new(STEPPED)));
         let mat = StreamMaterializer::from_attributes(attrs).with_supervisor(&sup).with_clock(clk);
         let (gi, cb, sub, _) = wire_graph(&self.bnd, None, Some(&timers), &self.m);
-        let aref = mat.materialize_interpreter(gi, Some(timers.clone())).expect("materialize");
-        self.live = Some((sys, mat, aref, timers, cb, sub));
-        self.run();
+        if self.seeded_timer {
+          timers.stage_timers(0).schedule_once(TIMER_KEY, SEEDED_TIMER_DELAY);
+        }
+        if self.short_circuit == 0 {
+          let aref = mat.materialize_interpreter(gi, Some(timers.clone())).expect("materialize");
+          self.live = Some((sys, mat, aref, timers, cb, sub));
+          self.run();
+        } else {
+          let aref = self.spawn_seeded(&mut sys, gi, &timers);
+          self.live = Some((sys, mat, aref, timers, cb, sub));
+          self.step_turn();
+          self.observe_backlog();
+          self.fire_timers = !self.s.3;
+        }
       },
+      | Action::EnqueueShortCircuit => self.short_circuit += 1,
       | Action::BoundaryRequest | Action::BoundaryCancel => {
         if let Some(l) = &mut self.live {
           if action == Action::BoundaryRequest {
@@ -330,6 +397,8 @@ impl Harness {
             l.3.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
             self.run();
           }
+        } else {
+          self.seeded_timer = action == Action::ScheduleStageTimer;
         }
       },
       | Action::DeliverAsyncWake => {
@@ -346,9 +415,16 @@ impl Harness {
         };
         self.s.3 |= self.s.2 == 0 && self.s.0 > 0;
       },
+      | Action::HandleResume if self.short_circuit > 0 => {
+        let (fire, due) = (self.fire_timers, self.timer_due());
+        self.step_turn();
+        self.observe_backlog();
+        self.fire_timers = !self.s.3 || !fire;
+        self.starved = fire && due && self.timer_due();
+      },
       | Action::HandleResume => {
-        let now = self.m.clock_nanos.load(SeqCst) as i64;
-        let timer_due = self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0);
+        let (fire, due) = (self.fire_timers, self.timer_due());
+        let timer_due = fire && due;
         let before_ran = self.m.callbacks_ran.load(SeqCst);
         self.run();
         let ran = self.m.callbacks_ran.load(SeqCst) - before_ran;
@@ -366,8 +442,14 @@ impl Harness {
           self.s.3 = false;
           (self.s.2, self.s.1) = if ran > 0 { (1, self.s.0 > 0) } else { (2, false) };
         }
+        self.fire_timers = !self.s.3 || !fire;
+        self.starved = fire && due && self.timer_due();
       },
-      | Action::ClockAdvanceDue => _ = self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst),
+      | Action::ClockAdvanceDue => {
+        let now = self.m.clock_nanos.load(SeqCst) as i64;
+        let deadline = self.live.as_ref().and_then(|l| l.3.next_deadline()).expect("an armed timer");
+        self.m.clock_nanos.fetch_add(deadline.wrapping_sub(now) as u64, SeqCst);
+      },
       | Action::DeliverTimerTick => {
         let deadline = Instant::now() + TestTime::dilated(WAIT);
         while self.m.timer_fires.load(SeqCst) == 0 && Instant::now() < deadline {
@@ -387,6 +469,7 @@ impl Harness {
         }
         self.run();
         (self.s.4, self.s.1, self.s.3) = (true, false, false);
+        (self.short_circuit, self.fire_timers) = (0, true);
       },
     }
     let name = format!("{action:?}");
@@ -396,15 +479,14 @@ impl Harness {
       | Some(_) => "Running",
     };
     let (aborted, cancelled) = (self.m.aborted.load(SeqCst), self.bnd.is_downstream_cancelled());
-    let now = self.m.clock_nanos.load(SeqCst) as i64;
     let demand =
       if (driver_state == "Stopped" && aborted) || cancelled { 0 } else { self.bnd.remaining_demand().max(0) };
     State {
       driver_state: String::from(driver_state),
       async_pending: self.s.0,
       wake_scheduled: self.s.1,
-      timer_armed: self.live.as_ref().is_some_and(|l| l.3.queued() > 0),
-      timer_due: self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0),
+      timer_armed: self.live.as_ref().map_or(self.seeded_timer, |l| l.3.queued() > 0),
+      timer_due: self.timer_due(),
       boundary_demand: demand as usize,
       boundary_cancelled: cancelled,
       current_limit: self.s.2,
@@ -414,7 +496,41 @@ impl Harness {
       aborted,
       post_stop_count: self.m.post_stop.load(SeqCst),
       last_action: format!("{}{}", name[..1].to_ascii_lowercase(), &name[1..]),
+      short_circuit: self.short_circuit,
+      resume_fire_timers: self.fire_timers,
+      starved_due_timer: self.starved,
     }
+  }
+
+  fn timer_due(&self) -> bool {
+    let now = self.m.clock_nanos.load(SeqCst) as i64;
+    self.live.as_ref().and_then(|l| l.3.next_deadline()).is_some_and(|d| d.wrapping_sub(now) <= 0)
+  }
+
+  fn observe_backlog(&mut self) {
+    (self.short_circuit, self.s.2, self.s.3) = *self.backlog.lock().unwrap();
+  }
+
+  /// Takes exactly one interpreter turn, so a self-sent `Resume` stays queued for the next one.
+  fn step_turn(&mut self) {
+    if let Some(l) = self.live.as_mut() {
+      l.0.run_until_idle();
+      self.mailbox.step();
+      l.0.run_until_idle();
+    }
+  }
+
+  /// Hosts an interpreter whose short-circuit queue already holds `short_circuit` events beyond
+  /// the two its budget drains on enqueue, the backlog a `Resume` turn drains.
+  fn spawn_seeded(&self, sys: &mut ActorSystem, gi: GraphInterpreter, timers: &StageTimerRegistry) -> ActorRef {
+    let shell = GraphInterpreterShell::with_interpreter(0, "seeded", gi).with_timers(timers.clone());
+    let mut actor = ActorGraphInterpreter::new(STEPPED, 2, shell);
+    for event in 0..self.short_circuit + 2 {
+      actor.enqueue_short_circuit(event as u64);
+    }
+    let slot = Mutex::new(Some(Observed(actor, self.backlog.clone())));
+    let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
+    sys.actor_of(props)
   }
 }
 
@@ -495,6 +611,30 @@ fn actor_graph_interpreter_driver_rejects_starved_timer_on_resume_mutant() {
   assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 0));
   assert!(!diff.actual.timer_due && diff.expected.timer_due);
   assert!(!diff.actual.timer_armed && diff.expected.timer_armed);
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_starved_timer_behind_short_circuit_mutant() {
+  let traces =
+    load::<Action, State>(include_str!("actor_graph_interpreter_driver_starve_timer_behind_short_circuit_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["shortCircuitTimerOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::HandleResume);
+  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 0));
+  assert!(!diff.actual.starved_due_timer && diff.expected.starved_due_timer);
+  assert_eq!((diff.actual.short_circuit, diff.expected.short_circuit), (2, 1));
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_skipped_backlog_after_timer_mutant() {
+  let traces =
+    load::<Action, State>(include_str!("actor_graph_interpreter_driver_skip_backlog_after_timer_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["shortCircuitTimerOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::HandleResume);
+  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 1));
+  assert_eq!((diff.actual.short_circuit, diff.expected.short_circuit), (2, 3));
+  assert_eq!((diff.actual.current_limit, diff.expected.current_limit), (0, 0));
 }
 
 #[test]

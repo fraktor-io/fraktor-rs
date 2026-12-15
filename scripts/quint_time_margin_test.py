@@ -287,7 +287,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", job)
         self.assertIn("actions: read", job)
         self.assertIn('contains(fromJSON(\'["success", "failure"]\'), needs.quint-verify-pr.result)', job)
-        self.assertIn('fromJSON(\'["self-hosted", "linux", "ARM64", "fraktor"]\')', job)
+        self.assertIn('fromJSON(\'["self-hosted", "linux", "fraktor"]\')', job)
 
 
 if __name__ == "__main__":

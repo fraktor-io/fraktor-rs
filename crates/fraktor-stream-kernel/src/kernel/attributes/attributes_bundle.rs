@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::any::TypeId;
 
-use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeLookup};
+use fraktor_stream_kernel_domain::attributes::{AttributeEntry, AttributeKind, AttributeLookup};
 
 use super::{
   AsyncBoundaryAttribute, Attribute, CancellationStrategyAttribute, DispatcherAttribute, InputBufferAttribute,
@@ -27,6 +27,10 @@ use super::{
   SupervisionStrategyAttribute, SyncProcessingLimitAttribute,
 };
 use crate::kernel::{error::StreamError, stage::CancellationStrategy, supervision::SupervisionDecider, sync::Arc};
+
+#[cfg(test)]
+#[path = "attributes_bundle_test.rs"]
+mod tests;
 
 /// Ordered collection of stream attributes, most-specific first (`Attributes.scala:54-383`).
 use alloc::format;
@@ -155,15 +159,27 @@ impl Attributes {
   }
 
   /// Returns the most-specific (head-most) attribute of type `A` (`Attributes.scala:126-145`).
+  ///
+  /// Built-in kinds are chosen by [`AttributeLookup::resolve_most_specific`]; user-defined
+  /// ([`AttributeKind::Custom`]) types by their concrete type.
   #[must_use]
   pub fn get<A: Attribute>(&self) -> Option<&A> {
-    self.attribute_list.iter().find_map(|a| a.as_any().downcast_ref::<A>())
+    match A::kind() {
+      | AttributeKind::Custom => self.attribute_list.iter().find_map(|a| a.as_any().downcast_ref::<A>()),
+      | kind => self.downcast_at(AttributeLookup::resolve_most_specific(&self.entries_of::<A>(), kind)),
+    }
   }
 
   /// Returns the least-specific (tail-most) attribute of type `A` (`Attributes.scala:331-347`).
+  ///
+  /// Built-in kinds are chosen by [`AttributeLookup::resolve_least_specific`]; user-defined
+  /// ([`AttributeKind::Custom`]) types by their concrete type.
   #[must_use]
   pub fn get_first<A: Attribute>(&self) -> Option<&A> {
-    self.attribute_list.iter().rev().find_map(|a| a.as_any().downcast_ref::<A>())
+    match A::kind() {
+      | AttributeKind::Custom => self.attribute_list.iter().rev().find_map(|a| a.as_any().downcast_ref::<A>()),
+      | kind => self.downcast_at(AttributeLookup::resolve_least_specific(&self.entries_of::<A>(), kind)),
+    }
   }
 
   /// Returns the mandatory attribute of exact type `A`, or fails if absent
@@ -208,13 +224,34 @@ impl Attributes {
   /// (`Attributes.scala:86-92`).
   #[must_use]
   pub fn is_async(&self) -> bool {
-    let entries: Vec<AttributeEntry> = self
+    AttributeLookup::is_async(&self.entries())
+  }
+
+  /// Projects the attribute list onto domain entries whose `value_id` is the list index.
+  fn entries(&self) -> Vec<AttributeEntry> {
+    self
       .attribute_list
       .iter()
       .enumerate()
       .map(|(idx, attr)| AttributeEntry::new(attr.attribute_kind(), idx as u32))
-      .collect();
-    AttributeLookup::is_async(&entries)
+      .collect()
+  }
+
+  /// Projects only the attributes of concrete type `A`, keeping their list indices, so a
+  /// user-defined attribute that reports a built-in kind cannot hide an attribute of type `A`.
+  fn entries_of<A: Attribute>(&self) -> Vec<AttributeEntry> {
+    self
+      .attribute_list
+      .iter()
+      .enumerate()
+      .filter(|(_, attr)| attr.as_any().is::<A>())
+      .map(|(idx, attr)| AttributeEntry::new(attr.attribute_kind(), idx as u32))
+      .collect()
+  }
+
+  /// Downcasts the attribute at the list index chosen by the domain lookup.
+  fn downcast_at<A: Attribute>(&self, index: Option<u32>) -> Option<&A> {
+    self.attribute_list.get(usize::try_from(index?).ok()?)?.as_any().downcast_ref::<A>()
   }
 
   /// Returns the underlying most-specific-first attribute slice.

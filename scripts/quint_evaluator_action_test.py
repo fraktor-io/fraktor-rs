@@ -15,6 +15,8 @@ from pathlib import Path
 
 import yaml
 
+import gha_expr
+
 ROOT = Path(__file__).resolve().parent.parent
 ACTION_YML = ROOT / ".github" / "actions" / "quint-evaluator" / "action.yml"
 
@@ -86,6 +88,16 @@ def load_step_script(step_name: str) -> str:
         if step.get("name") == step_name:
             return step["run"]
     raise AssertionError(f"step {step_name!r} not found in {ACTION_YML}")
+
+
+CACHE_HIT = {"steps": {"evaluator_cache": {"outputs": {"cache-hit": "true"}}}}
+
+
+def fetch_runs_on_cache_hit(action: dict) -> bool:
+    """A cache hit can restore the evaluator outside its directory: a hosted runner saved it
+    relative to a workspace of another depth (#598). The fetch step then puts it back."""
+    step = next(step for step in action["runs"]["steps"] if step.get("name") == "fetch the Rust evaluator")
+    return "if" not in step or bool(gha_expr.evaluate(step["if"], CACHE_HIT))
 
 
 def make_evaluator_archive(path: Path, payload: bytes) -> tuple[str, str]:
@@ -161,6 +173,16 @@ class QuintEvaluatorActionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.fetch_script = load_step_script("fetch the Rust evaluator")
         self.check_script = load_step_script("check the Rust evaluator")
+
+    def test_the_fetch_step_runs_after_a_cache_hit(self) -> None:
+        action = yaml.safe_load(ACTION_YML.read_text(encoding="utf-8"))
+        self.assertTrue(fetch_runs_on_cache_hit(action))
+
+    def test_before_598_a_cache_hit_skipped_the_fetch_step(self) -> None:
+        action = yaml.safe_load(ACTION_YML.read_text(encoding="utf-8"))
+        step = next(step for step in action["runs"]["steps"] if step.get("name") == "fetch the Rust evaluator")
+        step["if"] = "steps.evaluator_cache.outputs.cache-hit != 'true'"
+        self.assertFalse(fetch_runs_on_cache_hit(action))
 
     def test_prebaked_valid_evaluator_skips_network_download(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

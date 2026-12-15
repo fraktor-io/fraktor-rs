@@ -53,6 +53,28 @@ jobs:
         with:
           # Keep full history so merge_group diffs can reach MERGE_GROUP_BASE.
           fetch-depth: 0
+      # A merge group checks its own tree, so the checkout must be the group's
+      # head and the group's base must be on its first-parent chain (#576).
+      - name: Verify merge group parents
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          printf 'Checkout SHA: %s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not the merge group head.'
+            exit 1
+          fi
+          first_parents=$(git rev-list --first-parent --skip=1 "$HEAD_SHA")
+          printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
+          if ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
+            echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
+            exit 1
+          fi
       # Decide omissions before running any code from the proposed tree.
       # Changes to the planner, workflow or registry use all seven actions.
       - name: Check whether the base can plan empty shards
@@ -85,7 +107,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: j5ik2o/ci
-          ref: 52cab5ae44087b551e25fc11d422e206230501d9
+          ref: fafa51715fd9a15a474b854218f75ef5baafc38a
           persist-credentials: false
           path: .quint-verify-ci
           sparse-checkout: actions/quint-verify/run_verify.py
@@ -123,27 +145,35 @@ jobs:
           python3 scripts/quint_empty_shards_test.py
           python3 scripts/quint_pr_shards_test.py
           python3 scripts/quint_time_margin_test.py
-      # The specs whose .qnt (or an imported .qnt) or registration this PR
-      # changes are checked with their full budget too (#1463), on a
-      # self-hosted runner. A PR that changes none starts no such job.
-      # The checkout is the PR's merge commit, and its first parent is the
-      # main it merges into. pull_request.base.sha can be older than that
-      # parent, and a diff from it carries the specs other PRs changed on
-      # main since (#1590 ran listeners_order.qnt from #1573).
+      # The specs whose .qnt (or an imported .qnt) or registration the change
+      # touches are checked with their full budget too (#1463), on a
+      # self-hosted runner. A change that touches none starts no such job.
+      # A pull_request diffs against the first parent of the merge commit it
+      # checks out, the main it merges into: pull_request.base.sha can be
+      # older than that parent, and a diff from it carries the specs other
+      # PRs changed on main since (#1590 ran listeners_order.qnt from #1573).
+      # A merge group diffs against its base_sha (#576).
       - name: Select the specs to check with their full budget
         id: full
-        if: github.event_name == 'pull_request'
         shell: bash
-        run: python3 scripts/quint_full_frame.py --base HEAD^1 --output "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            base="$MERGE_GROUP_BASE"
+          fi
+          python3 scripts/quint_full_frame.py --base "$base" --output "$RUNNER_TEMP/quint-full.json" --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   quint-verify-pr:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.should_run == 'true'
-    # Run shards on self-hosted ARM64 runners: same-repo PRs use fraktor-pr
-    # runners, and fork PRs fall back to ubuntu-latest. merge_group verifies
-    # the official PR precondition artifact instead of re-running all 7 shards (#2718).
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.should_run == 'true'
+    # Run shards on self-hosted runners of either architecture (#598): merge
+    # groups use the fraktor pool, same-repo PRs its fraktor-pr runners, and
+    # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
+    # own change touches (#576).
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -168,7 +198,7 @@ jobs:
           BASE: ${{ needs.changes.outputs.base }}
           PLAN: ${{ needs.changes.outputs.plan }}
         run: python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         if: ${{ !contains(fromJSON(needs.changes.outputs.empty_shards || '[]'), matrix.shard) }}
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
@@ -185,11 +215,11 @@ jobs:
   quint-verify-full-changed:
     name: Quint Verify (Full, changed specs)
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0'
-    # Only a PR from a branch of this repository, whose author can already
-    # push here, runs on the self-hosted runners; a PR from a fork runs on
-    # GitHub's.
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.full_count != '' && needs.changes.outputs.full_count != '0'
+    # A merge group and a PR from a branch of this repository, whose author
+    # can already push here, run on the self-hosted runners; a PR from a fork
+    # runs on GitHub's.
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.full_minutes) }}
     steps:
       - uses: actions/checkout@v4
@@ -197,7 +227,7 @@ jobs:
         env:
           MANIFEST: ${{ needs.changes.outputs.full_manifest }}
         run: printf '%s\n' "$MANIFEST" > "$RUNNER_TEMP/quint-full.json"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-full.json
           mode: full
@@ -205,77 +235,9 @@ jobs:
           apalache-version: "0.62.4"
           working-directory: .
 
-  record-precondition:
-    name: Record Quint precondition
-    needs: [changes, quint-verify-pr, quint-verify-full-changed]
-    if: >-
-      ${{ !cancelled()
-        && github.event_name == 'pull_request'
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && needs.changes.result == 'success'
-        && needs.changes.outputs.should_run == 'true'
-        && needs.quint-verify-pr.result == 'success'
-        && (needs.quint-verify-full-changed.result == 'success'
-            || (needs.quint-verify-full-changed.result == 'skipped'
-                && (needs.changes.outputs.full_count == '' || needs.changes.outputs.full_count == '0'))) }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - name: Record Quint merge_group precondition
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py record
-          --kind quint
-          --repo "$GITHUB_REPOSITORY"
-          --pr-number "$PR_NUMBER"
-          --pr-head-sha "$PR_HEAD_SHA"
-          --output "$RUNNER_TEMP/precondition.json"
-      - name: Upload Quint merge_group precondition artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: quint-verify-precondition-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/precondition.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
-
-  merge-group-precondition:
-    name: Check merge_group precondition
-    needs: changes
-    if: github.event_name == 'merge_group' && needs.changes.outputs.should_run == 'true'
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Verify Quint merge_group precondition against official PR artifact
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: >-
-          python3 scripts/check_merge_group_precondition.py verify
-          --kind quint
-          --repo "$GITHUB_REPOSITORY"
-          --merge-group-head-ref "$MERGE_GROUP_HEAD_REF"
-          --merge-group-base-sha "$MERGE_GROUP_BASE_SHA"
-          --merge-group-head-sha "$MERGE_GROUP_HEAD_SHA"
-          --workflow-file .github/workflows/quint-verify.yml
-
   gate:
     name: Quint Verify Gate
-    needs: [changes, quint-verify-pr, quint-verify-full-changed, record-precondition, merge-group-precondition]
+    needs: [changes, quint-verify-pr, quint-verify-full-changed]
     # Runs when a needed job fails too, but not in a run a newer push
     # cancelled (#1249).
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
@@ -283,38 +245,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A pull_request and a merge group pass on the same terms (#576).
       - name: Require Quint Verify success
         env:
-          EVENT: ${{ github.event_name }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           SHOULD_RUN: ${{ needs.changes.outputs.should_run }}
           FULL_COUNT: ${{ needs.changes.outputs.full_count }}
-          SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           VERIFY_RESULT: ${{ needs.quint-verify-pr.result }}
           FULL_RESULT: ${{ needs.quint-verify-full-changed.result }}
-          RECORD_RESULT: ${{ needs.record-precondition.result }}
-          PRECONDITION_RESULT: ${{ needs.merge-group-precondition.result }}
         run: |
           if [[ "$CHANGES_RESULT" != success ]]; then
             printf 'Quint change detection returned %s\n' "${CHANGES_RESULT:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$EVENT" == merge_group ]]; then
-            if [[ "$SHOULD_RUN" == true ]]; then
-              if [[ "$PRECONDITION_RESULT" != success ]]; then
-                printf 'Quint merge_group precondition required but returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
-                exit 1
-              fi
-            elif [[ "$SHOULD_RUN" == false ]]; then
-              if [[ "$PRECONDITION_RESULT" != success && "$PRECONDITION_RESULT" != skipped ]]; then
-                printf 'Quint merge_group precondition returned %s\n' "${PRECONDITION_RESULT:-<missing>}" >&2
-                exit 1
-              fi
-            else
-              printf 'Quint change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
-              exit 1
-            fi
-            exit 0
+          if [[ "$SHOULD_RUN" != true && "$SHOULD_RUN" != false ]]; then
+            printf 'Quint change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
+            exit 1
           fi
           if [[ "$SHOULD_RUN" == true && "$VERIFY_RESULT" != success ]]; then
             printf 'Quint Verify (PR) required but returned %s\n' "${VERIFY_RESULT:-<missing>}" >&2
@@ -330,14 +276,6 @@ jobs:
           fi
           if [[ "$FULL_RESULT" != success && "$FULL_RESULT" != skipped ]]; then
             printf 'Quint Verify (Full, changed specs) returned %s\n' "${FULL_RESULT:-<missing>}" >&2
-            exit 1
-          fi
-          if [[ "$SHOULD_RUN" == true && "$SAME_REPO" == true && "$RECORD_RESULT" != success ]]; then
-            printf 'Quint precondition record required but returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
-            exit 1
-          fi
-          if [[ "$RECORD_RESULT" != success && "$RECORD_RESULT" != skipped ]]; then
-            printf 'Quint precondition record returned %s\n' "${RECORD_RESULT:-<missing>}" >&2
             exit 1
           fi
 
@@ -359,7 +297,7 @@ jobs:
       actions: read
     # Runs on the self-hosted runners, as the full job does; a PR from a
     # fork, which cannot reach them, runs on GitHub's.
-    runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -395,7 +333,7 @@ jobs:
   quint-verify-full:
     name: Quint Verify (Full)
     needs: quint-full-specs
-    runs-on: [self-hosted, linux, ARM64, fraktor]
+    runs-on: [self-hosted, linux, fraktor]
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -408,7 +346,7 @@ jobs:
         env:
           SPEC: ${{ matrix.spec }}
         run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --spec "$SPEC"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
           mode: full

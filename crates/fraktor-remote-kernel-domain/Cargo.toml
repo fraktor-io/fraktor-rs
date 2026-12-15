@@ -1,9 +1,16 @@
 [package]
 name = "fraktor-remote-kernel-domain"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 # Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
-license = "Apache-2.0"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure no_std domain models and decision logic for the fraktor-rs Artery remote kernel"
+keywords = ["actor", "remoting", "no-std", "domain", "fraktor"]
+categories = ["concurrency", "network-programming", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
