@@ -263,7 +263,7 @@ def force_pushed(oid):
     return {"__typename": "HeadRefForcePushedEvent", "afterCommit": {"oid": oid}}
 
 
-def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, timeline=None):
+def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, timeline=None, ready=()):
     contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
     return {
         "id": f"PR_{n}",
@@ -279,6 +279,7 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [committed(f"{n:040d}")] if timeline is None else list(timeline)},
+        "ready": {"nodes": list(ready)},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
     }
 
@@ -385,6 +386,93 @@ class AdaptorRerunChecks(unittest.TestCase):
         self.assertEqual(
             io.required_checks([status_at("PENDING", new), status_at("FAILURE", old), lean], REQUIRED), PENDING
         )
+
+
+
+def became_ready(at):
+    return {"createdAt": at}
+
+
+class AdaptorChecksSinceReady(unittest.TestCase):
+    """A required check counts only when it started after the PR last became ready (#646).
+
+    A Draft run passes the gates with the heavy checks skipped (#640). The
+    ready run's gate is created only when its jobs finish, so until then the
+    Draft-time success is the newest check on the head.
+    """
+
+    READY = "2026-12-15T07:00:00Z"
+
+    def test_a_draft_time_success_leaves_a_ready_pr_pending(self):
+        draft_time = run_at("SUCCESS", started="2026-12-15T06:00:00Z", run_id=1)
+        self.assertEqual(io.required_checks(draft_time, REQUIRED, self.READY), PENDING)
+
+    def test_a_gate_started_after_the_pr_became_ready_counts(self):
+        def gate(name, started, run_id):
+            check = run_check(name=name)
+            check.update(startedAt=started, databaseId=run_id)
+            return check
+
+        draft_ci, draft_lean = gate("CI Gate", "2026-12-15T06:00:00Z", 1), gate("Lean Gate", "2026-12-15T06:01:00Z", 2)
+        ready_ci, ready_lean = gate("CI Gate", "2026-12-15T07:30:00Z", 3), gate("Lean Gate", "2026-12-15T07:31:00Z", 4)
+        self.assertEqual(io.required_checks([draft_ci, draft_lean, ready_ci], REQUIRED, self.READY), PENDING)
+        self.assertEqual(io.required_checks([draft_ci, draft_lean, ready_ci, ready_lean], REQUIRED, self.READY), SUCCESS)
+
+    def test_a_draft_run_still_going_at_the_ready_event_does_not_count(self):
+        # Its gate starts after the ready event, but its suite was created
+        # by the Draft-time event, so the skipped-heavy success does not count.
+        def gate(name, suite, started, run_id):
+            check = run_check(name=name)
+            check.update(startedAt=started, databaseId=run_id, checkSuite={"createdAt": suite})
+            return check
+
+        late = [
+            gate("CI Gate", "2026-12-15T06:50:00Z", "2026-12-15T07:05:00Z", 1),
+            gate("Lean Gate", "2026-12-15T06:50:00Z", "2026-12-15T07:06:00Z", 2),
+        ]
+        self.assertEqual(io.required_checks(late, REQUIRED, self.READY), PENDING)
+        ready = [
+            gate("CI Gate", "2026-12-15T07:00:01Z", "2026-12-15T07:40:00Z", 3),
+            gate("Lean Gate", "2026-12-15T07:00:01Z", "2026-12-15T07:41:00Z", 4),
+        ]
+        self.assertEqual(io.required_checks(late + ready, REQUIRED, self.READY), SUCCESS)
+
+    def test_a_draft_time_failure_does_not_decide_a_ready_pr(self):
+        draft_time = run_at("FAILURE", started="2026-12-15T06:00:00Z", run_id=1)
+        self.assertEqual(io.required_checks(draft_time[:1], REQUIRED, self.READY), PENDING)
+
+    def test_a_status_context_from_before_the_ready_event_does_not_count(self):
+        lean = run_check(name="Lean Gate")
+        lean.update(startedAt="2026-12-15T07:31:00Z")
+        old = status_at("SUCCESS", "2026-12-15T06:00:00Z")
+        self.assertEqual(io.required_checks([old, lean], REQUIRED, self.READY), PENDING)
+        self.assertEqual(
+            io.required_checks([status_at("SUCCESS", "2026-12-15T07:10:00Z"), lean], REQUIRED, self.READY), SUCCESS
+        )
+
+    def test_a_pr_that_was_never_a_draft_keeps_every_check(self):
+        old = run_at("SUCCESS", started="2026-12-15T06:00:00Z", run_id=1)
+        self.assertEqual(io.required_checks(old, REQUIRED), SUCCESS)
+
+    def test_the_line_reads_the_ready_time_past_a_hundred_later_timeline_events(self):
+        # The ready time has a connection of its own: 150 commits pushed after
+        # the PR became ready fill the shared timeline, and the time is still read.
+        timeline = [committed(f"{i:040d}") for i in range(150)][-100:]
+        checks = run_at("SUCCESS", started="2026-12-15T06:00:00Z", run_id=1)
+        p1 = pr_node(1, checks=checks, timeline=timeline, ready=[became_ready(self.READY)])
+        fake = FakeGh(
+            {
+                "pullRequests(states:OPEN": page([listed(1)]),
+                "p1:pullRequest": {"data": {"repository": {"p1": p1}}},
+                "branches/main": sorted(REQUIRED),
+            }
+        )
+        (one,) = io.read_line(fake, REPO).pulls
+        self.assertEqual(one.checks, PENDING)
+        query = next(" ".join(args) for args in fake.calls if "p1:pullRequest" in " ".join(args))
+        self.assertIn("ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT])", query)
+        shared = query[query.index("timelineItems(last:100") :]
+        self.assertNotIn("READY_FOR_REVIEW_EVENT", shared[: shared.index("}}}")])
 
 
 class AdaptorReadLine(unittest.TestCase):
