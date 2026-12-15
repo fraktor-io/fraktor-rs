@@ -1956,6 +1956,7 @@
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#iteratorCompletesOnLastPush",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#positiveBoundAwaitsDemand",
       "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#unknownBoundAwaitsDemand"
     ],
     "scope": "After a push, complete when the remaining iterator upper bound is zero. For a positive or unknown bound, await demand until a later pull establishes exhaustion."

@@ -11,7 +11,8 @@
     "stream-basic-sources-sinks-double-emit",
     "stream-basic-sources-sinks-false-success",
     "stream-basic-sources-sinks-delayed-completion",
-    "stream-basic-sources-sinks-premature-completion"
+    "stream-basic-sources-sinks-premature-completion",
+    "stream-basic-sources-sinks-positive-bound-completion"
   ],
   "excluded_runs": {
     "maybeSourceCancelAndResolveTest": "Pending the Maybe and sink replay in #711.",

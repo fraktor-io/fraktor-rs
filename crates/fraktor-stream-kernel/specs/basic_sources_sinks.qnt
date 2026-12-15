@@ -12,7 +12,7 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:131-278
 module basic_sources_sinks {
-  // Mode: 0=SingleSource, 1=MaybeSource, 2=IteratorSource, 3=HeadSink, 4=HeadOptionSink, 5=TakeLastSink, 6=NeverSink, 7=FailedSource, 8=IteratorSource with no upper bound
+  // Mode: 0=SingleSource, 1=MaybeSource, 2=IteratorSource, 3=HeadSink, 4=HeadOptionSink, 5=TakeLastSink, 6=NeverSink, 7=FailedSource, 8=IteratorSource with no upper bound, 9=IteratorSource with a filtered tail
   var opMode: int
   // Stage phase: 0=Running, 1=Completed, 2=Failed
   var phase: int
@@ -27,7 +27,7 @@ module basic_sources_sinks {
   var pulledUpstream: bool
 
   action init: bool =
-    nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6, 7, 8))
+    nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
     all {
       iteratorEndObserved' = false,
       opMode' = mode,
@@ -83,14 +83,18 @@ module basic_sources_sinks {
     upstreamCancelled' = upstreamCancelled, pulledUpstream' = pulledUpstream,
   }
 
+  // Mode 9 retains a trailing element that the filter will reject on the next pull.
+  val iteratorUpperBound: int =
+    if (opMode == 9 and not(iteratorEndObserved)) iterRemaining + 1 else iterRemaining
+
   // IteratorSource.scala:30-95 — emits one element per pull until exhausted.
   action iteratorPull: bool = all {
-    opMode == 2,
+    opMode == 2 or opMode == 9,
     phase == 0,
     iterRemaining > 0,
     iteratorEndObserved' = false,
     opMode' = opMode,
-    phase' = if (iterRemaining == 1) 1 else 0,
+    phase' = if (iteratorUpperBound == 1) 1 else 0,
     promiseState' = promiseState,
     iterRemaining' = iterRemaining - 1,
     emittedCount' = emittedCount + 1,
@@ -109,7 +113,7 @@ module basic_sources_sinks {
   }
 
   action observeIteratorEnd: bool = all {
-    opMode == 8, phase == 0, iterRemaining == 0,
+    opMode == 8 or opMode == 9, phase == 0, iterRemaining == 0,
     opMode' = opMode, promiseState' = promiseState,
     iteratorEndObserved' = true, phase' = 1,
     iterRemaining' = iterRemaining, emittedCount' = emittedCount,
@@ -206,11 +210,14 @@ module basic_sources_sinks {
     (opMode == 1 and phase != 0) implies (promiseState != 0)
 
   val iteratorBoundedBySource: bool =
-    (opMode == 2 or opMode == 8) implies (emittedCount + iterRemaining == 2)
+    (opMode == 2 or opMode == 8 or opMode == 9) implies (emittedCount + iterRemaining == 2)
 
   // IteratorSource.scala:81-89. The modeled iterator has an exact remaining bound.
   val iteratorCompletesOnLastPush: bool =
     (opMode == 2) implies ((phase == 1) == (iterRemaining == 0))
+
+  val positiveBoundAwaitsDemand: bool =
+    ((opMode == 2 or opMode == 9) and iteratorUpperBound > 0) implies (phase == 0)
 
   val unknownBoundAwaitsDemand: bool =
     (opMode == 8) implies (phase == (if (iteratorEndObserved) 1 else 0))
@@ -235,6 +242,7 @@ module basic_sources_sinks {
     maybeTerminalResolvesPromise,
     iteratorBoundedBySource,
     iteratorCompletesOnLastPush,
+    positiveBoundAwaitsDemand,
     unknownBoundAwaitsDemand,
     headCancelsAfterFirst,
     headEmptyFailsHeadOptionSucceeds,
@@ -317,6 +325,18 @@ module basic_sources_sinks {
       .then(unknownIteratorPull)
       .then(unknownIteratorPull)
       .expect(phase == 0 and emittedCount == 2 and invariant)
+      .then(observeIteratorEnd)
+      .expect(phase == 1 and emittedCount == 2 and invariant)
+
+  run positiveIteratorBoundTest =
+    all {
+      iteratorEndObserved' = false,
+      opMode' = 9, phase' = 0, promiseState' = 0, iterRemaining' = 2,
+      emittedCount' = 0, sinkBufLen' = 0, upstreamCancelled' = false, pulledUpstream' = false,
+    }
+      .then(iteratorPull)
+      .then(iteratorPull)
+      .expect(phase == 0 and iterRemaining == 0 and iteratorUpperBound == 1 and emittedCount == 2 and invariant)
       .then(observeIteratorEnd)
       .expect(phase == 1 and emittedCount == 2 and invariant)
 

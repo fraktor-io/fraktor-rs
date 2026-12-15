@@ -33,12 +33,14 @@ scenarios:
     - singleAndIteratorSourceTest
     - iteratorExhaustionTest
     - unknownIteratorBoundTest
+    - positiveIteratorBoundTest
     - failedSourceEmitsErrorImmediatelyTest
     quint_invariants:
     - singleEmitsAtMostOne
     - iteratorBoundedBySource
     - iteratorCompletesOnLastPush
     - unknownBoundAwaitsDemand
+    - positiveBoundAwaitsDemand
     - failedSourceNeverEmits
     quint_actions:
     - singleSourcePull

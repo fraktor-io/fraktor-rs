@@ -87,11 +87,16 @@ impl InHandler for Probe {
   }
 }
 
+fn filtered_tail() -> impl Iterator<Item = i32> {
+  [11, 23, 0].into_iter().filter(|&item| item != 0)
+}
+
 fn driver(run: &str) -> impl FnMut(Action) -> Snapshot {
   let failure = StreamError::from_message("source failed");
   let (source, input): (_, &[i32]) = match run {
     | "singleAndIteratorSourceTest" => (RecoverSource::single(11), &[11]),
     | "iteratorExhaustionTest" => (RecoverSource::from_iterator(|| [11, 23].into_iter()), &[11, 23]),
+    | "positiveIteratorBoundTest" => (RecoverSource::from_iterator(filtered_tail), &[11, 23]),
     | "unknownIteratorBoundTest" => {
       let source = RecoverSource::from_iterator(|| {
         let mut values = [11, 23].into_iter();
@@ -142,11 +147,12 @@ fn driver(run: &str) -> impl FnMut(Action) -> Snapshot {
 #[test]
 fn basic_sources_replay() {
   let runs = load(include_str!("basic_sources_sinks_traces.json"));
-  assert_eq!(runs.len(), 4);
+  assert_eq!(runs.len(), 5);
   for run in [
     "singleAndIteratorSourceTest",
     "iteratorExhaustionTest",
     "unknownIteratorBoundTest",
+    "positiveIteratorBoundTest",
     "failedSourceEmitsErrorImmediatelyTest",
   ] {
     let rows = &runs[run];
@@ -188,6 +194,21 @@ fn rejects_premature_completion() {
   let run = "unknownIteratorBoundTest";
   let diff = mismatch(&runs[run], driver(run)).expect("an unknown bound cannot establish exhaustion");
   assert_eq!((diff.step, diff.action), (2, Action::UnknownIteratorPull));
+  assert_eq!(diff.actual, Snapshot { phase: 0, emitted_count: 2, iter_remaining: 0 });
+  assert_eq!(diff.expected, Snapshot { phase: 1, ..diff.actual });
+}
+
+#[test]
+fn rejects_positive_bound_completion() {
+  let mut input = filtered_tail();
+  assert_eq!((input.next(), input.next()), (Some(11), Some(23)));
+  assert_eq!(input.size_hint().1, Some(1));
+  assert_eq!(input.next(), None);
+
+  let runs = load(include_str!("basic_sources_sinks_positive_bound_completion_traces.json"));
+  let run = "positiveIteratorBoundTest";
+  let diff = mismatch(&runs[run], driver(run)).expect("a positive upper bound cannot establish exhaustion");
+  assert_eq!((diff.step, diff.action), (2, Action::IteratorPull));
   assert_eq!(diff.actual, Snapshot { phase: 0, emitted_count: 2, iter_remaining: 0 });
   assert_eq!(diff.expected, Snapshot { phase: 1, ..diff.actual });
 }

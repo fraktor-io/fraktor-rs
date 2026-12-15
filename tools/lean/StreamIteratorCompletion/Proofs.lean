@@ -1,8 +1,9 @@
 import StreamIteratorCompletion.Generated
 
 /- crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
-   iteratorPull and iteratorCompletesOnLastPush distinguish a zero upper bound
-   from a positive one. unknownIteratorPull and unknownBoundAwaitsDemand
+   iteratorCompletesOnLastPush covers exact exhaustion. For await_positive_bound,
+   iteratorPull preserves positiveBoundAwaitsDemand even with a filtered tail.
+   unknownIteratorPull and unknownBoundAwaitsDemand
    supply the case for await_unknown_bound until next returns None. -/
 namespace StreamIteratorCompletion
 
