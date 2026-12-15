@@ -96,7 +96,7 @@ def python_tests(root: Path) -> list[PythonTest]:
     problems += [
         f"{path!r} cannot be passed to python3 as a script path by check_fast_gates.sh; rename it"
         for path in paths
-        if path.startswith("-") or path != path.strip() or "\n" in path or "\r" in path
+        if path.startswith("-") or path != path.strip() or not path.isprintable()
     ]
     if problems:
         raise DiscoveryError("; ".join(problems))

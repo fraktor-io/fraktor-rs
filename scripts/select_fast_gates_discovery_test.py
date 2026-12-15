@@ -166,7 +166,7 @@ class DiscoveryTest(unittest.TestCase):
         self.assert_rejected("no tracked *_test.py")
 
     def test_a_path_the_runner_cannot_pass_safely_fails(self) -> None:
-        for name in ("-cpass#_test.py", " leading_test.py"):
+        for name in ("-cpass#_test.py", " leading_test.py", "scripts/a\ttrue\tb_test.py"):
             with self.subTest(name=name):
                 self.add(name)
                 self.assert_rejected(repr(name))
