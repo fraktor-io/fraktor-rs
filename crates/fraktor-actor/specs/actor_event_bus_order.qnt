@@ -188,6 +188,11 @@ module actor_event_bus_order {
   action bugUnsubscribeDefersDebug(s: int, c: int): bool =
     unsubscribeWith(s, c, false, true, "bugUnsubscribeDefersDebug")
 
+  // Removing the actor as a classifier first leaves only subscriptions
+  // to other actors for dissociateAsMonitor to unregister.
+  def unregisteredByDissociation(s: int): Set[int] =
+    if (members.exists(p => p._2 == s and not(SAME_ACTOR.contains(p)))) Set(s) else Set()
+
   // 1-arg `unsubscribe(subscriber)` (Issue #1854, Pekko v2.0.0
   // event/EventBus.scala:332-364 and :412-414): dissociates `s` from every
   // classifier (and as a classifier) and stops watching `s`.
@@ -197,8 +202,8 @@ module actor_event_bus_order {
     stopped' = stopped,
     watched' = watched.exclude(Set(s)),
     lastDissociated' = Set(s),
-    lastUnsubscribed' = Set(s),
-    lastUnregisterDebug' = Set(s),
+    lastUnsubscribed' = unregisteredByDissociation(s),
+    lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
     lastAction' = "unsubscribeAll",
   }
@@ -210,8 +215,8 @@ module actor_event_bus_order {
     stopped' = stopped,
     watched' = watched.exclude(Set(s)),
     lastDissociated' = Set(s),
-    lastUnsubscribed' = Set(s),
-    lastUnregisterDebug' = Set(s),
+    lastUnsubscribed' = unregisteredByDissociation(s),
+    lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
     lastAction' = "bugUnsubscribeAllKeepsClassifier",
   }
@@ -223,8 +228,8 @@ module actor_event_bus_order {
     stopped' = stopped,
     watched' = watched,
     lastDissociated' = Set(s),
-    lastUnsubscribed' = Set(s),
-    lastUnregisterDebug' = Set(s),
+    lastUnsubscribed' = unregisteredByDissociation(s),
+    lastUnregisterDebug' = unregisteredByDissociation(s),
     lastSenders' = Set(),
     lastAction' = "bugUnsubscribeAllKeepsWatch",
   }
@@ -347,9 +352,8 @@ module actor_event_bus_order {
   val dissociatedOnBothSides =
     lastDissociated.forall(s => members.forall(p => p._2 != s and not(classifiersOf(s).contains(p._1))))
 
-  // A subscriber that `unsubscribe` removed a pair of in the last step is not
-  // watched.
-  val unsubscribeUnwatches = lastUnsubscribed.forall(s => not(watched.contains(s)))
+  // Dissociation also unwatches actors with no remaining pairs to unregister.
+  val unsubscribeUnwatches = lastUnsubscribed.union(lastDissociated).forall(s => not(watched.contains(s)))
 
   // A subscriber that `unsubscribe` removed a pair of in the last step emitted
   // an `unregistered watch` Debug log, even when other subscriptions remain.
@@ -528,6 +532,17 @@ module actor_event_bus_order {
       .then(subscribe(0, 1))
       .then(bugPublishFromSubscriber(1))
       .expect(lastSenders == Set((0, "subscriber")) and not(publishFromNoSender) and not(invariant))
+
+  run unsubscribeAllLogsOnlyForOtherClassifiersTest =
+    init
+      .then(unsubscribeAll(0))
+      .expect(lastUnregisterDebug == Set() and invariant)
+      .then(subscribe(3, 2))
+      .then(unsubscribeAll(3))
+      .expect(lastUnregisterDebug == Set() and invariant)
+      .then(subscribe(1, 1))
+      .then(unsubscribeAll(1))
+      .expect(lastUnregisterDebug == Set(1) and invariant)
 
   // #1854: 1-arg `unsubscribe(s)` drops `s` from every classifier and unwatches it.
   run unsubscribeAllDropsEveryClassifierAndUnwatchesTest =
