@@ -1,6 +1,14 @@
 {
   "spec": "crates/fraktor-actor/specs/dispatcher_fallback_executor.qnt",
   "source": "crates/fraktor-actor/tests/dispatcher_fallback_executor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "dispatcher-fallback-executor-no-fallback-for-balancing",
+    "dispatcher-fallback-executor-pool-dispatcher-not-configured"
+  ],
   "package": "fraktor-actor",
   "target": "dispatcher_fallback_executor_mbt_test",
   "test": "dispatcher_fallback_executor_replays_the_selected_runs",
