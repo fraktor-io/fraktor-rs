@@ -13,6 +13,8 @@ FIXTURE = stream_fixture(
         "boundaryDemandAndCancelTest",
         "syncLimitResumeTest",
         "timerSyncLimitResumeTest",
+        "cancelQueuedPullTest",
+        "cancelAsyncPullTest",
         "timerDueFiresOnResumeTest",
         "shortCircuitTimerOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
@@ -84,6 +86,17 @@ FIXTURE = stream_fixture(
             ),
             runs=("shortCircuitTimerOnResumeTest",),
             skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
+        ),
+        Mutant(
+            name="stale_cancelled_pull",
+            edits=(
+                (
+                    "currentLimit' = SYNC_LIMIT - 1 - pendingEvents, pendingEvents' = 0,",
+                    "currentLimit' = SYNC_LIMIT - 1 - pendingEvents, pendingEvents' = pendingEvents,",
+                ),
+            ),
+            runs=("cancelQueuedPullTest",),
+            violates=("stoppedClearsDriverState", "handleResume"),
         ),
         Mutant(
             name="undercharged_async_budget",

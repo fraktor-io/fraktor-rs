@@ -275,10 +275,26 @@ module actor_graph_interpreter_driver {
     }
   }
 
+  // In the replay graph, the boundary hook runs as AsyncInput (ActorGraphInterpreter.scala:633-644).
+  // Native Cancel is a SimpleBoundaryEvent (:73-78,350-355) and has no such callback cost.
+  // Cancel reuses the queued connection (GraphInterpreter.scala:920-934,651-673).
+  action resumeCancellation = all {
+    driverState' = "Stopped", postStopCount' = postStopCount + 1,
+    currentLimit' = SYNC_LIMIT - 1 - pendingEvents, pendingEvents' = 0,
+    asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
+    timerFires' = timerFires, boundaryDemand' = 0, deliveredCount' = deliveredCount,
+    resumePending' = false, shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = starvedDueTimer,
+  }
+
   action handleResume = all {
-    driverState == "Running", resumePending, driverState' = driverState,
-    boundaryCancelled' = boundaryCancelled, aborted' = aborted, postStopCount' = postStopCount, lastAction' = "handleResume",
-    if (shortCircuit > 0) resumeShortCircuit else resumeShells,
+    driverState == "Running", resumePending,
+    boundaryCancelled' = boundaryCancelled, aborted' = aborted, lastAction' = "handleResume",
+    if (boundaryCancelled and pendingEvents > 0 and asyncPending == 0 and not(resumeFireTimers and timerDue))
+      resumeCancellation
+    else all {
+      driverState' = driverState, postStopCount' = postStopCount,
+      if (shortCircuit > 0) resumeShortCircuit else resumeShells,
+    },
   }
 
   action completeGraph = all {
@@ -326,6 +342,14 @@ module actor_graph_interpreter_driver {
   run boundaryDemandAndCancelTest = init.then(startDriver).then(boundaryRequest).then(boundaryCancel).then(completeGraph).expect(driverState == "Stopped" and boundaryCancelled and boundaryDemand == 0 and postStopCount == 1)
   run syncLimitResumeTest = init.then(startDriver).then(boundaryRequest).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 1 and currentLimit == 1 and asyncPending == 0 and not(resumePending))
   run timerSyncLimitResumeTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest).then(scheduleStageTimer).then(clockAdvanceDue).then(deliverTimerTick).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and deliveredCount == 1 and currentLimit == 1 and pendingEvents == 0 and not(resumePending) and postStopCount == 1)
+  run cancelQueuedPullTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest)
+    .then(scheduleStageTimer).then(clockAdvanceDue).then(deliverTimerTick)
+    .then(boundaryCancel).expect(pendingEvents == 1 and resumePending)
+    .then(handleResume).expect(driverState == "Stopped" and postStopCount == 1 and pendingEvents == 0 and currentLimit == 0)
+  run cancelAsyncPullTest = init.then(startDriver).then(boundaryRequest).then(boundaryRequest)
+    .then(enqueueAsyncInput).then(deliverAsyncWake)
+    .then(boundaryCancel).expect(pendingEvents == 1 and resumePending)
+    .then(handleResume).expect(driverState == "Stopped" and postStopCount == 1 and pendingEvents == 0 and currentLimit == 0)
   run timerDueFiresOnResumeTest = init.then(startDriver).then(scheduleStageTimer).then(boundaryRequest).then(enqueueAsyncInput).then(enqueueAsyncInput).then(deliverAsyncWake).then(clockAdvanceDue).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and deliveredCount == 1 and currentLimit == 0 and asyncPending == 0 and not(timerArmed) and not(resumePending) and postStopCount == 1)
   run shortCircuitTimerOnResumeTest = init.then(scheduleStageTimer).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(enqueueShortCircuit).then(startDriver).then(clockAdvanceDue).then(handleResume).then(handleResume).then(handleResume).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and shortCircuit == 0 and not(timerArmed) and not(resumePending) and not(starvedDueTimer) and postStopCount == 1)
   run abruptShutdownAbortsLiveGraphTest = init.then(startDriver).then(scheduleStageTimer).then(abortDriver).expect(driverState == "Stopped" and aborted and postStopCount == 1 and not(timerArmed))

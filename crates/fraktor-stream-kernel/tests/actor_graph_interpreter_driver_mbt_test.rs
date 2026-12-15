@@ -634,30 +634,15 @@ impl GraphStage for TimedClosed {
 }
 
 #[test]
-fn cancellation_consumes_the_queued_pull_on_resume() {
-  for timer in [false, true] {
-    let mut h = Harness::new();
-    h.apply(Action::StartDriver);
-    h.apply(Action::BoundaryRequest);
-    h.apply(Action::BoundaryRequest);
-    let suspended = if timer {
-      h.apply(Action::ScheduleStageTimer);
-      h.apply(Action::ClockAdvanceDue);
-      h.apply(Action::DeliverTimerTick)
-    } else {
-      h.apply(Action::EnqueueAsyncInput);
-      h.apply(Action::DeliverAsyncWake)
-    };
-    assert!(suspended.resume_pending);
-    assert_eq!(suspended.pending_events, 1);
-    assert_eq!(h.apply(Action::BoundaryCancel).pending_events, 1);
-    let resumed = h.apply(Action::HandleResume);
-    assert_eq!(resumed.pending_events, 0);
-    assert_eq!(resumed.current_limit, 0);
-    assert_eq!(resumed.delivered_count, 1);
-    assert_eq!(resumed.driver_state, "Stopped");
-    assert_eq!(resumed.post_stop_count, 1);
-  }
+fn actor_graph_interpreter_driver_rejects_stale_cancelled_pull_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_stale_cancelled_pull_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["cancelQueuedPullTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::HandleResume);
+  assert_eq!((diff.actual.pending_events, diff.expected.pending_events), (0, 1));
+  assert_eq!(diff.actual.current_limit, 0);
+  assert_eq!(diff.actual.driver_state, "Stopped");
+  assert_eq!(diff.actual.post_stop_count, 1);
 }
 
 #[test]
