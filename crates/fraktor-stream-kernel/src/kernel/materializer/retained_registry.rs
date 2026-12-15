@@ -19,9 +19,16 @@
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::any::Any;
 
+use fraktor_actor_port::execution_host;
+
 use crate::kernel::sync::{Arc, LockCell};
 
 use core::mem;
+
+#[cfg(test)]
+#[path = "retained_registry_test.rs"]
+mod tests;
+
 pub(crate) type CleanupFn = Box<dyn FnOnce() + Send>;
 pub(crate) type TimeoutFn = Arc<dyn Fn(u64) + Send + Sync>;
 
@@ -105,6 +112,13 @@ impl RetainedRegistry {
   }
 
   /// Marks the registry shut down and aborts/clears all retained boundaries strictly outside the lock.
+  ///
+  /// Each abort hook runs through the execution host's `catch`, so a downstream `on_error` that
+  /// panics does not keep the other boundaries from being aborted, as each Pekko stream actor
+  /// aborts on its own (`ActorGraphInterpreter.scala:887-912,1063-1080`). The panic is discarded
+  /// without a log, as `tryAbort` gives up on an error raised by the abort itself
+  /// (`ActorGraphInterpreter.scala:906-909`), so `shutdown_all` returns. A host that catches
+  /// nothing (`no_std`) unwinds from the first panicking hook.
   pub(crate) fn shutdown_all(&self) {
     let entries = self.state.with(|st| {
       st.shutdown = true;
@@ -123,7 +137,20 @@ impl RetainedRegistry {
       resources.push(entry.resource);
     }
     for hook in hooks {
-      hook();
+      let mut hook = Some(hook);
+      let caught = execution_host().catch(&mut || {
+        if let Some(hook) = hook.take() {
+          hook();
+        }
+      });
+      if let Err(payload) = caught {
+        // The payload is dropped under the host's catch too, so a payload whose `Drop` panics
+        // cannot cut the remaining hooks short.
+        let mut payload = Some(payload);
+        if let Err(drop_failure) = execution_host().catch(&mut || drop(payload.take())) {
+          mem::forget(drop_failure);
+        }
+      }
     }
     for rel in releases {
       rel();

@@ -1,0 +1,7 @@
+category: 環境の違い（`no_std`。写していないのではない）
+topic: '`no_std` で Materializer の shutdown 中に下流の `on_error` が panic したときの残りのストリーム'
+pekko_source: '`impl/fusing/ActorGraphInterpreter.scala:887-912・1063-1080`'
+current_behavior: 原典は shutdown で止まった各ストリームのアクターが `postStop` で `tryAbort` を呼び、下流の `onError` が投げた例外を `NonFatal` で捨てるので、ほかのストリームにも `AbruptTerminationException` が届く。std では `RetainedRegistry::shutdown_all`（`retained_registry.rs`）が各ストリームの中断フックを実行ホストの `catch`（std は `catch_unwind`）で包むので、原典どおり panic したフックがあってもほかの全ストリームが強制終了され、panic は `tryAbort`（`ActorGraphInterpreter.scala:906-909`）と同じく記録せずに捨てられ、shutdown は戻る（`retained_registry_test.rs`・`custom_guardian_and_materializer_test.rs`・2 ストリームの MBT `stream_typed_materializer_mbt_test.rs` が確かめる）。`no_std` の既定 host は panic を捕まえないので、最初に panic したフックから呼び手まで巻き戻り、残りのストリームは通知されないまま解放される。前例は `336-no-std-catcher.yaml`・`737-no-std-fatal-panic.yaml`・`1775-no-std-circuit-breaker-judgment-panic.yaml`・`2191-2196-no-std-receive-panic.yaml` と同じ種類の環境の違い
+issue: '#497、#512'
+resolution_plan: 直さない（環境の違い）
+status: —
