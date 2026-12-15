@@ -2658,5 +2658,24 @@
       "tools/lean/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
     "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+  },
+  "remote-tcp-magic-settings": {
+    "lean": [
+      "tools/lean/RemoteDomain/Proofs.lean#first_occurrence_loop_spec",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_first_occurrence",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_rejects_short",
+      "tools/lean/RemoteDomain/Proofs.lean#tcp_magic_setting_takes_first_four"
+    ],
+    "mbt": [
+      "remote-tcp-magic-settings"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedCoversSettings",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedInFirstOccurrenceOrder",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedIsDistinct",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#acceptedSettingsAreLongEnough",
+      "crates/fraktor-remote-kernel/specs/remote_tcp_magic_settings.qnt#rejectionNamesTheFirstShortSetting"
+    ],
+    "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
   }
 }

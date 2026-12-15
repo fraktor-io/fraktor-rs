@@ -11,6 +11,9 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `envelope_capacity_conserved`, `envelope_exact_limit_accepted`, `envelope_oversize_rejected`, `rejected_envelope_stays_rejected` | `remote_outbound_framing.qnt` | `push`, `appendChunk`, `chunkCapacity`, `rejectedBufferIsFrozen` |
 | `frame_length_decode_spec`, `frame_length_decodes_little_endian` | `remote_framing.qnt` | `signedLength`, `recordLength`, `boundedFrame` |
 | `magic_matches_configuration` | `remote_framing.qnt` | `readMagicWith(_, _, true)`, `acceptedConnectionMagic` |
+| `tcp_magic_setting_rejects_short` | `remote_tcp_magic_settings.qnt` | `build`, `acceptedSettingsAreLongEnough`, `rejectionNamesTheFirstShortSetting` |
+| `tcp_magic_setting_takes_first_four` | `remote_tcp_magic_settings.qnt` | `build` (`magicOf`), `acceptedCoversSettings` |
+| `first_occurrence_loop_spec`, `tcp_magic_first_occurrence` | `remote_tcp_magic_settings.qnt` | `build` (`keepFirst`), `acceptedIsDistinct`, `acceptedInFirstOccurrenceOrder` |
 | `le_word_round_trip` | `remote_envelope.qnt` | `word32` / `read32`, `fixedHeaderPreserved` |
 | `le_word_encode_spec`, `le_word_decode_spec`, `read_word_spec`, `word_from_digits`, `uid_from_digits`, `fixed_header_decode_spec`, `fixed_header_round_trip` | `remote_envelope.qnt` | `encodeFixed` / `readFixed`, `fixedHeaderPreserved` |
 | `fixed_header_rejects_short` | `remote_envelope.qnt` | `readableFixed`, `fixedHeaderAdmitted` |
@@ -224,6 +227,109 @@ theorem magic_matches_configuration (m : TcpMagic) (accepted : Slice TcpMagic) :
   · apply WP.spec_mono (magic_accepted_is_configured m accepted)
     intro found hf
     exact ⟨hf, fun hm => False.elim (h hm)⟩
+
+/- Informal: the length check comes first, so a setting of fewer than four bytes yields no magic. -/
+theorem tcp_magic_setting_rejects_short (bytes : Slice U8) (h : bytes.length < 4) :
+    framing.tcp_magic.TcpMagic.from_setting bytes = ok none := by
+  unfold framing.tcp_magic.TcpMagic.from_setting
+  have hlt : Slice.len bytes < framing.tcp_magic.TcpMagic.LENGTH := by
+    simp [framing.tcp_magic.TcpMagic.LENGTH]
+    scalar_tac
+  simp [hlt]
+
+/- Informal: past the length check, the magic's word is the little-endian sum of the first four
+   bytes, so every byte after the fourth is dropped. -/
+theorem tcp_magic_setting_takes_first_four (bytes : Slice U8) (h : 4 ≤ bytes.length) :
+    framing.tcp_magic.TcpMagic.from_setting bytes ⦃ r => ∃ m : TcpMagic, r = some m ∧
+      m.word.val = (bytes.val[0]'(by scalar_tac)).val + 256 * (bytes.val[1]'(by scalar_tac)).val +
+        65536 * (bytes.val[2]'(by scalar_tac)).val + 16777216 * (bytes.val[3]'(by scalar_tac)).val ⦄ := by
+  unfold framing.tcp_magic.TcpMagic.from_setting
+  have hnot : ¬ (Slice.len bytes < framing.tcp_magic.TcpMagic.LENGTH) := by
+    simp [framing.tcp_magic.TcpMagic.LENGTH]
+    scalar_tac
+  simp only [hnot, ↓reduceIte]
+  step*
+  unfold framing.tcp_magic.TcpMagic.new
+  step*
+  simp [UScalar.cast_val_eq, *] at *
+  scalar_tac
+
+/- Informal: induction on the entries left before `index`; the loop answers `true` exactly when no
+   entry in `earlier..index` carries `word`. -/
+theorem first_occurrence_loop_spec (values : Slice TcpMagic) (index : Usize) (word : U32)
+    (hindex : index.val ≤ values.length) :
+    ∀ (n : Nat) (earlier : Usize), index.val - earlier.val = n →
+      framing.tcp_magic.TcpMagic.is_first_occurrence_loop values index word earlier ⦃ r =>
+        r = true ↔ ∀ (k : Nat) (x : TcpMagic), earlier.val ≤ k → k < index.val →
+          values.val[k]? = some x → x.word ≠ word ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro earlier hn
+    rw [framing.tcp_magic.TcpMagic.is_first_occurrence_loop]
+    have hnot : ¬ (earlier < index) := by scalar_tac
+    simp only [hnot, ↓reduceIte, WP.spec_ok, true_iff]
+    intro k x hk hlt _
+    exfalso
+    scalar_tac
+  | succ m ih =>
+    intro earlier hn
+    rw [framing.tcp_magic.TcpMagic.is_first_occurrence_loop]
+    have hlt : earlier < index := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    step as ⟨ tm, htm ⟩
+    have hat : values.val[earlier.val]? = some tm := by
+      rw [htm]
+      exact List.getElem?_eq_getElem _
+    split
+    · rename_i hsame
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      intro hall
+      exact hall earlier.val tm (Nat.le_refl _) (by scalar_tac) hat hsame
+    · rename_i hdiff
+      step as ⟨ earlier1, hearlier1 ⟩
+      apply WP.spec_mono (ih earlier1 (by scalar_tac))
+      intro r hr
+      rw [hr]
+      constructor
+      · intro hall k x hk hk2 hx
+        by_cases hke : k = earlier.val
+        · subst hke
+          rw [hat] at hx
+          cases hx
+          exact hdiff
+        · exact hall k x (by scalar_tac) hk2 hx
+      · intro hall k x hk hk2 hx
+        exact hall k x (by scalar_tac) hk2 hx
+
+/- Informal: an index past the end is never kept; otherwise the loop scans every earlier entry for
+   the word of `values[index]`. -/
+theorem tcp_magic_first_occurrence (values : Slice TcpMagic) (index : Usize) :
+    framing.tcp_magic.TcpMagic.is_first_occurrence values index ⦃ r =>
+      r = true ↔ ∃ y : TcpMagic, values.val[index.val]? = some y ∧
+        ∀ (k : Nat) (x : TcpMagic), k < index.val → values.val[k]? = some x → x.word ≠ y.word ⦄ := by
+  unfold framing.tcp_magic.TcpMagic.is_first_occurrence
+  by_cases hge : index ≥ Slice.len values
+  · simp only [hge, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro y hy
+    have : index.val < values.val.length := (List.getElem?_eq_some_iff.mp hy).1
+    exfalso
+    scalar_tac
+  · simp only [hge, ↓reduceIte]
+    step as ⟨ tm, htm ⟩
+    have hsome : values.val[index.val]? = some tm := by
+      rw [htm]
+      exact List.getElem?_eq_getElem _
+    apply WP.spec_mono (first_occurrence_loop_spec values index tm.word (by scalar_tac) _ 0#usize rfl)
+    intro r hr
+    rw [hr]
+    constructor
+    · intro hall
+      exact ⟨tm, hsome, fun k x hk hx => hall k x (Nat.zero_le _) hk hx⟩
+    · rintro ⟨y, hy, hall⟩ k x _ hk hx
+      rw [hsome] at hy
+      cases hy
+      exact hall k x hk hx
 
 -- ============================================================================
 -- 2. Envelope header (`remote_envelope.qnt`)

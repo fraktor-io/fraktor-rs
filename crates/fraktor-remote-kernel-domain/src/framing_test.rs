@@ -39,6 +39,26 @@ fn magic_is_accepted_only_when_configured() {
 }
 
 #[test]
+fn a_setting_takes_its_first_four_bytes_and_shorter_settings_are_rejected() {
+  assert_eq!(TcpMagic::from_setting(b"PEKK"), Some(TcpMagic::DEFAULT));
+  assert_eq!(TcpMagic::from_setting(b"AKKAX"), Some(TcpMagic::LEGACY));
+  assert_eq!(TcpMagic::from_setting("ÄÖ".as_bytes()), Some(TcpMagic::new(*b"\xc3\x84\xc3\x96")));
+  assert_eq!(TcpMagic::from_setting(b"PEK"), None);
+  assert_eq!(TcpMagic::from_setting(b""), None);
+}
+
+#[test]
+fn only_the_first_occurrence_of_a_magic_is_kept() {
+  let values = [TcpMagic::DEFAULT, TcpMagic::LEGACY, TcpMagic::DEFAULT, TcpMagic::new(*b"TEST")];
+  assert!(TcpMagic::is_first_occurrence(&values, 0));
+  assert!(TcpMagic::is_first_occurrence(&values, 1));
+  assert!(!TcpMagic::is_first_occurrence(&values, 2));
+  assert!(TcpMagic::is_first_occurrence(&values, 3));
+  assert!(!TcpMagic::is_first_occurrence(&values, 4));
+  assert!(!TcpMagic::is_first_occurrence(&[], 0));
+}
+
+#[test]
 fn stream_bytes_round_trip_and_unknown_streams_are_rejected() {
   for stream in [StreamId::Control, StreamId::Ordinary, StreamId::Large] {
     assert_eq!(StreamId::from_byte(stream.to_byte()), Some(stream));

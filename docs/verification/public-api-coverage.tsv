@@ -351,6 +351,8 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -492,6 +494,7 @@ pub const fn fraktor_remote_kernel_domain::framing::StreamId::from_byte(byte: u8
 pub const fn fraktor_remote_kernel_domain::framing::StreamId::to_byte(self) -> u8	remote-framing-stream-id
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::bytes(self) -> [u8; 4]	stored-value
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
+pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
@@ -3411,6 +3414,10 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -3547,6 +3554,7 @@ pub fn fraktor_remote_kernel_domain::envelope_header::Varint::encode(value: u64,
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::decode(bytes: [u8; 4], limit: u32) -> Result<Self, FrameLengthError>	remote-framing-length
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
+pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
 pub fn fraktor_remote_port::FrameSinkPort::on_frame(&mut self, stream_id: u8, frame: &[u8])	remote-framing-sink
 pub fn fraktor_remote_port::RemoteClockPort::now_nanos(&self) -> u64	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization-pending
@@ -6226,6 +6234,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
+pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -6693,6 +6702,8 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime

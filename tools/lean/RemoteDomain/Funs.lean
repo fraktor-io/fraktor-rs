@@ -1356,8 +1356,67 @@ def framing.tcp_magic.TcpMagic.LEGACY : Result framing.tcp_magic.TcpMagic :=
   framing.tcp_magic.TcpMagic.new
     (Array.make 4#usize [ 65#u8, 75#u8, 75#u8, 65#u8 ])
 
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::LENGTH]
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 34:2-34:30
+    Visibility: public -/
+@[global_simps, irreducible]
+def framing.tcp_magic.TcpMagic.LENGTH : Std.Usize := 4#usize
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::from_setting]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 45:2-50:3
+    Visibility: public -/
+def framing.tcp_magic.TcpMagic.from_setting
+  (bytes : Slice Std.U8) : Result (Option framing.tcp_magic.TcpMagic) := do
+  let i := Slice.len bytes
+  if i < framing.tcp_magic.TcpMagic.LENGTH
+  then ok none
+  else
+    let i1 ← Slice.index_usize bytes 0#usize
+    let i2 ← Slice.index_usize bytes 1#usize
+    let i3 ← Slice.index_usize bytes 2#usize
+    let i4 ← Slice.index_usize bytes 3#usize
+    let tm ←
+      framing.tcp_magic.TcpMagic.new (Array.make 4#usize [ i1, i2, i3, i4 ])
+    ok (some tm)
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]: loop 0:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 62:4-69:3
+    Visibility: public -/
+@[rust_loop]
+def framing.tcp_magic.TcpMagic.is_first_occurrence_loop
+  (values : Slice framing.tcp_magic.TcpMagic) (index : Std.Usize)
+  (word : Std.U32) (earlier : Std.Usize) :
+  Result Bool
+  := do
+  if earlier < index
+  then
+    let tm ← Slice.index_usize values earlier
+    if tm.word = word
+    then ok false
+    else
+      let earlier1 ← earlier + 1#usize
+      framing.tcp_magic.TcpMagic.is_first_occurrence_loop values index word
+        earlier1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_first_occurrence]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 56:2-69:3
+    Visibility: public -/
+def framing.tcp_magic.TcpMagic.is_first_occurrence
+  (values : Slice framing.tcp_magic.TcpMagic) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len values
+  if index >= i
+  then ok false
+  else
+    let tm ← Slice.index_usize values index
+    framing.tcp_magic.TcpMagic.is_first_occurrence_loop values index 
+      tm.word 0#usize
+
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::bytes]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 44:2-47:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 73:2-76:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.bytes
   (self : framing.tcp_magic.TcpMagic) : Result (Array Std.U8 4#usize) := do
@@ -1371,7 +1430,7 @@ def framing.tcp_magic.TcpMagic.bytes
   ok (Array.make 4#usize [ i, i2, i4, i6 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::connection_header]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 52:2-55:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 81:2-84:3
     Visibility: public -/
 def framing.tcp_magic.TcpMagic.connection_header
   (self : framing.tcp_magic.TcpMagic) (stream : framing.stream_id.StreamId) :
@@ -1386,7 +1445,7 @@ def framing.tcp_magic.TcpMagic.connection_header
   ok (Array.make 5#usize [ i, i1, i2, i3, i4 ])
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]: loop 0:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 61:4-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 90:4-97:3
     Visibility: public -/
 @[rust_loop]
 def framing.tcp_magic.TcpMagic.is_accepted_by_loop
@@ -1407,7 +1466,7 @@ def framing.tcp_magic.TcpMagic.is_accepted_by_loop
 partial_fixpoint
 
 /-- [fraktor_remote_kernel_domain::framing::tcp_magic::{fraktor_remote_kernel_domain::framing::tcp_magic::TcpMagic}::is_accepted_by]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 59:2-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/tcp_magic.rs', lines 88:2-97:3
     Visibility: public -/
 @[reducible]
 def framing.tcp_magic.TcpMagic.is_accepted_by
