@@ -155,6 +155,58 @@ class TestFilesRunTests(unittest.TestCase):
         (self.root / "scratch_test.py").write_text("", encoding="utf-8")
         self.assertNotIn("scratch_test.py", self.unrun())
 
+    def without_entry_point(self):
+        return check_test_files_run.without_entry_point(self.root)
+
+    def test_a_file_without_a_main_block_runs_zero_tests(self):
+        self.write("tools/license-headers/license_headers_cli_test.py", "import unittest\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        pass\n")
+        self.assertEqual(
+            self.without_entry_point()["tools/license-headers/license_headers_cli_test.py"],
+            "has no `if __name__ == \"__main__\":` block that calls a test runner, so running it executes zero tests",
+        )
+
+    def test_a_main_block_without_a_runner_call_runs_zero_tests(self):
+        for source in (
+            'if __name__ == "__main__":\n    pass\n',
+            'if __name__ == "__main__":\n    pass\nelse:\n    unittest.main()\n',
+            'if __name__ == "__main__":\n    def main():\n        unittest.main()\n',
+            'if __name__ == "__main__":\n    run = lambda: unittest.main()\n',
+        ):
+            with self.subTest(source=source):
+                self.write("scripts/report_qnt_gaps_test.py", source)
+                self.assertIn("scripts/report_qnt_gaps_test.py", self.without_entry_point())
+
+    def test_every_runner_shape_in_use_passes(self):
+        for body in (
+            "    unittest.main()\n",
+            "    raise SystemExit(main())\n",
+            "    with contextlib.suppress(BrokenPipeError):\n        raise SystemExit(main())\n",
+            '    if Path(sys.argv[0]).name == "quint":\n        sys.exit(fake_quint())\n    unittest.main()\n',
+        ):
+            with self.subTest(body=body):
+                self.write("scripts/report_qnt_gaps_test.py", f'if "__main__" == __name__:\n{body}')
+                self.write("scripts/other_test.py", f'if __name__ == "__main__":\n{body}')
+                self.assertEqual(self.without_entry_point(), {})
+
+    def test_a_selected_test_that_is_not_named_test_is_checked(self):
+        self.write("scripts/report_qnt_gaps_test.py", 'if __name__ == "__main__":\n    unittest.main()\n')
+        self.write("scripts/check_crate_packaging.py", "def main():\n    return 0\n")
+        self.write("scripts/select_fast_gates.py", 'print("scripts/check_crate_packaging.py")\n')
+        self.assertEqual(list(self.without_entry_point()), ["scripts/check_crate_packaging.py"])
+
+    def test_a_file_that_does_not_parse_is_reported(self):
+        self.write("scripts/report_qnt_gaps_test.py", "def (\n")
+        self.assertIn("does not parse", self.without_entry_point()["scripts/report_qnt_gaps_test.py"])
+
+    def test_the_cli_fails_on_a_file_without_an_entry_point(self):
+        self.write("scripts/check_fast_gates.sh", "uv run python3 scripts/report_qnt_gaps_test.py\n")
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+            code = check_test_files_run.main(["--root", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertIn("scripts/report_qnt_gaps_test.py: has no `if __name__", errors.getvalue())
+        self.assertIn("unittest.main()", errors.getvalue())
+
     def test_the_cli_names_the_fix_and_fails(self):
         errors = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
