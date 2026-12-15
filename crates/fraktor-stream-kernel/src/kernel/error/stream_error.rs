@@ -62,7 +62,8 @@ impl StreamError {
     if let Some(stream_error) = error.downcast_ref::<Self>() {
       return stream_error.clone();
     }
-    Self { inner: error }
+    // The concrete type is erased here, so the simple name falls back to `Error`.
+    Self { inner: error, type_name: type_name::<dyn error::Error>() }
   }
 
   /// Creates a message-backed `StreamError`.
@@ -131,6 +132,9 @@ impl StreamError {
   }
 
   /// Returns the unqualified type name of the wrapped error (`Logging.simpleName`).
+  ///
+  /// An error wrapped from an already type-erased `Arc<dyn Error>` reports `Error`, because its
+  /// concrete type is no longer known.
   #[must_use]
   pub fn simple_type_name(&self) -> &'static str {
     self.type_name.rsplit("::").next().unwrap_or(self.type_name)
