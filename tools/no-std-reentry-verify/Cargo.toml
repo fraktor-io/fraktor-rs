@@ -23,6 +23,7 @@ fraktor-actor-adaptor-std = { path = "../../crates/fraktor-actor-adaptor-std", o
 fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel" }
 fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
 fraktor-actor-typed = { path = "../../crates/fraktor-actor-typed" }
+fraktor-stream-kernel = { path = "../../crates/fraktor-stream-kernel" }
 spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex"] }
 
 [dev-dependencies]

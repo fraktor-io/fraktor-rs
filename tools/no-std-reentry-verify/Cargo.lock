@@ -265,6 +265,27 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-stream-kernel"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-stream-kernel-domain",
+ "fraktor-stream-port",
+ "portable-atomic",
+ "portable-atomic-util",
+ "spin",
+]
+
+[[package]]
+name = "fraktor-stream-kernel-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-stream-port"
+version = "0.0.0"
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -567,6 +588,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-actor-typed",
+ "fraktor-stream-kernel",
  "itf",
  "serde",
  "spin",

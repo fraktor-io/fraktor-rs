@@ -727,6 +727,10 @@ fi
 if in_scope fraktor-actor-typed; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-typed --target thumbv7em-none-eabihf
 fi
+if in_scope fraktor-stream-kernel; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-stream-kernel --target thumbv7em-none-eabihf
+  cargo check -j "$jobs" -p fraktor-stream-kernel --features blocking-api --target thumbv7em-none-eabihf
+fi
 # The examples' library without std is no_std_minimal alone (#2494).
 if in_scope fraktor-examples; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf

@@ -52,6 +52,7 @@ impl StreamError {
   /// Wraps a shared `core::error::Error + Send + Sync + 'static` into a `StreamError`.
   ///
   /// A `StreamError` passed in is returned as is, keeping its identity and its downcast target.
+  #[cfg(feature = "blocking-api")]
   #[must_use]
   pub(crate) fn from_shared(error: Arc<dyn error::Error + Send + Sync + 'static>) -> Self {
     if let Some(stream_error) = error.downcast_ref::<Self>() {
