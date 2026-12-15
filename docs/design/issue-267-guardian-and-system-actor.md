@@ -1,64 +1,66 @@
-# 利用者の guardian を与えて系を作る口と、systemActorOf に当たる口の設計（#267・#734・#1206）
+# Design of user-provided guardian construction and `systemActorOf` (#267, #734, #1206)
 
-状態：設計。systemActorOf に当たる口（#1206）は、この文書と同じ PR で実装する。guardian を与えて系を作る口（#734）は、続きの PR で実装する。
+English | [日本語](./issue-267-guardian-and-system-actor.ja.md)
 
-固定の版：fraktor-rs main `89827d88e825`、Pekko v2.0.0 `9fbd2283b1cf`。行番号は、fraktor は `crates/fraktor-actor-kernel/src/kernel/` からの相対、Pekko は `actor/src/main/scala/org/apache/pekko/actor/` からの相対である。
+Status: Design. The `systemActorOf` equivalent (#1206) is implemented in the same PR as this document. The constructor accepting a user guardian (#734) is implemented in a follow-up PR.
 
-## 目的
+Pinned revisions: fraktor-rs `main` `89827d88e825`, Pekko v2.0.0 `9fbd2283b1cf`. Line numbers are relative to `crates/fraktor-actor-kernel/src/kernel/` for fraktor and `actor/src/main/scala/org/apache/pekko/actor/` for Pekko.
 
-actor-typed の計画（`docs/design/actor-typed-plan.md` §2 の面 2・20、§5.3）は、系の上で動く typed の試験（T1 以降）が、kernel の次の2つの口を待つと見立てた。
+## Purpose
 
-1. 利用者の guardian を与えて系を作る口（#267 の問い3、#734 の ActorSystemSpec ケース 19）
-2. `systemActorOf` に当たる口（#1206。typed の `TestProbe` と receptionist が使う）
+The `actor-typed` plan (`docs/design/actor-typed-plan.md` §2 facets 2 and 20, §5.3) identified two kernel entry points that typed tests running on the system (T1 onward) wait on:
 
-この文書は、#267 の3つの問いに答え、2つの口の形と振る舞いを決める。
+1. Creating a system with a user-supplied guardian (#267 question 3, #734 `ActorSystemSpec` case 19)
+2. An entry point corresponding to `systemActorOf` (#1206, used by typed `TestProbe` and receptionist)
 
-## 結論
+This document answers the three questions in #267 and defines the shape and behavior of both entry points.
 
-- **systemActorOf**：`ActorSystem::system_actor_of(props, name)` と `WeakActorSystem::system_actor_of(props, name)` を足す。`/system` の下に名前つきの子を作り、`ActorCreationError` で拒否を返す（§3）。
-- **guardian を与える構築子**：`ActorSystem::with_guardian(name, boundary, setup, guardian: Props)` を足す。原典では `ActorSystemImpl` の引数 `guardianProps` に当たり、`private[pekko]` である。typed が別の crate から使うので、fraktor では `pub` にする（運用判断、2026-12-05）。既存のシグネチャは変えない（§4）。
-- **guardian を与えた系の `/user`** は、組み込みの擬似の guardian ではなく、与えた Props で作る本物の cell にする。`/user` の handle の識別子は変えない（§4.2）。
-- **外からのトップレベルの生成の拒否**：`ActorCreationError` に変種 `UnsupportedOperation(UnsupportedOperationException)` を足す。原典の `UnsupportedOperationException` に一対一に対応する（運用判断の案 A、2026-12-05）。網羅の match を直す（§4.4）。
-- **#267 の問い1（実行の場所を渡す口）の実装は #256 に回す**（§2）。
-- **#267 の問い2（guardian を読む口）**：`ActorSystem::guardian()` と `system_guardian()` を、原典の `ExtendedActorSystem.guardian`・`systemGuardian`（`ActorSystem.scala:764`、`:769`）に当たる口として #734 の PR で足す。guardian の dispatcher を読む口は原典に公開のものが無いので足さず、#256 で決める（§2）。
+## Decisions
 
-## 1. 原典の振る舞い
+- **`systemActorOf`.** Add `ActorSystem::system_actor_of(props, name)` and `WeakActorSystem::system_actor_of(props, name)`. They create a named child under `/system` and return rejections as `ActorCreationError` (§3).
+- **Constructor accepting a guardian.** Add `ActorSystem::with_guardian(name, boundary, setup, guardian: Props)`. This corresponds to `guardianProps` on upstream `ActorSystemImpl`, which is `private[pekko]`. Because `typed` calls it from another crate, fraktor exposes it as `pub` (operational decision, 2026-12-05). Existing signatures remain unchanged (§4).
+- **`/user` in a custom-guardian system.** Make `/user` a real cell built from the provided `Props` rather than the built-in pseudo-guardian. Keep the `/user` handle identifier unchanged (§4.2).
+- **Rejecting external top-level creation.** Add `UnsupportedOperation(UnsupportedOperationException)` to `ActorCreationError`, mapping 1:1 to upstream `UnsupportedOperationException` (operational decision Option A, 2026-12-05). Update exhaustive matches (§4.4).
+- **Defer #267 question 1 (passing an execution context) to #256** (§2).
+- **#267 question 2 (reading guardians).** Add `ActorSystem::guardian()` and `system_guardian()` in the #734 PR to match upstream `ExtendedActorSystem.guardian` and `systemGuardian` (`ActorSystem.scala:764`, `:769`). Do not add an API to read the guardian's dispatcher because upstream has no public API for it; decide that in #256 (§2).
 
-| 面 | 原典（Pekko v2.0.0） |
+## 1. Upstream behavior
+
+| Aspect | Upstream (Pekko v2.0.0) |
 |:--|:--|
-| guardian を与える | `ActorSystemImpl(name, config, classLoader, defaultExecutionContext, guardianProps: Option[Props], setup)`（`ActorSystem.scala:827-834`）。`@InternalApi private[pekko]`。typed の `ActorSystem.createInternal` が `guardianProps = Some(PropsAdapter(GuardianStartupBehavior(...)))` で呼ぶ |
-| `/user` の作り | `LocalActorRefProvider.guardian`（`ActorRefProvider.scala:565-591`）。与えた Props の `LocalActorRef` を、deployer を引かずに直接作る。router にもしない。親は root guardian。dispatcher は、Props が親と同じ（`DispatcherSameAsParent`）を指すときは既定の dispatcher、ほかは Props の dispatcher。mailbox は Props の mailbox |
-| 組み込みの `/user` | `Props(classOf[LocalActorRefProvider.Guardian], guardianStrategy)` を internal dispatcher で作る |
-| 起動の順 | `_start`（`ActorSystem.scala:1090-1110`）：`provider.init` が root を始め、`/system` に `/user` を watch させ、root に `/system` を watch させる（`ActorRefProvider.scala:620-627`）。このとき `/user` と `/system` が作られる。その後に dead letters の listener、unsubscriber、拡張の順 |
-| 外からの生成の拒否 | `actorOf(props)`・`actorOf(props, name)`（`ActorSystem.scala:944-967`）。`guardianProps` があれば `UnsupportedOperationException`。文言は typed の guardian かどうか（`isTypedGuardian`、`:1366-1367`）で変わる |
-| guardian の終わり | `/system` は `/user` を watch していて、`Terminated(/user)` で終了の段に入る（`ActorRefProvider.scala:346-377`）。その後に root が止まり系が終わる |
-| guardian の失敗 | 親の root guardian の `rootGuardianStrategy` は、どの失敗も Stop にする（`ActorRefProvider.scala:525-529`）。`/user` が止まり、上と同じく系が終わる。`whenTerminated` は失敗にならない（root 自身は失敗していない） |
-| `systemActorOf` | `systemGuardian.underlying.attachChild(props, name, systemService = true)`（`ActorSystem.scala:941-942`）。名前は `checkName` で検査する |
-| `systemService` | `LocalActorRefProvider.actorOf`（`ActorRefProvider.scala:665-700`）は、引数に受け取るが本体で使わない。deployment は `lookupDeploy` で引く |
-| `/system` の監督 | `systemGuardianStrategy = SupervisorStrategy.defaultStrategy`（`ActorRefProvider.scala:539`） |
+| Providing a guardian | `ActorSystemImpl(name, config, classLoader, defaultExecutionContext, guardianProps: Option[Props], setup)` (`ActorSystem.scala:827-834`). `@InternalApi private[pekko]`. Typed `ActorSystem.createInternal` calls it with `guardianProps = Some(PropsAdapter(GuardianStartupBehavior(...)))`. |
+| Constructing `/user` | `LocalActorRefProvider.guardian` (`ActorRefProvider.scala:565-591`). Directly creates a `LocalActorRef` from the provided `Props` without consulting the deployer and without turning it into a router. Parent is the root guardian. If `Props` specifies `DispatcherSameAsParent`, uses the default dispatcher; otherwise uses the `Props` dispatcher. Uses the `Props` mailbox. |
+| Built-in `/user` | Creates `Props(classOf[LocalActorRefProvider.Guardian], guardianStrategy)` on the internal dispatcher. |
+| Startup order | `_start` (`ActorSystem.scala:1090-1110`): `provider.init` starts root, makes `/system` watch `/user`, and makes root watch `/system` (`ActorRefProvider.scala:620-627`). This creates `/user` and `/system`. Dead-letter listener, unsubscriber, and extensions follow in order. |
+| Rejecting external creation | `actorOf(props)` and `actorOf(props, name)` (`ActorSystem.scala:944-967`). Throw `UnsupportedOperationException` when `guardianProps` is present. The message varies depending on whether the guardian is typed (`isTypedGuardian`, `:1366-1367`). |
+| Guardian termination | `/system` watches `/user` and enters shutdown on `Terminated(/user)` (`ActorRefProvider.scala:346-377`). Root then stops and the system terminates. |
+| Guardian failure | The parent root guardian's `rootGuardianStrategy` maps every failure to `Stop` (`ActorRefProvider.scala:525-529`). `/user` stops and the system terminates as above. `whenTerminated` does not fail because root itself did not fail. |
+| `systemActorOf` | `systemGuardian.underlying.attachChild(props, name, systemService = true)` (`ActorSystem.scala:941-942`). Validates the name with `checkName`. |
+| `systemService` | `LocalActorRefProvider.actorOf` (`ActorRefProvider.scala:665-700`) accepts the parameter but ignores it in the body. Deployment is resolved via `lookupDeploy`. |
+| `/system` supervision | `systemGuardianStrategy = SupervisorStrategy.defaultStrategy` (`ActorRefProvider.scala:539`). |
 
-## 2. #267 の3つの問いへの答え
+## 2. Answers to the three questions in #267
 
-### 問い1：系へ実行の場所を渡す口
+### Question 1: Entry point for passing an execution context to the system
 
-原典は `ActorSystem(name, config, classLoader, defaultExecutionContext)` と `BootstrapSetup.defaultExecutionContext` で、既定の dispatcher が使う `ExecutionContext` を渡す。fraktor では、dispatcher の実行の場所は #256（#234 段5：std のスレッドプールの dispatcher）が決める。今の kernel の dispatcher は manual の dispatcher だけで、外から渡す実行の場所が無い。
+Upstream passes the `ExecutionContext` used by the default dispatcher through `ActorSystem(name, config, classLoader, defaultExecutionContext)` and `BootstrapSetup.defaultExecutionContext`. In fraktor, where the dispatcher runs is decided in #256 (#234 stage 5, the `std` thread-pool dispatcher). Currently the kernel only has a manual dispatcher and no external execution target.
 
-答え：**`ActorSystemSetup` に入れる値として渡す**。原典の `BootstrapSetup` は `ActorSystemSetup` の要素であり、fraktor も設定を型つきの setup で渡す（`ActorSystem::with_setup`）。新しい構築子の引数にはしない。値の型と、dispatcher がそれをどう使うかは #256 で決め、実装も #256 で行う。
+Answer: **Pass it as a value inside `ActorSystemSetup`**. Upstream `BootstrapSetup` is an element of `ActorSystemSetup`, and fraktor also passes configuration through typed setup (`ActorSystem::with_setup`). Do not add a new constructor parameter. Define the value type, how the dispatcher uses it, and its implementation in #256.
 
-### 問い2：guardian と、guardian がどの dispatcher で動くかを外から読む口
+### Question 2: Reading guardians and which dispatcher a guardian runs on
 
-原典の公開の口は `ExtendedActorSystem.guardian` と `systemGuardian`（`ActorSystem.scala:764`、`:769`）で、どちらも `InternalActorRef` を返す。ActorSystemDispatcherSpec は、guardian の dispatcher を `guardian.asInstanceOf[ActorRefWithCell].underlying.asInstanceOf[ActorCell].dispatcher.id` で読む。これは内部の型への cast で、公開の口ではない。
+Upstream's public entry points are `ExtendedActorSystem.guardian` and `systemGuardian` (`ActorSystem.scala:764`, `:769`), both returning `InternalActorRef`. `ActorSystemDispatcherSpec` reads the guardian's dispatcher via `guardian.asInstanceOf[ActorRefWithCell].underlying.asInstanceOf[ActorCell].dispatcher.id`. That is an internal-type cast, not a public API.
 
-答え：
+Answer:
 
-- `ActorSystem::guardian() -> ActorRef` と `ActorSystem::system_guardian() -> ActorRef` を足す。原典と一対一に対応する公開の口である。今は `resolve_actor_ref(&root.with_child("user"))` で同じ handle を引けるが、typed の系の `tell` は guardian に送る（`ActorSystemAdapter.tell`）ので、名前のついた口にする。#734 の PR で足す。
-- guardian の dispatcher を読む口は足さない。原典に公開の口が無く、試験専用の口は足さない決まりである。ActorSystemDispatcherSpec のそのケースをどう移すかは、dispatcher の識別子を持つ #256 の後に決める。#267 は、この延期と問い1 の #256 への回しを含めて、設計が main に入れば閉じる（運用判断、2026-12-05）。
+- Add `ActorSystem::guardian() -> ActorRef` and `ActorSystem::system_guardian() -> ActorRef` as 1:1 public counterparts to upstream. Although `resolve_actor_ref(&root.with_child("user"))` currently retrieves the same handle, typed system `tell` sends to the guardian (`ActorSystemAdapter.tell`), so named methods are appropriate. Add them in the #734 PR.
+- Do not add an API to read the guardian's dispatcher. Upstream has no public API for it, and our rule forbids adding test-only APIs. Decide how to port that `ActorSystemDispatcherSpec` case after #256 introduces dispatcher identifiers. #267 closes once this design lands on `main`, including this deferral and routing Question 1 to #256 (operational decision, 2026-12-05).
 
-### 問い3：利用者が guardian を与えて系を作る構築子
+### Question 3: Constructor accepting a user-supplied guardian
 
-答え：`ActorSystem::with_guardian(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props) -> Self`。§4 で振る舞いを決める。
+Answer: `ActorSystem::with_guardian(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props) -> Self`. Behavior is specified in §4.
 
-## 3. systemActorOf に当たる口（#1206）
+## 3. Entry point corresponding to `systemActorOf` (#1206)
 
 ```rust
 impl ActorSystem {
@@ -78,88 +80,88 @@ impl WeakActorSystem {
 }
 ```
 
-- 名前の引数は `actor_of_named` と同じ `ActorNameArg` にする。`None` は原典の `null` の名前に当たり、`actor name must not be null` で拒む。
-- 原典は拒否を例外で投げる。fraktor は名前つきの生成の口（`actor_of_named`）と同じく、`ActorCreationError` を返す。
-- 口は `actor_system/actor_system_guardians.rs` に置く。`async_drive.rs` と同じく、`actor_system_value` の兄弟のモジュールに `impl ActorSystem` を置く。`actor_system_value.rs` は aislop の行数の上限の近くにあり、子のモジュールを持つと末端でなくなって `pub use` が module-wiring に当たるからである。実装は executor の `try_spawn_system_actor` で、`/system` の handle を親にして、既存の `try_spawn_child_from_weak` を呼ぶ。監督は既定の strategy にする（原典の `systemGuardianStrategy`）。router でない Props には、deployment の mailbox と dispatcher を `/user` の生成と同じ `deployed_props` で当てる。router の Props には deployment を何も当てない（`deployed_props` が引く前に返す）。deployment の router（`FromConfig` など）を生成に使わない差も含め、`/user` の生成と共通の既存の差で、#1168 で直す。
-- `try_spawn_child_from_weak` は、これまで `/user` の下の名前だけを tree（`has_child_name`）でも検査していた。`/system` の下の名前も同じく tree で検査する。`/system` の下には、系が自分で作る actor（dead letters の listener など）も並ぶからである。
-- 受け手は actor の中から `ActorContext::system()` で `WeakActorSystem` を得て呼べる。typed の `TestProbe` と receptionist はこの形で使う。
+- Use `ActorNameArg` for the name argument, matching `actor_of_named`. `None` corresponds to upstream `null` and fails with `actor name must not be null`.
+- Upstream throws exceptions on rejection. Fraktor returns `ActorCreationError`, matching named creation (`actor_of_named`).
+- Place the methods in `actor_system/actor_system_guardians.rs`. Like `async_drive.rs`, put `impl ActorSystem` in a sibling module of `actor_system_value`, because `actor_system_value.rs` is near the `aislop` line limit and adding a child module would make it non-leaf and violate `module-wiring` for `pub use`. The implementation calls `try_spawn_system_actor` on the executor, which delegates to `try_spawn_child_from_weak` with the `/system` handle as parent. Supervision uses the default strategy (upstream `systemGuardianStrategy`). For non-router `Props`, apply deployment mailbox and dispatcher via `deployed_props`, the same as `/user` creation. For router `Props`, apply no deployment (`deployed_props` returns early). The existing gap where deployment routers such as `FromConfig` are not applied is shared with `/user` creation and will be fixed in #1168.
+- `try_spawn_child_from_weak` previously checked child names in the tree (`has_child_name`) only under `/user`. Check names under `/system` in the tree as well, because system-created actors such as the dead-letter listener also live under `/system`.
+- Actors can call this method from inside an actor by obtaining `WeakActorSystem` via `ActorContext::system()`. Typed `TestProbe` and receptionist use this path.
 
-試験は `crates/fraktor-actor/tests/system_actor_of_test.rs` に置く。確かめるのは、パスが `/system/<name>` になること、名前の検査（使用中・空・不正・`null`）、`/user` と `/system` で名前が別であること、終了した系で拒むこと、終了のときに `/user` の actor の後に止まること、actor の中から weak の handle で呼べること、である。
+Place tests in `crates/fraktor-actor/tests/system_actor_of_test.rs`. Verify that the path is `/system/<name>`, name validation (in-use, empty, invalid, `null`), independent name spaces between `/user` and `/system`, rejection on a terminated system, stopping after `/user` actors during shutdown, and invocation through the weak handle from inside an actor.
 
-`/system` が終了の段（hook の返事を待つ間）にあるときの生成は拒まない。原典の `SystemGuardian` は、hook がすべて返事をした後で初めて `context.stop(self)` を呼ぶ（`ActorRefProvider.scala:373-377`）。それまでは子の表が終わりかけにならないので、`attachChild` は生成を受ける（`dungeon/Children.scala` の `makeChild` は `childrenRefs.isTerminating` だけを見る）。fraktor も、`/system` が止まり始める（`system_guardian_down`）まで受ける。
+Do not reject creation while `/system` is in the shutdown phase waiting for hook replies. Upstream `SystemGuardian` calls `context.stop(self)` only after every hook replies (`ActorRefProvider.scala:373-377`). Until then the child table is not terminating, so `attachChild` accepts creation (`makeChild` in `dungeon/Children.scala` checks only `childrenRefs.isTerminating`). Fraktor likewise accepts creation until `/system` begins stopping (`system_guardian_down`).
 
-MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わりの順を表す。この再生（`system_termination_mbt_test.rs`）の `systemChild` を `system_actor_of` で作るように替え、新しい口で作った子が model の順で止まることを、既存の再生と負の対照で確かめる。生成の口自体は状態を持たないので、新しい .qnt は足さない。
+MBT: `systemChild` in `system_termination.qnt` models shutdown ordering of `/system` children. Update its replay (`system_termination_mbt_test.rs`) to spawn `systemChild` via `system_actor_of` and confirm with the existing replay and negative control that children created through the new entry point stop in model order. Because the creation entry point itself holds no state, do not add a new `.qnt` file.
 
-## 4. guardian を与えて系を作る口（#734）
+## 4. Constructor accepting a user guardian (#734)
 
-### 4.1 データの形
+### 4.1 Data representation
 
-`/user` の handle を、executor の表（`SharedTables`）が一度だけ決まる値（`spin::Once<ActorRef>`）として持つ。
+Store the `/user` handle in the executor's `SharedTables` as a write-once `spin::Once<ActorRef>`.
 
-- 既定の系では、これまでどおり executor の生成のときに、cell を持たない擬似の guardian の handle を入れる。
-- guardian を与えた系では、生成のときには入れない。系の起動（`ActorSystem::start`）が setup を据えた後に `install_user_guardian(props)` を呼び、与えた Props の cell を据えて、その mailbox つきの handle を入れる。mailbox の選び方が setup の `DispatchSettings` を読むので、setup の後に据える。
-- どちらの系かは、`/user` の handle が mailbox を持つかで分かる（`has_provided_user_guardian`）。別の旗は持たない。
-- 擬似の guardian の振る舞いを走らせる分岐は、`builtin_user_guardian()`（既定の系のときだけ `/user` の handle を返す）と、既定の系のときだけ真になる `is_user_guardian` で見分ける。
+- In a default system, populate it at executor creation with the cell-less pseudo-guardian handle as before.
+- In a custom-guardian system, leave it unset at executor creation. During system startup (`ActorSystem::start`), after installing `setup`, call `install_user_guardian(props)` to install the cell for the provided `Props` and store its mailbox-backed handle. Install it after `setup` because mailbox selection reads `DispatchSettings` from `setup`.
+- Distinguish the two modes by whether the `/user` handle has a mailbox (`has_provided_user_guardian`). Do not add a separate flag.
+- Guard pseudo-guardian branches using `builtin_user_guardian()` (returns the `/user` handle only in a default system) and `is_user_guardian` (true only in a default system).
 
-`ManualExecutor::with_user_guardian` は、既定の系のときだけ `/user` の key を受け取る。tree にも、既定の系のときだけ擬似の guardian を `/user` として入れる。与えた guardian の cell は、`install_actor` が root の下に入れる。
+`ManualExecutor::with_user_guardian` receives the `/user` key only in a default system. Insert the pseudo-guardian into the tree as `/user` only in a default system. For a custom guardian, `install_actor` places the cell under root.
 
-### 4.2 擬似の guardian の振る舞いと、与えた guardian での扱い
+### 4.2 Pseudo-guardian behaviors and handling with a custom guardian
 
-`deliver`（`executor/executor_value.rs`）は、宛先の mailbox を先に探し、見つからないときだけ guardian の分岐へ進む。`/user` に cell があれば、`/user` 宛ての普通のメッセージは cell が受け、`handle_guardian_message` には来ない。
+`deliver` (`executor/executor_value.rs`) looks up the destination mailbox first and enters the guardian branch only when none is found. When `/user` has a cell, regular messages addressed to `/user` go to that cell and never reach `handle_guardian_message`.
 
-| 擬似の guardian の振る舞い | 既定の系 | guardian を与えた系 |
+| Pseudo-guardian behavior | Default system | Custom-guardian system |
 |:--|:--|:--|
-| `StopChild`（`ActorSystem::stop` がトップレベルの actor に） | executor が子を止める | 原典どおり普通のメッセージとして cell に届く。原典の `autoReceiveMessage` は `StopChild` を扱わない（`ActorCell.scala:587-601`）ので、cell が扱わなければ unhandled で、子は止まらない |
-| `Kill` | guardian の失敗として系を終える | cell の `ActorKilledException`。親の root の strategy が Stop にし、系が終わる |
-| `PoisonPill` | guardian を止め、系を終える | cell が止まり、系が終わる |
-| `Identify` | executor が答える | cell の普通の `Identify` の扱い |
-| watch の配達（`UserGuardianWatchDelivery`） | executor が guardian の hook を走らせる | 使わない。cell の death watch が扱う |
-| guardian の watcher への通知 | `/user` の枝が終わったときに executor が知らせる | cell が終わるときに知らせる。`/user` の枝の終わりでは知らせ直さない |
-| `user_guardian_*` の旗 | 使う | 使わない |
-| `stop_user_guardian` | トップレベルの actor を止め、空なら終了を予約する | 同じ（トップレベルの actor は cell の子）。cell 自身は、`terminate` が `/user` の枝を止めるときに止まる |
-| guardian の終わり | executor が `guardian_stopped` を呼ぶ | cell の終わり（`finish_terminate`）で `guardian_stopped` を呼び、終了を予約する |
-| トップレベルの子の終わりの hook | executor が guardian の hook を走らせる | 走らせない。cell の `ChildTerminated` が扱う |
-| `ManualExecutor` の `/user` の番 | guardian 宛ての封筒を順に並べる | `/user` 宛ては mailbox に入るので、封筒の番は使われない |
-| `guardian_strategy`（setup の `GuardianSupervisorStrategy`） | トップレベルの子の監督 | 使わない。cell の `supervisor_strategy` が子を監督する |
-| 外からの `actor_of`・`actor_of_named`・`try_actor_of` | 受ける | `UnsupportedOperation` で拒む |
-| `ActorContext::system().spawn_child(/user, ...)` | 受ける | cell を親にした普通の子として受ける |
+| `StopChild` (`ActorSystem::stop` on a top-level actor) | Executor stops the child. | Delivered to the cell as a normal message, matching upstream. Upstream `autoReceiveMessage` does not handle `StopChild` (`ActorCell.scala:587-601`), so if the cell does not handle it, it is unhandled and the child does not stop. |
+| `Kill` | Terminates the system as a guardian failure. | Cell raises `ActorKilledException`. Root's strategy maps it to `Stop`, terminating the system. |
+| `PoisonPill` | Stops the guardian and terminates the system. | Cell stops and terminates the system. |
+| `Identify` | Executor replies. | Normal cell `Identify` handling. |
+| Watch delivery (`UserGuardianWatchDelivery`) | Executor runs the guardian hook. | Unused. Handled by the cell's death watch. |
+| Notifying watchers of the guardian | Executor notifies when the `/user` branch finishes. | Notifies when the cell finishes. Does not re-notify when the `/user` branch finishes. |
+| `user_guardian_*` flags | Used. | Unused. |
+| `stop_user_guardian` | Stops top-level actors and schedules termination if empty. | Same (top-level actors are the cell's children). The cell itself stops when `terminate` stops the `/user` branch. |
+| Guardian termination | Executor calls `guardian_stopped`. | Cell termination (`finish_terminate`) calls `guardian_stopped` and schedules termination. |
+| Top-level child termination hook | Executor runs the guardian hook. | Not run. Handled by the cell's `ChildTerminated`. |
+| `ManualExecutor` `/user` turn | Orders envelopes addressed to the guardian. | Unused because messages to `/user` enter its mailbox. |
+| `guardian_strategy` (`GuardianSupervisorStrategy` from setup) | Supervises top-level children. | Unused. The cell's `supervisor_strategy` supervises its children. |
+| External `actor_of`, `actor_of_named`, `try_actor_of` | Accepted. | Rejected with `UnsupportedOperation`. |
+| `ActorContext::system().spawn_child(/user, ...)` | Accepted. | Accepted as a normal child whose parent is the cell. |
 
-### 4.3 生成と起動の順
+### 4.3 Creation and startup order
 
-- cell は deployer を引かずに作り、router の Props も router にしない（原典の `new LocalActorRef` に合わせる）。
-- dispatcher は、Props が dispatcher を指していなければ既定の dispatcher にする。fraktor には internal dispatcher が無いので、既定の系と区別できる違いは今は無い。#256 の後に見直す。
-- guardian の cell は起動の中で据えるが、`Create` はまだ積まない。`with_guardian` がライブラリの拡張を作り終えてから `Create` を積む（`start_user_guardian`）。したがって guardian の `pre_start` は、系ができた後、利用者が系を最初に動かしたときに走る。原典では `provider.init` が guardian を始め、その `preStart` は dispatcher の上で系の生成とは別に走るので、系の生成は guardian の仕事の終わりを待たない。fraktor も、自分へ送り続ける guardian があっても `with_guardian` は戻る。typed の `GuardianStartupBehavior` は、系ができた後に届く `Start` を待ってから利用者の Behavior を始めるので、この順に頼らない。
+- Create the cell without consulting the deployer and without turning router `Props` into a router (matching upstream `new LocalActorRef`).
+- If `Props` does not specify a dispatcher, use the default dispatcher. Because fraktor has no internal dispatcher yet, there is no observable difference from the default system; revisit after #256.
+- Install the guardian cell during startup, but do not enqueue `Create` yet. Enqueue `Create` (`start_user_guardian`) only after `with_guardian` finishes constructing library extensions. Consequently, the guardian's `pre_start` runs after the system is built, when the user first drives the system. Upstream starts the guardian in `provider.init`, where `preStart` runs asynchronously on the dispatcher without blocking system creation. Likewise, in fraktor, `with_guardian` returns even if a guardian continuously sends messages to itself. Typed `GuardianStartupBehavior` waits for `Start` delivered after system creation before starting the user behavior, so it does not rely on this ordering.
 
-### 4.4 外からの生成の拒否
+### 4.4 Rejecting external creation
 
-- `ActorCreationError` に `UnsupportedOperation(UnsupportedOperationException)` を足す。`UnsupportedOperationException` は kernel の `actor` に新しく置く。
-- 文言は原典の classic の文言にする。名前つきは `cannot create top-level actor [<name>] from the outside on ActorSystem with custom user guardian`、名前なしは `cannot create top-level actor from the outside on ActorSystem with custom user guardian`。
-- 原典は guardian の Props のクラス名で typed の guardian かを見分け、typed の文言を出す（`isTypedGuardian`）。fraktor の typed の crate はまだ無いので、**typed の文言は typed の系を作る PR で決める**。そのときの案は、typed の構築子が kernel に「typed の guardian である」ことを渡す口を足すことである。今は classic の文言だけを持つ。
-- 名前の検査と拒否の順：原典は `guardianProps` を見てから `attachChild` を呼ぶので、名前の検査より先に拒む。fraktor も、名前を検査する前に拒む。原典の `actorOf(props, null)` は `[null]` を含む文言で拒むので、`actor_of_named(props, None)` も同じ文言で拒む。
-- 網羅の match を直したファイルの一覧は、#734 の PR の本文に書く（運用担当の指示）。
+- Add `UnsupportedOperation(UnsupportedOperationException)` to `ActorCreationError`. Place the new `UnsupportedOperationException` type under kernel `actor`.
+- Use upstream's classic error messages: `cannot create top-level actor [<name>] from the outside on ActorSystem with custom user guardian` for named calls, and `cannot create top-level actor from the outside on ActorSystem with custom user guardian` for unnamed calls.
+- Upstream checks the guardian `Props` class name to detect a typed guardian and emit the typed message (`isTypedGuardian`). Because fraktor has no typed crate yet, **decide the typed message in the PR that builds the typed system**. One option is an entry point for the typed constructor to tell the kernel that the guardian is typed. For now, keep only the classic message.
+- Order relative to name validation: upstream checks `guardianProps` before calling `attachChild`, rejecting before validating the name. Fraktor also rejects before name validation. Because upstream `actorOf(props, null)` rejects with `[null]` in the message, `actor_of_named(props, None)` rejects with the same message.
+- List every file whose exhaustive `match` was updated in the #734 PR description (per operational guidance).
 
-### 4.5 終わり方
+### 4.5 Termination behavior
 
-- `terminate()`：`/user` の cell を止める。cell は子を止めてから止まる。cell の終わりで `/user` を下ろしたとみなし、`/system` の終了の段へ進む。順は既定の系と同じ（`/user` の枝、`/system` の枝、root）。
-- guardian が自分で止まる（`context.stop(self)`・`PoisonPill`）：原典では `/system` が `Terminated(/user)` を受けて終了の段に入る。fraktor では、cell の終わりの処理で `/user` の cell だったときに終了を予約する。
-- guardian の失敗：親の root の strategy は Stop。fraktor の root は擬似の guardian で、cell の親が root のときの失敗は、Stop として扱う。`when_terminated` は `Ok` で終わる。
+- `terminate()`: stops the `/user` cell. The cell stops its children before stopping itself. When the cell finishes, `/user` is considered down and shutdown proceeds to the `/system` phase. Order matches the default system (`/user` branch, `/system` branch, root).
+- Guardian self-stop (`context.stop(self)` or `PoisonPill`): upstream `/system` receives `Terminated(/user)` and enters shutdown. In fraktor, cell termination schedules system termination when the stopping cell is `/user`.
+- Guardian failure: the parent root strategy is `Stop`. Fraktor's root is a pseudo-guardian, so a failure on a cell whose parent is root is handled as `Stop`. `when_terminated` resolves with `Ok`.
 
 ### 4.6 MBT
 
-新しい `crates/fraktor-actor/specs/custom_guardian.qnt` を書く。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるからである。
+Add a new `crates/fraktor-actor/specs/custom_guardian.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
 
-- 入力：外からの生成、guardian へのメッセージ、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`。
-- 不変条件：外からの生成はいつも拒まれる。系の終わりは guardian の終わりと同時で、post stop の順は子、guardian、`/system` の actor。root guardian は失敗しない（`when_terminated` は `Ok`）。
-- 再生：`crates/fraktor-actor/tests/custom_guardian_mbt_test.rs` が、`with_guardian` で作った系で各 run を流し、各段で model と比べる。
-- 負の対照：不変条件ごとに1つ、壊した版を `scripts/quint_fixtures/custom_guardian.py` が書く。guardian の終わりで系が終わらない版（`guardian_end_keeps_system`）、外からの生成を受ける版（`outside_accepted`）、終わりの順が逆の版（`reversed_end_order`）、root が失敗する版（`root_fails`）である。再生がそれぞれを、変えた段で退けることを確かめる。
+- Inputs: external creation, message to guardian, guardian self-stop, `PoisonPill`, guardian failure, `terminate`.
+- Invariants: external creation is always rejected; system termination coincides with guardian termination; `post_stop` order is child, guardian, `/system` actor; root guardian never fails (`when_terminated` is `Ok`).
+- Replay: `crates/fraktor-actor/tests/custom_guardian_mbt_test.rs` runs each trace on a system created with `with_guardian` and compares every step against the model.
+- Negative controls: `scripts/quint_fixtures/custom_guardian.py` writes one broken variant per invariant: `guardian_end_keeps_system` (system stays alive after guardian ends), `outside_accepted` (external creation succeeds), `reversed_end_order` (reversed shutdown order), and `root_fails` (root fails). Verify that the replay rejects each variant at the altered step.
 
-ケース 19 の試験は `crates/fraktor-actor/tests/actor_system_spec.rs` に移す（原典 `ActorSystemSpec.scala:394-411`）。振る舞いの試験は `crates/fraktor-actor/tests/custom_guardian_test.rs` に置く。
+Port case 19 to `crates/fraktor-actor/tests/actor_system_spec.rs` (upstream `ActorSystemSpec.scala:394-411`). Place behavioral tests in `crates/fraktor-actor/tests/custom_guardian_test.rs`.
 
-## 5. PR の分け方
+## 5. PR split
 
-| PR | 中身 | 閉じる issue |
+| PR | Contents | Issues closed |
 |:--|:--|:--|
-| 1 | この設計、`system_actor_of`、その試験、`system_termination` の再生の切り替え | #1206、#267 |
-| 2 | `with_guardian`、`guardian()`・`system_guardian()`、`UnsupportedOperation`、ケース 19、`custom_guardian.qnt` と再生と負の対照 | #734 |
+| 1 | This design, `system_actor_of`, its tests, switching `system_termination` replay | #1206, #267 |
+| 2 | `with_guardian`, `guardian()`, `system_guardian()`, `UnsupportedOperation`, case 19, `custom_guardian.qnt` with replay and negative controls | #734 |
 
-#267 は、運用判断（2026-12-05）で、設計が main に入れば閉じる。設計の独立レビューの条件は、オーナーの決まり（独立検証ワーカーは禁止）で外した（#267 のコメント）。
+By operational decision (2026-12-05), #267 closes once this design lands on `main`. The independent design review condition was removed per the owner's rule that no separate independent verification pass runs (see #267 comments).

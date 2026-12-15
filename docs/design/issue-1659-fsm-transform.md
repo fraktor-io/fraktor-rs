@@ -1,20 +1,22 @@
-# `#1659` `FSM.transform(...).using(...)` 設計メモ
+# `#1659` `FSM.transform(...).using(...)` Design Note
 
-- 対象 issue：[#1659](https://github.com/fraktor-io/fraktor-rs/issues/1659)（FSM の state 関数合成 `transform(...).using(...)` を移植し `FSMActorSpec` の 1 件を通す）
-- 作成系統・モデル：`antigravity / gemini-4-neon-medium`（設計）、`claude / claude-opus-5-5`（実装。2章の形のまま実装し、`#[ignore]` なしで通した）
-- 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`）
+English | [日本語](./issue-1659-fsm-transform.ja.md)
+
+- Target issue: [#1659](https://github.com/fraktor-io/fraktor-rs/issues/1659) (port FSM state function composition `transform(...).using(...)` and pass the 1 case in `FSMActorSpec`)
+- Authoring system/model: `antigravity / gemini-4-neon-medium` (design), `claude / claude-opus-5-5` (implementation, implemented exactly as designed in Section 2 and passing with zero `#[ignore]`)
+- Upstream reference: Apache Pekko `v2.0.0` (commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`)
   - `actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-535`
   - `actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:335-352`
-- 関連設計：`docs/design/issue-1658-logging-fsm.md`（`#1658` `LoggingFSM`）
-- 対象既存実装：
+- Related design: `docs/design/issue-1658-logging-fsm.md` (`#1658` `LoggingFSM`)
+- Existing target files:
   - `crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs:83-84, 245-250`
   - `crates/fraktor-actor-kernel/src/kernel/actor/fsm_state.rs`
 
 ---
 
-## 1. 原典 Pekko `v2.0.0` の仕様（`file:line`）
+## 1. Upstream Pekko `v2.0.0` specification (`file:line`)
 
-`actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-535`：
+`actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-535`:
 
 ```scala
 final class TransformHelper(func: StateFunction) {
@@ -25,20 +27,20 @@ final class TransformHelper(func: StateFunction) {
 final def transform(func: StateFunction): TransformHelper = new TransformHelper(func)
 ```
 
-振る舞いの要点：
-1. 元の状態関数 `func` がイベントにマッチしなかった場合（`!func.isDefinedAt(event)`、Rust では `None`）、`andThen` は呼ばずそのまま未処理（`None`）を返す。
-2. `func` が `State`（Rust では `Some(state)`）を返した場合のみ `andThen` を適用する。
-3. `andThen` が変換対象外の場合は元の `State` をそのまま返す（`.orElse { case x => x }`）。
-4. 戻り値は通常の `StateFunction` なので、`when`・`when_with_state_timeout`・`when_unhandled` のいずれにもそのまま渡せ、既存の `orElse` 合成とも透過的に組み合わさる。
+Key behavioral points:
+1. If the original state function `func` does not match the event (`!func.isDefinedAt(event)`, `None` in Rust), `andThen` is not called and unhandled (`None`) is returned.
+2. `andThen` runs only when `func` returns a `State` (`Some(state)` in Rust).
+3. If `andThen` does not match the returned `State`, the original `State` is returned unchanged (`.orElse { case x => x }`).
+4. Because the return value is a regular `StateFunction`, it can be passed directly to `when`, `when_with_state_timeout`, or `when_unhandled`, and composes transparently with existing `orElse` chaining.
 
 ---
 
-## 2. Rust での API の形
+## 2. Rust API shape
 
-### 2.1 型配置（1 ファイル 1 型規約準拠）
+### 2.1 Type placement (following the one-type-per-file rule)
 
-- 新規型：`crates/fraktor-actor-kernel/src/kernel/actor/fsm_transform_helper.rs` に `pub struct FsmTransformHelper<F, S, D>` を置き、`crates/fraktor-actor-kernel/src/kernel/actor.rs` から再エクスポートする。
-- 入口：`Fsm<S, D>`（`fsm.rs`）に静的メソッド `pub fn transform<F>(func: F) -> FsmTransformHelper<F, S, D>` を追加する。
+- New type: Define `pub struct FsmTransformHelper<F, S, D>` in `crates/fraktor-actor-kernel/src/kernel/actor/fsm_transform_helper.rs` and re-export it from `crates/fraktor-actor-kernel/src/kernel/actor.rs`.
+- Entry point: Add static method `pub fn transform<F>(func: F) -> FsmTransformHelper<F, S, D>` to `Fsm<S, D>` (`fsm.rs`).
 
 ```rust
 pub struct FsmTransformHelper<F, S, D> {
@@ -89,31 +91,31 @@ impl<S: 'static, D: 'static> Fsm<S, D> {
 }
 ```
 
-### 2.2 所有権設計の判断（`FnMut(FsmState<S, D>) -> FsmState<S, D>` を採る理由）
+### 2.2 Ownership design rationale (why `FnMut(FsmState<S, D>) -> FsmState<S, D>`)
 
-- `FsmState<S, D>` は `D` に `Clone` 制約を要求しないため、値渡しの `Option<FsmState<S, D>>` にすると `None` 時に元の `FsmState<S, D>` を取り戻せない。
-- 参照渡し `FnMut(&FsmState<S, D>) -> Option<FsmState<S, D>>` にすると、変換側で元の `state` のビルダーメソッド（`state.replying(...)`・`state.for_max(...)`・`state.using(...)`）を連鎖できない。
-- 値渡し `FnMut(FsmState<S, D>) -> FsmState<S, D>` なら、(a) `D: Clone` 不要・ゼロコピー、(b) `state.replying(...)` 等の加工と `FsmState::goto(1)` への丸ごと差し替えの両方が可能、(c) 部分マッチのフォールバックは Rust 標準の `other => other` で自然に書ける。
-
----
-
-## 3. `#1658`（`LoggingFSM`）との統合関係・`no_std` 互換性
-
-- **同一の `Fsm<S, D>` に直交して載る**：
-  - `#1658` は `Fsm<S, D>` のイベント配送前後にデバッグログ出力とローリングログ記録を挟む。
-  - `#1659` は `Fsm::when` / `when_with_state_timeout` / `when_unhandled` に渡す状態関数クロージャを組み立てる純粋な合成子であり、`Fsm<S, D>` の内部状態やフィールドを一切増やさない。
-- **併用時の実行順（原典 `FSM.scala:986-1009` と一致）**：
-  1. `#1658` が受信イベントを `rolling_log` に記録し、`processing Event(...)` を出力する。
-  2. `#1659` の `transform(func).using(and_then)` で合成された状態関数が走り、`func` が `Some(s)` を返したときだけ `and_then(s)` が変換後の `FsmState` を返す（`None` なら次の `when` / `when_unhandled` へ落ちる）。
-  3. `Fsm` が変換後の `FsmState` へ遷移を実行し、`#1658` が変換後の `new_state` を見て `transition <old> -> <new>` を出力する。
-- **`no_std` 互換**：
-  - `core::marker::PhantomData` のみを使用（ヒープ確保も増えず `std` 非依存）。`thumbv7em-none-eabihf` でそのままビルド可能。
+- Because `FsmState<S, D>` does not require `D: Clone`, taking by value and returning `Option<FsmState<S, D>>` would lose the original `FsmState<S, D>` on `None`.
+- Taking by reference (`FnMut(&FsmState<S, D>) -> Option<FsmState<S, D>>`) would prevent chaining builder methods on the original state (`state.replying(...)`, `state.for_max(...)`, `state.using(...)`).
+- Taking and returning by value (`FnMut(FsmState<S, D>) -> FsmState<S, D>`) requires no `D: Clone` with zero copies, supports both modifying `state` (`state.replying(...)`) and replacing it outright (`FsmState::goto(1)`), and expresses partial-match fallback naturally in Rust with `other => other`.
 
 ---
 
-## 4. 移植対象ケースの Rust 試験本文（`#1659` 実装時に `crates/fraktor-actor/tests/fsm_actor_spec.rs` へ追加）
+## 3. Integration with `#1658` (`LoggingFSM`) and `no_std` compatibility
 
-`Fsm::transform` 実装前はコンパイルできないため、設計メモに本文を固定する。実装 PR で `crates/fraktor-actor/tests/fsm_actor_spec.rs` へ配置して `#[ignore]` を外して通す。
+- **Orthogonal on the same `Fsm<S, D>`**:
+  - `#1658` brackets event delivery on `Fsm<S, D>` with debug logging and rolling log recording.
+  - `#1659` is a pure combinator that builds a state function closure passed to `Fsm::when`, `when_with_state_timeout`, or `when_unhandled`, adding zero internal state or fields to `Fsm<S, D>`.
+- **Combined execution order (matches upstream `FSM.scala:986-1009`)**:
+  1. `#1658` records the incoming event in `rolling_log` and emits `processing Event(...)`.
+  2. The state function composed by `#1659` `transform(func).using(and_then)` runs; only when `func` returns `Some(s)` does `and_then(s)` produce the transformed `FsmState` (on `None`, delivery falls through to the next `when` or `when_unhandled`).
+  3. `Fsm` executes the transition to the transformed `FsmState`, and `#1658` logs `transition <old> -> <new>` using the transformed `new_state`.
+- **`no_std` compatibility**:
+  - Uses only `core::marker::PhantomData` with no extra heap allocations and no `std` dependency. Builds directly for `thumbv7em-none-eabihf`.
+
+---
+
+## 4. Ported Rust test body (added to `crates/fraktor-actor/tests/fsm_actor_spec.rs` when implementing `#1659`)
+
+Because this test cannot compile before `Fsm::transform` exists, its body is fixed here in the design note. The implementation PR places it in `crates/fraktor-actor/tests/fsm_actor_spec.rs`, removes `#[ignore]`, and verifies it passes.
 
 ```rust
 // "allow transforming of state results" (`FSMActorSpec.scala:335-352`)
