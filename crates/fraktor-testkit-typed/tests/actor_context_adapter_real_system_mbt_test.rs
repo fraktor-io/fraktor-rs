@@ -98,7 +98,7 @@ struct Row {
 
 #[derive(Debug)]
 struct Diverged {
-  step: String,
+  step: usize,
   action: String,
   model: Observed,
   actual: Observed,
@@ -438,12 +438,7 @@ fn replay(rows: &[Row]) -> Result<(), Diverged> {
     harness.step(row, next);
     let actual = harness.observe();
     if actual != row.state {
-      return Err(Diverged {
-        step: format!("step {index} ({})", row.action),
-        action: row.action.clone(),
-        model: row.state.clone(),
-        actual,
-      });
+      return Err(Diverged { step: index, action: row.action.clone(), model: row.state.clone(), actual });
     }
   }
   Ok(())
@@ -459,7 +454,10 @@ fn actor_context_adapter_real_system_replays_the_selected_runs() {
   assert!(!runs.is_empty());
   for (name, rows) in runs {
     if let Err(diverged) = replay(&rows) {
-      panic!("run {name} diverged at {}: model={:?}, actual={:?}", diverged.step, diverged.model, diverged.actual);
+      panic!(
+        "run {name} diverged at step {} ({}): model={:?}, actual={:?}",
+        diverged.step, diverged.action, diverged.model, diverged.actual
+      );
     }
   }
 }

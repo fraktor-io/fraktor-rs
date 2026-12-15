@@ -7330,6 +7330,9 @@ nodes:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/actor_context_ask_spec.rs
     tests_not_counted:
+    - test: actor_context_ask_zero_timeout_sends_once_and_maps_only_failure
+      kind: auxiliary
+      reason: "#690 checks zero-timeout delivery in AskPattern.scala:144-183, beyond the eight ActorContextAskSpec cases."
     - test: actor_context_ask_must_reach_live_target_in_another_actor_system_and_fail_after_stop
       kind: auxiliary
       reason: "#2010 で追加した、別の系の生きている宛先への ask と停止後の即失敗を確かめる回帰試験（AskPattern.scala:147-151）。原典のケースではない。"
