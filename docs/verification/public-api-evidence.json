@@ -2276,6 +2276,15 @@
     "exclude": "pending-issue:#1900",
     "reason": "TLS のポート契約とエンジンの結果。handshake、wrap・unwrap、入出力の終了は段 10 の TLS 実装で照合する。"
   },
+  "stream-typed-actor-flow-ordering": {
+    "mbt": [
+      "stream-typed-actor-flow-ordering"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_typed_actor_flow_ordering.qnt#invariant"
+    ],
+    "scope": "Typed ActorFlow ordered asks, context pairing, slot reuse and upstream drain (#719)."
+  },
   "stream-typed-actor-source-sink": {
     "mbt": [
       "stream-typed-actor-source-sink"

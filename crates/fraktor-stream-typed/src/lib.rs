@@ -27,6 +27,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod actor_flow;
 pub mod actor_sink;
 pub mod actor_source;
 pub mod materializer;
