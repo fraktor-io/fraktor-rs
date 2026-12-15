@@ -18,12 +18,14 @@ flowchart TD
         Lean_PR["lean-verify.yml (Charon, Aeneas, Lean 4 proofs)"]
         Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, codeql.yml, ledger-domain-differential.yml"]
         Record["record-precondition (docs-ci.yml, same-repo PRs only: upload docs-ci input SHA-256 artifact)"]
+        Label_PR["labeler.yml (pull_request_target: path labels from the base config, no checkout)"]
 
         PR_Event --> Main_PR
         PR_Event --> Docs_PR
         PR_Event --> Quint_PR
         PR_Event --> Lean_PR
         PR_Event --> Aux_PR
+        PR_Event --> Label_PR
         Docs_PR --> Record
     end
 
@@ -63,7 +65,7 @@ flowchart TD
     end
 ```
 
-## Complete 18-workflow inventory
+## Complete 19-workflow inventory
 
 The table below lists every workflow under `.github/workflows/`, verified directly against each YAML definition.
 
@@ -87,6 +89,7 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule` (`0 0 * * 1`, weekly), `workflow_dispatch` | `ubuntu-latest` | Regenerates `docs/baseline/v2.0.0-spec-port-gaps.md` in a read-only `render` job and pushes a fresh `chore/spec-port-gaps-refresh-<run-id>-<attempt>` branch in an isolated `publish` job | None (scheduled refresh) |
 | [`line-count.yml`](line-count.yml) (`Line count`) | `push` (`main`), `schedule` (`23 4 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | `tokei` (`v12.1.2` SHA-256-verified binary) line-of-code report respecting `.gitignore` (excluding `Cargo.lock`, `package-lock.json`, and `uv.lock`); the read-only `line-count` job writes a Markdown breakdown table to `$GITHUB_STEP_SUMMARY` and uploads `loc.json` as an artifact. On `main` only, the `publish-badges` job renders Shields.io endpoint JSON with `scripts/render_loc_badges.py` in a step without the token and force-pushes a single-commit orphan `badges` branch holding `loc.json` and `loc-rust.json`. An in-progress run is never cancelled, and a rerun whose commit is no longer the `main` head skips the push | None (observability) |
 | [`scorecard.yml`](scorecard.yml) (`Scorecard`) | `branch_protection_rule`, `schedule` (`41 2 * * 1`, weekly), `push` (`main`), `workflow_dispatch` | `ubuntu-latest` | OpenSSF Scorecard (`ossf/scorecard-action` `v2.6.0`) supply-chain analysis of the default branch only; publishes signed results to the Scorecard API (`publish_results: true`), uploads `results.sarif` as a 5-day artifact, and sends it to GitHub code scanning. The job keeps to the Scorecard publish restrictions: no `env` or `defaults`, no `run` steps, and only allowlisted actions | None (supply-chain audit) |
+| [`labeler.yml`](labeler.yml) (`Labeler`) | `pull_request_target` (`opened`, `synchronize`, `reopened`) | `ubuntu-latest` | Adds path labels from [`../labeler.yml`](../labeler.yml) with `actions/labeler` `v7.0.0` (SHA-pinned). It never checks out or runs PR code, keeps `sync-labels: false` so labels set by hand stay, and holds `pull-requests: write` on its only job | None (non-required labeling) |
 
 ## Design deep-dives
 
@@ -117,25 +120,27 @@ Open PRs do not need to be stacked. Enqueue each PR on `main`; the queue builds 
 ### 4. Fork PR security isolation and least privilege
 
 Self-hosted runners execute code from the checked-out branch, so untrusted fork pull requests must never reach them.
-The workflows enforce isolation and least privilege across four controls:
+The workflows enforce isolation and least privilege across five controls:
 
 - **Self-hosted runner guards**: `ci.yml`, `quint-verify.yml`, and `lean-verify.yml` gate self-hosted runner labels behind `github.event.pull_request.head.repo.full_name == github.repository`. Fork PRs automatically fall back to GitHub-hosted `ubuntu-latest` or `ubuntu-24.04`.
 - **Same-repo precondition artifacts**: `record-precondition` in `docs-ci.yml` runs only when `head.repo.full_name == github.repository`. Fork PRs cannot forge or upload official precondition artifacts.
-- **Minimal `permissions` and `persist-credentials: false`**: Workflows default to `contents: read` or `{}` and grant elevated scopes only to narrow, isolated jobs: `issues: write` in `quint-net.yml` and `requirements-trace-daily.yml`, `contents: write` in `spec-port-gaps.yml`'s `publish` job and `line-count.yml`'s `publish-badges` job (which pushes through a `GIT_ASKPASS` helper, so the token never appears in a URL or command argument), `actions: write` in `merge-group-sweep.yml`, `actions: read` plus `security-events: write` in `codeql.yml`'s `analyze` job, and `security-events: write` and `id-token: write` in `scorecard.yml`'s `analysis` job. `merge-line.yml` keeps its `GITHUB_TOKEN` read-only and acts only through a GitHub App installation token that it creates in act mode. Checkouts in `codeql.yml`, `docs-ci.yml`, `ignored-tests.yml`, `line-count.yml`, `merge-group-sweep.yml`, `merge-line.yml`, `quint-net.yml`, `requirements-trace.yml`, `requirements-trace-daily.yml`, `scorecard.yml`, `security.yml`, `spec-port-gaps.yml`, and selected jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml` pass `persist-credentials: false` so Git credentials are not written to `.git/config`. Other checkouts, including `lean-verify.yml`, `ledger-domain-differential.yml`, and the remaining jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml`, omit `persist-credentials: false` and retain default credentials until post-job cleanup.
-- **Pinned actions and binary digests**: Full commit SHA pinning is applied to specific security-sensitive, observability, and precondition actions: `actions/upload-artifact@ea165f8d...` in `docs-ci.yml`'s `record-precondition` job and in `line-count.yml` and `scorecard.yml`, `actions/checkout@11d5960a...` in `security.yml`, `codeql.yml`, `line-count.yml`, and `scorecard.yml`, `actions/download-artifact@d3f86a10...` in `line-count.yml`, `aquasecurity/trivy-action@ed142fd0...` in `security.yml`, `ossf/scorecard-action@23f22cd4...` and `github/codeql-action/upload-sarif@536ab0cf...` in `scorecard.yml`, `github/codeql-action/{init,analyze}@536ab0cf...` in `codeql.yml`, and `j5ik2o/ci/actions/quint-verify@e6ce0887...` in `quint-verify.yml`. Other artifact steps use major version tags instead of commit SHAs: `actions/upload-artifact@v7` in `ci.yml`, `actions/upload-artifact@v4` in `lean-verify.yml`'s `verify` job, and `actions/upload-artifact@v4` and `actions/download-artifact@v4` in `spec-port-gaps.yml`. Downloaded toolchains (`quint_evaluator` in `.github/actions/quint-evaluator/action.yml`, Aeneas and Lean releases in `lean-verify.yml`, and `tokei` `v12.1.2` in `line-count.yml`) are verified against hardcoded SHA-256 digests.
+- **Minimal `permissions` and `persist-credentials: false`**: Workflows default to `contents: read` or `{}` and grant elevated scopes only to narrow, isolated jobs: `issues: write` in `quint-net.yml` and `requirements-trace-daily.yml`, `contents: write` in `spec-port-gaps.yml`'s `publish` job and `line-count.yml`'s `publish-badges` job (which pushes through a `GIT_ASKPASS` helper, so the token never appears in a URL or command argument), `actions: write` in `merge-group-sweep.yml`, `actions: read` plus `security-events: write` in `codeql.yml`'s `analyze` job, `pull-requests: write` in `labeler.yml`'s `label` job, and `security-events: write` and `id-token: write` in `scorecard.yml`'s `analysis` job. `merge-line.yml` keeps its `GITHUB_TOKEN` read-only and acts only through a GitHub App installation token that it creates in act mode. Checkouts in `codeql.yml`, `docs-ci.yml`, `ignored-tests.yml`, `line-count.yml`, `merge-group-sweep.yml`, `merge-line.yml`, `quint-net.yml`, `requirements-trace.yml`, `requirements-trace-daily.yml`, `scorecard.yml`, `security.yml`, `spec-port-gaps.yml`, and selected jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml` pass `persist-credentials: false` so Git credentials are not written to `.git/config`. Other checkouts, including `lean-verify.yml`, `ledger-domain-differential.yml`, and the remaining jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml`, omit `persist-credentials: false` and retain default credentials until post-job cleanup.
+- **Pinned actions and binary digests**: Full commit SHA pinning is applied to specific security-sensitive, observability, and precondition actions: `actions/upload-artifact@ea165f8d...` in `docs-ci.yml`'s `record-precondition` job and in `line-count.yml` and `scorecard.yml`, `actions/checkout@11d5960a...` in `security.yml`, `codeql.yml`, `line-count.yml`, and `scorecard.yml`, `actions/download-artifact@d3f86a10...` in `line-count.yml`, `aquasecurity/trivy-action@ed142fd0...` in `security.yml`, `ossf/scorecard-action@23f22cd4...` and `github/codeql-action/upload-sarif@536ab0cf...` in `scorecard.yml`, `github/codeql-action/{init,analyze}@536ab0cf...` in `codeql.yml`, `actions/labeler@bf12e9b0...` (`v7.0.0`) in `labeler.yml`, and `j5ik2o/ci/actions/quint-verify@e6ce0887...` in `quint-verify.yml`. Other artifact steps use major version tags instead of commit SHAs: `actions/upload-artifact@v7` in `ci.yml`, `actions/upload-artifact@v4` in `lean-verify.yml`'s `verify` job, and `actions/upload-artifact@v4` and `actions/download-artifact@v4` in `spec-port-gaps.yml`. Downloaded toolchains (`quint_evaluator` in `.github/actions/quint-evaluator/action.yml`, Aeneas and Lean releases in `lean-verify.yml`, and `tokei` `v12.1.2` in `line-count.yml`) are verified against hardcoded SHA-256 digests.
+- **`pull_request_target` without PR code**: `labeler.yml` is the only workflow on `pull_request_target`, which runs in the base repository with a write token even for fork PRs. It has no `actions/checkout` and no `run` step; `actions/labeler` reads the changed paths and the base branch's `.github/labeler.yml` through the API. `scripts/check_workflows.py` (`pull-request-target-checkout`) rejects a checkout in any `pull_request_target` workflow, and `scripts/workflow_triggers_test.py` pins the trigger, permissions, SHA, `sync-labels: false`, and rerun-safe concurrency of `labeler.yml`.
 
 ### 5. Static self-verification of workflows and cache hygiene
 
 Workflow configuration bugs often surface only after merge or inside a busy Merge Queue.
 Two local and CI test suites validate workflow YAML before it lands:
 
-- **`scripts/check_workflows.py`**: runs in `scripts/check_fast_gates.sh` and enforces six static rules on `.github/workflows/*.yml`:
+- **`scripts/check_workflows.py`**: runs in `scripts/check_fast_gates.sh` and enforces seven static rules on `.github/workflows/*.yml`:
   1. `edited`: any workflow subscribing to `pull_request` `edited` must guard every job with `github.event.changes.base` so bot body edits do not trigger redundant runs.
   2. `bot-events`: workflows triggered by `issue_comment`, `pull_request_review`, or `pull_request_review_comment` must include the PR number in `concurrency.group`.
   3. `windows-shell`: multi-line `run` steps on Windows (or dynamic matrix runners) must set `shell: bash` so intermediate command failures are not masked by PowerShell.
   4. `skipped-needs`: any job depending on a job that survives skipped ancestors (`always()` or `cancelled()`) must also declare `always()` or `cancelled()` so GitHub Actions does not silently skip the downstream job.
   5. `rust-cache-save-policy`: every `Swatinem/rust-cache` step must set `save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}` (or `false`).
   6. `check-pr`: every step and `cargo` invocation in `ci.yml`'s `check` job must match `scripts/check_pr.sh` (or be explicitly listed as CI-only with a reason).
+  7. `pull-request-target-checkout`: no step of a workflow triggered by `pull_request_target` may use `actions/checkout`, because the run holds a write token and the base repository's secrets that a checked-out PR head could use (`#501`).
 - **`scripts/workflow_triggers_test.py`**: replays GitHub Actions trigger, concurrency, and gate expressions offline, including negative controls for past regressions.
 
 **Cache save policy and architecture isolation**:

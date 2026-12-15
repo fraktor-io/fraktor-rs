@@ -306,8 +306,34 @@ jobs:
             with self.subTest(save_if=good_value):
                 self.assertEqual(rules(wf), [])
 
+    def test_a_checkout_on_pull_request_target_does_not_pass(self):
+        for uses in ("actions/checkout@v4", "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"):
+            with self.subTest(uses=uses):
+                self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=uses)), ["pull-request-target-checkout"])
 
-CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
+    def test_pull_request_target_without_a_checkout_passes(self):
+        labeler = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
+        self.assertEqual(rules(PULL_REQUEST_TARGET.format(uses=labeler)), [])
+
+    def test_a_checkout_on_pull_request_passes(self):
+        on_pr = PULL_REQUEST_TARGET.replace("pull_request_target", "pull_request")
+        self.assertEqual(rules(on_pr.format(uses="actions/checkout@v4")), [])
+
+
+# A pull_request_target run holds a write token and the base's secrets, so a checkout hands both to PR code (#501).
+PULL_REQUEST_TARGET = """
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: {uses}
+"""
+
+
+CHECK_PR =Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"
 KERNEL_ALONE = (
     "cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings",

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Labeler
+
+# pull_request_target runs in the base repository with a write token, so the
+# job never checks out or runs PR code: actions/labeler reads the changed
+# paths and .github/labeler.yml of the base branch through the API (#501).
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+# The runs of one PR share a group, and a push cancels the run of the head it
+# replaces. A re-run takes a group of its own and never cancels the run of the
+# current head; a reopen waits instead of cancelling (as in security.yml).
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('labeler-rerun-{0}', github.run_id)
+      || format('labeler-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  label:
+    name: Label PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          # Only add labels, so bug, enhancement, points:* and severity:* set by hand stay.
+          sync-labels: false
