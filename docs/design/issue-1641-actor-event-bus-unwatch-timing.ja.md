@@ -45,7 +45,7 @@
 
 ### 原典 Pekko `v2.0.0` 実機実行による観測（`sbt` / Corretto 21）
 
-`~/Sources/github.com/j5ik2o/pekko` の `v2.0.0`（commit `9fbd2283b1`）を一時 worktree へ取り出し、`ActorEventBusSpec` に検証ケースを 1 件追加して `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"` を実行した実測出力：
+`$PEKKO_REPO` の `v2.0.0`（commit `9fbd2283b1`）を一時 worktree へ取り出し、`ActorEventBusSpec` に検証ケースを 1 件追加して `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"` を実行した実測出力：
 
 ```text
 [info] ActorEventBusSpec:

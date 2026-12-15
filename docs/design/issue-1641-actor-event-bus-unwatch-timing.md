@@ -45,7 +45,7 @@ Two **directly user-observable differences** (plus a debug event count differenc
 
 ### Live observation on upstream Pekko `v2.0.0` (`sbt` / Corretto 21)
 
-Checked out `v2.0.0` (commit `9fbd2283b1`) from `~/Sources/github.com/j5ik2o/pekko` into a temporary worktree, added one verification case to `ActorEventBusSpec`, and ran `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"`:
+Checked out `v2.0.0` (commit `9fbd2283b1`) from `$PEKKO_REPO` into a temporary worktree, added one verification case to `ActorEventBusSpec`, and ran `heavy-queue run --priority bug:#1641 -- mise exec java@corretto-21.0.13.1.2 -- sbt "actor-tests/testOnly org.apache.pekko.event.ActorEventBusSpec -- -z 1641"`:
 
 ```text
 [info] ActorEventBusSpec:
