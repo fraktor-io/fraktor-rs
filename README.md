@@ -10,6 +10,8 @@ English | [日本語](README.ja.md)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
+[![Lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 
 > **Development in progress.** The crates are not on crates.io yet (every crate has `publish = false`). The actor kernel and typed crates build without `std` (checked against `thumbv7em-none-eabihf` in CI), and the stream kernel crates are also `no_std`. Behavior aligns with [Apache Pekko](https://pekko.apache.org/) v2.0.0 with remaining differences tracked in [docs/pekko-differences/](docs/pekko-differences/README.md).
 
