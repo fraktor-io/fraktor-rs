@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Structural and invariant tests for the 22-crate lockstep release pipeline (Issue #280)."""
+"""Structural and invariant tests for the lockstep release pipeline (Issue #280)."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import re
-import tomllib
+import shutil
+import subprocess
+import tempfile
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io
+
 ROOT = Path(__file__).resolve().parents[2]
+LOCAL_QUINT = ROOT / "node_modules" / ".bin" / "quint"
+QUINT = str(LOCAL_QUINT) if LOCAL_QUINT.is_file() else shutil.which("quint")
 QUINT_SPEC_PATH = ROOT / ".github" / "quint" / "release_path.qnt"
 BUMP_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-bump-version.yml"
 RELEASE_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-release.yml"
 
-EXPECTED_LAYER_SIZES = (7, 7, 3, 4, 1)
-EXPECTED_CRATE_COUNT = 22
 HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 USES_LINE_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
@@ -30,30 +35,6 @@ SHA256_VERIFY_CMD_RE = re.compile(
     re.IGNORECASE,
 )
 PUBLISH_NO_VERIFY_CMD_RE = re.compile(r"--no-verify|crates-io\.py\s+publish-loop")
-
-
-def load_workspace_crate_dag(root: Path = ROOT) -> dict[str, set[str]]:
-    """Read normal and build internal dependencies for all library crates in Cargo.toml."""
-    workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    members = sorted(m for m in workspace["workspace"]["members"] if m.startswith("crates/fraktor-"))
-    dag: dict[str, set[str]] = {}
-    for member in members:
-        manifest = tomllib.loads((root / member / "Cargo.toml").read_text(encoding="utf-8"))
-        name = manifest["package"]["name"]
-        deps = _extract_internal_deps(manifest)
-        for target_cfg in manifest.get("target", {}).values():
-            deps |= _extract_internal_deps(target_cfg)
-        dag[name] = deps
-    return dag
-
-
-def _extract_internal_deps(table: dict[str, object]) -> set[str]:
-    deps: set[str] = set()
-    for section in ("dependencies", "build-dependencies"):
-        entries = table.get(section, {})
-        if isinstance(entries, dict):
-            deps.update(name for name in entries if name.startswith("fraktor-"))
-    return deps
 
 
 def compute_layers(dag: dict[str, set[str]]) -> list[list[str]]:
@@ -85,26 +66,20 @@ def validate_topological_order(order: list[str], dag: dict[str, set[str]]) -> li
     return errors
 
 
-def parse_quint_dag(spec_text: str) -> tuple[list[set[str]], dict[str, set[str]]]:
-    """Extract LAYER_0..LAYER_4 and depsOf edges from release_path.qnt."""
-    layers: list[set[str]] = []
-    for idx in range(5):
-        match = re.search(rf"pure val LAYER_{idx}:\s*Set\[str\]\s*=\s*Set\((.*?)\)", spec_text, re.DOTALL)
-        if not match:
-            raise AssertionError(f"LAYER_{idx} missing from {QUINT_SPEC_PATH}")
-        layers.append(set(re.findall(r'"(fraktor-[a-z0-9-]+)"', match.group(1))))
-
-    deps_block_match = re.search(
-        r"pure def depsOf\(c: str\): Set\[str\] =(.*?)pure def depsConfirmed", spec_text, re.DOTALL
-    )
-    if not deps_block_match:
-        raise AssertionError(f"depsOf missing from {QUINT_SPEC_PATH}")
-    deps_block = deps_block_match.group(1)
-    all_crates = set().union(*layers)
-    dag: dict[str, set[str]] = {crate: set() for crate in all_crates}
-    for match in re.finditer(r'c == "(fraktor-[a-z0-9-]+)"\)\s*Set\((.*?)\)', deps_block, re.DOTALL):
-        dag[match.group(1)] = set(re.findall(r'"(fraktor-[a-z0-9-]+)"', match.group(2)))
-    return layers, dag
+def workspace_quint_spec(order: list[str]) -> str:
+    """Run the same state machine with the workspace graph and the publisher's actual order."""
+    spec = QUINT_SPEC_PATH.read_text(encoding="utf-8")
+    start = spec.index("Map(", spec.index("pure val dependencies"))
+    end = spec.index("  pure val ALL_CRATES", start)
+    entries = []
+    for name, deps in WORKSPACE_DEPS.items():
+        args = ", ".join(map(json.dumps, sorted(deps)))
+        entries.append(f"{json.dumps(name)} -> Set({args})")
+    spec = spec[:start] + "Map(" + ",\n".join(entries) + ")\n" + spec[end:]
+    start = spec.index("      .then(publishAndConfirm", spec.index("run fullLockstepReleaseTest"))
+    end = spec.index("      .then(completeRelease)", start)
+    steps = "".join(f"      .then(publishAndConfirm({json.dumps(name)}))\n" for name in order)
+    return spec[:start] + steps + spec[end:]
 
 
 def evaluate_precheck(push_release_tag: str | None, tag: str, crate_versions: dict[str, str]) -> tuple[bool, str]:
@@ -565,32 +540,27 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
 
 
 class WorkspaceDagAndQuintParityTests(unittest.TestCase):
-    """Verify the live 22-crate Cargo DAG matches the 5-layer Quint model."""
+    def test_publisher_covers_all_workspace_libraries_in_dependency_order(self) -> None:
+        plan = load_crates_io().compute_publish_order(WORKSPACE)
+        self.assertEqual([list(layer) for layer in plan.layers], compute_layers(WORKSPACE_DEPS))
+        self.assertEqual(validate_topological_order(plan.ordered, WORKSPACE_DEPS), [])
 
-    def test_workspace_has_22_crates_in_5_acyclic_layers(self) -> None:
-        dag = load_workspace_crate_dag()
-        self.assertEqual(len(dag), EXPECTED_CRATE_COUNT)
-        layers = compute_layers(dag)
-        self.assertEqual(tuple(len(layer) for layer in layers), EXPECTED_LAYER_SIZES)
-        layer_index = {crate: idx for idx, layer in enumerate(layers) for crate in layer}
-        for crate, deps in dag.items():
-            for dep in deps:
-                self.assertLess(layer_index[dep], layer_index[crate], f"{crate} -> {dep}")
-
-    def test_quint_spec_matches_workspace_dag_exactly(self) -> None:
-        self.assertTrue(QUINT_SPEC_PATH.is_file(), f"missing {QUINT_SPEC_PATH}")
-        workspace_dag = load_workspace_crate_dag()
-        workspace_layers = [set(layer) for layer in compute_layers(workspace_dag)]
-        quint_layers, quint_dag = parse_quint_dag(QUINT_SPEC_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(quint_layers, workspace_layers)
-        self.assertEqual(quint_dag, workspace_dag)
+    @unittest.skipUnless(QUINT, "requires the Quint CLI")
+    def test_quint_release_with_workspace_dependencies(self) -> None:
+        order = load_crates_io().compute_publish_order(WORKSPACE).ordered
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "release_path.qnt"
+            path.write_text(workspace_quint_spec(order), encoding="utf-8")
+            subprocess.run(
+                [QUINT, "test", str(path), "--backend=typescript", "--match=fullLockstepReleaseTest"], check=True
+            )
 
 
 class TopologicalOrderingPropertyTests(unittest.TestCase):
     """Property and negative-control tests for topological ordering."""
 
     def test_randomized_layer_permutations_are_valid_topological_orders(self) -> None:
-        dag = load_workspace_crate_dag()
+        dag = WORKSPACE_DEPS
         layers = compute_layers(dag)
         rng = random.Random(280)
         for _ in range(30):
@@ -602,7 +572,7 @@ class TopologicalOrderingPropertyTests(unittest.TestCase):
             self.assertEqual(validate_topological_order(order, dag), [])
 
     def test_swapping_any_dependent_ahead_of_dependency_fails(self) -> None:
-        dag = load_workspace_crate_dag()
+        dag = WORKSPACE_DEPS
         base_order = [crate for layer in compute_layers(dag) for crate in layer]
         tested_edges = 0
         for crate, deps in sorted(dag.items()):
@@ -620,7 +590,7 @@ class Sha256ManifestAndPrecheckTests(unittest.TestCase):
     """Table-driven tests for SHA-256 manifest sealing and precheck fail-closed guards."""
 
     def test_sha256_manifest_verification_and_tamper_rejection(self) -> None:
-        dag = load_workspace_crate_dag()
+        dag = WORKSPACE_DEPS
         artifacts = {crate: f"tarball-{crate}-0.1.0".encode() for crate in sorted(dag)}
         manifest = build_sha256_manifest(artifacts)
         self.assertEqual(verify_sha256_manifest(manifest, artifacts), [])
@@ -638,7 +608,7 @@ class Sha256ManifestAndPrecheckTests(unittest.TestCase):
         self.assertTrue(verify_sha256_manifest(bad_digest_manifest, artifacts))
 
     def test_precheck_kill_switch_and_lockstep_truth_table(self) -> None:
-        crates = sorted(load_workspace_crate_dag())
+        crates = sorted(WORKSPACE_DEPS)
         uniform = {crate: "0.1.0" for crate in crates}
         skewed = dict(uniform)
         skewed["fraktor-actor-port"] = "0.2.0"
@@ -662,10 +632,10 @@ class Sha256ManifestAndPrecheckTests(unittest.TestCase):
 
 
 class IdempotentResumePropertyTests(unittest.TestCase):
-    """Property tests for partial-failure idempotent resume across all 22 crates."""
+    """Property tests for partial-failure idempotent resume across all publishable crates."""
 
     def test_crash_at_every_single_operation_boundary_converges_idempotently(self) -> None:
-        dag = load_workspace_crate_dag()
+        dag = WORKSPACE_DEPS
         order = [crate for layer in compute_layers(dag) for crate in layer]
         total_ops = len(order) * 2
         for crash_at in range(total_ops):
@@ -681,7 +651,7 @@ class IdempotentResumePropertyTests(unittest.TestCase):
             self.assertTrue(all(count == 1 for count in sim.publish_calls.values()))
 
     def test_multi_crash_randomized_resumes_never_duplicate_publish(self) -> None:
-        dag = load_workspace_crate_dag()
+        dag = WORKSPACE_DEPS
         order = [crate for layer in compute_layers(dag) for crate in layer]
         rng = random.Random(2026)
         for _ in range(25):

@@ -28,6 +28,8 @@ mod coordinated_shutdown_settings;
 mod coordinated_shutdown_settings_error;
 mod coordinated_shutdown_value;
 mod jvm_exit_reason;
+mod jvm_hook_wait;
+mod process_exit_context;
 mod reason;
 mod shutdown_hook_handle;
 mod shutdown_phase;

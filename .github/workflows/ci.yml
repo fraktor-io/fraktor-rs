@@ -21,8 +21,6 @@ on:
       - 'AGENTS.md'
       - 'AGENTS.ja.md'
       - 'CLAUDE.md'
-      - 'CHANGELOG.md'
-      - 'CHANGELOG.ja.md'
       - 'SECURITY.md'
       - '!**/*.qnt'
   workflow_call:

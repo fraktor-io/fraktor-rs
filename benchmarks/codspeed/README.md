@@ -17,7 +17,7 @@ heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/codspeed/C
 
 ## Continuous Integration
 
-[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs these benchmarks in CodSpeed's CPU simulation on every push to `main`, on same-repo pull requests to `main` that change `crates/**`, `benchmarks/codspeed/**`, `Cargo.toml`, or `rust-toolchain.toml`, and on `workflow_dispatch`. CodSpeed compares each pull request with the `main` baseline and posts a report on it. Results are at [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs).
+[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs these benchmarks in CodSpeed's CPU simulation on every push to `main`, on same-repo pull requests to `main` that change `crates/**`, `benchmarks/codspeed/**`, `Cargo.toml`, `rust-toolchain.toml`, or the workflow itself, and on `workflow_dispatch`. CodSpeed compares each pull request with the `main` baseline and posts a report on it. Results are at [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs).
 
 The workflow runs the same commands as this local run, from `benchmarks/codspeed`:
 

@@ -17,7 +17,7 @@ heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/codspeed/C
 
 ## 継続的インテグレーション
 
-[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) は、`main` への push、`crates/**`・`benchmarks/codspeed/**`・`Cargo.toml`・`rust-toolchain.toml` を変更する同一リポジトリの `main` 向け PR、`workflow_dispatch` のたびに、これらのベンチマークを CodSpeed の CPU シミュレーションで実行する。CodSpeed は各 PR を `main` のベースラインと比較し、PR にレポートを投稿する。結果は [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs) で確認できる。
+[`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) は、`main` への push、`crates/**`・`benchmarks/codspeed/**`・`Cargo.toml`・`rust-toolchain.toml`・ワークフロー自体のいずれかを変更する同一リポジトリの `main` 向け PR、`workflow_dispatch` のたびに、これらのベンチマークを CodSpeed の CPU シミュレーションで実行する。CodSpeed は各 PR を `main` のベースラインと比較し、PR にレポートを投稿する。結果は [app.codspeed.io/fraktor-io/fraktor-rs](https://app.codspeed.io/fraktor-io/fraktor-rs) で確認できる。
 
 ワークフローは `benchmarks/codspeed` で、次のローカル実行と同じコマンドを実行する。
 

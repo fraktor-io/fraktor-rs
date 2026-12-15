@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the ledger-domain proofs and fails on `sorry` or on an axiom beyond
-# Lean's standard three. It runs lake build, and puts itself in heavy-queue's exclusive queue.
+# Lean's standard three. It runs lake build under the machine-wide Lean lock.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-# This script runs inside an exclusive heavy-queue ticket (#1697).
-"$here/../scripts/build.sh" in-ticket || exec "$here/../scripts/build.sh" run bash "$here/check.sh" "$@"
+# This script runs under the machine-wide Lean lock of scripts/build.sh (#1697, #632).
+"$here/../scripts/build.sh" holds-lock || exec "$here/../scripts/build.sh" run bash "$here/check.sh" "$@"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 cd "$here/.."

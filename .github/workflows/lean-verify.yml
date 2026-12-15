@@ -244,8 +244,8 @@ jobs:
             lean-self-v2-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}-
 
       # Aeneas's lakefile.lean sets `precompileModules := (IO.getEnv "CI").isNone` on AeneasMeta.
-      # scripts/lean_verify_ci.py verify-proofs unsets CI while keeping GITHUB_ACTIONS=true
-      # for heavyQueueGuard, avoiding a ~180s rebuild of all Aeneas modules on every run.
+      # scripts/lean_verify_ci.py verify-proofs unsets CI, avoiding a ~180s rebuild of all
+      # Aeneas modules on every run.
       - name: lake build and axioms (proofs against the regenerated Lean)
         env:
           SELECTED_TARGETS: ${{ needs.changes.outputs.targets }}

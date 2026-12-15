@@ -4113,7 +4113,7 @@ Prototype (`review-336-proto.patch`) passed 1,717/1,717 tests across 150 binarie
 | `ActorSystem::without_failure_catcher` (`test-support`) | Additive (`test-support` only) |
 | `pre_restart` panic `Error` becomes `PreRestartException` with `cause_message` | Behavioral change |
 
-Release-note text for PR body (no CHANGELOG in repo):
+Release-note text for PR body:
 
 ```text
 Breaking changes:
