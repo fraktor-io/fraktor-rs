@@ -204,10 +204,11 @@
     ならば A2 は Bt 経由で CcAtBt を受け取り続け A3 は Cc の購読を保ったまま CcAtBt から外れ別枝は干渉しない
 
   @SCN-ES-034 @EARS-ES-031 @status:reverse-draft
-  シナリオ: ManagedActorClassification の 1 引数 unsubscribe は全分類子と分類子自身の登録から外し監視も解除する
+  シナリオ: ManagedActorClassification の 1 引数 unsubscribe は購読表から両側の登録を削除し、通番に従って監視を解除する
     前提 複数の分類子へ購読している購読者、および分類子自身でもある購読者が登録されている
     もし 対象購読者に対して 1 引数 unsubscribeAll を呼ぶ
-    ならば 対象購読者は全分類子および自身の分類子登録から外れ監視も解除され、他購読者の監視は保たれる
+    ならば 対象購読者は全分類子および自身の分類子登録から外れ、Unregister が処理された場合だけ監視が解除され、デバッグが有効なら Debug が出る
+    かつ 空の登録を含む分類子の削除で通番が欠けると、以降の Register と Unregister は保留され、監視状態は変わらない
 
   @SCN-ES-035 @EARS-ES-032 @status:reverse-draft
   シナリオ: 購読と解除は対象の組を追加または削除した場合にだけ成功を返す

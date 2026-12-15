@@ -225,14 +225,21 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-398
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:103-137
   SCN-ES-034:
-    quint_runs: [actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest, actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest]
-    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches]
-    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
-    mbt_excluded_reason: Rust の ActorEventBus はまだ 1 引数 unsubscribe を持たないため quint test・quint run・Apalache が見る
+    quint_runs:
+      - actor_event_bus_order::unsubscribeAllDropsEveryClassifierAndUnwatchesTest
+      - actor_event_bus_order::unsubscribeAllDropsBothSidesWhenSubscriberIsClassifierTest
+      - actor_event_bus_order::unsubscribeAllLogsOnlyForOtherClassifiersTest
+      - actor_event_bus_order::removingSelfClassifierStashesLaterMessagesTest
+      - actor_event_bus_order::removingEmptyClassifierStashesPairUnregisterTest
+    quint_invariants: [actor_event_bus_order::dissociatedOnBothSides, actor_event_bus_order::unsubscribeUnwatches, actor_event_bus_order::unsubscribeEmitsUnregisterDebug]
+    quint_actions: [actor_event_bus_order::subscribe, actor_event_bus_order::unsubscribe, actor_event_bus_order::unsubscribeAll, actor_event_bus_order::stop]
+    mbt_excluded_reason: "Rust ActorEventBus lacks one-argument unsubscribe (#661). Quint tests and Apalache cover it."
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:412-414
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-64
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:157-159
   SCN-ES-019:
     quint_runs: [event_bus_cleanup::droppedActorBusTest, event_bus_cleanup::forwarderReleasesStreamTest]
