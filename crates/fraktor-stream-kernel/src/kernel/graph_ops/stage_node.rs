@@ -98,13 +98,12 @@ impl StageNode {
     inherited: &Attributes,
     env: &MaterializationEnv,
   ) -> Result<(StageLogic, AnyMat), StreamError> {
-    let effective = match (env.defaults(), inherited.attribute_list().is_empty()) {
-      | (Some(defaults), true) => Some(defaults.and(&self.attributes)),
-      | (Some(defaults), false) => Some(defaults.and(inherited).and(&self.attributes)),
-      | (None, false) => Some(inherited.and(&self.attributes)),
-      | (None, true) => None,
-    };
-    let cx = CreateContext::new(effective.as_ref().unwrap_or(&self.attributes), env);
+    // Layers stack least specific first: materializer defaults, then the inherited subgraph and
+    // closed-graph attributes, then the stage's own. `Attributes::get` resolves the stacked list
+    // through the proven most-specific lookup, so the stage's own attributes win.
+    let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
+    let effective = defaults.and(inherited).and(&self.attributes);
+    let cx = CreateContext::new(&effective, env);
     (self.factory)(in_connections, out_connections, &cx)
   }
 }

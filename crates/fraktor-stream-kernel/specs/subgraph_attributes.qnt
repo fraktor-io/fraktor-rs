@@ -58,11 +58,14 @@ module subgraph_attributes {
     observedNameInner: 0,
   }
 
+  // Most-specific lookup over a most-specific-first layer list (`AttributeLookup::resolve_most_specific`
+  // over the list `Attributes::and` stacks): the first set tag wins, 0 = unset.
+  pure def mostSpecific(layers: List[int]): int =
+    layers.foldl(0, (found, tag) => if (found > 0) found else tag)
+
+  // Stage-local attributes are innermost, then the fragment, the outer fragment and the closed graph.
   pure def expectedDisp(s: State): int =
-    if (s.stageDisp > 0) s.stageDisp
-    else if (s.fragDisp > 0) s.fragDisp
-    else if (s.outerDisp > 0) s.outerDisp
-    else s.closedDisp
+    mostSpecific([s.stageDisp, s.fragDisp, s.outerDisp, s.closedDisp])
 
   pure def expectedOuterName(s: State): int =
     if (s.closedDisp > 0) s.closedDisp
@@ -183,6 +186,14 @@ module subgraph_attributes {
   val fromPartialReplacesOldAttrs =
     st.replaced implies (st.fragDisp == 3 and not(st.fragAsync))
 
+  // Resolving a stacked list equals resolving the inner layers and falling back to the outer ones
+  // (Lean: most_specific_concat_prefers_front). Inner = stage + fragment, outer = outer fragment + closed graph.
+  val concatLookupPrefersFront = {
+    val inner = [st.stageDisp, st.fragDisp]
+    val outer = [st.outerDisp, st.closedDisp]
+    mostSpecific(inner.concat(outer)) == (if (mostSpecific(inner) > 0) mostSpecific(inner) else mostSpecific(outer))
+  }
+
   val nameOrderOutermostFirst =
     (st.phase == 5) implies (
       st.observedNameOuter == expectedOuterName(st) and
@@ -195,6 +206,7 @@ module subgraph_attributes {
     supervisionReachesStage,
     asyncReachesStage,
     fromPartialReplacesOldAttrs,
+    concatLookupPrefersFront,
     nameOrderOutermostFirst,
   }
 

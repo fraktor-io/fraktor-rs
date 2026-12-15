@@ -123,12 +123,12 @@ impl<M: Send + 'static> ClosedGraph<M> {
   ///
   /// Pekko merges the top-level graph's own attributes over the materializer defaults for the root
   /// island (`PhasedFusingActorMaterializer.scala:495-512`), while inner stage or nested-fragment
-  /// scopes never move it. Outer attributes attached directly on [`ClosedGraph`] take precedence
-  /// over the root fragment attributes captured by [`GraphDsl`](super::GraphDsl), and reading via
-  /// `Attributes::get` preserves precedence when multiple dispatcher attributes are stacked
-  /// (`with_attributes` + `add_attributes`).
-  pub(crate) fn island_dispatcher(&self) -> Option<&DispatcherAttribute> {
-    self.attributes.get::<DispatcherAttribute>().or_else(|| self.root_attributes.get::<DispatcherAttribute>())
+  /// scopes never move it. Outer attributes attached directly on [`ClosedGraph`] are stacked over
+  /// the root fragment attributes captured by [`GraphDsl`](super::GraphDsl), and one most-specific
+  /// lookup over that stack resolves the dispatcher, so outer attributes take precedence and
+  /// stacked dispatcher attributes (`with_attributes` + `add_attributes`) keep their order.
+  pub(crate) fn island_dispatcher(&self) -> Option<DispatcherAttribute> {
+    self.root_attributes.and(&self.attributes).get::<DispatcherAttribute>().cloned()
   }
 
   /// Materializes this graph in `env`, creating fresh stage logic and executing every recorded

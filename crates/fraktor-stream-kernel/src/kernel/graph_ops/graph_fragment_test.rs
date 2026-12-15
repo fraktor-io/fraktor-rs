@@ -295,7 +295,7 @@ fn closed_graph_precedence_orders_defaults_inherited_and_stage_attributes() {
     .with_attributes(Attributes::name("stage"));
   let ((), mat) = frag.add_to(&mut b).unwrap();
   let closed = b.build(mat).unwrap().named("closed").add_attributes(Attributes::dispatcher("closed-disp"));
-  assert_eq!(closed.island_dispatcher().map(DispatcherAttribute::dispatcher), Some("closed-disp"));
+  assert_eq!(closed.island_dispatcher().as_ref().map(DispatcherAttribute::dispatcher), Some("closed-disp"));
   let _ = closed.materialize(&env).unwrap();
 
   assert_eq!(
