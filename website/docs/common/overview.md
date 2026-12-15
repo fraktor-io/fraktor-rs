@@ -10,7 +10,7 @@ English | [日本語](overview.ja.md)
 
 ### `no_std`-first runtime
 
-The actor, stream, and remote kernels do not call the Rust standard library or an async runtime directly. They depend only on `core`, `alloc`, trait boundaries in `*-port` crates, zero-dependency `*-domain` crates, and lower kernels (the stream kernel builds on the actor kernel). The same kernel code compiles for standard-library hosts and for embedded targets such as `thumbv7em-none-eabihf`.
+The actor, stream, and remote kernels do not call the Rust standard library or an async runtime directly. Within the workspace, they depend only on trait boundaries in `*-port` crates, zero-dependency `*-domain` crates, and lower kernels (the stream kernel builds on the actor kernel). Beyond `core` and `alloc`, their external dependencies are small `no_std` crates such as `linkme`, `portable-atomic`, `spin`, and `critical-section`. The same kernel code compiles for standard-library hosts and for embedded targets such as `thumbv7em-none-eabihf`.
 
 ### Apache Pekko v2.0.0 compatibility
 

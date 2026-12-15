@@ -26,7 +26,7 @@
 
 ### カーネル（`*-kernel`、`fraktor-actor-typed`、`fraktor-stream-typed`）
 
-カーネルクレートは、アクターのスケジューリング、スーパービジョン、型付きビヘイビア、リアクティブストリームグラフ、リモートプロトコルのフレーミングといった状態機械を、`*-port`、`*-domain`、下位のカーネルだけに対して実装します。`fraktor-actor-typed` と `fraktor-stream-kernel` は `fraktor-actor-kernel` の上に載り、`fraktor-stream-typed` はアクター・型付き・ストリームの各カーネルの上に載ります。`std` と非同期ランタイムから切り離されているため、サーバー環境、決定的なテスト、ベアメタルの `thumbv7em-none-eabihf` で同じコードが動きます。
+カーネルクレートは、アクターのスケジューリング、スーパービジョン、型付きビヘイビア、リアクティブストリームグラフ、リモートプロトコルのフレーミングといった状態機械を、`*-port`、`*-domain`、下位のカーネルだけに対して実装します。`fraktor-actor-typed` と `fraktor-stream-kernel` は `fraktor-actor-kernel` の上に載り、`fraktor-stream-typed` はアクター・型付き・ストリームの各カーネルの上に載ります。`std` と非同期ランタイムから切り離されているため、サーバー環境、決定的なテスト、ベアメタルの `thumbv7em-none-eabihf` で同じコードをビルドして動かせます。ただし実行時の振る舞いはホストが供給するものに左右されます。たとえば標準ライブラリのバウンダリは `UnwindCatcher` を供給するのでアクターのパニックはスーパービジョンへ渡りますが、失敗キャッチャーを持たないバウンダリではパニックが呼び出し元まで巻き戻ります。
 
 ### アダプター（`*-adaptor-*`）
 
@@ -72,7 +72,7 @@
 1. **本番カーネルでの `std` 禁止:** `fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel`、`fraktor-stream-typed`、既定 feature の `fraktor-remote-kernel` は、テスト以外のコードで `std` や `#[cfg(feature = "std")]` を使いません。
 2. **同期プリミティブ:** アクターカーネルは portable atomics を使った `no_std` 対応の `Arc` と `Weak` ラッパーを用い、`std::sync` への直接依存を避けています。64 ビットアトミック命令を持たない 32 ビット組み込みターゲットでは `critical-section` 経由で動作します。
 3. **ブロッキング API の feature 分離:** 呼び出しスレッドを待機させる操作（`ActorSystem::close` やブロッキング待機ドライバーなど）は `fraktor-actor-kernel` の `blocking-api` feature に分離しています。Cargo は依存グラフ全体で feature を統合するため、ビルド内のどれか 1 つのクレートがこの feature を有効にすれば API が使えるようになります。`fraktor-actor` は `std` feature を通じて、`fraktor-stream` は `fraktor-stream-kernel` の `blocking-api` feature を通じて有効にします。後者は `fraktor-actor` が `std` なしでビルドされていても当てはまります。判断の基準は `fraktor-actor` の `std` ではなく、`fraktor-actor-kernel/blocking-api` が有効かどうかです。
-4. **実行ホストからの乱数供給:** アクターシステムの UID は、リンクされた実行ホストの `ExecutionHost::random_u64` から取得します。`std` ありの `fraktor-actor` は `fraktor-actor-adaptor-std` のホストをリンクします。`std` なしの `fraktor-actor` も代替ホストを定義しますが、その `random_u64` はパニックします。そのためファサード経由でアクターシステムを作るとパニックし、2 つ目のホストを定義するとファサードの定義と衝突します。独自のホストが必要な `no_std` バイナリは、`fraktor-actor` ではなく `fraktor-actor-kernel` と `fraktor-actor-port` に直接依存し、乱数とスケジューリングを供給するプラットフォーム向けホストで `define_execution_host!` を 1 回だけ呼び出します。
+4. **実行ホストからの乱数供給:** アクターシステムの UID は、リンクされた実行ホストの `ExecutionHost::random_u64` から取得します。`std` ありの `fraktor-actor` は `fraktor-actor-adaptor-std` のホストをリンクします。`std` なしの `fraktor-actor` も代替ホストを定義しますが、その `random_u64` はパニックします。そのためファサード経由でアクターシステムを作るとパニックし、2 つ目のホストを定義するとファサードの定義と衝突します。独自のホストが必要な `no_std` バイナリは、`fraktor-actor` ではなく `fraktor-actor-kernel` と `fraktor-actor-port` に直接依存し、乱数とスケジューリングを供給するプラットフォーム向けホストで `define_execution_host!` を 1 回だけ呼び出します。`fraktor-actor-kernel/blocking-api` が有効な場合は、すべてのアクターシステムが起動時にデッドラインタイマーを読むため、ホストは `DeadlineTimer` も実装し、`define_execution_host!(Host, deadlines)` で登録する必要があります。`define_execution_host!(Host)` だけでは、そのバイナリはリンクに失敗します。
 
 ## 関連ページ
 
