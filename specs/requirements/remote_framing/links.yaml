@@ -166,6 +166,7 @@ scenarios:
     quint_invariants:
     - remote_outbound_framing::framesFitLane
     - remote_outbound_framing::headerPrecedesFrames
+    - remote_outbound_framing::headerUsesFirstMagic
     - remote_outbound_framing::oneResultPerMessage
     - remote_outbound_framing::chunkCapacity
     - remote_outbound_framing::rejectedBufferIsFrozen
@@ -188,6 +189,8 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:153-157
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:189-209
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:59-60
   SCN-RFR-010:
     quint_runs:
     - remote_tcp_magic_settings::configurationOrderAndDuplicatesTest
@@ -250,6 +253,14 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:136-142
 negative_control_runs:
+  remote_outbound_framing::bugWriteWrongMagicTest:
+    ears_ids: [EARS-RFR-001]
+    breaks: [remote_outbound_framing::headerUsesFirstMagic]
+    mbt_replays: [mbt-replays/remote-outbound-framing-mutants.json]
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:59-60
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-192
   remote_tcp_magic_settings::bugKeepDuplicatesTest:
     ears_ids: [EARS-RFR-009]
     breaks: [remote_tcp_magic_settings::acceptedIsDistinct]
@@ -456,9 +467,3 @@ source_cases:
   case: accept legacy AKKA magic
   scenarios:
   - SCN-RFR-001
-gaps:
-- id: GAP-RFR-001
-  issue: '#555'
-  reason: No Quint negative-control run breaks the sender-side requirement EARS-RFR-001 (send the first tcp-magic element and the streamId). The Header in remote_outbound_framing.qnt carries only the lane, not the magic, so a mutant that sends the wrong magic cannot be detected on the real path. bugAcceptDefaultOverConfiguredMagicTest breaks receiver acceptance of configured magic and belongs to EARS-RFR-002. Tracked in #555.
-  ears_ids:
-  - EARS-RFR-001
