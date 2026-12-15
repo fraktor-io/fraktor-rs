@@ -3241,7 +3241,7 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
 
 
 LABELER_CONFIG = ROOT / ".github" / "labeler.yml"
-LABELER_PIN = "actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13"
+LABELER_PIN = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3"
 LABELER_GLOBS = {
     "area:actor-classic": [
         "crates/fraktor-actor/**",
@@ -3309,27 +3309,51 @@ def labeler_globs(config: object) -> tuple[dict[str, list[str]], list[str]]:
     return globs, errors
 
 
-def glob_regex(pattern: str) -> re.Pattern:
-    """minimatch with `dot: true`, as labeler matches: `**/` spans directories, `*` stays inside one."""
-    out, i = [], 0
-    while i < len(pattern):
-        if pattern.startswith("**/", i):
-            out.append("(?:.*/)?")
-            i += 3
-        elif pattern.startswith("**", i):
-            out.append(".*")
-            i += 2
-        elif pattern[i] == "*":
-            out.append("[^/]*")
-            i += 1
-        else:
-            out.append(re.escape(pattern[i]))
-            i += 1
-    return re.compile("".join(out) + r"\Z")
+# Run the workflow's own script with a local Octokit double. No credentials or network are needed.
+LABELER_API = r"""
+const assert = require('node:assert/strict');
+const {config, paths, existing, concurrent, runs} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const context = {repo: {owner: 'org', repo: 'repo'}, payload: {pull_request: {number: 42, base: {sha: 'base'}}}};
+const labels = new Set(existing);
+const writes = [];
+const github = {
+  rest: {
+    repos: {getContent: async args => {
+      assert.deepEqual(args, {...context.repo, path: '.github/labeler.yml', ref: 'base'});
+      return {data: {content: Buffer.from(config).toString('base64')}};
+    }},
+    pulls: {listFiles: Symbol('listFiles')},
+    issues: {addLabels: async args => {
+      assert.deepEqual(args, {...context.repo, issue_number: 42, labels: args.labels});
+      assert.ok(args.labels.length);
+      concurrent.forEach(label => labels.add(label));
+      writes.push(args.labels);
+      args.labels.forEach(label => labels.add(label));
+    }}
+  },
+  paginate: async (endpoint, args) => {
+    assert.equal(endpoint, github.rest.pulls.listFiles);
+    assert.deepEqual(args, {...context.repo, pull_number: 42, per_page: 100});
+    return paths.map(filename => ({filename}));
+  }
+};
+async function label() {
+"""
 
 
-def labels_for(globs: dict[str, list[str]], path: str) -> set[str]:
-    return {label for label, patterns in globs.items() if any(glob_regex(p).match(path) for p in patterns)}
+def run_labeler(paths, *, existing=(), concurrent=(), runs=1):
+    workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
+    script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
+    inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs)
+    program = LABELER_API + script + """
+}
+(async () => {
+  for (let i = 0; i < runs; i++) await label();
+  process.stdout.write(JSON.stringify({labels: [...labels].sort(), writes}));
+})();
+"""
+    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
 
 
 def labeler_workflow_errors(workflow: dict) -> list[str]:
@@ -3361,11 +3385,10 @@ def labeler_workflow_errors(workflow: dict) -> list[str]:
                 errors.append(f"{name}: runs a shell step on pull_request_target")
             if uses and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses):
                 errors.append(f"{name}: {uses} is not pinned to a 40-character SHA")
-        labelers = [step for step in steps if step.get("uses") == LABELER_PIN]
-        if len(labelers) != 1:
-            errors.append(f"{name}: no single step uses {LABELER_PIN}")
-        elif (labelers[0].get("with") or {}).get("sync-labels") is not False:
-            errors.append(f"{name}: sync-labels is not false, so manual labels can be removed")
+        if len(steps) != 1 or steps[0].get("uses") != LABELER_PIN:
+            errors.append(f"{name}: expected only {LABELER_PIN}")
+        elif "${{" in steps[0]["with"]["script"]:
+            errors.append(f"{name}: interpolates expressions into executable code")
     return errors
 
 
@@ -3407,11 +3430,29 @@ class LabelerConfig(unittest.TestCase):
             ".github/workflows/labeler.yml": {"ci"},
             "README.md": {"documentation"},
             "crates/fraktor-remote/README.md": {"area:remote", "documentation"},
+            ".hidden/.notes.md": {"documentation"},
+            ".github/quint/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
+            "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed-other/lib.rs": set(),
             "Cargo.lock": set(),
         }
         for path, labels in cases.items():
             with self.subTest(path=path):
-                self.assertEqual(labels_for(self.globs, path), labels)
+                self.assertEqual(set(run_labeler([path])["labels"]), labels)
+
+    def test_manual_addition_at_write_time_survives(self):
+        result = run_labeler(["scripts/ci.py"], existing=["enhancement"], concurrent=["bug"])
+        self.assertEqual(result["labels"], ["bug", "ci", "enhancement"])
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_no_matches_send_no_write(self):
+        result = run_labeler(["Cargo.lock"], existing=["bug", "ci"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": []})
+
+    def test_already_labeled_pr_and_repeated_runs(self):
+        result = run_labeler(["scripts/a", "scripts/b"], existing=["ci", "points:3"], runs=2)
+        self.assertEqual(result["labels"], ["ci", "points:3"])
+        self.assertEqual(result["writes"], [["ci"], ["ci"]])
 
     def test_the_v4_schema_does_not_pass(self):
         _, errors = labeler_globs(yaml.safe_load(LABELER_V4_CONFIG))
@@ -3438,7 +3479,7 @@ class LabelerWorkflowSafety(unittest.TestCase):
 
     def test_the_workflow_keeps_every_safety_invariant(self):
         self.assertEqual(labeler_workflow_errors(self.workflow), [])
-        self.assertIn(f"{LABELER_PIN} # v7.0.0", self.text)
+        self.assertIn(f"{LABELER_PIN} # v9.0.0", self.text)
 
     def test_a_checkout_step_does_not_pass(self):
         for uses in ("actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Actions/Checkout@v4"):
@@ -3446,10 +3487,10 @@ class LabelerWorkflowSafety(unittest.TestCase):
                 errors = self.mutated(lambda _, job: job["steps"].insert(0, {"uses": uses}))
                 self.assertIn("label: checks out code on pull_request_target", errors)
 
-    def test_sync_labels_true_or_unset_does_not_pass(self):
-        expected = ["label: sync-labels is not false, so manual labels can be removed"]
-        self.assertEqual(self.mutated(lambda _, job: job["steps"][0]["with"].update({"sync-labels": True})), expected)
-        self.assertEqual(self.mutated(lambda _, job: job["steps"][0]["with"].pop("sync-labels")), expected)
+    def test_pr_data_cannot_be_interpolated_into_the_script(self):
+        script = "const title = '${{ github.event.pull_request.title }}'"
+        errors = self.mutated(lambda _, job: job["steps"][0]["with"].update(script=script))
+        self.assertIn("label: interpolates expressions into executable code", errors)
 
     def test_a_merge_group_or_pull_request_trigger_does_not_pass(self):
         for trigger in ("merge_group", "pull_request"):
@@ -3470,8 +3511,8 @@ class LabelerWorkflowSafety(unittest.TestCase):
 
     def test_a_tag_pin_or_a_self_hosted_runner_does_not_pass(self):
         self.assertIn(
-            "label: actions/labeler@v7 is not pinned to a 40-character SHA",
-            self.mutated(lambda _, job: job["steps"][0].update({"uses": "actions/labeler@v7"})),
+            "label: actions/github-script@v9 is not pinned to a 40-character SHA",
+            self.mutated(lambda _, job: job["steps"][0].update({"uses": "actions/github-script@v9"})),
         )
         self.assertEqual(
             self.mutated(lambda _, job: job.update({"runs-on": "self-hosted"})),

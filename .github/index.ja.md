@@ -21,7 +21,7 @@
 | [`crates_io_decide.py`](crates_io_decide.py) | モジュール | `crates-io.py` の純粋な判定ロジック。SemVer 検証、トポロジカル公開順序の計算、再試行対象の HTTP ステータス判定、フェイルクローズ停止（`Stop`）を担う。 |
 | [`crates_io_files.py`](crates_io_files.py) | モジュール | `crates-io.py` 向けの安全なファイル入出力（`O_NOFOLLOW` によるシンボリックリンク拒否）、マニフェスト記録、Cargo・Git サブプロセス呼び出しを提供する。 |
 | [`index.md`](index.md) / [`index.ja.md`](index.ja.md) | ドキュメント | `.github/` ディレクトリの概要（英語・日本語）。GitHub 上でリポジトリ直下の `README.md` を上書きしないよう、`README.md` ではなく `index.md` としている。 |
-| [`labeler.yml`](labeler.yml) | 設定 | プルリクエストの変更パスとラベル（`area:*`、`ci`、`documentation`）の対応表。`actions/labeler` v7 の `changed-files` / `any-glob-to-any-file` 形式で書き、[`workflows/labeler.yml`](workflows/labeler.yml) がベースブランチから読む。ラベルは付けるだけで外さない。 |
+| [`labeler.yml`](labeler.yml) | 設定 | 変更パスとラベルの対応を YAML の JSON 互換形式で定義する。[`workflows/labeler.yml`](workflows/labeler.yml) はベースコミットの設定を読み、該当するラベルだけを追加する。同時に手動で付けたラベルも残る。 |
 | [`release-gate.py`](release-gate.py) | スクリプト | タグ付けや公開の前に、公開対象の全クレートのバージョンが一致することを確認する CLI。 |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | モジュール | `release-gate.py` 向けの `Cargo.toml`・`Cargo.lock` 解析、ロックファイル差分の検証、ワークスペースメタデータ検査を担う。 |
 | [`release_workspace.py`](release_workspace.py) | モジュール | Cargo のメタデータからリリースとパッケージ検査の対象を選ぶ。 |

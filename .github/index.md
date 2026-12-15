@@ -21,7 +21,7 @@ For the full 19-workflow catalog, architecture diagram, and design rationale, re
 | [`crates_io_decide.py`](crates_io_decide.py) | Module | Pure domain logic for `crates-io.py`: SemVer validation, topological publish ordering, retryable HTTP status handling, and fail-closed `Stop` checks. |
 | [`crates_io_files.py`](crates_io_files.py) | Module | Safe file I/O (rejecting symlinks via `O_NOFOLLOW`), manifest recording, and Cargo or Git subprocess helpers for `crates-io.py`. |
 | [`index.md`](index.md) / [`index.ja.md`](index.ja.md) | Doc | Directory overview for `.github/` (English and Japanese). Named `index.md` instead of `README.md` so it does not override the repository root `README.md` on GitHub. |
-| [`labeler.yml`](labeler.yml) | Config | Path-to-label map for pull requests (`area:*`, `ci`, `documentation`) in the `actions/labeler` v7 `changed-files` / `any-glob-to-any-file` schema, read from the base branch by [`workflows/labeler.yml`](workflows/labeler.yml). Labels are only added, never removed. |
+| [`labeler.yml`](labeler.yml) | Config | Maps changed paths to labels in the JSON subset of YAML. [`workflows/labeler.yml`](workflows/labeler.yml) reads this file at the base commit and adds matching labels without replacing existing or concurrently added labels. |
 | [`release-gate.py`](release-gate.py) | Script | Checks that all publishable crates share the release version before tagging or publishing. |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | Module | `Cargo.toml` and `Cargo.lock` parsing, lockfile delta verification, and workspace metadata checks for `release-gate.py`. |
 | [`release_workspace.py`](release_workspace.py) | Module | Selects workspace libraries for release and packaging checks from Cargo metadata. |

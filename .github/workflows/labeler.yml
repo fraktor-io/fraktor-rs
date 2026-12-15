@@ -2,7 +2,7 @@
 name: Labeler
 
 # pull_request_target runs in the base repository with a write token, so the
-# job never checks out or runs PR code: actions/labeler reads the changed
+# job never checks out or runs PR code: the script reads the changed
 # paths and .github/labeler.yml of the base branch through the API (#501).
 on:
   pull_request_target:
@@ -29,7 +29,34 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          # Only add labels, so bug, enhancement, points:* and severity:* set by hand stay.
-          sync-labels: false
+          script: |
+            const pr = context.payload.pull_request;
+            const {data} = await github.rest.repos.getContent({
+              ...context.repo, path: '.github/labeler.yml', ref: pr.base.sha
+            });
+            const text = Buffer.from(data.content, 'base64').toString('utf8');
+            const config = JSON.parse(text.replace(/^#.*$/gm, ''));
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number: pr.number, per_page: 100
+            });
+
+            // The config uses literal paths, single-component stars and recursive globstars.
+            function matches(pattern) {
+              const stars = {'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*'};
+              const source = pattern.split(/(\*\*\/|\*\*|\*)/).map((part, i) =>
+                i % 2 ? stars[part] : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+              ).join('');
+              const regex = new RegExp('^' + source + '$', 's');
+              return files.some(file => regex.test(file.filename));
+            }
+
+            const labels = Object.keys(config).filter(label =>
+              config[label].some(rule => rule['changed-files'].some(match =>
+                match['any-glob-to-any-file'].some(matches)
+              ))
+            );
+            if (labels.length) {
+              await github.rest.issues.addLabels({...context.repo, issue_number: pr.number, labels});
+            }
