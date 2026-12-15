@@ -42,7 +42,7 @@ The following conditions were added to `invariant`:
 - `registrationClosedInCallbacks`: Once callbacks start, every accepted callback has run. Accepting a registration inside a callback violates this invariant.
 - Valid `region` values, the `callbacks` region occurs only after callbacks have run, and `reserved` is set only before shutdown begins.
 
-Because the existing `invariant` uses `0.to(i - 1)`, `quint verify` (Apalache) rejects it. The receive-region portion was extracted into `receiveReentryInvariant` and registered in `quint-verify.json` (`max_steps` 6, full 8). Locally, 8 steps passed with no violations (about 36 seconds), while a copy with `reenterTerminate` switched to the pre-fix behavior failed at step 2.
+Because the existing `invariant` uses `0.to(i - 1)`, `quint verify` (Apalache) rejects it. The receive-region portion was extracted into `receiveReentryInvariant` and registered in `quint-verify/system_termination.json` (`max_steps` 6, full 8). Locally, 8 steps passed with no violations (about 36 seconds), while a copy with `reenterTerminate` switched to the pre-fix behavior failed at step 2.
 
 Reaching `runCallbacks` for the callback region takes 13 steps. Running `quint verify` on `registrationClosedInCallbacks` at 14 steps did not finish within 15 minutes locally. That invariant is therefore omitted from `quint verify` and checked via the `registerFromACallbackTest` run (`quint test`) and CI simulation (`quint run --invariant=invariant`). A copy that accepts registration inside a callback violated the invariant immediately across 3 local runs of 10,000 traces at 20 steps.
 

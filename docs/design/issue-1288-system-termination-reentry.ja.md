@@ -42,7 +42,7 @@ fraktor では、受信は系の駆動が実行許可（permit）を持つ間に
 - `registrationClosedInCallbacks`：callback が始まった後は、受け付けた callback がすべて走っている。callback の中からの登録を受け付けると破れる。
 - `region` の値、`callbacks` の区間は callback が走った後だけ、予約は終了が始まる前だけ。
 
-既存の `invariant` は `0.to(i - 1)` を使うので `quint verify`（Apalache）が受け付けない。そこで受信の区間の部分を `receiveReentryInvariant` に分け、`quint-verify.json` に載せた（`max_steps` 6、full は 8）。手元では 8 段で違反なし（約36秒）、`reenterTerminate` を修正前の形にした写しは2段目で違反を返した。
+既存の `invariant` は `0.to(i - 1)` を使うので `quint verify`（Apalache）が受け付けない。そこで受信の区間の部分を `receiveReentryInvariant` に分け、`quint-verify/system_termination.json` に載せた（`max_steps` 6、full は 8）。手元では 8 段で違反なし（約36秒）、`reenterTerminate` を修正前の形にした写しは2段目で違反を返した。
 
 callback の区間は `runCallbacks` までに13段かかる。`registrationClosedInCallbacks` を 14 段で `quint verify` にかけると、手元で15分たっても終わらなかった。そのためこの不変条件は `quint verify` に載せず、run `registerFromACallbackTest`（`quint test`）と、CI の `quint run --invariant=invariant` のシミュレーションで確かめる。callback の中の登録を受け付ける写しは、20段・10000本のシミュレーションで毎回すぐ違反を返した（手元で3回）。
 
