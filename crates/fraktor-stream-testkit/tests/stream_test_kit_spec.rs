@@ -27,7 +27,7 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::StreamAttributes, dsl::Source, error::StreamError, materializer::StreamMaterializer,
 };
-use fraktor_stream_testkit::testkit::{TestPublisher, TestSink};
+use fraktor_stream_testkit::testkit::{TestPublisher, TestSink, TestSubscriber};
 
 /// `remainingOrDefault` of the upstream `PekkoSpec` (3 seconds, dilated).
 fn remaining_or_default() -> Duration {
@@ -81,6 +81,15 @@ fn to_strict_with_failing_source() {
   assert!(message.starts_with("toStrict received OnError"), "{message}");
   assert!(message.contains("[1, 2]"), "{message}");
   assert!(message.contains(&error.to_string()), "{message}");
+}
+
+#[test]
+fn to_strict_uses_the_remaining_budget_for_a_missing_subscription() {
+  let probe = TestSubscriber::<i32>::probe();
+  let message = assertion_message(|| {
+    let _collected = probe.to_strict(Duration::ZERO);
+  });
+  assert!(message.starts_with("timeout (0ns)"), "{message}");
 }
 
 /// `StreamTestKitSpec.scala:67-71`.

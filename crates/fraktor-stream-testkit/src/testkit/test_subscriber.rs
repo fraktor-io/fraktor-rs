@@ -83,7 +83,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// Panics if no event arrives before the default timeout or the next event is not
   /// `SubscriberEvent::OnSubscribe`.
   pub fn expect_subscription(&self) -> Arc<dyn Subscription> {
-    let event = self.expect_event();
+    self.expect_subscription_within(DEFAULT_TIMEOUT)
+  }
+
+  fn expect_subscription_within(&self, timeout: Duration) -> Arc<dyn Subscription> {
+    let event = self.expect_event_within(timeout);
     let SubscriberEvent::OnSubscribe(sub) = event else {
       panic!("expected OnSubscribe event");
     };
@@ -97,14 +101,14 @@ impl<T: Send + 'static> TestSubscriber<T> {
 
   /// Ensures a subscription was obtained (waiting for `OnSubscribe` if needed) and calls `request(n)`.
   pub fn request(&self, n: i64) -> &Self {
-    let sub = self.ensure_subscription();
+    let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.request(n);
     self
   }
 
   /// Ensures a subscription was obtained and calls `cancel()`.
   pub fn cancel(&self) -> &Self {
-    let sub = self.ensure_subscription();
+    let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.cancel();
     self
   }
@@ -218,7 +222,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     T: fmt::Debug,
   {
     let deadline = Instant::now() + at_most;
-    let sub = self.ensure_subscription();
+    let sub = self.ensure_subscription(deadline.saturating_duration_since(Instant::now()));
     sub.request(i64::MAX);
     let mut collected = Vec::new();
     loop {
@@ -249,7 +253,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     }
   }
 
-  fn ensure_subscription(&self) -> Arc<dyn Subscription> {
+  fn ensure_subscription(&self, timeout: Duration) -> Arc<dyn Subscription> {
     let existing = {
       let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.subscription.clone()
@@ -257,7 +261,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
     if let Some(sub) = existing {
       return sub;
     }
-    self.expect_subscription()
+    self.expect_subscription_within(timeout)
   }
 
   fn consume_head_subscription(&self) {
