@@ -121,6 +121,16 @@ def registered_entry(entry: dict, registry: dict[str, dict], mode: str) -> bool:
     return entry == expected
 
 
+def regular_blobs(tree: mbt_registry.GitTree):
+    """A read of the tested commit that gives None for a symlink, as the reader's regular_files does."""
+
+    def read(path: str) -> str | None:
+        listed = tree.git("ls-tree", tree.commit, "--", path).split()
+        return tree.read(path) if listed and listed[0] in ("100644", "100755") else None
+
+    return read
+
+
 def verified_keys(proof: dict, root: Path, parse) -> list[str]:
     """The keys in one evidence file that the tested commit reproduces."""
     tree = mbt_registry.GitTree(root, proof["tested"])
@@ -131,7 +141,7 @@ def verified_keys(proof: dict, root: Path, parse) -> list[str]:
         entry, key = item["entry"], item["key"]
         if not registered_entry(entry, registry, proof["mode"]):
             print(f"Not recording {entry.get('spec')}: the entry is not the registered one")
-        elif cache.spec_key(entry, proof["mode"], versions, tree.read, parse) != key:
+        elif cache.spec_key(entry, proof["mode"], versions, regular_blobs(tree), parse) != key:
             print(f"Not recording {entry['spec']}: the tested commit does not reproduce {key}")
         else:
             keys.append(key)

@@ -88,6 +88,23 @@ def resolve(importer: str, target: str, read) -> str | None:
     return None
 
 
+def regular_files(root: Path):
+    """A read of the working tree that gives None for any path through a symlink.
+
+    The action resolves a symlinked spec to its target and reads the imports
+    beside the target, so a key over the link's path would hash other files.
+    """
+
+    def read(path: str) -> str | None:
+        parts = PurePosixPath(path).parts
+        if any(root.joinpath(*parts[: i + 1]).is_symlink() for i in range(len(parts))):
+            return None
+        file = root / path
+        return file.read_text(encoding="utf-8") if file.is_file() else None
+
+    return read
+
+
 def closure(spec: str, read, parse) -> list[list[str]] | None:
     """`[path, sha256]` for the spec and every file it imports, or None when an import is uncertain."""
     hashes: dict[str, str] = {}
@@ -201,7 +218,7 @@ def lookup(args) -> int:
     parse = selector["parse_qnt_imports"]
 
     def key_of(entry, mode):
-        return spec_key(entry, mode, versions, tree.read, parse)
+        return spec_key(entry, mode, versions, regular_files(args.root), parse)
 
     recorded = recorded_keys(args.repository, api_get)
     values = {}

@@ -88,6 +88,37 @@ def caches(*entries):
     return {"actions_caches": [{"key": key, "ref": ref} for key, ref in entries]}
 
 
+class SymlinkTests(unittest.TestCase):
+    """The action reads a symlinked spec's imports beside its target, so such a spec gets no key."""
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        for path, text in {"specs/lib.qnt": "module lib {}", "other/lib.qnt": "module lib { val x = 9 }"}.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text, encoding="utf-8")
+        (self.root / "other/a.qnt").write_text('module a { import lib.* from "./lib" }', encoding="utf-8")
+
+    def key(self, spec="specs/a.qnt"):
+        return cache.spec_key({"spec": spec}, "pr", VERSIONS, cache.regular_files(self.root), parse)
+
+    def test_a_regular_spec_has_a_key(self):
+        (self.root / "specs/a.qnt").write_text('module a { import lib.* from "./lib" }', encoding="utf-8")
+        self.assertIsNotNone(self.key())
+
+    def test_a_symlinked_spec_import_or_directory_has_no_key(self):
+        (self.root / "specs/a.qnt").symlink_to("../other/a.qnt")
+        self.assertIsNone(self.key())
+        (self.root / "specs/a.qnt").unlink()
+        (self.root / "specs/a.qnt").write_text('module a { import lib.* from "./lib" }', encoding="utf-8")
+        (self.root / "specs/lib.qnt").unlink()
+        (self.root / "specs/lib.qnt").symlink_to("../other/lib.qnt")
+        self.assertIsNone(self.key())
+        (self.root / "linked").symlink_to("other")
+        self.assertIsNone(self.key("linked/a.qnt"))
+
+
 class LookupTests(unittest.TestCase):
     def test_lists_only_records_in_the_main_scope(self):
         urls = []
@@ -373,6 +404,20 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(record.capped(keys[:3], self.root / "none.md"), keys[:3])
         self.assertFalse((self.root / "none.md").exists())
 
+    def test_never_records_a_symlinked_spec(self):
+        git(self.root, "checkout", "-q", "pr")
+        (self.root / "specs/real.qnt").write_text((self.root / "specs/a.qnt").read_text(), encoding="utf-8")
+        (self.root / "specs/a.qnt").unlink()
+        (self.root / "specs/a.qnt").symlink_to("real.qnt")
+        self.head = self.commit("symlink the spec")
+        git(self.root, "checkout", "-q", "main")
+        tested = self.merge()
+        self.evidence(tested, key="quint-pass-v1-" + "0" * 64)
+        self.assertEqual(self.run_record(), [])
+        tree = mbt_registry.GitTree(self.root, tested)
+        self.assertIsNone(record.regular_blobs(tree)("specs/a.qnt"))
+        self.assertIsNotNone(record.regular_blobs(tree)("specs/real.qnt"))
+
     def test_classifies_executed_paths(self):
         self.assertTrue(record.runs_code("scripts/x.py"))
         self.assertTrue(record.runs_code("crates/a/.npmrc"))
@@ -458,6 +503,8 @@ class WorkflowTests(unittest.TestCase):
         save = self.record["jobs"]["save"]
         self.assertEqual(save["permissions"], {})
         self.assertEqual(save["strategy"]["matrix"]["key"], "${{ fromJSON(needs.check.outputs.keys) }}")
+        self.assertEqual(save["cache-mode"], "write-only")
+        self.assertEqual(self.record["jobs"]["check"]["cache-mode"], "none")
         uses = [step["uses"] for step in save["steps"] if "uses" in step]
         self.assertEqual(len(uses), 1)
         self.assertRegex(uses[0], r"^actions/cache/save@[0-9a-f]{40}$")

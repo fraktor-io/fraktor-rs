@@ -30,6 +30,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # Checks run tested-tree data only as git objects; they need no cache access.
+    cache-mode: none
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -74,6 +76,9 @@ jobs:
     needs: check
     if: needs.check.outputs.keys != '' && needs.check.outputs.keys != '[]'
     permissions: {}
+    # A workflow_run job gets read-only cache access unless it asks for writes.
+    # Only this job writes, it restores nothing, and it runs no repository code.
+    cache-mode: write-only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
