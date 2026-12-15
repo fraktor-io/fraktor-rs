@@ -1945,6 +1945,21 @@
     "exclude": "pending-issue:#1900",
     "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
   },
+  "stream-iterator-completion": {
+    "lean": [
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#complete_on_last_push",
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_positive_bound",
+      "tools/lean/StreamIteratorCompletion/Proofs.lean#await_unknown_bound"
+    ],
+    "mbt": [
+      "stream-basic-sources-sinks"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#iteratorCompletesOnLastPush",
+      "crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt#unknownBoundAwaitsDemand"
+    ],
+    "scope": "After a push, complete when the remaining iterator upper bound is zero. For a positive or unknown bound, await demand until a later pull establishes exhaustion."
+  },
   "stream-json-byte-classification": {
     "exclude": "pending-issue:#1900",
     "reason": "JSON の開始印と読み飛ばせる文字の集合を、生バイト全域と入力の境界で照合する。"
