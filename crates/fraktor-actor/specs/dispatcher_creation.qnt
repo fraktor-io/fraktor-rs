@@ -50,6 +50,9 @@
 //   creation in flight is refused, and its task rejected (`noStranded`).
 // - `reentryWaits`: the factory's call back waits for the creation it is part
 //   of (`reentryNeverWaits`).
+// - `retainOldGeneration`: a task submission retrying after `terminate` retains
+//   the retired generation instead of sampling the new one, stranding the
+//   attached task (`noStranded`).
 module dispatcher_creation {
   pure val MAX_INHABITANTS = 2
 
@@ -113,6 +116,7 @@ module dispatcher_creation {
   action initRacingCreate = initWith("racingCreate", true)
   action initRefuseWithoutWaiting = initWith("refuseWithoutWaiting", false)
   action initReentryWaits = initWith("reentryWaits", true)
+  action initRetainOldGeneration = initWith("retainOldGeneration", true)
 
   // The callers' steps change only the callers, the executor and its count.
   action move(f: str, s: str, nowLive: bool, extraShutdowns: int, strand: bool): bool = all {
@@ -244,6 +248,48 @@ module dispatcher_creation {
     mode' = mode,
   }
 
+  // A task-submission caller (`execute`) attaches its inhabitant and reserves
+  // executor creation when no executor or creation is in flight.
+  action firstSubmits = all {
+    first == IDLE,
+    not(terminated),
+    inhabitants < MAX_INHABITANTS,
+    not(live),
+    second != CREATING,
+    second != RACING,
+    inhabitants' = inhabitants + 1,
+    first' = CREATING,
+    second' = second,
+    reentry' = reentry,
+    live' = live,
+    shutdowns' = shutdowns,
+    stranded' = stranded,
+    terminated' = terminated,
+    hostWaits' = hostWaits,
+    mode' = mode,
+  }
+
+  // A task-submission caller (`execute`) whose stale creation was retired by
+  // `terminate` shuts down its unused executor and retries once in the new
+  // generation while still holding its inhabitant (`lazy_dispatcher_executor.rs:329-332`).
+  action firstRetriesAfterTerminate = all {
+    terminated,
+    inhabitants > 0,
+    first == STALE,
+    second != RACING,
+    if (mode == "retainOldGeneration") {
+      move(REFUSED, second, live, 1, true)
+    } else if (live) {
+      move(GOT, second, live, 1, false)
+    } else if (second == CREATING) {
+      val joined = joinCreation(mode, hostWaits)
+      val refused = joined == REFUSED
+      move(joined, second, live, 1, refused)
+    } else {
+      move(CREATING, second, live, 1, false)
+    },
+  }
+
   action firstCreates = beginCreate(first, second, true)
   action secondCreates = all { first != IDLE, beginCreate(second, first, false) }
   action secondJoins = all { first != IDLE, awaitCreation(second, first, false) }
@@ -254,6 +300,7 @@ module dispatcher_creation {
 
   action step = any {
     arrive, leave, terminate,
+    firstSubmits, firstRetriesAfterTerminate,
     firstCreates, secondCreates, secondJoins, firstMakes, secondMakes, firstPanics, secondPanics, firstReenters,
   }
 
@@ -330,6 +377,17 @@ module dispatcher_creation {
       .then(firstMakes)
       .expect(not(live) and first == REFUSED and shutdowns == 1 and invariant)
 
+  // A task submission (`execute`) whose creation is retired by `terminate`
+  // shuts down the stale executor, retries in the new generation, and installs
+  // a fresh executor.
+  run taskRetriesAfterTerminateTest =
+    initWaitingHost.then(firstSubmits).then(terminate)
+      .expect(not(live) and first == STALE and terminated and inhabitants == 1 and invariant)
+      .then(firstRetriesAfterTerminate)
+      .expect(not(live) and first == CREATING and shutdowns == 1 and invariant)
+      .then(firstMakes)
+      .expect(live and first == GOT and shutdowns == 1 and invariant)
+
   // On a host that cannot wait, both callers run the factory; the second
   // executor is shut down unused, and both callers get the first.
   run racingCallersShareOneExecutorTest =
@@ -384,5 +442,9 @@ module dispatcher_creation {
 
   run refuseWithoutWaitingStrandsTest =
     initRefuseWithoutWaiting.then(arrive).then(firstCreates).then(secondJoins)
+      .expect(not(invariant))
+
+  run retainOldGenerationStrandsRetryTest =
+    initRetainOldGeneration.then(firstSubmits).then(terminate).then(firstRetriesAfterTerminate)
       .expect(not(invariant))
 }
