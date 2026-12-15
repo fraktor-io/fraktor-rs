@@ -245,10 +245,8 @@ fn traversal_builder_rejects_broken_modes() {
   assert!(!diff.actual.state.materialized);
   assert!(diff.actual.state.result.is_empty());
   assert_eq!(diff.actual.state.transform_hits, 1);
-  assert_eq!(diff.expected.state, State {
-    materialized: true,
-    materialization_error: false,
-    result: vec![102],
-    ..diff.actual.state
-  });
+  assert_eq!(
+    diff.expected.state,
+    State { materialized: true, materialization_error: false, result: vec![102], ..diff.actual.state }
+  );
 }
