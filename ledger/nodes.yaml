@@ -9030,6 +9030,7 @@ nodes:
     class: InterceptSpec
     test_cases_approx: 18
   status: green
+  verified_against: v2.0.0
   triage:
     kind: pending
     reason: 'All 18 cases (14 Intercept cases and 4 Protocol transformer interceptor cases, including MDC and PoisonPillInterceptor) pass in intercept_spec.rs (#425).'

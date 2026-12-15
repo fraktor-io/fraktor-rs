@@ -35,9 +35,7 @@ use fraktor_actor_typed::{
   },
   context::ActorContext,
 };
-use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestKitSettings,
-};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
 const ACTOR_INITIALIZATION_EXCEPTION: &str = "ActorInitializationException";
 
@@ -300,7 +298,7 @@ fn allow_an_interceptor_to_replace_started_behavior() {
     }),
   ));
   let probe = kit.create_test_probe::<()>();
-  probe.expect_terminated_within(&actor, TestKitSettings::new().dilated(Duration::from_secs(3)));
+  probe.expect_terminated_within(&actor, Duration::from_secs(3));
   assert!(!inner_started.load(Ordering::SeqCst));
 }
 
@@ -370,7 +368,7 @@ fn not_allow_intercept_setup_same() {
       move || interceptor.clone(),
       Behaviors::setup(|_: &mut dyn ActorContext<String>| Behaviors::same()),
     ));
-    probe.expect_terminated_within(&actor, probe.remaining_or_default());
+    probe.expect_terminated(&actor);
   });
 }
 
@@ -382,7 +380,7 @@ fn be_useful_for_implementing_signal_based_poison_pill() {
   let probe = kit.create_test_probe::<String>();
   expect_hello_0_1(&actor, &probe);
   actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
-  probe.expect_terminated_within(&actor, probe.remaining_or_default());
+  probe.expect_terminated(&actor);
 }
 
 // InterceptSpec.scala L329: "be useful for implementing custom message based PoisonPill"
@@ -422,7 +420,7 @@ fn be_useful_for_implementing_custom_message_based_poison_pill() {
   let probe = kit.create_test_probe::<String>();
   expect_hello_0_1(&actor, &probe);
   actor.unsafe_upcast::<MyPoisonPill>().tell(MyPoisonPill);
-  probe.expect_terminated_within(&actor, probe.remaining_or_default());
+  probe.expect_terminated(&actor);
 }
 
 // InterceptSpec.scala L365: "be able to intercept message subclasses"
@@ -606,7 +604,7 @@ fn protocol_transformer_interceptor_must_be_possible_to_combine_with_poison_pill
   actor.tell(Command(String::from("a")));
   probe.expect_message(String::from("a"));
   actor.unsafe_upcast::<PoisonPill>().tell(PoisonPill);
-  probe.expect_terminated_within(&actor, probe.remaining_or_default());
+  probe.expect_terminated(&actor);
 }
 
 // WithMdcBehaviorInterceptor.scala clears the MDC in a `finally`, also on failure.

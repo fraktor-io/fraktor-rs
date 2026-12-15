@@ -36,8 +36,9 @@
 //! All twelve cases of `WatchSpec` are ported here.
 
 use core::{any::type_name, convert::Infallible};
-use std::panic::panic_any;
+use std::{panic::panic_any, sync::Arc};
 
+use fraktor_actor_kernel::kernel::actor::{setup::ActorSystemSetup, supervision::FailureDescriptions};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ChildFailed, DeathPactException, Signal, SupervisorStrategy, Terminated},
@@ -265,9 +266,18 @@ fn spawn_parent_watching_child(
   )
 }
 
-fn assert_child_failed_boom(observation: ChildFailureObservation) {
+fn child_failure_kit() -> ActorTestKit {
+  let descriptions = FailureDescriptions::empty().with::<Arc<TestException>>();
+  ActorTestKit::with_setup(SYSTEM_NAME, ActorSystemSetup::empty().with_setup(descriptions))
+}
+
+fn assert_child_failed_boom(observation: ChildFailureObservation, expected: &Arc<TestException>) {
   match observation {
-    | ChildFailureObservation::ChildHasFailed(failed) => assert_eq!(failed.cause().message(), Some("boom")),
+    | ChildFailureObservation::ChildHasFailed(failed) => {
+      let cause = failed.cause();
+      assert_eq!(cause.message(), Some("boom"));
+      assert_eq!(cause.with_ref::<Arc<TestException>, _>(|actual| Arc::ptr_eq(actual, expected)).unwrap(), Some(true));
+    },
     | ChildFailureObservation::HasTerminated(terminated) => {
       panic!("expected ChildFailed, got plain Terminated({terminated:?})")
     },
@@ -277,26 +287,30 @@ fn assert_child_failed_boom(observation: ChildFailureObservation) {
 // "notify a parent of child termination because of failure"
 #[test]
 fn notify_a_parent_of_child_termination_because_of_failure() {
-  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let kit = child_failure_kit();
   let probe = kit.create_test_probe::<ChildFailureObservation>();
-  let child = Behaviors::receive::<String, _>(|_, _| panic_any(TestException::new("boom")));
+  let expected = Arc::new(TestException::new("boom"));
+  let thrown = Arc::clone(&expected);
+  let child = Behaviors::receive::<String, _>(move |_, _| panic_any(Arc::clone(&thrown)));
   let parent = spawn_parent_watching_child(&kit, "supervised-child-parent", child, probe.actor_ref().clone());
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || parent.tell(String::from("boom")));
-  assert_child_failed_boom(probe.receive_message());
+  LoggingTestKit::error_cause::<Arc<TestException>>().expect(kit.system(), || parent.tell(String::from("boom")));
+  assert_child_failed_boom(probe.receive_message(), &expected);
 }
 
 // "notify a parent of child termination because of failure with a supervisor"
 #[test]
 fn notify_a_parent_of_child_termination_because_of_failure_with_a_supervisor() {
-  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let kit = child_failure_kit();
   let probe = kit.create_test_probe::<ChildFailureObservation>();
-  let child = Behaviors::supervise(Behaviors::receive::<String, _>(|_, _| {
-    panic_any(TestException::new("boom"));
+  let expected = Arc::new(TestException::new("boom"));
+  let thrown = Arc::clone(&expected);
+  let child = Behaviors::supervise(Behaviors::receive::<String, _>(move |_, _| {
+    panic_any(Arc::clone(&thrown));
   }))
   .on_failure_any(SupervisorStrategy::stop());
   let parent = spawn_parent_watching_child(&kit, "parent", child, probe.actor_ref().clone());
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || parent.tell(String::from("boom")));
-  assert_child_failed_boom(probe.receive_message());
+  LoggingTestKit::error_cause::<Arc<TestException>>().expect(kit.system(), || parent.tell(String::from("boom")));
+  assert_child_failed_boom(probe.receive_message(), &expected);
 }
 
 // "fail the actor itself with DeathPact if it does not accept Terminated"
