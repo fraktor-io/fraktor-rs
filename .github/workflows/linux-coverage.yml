@@ -56,18 +56,26 @@ jobs:
       - name: Run instrumented tests
         id: tests
         run: |
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage.env"
+          source "$RUNNER_TEMP/coverage.env"
+          cargo llvm-cov clean --workspace
           cat > "$RUNNER_TEMP/package-runner" <<'EOF'
           #!/usr/bin/env bash
-          printf 'coverage-package=%s\n' "$PWD"
+          printf 'coverage-binary=%s\n' "$1"
           exec "$@"
           EOF
           chmod +x "$RUNNER_TEMP/package-runner"
           export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/package-runner"
-          /usr/bin/time -f 'Build and tests took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
-            -o "$RUNNER_TEMP/usage" cargo llvm-cov --locked --workspace --tests --no-report 2>&1 | tee tests.log
+          selection=(--locked --workspace --tests)
+          touch tests.log
+          /usr/bin/time -f 'Build took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
+            -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" --no-run --message-format=json-render-diagnostics > binaries.jsonl
+          /usr/bin/time -f 'Tests took %e s wall, %U s user, %S s system. Maximum process RSS was %M KiB.' \
+            -a -o "$RUNNER_TEMP/usage" cargo test "${selection[@]}" 2>&1 | tee tests.log
 
       - name: Generate LCOV and HTML from the same profiles
         run: |
+          source "$RUNNER_TEMP/coverage.env"
           exclude=$(python3 scripts/linux_coverage.py --exclude)
           cargo llvm-cov report --ignore-filename-regex "$exclude" --lcov --output-path coverage.info
           cargo llvm-cov report --ignore-filename-regex "$exclude" --html

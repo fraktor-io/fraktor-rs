@@ -19,16 +19,32 @@ class CoverageTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        packages = []
+        self.packages = {}
+        self.artifacts = []
         self.log = ""
         for name in ("a", "b", "fraktor-remote-port"):
-            directory = self.root / "crates" / name
-            packages.append({"name": name, "manifest_path": str(directory / "Cargo.toml")})
-            passed = 2 if name == "a" else 0
-            self.log += f"coverage-package={directory}\ntest result: ok. {passed} passed; 0 failed; 0 ignored\n"
-        (self.root / "metadata.json").write_text(json.dumps({"packages": packages}))
+            manifest = self.root / "crates" / name / "Cargo.toml"
+            self.packages[name] = {"id": name, "name": name, "manifest_path": str(manifest), "targets": []}
+            self.log += self.binary(name, name, "lib", 2 if name == "a" else 0)
+
+    def binary(self, package, name, kind, passed):
+        target = {"kind": [kind], "name": name, "test": True}
+        self.packages[package]["targets"].append(target)
+        path = f"/target/{name}-{package}"
+        self.artifacts.append({
+            "reason": "compiler-artifact",
+            "package_id": package,
+            "target": target,
+            "features": [],
+            "profile": {"test": True},
+            "executable": path,
+        })
+        return f"coverage-binary={path}\ntest result: ok. {passed} passed; 0 failed; 0 ignored\n"
 
     def report(self, lcov=A + B, log=None, success=False, failed=False):
+        (self.root / "metadata.json").write_text(json.dumps({"packages": list(self.packages.values())}))
+        events = self.artifacts + [{"reason": "build-finished", "success": True}]
+        (self.root / "binaries.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
         (self.root / "tests.log").write_text(self.log if log is None else log)
         (self.root / "coverage.info").write_text(lcov)
         args = ["--failed"] if failed else []
@@ -71,15 +87,50 @@ class CoverageTest(unittest.TestCase):
     def test_failed_command_overrides_complete_output(self):
         self.assertIn("command failed", self.report(failed=True))
 
+    def test_missing_second_binary_in_same_crate(self):
+        self.binary("a", "second", "test", 1)
+        self.assertIn("a/test/second not run", self.report())
+
+    def test_zero_test_binary_completed_and_exclusions(self):
+        self.log += self.binary("a", "empty", "test", 0)
+        self.packages["a"]["targets"].extend([
+            {"kind": ["test"], "name": "optional", "test": True, "required-features": ["tracing"]},
+            {"kind": ["bin"], "name": "disabled", "test": False},
+        ])
+        summary = self.report(success=True)
+        self.assertIn("a/test/empty completed with 0 tests passed", summary)
+        self.assertIn("a/test/optional excluded (requires tracing)", summary)
+        self.assertIn("a/bin/disabled excluded (test=false)", summary)
+        self.assertIn("| Total | 1 | 3 | 33.33% | 2 |", summary)
+
+    def test_duplicate_binary_does_not_replace_missing_one(self):
+        self.binary("a", "second", "test", 1)
+        summary = self.report(log=self.log + self.log)
+        self.assertIn("duplicate", summary)
+        self.assertIn("a/test/second not run", summary)
+
+    def test_missing_build_artifact(self):
+        self.artifacts.pop(0)
+        self.assertIn("a/lib/a missing", self.report())
+
+    def test_enabled_feature_cannot_excuse_missing_binary(self):
+        self.artifacts[0]["features"] = ["tracing"]
+        self.packages["a"]["targets"].append(
+            {"kind": ["test"], "name": "logger", "test": True, "required-features": ["tracing"]}
+        )
+        self.assertIn("a/test/logger missing from Cargo test build", self.report())
+
     def test_multiple_test_binaries(self):
-        log = self.log + f"coverage-package={self.root}/crates/a\ntest result: ok. 3 passed; 0 failed; 0 ignored\n"
-        self.assertIn("| Total | 1 | 3 | 33.33% | 5 |", self.report(log=log, success=True))
+        self.log += self.binary("a", "integration", "test", 3)
+        self.log += self.binary("b", "integration", "test", 1)
+        self.assertIn("| Total | 1 | 3 | 33.33% | 6 |", self.report(success=True))
 
     def test_missing_and_failed_runs(self):
-        self.assertIn("not run", self.report(log=self.log.replace("crates/b", "crates/a")))
+        self.assertIn("unexpected", self.report(log=self.log.replace("/target/b-b", "/target/unknown")))
         self.assertIn("failed", self.report(log=self.log.replace("ok.", "FAILED.")))
         self.assertIn("no tests passed", self.report(log=self.log.replace("2 passed", "0 passed")))
-        self.assertIn("incomplete", self.report(log=self.log + f"coverage-package={self.root}/crates/b\n"))
+        second = self.binary("a", "second", "test", 1)
+        self.assertIn("incomplete", self.report(log=self.log + second.split("test result:")[0]))
 
 
 if __name__ == "__main__":

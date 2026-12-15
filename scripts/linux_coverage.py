@@ -18,24 +18,72 @@ OMITTED = {
 }
 
 
-def test_counts(log):
+def target_name(package, target):
+    return f"{package}/{target['kind'][0]}/{target['name']}"
+
+
+def binary_plan(packages, events):
+    names = {p["id"]: p["name"] for p in packages}
+    features = {name: set() for name in names.values()}
+    binaries = {}
+    finished = False
+    for line in events:
+        event = json.loads(line)
+        if event["reason"] == "build-finished":
+            finished = event["success"]
+        if event["reason"] != "compiler-artifact" or event["package_id"] not in names:
+            continue
+        package = names[event["package_id"]]
+        features[package].update(event["features"])
+        if event["profile"]["test"] and event["executable"]:
+            binaries[event["executable"]] = target_name(package, event["target"])
+
+    errors = [] if finished else ["incomplete Cargo test build"]
+    selected = set(binaries.values())
+    print("### Excluded targets\n")
+    for package in packages:
+        name = package["name"]
+        for target in package["targets"]:
+            label = target_name(name, target)
+            if label in selected or target["kind"] == ["custom-build"]:
+                continue
+            missing = sorted(set(target.get("required-features", [])) - features[name])
+            if not target["test"]:
+                print(f"- {label} excluded (test=false)")
+            elif missing:
+                print(f"- {label} excluded (requires {', '.join(missing)})")
+            else:
+                errors.append(f"{label} missing from Cargo test build")
+    return binaries, errors
+
+
+def test_counts(log, binaries):
     passed = Counter()
     errors = []
+    pending = binaries.copy()
     active = None
+    print("\n### Completed binaries with no passing tests\n")
     for line in log:
-        if line.startswith("coverage-package="):
+        if line.startswith("coverage-binary="):
             if active:
-                errors.append(f"incomplete test run in {active.name}")
-            active = Path(line.rstrip().split("=", 1)[1]).resolve()
+                errors.append(f"incomplete test run in {active}")
+            path = line.rstrip().split("=", 1)[1]
+            active = pending.pop(path, None)
+            if not active:
+                errors.append(f"duplicate or unexpected test binary {Path(path).name}")
         elif active and line.startswith("test result:"):
             match = re.match(r"test result: ok\. (\d+) passed; 0 failed;", line)
             if match:
-                passed[active] += int(match[1])
+                count = int(match[1])
+                passed[active.split("/", 1)[0]] += count
+                if count == 0:
+                    print(f"- {active} completed with 0 tests passed")
             else:
-                errors.append(f"failed tests in {active.name}")
+                errors.append(f"failed tests in {active}")
             active = None
     if active:
-        errors.append(f"incomplete test run in {active.name}")
+        errors.append(f"incomplete test run in {active}")
+    errors.extend(f"{label} not run" for label in sorted(pending.values()))
     if not sum(passed.values()):
         errors.append("no tests passed")
     return passed, errors
@@ -96,15 +144,17 @@ def row(name, hit, found, passed):
 def main():
     metadata = json.loads(Path("metadata.json").read_text())
     packages = {Path(p["manifest_path"]).resolve().parent: p["name"] for p in metadata["packages"]}
+    with Path("binaries.jsonl").open() as events:
+        binaries, errors = binary_plan(metadata["packages"], events)
     with Path("tests.log").open(errors="replace") as log:
-        passed, errors = test_counts(log)
-    for root in passed.keys() - packages.keys():
-        errors.append(f"unexpected test package {root.name}")
-    for root, name in packages.items():
-        if root not in passed:
+        passed, run_errors = test_counts(log, binaries)
+    errors.extend(run_errors)
+    print("\n### Line coverage scope\n")
+    for name in packages.values():
+        if name not in passed:
             errors.append(f"{name} not run or no completed test binary")
         elif name in OMITTED:
-            print(f"- {name} excluded from line counts ({OMITTED[name]}). Tests passed: {passed[root]}.")
+            print(f"- {name} excluded from line counts ({OMITTED[name]}). Tests passed: {passed[name]}.")
     if "--failed" in sys.argv:
         errors.append("Coverage command failed. See the step log for the failing command.")
     if errors:
@@ -122,9 +172,9 @@ def main():
 
     print("\n| Crate | Executed | Executable | Coverage | Tests passed |")
     print("|---|---:|---:|---:|---:|")
-    for root, name in sorted(packages.items()):
+    for name in sorted(packages.values()):
         if name not in OMITTED:
-            row(name, hit[name], found[name], passed[root])
+            row(name, hit[name], found[name], passed[name])
     row("Total", sum(hit.values()), sum(found.values()), sum(passed.values()))
     print("\nTest totals include excluded crates. Zero means no passing tests in that crate's own binaries.")
     print("\n### Largest uncovered files\n\n| Missed lines | File |\n|---:|---|")
