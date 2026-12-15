@@ -2711,6 +2711,22 @@ def codeql_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 
     return {"github": github, "inputs": {}}
 
 
+def codeql_main_run(event: str = "push", run_id: int = 6000) -> dict:
+    github = {
+        "event_name": event,
+        "event": {},
+        "ref": "refs/heads/main",
+        "workflow": "CodeQL",
+        "run_id": str(run_id),
+        "run_attempt": "1",
+    }
+    return {"github": github, "inputs": {}}
+
+
+# The cancel condition before the main-push fix, kept as the negative control.
+BEFORE_CODEQL_CANCEL = "${{ github.event.action == 'synchronize' || github.event_name == 'push' }}"
+
+
 class CodeqlWorkflowTests(unittest.TestCase):
     """CodeQL workflow stays SHA-pinned, least-privilege, rerun-safe, docs-skipping, and off merge_group (#498)."""
 
@@ -2803,6 +2819,19 @@ class CodeqlWorkflowTests(unittest.TestCase):
         self.assertTrue(
             cancels(BEFORE_SECURITY_GROUP, "true", current, codeql_run("synchronize", attempt="2", run_id=5000))
         )
+
+    def test_a_push_to_main_never_cancels_the_running_analysis_of_main(self):
+        running = codeql_main_run("push", run_id=6000)
+        for newer in (
+            codeql_main_run("push", run_id=6001),
+            codeql_main_run("schedule", run_id=6001),
+            codeql_main_run("workflow_dispatch", run_id=6001),
+        ):
+            with self.subTest(event=newer["github"]["event_name"]):
+                self.assertFalse(cancels(self.group, self.cancel, running, newer))
+        # Negative control: a cancelled Rust analysis uploads a failed SARIF and
+        # leaves main's tool status as "unsuccessful execution".
+        self.assertTrue(cancels(self.group, BEFORE_CODEQL_CANCEL, running, codeql_main_run("push", run_id=6001)))
 
 
 if __name__ == "__main__":
