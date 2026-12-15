@@ -354,3 +354,7 @@ class CliWorkflowTest(unittest.TestCase):
         self.assertEqual(rc_rm, 1)
         self.assertIn("unrecognized-header", out_rm)
         self.assertEqual(dns_path.read_text(encoding="utf-8"), headed_dns)
+
+
+if __name__ == "__main__":
+    unittest.main()
