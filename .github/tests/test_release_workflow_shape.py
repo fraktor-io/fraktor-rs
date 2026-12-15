@@ -211,6 +211,231 @@ def _find_unpinned_uses(workflow_text: str) -> list[str]:
     return unpinned
 
 
+def _strip_yaml_comment(line: str) -> str:
+    """Strip an unquoted YAML/shell comment starting at # after start-of-line or whitespace."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if in_double:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            continue
+        if ch == "'":
+            in_single = True
+        elif ch == '"':
+            in_double = True
+        elif ch == "#" and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx].rstrip()
+    return line.rstrip()
+
+
+def _indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _unquote(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        return text[1:-1]
+    return text
+
+
+def _first_key_indent(lines: list[str]) -> int | None:
+    for line in lines:
+        cleaned = _strip_yaml_comment(line)
+        if cleaned.strip():
+            return _indent_of(cleaned)
+    return None
+
+
+def _parse_inline_mapping(raw: str) -> dict[str, str]:
+    inner = raw[1:-1].strip()
+    if not inner:
+        return {}
+    mapping: dict[str, str] = {}
+    for entry in inner.split(","):
+        if ":" not in entry:
+            continue
+        key, val = entry.split(":", 1)
+        mapping[_unquote(key)] = _unquote(val)
+    return mapping
+
+
+def _parse_permissions(text: str, base_indent: int | None = None) -> tuple[bool, str | dict[str, str]]:
+    """Parse a workflow-level or job-level permissions block without external YAML deps."""
+    lines = text.splitlines()
+    indent = _first_key_indent(lines) if base_indent is None else base_indent
+    if indent is None:
+        return False, {}
+    for idx, line in enumerate(lines):
+        cleaned = _strip_yaml_comment(line)
+        if not cleaned.strip() or _indent_of(cleaned) != indent:
+            continue
+        stripped = cleaned.lstrip(" ")
+        if not stripped.startswith("permissions:"):
+            continue
+        raw = stripped[len("permissions:") :].strip()
+        if raw.startswith("{") and raw.endswith("}"):
+            return True, _parse_inline_mapping(raw)
+        if raw:
+            return True, _unquote(raw)
+        mapping: dict[str, str] = {}
+        for sub in lines[idx + 1 :]:
+            sub_clean = _strip_yaml_comment(sub)
+            if not sub_clean.strip():
+                continue
+            if _indent_of(sub_clean) <= indent:
+                break
+            if ":" in sub_clean:
+                key, val = sub_clean.strip().split(":", 1)
+                mapping[_unquote(key)] = _unquote(val)
+        return True, mapping
+    return False, {}
+
+
+def _permissions_grant_oidc(perm: str | dict[str, str]) -> bool:
+    if isinstance(perm, str):
+        return perm.lower() == "write-all"
+    return perm.get("id-token", "").lower() == "write"
+
+
+def _parse_job_needs(job_text: str) -> set[str]:
+    """Extract job IDs declared in a job's structural needs: field."""
+    lines = job_text.splitlines()
+    indent = _first_key_indent(lines)
+    if indent is None:
+        return set()
+    for idx, line in enumerate(lines):
+        cleaned = _strip_yaml_comment(line)
+        if not cleaned.strip() or _indent_of(cleaned) != indent:
+            continue
+        stripped = cleaned.lstrip(" ")
+        if not stripped.startswith("needs:"):
+            continue
+        raw = stripped[len("needs:") :].strip()
+        if raw.startswith("[") and raw.endswith("]"):
+            return {_unquote(item) for item in raw[1:-1].split(",") if _unquote(item)}
+        if raw:
+            return {_unquote(raw)}
+        needs: set[str] = set()
+        for sub in lines[idx + 1 :]:
+            sub_clean = _strip_yaml_comment(sub)
+            if not sub_clean.strip():
+                continue
+            if _indent_of(sub_clean) <= indent:
+                break
+            item = sub_clean.strip()
+            if item.startswith("- "):
+                name = _unquote(item[2:])
+                if name:
+                    needs.add(name)
+        return needs
+    return set()
+
+
+def _extract_job_run_commands(job_text: str) -> list[str]:
+    """Extract comment-stripped executable shell lines from each step's run: field in order."""
+    lines = job_text.splitlines()
+    indent = _first_key_indent(lines)
+    if indent is None:
+        return []
+    steps_start: int | None = None
+    for idx, line in enumerate(lines):
+        cleaned = _strip_yaml_comment(line)
+        if cleaned.strip() and _indent_of(cleaned) == indent and cleaned.lstrip(" ").startswith("steps:"):
+            steps_start = idx + 1
+            break
+    if steps_start is None:
+        return []
+
+    commands: list[str] = []
+    idx = steps_start
+    while idx < len(lines):
+        line = lines[idx]
+        cleaned = _strip_yaml_comment(line)
+        if cleaned.strip() and _indent_of(cleaned) <= indent:
+            break
+        match = re.match(r"^(\s*(?:-\s+)?)run:\s*(.*)$", cleaned)
+        if not match:
+            idx += 1
+            continue
+        run_col = len(match.group(1))
+        rhs = match.group(2).strip()
+        if rhs in ("|", "|-", "|+", ">", ">-", ">+"):
+            idx += 1
+            body_lines: list[str] = []
+            while idx < len(lines):
+                raw_sub = lines[idx]
+                if not raw_sub.strip():
+                    idx += 1
+                    continue
+                if _indent_of(raw_sub) <= run_col:
+                    break
+                exec_line = _strip_yaml_comment(raw_sub).strip()
+                if exec_line:
+                    body_lines.append(exec_line)
+                idx += 1
+            if body_lines:
+                commands.append("\n".join(body_lines))
+            continue
+        exec_cmd = _strip_yaml_comment(_unquote(rhs)).strip()
+        if exec_cmd:
+            commands.append(exec_cmd)
+        idx += 1
+    return commands
+
+
+def _validate_package_permissions(release_text: str, package_job: str) -> list[str]:
+    errors: list[str] = []
+    wf_has_perm, wf_perm = _parse_permissions(release_text, base_indent=0)
+    pkg_has_perm, pkg_perm = _parse_permissions(package_job)
+    if wf_has_perm and isinstance(wf_perm, str) and wf_perm.lower() == "write-all":
+        errors.append("lib-release.yml must not set workflow-level permissions: write-all")
+    if pkg_has_perm:
+        if _permissions_grant_oidc(pkg_perm):
+            errors.append("package job must not request id-token: write or write-all")
+    elif not wf_has_perm or _permissions_grant_oidc(wf_perm):
+        errors.append("package job must declare restricted permissions or inherit safe workflow-level permissions")
+    return errors
+
+
+def _validate_publish_steps(publish_job: str) -> list[str]:
+    errors: list[str] = []
+    _pub_has_perm, pub_perm = _parse_permissions(publish_job)
+    if not (isinstance(pub_perm, dict) and pub_perm.get("id-token", "").lower() == "write"):
+        errors.append("publish job must request id-token: write for OIDC")
+
+    commands = _extract_job_run_commands(publish_job)
+    first_sha256: tuple[int, int] | None = None
+    first_no_verify: tuple[int, int] | None = None
+    for cmd_idx, cmd in enumerate(commands):
+        if first_sha256 is None:
+            sha_pos = cmd.lower().find("sha256")
+            if sha_pos != -1:
+                first_sha256 = (cmd_idx, sha_pos)
+        if first_no_verify is None:
+            nv_pos = cmd.find("--no-verify")
+            if nv_pos != -1:
+                first_no_verify = (cmd_idx, nv_pos)
+
+    if first_no_verify is None:
+        errors.append("publish job must publish with --no-verify against pre-verified artifacts")
+    if first_sha256 is None:
+        errors.append("publish job must verify SHA-256 manifest before publishing")
+    elif first_no_verify is not None and first_sha256 >= first_no_verify:
+        errors.append("publish job must verify SHA-256 manifest strictly before --no-verify publish")
+    return errors
+
+
 def validate_release_workflow_contract(bump_text: str, release_text: str) -> list[str]:
     """Validate structural security invariants for R4 release workflows."""
     errors: list[str] = []
@@ -226,20 +451,15 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
     github_release_job = jobs.get("github-release", "")
     if not package_job:
         errors.append("lib-release.yml missing package job")
-    elif re.search(r"id-token:\s*write", package_job):
-        errors.append("package job must not request id-token: write")
+    else:
+        errors.extend(_validate_package_permissions(release_text, package_job))
     if not publish_job:
         errors.append("lib-release.yml missing publish job")
     else:
-        if not re.search(r"id-token:\s*write", publish_job):
-            errors.append("publish job must request id-token: write for OIDC")
-        if "--no-verify" not in publish_job:
-            errors.append("publish job must publish with --no-verify against pre-verified artifacts")
-        if "sha256" not in publish_job.lower():
-            errors.append("publish job must verify SHA-256 manifest before publishing")
+        errors.extend(_validate_publish_steps(publish_job))
     if "confirm" not in jobs:
         errors.append("lib-release.yml missing confirm job")
-    if not github_release_job or "confirm" not in github_release_job:
+    if not github_release_job or "confirm" not in _parse_job_needs(github_release_job):
         errors.append("github-release job must depend on confirm")
     return errors
 
@@ -439,11 +659,110 @@ jobs:
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace("needs: [confirm]", "needs: [publish]"),
             ),
+            (
+                "confirm_only_in_comment_and_step",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    '    needs: [confirm]\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create "$TAG"',
+                    '    needs: [publish]\n    # confirm is mentioned only in a comment\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo "confirm" && gh release create "$TAG"',
+                ),
+            ),
+            (
+                "package_permissions_write_all",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("    permissions:\n      contents: read", "    permissions: write-all"),
+            ),
+            (
+                "workflow_level_oidc_inherited_by_package",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "name: Release\n", "name: Release\npermissions:\n  id-token: write\n"
+                ).replace("    permissions:\n      contents: read\n", ""),
+            ),
+            (
+                "workflow_level_write_all",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("name: Release\n", "name: Release\npermissions: write-all\n"),
+            ),
+            (
+                "package_and_workflow_omit_permissions",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("    permissions:\n      contents: read\n", ""),
+            ),
+            (
+                "sha256_after_publish_steps",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - run: python3 .github/crates-io.py publish --no-verify\n"
+                    "      - run: python3 .github/release-gate.py --verify-sha256",
+                ),
+            ),
+            (
+                "sha256_after_publish_multiline_run",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - run: |\n"
+                    "          python3 .github/crates-io.py publish --no-verify\n"
+                    "          sha256sum -c manifest.sha256",
+                ),
+            ),
+            (
+                "sha256_only_in_comment_and_step_name",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - name: Verify sha256 manifest\n"
+                    "        run: |\n"
+                    "          # sha256sum -c manifest.sha256\n"
+                    "          python3 .github/crates-io.py publish --no-verify",
+                ),
+            ),
+            (
+                "no_verify_only_in_comment",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - run: |\n"
+                    "          python3 .github/release-gate.py --verify-sha256\n"
+                    "          # python3 .github/crates-io.py publish --no-verify",
+                ),
+            ),
         ]
         for name, bump_text, release_text in cases:
             with self.subTest(case=name):
                 errors = validate_release_workflow_contract(bump_text, release_text)
                 self.assertTrue(errors, f"expected contract violation for {name}")
+
+    def test_valid_structural_variants_pass(self) -> None:
+        variants = [
+            (
+                "scalar_needs_and_inline_package_permissions",
+                self.VALID_RELEASE.replace(
+                    "    permissions:\n      contents: read", "    permissions: { contents: read }"
+                ).replace("needs: [confirm]", "needs: confirm"),
+            ),
+            (
+                "block_list_needs_and_ordered_steps",
+                self.VALID_RELEASE.replace("needs: [confirm]", "needs:\n      - publish\n      - confirm").replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - name: Verify digest\n"
+                    "        run: python3 .github/release-gate.py --verify-sha256\n"
+                    "      - name: Publish\n"
+                    "        run: python3 .github/crates-io.py publish --no-verify",
+                ),
+            ),
+            (
+                "workflow_level_read_only_inherited_by_package",
+                self.VALID_RELEASE.replace(
+                    "name: Release\n", "name: Release\npermissions:\n  contents: read\n"
+                ).replace("    permissions:\n      contents: read\n", ""),
+            ),
+        ]
+        for name, release_text in variants:
+            with self.subTest(variant=name):
+                self.assertEqual(validate_release_workflow_contract(self.VALID_BUMP, release_text), [])
 
     def test_live_release_workflows_if_present(self) -> None:
         if BUMP_WORKFLOW_PATH.is_file() and RELEASE_WORKFLOW_PATH.is_file():
