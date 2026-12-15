@@ -522,6 +522,16 @@ class RunTests(unittest.TestCase):
         expected = [f"error: failure {i}" for i in range(20)]
         self.assertEqual(output.getvalue().splitlines(), [*expected, "... 3 more diagnostics omitted"])
 
+    def test_late_compiler_error_takes_priority_over_warnings(self):
+        messages = [
+            json.dumps({"reason": "compiler-message", "message": {"level": level, "message": str(i)}})
+            for i, level in enumerate(["warning"] * 20 + ["error"])
+        ]
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            selection.report_build_failure("\n".join(messages), "")
+        expected = ["error: 20", *(f"warning: {i}" for i in range(19)), "... 1 more diagnostics omitted"]
+        self.assertEqual(output.getvalue().splitlines(), expected)
+
     def test_a_failed_list_is_recorded_and_the_command_still_runs(self):
         self.install()
         (self.bin / "libtest").unlink()
