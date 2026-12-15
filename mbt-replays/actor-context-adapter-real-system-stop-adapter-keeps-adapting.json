@@ -1,6 +1,10 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/actor_context_adapter_real_system.qnt",
   "source": "crates/fraktor-testkit-typed/tests/actor_context_adapter_real_system_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
   "package": "fraktor-testkit-typed",
   "target": "actor_context_adapter_real_system_mbt_test",
   "test": "actor_context_adapter_real_system_rejects_stop_adapter_keeps_adapting",
