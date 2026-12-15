@@ -1,0 +1,77 @@
+# 概要
+
+[English](overview.md) | 日本語
+
+`fraktor-rs` は [Apache Pekko](https://pekko.apache.org/) v2.0.0 のクリーンルーム Rust 移植です。`no_std` 対応のカーネルを土台に、型付きアクターランタイム、リアクティブストリームエンジン、sans-IO のリモートプロトコルカーネルを備えています。
+
+> **開発状況:** `fraktor-rs` は開発中です。ワークスペースの各クレートは現在 `publish = false` であり、crates.io には公開していません。
+
+## 主な目標
+
+### `no_std` を前提としたランタイム
+
+アクター・ストリーム・リモートの各カーネルは、Rust 標準ライブラリや非同期ランタイムを直接呼び出しません。ワークスペース内の依存先は、`*-port` クレートのトレイト境界、外部依存を持たない `*-domain` クレート、下位のカーネル（ストリームカーネルはアクターカーネルの上に載ります）に限られます。`core` と `alloc` 以外の外部依存は、`linkme`、`portable-atomic`、`spin`、`critical-section` などの小さな `no_std` クレートです。そのため、同じカーネルコードが標準ライブラリ環境だけでなく `thumbv7em-none-eabihf` のような組み込みターゲットでもビルドできます。
+
+### Apache Pekko v2.0.0 との互換性
+
+実行時の振る舞いは Apache Pekko v2.0.0（Akka 由来）に合わせます。実装に先立って上流のテスト仕様を移植し、既定の振る舞いが Pekko と一致することを確かめます。Rust や `no_std` の制約により異なる設計を選ぶ箇所は、理由とともに明示的に記録します。互換性の方針と記録の仕組みは [Pekko との違い](pekko-differences.ja.md) を参照してください。
+
+### 形式検証との組み合わせ
+
+`fraktor-rs` では、Rust 実装に次の 3 つの検証層を組み合わせています。
+
+- **Quint 仕様（`.qnt`）**: アクターのライフサイクル、スーパービジョン、ストリームのバックプレッシャー、リモート接続のハンドシェイクを状態機械として記述します。
+- **モデルベーステスト（MBT）**: Quint が生成したトレースを Rust ランタイム上で直接再生し、壊れた遷移を検出できることを確認するネガティブコントロールと併用します。
+- **Aeneas 経由の Lean 4 証明**: 外部依存を持たない `*-domain` クレートから純粋なドメインモデルと判定関数を抽出し、Lean 4 で性質を証明します。
+
+## ワークスペースのクレート構成
+
+ワークスペースはサブシステムと層ごとにクレートを分けています。層どうしの依存方向は [アーキテクチャ](architecture.ja.md) で説明します。
+
+### アクターサブシステム
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-actor-port` | 実行ホスト、時計、スポーナー、ログなどのポートトレイト | `no_std` |
+| `fraktor-actor-kernel-domain` | Lean 4 検証向けの純粋なアクタードメイン型と判定ロジック | `no_std` |
+| `fraktor-actor-kernel` | `fraktor-actor-port` に対して実装されたクラシックアクターカーネル | `no_std` + `alloc` |
+| `fraktor-actor-typed-domain` | Lean 4 検証向けの純粋な型付きアクター判定ロジック | `no_std` |
+| `fraktor-actor-typed` | 型付きアクター API（`Behavior<T>`、`Behaviors`、`ActorRef<T>`、`ActorContext`、タイマー、スタッシュ） | `no_std` + `alloc` |
+| `fraktor-actor-adaptor-std` | 標準ライブラリによる `fraktor-actor-port` 実装 | `std` |
+| `fraktor-actor-adaptor-tokio` | Tokio による `fraktor-actor-port` 実装 | `std` + Tokio |
+| `fraktor-actor` | 実行ホストをリンクする公開バンドル（既定で `std`、任意で `tokio`・`tracing`） | `std` 任意 |
+
+### ストリームサブシステム
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-stream-port` | ストリームカーネルをコーデックやホスト I/O から切り離すポートトレイト | `no_std` |
+| `fraktor-stream-kernel-domain` | Lean 4 検証向けの純粋な値オブジェクトと判定ロジック | `no_std` |
+| `fraktor-stream-kernel` | リアクティブストリーム実行カーネル（`Source`、`Flow`、`Sink`、`Graph`、マテリアライザー） | `no_std` + `alloc` |
+| `fraktor-stream-adaptor-std` | 標準ライブラリによる `fraktor-stream-port` 実装 | `std` |
+| `fraktor-stream-adaptor-deflate` | `miniz_oxide` を使う deflate・gzip コーデックアダプター | `no_std` + `alloc` |
+| `fraktor-stream-adaptor-zstd` | `zstd` を使う Zstandard コーデックアダプター | `std` |
+| `fraktor-stream-typed` | 型付きアクターとストリームの連携（`ActorSource`、`ActorSink`、型付きマテリアライザー、型付き配送） | `no_std` + `alloc` |
+| `fraktor-stream` | ストリームカーネルとアダプターを束ねる公開バンドル | `std` |
+
+### リモートサブシステム
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-remote-port` | 依存を持たない sans-IO リモート境界トレイト | `no_std` |
+| `fraktor-remote-kernel-domain` | Lean 4 検証向けの純粋なリモートプロトコルモデルと判定ロジック | `no_std` |
+| `fraktor-remote-kernel` | Artery 方式のリモートプロトコルカーネル | `no_std` + `alloc` |
+
+### テストキット
+
+| クレート | 役割 | 実行環境 |
+|:---|:---|:---|
+| `fraktor-testkit` | クラシックアクターカーネル向けのテストアクターとプローブ | `std` |
+| `fraktor-testkit-typed` | `BehaviorTestKit`、`ActorTestKit`、`TestProbe`、`LoggingTestKit` | `std` |
+| `fraktor-stream-testkit` | `TestSubscriber`、`TestPublisher`、`TestSink` のストリームプローブ | `std` |
+
+## 関連ページ
+
+- [アーキテクチャ](architecture.ja.md) — 層別クレート設計、依存方向、`no_std` 境界。
+- [Pekko との違い](pekko-differences.ja.md) — 互換性の方針、Rust 向けの適応、差異の管理方法。
+- [用語集](glossary.ja.md) — アクター・ストリーム・リモート共通の基本用語。

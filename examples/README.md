@@ -120,6 +120,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 56 | `typed_receptionist` | Typed service discovery with `Receptionist` (`Register`, `Subscribe`, `Find` via `message_adapter`, and `Deregister`) | Intermediate | typed | `cluster-typed/src/test/scala/docs/org/apache/pekko/cluster/typed/ReceptionistExample.scala` (`#ping-service`, `#pinger`, `#pinger-guardian`, `#find`, `#deregister`) |
 | 57 | `typed_event_stream` | Typed `EventStream` listeners for `DeadLetter` and the `AllDeadLetters` superclass channel (`DeadLetter`, `Dropped`, `SuppressedDeadLetter`, `UnhandledMessage`) | Intermediate | typed | `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/eventstream/EventStreamDocSpec.scala` (`#listen-to-dead-letters`, `#listen-to-super-class`) |
 | 58 | `typed_routers` | Typed `Routers` (`Routers::pool`, `PoolRouter::with_broadcast_predicate`, `Routers::group` with `Receptionist`, and round-robin, consistent-hashing, and random routing strategies) | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala` (`#pool`, `#broadcast`, `#group`, `#strategy`) |
+| 59 | `typed_aggregator` | Generic `aggregator` collecting replies from multiple actors via `message_adapter` and returning partial results on `ActorContext::set_receive_timeout` | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -137,6 +138,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_receptionist_test`: Launches the same `guardian`, `ping_responder`, `pinger`, and `ping_coordinator` actors under `ActorTestKit` and verifies `Subscribe`, `Find` via `message_adapter`, and `Deregister` updates (`cargo test -p fraktor-examples --test typed_receptionist_test`).
 - `typed_event_stream_test`: Launches the same `dead_letter_listener`, `all_dead_letter_listener`, and `unhandled_worker` actors under `ActorTestKit` and verifies typed payload unwrapping for `DeadLetter`, `Dropped`, `SuppressedDeadLetter`, and `UnhandledMessage` (`cargo test -p fraktor-examples --test typed_event_stream_test`).
 - `typed_routers_test`: Launches the same `log_pool`, `broadcast_pool`, `group_router`, `round_robin_group_router`, `consistent_hashing_pool`, and `random_pool` builders under `ActorTestKit` and verifies round-robin distribution, broadcast delivery, `Receptionist` group routing, and consistent-hashing affinity (`cargo test -p fraktor-examples --test typed_routers_test`).
+- `typed_aggregator_test`: Runs `aggregator` and `aggregate_quotes` under `ActorTestKit`, verifying full reply aggregation, waiting until `expected_replies` arrive, partial and empty aggregation on `set_receive_timeout`, and aggregator self-termination (`cargo test -p fraktor-examples --test typed_aggregator_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

@@ -105,6 +105,15 @@ module remote_envelope {
     fixed: encodeFixed(controlHeader), available: 100, metadataWidth: 0, literalWidth: 7, longestLiteral: 1,
     manifest: manifest, payload: Proto(wireKeys),
   }
+  // One conforming layout per shape of control message the decoder accepts, written as the
+  // wire keys a sender emits (ArteryControlFormats.proto:29-57 under the manifests of
+  // ArteryMessageSerializer.scala:37-42) rather than derived from `requiredOuter`.
+  pure val conformingControlWires = Set(
+    controlWire("d", request),
+    controlWire("e", { ...request, outer: Set(10), to: Set() }),
+    controlWire("f", { ...request, outer: Set(10, 16, 24, 34, 40) }),
+    controlWire("i", { ...request, outer: Set(10, 16) }),
+  )
   pure val shortWire = { ...exampleWire, available: 27 }
   pure val futureWire = { ...exampleWire, fixed: encodeFixed({ ...exampleHeader, version: 1 }) }
   pure val metadataWire = {
@@ -194,7 +203,7 @@ module remote_envelope {
   action step = any {
     {
       nondet wire = Set(exampleWire, metadataWire, shortWire, futureWire, invalidRequest,
-        { ...metadataWire, available: 34 }, controlWire("d", request)).oneOf()
+        { ...metadataWire, available: 34 }).union(conformingControlWires).oneOf()
       acquire(wire)
     },
     decode,
@@ -222,11 +231,15 @@ module remote_envelope {
       | _ => true
     }
 
+  val conformingControlAccepted =
+    decoder.result == Rejected implies not(conformingControlWires.contains(decoder.wire))
+
   val stoppedBufferReleased = decoder.phase == Stopped implies not(decoder.ownsBuffer)
   val callbackIsExclusive = decoder.inCallback implies decoder.phase == Publishing and decoder.ownsBuffer
 
   val invariant = and {
-    fixedHeaderAdmitted, fixedHeaderPreserved, payloadAdmitted, stoppedBufferReleased, callbackIsExclusive,
+    fixedHeaderAdmitted, fixedHeaderPreserved, payloadAdmitted, conformingControlAccepted,
+    stoppedBufferReleased, callbackIsExclusive,
   }
 
   action mutantFixedStep = any { step, decodeWith(false, false, true) }

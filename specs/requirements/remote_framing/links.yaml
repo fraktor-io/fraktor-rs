@@ -289,6 +289,16 @@ negative_control_runs:
     - mbt-replays/remote-framing-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
+  remote_framing::bugAcceptDefaultOverConfiguredMagicTest:
+    ears_ids:
+    - EARS-RFR-001
+    breaks:
+    - remote_framing::acceptedConnectionMagic
+    mbt_replays:
+    - mbt-replays/remote-framing-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-142
+    - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-101
   remote_framing::bugRouteUnknownStreamTest:
     ears_ids:
     - EARS-RFR-003
@@ -428,9 +438,3 @@ source_cases:
   case: accept legacy AKKA magic
   scenarios:
   - SCN-RFR-001
-gaps:
-- id: GAP-RFR-001
-  issue: '#1'
-  reason: TcpFramingSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-framing*.json に登録した。設定済み magic の受理（EARS-RFR-001）を破る Quint の負の対照 run は段 1A の仕様に無く、追加を #179 で追跡する。
-  ears_ids:
-  - EARS-RFR-001

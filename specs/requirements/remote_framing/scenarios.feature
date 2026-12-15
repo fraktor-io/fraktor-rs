@@ -5,8 +5,8 @@
   @SCN-RFR-001 @EARS-RFR-001 @EARS-RFR-002 @status:reverse-draft
   シナリオ: 設定済みの接続 magic を受理する
     前提 既定の tcp-magic が PEKK と AKKA で、別の接続では TEST を設定している
-    もし 既定設定で PEKK または AKKA、カスタム設定で TEST を受信する
-    ならば 3つの接続がヘッダを受理し、送信側の既定の magic は PEKK になる
+    もし 既定設定で PEKK または AKKA、カスタム設定で TEST または PEKK を受信する
+    ならば 設定に含まれる magic の3つの接続がヘッダを受理し、カスタム設定で PEKK を受けた接続は失敗し、送信側の既定の magic は PEKK になる
 
   @SCN-RFR-002 @EARS-RFR-003 @EARS-RFR-004 @status:reverse-draft
   シナリオ: 接続ヘッダからレーンを選ぶ

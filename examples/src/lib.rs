@@ -17,6 +17,8 @@ pub mod classic_consistent_hashing_router;
 pub mod classic_graceful_stop;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod typed_aggregator;
+#[cfg(feature = "std")]
 mod typed_dispatcher_selection;
 #[cfg(feature = "std")]
 pub mod typed_event_stream;

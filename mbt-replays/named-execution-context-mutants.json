@@ -19,7 +19,9 @@
   "fixtures": [
     "crates/fraktor-actor/tests/named_execution_context_skip_builtin_factory_traces.json",
     "crates/fraktor-actor/tests/named_execution_context_slot_before_calling_thread_traces.json",
-    "crates/fraktor-actor/tests/named_execution_context_reject_pinned_traces.json"
+    "crates/fraktor-actor/tests/named_execution_context_reject_pinned_traces.json",
+    "crates/fraktor-actor/tests/named_execution_context_skip_pinned_drop_shutdown_traces.json",
+    "crates/fraktor-actor/tests/named_execution_context_shutdown_while_task_running_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }

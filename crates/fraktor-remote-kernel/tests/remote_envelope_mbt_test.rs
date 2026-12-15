@@ -353,6 +353,14 @@ fn remote_envelope_rejects_each_mutant() {
   assert!(matches!(expected.result, Outcome::Decoded(_)), "{expected:?}");
 
   let (step, action, actual, expected) =
+    divergence(include_str!("remote_envelope_wrong_ack_layout_traces.json"), "protobufControlLayoutsTest");
+  assert_eq!(
+    (step, action.as_str(), actual.phase.tag.as_str(), expected.phase.tag.as_str()),
+    (11, "decode", "Publishing", "Idle")
+  );
+  assert!(matches!(expected.result, Outcome::Rejected(_)), "{expected:?}");
+
+  let (step, action, actual, expected) =
     divergence(include_str!("remote_envelope_keep_buffer_traces.json"), "closeInFlightTest");
   assert_eq!((step, action.as_str(), actual.owns_buffer), (2, "closeDecoder", false));
   assert_eq!(expected, Decoder { owns_buffer: true, ..actual });
