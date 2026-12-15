@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import merge_line_github as io  # noqa: E402
 from merge_line import (
@@ -652,6 +654,14 @@ class AdaptorRetry(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             io.retrying(broken, sleep=lambda _: None)(["api"])
         self.assertEqual(len(calls), 1)
+
+
+class AppToken(unittest.TestCase):
+    def test_the_app_token_can_close_the_issues_a_merged_pr_links(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github/workflows/merge-line.yml"
+        steps = [s for job in yaml.safe_load(workflow.read_text())["jobs"].values() for s in job.get("steps", [])]
+        (token,) = [s for s in steps if s.get("uses", "").startswith("actions/create-github-app-token@")]
+        self.assertEqual(token["with"].get("permission-issues"), "write")
 
 
 if __name__ == "__main__":

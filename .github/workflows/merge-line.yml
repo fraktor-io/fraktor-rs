@@ -68,6 +68,7 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
           permission-checks: read
+          permission-issues: write
       - name: Decide the next move of the merge line
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
