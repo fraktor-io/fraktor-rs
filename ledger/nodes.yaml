@@ -3423,10 +3423,10 @@ nodes:
     module: actor-tests
     class: EventBusSpec
     test_cases_approx: 16
-  status: green
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: 'All 42 cases pass. ActorEventBus still lacks one-argument unsubscribe (#661), which none of these cases exercises.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'fish-for-message']
     premise_flags: []

@@ -303,7 +303,7 @@ module actor_event_bus_order {
 
   // The full model checks Pekko v2.0.0's one-argument unsubscribe
   // (event/EventBus.scala:332-364, 412-414). Rust ActorEventBus only removes
-  // individual pairs, so replay cannot also remove the actor as a classifier.
+  // individual pairs, so replay cannot also remove the actor as a classifier (#661).
   action stepMbt = {
     nondet s = SUBSCRIBERS.oneOf()
     nondet c = CLASSIFIERS.oneOf()
