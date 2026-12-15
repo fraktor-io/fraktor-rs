@@ -4,13 +4,16 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 # Moves the merge line (#569, #584): open non-draft PRs to main from this repository,
 # `bug` label first, then larger change first, then oldest created first. PRs with a failed
 # or running required check, an unresolved review thread, a conflict or the `merge-hold`
-# label are skipped. Every remaining PR that contains the current main, has a ready merge
-# state and carries no auto-merge yet gets auto-merge pinned to its head commit, and the
-# first two green PRs behind main get update-branch. A head the merge queue removed with a
-# failure is skipped until a new push and carries the `queue:ejected` label meanwhile.
+# label are skipped. Every remaining PR with a ready merge state and no auto-merge yet gets
+# auto-merge pinned to its head commit; a PR behind main is armed too, because its merge group
+# runs the checks on main plus the PR, and no branch is updated. The owner of a conflicting PR
+# gets one comment per head. A head the merge queue removed with a failure is skipped until a
+# new push (a rerun of the PR checks on the same head is not enough) and carries the
+# `queue:ejected` label meanwhile. The job summary lists armed PRs that touch the same files.
 #
 # The repository variable MERGE_LINE_STAGE=1 switches back to version 1: only the first ready
-# PR is armed and nothing moves while any PR is in the merge queue. Anything else is stage 2.
+# PR that contains main is armed, the first two green PRs behind main get update-branch, and
+# nothing moves while any PR is in the merge queue. Anything else is stage 2.
 #
 # The repository variable MERGE_LINE_MODE selects the mode. Anything other than `act` is
 # shadow mode: the decisions go to the job summary and nothing on GitHub changes. Act mode

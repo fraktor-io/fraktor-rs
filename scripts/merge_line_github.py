@@ -40,6 +40,7 @@ from merge_line import (  # noqa: E402
     Pull,
     base_candidates,
     decide,
+    overlaps,
 )
 
 SHADOW, ACT = "shadow", "act"
@@ -55,6 +56,7 @@ LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(ow
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
  labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
+ comments(last:100){nodes{body}}
  timelineItems(last:20,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}
  commits(last:1){nodes{commit{checkSuites(first:100){nodes{createdAt}} statusCheckRollup{contexts(first:100){totalCount nodes{__typename
   ... on CheckRun{name status conclusion startedAt completedAt databaseId}
@@ -180,6 +182,14 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
+def conflict_comment(head: str) -> str:
+    return (
+        "The merge line skips this PR because it conflicts with `main`. Merge `main` into it or"
+        " rebase it; the merge line arms it once it is green and mergeable again.\n\n"
+        f"<!-- merge-line:conflict {head} -->"
+    )
+
+
 def ejected_at(removals: list[dict], suites: list[dict]) -> str:
     """When the merge queue last removed the current head with a failure, or "". A removal event
     does not name the head it removed, so the head's earliest check suite dates its push: a
@@ -218,6 +228,9 @@ def to_pull(r: dict, required: frozenset[str]) -> Pull:
         in_queue=r["isInMergeQueue"],
         ejected_at=ejected_at(r["timelineItems"]["nodes"], (head_commit.get("checkSuites") or {}).get("nodes") or []),
         ejected_label=EJECTED_LABEL in labels,
+        conflict_noted=any(
+            c["body"].endswith(f"<!-- merge-line:conflict {r['headRefOid']} -->") for c in r["comments"]["nodes"]
+        ),
     )
 
 
@@ -238,6 +251,17 @@ def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Actio
                 graphql(run, ARM, id=node_ids[a.pr], head=a.head)
             elif a.kind == "label_ejected":
                 run(["api", "-X", "POST", f"repos/{repo}/issues/{a.pr}/labels", "-f", f"labels[]={EJECTED_LABEL}"])
+            elif a.kind == "comment_conflict":
+                run(
+                    [
+                        "api",
+                        "-X",
+                        "POST",
+                        f"repos/{repo}/issues/{a.pr}/comments",
+                        "-f",
+                        f"body={conflict_comment(a.head)}",
+                    ]
+                )
             elif a.kind == "unlabel_ejected":
                 run(["api", "-X", "DELETE", f"repos/{repo}/issues/{a.pr}/labels/{EJECTED_LABEL}"])
             else:
@@ -249,7 +273,25 @@ def apply(run: Runner, repo: str, node_ids: dict[int, str], actions: tuple[Actio
         raise RuntimeError("; ".join(failed))
 
 
-def summary(mode: str, stage: int, now: str, pulls: list[Pull], decision: Decision) -> str:
+def armed_files(run: Runner, repo: str, pulls: list[Pull], decision: Decision) -> dict[int, list[str]]:
+    """The changed paths of every armed PR: armed by this run, carrying auto-merge, or queued."""
+    armed = {a.pr for a in decision.actions if a.kind == "arm"} | {
+        p.number for p in pulls if p.auto_merge or p.in_queue
+    }
+    return {
+        n: run(["api", "--paginate", f"repos/{repo}/pulls/{n}/files?per_page=100", "--jq", ".[].filename"]).split()
+        for n in sorted(armed)
+    }
+
+
+def summary(
+    mode: str,
+    stage: int,
+    now: str,
+    pulls: list[Pull],
+    decision: Decision,
+    shared: list[tuple[int, int, tuple[str, ...]]],
+) -> str:
     """The line, the decisions and the waits; `auto-merge since` shows when each armed PR was armed."""
     by_number = {p.number: p for p in pulls}
     rows = [
@@ -276,6 +318,8 @@ def summary(mode: str, stage: int, now: str, pulls: list[Pull], decision: Decisi
     verb = "Applied" if mode == ACT else "Would apply"
     rows += ["", f"### {verb} at {now}", ""] + [f"- {a.kind} #{a.pr} at `{a.head[:8]}`" for a in decision.actions]
     rows += ["", "### Waiting", ""] + [f"- {w}" for w in decision.waits]
+    rows += ["", "### Armed PRs touching the same files", ""]
+    rows += [f"- #{a} and #{b}: " + ", ".join(f"`{path}`" for path in paths) for a, b, paths in shared] or ["- none"]
     return "\n".join(rows) + "\n"
 
 
@@ -298,7 +342,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == ACT:
         apply(run, args.repo, node_ids, decision.actions)
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    text = summary(args.mode, args.stage, now, pulls, decision)
+    shared = overlaps(armed_files(run, args.repo, pulls, decision))
+    text = summary(args.mode, args.stage, now, pulls, decision, shared)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

@@ -7,12 +7,14 @@ fork PR alone fails its precondition check), ordered `bug` label first, then lar
 first (additions plus deletions), then oldest created first. A PR is skipped while its owner
 or a reviewer must act (a failed required check, an unresolved review thread, a conflict, the
 `merge-hold` label) and while its required checks are still running. A PR is ready when it is
-green, contains the current `main`, is reported mergeable by GitHub and has a ready merge state
-(nothing else, such as a required review, blocks it).
+green, is reported mergeable by GitHub and has a ready merge state (nothing else, such as a
+required review, blocks it); in stage 1 it must also contain the current `main`.
 
-Stage 2 (`PARALLEL`, the default): the merge group runs the change-relevant checks (#585), so
-the queue tests several PRs at once. Every ready PR that does not carry auto-merge yet gets it
-(squash, pinned to its head commit), whatever the merge queue holds. A head the merge queue
+Stage 2 (`PARALLEL`, the default): the merge group runs the change-relevant checks on `main`
+plus the PR (#585), so the queue tests several PRs at once and a PR behind `main` is tested on
+the current `main` there. Every ready PR that does not carry auto-merge yet gets it (squash,
+pinned to its head commit), whatever the merge queue holds, and no branch is updated. A PR that
+conflicts with `main` is skipped and its owner gets one comment per head. A head the merge queue
 removed with a failure (its merge group failed while its own checks stay green) is skipped
 until a new push changes the head, so it is not armed into the same failure again; it carries
 the `queue:ejected` label while it waits.
@@ -20,9 +22,8 @@ the `queue:ejected` label while it waits.
 Stage 1 (`SERIAL`, version 1): while any PR is in the merge queue, nothing moves. Otherwise the
 first ready PR gets auto-merge; when it already carries auto-merge, no other PR is armed.
 
-In both stages the first two green PRs behind `main` (not in the merge queue) get
-update-branch, whether or not a PR is armed, so the next ones are ready when the armed ones
-merge.
+Stage 1 also gives update-branch to the first two green PRs behind `main`, whether or not a
+PR is armed, so the next one is ready when the armed one merges.
 
 The decision reads only GitHub state, so running it twice changes nothing twice: a PR that
 already carries auto-merge is not armed again, and an updated PR is pending until its new
@@ -31,7 +32,7 @@ checks finish.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 SUCCESS, PENDING, FAILURE = "success", "pending", "failure"
@@ -63,11 +64,12 @@ class Pull:
     in_queue: bool = False
     ejected_at: str = ""
     ejected_label: bool = False
+    conflict_noted: bool = False
 
 
 @dataclass(frozen=True)
 class Action:
-    kind: str  # "arm", "update_branch", "label_ejected" or "unlabel_ejected"
+    kind: str  # "arm", "update_branch", "label_ejected", "unlabel_ejected" or "comment_conflict"
     pr: int
     head: str
 
@@ -108,7 +110,7 @@ def _skip(p: Pull, stage: int) -> str | None:
 def base_candidates(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int = PARALLEL) -> list[int]:
     """The PRs whose `current` the decision reads: the green PRs no one has to act on."""
     order = line_order(pulls)
-    if stage == SERIAL and (any(p.in_queue for p in order) or any(True for _ in queued_outside)):
+    if stage == PARALLEL or any(p.in_queue for p in order) or any(True for _ in queued_outside):
         return []
     return [p.number for p in _green(order, stage)]
 
@@ -117,8 +119,8 @@ def _green(order: list[Pull], stage: int) -> list[Pull]:
     return [p for p in order if _skip(p, stage) is None and p.checks == SUCCESS and not p.in_queue]
 
 
-def _ready(p: Pull) -> bool:
-    return p.current and p.mergeable == MERGEABLE and p.merge_state in READY_MERGE_STATES
+def _ready(p: Pull, stage: int) -> bool:
+    return (p.current or stage == PARALLEL) and p.mergeable == MERGEABLE and p.merge_state in READY_MERGE_STATES
 
 
 def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int = PARALLEL) -> Decision:
@@ -136,7 +138,7 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
         if not _skip(p, stage) and p.checks != SUCCESS
     ]
     green = _green(order, stage)
-    ready = [p for p in green if _ready(p)]
+    ready = [p for p in green if _ready(p, stage)]
     if stage == SERIAL:
         ready = ready[:1]
     actions = []
@@ -146,11 +148,29 @@ def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = (), stage: int
         else:
             actions.append(Action("arm", p.number, p.head))
     for p in green:
-        if p.current and not _ready(p):
+        if (p.current or stage == PARALLEL) and not _ready(p, stage):
             waits.append(f"#{p.number} waits: GitHub reports it {p.mergeable}/{p.merge_state}")
-    behind = [p for p in green if not p.current][:UPDATE_LIMIT]
-    actions += [Action("update_branch", p.number, p.head) for p in behind]
-    if stage == PARALLEL:
+    if stage == SERIAL:
+        behind = [p for p in green if not p.current][:UPDATE_LIMIT]
+        actions += [Action("update_branch", p.number, p.head) for p in behind]
+    else:
         actions += [Action("label_ejected", p.number, p.head) for p in order if p.ejected_at and not p.ejected_label]
         actions += [Action("unlabel_ejected", p.number, p.head) for p in order if p.ejected_label and not p.ejected_at]
+        actions += [
+            Action("comment_conflict", p.number, p.head)
+            for p in order
+            if p.mergeable == CONFLICTING and not p.conflict_noted
+        ]
     return Decision(numbers, tuple(actions), tuple(waits))
+
+
+def overlaps(files: Mapping[int, Iterable[str]]) -> list[tuple[int, int, tuple[str, ...]]]:
+    """Each pair of PRs (lower number first) that touch a common path, with the shared paths."""
+    sets = {n: frozenset(paths) for n, paths in files.items()}
+    numbers = sorted(sets)
+    return [
+        (a, b, tuple(sorted(shared)))
+        for i, a in enumerate(numbers)
+        for b in numbers[i + 1 :]
+        if (shared := sets[a] & sets[b])
+    ]

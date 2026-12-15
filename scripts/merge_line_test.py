@@ -14,7 +14,19 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import merge_line_github as io  # noqa: E402
-from merge_line import CONFLICTING, FAILURE, PARALLEL, PENDING, SERIAL, SUCCESS, Action, Pull, base_candidates, decide  # noqa: E402
+from merge_line import (
+    CONFLICTING,
+    FAILURE,
+    PARALLEL,
+    PENDING,
+    SERIAL,
+    SUCCESS,
+    Action,
+    Pull,
+    base_candidates,
+    decide,
+    overlaps,
+)  # noqa: E402
 
 
 def pr(n: int, **kw) -> Pull:
@@ -152,34 +164,46 @@ class Parallel(unittest.TestCase):
                 pr(7),
             ]
         )
-        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 6), ("arm", 7)])
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 6), ("arm", 7), ("comment_conflict", 4)])
         for n in range(1, 6):
             self.assertTrue(any(w.startswith(f"#{n} skipped") for w in decision.waits), n)
 
-    def test_a_pr_behind_main_or_not_ready_on_github_is_not_armed(self):
-        pulls = [pr(1, current=False), pr(2, mergeable="UNKNOWN"), pr(3, merge_state="BLOCKED"), pr(4)]
-        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 4), ("update_branch", 1)])
+    def test_a_green_mergeable_pr_behind_main_is_armed_because_its_merge_group_tests_it_on_main(self):
+        self.assertEqual(acts(pr(1, current=False), stage=PARALLEL), [("arm", 1)])
+
+    def test_a_pr_not_ready_on_github_is_not_armed(self):
+        pulls = [pr(2, mergeable="UNKNOWN"), pr(3, merge_state="BLOCKED"), pr(4)]
+        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 4)])
 
     def test_a_pr_that_already_carries_auto_merge_is_not_armed_again_and_does_not_stop_the_rest(self):
         self.assertEqual(acts(pr(1, auto_merge=True), pr(2), stage=PARALLEL), [("arm", 2)])
 
     def test_a_non_empty_merge_queue_does_not_stop_the_line(self):
         decision = decide([pr(1, in_queue=True, auto_merge=True), pr(2), pr(3, current=False)], (9,))
-        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2), ("update_branch", 3)])
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2), ("arm", 3)])
         self.assertIn("#1 is in the merge queue", decision.waits)
 
-    def test_a_queued_pr_is_never_updated(self):
-        self.assertEqual(
-            acts(pr(1, in_queue=True, current=False), pr(2, current=False), stage=PARALLEL), [("update_branch", 2)]
-        )
+    def test_no_branch_is_updated(self):
+        pulls = [pr(1, in_queue=True, current=False), pr(2, current=False), pr(3, current=False, merge_state="BLOCKED")]
+        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 2)])
 
-    def test_the_first_two_green_prs_behind_main_are_updated(self):
-        pulls = [pr(1, current=False), pr(2), pr(3, current=False), pr(4, current=False)]
-        self.assertEqual(acts(*pulls, stage=PARALLEL), [("arm", 2), ("update_branch", 1), ("update_branch", 3)])
+    def test_no_pr_is_compared_with_main(self):
+        self.assertEqual(base_candidates([pr(1, in_queue=True), pr(2), pr(3, checks=PENDING)], (9,)), [])
 
-    def test_main_is_compared_for_green_prs_outside_the_queue_even_while_it_holds_some(self):
-        pulls = [pr(1, in_queue=True), pr(2), pr(3, checks=PENDING)]
-        self.assertEqual(base_candidates(pulls, (9,)), [2])
+    def test_a_conflicting_pr_is_skipped_and_its_owner_told_once_per_head(self):
+        decision = decide([pr(1, mergeable=CONFLICTING, current=False), pr(2)])
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 2), ("comment_conflict", 1)])
+        self.assertIn("#1 skipped: conflicts with main", decision.waits)
+        self.assertEqual(acts(pr(1, mergeable=CONFLICTING, conflict_noted=True), stage=PARALLEL), [])
+
+    def test_stage_1_neither_comments_on_a_conflict_nor_arms_a_pr_behind_main(self):
+        self.assertEqual(acts(pr(1, mergeable=CONFLICTING), pr(2, current=False)), [("update_branch", 2)])
+
+
+class Overlaps(unittest.TestCase):
+    def test_each_pair_of_armed_prs_lists_the_paths_both_touch(self):
+        files = {3: ["a.rs", "b.rs"], 1: ["b.rs", "a.rs", "c.rs"], 2: ["d.rs"], 4: ["c.rs"]}
+        self.assertEqual(overlaps(files), [(1, 3, ("a.rs", "b.rs")), (1, 4, ("c.rs",))])
 
 
 class Ejection(unittest.TestCase):
@@ -195,14 +219,11 @@ class Ejection(unittest.TestCase):
             decision.waits,
         )
 
-    def test_an_ejected_head_behind_main_is_not_updated_either(self):
-        self.assertEqual(acts(pr(1, ejected_at=self.EJECTED_AT, current=False, ejected_label=True), stage=PARALLEL), [])
+    def test_an_ejected_head_that_is_already_labelled_gets_no_action(self):
+        self.assertEqual(acts(pr(1, ejected_at=self.EJECTED_AT, ejected_label=True), stage=PARALLEL), [])
 
     def test_a_new_head_after_an_ejection_is_armed_again_and_loses_the_label(self):
         self.assertEqual(acts(pr(1, ejected_label=True), stage=PARALLEL), [("arm", 1), ("unlabel_ejected", 1)])
-
-    def test_an_ejected_pr_is_not_a_base_candidate(self):
-        self.assertEqual(base_candidates([pr(1, ejected_at=self.EJECTED_AT), pr(2)]), [2])
 
     def test_stage_1_is_unaffected(self):
         pulls = [pr(1, ejected_at=self.EJECTED_AT, ejected_label=True), pr(2, ejected_label=True)]
@@ -238,7 +259,17 @@ def removed(at, reason="failed_checks"):
 
 
 def pr_node(
-    n, *, checks=(), labels=(), threads=(), queued=False, auto=False, total=None, suites=(PUSHED,), removals=()
+    n,
+    *,
+    checks=(),
+    labels=(),
+    threads=(),
+    queued=False,
+    auto=False,
+    total=None,
+    suites=(PUSHED,),
+    removals=(),
+    comments=(),
 ):
     contexts = {"totalCount": len(checks) if total is None else total, "nodes": list(checks)}
     return {
@@ -255,6 +286,7 @@ def pr_node(
         "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
         "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "timelineItems": {"nodes": [*removals]},
+        "comments": {"nodes": [{"body": body} for body in comments]},
         "commits": {
             "nodes": [
                 {
@@ -277,6 +309,10 @@ def page(nodes, after=None):
     return {"data": {"repository": {"pullRequests": {"pageInfo": info, "nodes": nodes}}}}
 
 
+class Raw(str):
+    """Output that `gh --jq` prints as plain lines, not JSON."""
+
+
 class FakeGh:
     def __init__(self, routes: dict[str, object]):
         self.routes, self.calls = routes, []
@@ -286,7 +322,7 @@ class FakeGh:
         line = " ".join(args)
         for key, value in self.routes.items():
             if key in line:
-                return json.dumps(value)
+                return value if isinstance(value, Raw) else json.dumps(value)
         return json.dumps({"data": {}})
 
 
@@ -385,7 +421,7 @@ class AdaptorReadLine(unittest.TestCase):
         )
 
     def test_the_line_reads_every_input_of_the_decision_and_skips_drafts_and_forks(self):
-        line = io.read_line(self.fake(), REPO)
+        line = io.read_line(self.fake(), REPO, SERIAL)
         (one, two), ids = line.pulls, line.node_ids
         self.assertEqual((one.number, one.bug, one.checks, one.unresolved, one.current), (1, True, SUCCESS, 0, True))
         self.assertEqual((one.mergeable, one.merge_state, one.lines, one.hold), ("MERGEABLE", "CLEAN", 42, False))
@@ -410,8 +446,10 @@ class AdaptorReadLine(unittest.TestCase):
         self.assertIn("#4", decision.waits[0])
 
     def test_a_fork_pr_in_the_merge_queue_does_not_stop_the_line_in_stage_2(self):
-        line = io.read_line(self.fake(fork_queued=True), REPO)
-        self.assertEqual((line.queued_outside, line.pulls[0].current), ((4,), True))
+        fake = self.fake(fork_queued=True)
+        line = io.read_line(fake, REPO)
+        self.assertEqual(line.queued_outside, (4,))
+        self.assertFalse(any("compare/" in " ".join(args) for args in fake.calls))
         self.assertEqual([(a.kind, a.pr) for a in decide(line.pulls, line.queued_outside).actions], [("arm", 1)])
 
     def test_labels_or_review_threads_past_the_first_hundred_fail_the_run(self):
@@ -423,7 +461,7 @@ class AdaptorReadLine(unittest.TestCase):
 
     def test_every_pr_is_read_in_one_query_and_main_is_compared_only_for_candidates(self):
         fake = self.fake()
-        io.read_line(fake, REPO)
+        io.read_line(fake, REPO, SERIAL)
         details = [args for args in fake.calls if "p1:pullRequest" in " ".join(args)]
         self.assertEqual(len(details), 1)
         self.assertIn("p2:pullRequest", " ".join(details[0]))
@@ -476,6 +514,53 @@ class AdaptorEjection(unittest.TestCase):
         self.assertIn("labels[]=queue:ejected", add)
         self.assertEqual(remove[:3], ["api", "-X", "DELETE"])
         self.assertEqual(remove[3], "repos/o/r/issues/2/labels/queue:ejected")
+
+
+class AdaptorConflict(unittest.TestCase):
+    def test_a_conflict_comment_on_the_current_head_is_recognised(self):
+        head = f"{1:040d}"
+        noted = io.to_pull(pr_node(1, comments=["hi", io.conflict_comment(head)]), REQUIRED)
+        older = io.to_pull(pr_node(1, comments=[io.conflict_comment("f" * 40)]), REQUIRED)
+        self.assertEqual((noted.conflict_noted, older.conflict_noted), (True, False))
+
+    def test_the_conflict_comment_is_posted_on_the_pr(self):
+        fake = FakeGh({})
+        io.apply(fake, REPO, {}, (Action("comment_conflict", 1, "a" * 40),))
+        (post,) = fake.calls
+        self.assertEqual(post[:4], ["api", "-X", "POST", "repos/o/r/issues/1/comments"])
+        self.assertIn("body=" + io.conflict_comment("a" * 40), post)
+
+
+class AdaptorOverlaps(unittest.TestCase):
+    def test_the_summary_lists_armed_prs_that_touch_the_same_files(self):
+        fake = FakeGh(
+            {
+                "pullRequests(states:OPEN": page([listed(1), listed(2), listed(3)]),
+                "p1:pullRequest": {
+                    "data": {
+                        "repository": {
+                            "p1": pr_node(1, checks=both_gates()),
+                            "p2": pr_node(2, checks=both_gates(), auto=True),
+                            "p3": pr_node(3, checks=both_gates(), labels=["merge-hold"]),
+                        }
+                    }
+                },
+                "branches/main": sorted(REQUIRED),
+                "pulls/1/files": Raw("src/a.rs\nsrc/b.rs\n"),
+                "pulls/2/files": Raw("src/b.rs\nsrc/c.rs\n"),
+                "pulls/3/files": Raw("src/a.rs\n"),
+            }
+        )
+        out = text_io.StringIO()
+        with (
+            mock.patch.object(io, "gh", fake),
+            mock.patch.dict("os.environ", {}, clear=True),
+            contextlib.redirect_stdout(out),
+        ):
+            io.main(["--repo", REPO])
+        self.assertIn("- #1 and #2: `src/b.rs`", out.getvalue())
+        self.assertNotIn("#3", out.getvalue().split("### Armed PRs touching the same files")[1])
+        self.assertFalse(any("pulls/3/files" in " ".join(args) for args in fake.calls))
 
 
 class AdaptorStage(unittest.TestCase):
