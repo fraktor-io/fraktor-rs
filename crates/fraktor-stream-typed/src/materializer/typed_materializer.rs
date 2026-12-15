@@ -143,10 +143,10 @@ impl TypedMaterializer {
   /// Re-entrant or repeated calls after the first shutdown are no-ops.
   pub fn shutdown(&self) {
     if !self.stopped.swap(true, Ordering::AcqRel) {
-      self.materializer.shutdown();
       if let Some(lifecycle_actor) = self.lifecycle_actor.upgrade() {
         lifecycle_actor.tell(PoisonPill, lifecycle_actor.no_sender());
       }
+      self.materializer.shutdown();
     }
   }
 
