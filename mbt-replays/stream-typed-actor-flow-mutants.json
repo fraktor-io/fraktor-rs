@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_typed_actor_flow.qnt",
+  "source": "crates/fraktor-stream-typed/tests/stream_typed_actor_flow_mbt_test.rs",
+  "package": "fraktor-stream-typed",
+  "target": "stream_typed_actor_flow_mbt_test",
+  "test": "reject_actor_flow_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-stream-typed/tests/stream_typed_actor_flow_bug_runs_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

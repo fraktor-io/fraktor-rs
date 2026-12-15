@@ -17,14 +17,14 @@
 use alloc::string::ToString;
 
 use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps, pattern::StatusReply};
 use fraktor_stream_kernel::{
   async_map::MapAsyncStage,
   kernel::{
     actor_interop::WatchStage,
     error::{StreamError, WatchedActorTerminatedError},
     graph_ops::GraphFlow,
-    operators::MapErrorStage,
+    operators::{MapErrorStage, MapStage},
     traversal::NotUsed,
   },
 };
@@ -71,6 +71,49 @@ impl ActorFlow {
     make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
   ) -> Result<ContextFlow<I, A, C>, StreamError> {
     Self::ordered(parallelism, target, timeout, make_message, |pair| pair, |answer, ctx| (answer, ctx))
+  }
+
+  /// Unwraps status replies at the ordered head, supervising errors there.
+  ///
+  /// # Errors
+  /// Returns an error when the target has no classic actor address.
+  ///
+  /// # Panics
+  /// Panics for non-positive parallelism.
+  pub fn ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(
+    parallelism: i32,
+    target: &ActorRef<Q>,
+    timeout: Timeout,
+    make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
+  ) -> Result<GraphFlow<I, A, NotUsed>, StreamError> {
+    let ask = Self::ask(parallelism, target, timeout, make_message)?;
+    let unwrap = MapStage::try_new(|reply: StatusReply<A>| reply.into_result().map_err(StreamError::from_shared));
+    Ok(ask.via(GraphFlow::from_flow_stage(unwrap)))
+  }
+
+  /// Pairs each successful status value with its original context in input order.
+  ///
+  /// # Errors
+  /// Returns an error when the target has no classic actor address.
+  ///
+  /// # Panics
+  /// Panics for non-positive parallelism.
+  pub fn ask_with_status_and_context<
+    I: Send + 'static,
+    Q: Send + Sync + 'static,
+    A: Send + Sync + Clone + 'static,
+    C: Send + 'static,
+  >(
+    parallelism: i32,
+    target: &ActorRef<Q>,
+    timeout: Timeout,
+    make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
+  ) -> Result<ContextFlow<I, A, C>, StreamError> {
+    let ask = Self::ask_with_context(parallelism, target, timeout, make_message)?;
+    let unwrap = MapStage::try_new(|(reply, ctx): (StatusReply<A>, C)| {
+      reply.into_result().map(|answer| (answer, ctx)).map_err(StreamError::from_shared)
+    });
+    Ok(ask.via(GraphFlow::from_flow_stage(unwrap)))
   }
 
   fn ordered<
