@@ -284,29 +284,29 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: pass all available requested elements from input two when input 1 has completed
     without elements
-  scenarios:
-  - SCN-CIO-002
+  gaps:
+  - GAP-CIO-006
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: complete when both inputs completes without emitting elements
-  scenarios:
-  - SCN-CIO-002
+  gaps:
+  - GAP-CIO-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: complete when both inputs completes without emitting elements, regardless of
     order
-  scenarios:
-  - SCN-CIO-002
+  gaps:
+  - GAP-CIO-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: continue passing primary through when secondary completes
-  scenarios:
-  - SCN-CIO-002
+  gaps:
+  - GAP-CIO-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: fail when input 1 fails
   scenarios:
   - SCN-CIO-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: fail when input 2 fails
-  scenarios:
-  - SCN-CIO-002
+  gaps:
+  - GAP-CIO-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowOrElseSpec.scala
   case: work in the example
   scenarios:
@@ -331,3 +331,17 @@ gaps:
   note: >-
     FlowConcatSpec.scala:285-352 は JavaStreamConcat の最適化と正常終了・キャンセル・
     イテレータ例外での BaseStream.close を検証する。JVM 固有のため代替試験と除外の判断を追跡する。
+- id: GAP-CIO-005
+  kind: missing-in-quint
+  issue: '#74'
+  note: >-
+    FlowOrElseSpec の二次入力完了・二次入力失敗・両入力空完了（順序非依存を含む）は
+    concat_interleave_orelse.qnt（SCN-CIO-002）に二次入力終端アクションが未定義のため
+    GAP として追跡する。
+- id: GAP-CIO-006
+  kind: missing-in-quint
+  issue: '#74'
+  note: >-
+    FlowOrElseSpec の一次空完了後に二次入力から要求件数分を全件送出するケースは
+    concat_interleave_orelse.qnt（SCN-CIO-002）に demand count モデルが無いため
+    GAP として追跡する。

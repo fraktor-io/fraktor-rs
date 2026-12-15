@@ -294,27 +294,39 @@ impl SharedTables {
     })
   }
 
+  fn pinned_factory_in(
+    s: &ExecutorState,
+    terminal: &str,
+    has_slot: bool,
+    kind: Option<DispatcherKind>,
+  ) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    s.pinned_factories.get(terminal).cloned().or_else(|| {
+      (!has_slot && kind == Some(DispatcherKind::Pinned))
+        .then(|| s.default_executor_factory.as_ref().and_then(|(_, _, pinned)| pinned.as_ref().map(Arc::clone)))
+        .flatten()
+    })
+  }
+
   /// Returns the execution context of the dispatcher `id` names, following
-  /// aliases: its tasks run on the dispatcher's executor, each an inhabitant
-  /// of the dispatcher until it ends, as a `MessageDispatcher` used as an
-  /// `ExecutionContext` runs them (`AbstractDispatcher.scala:142, 208-218`,
-  /// #1750). The default dispatcher's is the system's execution context, and
-  /// the calling-thread dispatcher's runs each task on the thread that hands
-  /// it over. A pinned dispatcher has none yet (#2685).
+  /// aliases (`AbstractDispatcher.scala:142, 208-218`). A pinned
+  /// dispatcher creates a fresh dedicated single-thread lazy executor per
+  /// lookup (`Dispatchers.scala:395-404`, #154).
   pub(crate) fn execution_context_of(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, String> {
     let terminal = self.lookup_dispatcher(id)?.id().to_string();
-    let default_terminal = self.lookup_dispatcher(DEFAULT_DISPATCHER_ID)?.id().to_string();
-    let is_default = terminal == default_terminal;
-    let (kind, existing_slot, default_fallback, builtin_throughput) = self.inner.with(|s| {
-      let kind = s.dispatchers.kind_of(terminal.as_str());
-      let existing_slot = s.pool_slots.get(terminal.as_str()).map(|(slot, _)| *slot);
-      let builtin_throughput = Self::builtin_default_throughput(terminal.as_str());
-      let default_fallback = s
-        .default_executor_factory
-        .as_ref()
-        .map(|(factory, throughput, _)| (Arc::clone(factory), builtin_throughput.unwrap_or(*throughput)));
-      (kind, existing_slot, default_fallback, builtin_throughput)
-    });
+    let is_default = terminal == self.lookup_dispatcher(DEFAULT_DISPATCHER_ID)?.id();
+    let (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, builtin_throughput) =
+      self.inner.with(|s| {
+        let kind = s.dispatchers.kind_of(terminal.as_str());
+        let existing_slot = s.pool_slots.get(terminal.as_str()).map(|(slot, _)| *slot);
+        let pinned_factory = Self::pinned_factory_in(s, terminal.as_str(), existing_slot.is_some(), kind);
+        let shutdown_timeout = s.dispatchers.shutdown_timeout_of(terminal.as_str());
+        let builtin_throughput = Self::builtin_default_throughput(terminal.as_str());
+        let default_fallback = s
+          .default_executor_factory
+          .as_ref()
+          .map(|(factory, throughput, _)| (Arc::clone(factory), builtin_throughput.unwrap_or(*throughput)));
+        (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, builtin_throughput)
+      });
     let builtin_factory = self.builtin_factory_for(terminal.as_str());
     let pool = self.manual.pool();
     let target = DefaultDispatcherPolicy::execution_context_target(
@@ -329,24 +341,27 @@ impl SharedTables {
       | ExecutionContextTarget::CallingThread => Ok(Arc::new(self.dispatcher_execution_context.on_calling_thread())),
       | ExecutionContextTarget::DefaultContext => Ok(self.execution_context()),
       | ExecutionContextTarget::ExistingSlot => {
-        let slot = existing_slot.expect("ExistingSlot implies an existing pool slot");
+        Ok(Arc::new(self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot"))))
+      },
+      | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
+        let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
+          (
+            builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"),
+            builtin_throughput.unwrap_or(Throughput::new(MANUAL_THROUGHPUT)),
+          )
+        } else {
+          default_fallback.expect("DefaultFallbackSlot implies a default factory")
+        };
+        let slot = self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput).0;
         Ok(Arc::new(self.dispatcher_execution_context.on_slot(slot)))
       },
-      | ExecutionContextTarget::BuiltinFallbackSlot => {
-        let factory = builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory");
-        let pool = pool.expect("BuiltinFallbackSlot implies a dispatcher pool");
-        let throughput = builtin_throughput.unwrap_or(Throughput::new(MANUAL_THROUGHPUT));
-        let slot = self.ensure_fallback_pool(pool, terminal, factory, throughput).0;
-        Ok(Arc::new(self.dispatcher_execution_context.on_slot(slot)))
-      },
-      | ExecutionContextTarget::DefaultFallbackSlot => {
-        let (factory, throughput) = default_fallback.expect("DefaultFallbackSlot implies a default factory");
-        let pool = pool.expect("DefaultFallbackSlot implies a dispatcher pool");
-        let slot = self.ensure_fallback_pool(pool, terminal, factory, throughput).0;
-        Ok(Arc::new(self.dispatcher_execution_context.on_slot(slot)))
-      },
-      | ExecutionContextTarget::PinnedUnsupported => {
-        Err(format!("Dispatcher [{id}] is pinned, which cannot run tasks as an execution context yet (#2685)"))
+      | ExecutionContextTarget::PinnedDedicated => {
+        let Some(factory) = pinned_factory else {
+          return Err(format!("Dispatcher [{id}] has no executor to run tasks on"));
+        };
+        let name = format!("{}-{terminal}", self.root.root().address().system());
+        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.scheduler_weak());
+        Ok(Arc::new(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
     }
@@ -755,19 +770,7 @@ impl SharedTables {
             | DispatcherLookup::Configured(terminal) => {
               let kind = s.dispatchers.kind_of(terminal);
               let pool = s.pool_slots.get(terminal).copied();
-              let pinned = s
-                .pinned_factories
-                .get(terminal)
-                .cloned()
-                .or_else(|| {
-                  (pool.is_none() && kind == Some(DispatcherKind::Pinned))
-                    .then(|| {
-                      s.default_executor_factory
-                        .as_ref()
-                        .and_then(|(_, _, pinned_factory)| pinned_factory.as_ref().map(Arc::clone))
-                    })
-                    .flatten()
-                })
+              let pinned = Self::pinned_factory_in(s, terminal, pool.is_some(), kind)
                 .map(|factory| (terminal.to_string(), factory));
               let builtin_throughput =
                 Self::inherits_default_executor(kind).then(|| Self::builtin_default_throughput(terminal)).flatten();

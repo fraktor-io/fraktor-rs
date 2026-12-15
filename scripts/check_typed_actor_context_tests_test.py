@@ -479,6 +479,96 @@ fn non_actor_test_kit_test() {
         self.assertIn("ActorContext::self_ref", stderr)
         self.assertIn("ActorContext::spawn", stderr)
 
+    def test_nested_inline_module_resolves_out_of_line_child(self) -> None:
+        cargo = (
+            '[package]\nname = "fraktor-testkit-typed"\nversion = "0.0.0"\nautotests = false\n\n'
+            '[[test]]\nname = "integration"\npath = "tests/integration.rs"\n'
+        )
+        root = self.make_workspace(
+            cargo_toml=cargo,
+            tests={
+                "integration.rs": "mod suite {\n  mod child;\n}\n",
+                "suite/child.rs": SAMPLE_REAL_TEST,
+            },
+        )
+        code, stdout, stderr = self.run_cli(root)
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("2/2 covered, 0 missing", stdout)
+
+        # Multi-level nested inline modules also resolve relative to the full inline path.
+        root_deep = self.make_workspace(
+            cargo_toml=cargo,
+            tests={
+                "integration.rs": "mod outer {\n  pub mod inner {\n    mod leaf;\n  }\n}\n",
+                "outer/inner/leaf.rs": SAMPLE_REAL_TEST,
+            },
+        )
+        code_deep, stdout_deep, stderr_deep = self.run_cli(root_deep)
+        self.assertEqual(code_deep, 0, stderr_deep)
+        self.assertIn("2/2 covered, 0 missing", stdout_deep)
+
+        # Negative control: a sibling file at tests/child.rs does not match `mod suite { mod child; }`.
+        root_wrong_dir = self.make_workspace(
+            cargo_toml=cargo,
+            tests={
+                "integration.rs": "mod suite {\n  mod child;\n}\n",
+                "child.rs": SAMPLE_REAL_TEST,
+            },
+        )
+        code_wrong, _stdout_wrong, stderr_wrong = self.run_cli(root_wrong_dir)
+        self.assertEqual(code_wrong, 1)
+        self.assertIn("ActorContext::self_ref", stderr_wrong)
+        self.assertIn("ActorContext::spawn", stderr_wrong)
+
+    def test_cfg_disabled_module_and_children_do_not_count(self) -> None:
+        cargo = (
+            '[package]\nname = "fraktor-testkit-typed"\nversion = "0.0.0"\nautotests = false\n\n'
+            '[[test]]\nname = "integration"\npath = "tests/integration.rs"\n'
+        )
+        disabled_cases = {
+            "out_of_line_cfg_any": {
+                "integration.rs": "#[cfg(any())]\nmod real_system_test;\n",
+                "real_system_test.rs": "mod child;\n",
+                "real_system_test/child.rs": SAMPLE_REAL_TEST,
+            },
+            "out_of_line_cfg_any_with_other_attr": {
+                "integration.rs": "#[allow(dead_code)]\n#[cfg( any ( ) )]\npub mod real_system_test;\n",
+                "real_system_test.rs": SAMPLE_REAL_TEST,
+            },
+            "inline_cfg_any_wrapping_out_of_line_child": {
+                "integration.rs": "#[cfg(any())]\nmod suite {\n  mod child;\n}\n",
+                "suite/child.rs": SAMPLE_REAL_TEST,
+            },
+            "inline_cfg_any_with_inline_test": {
+                "integration.rs": f"#[cfg(any())]\nmod disabled_inline {{\n{SAMPLE_REAL_TEST}}}\n",
+            },
+            "cfg_all_containing_any": {
+                "integration.rs": "#[cfg(all(unix, any()))]\nmod real_system_test;\n",
+                "real_system_test.rs": SAMPLE_REAL_TEST,
+            },
+        }
+        for name, files in disabled_cases.items():
+            with self.subTest(case=name):
+                root = self.make_workspace(cargo_toml=cargo, tests=files)
+                code, _stdout, stderr = self.run_cli(root)
+                self.assertEqual(code, 1)
+                self.assertIn("ActorContext::self_ref", stderr)
+                self.assertIn("ActorContext::spawn", stderr)
+
+        # Positive controls: non-disabled cfg attributes still include the module.
+        for attr in ("#[cfg(test)]", "#[cfg(not(any()))]"):
+            with self.subTest(enabled_attr=attr):
+                root = self.make_workspace(
+                    cargo_toml=cargo,
+                    tests={
+                        "integration.rs": f"{attr}\nmod real_system_test;\n",
+                        "real_system_test.rs": SAMPLE_REAL_TEST,
+                    },
+                )
+                code, stdout, stderr = self.run_cli(root)
+                self.assertEqual(code, 0, stderr)
+                self.assertIn("2/2 covered, 0 missing", stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

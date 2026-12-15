@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unit tests for conditional_exclusion validation and the 68 stream ledger entries (#2200)."""
+"""Unit tests for conditional_exclusion validation and stream/remote ledger entries (#2200, #439)."""
 
 from __future__ import annotations
 
@@ -205,6 +205,126 @@ class StreamLedgerRegistrationTest(unittest.TestCase):
         for tls_id in TLS_REMAINING_IDS:
             self.assertIn(tls_id, by_id, f"missing TLS node {tls_id}")
             self.assertIsNone(by_id[tls_id].get("conditional_exclusion"), f"TLS node must not be excluded: {tls_id}")
+
+
+REMOTE_MODULES = ("remote", "remote-tests")
+EXPECTED_REMOTE_BUNDLES = {
+    "remote-java-serialization": 2,
+    "remote-scalapb": 1,
+    "remote-flight-recorder": 2,
+    "remote-direct-memory": 1,
+    "remote-instrumentation": 1,
+}
+DEFERRED_AERON_IDS = (
+    "remote/src/test/scala/org/apache/pekko/remote/artery/aeron/AeronSinkSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/aeron/AeronStreamConcistencySpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/aeron/AeronStreamLatencySpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/aeron/AeronStreamMaxThroughputSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/aeron/AeronStreamMultiNodeSpec.scala",
+)
+DEFERRED_CLASSIC_IDS = (
+    "remote/src/test/java/org/apache/pekko/remote/transport/ThrottlerTransportAdapterTest.java",
+    "remote/src/test/scala/org/apache/pekko/remote/AckedDeliverySpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/EndpointRegistrySpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/ActorsLeakSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemoteDeathWatchSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemoteDeploymentAllowListSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemoteInitErrorSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemoteSettingsSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemoteWatcherSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/RemotingSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/UntrustedSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/GenericTransportSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/PekkoProtocolSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/PekkoProtocolStressTest.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/SwitchableLoggedBehaviorSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/SystemMessageDeliveryStressTest.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/TestTransportSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/ThrottleModeSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/classic/transport/ThrottlerTransportAdapterSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/transport/NettyTransportSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/transport/ThrottlerHandleSpec.scala",
+    "remote/src/test/scala/org/apache/pekko/remote/transport/netty/NettySSLSupportSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/classic/RemoteGatePiercingSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/classic/RemoteNodeRestartGateSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/classic/RemoteNodeShutdownAndComesBackSpec.scala",
+    "remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/classic/Ticket15109Spec.scala",
+    "remote-tests/src/test/scala/org/apache/pekko/remote/classic/RemotingFailedToBindSpec.scala",
+)
+
+
+class RemoteLedgerRegistrationTest(unittest.TestCase):
+    """Verify the 7 approved remote conditional exclusions and 32 deferred Aeron/Classic nodes (#439)."""
+
+    def test_real_ledger_has_exact_7_remote_conditional_exclusions_and_32_deferred_nodes(self) -> None:
+        nodes = rollup.load_nodes(str(LEDGER_PATH))
+        remote_nodes = [n for n in nodes if n["pekko"]["module"] in REMOTE_MODULES]
+        by_id = {n["id"]: n for n in remote_nodes}
+        ce_nodes = [n for n in remote_nodes if n.get("conditional_exclusion") is not None]
+
+        counts = collections.Counter(n["conditional_exclusion"]["bundle"] for n in ce_nodes)
+        self.assertEqual(len(ce_nodes), 7)
+        self.assertEqual(dict(counts), EXPECTED_REMOTE_BUNDLES)
+
+        ce_ids = {n["id"] for n in ce_nodes}
+        for node in ce_nodes:
+            ce = node["conditional_exclusion"]
+            self.assertEqual(ce.get("approved_at"), "2026-12-10", node["id"])
+            self.assertEqual(ce.get("approved_by"), "owner (案 1A)", node["id"])
+            self.assertIn("オーナー承認）", ce.get("decision", ""), node["id"])
+            self.assertEqual(ce.get("inquiry_doc"), "docs/design/remote-inventory-v2.0.0.md", node["id"])
+            self.assertEqual(conditional_exclusion_problems(node, REPO_ROOT), [], node["id"])
+
+            reason = (node.get("triage") or {}).get("reason") or ""
+            self.assertIn("条件付き除外登録", reason, node["id"])
+            self.assertIn("docs/design/remote-inventory-v2.0.0.md §5", reason, node["id"])
+
+            for alt in ce["alternatives"]:
+                self.assertIn("#", alt.get("target", ""), node["id"])
+
+            all_fulfilled = all(alt.get("fulfilled") is True for alt in ce["alternatives"])
+            if not all_fulfilled:
+                self.assertNotIn(node.get("status"), ("green", "do_not_port", "not_built"), node["id"])
+                self.assertFalse(rollup.is_done(node, REPO_ROOT), node["id"])
+                for premature in ("green", "do_not_port"):
+                    mutated = copy.deepcopy(node)
+                    mutated["status"] = premature
+                    self.assertTrue(conditional_exclusion_problems(mutated, REPO_ROOT), (node["id"], premature))
+                    self.assertFalse(rollup.is_done(mutated, REPO_ROOT), (node["id"], premature))
+
+        self.assertEqual(len(DEFERRED_AERON_IDS), 5)
+        self.assertEqual(len(DEFERRED_CLASSIC_IDS), 27)
+        deferred_ids = set(DEFERRED_AERON_IDS) | set(DEFERRED_CLASSIC_IDS)
+        self.assertTrue(ce_ids.isdisjoint(deferred_ids))
+
+        for aeron_id in DEFERRED_AERON_IDS:
+            node = by_id[aeron_id]
+            self.assertEqual(node.get("status"), "unported", aeron_id)
+            self.assertIsNone(node.get("conditional_exclusion"), aeron_id)
+            reason = (node.get("triage") or {}).get("reason") or ""
+            self.assertIn("後回し登録", reason, aeron_id)
+            self.assertIn("Artery Aeron", reason, aeron_id)
+
+        for classic_id in DEFERRED_CLASSIC_IDS:
+            node = by_id[classic_id]
+            self.assertEqual(node.get("status"), "unported", classic_id)
+            self.assertIsNone(node.get("conditional_exclusion"), classic_id)
+            reason = (node.get("triage") or {}).get("reason") or ""
+            self.assertIn("後回し登録", reason, classic_id)
+            self.assertIn("Classic Remoting / Netty", reason, classic_id)
+
+        active_targets = [
+            n
+            for n in remote_nodes
+            if n["id"] not in ce_ids
+            and n["id"] not in deferred_ids
+            and n.get("status") != "do_not_port"
+        ]
+        self.assertEqual(len(active_targets), 118)
+        for node in active_targets:
+            self.assertIsNone(node.get("conditional_exclusion"), node["id"])
+            reason = (node.get("triage") or {}).get("reason") or ""
+            self.assertNotIn("後回し登録", reason, node["id"])
 
 
 if __name__ == "__main__":

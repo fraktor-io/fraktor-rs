@@ -142,7 +142,7 @@ impl DefaultDispatcherPolicy {
       return ExecutionContextTarget::ExistingSlot;
     }
     if matches!(kind, Some(DispatcherKindTag::Pinned)) {
-      return ExecutionContextTarget::PinnedUnsupported;
+      return ExecutionContextTarget::PinnedDedicated;
     }
     let inherits = !matches!(kind, Some(DispatcherKindTag::Manual));
     if inherits && has_pool {

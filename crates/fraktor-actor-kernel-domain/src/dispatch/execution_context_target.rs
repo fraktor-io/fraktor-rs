@@ -30,8 +30,9 @@ pub enum ExecutionContextTarget {
   BuiltinFallbackSlot,
   /// Lazily create and cache a pool slot from the default executor factory.
   DefaultFallbackSlot,
-  /// Pinned dispatchers cannot run tasks as an execution context yet (#2685).
-  PinnedUnsupported,
+  /// Create a fresh dedicated single-thread lazy executor for each lookup
+  /// (`PinnedDispatcherConfigurator.dispatcher()`, `Dispatchers.scala:395-404`).
+  PinnedDedicated,
   /// No executor is available for this dispatcher.
   NoExecutor,
 }
