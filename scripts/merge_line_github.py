@@ -262,7 +262,7 @@ def review_start(r: dict, commit: dict, contexts: list[dict]) -> str:
     """Approximate the push with the first suite, bounded by the latest force push and ready event."""
     suites = [(c.get("checkSuite") or {}).get("createdAt") for c in contexts]
     pushed = min((at for at in suites if at), default=commit.get("committedDate") or r["createdAt"])
-    ready = max((e["createdAt"] for e in r["ready"]["nodes"]), default=r["createdAt"])
+    ready = ready_since(r["ready"]["nodes"]) or r["createdAt"]
     force_push = max((e["createdAt"] for e in r["lastForcePush"]["nodes"]), default="")
     return max(pushed, ready, force_push)
 
@@ -277,7 +277,12 @@ def latest_check(contexts: list[dict], name: str, app: str) -> dict | None:
 
 def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
     check = latest_check(contexts, "CodeRabbit", "coderabbitai")
-    if check and check["status"] != "COMPLETED":
+    statuses = [
+        c for c in contexts
+        if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
+    ]
+    status = max(statuses, key=_age, default=None)
+    if (check and check["status"] != "COMPLETED") or (status and status["state"] == "PENDING"):
         return PENDING
     if any(
         (review.get("author") or {}).get("login") == "coderabbitai"
@@ -291,15 +296,8 @@ def coderabbit_state(r: dict, contexts: list[dict]) -> str | None:
             return SUCCESS
         message = check.get("title")
     else:
-        statuses = [
-            c for c in contexts
-            if c.get("context") == "CodeRabbit" and (c.get("creator") or {}).get("login") == "coderabbitai"
-        ]
-        status = max(statuses, key=_age, default=None)
         if not status:
             return None
-        if status["state"] == "PENDING":
-            return PENDING
         if status["state"] == "SUCCESS":
             return SUCCESS
         message = status.get("description")

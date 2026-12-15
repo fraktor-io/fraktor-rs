@@ -490,7 +490,11 @@ class HeadReview(unittest.TestCase):
         commit = node["commits"]["nodes"][0]["commit"]
         commit["committedDate"] = "2026-12-15T11:07:27Z"
         suite = "2026-12-15T11:16:56Z" if ready else "2026-12-15T16:00:00Z"
-        commit["statusCheckRollup"]["contexts"]["nodes"][0]["checkSuite"] = {"createdAt": suite}
+        contexts = commit["statusCheckRollup"]["contexts"]["nodes"]
+        if ready:
+            contexts.append(run_check(name="Draft checks"))
+            commit["statusCheckRollup"]["contexts"]["totalCount"] += 1
+        contexts[-1 if ready else 0]["checkSuite"] = {"createdAt": suite}
         now = dt.datetime.fromisoformat(f"2026-12-15T{at}+00:00")
         return decide([io.to_pull(node, REQUIRED, now)])
 
@@ -512,7 +516,9 @@ class HeadReview(unittest.TestCase):
         self.assertTrue(self.decision(at="16:15:00").actions)
 
     def test_draft_time_does_not_consume_review_grace(self):
-        self.assertFalse(self.decision(ready=["2026-12-15T16:02:46Z"]).actions)
+        result = self.decision(ready=["2026-12-15T16:02:46Z"])
+        self.assertFalse(result.actions)
+        self.assertIn("waiting for CodeRabbit on this head (since 2026-12-15T16:02:46Z)", result.waits[0])
 
     def check(self, name="CodeRabbit", status="IN_PROGRESS", conclusion=None):
         app = "cursor" if name == "Cursor Bugbot" else "coderabbitai"
@@ -546,6 +552,14 @@ class HeadReview(unittest.TestCase):
 
     def test_absent_bugbot_does_not_block(self):
         self.assertTrue(self.decision(checks=[self.check(status="COMPLETED", conclusion="SUCCESS")]).actions)
+
+    def test_pending_status_rerun_overrides_a_review_on_the_same_commit(self):
+        status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
+        reviews = [("coderabbitai", pr(1).head)]
+        pending = dict(status, state="PENDING", createdAt="2026-12-15T16:12:00Z")
+        done = dict(status, state="SUCCESS", createdAt="2026-12-15T16:36:00Z")
+        self.assertFalse(self.decision(at="16:35:00", checks=[pending], reviews=reviews).actions)
+        self.assertTrue(self.decision(at="16:37:00", checks=[done, pending], reviews=reviews).actions)
 
     def test_pending_and_failed_statuses_are_not_absent_after_grace(self):
         status = {"__typename": "StatusContext", "context": "CodeRabbit", "creator": {"login": "coderabbitai"}}
