@@ -658,7 +658,6 @@ fn assert_supervision_step(obs: &SupervisionObservation<'_>, step: &SupervisionS
   let watched_terminated = terminated.as_ref().is_some_and(|notice| notice.target() == obs.parent);
   let existence_confirmed = terminated.as_ref().is_some_and(Terminated::existence_confirmed);
   let address_terminated = terminated.as_ref().is_some_and(Terminated::address_terminated);
-  let system_terminated = obs.system.is_terminated() && obs.system.when_terminated().is_completed();
   if let Some(watcher) = obs.watcher {
     assert!(!obs.system.is_actor_terminated(watcher), "{input}: watcher stopped under Stop strategy");
   }
@@ -669,7 +668,12 @@ fn assert_supervision_step(obs: &SupervisionObservation<'_>, step: &SupervisionS
   assert_eq!(existence_confirmed, step.existence_confirmed, "{input}: existence_confirmed");
   assert_eq!(address_terminated, step.address_terminated, "{input}: address_terminated");
   assert_eq!(user_stopping, step.user_stopping, "{input}: /user stops");
-  assert_eq!(system_terminated, step.system_terminated, "{input}: system terminated");
+  assert_eq!(obs.system.is_terminated(), step.system_terminated, "{input}: system terminated");
+  assert_eq!(
+    obs.system.when_terminated().is_completed(),
+    step.system_terminated,
+    "{input}: system when_terminated completed"
+  );
 }
 
 fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
