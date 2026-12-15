@@ -30,6 +30,9 @@ def _check_top_level(config: dict[str, Any]) -> list[str]:
     extends = config.get("extends")
     if not isinstance(extends, list) or "helpers:pinGitHubActionDigests" not in extends:
         errors.append("extends must include 'helpers:pinGitHubActionDigests'")
+    # config:recommended makes dependency updates fix(deps), overriding a top-level semanticCommitType.
+    if not isinstance(extends, list) or ":semanticCommitTypeAll(chore)" not in extends:
+        errors.append("extends must include ':semanticCommitTypeAll(chore)' so every update is chore(deps)")
     if config.get("timezone") != "Asia/Tokyo":
         errors.append("timezone must be 'Asia/Tokyo'")
     schedule = config.get("schedule")
@@ -50,6 +53,31 @@ def _check_top_level(config: dict[str, Any]) -> list[str]:
     if not isinstance(min_age, str) or not RELEASE_AGE_RE.match(min_age):
         errors.append("minimumReleaseAge must be configured in days (e.g. '7 days')")
     return errors
+
+
+def _rule_applies(rule: dict[str, Any], manager: str, package: str) -> bool:
+    managers = rule.get("matchManagers")
+    if managers is not None and manager not in managers:
+        return False
+    names = rule.get("matchPackageNames")
+    if names is None:
+        return True
+    for name in names:
+        if name.startswith("/") and name.endswith("/") and len(name) > 1:
+            if re.search(name[1:-1], package):
+                return True
+        elif name == package:
+            return True
+    return False
+
+
+def effective_setting(rules: list[dict[str, Any]], manager: str, package: str, key: str) -> Any:
+    """The value of `key` after every rule matching the package applies in order, later rules winning."""
+    value = None
+    for rule in rules:
+        if key in rule and _rule_applies(rule, manager, package):
+            value = rule[key]
+    return value
 
 
 def _matches_quint(rule: dict[str, Any]) -> bool:
@@ -95,6 +123,13 @@ def _check_package_rules(config: dict[str, Any]) -> list[str]:
     ]
     if not cargo_internal:
         errors.append("internal /^fraktor-/ workspace crates must be disabled for cargo")
+
+    if effective_setting(dict_rules, "npm", "@informalsystems/quint", "enabled") is not False:
+        errors.append("a later packageRule re-enables @informalsystems/quint")
+    if effective_setting(dict_rules, "cargo", "fraktor-actor", "enabled") is not False:
+        errors.append("a later packageRule re-enables internal /^fraktor-/ workspace crates")
+    if effective_setting(dict_rules, "github-actions", "actions/checkout", "automerge") is True:
+        errors.append("a later packageRule turns on github-actions automerge")
 
     for manager in ("cargo", "npm", "pip_requirements"):
         grouped = any(
@@ -164,7 +199,7 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
         return {
             "$schema": EXPECTED_SCHEMA,
             "enabled": True,
-            "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+            "extends": ["config:recommended", ":semanticCommitTypeAll(chore)", "helpers:pinGitHubActionDigests"],
             "timezone": "Asia/Tokyo",
             "schedule": ["before 6am on Monday"],
             "semanticCommits": "enabled",
@@ -237,6 +272,33 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             errors = validate_renovate_config(cfg, Path(tmp))
         self.assertTrue(any("github-actions" in err and "automerge" in err for err in errors), errors)
+
+    def test_rejects_missing_semantic_commit_type_all_chore(self) -> None:
+        cfg = copy.deepcopy(self._valid_config())
+        cfg["extends"].remove(":semanticCommitTypeAll(chore)")
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = validate_renovate_config(cfg, Path(tmp))
+        self.assertTrue(any("semanticCommitTypeAll" in err for err in errors), errors)
+
+    def test_rejects_a_later_rule_overriding_a_hold(self) -> None:
+        overrides = {
+            "@informalsystems/quint": {"matchPackageNames": ["@informalsystems/quint"], "enabled": True},
+            "/^fraktor-/": {"matchManagers": ["cargo"], "matchPackageNames": ["fraktor-actor"], "enabled": True},
+            "github-actions automerge": {"matchManagers": ["github-actions", "npm"], "automerge": True},
+        }
+        for expected, override in overrides.items():
+            with self.subTest(override=expected):
+                cfg = copy.deepcopy(self._valid_config())
+                cfg["packageRules"].append(override)
+                with tempfile.TemporaryDirectory() as tmp:
+                    errors = validate_renovate_config(cfg, Path(tmp))
+                self.assertTrue(any("later packageRule" in err for err in errors), errors)
+
+    def test_an_earlier_rule_does_not_override_a_hold(self) -> None:
+        cfg = copy.deepcopy(self._valid_config())
+        cfg["packageRules"].insert(0, {"matchPackageNames": ["@informalsystems/quint"], "enabled": True})
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(validate_renovate_config(cfg, Path(tmp)), [])
 
     def test_rejects_missing_minimum_release_age(self) -> None:
         cfg = copy.deepcopy(self._valid_config())

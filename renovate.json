@@ -3,6 +3,7 @@
   "enabled": true,
   "extends": [
     "config:recommended",
+    ":semanticCommitTypeAll(chore)",
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Asia/Tokyo",
