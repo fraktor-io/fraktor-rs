@@ -92,10 +92,7 @@ FIXTURE = stream_fixture(
         Mutant(
             name="lost_timer_cancel_wake",
             edits=(
-                (
-                    "val cancelWake = cancelWakePending",
-                    "val cancelWake = cancelWakePending and not(res.timerFired)",
-                ),
+                ("val cancelWake = cancelWakePending", "val cancelWake = cancelWakePending and not(res.timerFired)"),
                 (
                     ".then(deliverAsyncWake).expect(not(wakeScheduled) and asyncPending == 1 "
                     "and currentLimit == 0 and resumePending)",
@@ -107,10 +104,7 @@ FIXTURE = stream_fixture(
         Mutant(
             name="dropped_cancel",
             edits=(
-                (
-                    "val cancelWake = cancelWakePending",
-                    "val cancelWake = false",
-                ),
+                ("val cancelWake = cancelWakePending", "val cancelWake = false"),
                 (
                     ".then(deliverAsyncWake).expect(currentLimit == 0 and resumePending and postStopCount == 0)\n"
                     "    .then(handleResume)",
