@@ -25,7 +25,6 @@ USES_LINE_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 JOB_HEADER_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 SHA256_VERIFY_CMD_RE = re.compile(
     r"(?:crates-io\.py\s+verify-crates\b"
-    r"|release-gate\.py[^\n;&|]*--verify-sha256\b"
     r"|\bsha256sum\b[^\n;&|]*(?:-c|--check)\b"
     r"|\bshasum\b[^\n;&|]*(?:-a\s*256|--algorithm(?:=|\s+)256)[^\n;&|]*(?:-c|--check)\b)",
     re.IGNORECASE,
@@ -647,7 +646,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 """
 
-    VALID_RELEASE = """\
+    VALID_PUBLISH_STEPS = (
+        "      - run: python3 .github/crates-io.py verify-crates"
+        " --manifest release-manifest.json --crates-dir crates\n"
+        "      - run: python3 .github/crates-io.py publish-loop"
+        ' --manifest release-manifest.json --sha "$SHA" --crates-dir crates --lockfile Cargo.lock'
+    )
+
+    VALID_RELEASE = f"""\
 name: Release
 jobs:
   package:
@@ -663,12 +669,12 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-      - run: python3 .github/release-gate.py --verify-sha256 --no-verify
+{VALID_PUBLISH_STEPS}
   confirm:
     needs: [publish]
     runs-on: ubuntu-latest
     steps:
-      - run: python3 .github/release-gate.py --confirm
+      - run: python3 .github/crates-io.py confirm --crate fraktor-actor --version 0.1.0 --sha256 deadbeef
   github-release:
     needs: [confirm]
     runs-on: ubuntu-latest
@@ -692,8 +698,23 @@ jobs:
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace("contents: read", "contents: read\n      id-token: write"),
             ),
-            ("missing_no_verify", self.VALID_BUMP, self.VALID_RELEASE.replace(" --no-verify", "")),
-            ("missing_sha256", self.VALID_BUMP, self.VALID_RELEASE.replace("--verify-sha256 ", "")),
+            (
+                "missing_no_verify",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    self.VALID_PUBLISH_STEPS,
+                    "      - run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json\n"
+                    "      - run: cargo publish --locked",
+                ),
+            ),
+            (
+                "missing_sha256",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    self.VALID_PUBLISH_STEPS,
+                    '      - run: python3 .github/crates-io.py publish-loop --manifest release-manifest.json --sha "$SHA"',
+                ),
+            ),
             (
                 "missing_confirm_dep",
                 self.VALID_BUMP,
@@ -733,47 +754,42 @@ jobs:
                 "sha256_after_publish_steps",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
-                    "      - run: python3 .github/crates-io.py publish --no-verify\n"
-                    "      - run: python3 .github/release-gate.py --verify-sha256",
+                    self.VALID_PUBLISH_STEPS,
+                    "      - run: cargo publish --no-verify\n      - run: sha256sum -c manifest.sha256",
                 ),
             ),
             (
                 "sha256_after_publish_multiline_run",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
-                    "      - run: |\n"
-                    "          python3 .github/crates-io.py publish --no-verify\n"
-                    "          sha256sum -c manifest.sha256",
+                    self.VALID_PUBLISH_STEPS,
+                    "      - run: |\n          cargo publish --no-verify\n          sha256sum -c manifest.sha256",
                 ),
             ),
             (
                 "sha256_only_in_comment_and_step_name",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    self.VALID_PUBLISH_STEPS,
                     "      - name: Verify sha256 manifest\n"
                     "        run: |\n"
                     "          # sha256sum -c manifest.sha256\n"
-                    "          python3 .github/crates-io.py publish --no-verify",
+                    "          cargo publish --no-verify",
                 ),
             ),
             (
                 "no_verify_only_in_comment",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
-                    "      - run: |\n"
-                    "          python3 .github/release-gate.py --verify-sha256\n"
-                    "          # python3 .github/crates-io.py publish --no-verify",
+                    self.VALID_PUBLISH_STEPS,
+                    "      - run: |\n          sha256sum -c manifest.sha256\n          # cargo publish --no-verify",
                 ),
             ),
             (
                 "publish_loop_before_verify_crates",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    self.VALID_PUBLISH_STEPS,
                     "      - run: python3 .github/crates-io.py publish-loop --manifest release-manifest.json\n"
                     "      - run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json",
                 ),
@@ -782,8 +798,14 @@ jobs:
                 "echo_sha256_not_verification_command",
                 self.VALID_BUMP,
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
-                    "      - run: echo sha256\n      - run: python3 .github/crates-io.py publish --no-verify",
+                    self.VALID_PUBLISH_STEPS, "      - run: echo sha256\n      - run: cargo publish --no-verify"
+                ),
+            ),
+            (
+                "unsupported_release_gate_verify_sha256",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    self.VALID_PUBLISH_STEPS, "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify"
                 ),
             ),
             (
@@ -812,11 +834,11 @@ jobs:
             (
                 "block_list_needs_and_ordered_steps",
                 self.VALID_RELEASE.replace("needs: [confirm]", "needs:\n      - publish\n      - confirm").replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    self.VALID_PUBLISH_STEPS,
                     "      - name: Verify digest\n"
-                    "        run: python3 .github/release-gate.py --verify-sha256\n"
+                    "        run: sha256sum -c manifest.sha256\n"
                     "      - name: Publish\n"
-                    "        run: python3 .github/crates-io.py publish --no-verify",
+                    "        run: cargo publish --no-verify",
                 ),
             ),
             (
@@ -828,15 +850,15 @@ jobs:
             (
                 "crates_io_verify_crates_before_publish_loop",
                 self.VALID_RELEASE.replace(
-                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    self.VALID_PUBLISH_STEPS,
                     "      - name: Verify sealed archives\n"
                     "        run: |\n"
                     "          set -euo pipefail\n"
-                    "          python3 .github/crates-io.py verify-crates --manifest release-manifest.json\n"
+                    "          python3 .github/crates-io.py verify-crates --manifest release-manifest.json --crates-dir crates\n"
                     "      - name: Publish via crates-io.py\n"
                     "        run: |\n"
                     "          set -euo pipefail\n"
-                    "          python3 .github/crates-io.py publish-loop --manifest release-manifest.json",
+                    '          python3 .github/crates-io.py publish-loop --manifest release-manifest.json --sha "$SHA"',
                 ),
             ),
         ]
