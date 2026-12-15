@@ -129,7 +129,8 @@ struct Metrics {
   ran_events: AtomicUsize,
   aborted: AtomicBool,
   post_stop: AtomicUsize,
-  cancelled: AtomicBool,
+  cancel_callbacks: AtomicUsize,
+  cancel_events: AtomicUsize,
   clock_nanos: AtomicU64,
 }
 impl Clock for Metrics {
@@ -151,7 +152,7 @@ impl OutHandler for TestOut {
   }
   fn on_downstream_finish(&mut self, _: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
     self.1.ran_events.fetch_add(1, SeqCst);
-    self.1.cancelled.store(true, SeqCst);
+    self.1.cancel_events.fetch_add(1, SeqCst);
     Ok(())
   }
 }
@@ -253,6 +254,7 @@ fn wire_graph(
   let sig = sink.async_callback(move |cx, req: Option<i64>| {
     m_sig.boundary_signals.fetch_add(1, SeqCst);
     if req.is_none() {
+      m_sig.cancel_callbacks.fetch_add(1, SeqCst);
       // The single connection reuses a queued pull or push for cancellation.
       m_sig.queued_events.fetch_max(m_sig.ran_events.load(SeqCst) + 1, SeqCst);
       cx.cancel(IN0, None);
@@ -634,6 +636,55 @@ impl GraphStage for TimedClosed {
 }
 
 #[test]
+fn cancellation_waits_for_earlier_source_work() {
+  for earlier in [0, 1] {
+    let mailbox = StepExecutor::default();
+    let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
+    let mut sys = ActorSystem::with_setup("CancelOrder", Arc::new(ChannelBoundary::new()), setup);
+    let m = Arc::new(Metrics::default());
+    let bnd = ActorOutputBoundary::new();
+    let (gi, cb, sub, _rx) = wire_graph(&bnd, None, None, &m);
+    let shell = GraphInterpreterShell::with_interpreter(0, "cancel", gi.with_chase_limit(0));
+    let actor = ActorGraphInterpreter::new(STEPPED, SYNC_LIMIT, shell);
+    let backlog = Backlog::default();
+    let slot = Mutex::new(Some(Observed(actor, backlog.clone())));
+    let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
+    let driver = sys.actor_of(props);
+    sys.run_until_idle();
+    while mailbox.step() {
+      sys.run_until_idle();
+    }
+    for _ in 0..2 {
+      sub.request(1);
+      while mailbox.step() {
+        sys.run_until_idle();
+      }
+    }
+    for _ in 0..=earlier {
+      cb.invoke(Some(42));
+    }
+    let step = || {
+      assert!(mailbox.step());
+      let (_, limit, resume) = *backlog.lock().unwrap();
+      let sources = m.async_ran.load(SeqCst);
+      let pending = m.queued_events.load(SeqCst) - m.ran_events.load(SeqCst);
+      let cancels = (m.cancel_callbacks.load(SeqCst), m.cancel_events.load(SeqCst));
+      (sources, pending, limit, resume, cancels, m.post_stop.load(SeqCst))
+    };
+    assert_eq!(step(), (1, 1, 0, true, (0, 0), 0));
+    sub.cancel();
+    if earlier == 1 {
+      assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "source callback and queued pull");
+      assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "cancel wake without budget");
+    }
+    assert_eq!(step(), (1 + earlier, 0, 0, false, (1, 1), 1), "cancel callback and event");
+    assert_eq!(m.delivered.load(SeqCst), 1);
+    assert!(driver.is_terminated());
+  }
+}
+
+#[test]
 fn actor_graph_interpreter_driver_rejects_stale_cancelled_pull_mutant() {
   let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_stale_cancelled_pull_traces.json"));
   let mut h = Harness::new();
@@ -777,7 +828,7 @@ fn runtime_driver_progresses_automatically_without_tick() {
   sub.cancel();
   drop((sub, bnd));
   wait_until(|| aref.is_terminated(), "cancel terminate");
-  assert!(m.cancelled.load(SeqCst) && weak.upgrade().is_none());
+  assert!(m.cancel_events.load(SeqCst) == 1 && weak.upgrade().is_none());
 
   for (name, via_sup) in [("RuntimeMatAbort", false), ("RuntimeSupAbort", true)] {
     let (_sys, sup, mat, m, aref, _, sub, rx, _bnd) = spawn(name, 16, None);
@@ -992,7 +1043,7 @@ fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
   let gi = after_delay_graph(&m);
   let aref =
     StreamMaterializer::defaults().with_supervisor(&sup).materialize_interpreter(gi, None).expect("materialize");
-  wait_until(|| m.cancelled.load(SeqCst), "the AfterDelay cancellation must reach upstream once its delay elapsed");
+  wait_until(|| m.cancel_events.load(SeqCst) == 1, "the delayed cancellation must reach upstream once");
   wait_until(|| aref.is_terminated(), "the stream completes after the deferred cancellation");
 }
 
