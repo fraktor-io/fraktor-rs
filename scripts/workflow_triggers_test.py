@@ -41,6 +41,11 @@ and that were created before it (#1815). It leaves alone a run whose branch
 exists, a later run, a run of another event and a finished run, cancels
 nothing when the branches cannot be read, and reads each branch again before
 cancelling.
+
+A Docs CI merge group verifies its parents, diffs its head against
+`merge_group.base_sha`, runs the docs checks that diff selects, and Docs CI
+Gate judges their results (#637). The gate before #637, which judged only a
+fingerprint precondition, is replayed as the negative control.
 """
 
 from __future__ import annotations
@@ -322,7 +327,12 @@ def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
 
 # The job of each required workflow that checks the merge group's checkout and
 # base before its checks run on the group's tree (#576).
-PARENTS_CHECKED_JOBS = (("ci.yml", "check"), ("quint-verify.yml", "changes"), ("lean-verify.yml", "changes"))
+PARENTS_CHECKED_JOBS = (
+    ("ci.yml", "check"),
+    ("quint-verify.yml", "changes"),
+    ("lean-verify.yml", "changes"),
+    ("docs-ci.yml", "detect-doc-changes"),
+)
 
 
 def parents_step_script(workflow: str, job_id: str) -> str:
@@ -422,6 +432,145 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
     def test_a_gate_under_another_name_is_caught(self):
         self.workflows["lean-verify.yml"]["jobs"]["gate"]["name"] = "Renamed Gate"
         self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate does not produce it"])
+
+
+# The docs-ci jobs that run the checks a change selects, and the outputs of
+# detect-doc-changes that select them (#637).
+DOCS_CI_CHECKS = {
+    "docs-hygiene": "run_docs_hygiene",
+    "website-check": "run-website",
+    "doc-semantic-verify": "run-semantic-verify",
+}
+DOCS_CI_GATE_ENV = {
+    "DETECT_RESULT": "success",
+    "RUN_HYGIENE": "true",
+    "HYGIENE_RESULT": "success",
+    "RUN_WEBSITE": "false",
+    "WEBSITE_RESULT": "skipped",
+    "RUN_SEMANTIC_VERIFY": "false",
+    "SEMANTIC_RESULT": "skipped",
+}
+# The merge_group branch of Docs CI Gate before #637, which judged only the
+# fingerprint precondition and ran no docs check.
+DOCS_CI_GATE_BEFORE_637 = r"""if [[ "$EVENT" == merge_group ]]; then
+  if [[ "$PRECONDITION_RESULT" != success ]]; then
+    exit 1
+  fi
+  exit 0
+fi
+exit 1"""
+
+
+def docs_ci_skipped_in_merge_group(workflow: dict) -> list[str]:
+    """docs-ci jobs a merge group skips although its change selects every docs check."""
+    outputs = {output: "true" for output in DOCS_CI_CHECKS.values()}
+    ctx = {**MERGE_GROUP, "needs": {"detect-doc-changes": {"result": "success", "outputs": outputs}}}
+    skipped = []
+    for job_id in ("detect-doc-changes", *DOCS_CI_CHECKS, "gate"):
+        condition = workflow["jobs"][job_id].get("if")
+        text = str(condition)
+        for call, value in STATUS_FUNCTIONS:
+            text = text.replace(call, value)
+        if condition is not None and not evaluate(text, ctx):
+            skipped.append(job_id)
+    return skipped
+
+
+def docs_ci_gate_passes(script: str, event: str, **env: str) -> bool:
+    full_env = {**os.environ, **DOCS_CI_GATE_ENV, "EVENT": event, **env}
+    return subprocess.run(["bash", "-e", "-c", script], env=full_env, capture_output=True).returncode == 0
+
+
+class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
+    def setUp(self):
+        self.workflow = load("docs-ci.yml")
+        self.gate = next(step["run"] for step in self.workflow["jobs"]["gate"]["steps"])
+
+    def test_a_merge_group_runs_every_docs_check_its_change_selects(self):
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), [])
+
+    def test_each_check_runs_only_when_its_output_selects_it(self):
+        for job_id, output in DOCS_CI_CHECKS.items():
+            with self.subTest(job=job_id):
+                condition = self.workflow["jobs"][job_id]["if"].replace("!cancelled()", "true")
+                ctx = {
+                    **MERGE_GROUP,
+                    "needs": {"detect-doc-changes": {"result": "success", "outputs": {output: "false"}}},
+                }
+                self.assertFalse(evaluate(condition, ctx))
+
+    def test_skipping_a_check_on_merge_group_is_caught(self):
+        job = self.workflow["jobs"]["website-check"]
+        job["if"] = "${{ github.event_name != 'merge_group' && " + job["if"].removeprefix("${{ ")
+        self.assertEqual(docs_ci_skipped_in_merge_group(self.workflow), ["website-check"])
+
+    def test_the_gate_judges_a_merge_group_on_its_docs_checks(self):
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group"))
+        self.assertTrue(docs_ci_gate_passes(self.gate, "merge_group", RUN_HYGIENE="false", HYGIENE_RESULT="skipped"))
+        for env in (
+            {"HYGIENE_RESULT": "failure"},
+            {"HYGIENE_RESULT": "skipped"},
+            {"DETECT_RESULT": "failure"},
+            {"RUN_WEBSITE": "true"},
+            {"RUN_SEMANTIC_VERIFY": ""},
+        ):
+            with self.subTest(env=env):
+                self.assertFalse(docs_ci_gate_passes(self.gate, "merge_group", **env))
+
+    def test_the_gate_before_passed_a_merge_group_whose_docs_check_failed(self):
+        self.assertTrue(
+            docs_ci_gate_passes(
+                DOCS_CI_GATE_BEFORE_637, "merge_group", PRECONDITION_RESULT="success", HYGIENE_RESULT="failure"
+            )
+        )
+
+    def test_detection_diffs_the_merge_group_against_its_base(self):
+        step = next(
+            step
+            for step in self.workflow["jobs"]["detect-doc-changes"]["steps"]
+            if step.get("name") == "Detect docs CI target changes"
+        )
+        self.assertEqual(step["env"]["MERGE_GROUP_BASE"], "${{ github.event.merge_group.base_sha }}")
+        location = subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True)
+        clean_env = {name: value for name, value in os.environ.items() if name not in location.stdout.split()}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=clean_env,
+                ).stdout.strip()
+
+            (repo / "scripts").mkdir()
+            (repo / "scripts" / "detect_docs_ci_changes.py").write_bytes(
+                (ROOT / "scripts" / "detect_docs_ci_changes.py").read_bytes()
+            )
+            git("init", "-q", "-b", "main")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            def hygiene_selected(path: str) -> str:
+                git("reset", "-q", "--hard", base)
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text("change\n", encoding="utf-8")
+                git("add", path)
+                git("commit", "-q", "-m", "change")
+                output = repo / "output"
+                env = {**clean_env, "EVENT": "merge_group", "MERGE_GROUP_BASE": base, "PUSH_BEFORE": "", "PUSH_SHA": ""}
+                env["GITHUB_OUTPUT"] = str(output)
+                output.write_text("", encoding="utf-8")
+                subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp, env=env, check=True, capture_output=True)
+                return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())[
+                    "run_docs_hygiene"
+                ]
+
+            self.assertEqual(hygiene_selected("docs/guide.md"), "true")
+            self.assertEqual(hygiene_selected("crates/a/src/lib.rs"), "false")
 
 
 # One path of each kind of Quint input, and paths that are not one.

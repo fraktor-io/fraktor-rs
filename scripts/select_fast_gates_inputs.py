@@ -130,8 +130,6 @@ GATE_INPUTS = {
         "scripts/workflow_triggers_test.py",
         "scripts/render_loc_badges*.py",
         "scripts/check_workflows*.py",
-        "scripts/check_merge_group_precondition*.py",
-        "scripts/merge_group_precondition_*.py",
         "scripts/ci_quint_parts.py",
         "scripts/merge_*.py",
         "scripts/quint_net_report.py",
