@@ -19,7 +19,8 @@
     "crates/fraktor-actor/tests/backoff_supervisor_on_failure_stopping_restarts_traces.json",
     "crates/fraktor-actor/tests/backoff_supervisor_resume_strategy_stops_child_traces.json",
     "crates/fraktor-actor/tests/backoff_supervisor_child_parent_forward_wrong_traces.json",
-    "crates/fraktor-actor/tests/backoff_supervisor_auto_reset_keeps_count_traces.json"
+    "crates/fraktor-actor/tests/backoff_supervisor_auto_reset_keeps_count_traces.json",
+    "crates/fraktor-actor/tests/backoff_supervisor_strategy_limit_off_by_one_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }
