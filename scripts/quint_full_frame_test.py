@@ -15,6 +15,7 @@ full run of a spec the PR did not change timed out.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -168,13 +169,41 @@ class PastBugTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def _selection_base(self, event: str, merge_group_base: str) -> str:
+        """The --base the full-budget selection step passes, run with a stub python3."""
+        workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("      - name: Select the specs to check with their full budget") :]
+        step = step[: step.index("\n\n")] if "\n\n" in step else step
+        self.assertNotIn("pull_request.base.sha", step)
+        self.assertIn("MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}", step)
+        script = "\n".join(line.removeprefix("          ") for line in step[step.index("run: |\n") + 8 :].splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp) / "python3"
+            stub.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$ARGS_FILE"\n', encoding="utf-8")
+            stub.chmod(0o755)
+            args_file = Path(tmp) / "args"
+            env = {
+                **os.environ,
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "ARGS_FILE": str(args_file),
+                "GITHUB_EVENT_NAME": event,
+                "MERGE_GROUP_BASE": merge_group_base,
+                "RUNNER_TEMP": tmp,
+                "GITHUB_OUTPUT": str(Path(tmp) / "out"),
+                "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary"),
+            }
+            subprocess.run(["bash", "-e", "-c", script], env=env, check=True, capture_output=True)
+            args = args_file.read_text(encoding="utf-8").splitlines()
+        return args[args.index("--base") + 1]
+
     def test_the_selection_diffs_against_the_parent_of_the_merge_commit(self):
         """A stale pull_request.base.sha selected the specs other PRs changed on main (#1590)."""
-        workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
-        step = workflow[workflow.index("- name: Select the specs to check with their full budget") :]
-        run = step[step.index("run: ") :].splitlines()[0]
-        self.assertIn("--base HEAD^1", run)
-        self.assertNotIn("pull_request.base.sha", step[: step.index("run: ")])
+        self.assertEqual(self._selection_base("pull_request", ""), "HEAD^1")
+        self.assertEqual(self._selection_base("pull_request", "a" * 40), "HEAD^1")
+
+    def test_a_merge_group_diffs_against_its_base_sha(self):
+        """A merge group selects the specs its whole group changes (#576)."""
+        self.assertEqual(self._selection_base("merge_group", "b" * 40), "b" * 40)
 
 
 class MainMovedTests(unittest.TestCase):
