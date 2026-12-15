@@ -113,9 +113,10 @@ class LocateAndSetVersionTest(unittest.TestCase):
 
 
 class WorkspaceMetadataTest(unittest.TestCase):
-    def test_accepts_21_lockstep_crates_excluding_examples(self):
+    def test_accepts_22_lockstep_crates_excluding_examples(self):
         crates = gate.verify_workspace_metadata(workspace_metadata("0.1.1"), "0.1.1")
-        self.assertEqual(len(crates), 21)
+        self.assertEqual(len(crates), 22)
+        self.assertIn("fraktor-stream-typed", crates)
         self.assertNotIn("fraktor-examples", crates)
 
     def test_rejects_version_skew_fail_closed(self):
@@ -128,7 +129,7 @@ class WorkspaceMetadataTest(unittest.TestCase):
         missing_one = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})
         with self.assertRaises(gate.GateError) as ctx:
             gate.verify_workspace_metadata(missing_one, "0.1.1")
-        self.assertIn("expected 21", str(ctx.exception))
+        self.assertIn("expected 22", str(ctx.exception))
 
     def test_rejects_duplicate_crate_rows_in_metadata(self):
         meta = workspace_metadata("0.1.1", drop_crates={"fraktor-testkit-typed"})

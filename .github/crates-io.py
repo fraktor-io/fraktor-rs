@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""21-crate topological publishing, SHA-256 verification, and crates.io helpers."""
+"""22-crate topological publishing, SHA-256 verification, and crates.io helpers."""
 
 from __future__ import annotations
 
