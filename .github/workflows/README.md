@@ -58,9 +58,9 @@ flowchart TD
     subgraph L3["Layer 3: push to main and schedule (Safety net, cache population, periodic audits)"]
         Push_Main["push to main"]
         CI_Main["ci.yml (full Rust and Quint safety net; saves rust-cache on main only)"]
-        Docs_Main["docs-ci.yml and lean-verify.yml and security.yml"]
+        Docs_Main["docs-ci.yml, lean-verify.yml, security.yml, and line-count.yml"]
         Quint_Net["quint-net.yml (workflow_run on CI failure; opens tracking issue)"]
-        Sched["Scheduled audits: quint-verify (weekly), lean-verify (weekly), ignored-tests (daily), security (daily), requirements-trace-daily (daily), spec-port-gaps (weekly)"]
+        Sched["Scheduled audits: quint-verify (weekly), lean-verify (weekly), ignored-tests (daily), security (daily), requirements-trace-daily (daily), line-count (daily), spec-port-gaps (weekly)"]
 
         MG_Gates --> Push_Main
         Push_Main --> CI_Main
@@ -69,7 +69,7 @@ flowchart TD
     end
 ```
 
-## Complete 14-workflow inventory
+## Complete 15-workflow inventory
 
 The table below lists every workflow under `.github/workflows/`, verified directly against each YAML definition.
 
@@ -89,6 +89,7 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule` (`0 1 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | Full-repository traceability check against the pinned Apache Pekko baseline (`tools/requirements-trace/trace_daily.py`), maintaining one tracking issue and step-summary tables | None (daily audit) |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request` (path-filtered to `tools/ledger-domain/**`, `ledger/tools/**`, and itself), `workflow_dispatch` | `ubuntu-24.04` | Differential testing of the Rust ledger domain model against the Python ledger tools across 3 seeds (20,000 random nodes per seed) | None (path-filtered check) |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule` (`0 0 * * 1`, weekly), `workflow_dispatch` | `ubuntu-latest` | Regenerates `docs/baseline/v2.0.0-spec-port-gaps.md` in a read-only `render` job and pushes a fresh `chore/spec-port-gaps-refresh-<run-id>-<attempt>` branch in an isolated `publish` job | None (scheduled refresh) |
+| [`line-count.yml`](line-count.yml) (`Line count`) | `push` (`main`), `schedule` (`23 4 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | Read-only `tokei` (`v12.1.2` SHA-256-verified binary) line-of-code report respecting `.gitignore` (excluding `Cargo.lock`, `package-lock.json`, and `uv.lock`); writes a Markdown breakdown table to `$GITHUB_STEP_SUMMARY` and uploads `loc.json` as an artifact | None (read-only observability) |
 
 ## Design deep-dives
 
@@ -141,8 +142,8 @@ The workflows enforce isolation and least privilege across four controls:
 
 - **Self-hosted runner guards**: `ci.yml`, `quint-verify.yml`, and `lean-verify.yml` gate self-hosted runner labels behind `github.event.pull_request.head.repo.full_name == github.repository`. Fork PRs automatically fall back to GitHub-hosted `ubuntu-latest` or `ubuntu-24.04`.
 - **Same-repo precondition artifacts**: `record-precondition` in `main-pr-ci.yml`, `docs-ci.yml`, `quint-verify.yml`, and `lean-verify.yml` runs only when `head.repo.full_name == github.repository`. Fork PRs cannot forge or upload official precondition artifacts.
-- **Minimal `permissions` and `persist-credentials: false`**: Workflows default to `contents: read` or `{}` and grant elevated scopes only to narrow, isolated jobs: `issues: write` in `quint-net.yml` and `requirements-trace-daily.yml`, `contents: write` in `spec-port-gaps.yml`'s `publish` job, and `actions: write` in `merge-group-sweep.yml`. Checkouts in `docs-ci.yml`, `ignored-tests.yml`, `merge-group-sweep.yml`, `quint-net.yml`, `requirements-trace.yml`, `requirements-trace-daily.yml`, `security.yml`, `spec-port-gaps.yml`, and selected jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml` pass `persist-credentials: false` so Git credentials are not written to `.git/config`. Other checkouts, including `main-pr-ci.yml` (`merge-group-precondition` and `record-precondition`), `lean-verify.yml`, `ledger-domain-differential.yml`, and the remaining jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml`, omit `persist-credentials: false` and retain default credentials until post-job cleanup.
-- **Pinned actions and binary digests**: Full commit SHA pinning is applied to specific security-sensitive and precondition actions: `actions/upload-artifact@ea165f8d...` in the four `record-precondition` jobs (`main-pr-ci.yml`, `docs-ci.yml`, `quint-verify.yml`, and `lean-verify.yml`), `actions/checkout@11d5960a...` and `aquasecurity/trivy-action@ed142fd0...` in `security.yml`, and `j5ik2o/ci/actions/quint-verify@e6ce0887...` in `quint-verify.yml`. Other artifact steps use major version tags instead of commit SHAs: `actions/upload-artifact@v7` in `ci.yml`, `actions/upload-artifact@v4` in `lean-verify.yml`'s `verify` job, and `actions/upload-artifact@v4` and `actions/download-artifact@v4` in `spec-port-gaps.yml`. Downloaded toolchains (`quint_evaluator` in `.github/actions/quint-evaluator/action.yml` and Aeneas and Lean releases in `lean-verify.yml`) are verified against hardcoded SHA-256 digests per architecture.
+- **Minimal `permissions` and `persist-credentials: false`**: Workflows default to `contents: read` or `{}` and grant elevated scopes only to narrow, isolated jobs: `issues: write` in `quint-net.yml` and `requirements-trace-daily.yml`, `contents: write` in `spec-port-gaps.yml`'s `publish` job, and `actions: write` in `merge-group-sweep.yml`. Checkouts in `docs-ci.yml`, `ignored-tests.yml`, `line-count.yml`, `merge-group-sweep.yml`, `quint-net.yml`, `requirements-trace.yml`, `requirements-trace-daily.yml`, `security.yml`, `spec-port-gaps.yml`, and selected jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml` pass `persist-credentials: false` so Git credentials are not written to `.git/config`. Other checkouts, including `main-pr-ci.yml` (`merge-group-precondition` and `record-precondition`), `lean-verify.yml`, `ledger-domain-differential.yml`, and the remaining jobs in `ci.yml`, `bug-pr-mbt.yml`, and `quint-verify.yml`, omit `persist-credentials: false` and retain default credentials until post-job cleanup.
+- **Pinned actions and binary digests**: Full commit SHA pinning is applied to specific security-sensitive, observability, and precondition actions: `actions/upload-artifact@ea165f8d...` in the four `record-precondition` jobs (`main-pr-ci.yml`, `docs-ci.yml`, `quint-verify.yml`, and `lean-verify.yml`) and `line-count.yml`, `actions/checkout@11d5960a...` in `security.yml` and `line-count.yml`, `aquasecurity/trivy-action@ed142fd0...` in `security.yml`, and `j5ik2o/ci/actions/quint-verify@e6ce0887...` in `quint-verify.yml`. Other artifact steps use major version tags instead of commit SHAs: `actions/upload-artifact@v7` in `ci.yml`, `actions/upload-artifact@v4` in `lean-verify.yml`'s `verify` job, and `actions/upload-artifact@v4` and `actions/download-artifact@v4` in `spec-port-gaps.yml`. Downloaded toolchains (`quint_evaluator` in `.github/actions/quint-evaluator/action.yml`, Aeneas and Lean releases in `lean-verify.yml`, and `tokei` `v12.1.2` in `line-count.yml`) are verified against hardcoded SHA-256 digests.
 
 ### 5. Static self-verification of workflows and cache hygiene
 
