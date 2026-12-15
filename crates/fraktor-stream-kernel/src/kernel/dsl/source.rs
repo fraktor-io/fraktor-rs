@@ -25,8 +25,8 @@ use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use super::{RunnableGraph, Sink};
 use crate::kernel::{
   attributes::Attributes,
-  boundary::{ActorOutputBoundary, Publisher, RetainedPublisher, Subscriber, Subscription},
-  error::{AbruptTerminationError, StreamError},
+  boundary::{ActorOutputBoundary, NoopSubscription, Publisher, RetainedPublisher, Subscriber, Subscription},
+  error::{AbruptTerminationError, SpecViolationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
   operators::{LogStage, TypedFlowStage},
@@ -271,7 +271,7 @@ impl<Out: Send + 'static> Source<Out> {
         | None => MaterializationEnv::empty(),
       };
       let publisher: Box<dyn Publisher<Out>> =
-        Box::new(StagePublisher { upstream, stage: stage.clone(), attrs: effective, env });
+        Box::new(StagePublisher { upstream, stage: stage.clone(), attrs: outer_attrs.clone(), env });
       Arc::from(publisher)
     });
     Self { attributes: Attributes::none(), build: Arc::from(build) }
@@ -386,6 +386,7 @@ struct StageBridgeState<T> {
   down_signals: Arc<LockCell<VecDeque<BridgeDownSignal<T>>>>,
   demand: Arc<LockCell<u64>>,
   draining: bool,
+  downstream_done: bool,
 }
 
 enum DriveOp<T> {
@@ -394,15 +395,23 @@ enum DriveOp<T> {
   Complete,
   Request(u64),
   Cancel,
+  Violate(StreamError),
 }
 
 impl<T: Send + 'static> StageBridgeState<T> {
   fn drive(shared: &Arc<LockCell<Self>>, op: DriveOp<T>) {
     shared.with(|s| match op {
       | DriveOp::Push(elem) => {
+        let up_actions = s.up_actions.clone();
         let _step = s.interpreter.with_stage_context(0, |cx| {
-          if cx.push(OutletId::new(0), elem).is_err() {
-            cx.complete(OutletId::new(0));
+          let outlet = OutletId::new(0);
+          // Downstream already cancelled: the element is dropped, as upstream was told to stop.
+          if cx.is_closed_out(outlet) {
+            return;
+          }
+          if let Err(error) = cx.push(outlet, elem) {
+            up_actions.with(|q| q.push_back(BridgeUpAction::Cancel));
+            cx.fail(outlet, StreamError::from_protocol(error));
           }
         });
       },
@@ -424,6 +433,13 @@ impl<T: Send + 'static> StageBridgeState<T> {
       | DriveOp::Cancel => {
         let _step = s.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
       },
+      | DriveOp::Violate(error) => {
+        let _step = s.interpreter.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None));
+        s.down_signals.with(|q| {
+          q.clear();
+          q.push_back(BridgeDownSignal::Error(error));
+        });
+      },
     });
     Self::drain(shared);
   }
@@ -436,17 +452,24 @@ impl<T: Send + 'static> StageBridgeState<T> {
       enum Step<U> {
         Up(Arc<dyn Subscription>, BridgeUpAction),
         Down(Arc<dyn Subscriber<U>>, BridgeDownSignal<U>),
+        Skip,
         Done,
       }
       let step = shared.with(|s| {
         let _executed = s.interpreter.execute(100_000);
+        // Downstream signals go first: a synchronous upstream answers each request at once, so
+        // serving requests first would hold every element back until upstream completes.
+        if let Some(signal) = s.down_signals.with(VecDeque::pop_front) {
+          if s.downstream_done {
+            return Step::Skip;
+          }
+          s.downstream_done = !matches!(signal, BridgeDownSignal::Next(_));
+          return Step::Down(s.downstream.clone(), signal);
+        }
         if let Some(sub) = s.upstream_sub.clone() {
           if let Some(action) = s.up_actions.with(VecDeque::pop_front) {
             return Step::Up(sub, action);
           }
-        }
-        if let Some(signal) = s.down_signals.with(VecDeque::pop_front) {
-          return Step::Down(s.downstream.clone(), signal);
         }
         s.draining = false;
         Step::Done
@@ -457,6 +480,7 @@ impl<T: Send + 'static> StageBridgeState<T> {
         | Step::Down(down, BridgeDownSignal::Next(elem)) => down.on_next(elem),
         | Step::Down(down, BridgeDownSignal::Complete) => down.on_complete(),
         | Step::Down(down, BridgeDownSignal::Error(err)) => down.on_error(err),
+        | Step::Skip => {},
         | Step::Done => break,
       }
     }
@@ -486,8 +510,12 @@ impl<T: Send + 'static> Subscriber<T> for StageBridgeHandle<T> {
 
 impl<T: Send + 'static> Subscription for StageBridgeHandle<T> {
   fn request(&self, n: i64) {
-    if n > 0 {
-      StageBridgeState::drive(&self.0, DriveOp::Request(u64::try_from(n).unwrap_or(0)));
+    match u64::try_from(n) {
+      | Ok(add) if add > 0 => StageBridgeState::drive(&self.0, DriveOp::Request(add)),
+      | _ => StageBridgeState::drive(
+        &self.0,
+        DriveOp::Violate(StreamError::from_error(SpecViolationError::non_positive_request())),
+      ),
     }
   }
 
@@ -515,7 +543,7 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       match self.stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&self.attrs, &self.env)) {
         | Ok(pair) => pair,
         | Err(error) => {
-          subscriber.on_error(error);
+          reject(&subscriber, error);
           return;
         },
       };
@@ -527,6 +555,15 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       vec![up_stage, mid_stage, down_stage],
       vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
     );
+    if interpreter.defers_cancellation() {
+      reject(
+        &subscriber,
+        StreamError::from_message(
+          "IllegalStateException: AfterDelay cancellation needs a clock, and the stage bridge has none",
+        ),
+      );
+      return;
+    }
     interpreter.init();
     let shared = Arc::new(LockCell::new(StageBridgeState {
       interpreter,
@@ -536,11 +573,21 @@ impl<T: Send + 'static, S: TypedFlowStage<In = T, Out = T> + 'static> Publisher<
       down_signals,
       demand,
       draining: false,
+      downstream_done: false,
     }));
-    let up_sub: Box<dyn Subscriber<T>> = Box::new(StageBridgeHandle(shared.clone()));
-    self.upstream.subscribe(Arc::from(up_sub));
+    // Downstream is subscribed first, so an upstream that fails while subscribing cannot signal
+    // `on_error` before `on_subscribe` (Reactive Streams rule 1.9).
     let down_sub: Box<dyn Subscription> = Box::new(StageBridgeHandle(shared.clone()));
     subscriber.on_subscribe(Arc::from(down_sub));
+    let up_sub: Box<dyn Subscriber<T>> = Box::new(StageBridgeHandle(shared.clone()));
+    self.upstream.subscribe(Arc::from(up_sub));
     StageBridgeState::drain(&shared);
   }
+}
+
+/// Fails `subscriber` before any element flows, after handing it a subscription first.
+fn reject<T>(subscriber: &Arc<dyn Subscriber<T>>, error: StreamError) {
+  let noop: Box<dyn Subscription> = Box::new(NoopSubscription);
+  subscriber.on_subscribe(Arc::from(noop));
+  subscriber.on_error(error);
 }

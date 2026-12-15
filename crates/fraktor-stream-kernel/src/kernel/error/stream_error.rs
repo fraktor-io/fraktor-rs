@@ -137,7 +137,8 @@ impl StreamError {
   /// concrete type is no longer known.
   #[must_use]
   pub fn simple_type_name(&self) -> &'static str {
-    self.type_name.rsplit("::").next().unwrap_or(self.type_name)
+    let base = self.type_name.split('<').next().unwrap_or(self.type_name);
+    base.rsplit("::").next().unwrap_or(base)
   }
 }
 
