@@ -240,7 +240,8 @@ def select_pr_ci_jobs(
         return _all_true()
     if docs_only(event, path_list, base_ref=base_ref):
         return {job: False for job in HEAVY_JOBS}
-    if event != "pull_request" or base_ref != "main":
+    # A merge group runs the heavy jobs its own change selects, as a PR does (#576).
+    if event not in ("pull_request", "merge_group") or _normalize_base_ref(event, base_ref) != "main":
         return _all_true()
     required: set[str] = set()
     for path in path_list:
@@ -314,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--event",
         default=os.environ.get("GITHUB_EVENT_NAME", ""),
-        help="GitHub event name (pull_request, merge_group, push may report docs-only; pull_request may skip heavy jobs)",
+        help="GitHub event name (pull_request, merge_group, push may report docs-only; pull_request and merge_group may skip heavy jobs)",
     )
     parser.add_argument(
         "--base-ref",
