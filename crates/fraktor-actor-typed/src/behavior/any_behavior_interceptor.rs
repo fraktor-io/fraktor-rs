@@ -32,6 +32,8 @@ pub struct AnyBehaviorInterceptor<'a> {
   any: &'a dyn Any,
   supervisor_matcher: Option<Option<TypeId>>,
   transform_messages: Option<(u64, &'static Location<'static>)>,
+  poison_pill: bool,
+  with_mdc: bool,
 }
 
 impl<'a> AnyBehaviorInterceptor<'a> {
@@ -39,8 +41,10 @@ impl<'a> AnyBehaviorInterceptor<'a> {
     any: &'a dyn Any,
     supervisor_matcher: Option<Option<TypeId>>,
     transform_messages: Option<(u64, &'static Location<'static>)>,
+    poison_pill: bool,
+    with_mdc: bool,
   ) -> Self {
-    Self { any, supervisor_matcher, transform_messages }
+    Self { any, supervisor_matcher, transform_messages, poison_pill, with_mdc }
   }
 
   /// Returns the underlying interceptor as `&dyn Any`.
@@ -74,5 +78,20 @@ impl<'a> AnyBehaviorInterceptor<'a> {
   #[must_use]
   pub fn transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)> {
     self.transform_messages
+  }
+
+  /// Returns whether this interceptor is a
+  /// [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  #[doc(hidden)]
+  #[must_use]
+  pub const fn is_poison_pill_interceptor(&self) -> bool {
+    self.poison_pill
+  }
+
+  /// Returns whether this interceptor is a `WithMdcBehaviorInterceptor`.
+  #[doc(hidden)]
+  #[must_use]
+  pub const fn is_with_mdc_interceptor(&self) -> bool {
+    self.with_mdc
   }
 }

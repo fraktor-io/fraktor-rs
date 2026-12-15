@@ -24,9 +24,11 @@ mod interceptor_behavior;
 mod interceptor_decision;
 mod receive_behavior;
 mod transform_messages_interceptor;
+mod with_mdc_behavior_interceptor;
 
 pub(crate) use erased_interceptor_behavior::ErasedInterceptorBehavior;
 pub(crate) use interceptor_behavior::InterceptorBehavior;
 pub(crate) use interceptor_decision::InterceptorDecision;
 pub(crate) use receive_behavior::ReceiveBehavior;
 pub(crate) use transform_messages_interceptor::TransformMessagesInterceptor;
+pub(crate) use with_mdc_behavior_interceptor::WithMdcBehaviorInterceptor;

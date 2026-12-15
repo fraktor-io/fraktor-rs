@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_stop_and_mdc.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_stop_and_mdc_mbt_test",
+  "test": "typed_stop_and_mdc_rejects_an_inner_mdc_that_wins",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_stop_and_mdc_inner_mdc_wins_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

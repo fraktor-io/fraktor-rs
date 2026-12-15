@@ -1,0 +1,3 @@
+{
+"bugCloseSingleDrainTest":[{"action":"init","phase":"running","spawned":0,"stopped":0,"hookHeld":false,"childBlocked":false,"overLimit":false,"closeResult":"none","whenTerminated":false},{"action":"spawnChild","phase":"running","spawned":1,"stopped":0,"hookHeld":false,"childBlocked":false,"overLimit":false,"closeResult":"none","whenTerminated":false},{"action":"bugCloseSingleDrain","phase":"running","spawned":1,"stopped":0,"hookHeld":false,"childBlocked":false,"overLimit":false,"closeResult":"ok","whenTerminated":false}]
+}
