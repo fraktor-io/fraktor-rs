@@ -160,46 +160,84 @@ module router_mailbox_selection {
   run refusedRouteeLeavesNoPoolTest =
     init.then(cases.length().reps(_ => step.expect(invariant and refusedRouteeLeavesNoPool))).expect(complete)
 
-  // --- Negative control tests (each mutant violates invariant) ---
+  // --- Negative control tests (each mutant violates invariant with exact divergent state) ---
 
   run bugDropHeadMailboxTest =
     init
       .then(withoutHeadMailbox)
-      .expect(not(invariant))
+      .expect(
+        input.name == "pool-shared-control"
+          and observed == [headDefault, sharedControl]
+          and growth == ""
+          and not(invariant)
+      )
 
   run bugSkipHeadCheckTest =
     init
-      .then(5.reps(_ => step))
+      .then(5.reps(_ => step.expect(invariant)))
       .then(withoutHeadCheck)
-      .expect(not(invariant))
+      .expect(
+        input.name == "pool-head-dispatcher-rejects"
+          and observed == [sharedBounded, sharedBounded]
+          and growth == ""
+          and not(invariant)
+      )
 
   run bugSkipRouteeDispatcherCheckTest =
     init
-      .then(6.reps(_ => step))
+      .then(6.reps(_ => step.expect(invariant)))
       .then(withoutRouteeDispatcherCheck)
-      .expect(not(invariant))
+      .expect(
+        input.name == "pool-routee-dispatcher-rejects"
+          and observed == [sharedBounded, sharedBounded]
+          and growth == ""
+          and not(invariant)
+      )
 
   run bugSkipRouteeActorCheckTest =
     init
-      .then(7.reps(_ => step))
+      .then(7.reps(_ => step.expect(invariant)))
       .then(withoutRouteeActorCheck)
-      .expect(not(invariant))
+      .expect(
+        input.name == "pool-routee-actor-rejects"
+          and observed == [sharedBounded, sharedBounded]
+          and growth == ""
+          and not(invariant)
+      )
 
   run bugDropRefusedRouteeTest =
     init
-      .then(10.reps(_ => step))
+      .then(10.reps(_ => step.expect(invariant)))
       .then(withRefusedRouteeDropped)
-      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
+      .expect(
+        input.name == "pool-routee-deployment-rejects"
+          and observed == [headDefault]
+          and growth == ""
+          and not(invariant)
+          and not(refusedRouteeLeavesNoPool)
+      )
 
   run bugIgnoreGrowthRefusalTest =
     init
-      .then(12.reps(_ => step))
+      .then(12.reps(_ => step.expect(invariant)))
       .then(withGrowthRefusalIgnored)
-      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
+      .expect(
+        input.name == "pool-grows-into-rejected-deployment"
+          and observed == [headDefault]
+          and growth == "unchanged"
+          and not(invariant)
+          and not(refusedRouteeLeavesNoPool)
+      )
 
   run bugUnwindRefusedRouteeQueueTest =
     init
-      .then(13.reps(_ => step))
+      .then(13.reps(_ => step.expect(invariant)))
       .then(withRefusedRouteeQueueUnwound)
-      .expect(not(invariant) and not(refusedRouteeLeavesNoPool))
+      .expect(
+        input.name == "pool-routee-queue-throws"
+          and observed == [headDefault]
+          and growth == ""
+          and not(invariant)
+          and not(refusedRouteeLeavesNoPool)
+      )
 }

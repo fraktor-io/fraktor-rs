@@ -319,9 +319,9 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99
       - actor-tests/src/test/scala/org/apache/pekko/routing/ScatterGatherFirstCompletedSpec.scala:92-115
   SCN-ROU-021:
-    quint_runs: [router_delivery_paths::noRouterConnectionDeliveryTest]
+    quint_runs: [router_delivery_paths::noRouterConnectionDeliveryTest, router_delivery_paths::noRouterConnectionSendThenDrainTest]
     quint_invariants: [router_delivery_paths::connectionPreservesOrder]
-    quint_actions: [router_delivery_paths::sendConnection]
+    quint_actions: [router_delivery_paths::sendConnection, router_delivery_paths::drainConnection]
     mbt_replays: [mbt-replays/router-delivery-paths.json]
     rust_tests:
       - crates/fraktor-actor/tests/routing_spec.rs::send_message_to_connection

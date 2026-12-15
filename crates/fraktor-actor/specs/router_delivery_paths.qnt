@@ -18,12 +18,14 @@ module router_delivery_paths {
     | OpStop14
     | OpBroadcastAsk
     | OpSendConnection
+    | OpDrainConnection
 
   var alive1: bool
   var alive14: bool
   var askAnswered: bool
   var askReply: int
   var connSent: List[str]
+  var connPending: List[str]
   var connDelivered: List[str]
   var lastOp: Op
 
@@ -33,6 +35,7 @@ module router_delivery_paths {
     askAnswered' = false,
     askReply' = 0,
     connSent' = [],
+    connPending' = [],
     connDelivered' = [],
     lastOp' = OpInit,
   }
@@ -45,6 +48,7 @@ module router_delivery_paths {
     askAnswered' = false,
     askReply' = 0,
     connSent' = connSent,
+    connPending' = connPending,
     connDelivered' = connDelivered,
     lastOp' = OpStop1,
   }
@@ -57,6 +61,7 @@ module router_delivery_paths {
     askAnswered' = false,
     askReply' = 0,
     connSent' = connSent,
+    connPending' = connPending,
     connDelivered' = connDelivered,
     lastOp' = OpStop14,
   }
@@ -69,11 +74,12 @@ module router_delivery_paths {
     askAnswered' = (alive1 or alive14),
     askReply' = if (alive1) 1 else if (alive14) 14 else 0,
     connSent' = connSent,
+    connPending' = connPending,
     connDelivered' = connDelivered,
     lastOp' = OpBroadcastAsk,
   }
 
-  // Send a message to a NoRouter connection; it is delivered in FIFO order.
+  // Enqueue a message to a NoRouter connection; it stays pending until drained.
   action sendConnection(msg: str): bool = all {
     connSent.length() < MaxConnMessages,
     alive1' = alive1,
@@ -81,8 +87,22 @@ module router_delivery_paths {
     askAnswered' = askAnswered,
     askReply' = askReply,
     connSent' = connSent.append(msg),
-    connDelivered' = connDelivered.append(msg),
+    connPending' = connPending.append(msg),
+    connDelivered' = connDelivered,
     lastOp' = OpSendConnection,
+  }
+
+  // Drain pending messages on the NoRouter connection in FIFO order.
+  action drainConnection: bool = all {
+    connPending.length() > 0,
+    alive1' = alive1,
+    alive14' = alive14,
+    askAnswered' = askAnswered,
+    askReply' = askReply,
+    connSent' = connSent,
+    connPending' = [],
+    connDelivered' = connDelivered.concat(connPending),
+    lastOp' = OpDrainConnection,
   }
 
   // --- Broken actions for negative control tests (NOT connected to `step`) ---
@@ -96,6 +116,7 @@ module router_delivery_paths {
     askAnswered' = false,
     askReply' = 0,
     connSent' = connSent,
+    connPending' = connPending,
     connDelivered' = connDelivered,
     lastOp' = OpBroadcastAsk,
   }
@@ -109,32 +130,35 @@ module router_delivery_paths {
     askAnswered' = true,
     askReply' = 1,
     connSent' = connSent,
+    connPending' = connPending,
     connDelivered' = connDelivered,
     lastOp' = OpBroadcastAsk,
   }
 
-  // Bug: NoRouter connection drops the sent message.
-  action sendConnectionDropsBug(msg: str): bool = all {
-    connSent.length() < MaxConnMessages,
+  // Bug: NoRouter connection drops pending messages when drained.
+  action drainConnectionDropsBug: bool = all {
+    connPending.length() > 0,
     alive1' = alive1,
     alive14' = alive14,
     askAnswered' = askAnswered,
     askReply' = askReply,
-    connSent' = connSent.append(msg),
+    connSent' = connSent,
+    connPending' = [],
     connDelivered' = connDelivered,
-    lastOp' = OpSendConnection,
+    lastOp' = OpDrainConnection,
   }
 
-  // Bug: NoRouter connection delivers the new message ahead of earlier ones.
-  action sendConnectionPrependsBug(msg: str): bool = all {
-    connSent.length() < MaxConnMessages,
+  // Bug: NoRouter connection reverses pending messages when drained.
+  action drainConnectionReordersBug: bool = all {
+    connPending.length() > 1,
     alive1' = alive1,
     alive14' = alive14,
     askAnswered' = askAnswered,
     askReply' = askReply,
-    connSent' = connSent.append(msg),
-    connDelivered' = [msg].concat(connDelivered),
-    lastOp' = OpSendConnection,
+    connSent' = connSent,
+    connPending' = [],
+    connDelivered' = connDelivered.concat(connPending.foldl([], (acc, m) => [m].concat(acc))),
+    lastOp' = OpDrainConnection,
   }
 
   action step = {
@@ -144,6 +168,7 @@ module router_delivery_paths {
       stopRoutee14,
       broadcastAsk,
       sendConnection(msg),
+      drainConnection,
     }
   }
 
@@ -158,8 +183,8 @@ module router_delivery_paths {
     ),
   }
 
-  // Messages sent to a NoRouter connection arrive in the exact order sent.
-  val connectionPreservesOrder = connDelivered == connSent
+  // Messages sent to a NoRouter connection preserve FIFO order across delivered and pending.
+  val connectionPreservesOrder = connDelivered.concat(connPending) == connSent
 
   // Finite bound on connection messages for model checking.
   val connectionBounded = connSent.length() <= MaxConnMessages
@@ -181,31 +206,50 @@ module router_delivery_paths {
   run noRouterConnectionDeliveryTest =
     init
       .then(sendConnection("hello"))
+      .expect(connPending == ["hello"] and connDelivered == [] and invariant)
       .then(sendConnection("end"))
-      .expect(connDelivered == ["hello", "end"] and invariant)
+      .expect(connPending == ["hello", "end"] and connDelivered == [] and invariant)
+      .then(drainConnection)
+      .expect(connPending == [] and connDelivered == ["hello", "end"] and invariant)
+
+  run noRouterConnectionSendThenDrainTest =
+    init
+      .then(sendConnection("hello"))
+      .then(drainConnection)
+      .expect(connPending == [] and connDelivered == ["hello"] and invariant)
+      .then(sendConnection("end"))
+      .then(drainConnection)
+      .expect(connPending == [] and connDelivered == ["hello", "end"] and invariant)
 
   // --- Negative control tests ---
 
   run bugBroadcastAskStoppedFailsTest =
     init
       .then(stopRoutee1)
+      .expect(invariant)
       .then(broadcastAskFailsOnStoppedBug)
       .expect(not(askAnswered) and not(survivingRouteeReplies) and not(invariant))
 
   run bugBroadcastAskDeadRouteeRepliesTest =
     init
       .then(stopRoutee1)
+      .expect(invariant)
       .then(broadcastAskDeadRouteeRepliesBug)
       .expect(askReply == 1 and not(survivingRouteeReplies) and not(invariant))
 
   run bugNoRouterDropsMessageTest =
     init
-      .then(sendConnectionDropsBug("hello"))
-      .expect(connDelivered == [] and not(connectionPreservesOrder) and not(invariant))
+      .then(sendConnection("hello"))
+      .expect(invariant)
+      .then(drainConnectionDropsBug)
+      .expect(connPending == [] and connDelivered == [] and not(connectionPreservesOrder) and not(invariant))
 
   run bugNoRouterReordersMessageTest =
     init
       .then(sendConnection("hello"))
-      .then(sendConnectionPrependsBug("end"))
-      .expect(connDelivered == ["end", "hello"] and not(connectionPreservesOrder) and not(invariant))
+      .expect(invariant)
+      .then(sendConnection("end"))
+      .expect(connPending == ["hello", "end"] and invariant)
+      .then(drainConnectionReordersBug)
+      .expect(connPending == [] and connDelivered == ["end", "hello"] and not(connectionPreservesOrder) and not(invariant))
 }
