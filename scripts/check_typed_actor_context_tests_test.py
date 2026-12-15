@@ -682,6 +682,15 @@ fn non_actor_test_kit_test() {
             },
             covered=True,
         )
+        for literal in ('r"."', 'r#"."#', '"\\x2e"'):
+            with self.subTest(path_literal=literal):
+                self.assert_files_cover(
+                    {
+                        "integration.rs": f"#[path = {literal}]\nmod suite {{\n  mod child;\n}}\n",
+                        "child.rs": SAMPLE_REAL_TEST,
+                    },
+                    covered=True,
+                )
         # In a non-mod-rs file, a top-level inline `#[path]` is relative to the file's directory.
         self.assert_files_cover(
             {
@@ -740,6 +749,8 @@ fn non_actor_test_kit_test() {
             ),
             "unsafe_condition": "#[cfg({flag})]\n    if unsafe {{ true }} {{\n      let _ = ctx.spawn();\n    }}",
             "closure_params": "#[cfg({flag})]\n    |a: (), b: ()| {{\n      let _ = ctx.spawn();\n    }};",
+            "closure_or_pattern": "#[cfg({flag})]\n    |(true | false): bool| {{\n      let _ = ctx.spawn();\n    }};",
+            "spaced_turbofish": "#[cfg({flag})]\n    drive_with:: <A, B>(ctx.spawn());",
         }
         unrelated_macro = "#[cfg({flag})]\nmacro_rules! unused {{\n  () => {{}};\n}}\n\n"
         for flag, other, covered in (("any()", "not(any())", False), ("not(any())", "any()", True)):

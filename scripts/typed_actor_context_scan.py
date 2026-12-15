@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ignored_tests_scan import items, mask, matching_paren  # noqa: E402
+from ignored_tests_scan import items, mask, matching_paren, unescape  # noqa: E402
 
 MOD_DECL = re.compile(r"\b(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*([;{])")
 ATTR_CFG = re.compile(r"#\s*!?\s*\[\s*cfg\s*\(")
@@ -18,7 +18,7 @@ OUTER_CFG = re.compile(r"#\s*\[\s*cfg\s*\(")
 INNER_ATTR_START = re.compile(r"\s*#\s*!\s*\[")
 OUTER_ATTR_START = re.compile(r"\s*#\s*\[")
 PATH_ATTR_MASKED = re.compile(r"#\s*\[\s*path\s*=")
-PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]')
+PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*(?:r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)")\s*\]', re.DOTALL)
 BLOCK_HEAD = re.compile(
     r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|default|extern|unsafe)\s+)*"
     r"(?:fn|mod|impl|struct|enum|trait|union|if|match|loop|while|for|unsafe)\b|"
@@ -172,7 +172,9 @@ def _iter_top_level_mods(masked: str, start: int, end: int) -> list[tuple[str, s
 def _explicit_path(masked: str, source: str, attr_start: int, attr_end: int) -> str | None:
     path_match = PATH_ATTR_MASKED.search(masked, attr_start, attr_end)
     explicit = PATH_ATTR.match(source, path_match.start()) if path_match else None
-    return explicit.group(1) if explicit else None
+    if explicit is None:
+        return None
+    return explicit.group(2) if explicit.group(3) is None else unescape(explicit.group(3))
 
 
 def _collect_child_modules(
@@ -234,11 +236,22 @@ def _is_assignment(masked: str, index: int) -> bool:
 
 
 def _opens_generics(masked: str, index: int) -> bool:
-    """Return True if `<` at `index` follows `::` or an identifier, not a numeric literal or an operator."""
+    """Return True if `<` at `index` follows `::` (spaces allowed) or an identifier, not a number or an operator."""
     word_start = index
     while word_start > 0 and (masked[word_start - 1].isalnum() or masked[word_start - 1] == "_"):
         word_start -= 1
-    return masked[index - 1] == ":" or (word_start < index and not masked[word_start].isdigit())
+    before = index - 1
+    while before > 0 and masked[before].isspace():
+        before -= 1
+    return masked.startswith("::", before - 1) or (word_start < index and not masked[word_start].isdigit())
+
+
+def _closing_pipe(masked: str, opening: int) -> int:
+    """Return the `|` closing a closure parameter list opened at `opening`, skipping nested groups, or -1."""
+    index = opening + 1
+    while index < len(masked) and masked[index] not in "|)]};":
+        index = matching_brace(masked, index, GROUP_PAIRS[masked[index]]) + 1 if masked[index] in "([{" else index + 1
+    return index if index < len(masked) and masked[index] == "|" else -1
 
 
 def _attributed_end(masked: str, attr_end: int) -> int:
@@ -278,7 +291,7 @@ def _attributed_end(masked: str, attr_end: int) -> int:
             index, expression = close, False
         elif masked.startswith("||", index):
             index, expression = index + 1, True
-        elif char == "|" and expression and (closing_pipe := masked.find("|", index + 1)) >= 0:
+        elif char == "|" and expression and (closing_pipe := _closing_pipe(masked, index)) >= 0:
             index = closing_pipe
         elif char == "<" and _opens_generics(masked, index):
             generics += 1
