@@ -1,118 +1,120 @@
-# 設計：#1223 段 5b の BlockingBoundedQueue（既定 bounded の pushTimeOut > 0 の待ち）
+# Design: #1223 Stage 5b BlockingBoundedQueue (default bounded pushTimeOut > 0 wait)
 
-対象は [#1223](https://github.com/fraktor-io/fraktor-rs/issues/1223) です。#234 の段 5（[#256](https://github.com/fraktor-io/fraktor-rs/issues/256)）を 5a・5b・5c に分けたうちの 5b にあたります。分け方は [`issue-234-multithread-executor.md`](issue-234-multithread-executor.md) の §11.14.3 にあります（#256 のブランチ）。前提とする設計は同じ文書の §3.2（閉じる門）と §11.8 の L2 です。
+English | [日本語](./issue-1223-blocking-bounded-queue.ja.md)
 
-## 1. 原典（Pekko v2.0.0）
+This document covers [#1223](https://github.com/fraktor-io/fraktor-rs/issues/1223). It corresponds to sub-stage 5b of the split of #234 Stage 5 ([#256](https://github.com/fraktor-io/fraktor-rs/issues/256)) into 5a, 5b, and 5c, described in §11.14.3 of [`issue-234-multithread-executor.md`](issue-234-multithread-executor.md) (on the #256 branch). Prerequisite design sections are §3.2 (closing gate) and §11.8 L2 of that document.
 
-| 所 | 中身 |
+## 1. Upstream (Pekko v2.0.0)
+
+| Location | Behavior |
 |:---|:---|
-| `dispatch/Mailbox.scala:581-595` | `BoundedQueueBasedMessageQueue.enqueue`。`pushTimeOut >= 0` なら `queue.offer(handle, pushTimeOut)`、偽なら送り手のスレッドで `deadLetters.tell(DeadLetter(msg, sender, receiver), sender)`。負なら `queue.put`（無期限に待つ） |
-| `dispatch/Mailbox.scala:628-653` | `BoundedDequeBasedMessageQueue`。`enqueue` と `enqueueFirst` が同じ形で待つ |
-| `dispatch/Mailbox.scala:729-750` | `BoundedMailbox(capacity, pushTimeOut)`。列は `LinkedBlockingQueue(capacity)`。設定からは `mailbox-capacity` と `mailbox-push-timeout-time` を読む |
-| `dispatch/Mailboxes.scala:220-226` | `bounded` は設定から、`bounded-capacity:N` は `Duration.Zero`（待たない） |
-| `reference.conf:689-694` | `mailbox-push-timeout-time = 10s` |
+| `dispatch/Mailbox.scala:581-595` | `BoundedQueueBasedMessageQueue.enqueue`. If `pushTimeOut >= 0`, calls `queue.offer(handle, pushTimeOut)` and on `false` sends `deadLetters.tell(DeadLetter(msg, sender, receiver), sender)` on the sender thread. If negative, calls `queue.put` (waits indefinitely). |
+| `dispatch/Mailbox.scala:628-653` | `BoundedDequeBasedMessageQueue`. `enqueue` and `enqueueFirst` wait the same way. |
+| `dispatch/Mailbox.scala:729-750` | `BoundedMailbox(capacity, pushTimeOut)`. Uses `LinkedBlockingQueue(capacity)` and reads `mailbox-capacity` and `mailbox-push-timeout-time` from config. |
+| `dispatch/Mailboxes.scala:220-226` | `bounded` reads from config; `bounded-capacity:N` uses `Duration.Zero` (no wait). |
+| `reference.conf:689-694` | `mailbox-push-timeout-time = 10s`. |
 
-`LinkedBlockingQueue.offer(e, timeout)` は、満杯の間 `notFull` の条件で待ち、起きるたびに空きを見て、空きがあれば積みます。時間が切れていても、空きを先に見ます。`poll` が 1 件取るたびに `notFull` が鳴ります。
+`LinkedBlockingQueue.offer(e, timeout)` waits on `notFull` while full, rechecking space on each wakeup and enqueuing if space is available. It checks space before reporting timeout even when the deadline has expired. Each `poll` signals `notFull`.
 
-## 2. 今の fraktor（main `2824b00e7`）
+## 2. Current state in fraktor (main `2824b00e7`)
 
-- bounded の列はどれも待ちません（`BoundedQueue`、`pushTimeOut = 0` に当たる）。満杯なら `Mailbox::enqueue` が封筒を返し、送り手のスレッドで dead letters へ流します（#246、#286）。
-- 閉じたかどうかは列ではなく mailbox の門が持ちます。送り手は門の中で「閉じたか」を見てから積み、閉じる側は門の中で閉じて残りを流します（§3.2、`LateEnqueue` の負の対照）。
-- 列を作るのは kernel（`executor_value.rs` の `build_mailbox_with_capacities`）で、`MailboxDefinition` は押し込みの待ち時間を持ちません。
-- mailbox を回すのは `ManualExecutor` だけです。プールのスレッドはありません（5a で足す）。
+- No bounded queue waits (`BoundedQueue`, equivalent to `pushTimeOut = 0`). When full, `Mailbox::enqueue` returns the envelope and the sender thread forwards it to dead letters (#246, #286).
+- Closed state lives on the mailbox gate rather than the queue. Senders check closed state inside the gate before enqueuing, and closing drains inside the gate (§3.2, `LateEnqueue` negative control).
+- Queues are created in the kernel (`build_mailbox_with_capacities` in `executor_value.rs`), and `MailboxDefinition` carries no push timeout.
+- Only `ManualExecutor` drives mailboxes; there are no pool threads yet (added in 5a).
 
-## 3. 形
+## 3. Shape
 
-### 3.1 kernel：門の外で待ち、門の中で見直す（§11.8 L2）
+### 3.1 Kernel: wait outside the gate, recheck inside the gate (§11.8 L2)
 
-`Mailbox::enqueue` を、1 回の申し出（`offer`）と、門の外の待ちを繰り返す形にします。
+`Mailbox::enqueue` alternates a single `offer` inside the gate with waiting outside the gate.
 
 ```text
 spent = 0
 loop
-  門の中で：閉じていれば Closed、空きがあれば積んで Accepted、満杯なら Full
-  Accepted → Ok
-  Closed   → Err（dead letters へ）
-  Full     → 門の外で queue.wait_for_room(&mut spent)
-             偽（時間切れ）なら Err（dead letters へ）、真ならもう一度申し出る
-             （起こされても、1 回の眠りが切れても、門に戻って申し出る）
+  inside gate: Closed if closed, Accepted if room (enqueue), Full if full
+  Accepted -> Ok
+  Closed   -> Err (send to dead letters)
+  Full     -> outside gate: queue.wait_for_room(&mut spent)
+              false (timed out) -> Err (send to dead letters); true -> retry offer
+              (return to the gate to re-offer after either wakeup or a sleep slice)
 ```
 
-- 待つのは門の外です。門を持ったまま待つと、閉じる側も取り出す側も止まります（§3.2）。
-- 起きた送り手は、門の中で「閉じたか」と「空きがあるか」を両方見直します。空きを別の送り手に取られていれば、残りの時間でもう一度待ちます。
-- 閉じる側は、門の中で閉じて列を `drain` し、門を出てから `MessageQueue::wake_waiting_senders` で待っている送り手を全員起こします。待っている送り手の signal を門の中で鳴らさないためです（AGENTS.md の「ロック保持中にコールバックを実行しない」）。起きた送り手は門で閉じたことを見て、dead letters へ流します。`drain` のあとは列が空なので、起こす前に待ちに入ろうとした送り手は空きを見つけて門に戻り、閉じたことを見ます。
-- 列を共有する Balancing の mailbox は、今と同じく門を通らずに列へ積みます。
+- Waiting happens outside the gate; holding the gate while waiting would block both closing and dequeuing (§3.2).
+- After waking, the sender rechecks both closed state and available space inside the gate. If another sender took the slot, it waits again for the remaining timeout.
+- Closing closes and drains the queue inside the gate, then calls `MessageQueue::wake_waiting_senders` outside the gate to wake all waiting senders, avoiding signaling while holding a lock (AGENTS.md rule against running callbacks under locks). Woken senders see the closed gate and route to dead letters. Because the queue is empty after `drain`, any sender entering wait before wakeups run observes free space, returns to the gate, and sees the closed state.
+- Shared-queue Balancing mailboxes continue to enqueue directly without passing through the gate.
 
-公開の trait `MessageQueue` に、既定の実装を持つ `wait_for_room(&self, spent: &mut Duration) -> bool` を足します。原典に一対一の関数はありません。原典の待ちは `BlockingQueue.offer(handle, timeout)` の中にあります。fraktor では門の外で待つ口が要るので、別の口にします。既定の実装は待たずに `false` を返します（待ち時間 0）。利用者の列も、原典の `BoundedMessageQueueSemantics` のように待てます。同じ理由で、閉じたあと門の外で待ちを起こす `wake_waiting_senders(&self)`（既定は何もしない）も足します。原典では `drain` が `notFull` を鳴らします。既存のシグネチャは変えません（運用承認、2026-12-05）。
+Add `wait_for_room(&self, spent: &mut Duration) -> bool` with a default implementation to the public `MessageQueue` trait. Upstream has no 1:1 method because waiting lives inside `BlockingQueue.offer(handle, timeout)`, whereas fraktor needs an explicit wait hook outside the gate. The default implementation returns `false` without waiting (zero timeout), while user queues can wait like upstream `BoundedMessageQueueSemantics`. For the same reason, add `wake_waiting_senders(&self)` (default no-op) to wake waiters outside the gate after close, matching upstream `drain` signaling `notFull`. Existing signatures stay unchanged (operational approval, 2026-12-05).
 
-### 3.2 kernel の `BlockingBoundedQueue` と、待ちの port
+### 3.2 Kernel `BlockingBoundedQueue` and wait port
 
-§3.2 の表は `BlockingBoundedQueue` を adaptor に置いていました。その後 #931 で crate を分け、adaptor-std は port にしか依存できなくなりました（`scripts/check_crate_dependencies.py`）。adaptor-std からは kernel の `MessageQueue` を実装できません。そこで次の形にします。
+The table in §3.2 originally placed `BlockingBoundedQueue` in an adaptor. After #931 split the crates, `adaptor-std` may depend only on `port` (`scripts/check_crate_dependencies.py`) and cannot implement kernel `MessageQueue`. We therefore use the following layout.
 
-| 置き場所 | 型 | 中身 |
+| Location | Type | Responsibility |
 |:---|:---|:---|
-| kernel `dispatch` | `BlockingBoundedQueue`（公開） | 原典の `BoundedMailbox.MessageQueue`。`VecDeque` と容量と押し込みの待ち時間。待っている送り手の signal の一覧を、列と同じ `LockCell` で守る |
-| port（既存） | `ExecutionHost::wait_time`、`ExecutionHost::new_wait_signal` | 待つ送り手ごとに 1 つ signal を作り、壁の時計で待った時間を測る |
-| adaptor-std（既存） | `StdExecutionHost` | `Instant` と Condvar の signal |
+| kernel `dispatch` | `BlockingBoundedQueue` (public) | Upstream `BoundedMailbox.MessageQueue`: `VecDeque`, capacity, push timeout, and a list of waiting sender signals protected by the same `LockCell` as the queue |
+| port (existing) | `ExecutionHost::wait_time`, `ExecutionHost::new_wait_signal` | Creates one signal per waiting sender and measures elapsed wait time with the wall clock |
+| adaptor-std (existing) | `StdExecutionHost` | `Instant` and Condvar signal |
 
-新しい port の trait は足しません。待つ送り手が自分の signal を列の待ち一覧に入れ、取り出し（`dequeue` が 1 件取ったとき）と `wake_waiting_senders` が一覧を全部取り出して鳴らします。これが原典の `notFull` の `signalAll` に当たります。送り手ごとに signal が別なので、1 つの旗を 1 人が取って残りが寝過ごすことはありません（`WakeSignal` の旗は、待った 1 人が下ろします）。鳴らす前の旗は残るので、一覧に入ってから眠るまでの間に鳴っても失いません。
+No new port trait is added. Each waiting sender inserts its own signal into the queue's waiter list; `dequeue` (when taking an item) and `wake_waiting_senders` drain the list and notify every signal, matching `notFull.signalAll`. Because each sender has its own signal, one waiter clearing its flag cannot cause another waiter to miss a wakeup (`WakeSignal` clears the flag for the single waiter). Flags set before sleep persist, so notifications between registration and sleep are never lost.
 
-`wait_for_room` の順序は `LinkedBlockingQueue.offer` に合わせます。
+`wait_for_room` follows the same order as `LinkedBlockingQueue.offer`.
 
-1. 空きがあれば `true`（時間が切れていても、空きを先に見る）
-2. `spent` が待ち時間に届いていれば `false`
-3. host に時計か signal が無ければ `false`（待てない host では、待ち時間 0 と同じ）
-4. 列のロックの中で、まだ満杯なら signal を一覧に入れる。空きがあれば `true`
-5. 残りの時間（1 回の眠りは最長 1 秒。`WaitDeadline` と同じ理由）だけ眠り、一覧から外し、待った時間を `spent` に足して `true`
+1. If room is available, return `true` (check room before timeout).
+2. If `spent` has reached the push timeout, return `false`.
+3. If the host lacks a clock or wait signal, return `false` (same as zero timeout on non-waiting hosts).
+4. Under the queue lock, if still full, append the signal to the waiter list; if room is available, return `true`.
+5. Sleep for the remaining time (capped at 1 second per slice, for the same reason as `WaitDeadline`), remove the signal from the list, add elapsed time to `spent`, and return `true`.
 
-kernel はスレッドを止めません。止まるのは host の signal です。ロックの中では値を動かすだけで、signal の `notify` と、外した signal の `drop` はロックの外で行います（I16）。
+The kernel never blocks threads directly; only the host signal sleeps. Inside the lock only values move; calling `notify` on signals and dropping removed signals both happen outside the lock (I16).
 
-### 3.3 選ばなかった形
+### 3.3 Rejected alternatives
 
-| 形 | 選ばなかった理由 |
+| Alternative | Reason rejected |
 |:---|:---|
-| adaptor-std に `BlockingBoundedQueue` を置く | #931 の依存の向きに反する |
-| port に新しい trait（世代の数を待つ signal）を足す | 既存の `new_wait_signal` を送り手ごとに使えば表せる（運用担当の指示、2026-12-05） |
-| 既存の `WakeSignal` を列ごとに 1 つだけ持つ | 旗を 1 人が下ろすので、2 人目以降が起きない |
-| 門の中で待つ | 閉じる側と取り出す側が止まる（§3.2） |
+| Put `BlockingBoundedQueue` in `adaptor-std` | Violates #931 crate dependency direction |
+| Add a new port trait (generation-counting wait signal) | Per-sender `new_wait_signal` already models it (operations directive, 2026-12-05) |
+| Share one `WakeSignal` per queue | One waiter clears the flag, leaving other waiters asleep |
+| Wait inside the gate | Blocks closing and dequeuing (§3.2) |
 
-## 4. 5a との境目
+## 4. Boundary with 5a
 
-この PR（前半、Refs #1223）は 5a（#256）に依存しません。後半（Closes #1223）は 5a のマージの後に出します。
+This PR (part 1, Refs #1223) does not depend on 5a (#256). Part 2 (Closes #1223) lands after 5a merges.
 
-| 部分 | いつ | 理由 |
+| Piece | When | Reason |
 |:---|:---|:---|
-| 門の待ちの手順、`MessageQueue::wait_for_room`、`BlockingBoundedQueue`、`bounded_push_wait.qnt` と Rust の再生と負の対照 | 前半（この PR） | kernel の中で閉じる。待ちは試験の host の signal で、別のスレッドから確かめられる |
-| `MailboxDefinition` に押し込みの待ち時間を持たせ、`bounded` と `bounded-queue-based` の既定を 10 秒にし、待ち時間が正なら `BlockingBoundedQueue` を作る配線 | 後半 | プールのスレッドが無い今は、満杯の `tell` が待ち時間いっぱい止まってから dead letters へ行く。既存の試験（`bounded_mailbox_overflow_test.rs` など）を壊す |
-| 負の待ち時間（原典の `queue.put`、無期限） | 後半 | 設定の値として入るので、配線と一緒に入れる |
-| bounded deque の `enqueue` と `enqueueFirst` の待ち、起動中の router の積み（`send_after_routing_check`）の待ち | 後半 | 配線と一緒に入れる。それまでは今の「待たない」のまま |
-| 満杯で断られた封筒が送り手のスレッドで dead letters へ流れる、アクターのレベルの試験（#256 のコメント、#286） | 後半 | 送り手が待つ間に、別のスレッドが mailbox を回す必要がある |
-| `actor_with_bounded_stash_spec.rs` の `test_dead_letters` を原典どおり 500ms の待ちに戻す | 後半 | 同上 |
-| `docs/pekko-differences.md` の pushTimeOut の行を消す | 後半 | 振る舞いが原典どおりになるのは配線の後 |
+| Gate wait loop, `MessageQueue::wait_for_room`, `BlockingBoundedQueue`, `bounded_push_wait.qnt`, Rust replay, and negative controls | Part 1 (this PR) | Self-contained in kernel; waiting is verified from another thread using the test host's signal |
+| Store push timeout on `MailboxDefinition`, default `bounded` and `bounded-queue-based` to 10s, wire `BlockingBoundedQueue` when timeout > 0 | Part 2 | Without pool threads, a full `tell` blocks for the full timeout before going to dead letters, breaking existing tests such as `bounded_mailbox_overflow_test.rs` |
+| Negative push timeout (upstream `queue.put`, indefinite wait) | Part 2 | Enters via configuration alongside wiring |
+| Bounded deque `enqueue` / `enqueueFirst` waiting and starting-router enqueue (`send_after_routing_check`) waiting | Part 2 | Lands with wiring; keeps non-waiting behavior until then |
+| Actor-level test that rejected full envelopes go to dead letters on the sender thread (#256 comment, #286) | Part 2 | Requires another thread driving the mailbox while the sender waits |
+| Restore `test_dead_letters` in `actor_with_bounded_stash_spec.rs` to the upstream 500ms wait | Part 2 | Same reason |
+| Remove the `pushTimeOut` row from `docs/pekko-differences.md` | Part 2 | Upstream behavior takes effect only after wiring |
 
-後半で 5a（と 5c）に確かめてもらうことが 1 つあります。permit を持ったスレッド（`receive` の中の `tell` など）が満杯の列で待つと、5a ではその mailbox を回すスレッドも permit を待つので、待ち時間いっぱい止まってから dead letters へ流れます。原典では別のスレッドが mailbox を回すので、空きができれば積めます。待ち時間は有限なので止まりきりにはなりません（§11.14.4 の W1 は permit の待ちの決まりで、列の待ちには当たりません）。負の待ち時間（無期限）では止まりきりになります。この差は後半の PR で `docs/pekko-differences.md` に一時的な差として載せ、5c（#1224）で消します。
+One interaction must be checked with 5a (and 5c) in part 2. If a thread holding the system permit (such as `tell` inside `receive`) waits on a full queue, under 5a the thread driving that mailbox also waits for the permit, so the sender waits the full timeout and then routes to dead letters. In upstream, another thread drives the mailbox and frees space. Finite timeouts cannot deadlock (W1 in §11.14.4 governs permit waiting, not queue waiting), whereas a negative (indefinite) timeout will deadlock. Part 2 records this as a temporary difference in `docs/pekko-differences.md`, and 5c (#1224) removes it.
 
-## 5. Quint と MBT
+## 5. Quint and MBT
 
-仕様は新しい [`bounded_push_wait.qnt`](../../crates/fraktor-actor/specs/bounded_push_wait.qnt) です。`mailbox_scheduling.qnt` は予約の bit の仕様で、列の中身と送り手の待ちを持たないので、足さずに分けました。`bounded_stash.qnt` は stash の容量の仕様です。
+The spec is the new [`bounded_push_wait.qnt`](../../crates/fraktor-actor/specs/bounded_push_wait.qnt). `mailbox_scheduling.qnt` models reservation bits without queue contents or waiting senders, and `bounded_stash.qnt` models stash capacity, so this spec is kept separate.
 
-| 項目 | 中身 |
+| Item | Details |
 |:---|:---|
-| 状態 | 列（容量 1）、閉じたか、起こした回数 `epoch`、送り手 3 人の段（`Idle`、`Gap`（門を出て待ちに入る前）、`Blocked`、`Retrying`、`Done`）と眠ったときの `epoch`、届いたもの、dead letters |
-| 手 | `offer`（門の中）、`enterWait`（列のロックの中で空きを見るか眠る）、`wake`（起こされた送り手が門に戻る）、`sleepEnds`（1 回の眠りが切れて門に戻る）、`timeOut`（門の外で空きが無く時間が切れた送り手を dead letters へ。空きが時間切れより先）、`dequeue`（全員を起こす）、`close`（閉じて流し、全員を起こす。Rust では門を出てから起こすが、模型では 1 手にまとめる） |
-| 不変条件 | `withinCapacity`、`noLateEnqueue`（閉じたら列は空）、`noLossNoDuplication`、`closeWakesWaiters`（閉じたら眠っている送り手は全員起こされている）、`roomWakesWaiters`（空きがあれば同じ） |
-| 負の対照 | `LateEnqueue`（起きた送り手が閉じたかを見ずに積む。`noLateEnqueue` が破れる）、`CloseNoWake`（閉じても起こさない。`closeWakesWaiters` が破れる）。どちらも `run` で破れを確かめる |
+| State | Queue (capacity 1), closed flag, wakeup counter `epoch`, 3 sender phases (`Idle`, `Gap` between leaving the gate and entering wait, `Blocked`, `Retrying`, `Done`) plus sleep `epoch`, delivered items, dead letters |
+| Actions | `offer` (inside gate), `enterWait` (check room or sleep under queue lock), `wake` (woken sender returns to gate), `sleepEnds` (sleep slice ends and returns to gate), `timeOut` (sender outside gate with no room and expired timeout goes to dead letters; room takes precedence over timeout), `dequeue` (wakes all), `close` (closes, drains, and wakes all; modeled as one step even though Rust wakes outside the gate) |
+| Invariants | `withinCapacity`, `noLateEnqueue` (queue is empty once closed), `noLossNoDuplication`, `closeWakesWaiters` (all sleeping senders are woken once closed), `roomWakesWaiters` (same when room exists) |
+| Negative controls | `LateEnqueue` (woken sender enqueues without checking closed state; breaks `noLateEnqueue`), `CloseNoWake` (close does not wake waiters; breaks `closeWakesWaiters`); both verified by runs |
 
-Rust の再生は `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs` です。本物の `Mailbox` の門（`offer`、`close`）と本物の `BlockingBoundedQueue`（`wait_on`、`dequeue`、`drain`）を使います。host の signal の代わりに、鳴ったかを記録する signal を渡します。模型の `epoch` は、眠っている送り手ごとの「眠ってから起こされたか」に直して比べます。負の対照は、仕様の `init` を `initWith(LateEnqueue)` と `initWith(CloseNoWake)` に替えた変異の跡を、Rust の再生が退けることで確かめます（`bounded_push_wait_rejects_each_mutant`）。
+Rust replay lives in `crates/fraktor-actor-kernel/src/kernel/dispatch/bounded_push_wait_mbt_test.rs`. It drives the real `Mailbox` gate (`offer`, `close`) and real `BlockingBoundedQueue` (`wait_on`, `dequeue`, `drain`), passing a recording signal instead of the host signal. Model `epoch` maps to each sleeping sender's "woken since sleeping" state. Negative controls replay mutant traces produced with `initWith(LateEnqueue)` and `initWith(CloseNoWake)` and verify that Rust replay rejects both (`bounded_push_wait_rejects_each_mutant`).
 
-本物の待ち（試験の host の Condvar の signal と時計）は、別のスレッドで送り手を待たせて確かめます（`blocking_bounded_queue_test.rs` と、再生の試験のファイルの mailbox の試験）。
+Real waiting (using the test host's Condvar signal and clock) is verified with a sender waiting on another thread (`blocking_bounded_queue_test.rs` and mailbox tests in the replay test file).
 
-## 6. 動かしたコマンドと結果（2026-12-05、quint 0.32.0）
+## 6. Commands run and results (2026-12-05, quint 0.32.0)
 
-| コマンド | 結果 |
+| Command | Result |
 |:---|:---|
-| `quint test crates/fraktor-actor/specs/bounded_push_wait.qnt` | 6 件通る |
-| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` | 違反なし |
-| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt`（`--init=initCloseNoWake` も同じ） | どちらも違反を見つける |
+| `quint test crates/fraktor-actor/specs/bounded_push_wait.qnt` | 6 passed |
+| `quint run --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` | No violations |
+| `quint run --init=initLateEnqueue --invariant=invariant --max-steps=20 --max-samples=10000 crates/fraktor-actor/specs/bounded_push_wait.qnt` (same for `--init=initCloseNoWake`) | Both find violations |
 
-Rust の試験は、ローカルの Rust のビルドが止まっている間はブランチの CI で確かめます。結果は PR に書きます。
+Rust tests are verified in branch CI while local Rust builds are paused, with results recorded in the PR.
