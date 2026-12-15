@@ -86,7 +86,7 @@ As Stage 0, Appendix A's count can be turned into a gate that fails if direct `s
 
 ### 3.4 Migration results and non-migrated list (2026-12-08)
 
-In practice, Stage §3.3 work was grouped by responsibility starting from files not touched by open PRs (coordinator decision, 2026-12-07), so PRs do not map 1:1 to §3.3 stages. Merged PRs are listed below.
+In practice, Stage §3.3 work was grouped by responsibility starting from files not touched by open PRs (decided 2026-12-07), so PRs do not map 1:1 to §3.3 stages. Merged PRs are listed below.
 
 | Group | PR |
 |:---|:---|

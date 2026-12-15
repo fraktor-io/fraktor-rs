@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-1205-top-level-async-spawn.ja.md)
 
-Pinned revisions: main `26e8f7b94`, Pekko v2.0.0 (`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`).
+Pinned revisions: main `26e8f7b94`, Pekko v2.0.0 (`git -C "$PEKKO_REPO" show v2.0.0:<path>`).
 
 ## 1. Upstream flow
 
