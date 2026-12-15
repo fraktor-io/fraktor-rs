@@ -59,6 +59,7 @@ def init_git(path):
     git(path, "init", "-q")
     git(path, "config", "user.email", "test@example.com")
     git(path, "config", "user.name", "Test")
+    git(path, "config", "commit.gpgsign", "false")
 
 
 def run_cli(*args):

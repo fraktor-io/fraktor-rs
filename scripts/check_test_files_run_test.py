@@ -166,8 +166,13 @@ class TestFilesRunTests(unittest.TestCase):
         )
 
     def test_a_main_block_without_a_runner_call_runs_zero_tests(self):
-        self.write("scripts/report_qnt_gaps_test.py", 'if __name__ == "__main__":\n    pass\n')
-        self.assertIn("scripts/report_qnt_gaps_test.py", self.without_entry_point())
+        for source in (
+            'if __name__ == "__main__":\n    pass\n',
+            'if __name__ == "__main__":\n    pass\nelse:\n    unittest.main()\n',
+        ):
+            with self.subTest(source=source):
+                self.write("scripts/report_qnt_gaps_test.py", source)
+                self.assertIn("scripts/report_qnt_gaps_test.py", self.without_entry_point())
 
     def test_every_runner_shape_in_use_passes(self):
         for body in (

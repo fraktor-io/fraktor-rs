@@ -185,7 +185,7 @@ def entry_point_problem(source: str) -> str | None:
     except SyntaxError as error:
         return f"does not parse ({error.msg}, line {error.lineno})"
     for guard in filter(is_main_guard, tree.body):
-        if any(isinstance(node, ast.Call) for node in ast.walk(guard)):
+        if any(isinstance(node, ast.Call) for statement in guard.body for node in ast.walk(statement)):
             return None
     return 'has no `if __name__ == "__main__":` block that calls a test runner, so running it executes zero tests'
 
