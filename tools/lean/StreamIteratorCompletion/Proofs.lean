@@ -1,0 +1,25 @@
+import HeavyQueueGuard
+import StreamIteratorCompletion.Generated
+
+/- crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
+   iteratorPull and iteratorCompletesOnLastPush. Split the remaining upper bound
+   after a push into unknown, zero and positive cases. Only zero proves exhaustion. -/
+namespace StreamIteratorCompletion
+
+open Aeneas Aeneas.Std Result fraktor_stream_kernel_domain.lifecycle.iterator_completion
+
+theorem complete_on_last_push (remaining : Usize) (h : remaining.val = 0) :
+    IteratorCompletion.after_push (some remaining) = ok IteratorCompletion.Complete := by
+  simp [IteratorCompletion.after_push, h]
+
+theorem await_positive_bound (remaining : Usize) (h : remaining.val ≠ 0) :
+    IteratorCompletion.after_push (some remaining) = ok IteratorCompletion.AwaitDemand := by
+  cases he : remaining.val with
+  | zero => exact False.elim (h he)
+  | succ _ => simp [IteratorCompletion.after_push, he]
+
+theorem await_unknown_bound :
+    IteratorCompletion.after_push none = ok IteratorCompletion.AwaitDemand := by
+  rfl
+
+end StreamIteratorCompletion

@@ -49,14 +49,14 @@ enum Action {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Snapshot {
-  phase:          u8,
-  emitted_count:  usize,
+  phase: u8,
+  emitted_count: usize,
   iter_remaining: usize,
 }
 
 #[derive(Default)]
 struct Signals {
-  items:    Vec<i32>,
+  items: Vec<i32>,
   terminal: Option<Result<(), StreamError>>,
 }
 

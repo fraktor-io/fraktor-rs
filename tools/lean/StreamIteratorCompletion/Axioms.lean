@@ -1,0 +1,6 @@
+import HeavyQueueGuard
+import StreamIteratorCompletion
+
+#print axioms StreamIteratorCompletion.complete_on_last_push
+#print axioms StreamIteratorCompletion.await_positive_bound
+#print axioms StreamIteratorCompletion.await_unknown_bound
