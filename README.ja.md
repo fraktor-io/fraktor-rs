@@ -135,6 +135,7 @@ fn main() {
 
 ## ドキュメント
 
+- 各バージョンの変更点は [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases) で自動生成されるリリースノートにまとめます。
 - 開発ガイド（移植・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.md](docs/guides/README.md)
 - 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)（[English](examples/README.md)）
 - 設計判断: [docs/decisions/](docs/decisions/)
