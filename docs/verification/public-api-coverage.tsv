@@ -4552,6 +4552,8 @@ pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_error(&mut self,
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::send_next(&mut self, element: S) -> &mut Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::shutdown(&mut self)	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::LinearStreamProbe::upstream_cancelled(&self) -> bool	gap-testkit-state
+pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped<R>(materializer: &StreamMaterializer, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
+pub fn fraktor_stream_testkit::testkit::StreamTestKit::assert_all_stages_stopped_within<R>(materializer: &StreamMaterializer, timeout: Duration, block: impl FnOnce() -> R) -> R	stream-all-stages-stopped-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::failure(&self, error: StreamError)	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::future(&self) -> TestPromiseFuture<T>	stream-future-test-harness
 pub fn fraktor_stream_testkit::testkit::TestPromise::is_completed(&self) -> bool	stream-future-test-harness
@@ -7101,6 +7103,7 @@ pub struct fraktor_stream_testkit::testkit::GraphTerminalSource<T>	gap-testkit-s
 pub struct fraktor_stream_testkit::testkit::GraphTwoStreamsSetup	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::GraphVecSource<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::LinearStreamProbe<S, T>	gap-testkit-state
+pub struct fraktor_stream_testkit::testkit::StreamTestKit	stream-all-stages-stopped-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromise<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state
