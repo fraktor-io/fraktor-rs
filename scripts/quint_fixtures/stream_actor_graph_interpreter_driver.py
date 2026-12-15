@@ -13,6 +13,7 @@ FIXTURE = stream_fixture(
         "boundaryDemandAndCancelTest",
         "syncLimitResumeTest",
         "timerDueFiresOnResumeTest",
+        "shortCircuitTimerOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
     ),
     fields=(
@@ -30,6 +31,9 @@ FIXTURE = stream_fixture(
         "aborted",
         "postStopCount",
         "lastAction",
+        "shortCircuit",
+        "resumeFireTimers",
+        "starvedDueTimer",
     ),
     mutants=(
         Mutant(
@@ -48,15 +52,36 @@ FIXTURE = stream_fixture(
             name="starve_timer_on_resume",
             edits=(
                 (
-                    "timerArmed' = if (timerDue) false else timerArmed,\n"
-                    "    timerDue' = false,\n"
-                    "    timerFires' = if (timerDue and timerFires < 2) timerFires + 1 else timerFires,",
-                    "timerArmed' = timerArmed,\n    timerDue' = timerDue,\n    timerFires' = timerFires,",
+                    "resumeTimers(resumeFireTimers and timerDue), shortCircuit' = shortCircuit,",
+                    "resumeTimers(false), shortCircuit' = shortCircuit,",
                 ),
             ),
             runs=("timerDueFiresOnResumeTest",),
             skips=(("timerDueFiresOnResumeTest", ("completeGraph",)),),
             violates=("noStarvedTimerOnResume", "handleResume"),
+        ),
+        Mutant(
+            name="starve_timer_behind_short_circuit",
+            edits=(
+                (
+                    "val timersFirst = resumeFireTimers and timerDue\n",
+                    "val timersFirst = resumeFireTimers and timerDue and shortCircuit < 2\n",
+                ),
+            ),
+            runs=("shortCircuitTimerOnResumeTest",),
+            skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
+            violates=("noStarvedTimerOnResume", "handleResume"),
+        ),
+        Mutant(
+            name="skip_backlog_after_timer",
+            edits=(
+                (
+                    "val drained = if (timersFirst or shortCircuit < 2) 1 else 2\n",
+                    "val drained = if (timersFirst) 0 else if (shortCircuit < 2) 1 else 2\n",
+                ),
+            ),
+            runs=("shortCircuitTimerOnResumeTest",),
+            skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
         ),
     ),
 )
