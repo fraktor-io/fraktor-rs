@@ -1841,6 +1841,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::TerminationFuture::awa
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::TerminationFuture::is_completed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::TerminationFuture::result(&self) -> Option<TerminationOutcome>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::TerminationFuture::try_await_result(&self, max: Duration) -> Result<Result<Terminated, TerminationFailure>, TerminationWaitError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await_envelope(&self, max: Duration) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
@@ -1851,6 +1852,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::funct
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_actor_terminated(&self, target: &ActorRef) -> bool	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
@@ -3096,7 +3098,9 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::with_props(guardian_behav
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::with_setup_and_props(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian_props: impl Into<Props>) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::address(&self) -> &Address	typed-system-view
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::ignore_ref(&self) -> ActorRef<Infallible>	typed-actor-ref-ignore
+pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::is_terminated(&self) -> bool	typed-system-view
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::name(&self) -> &str	stored-value
 pub fn fraktor_actor_typed::actor_system::ActorSystemView::path(&self) -> &ActorPath	stored-value

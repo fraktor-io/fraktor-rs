@@ -59,6 +59,20 @@ pub trait ActorSystemView {
   /// wait, and selecting the preparation avoids it.
   fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
 
+  /// Returns whether this actor system has finished startup initialization.
+  ///
+  /// Mirrors the initialization state checked by `ActorSystemImpl.assertInitialized`.
+  fn is_initialized(&self) -> bool {
+    true
+  }
+
+  /// Panics if this actor system has not finished startup initialization.
+  ///
+  /// Mirrors `ActorSystemImpl.assertInitialized`.
+  fn assert_initialized(&self) {
+    assert!(self.is_initialized(), "ActorSystem is not yet initialized");
+  }
+
   /// Returns an actor reference that ignores all incoming messages.
   ///
   /// Mirrors `ActorSystem.ignoreRef` (`ActorSystem.scala:179`). Callers that

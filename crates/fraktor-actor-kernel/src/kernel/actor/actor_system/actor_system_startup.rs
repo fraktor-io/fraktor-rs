@@ -320,6 +320,7 @@ impl ActorSystem {
       self.terminate();
       panic!("the library extensions failed to load: {error}");
     }
+    self.executor.mark_initialized();
     self
   }
 
