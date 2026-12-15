@@ -33,7 +33,24 @@ pub trait Attribute: Debug + Send + Sync + 'static {
     TypeId::of::<Self>()
   }
 
+  /// Returns the kind shared by every attribute of this type.
+  ///
+  /// Built-in attribute types override it with their own kind, so [`Attributes::get`] resolves
+  /// them through the proven domain lookup. User-defined types keep [`AttributeKind::Custom`].
+  ///
+  /// [`Attributes::get`]: super::Attributes::get
+  #[must_use]
+  fn kind() -> AttributeKind
+  where
+    Self: Sized,
+  {
+    AttributeKind::Custom
+  }
+
   /// Classifies this attribute for pure domain priority and async checks.
+  ///
+  /// Built-in types return [`Attribute::kind`]; user-defined types must keep the default
+  /// [`AttributeKind::Custom`].
   fn attribute_kind(&self) -> AttributeKind {
     AttributeKind::Custom
   }
