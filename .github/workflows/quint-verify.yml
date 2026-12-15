@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: j5ik2o/ci
-          ref: 52cab5ae44087b551e25fc11d422e206230501d9
+          ref: fafa51715fd9a15a474b854218f75ef5baafc38a
           persist-credentials: false
           path: .quint-verify-ci
           sparse-checkout: actions/quint-verify/run_verify.py
@@ -168,7 +168,7 @@ jobs:
           BASE: ${{ needs.changes.outputs.base }}
           PLAN: ${{ needs.changes.outputs.plan }}
         run: python3 scripts/quint_pr_shards.py --base "$BASE" --plan "$PLAN" --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120 --output "$RUNNER_TEMP/quint-verify.json"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         if: ${{ !contains(fromJSON(needs.changes.outputs.empty_shards || '[]'), matrix.shard) }}
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
@@ -197,7 +197,7 @@ jobs:
         env:
           MANIFEST: ${{ needs.changes.outputs.full_manifest }}
         run: printf '%s\n' "$MANIFEST" > "$RUNNER_TEMP/quint-full.json"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-full.json
           mode: full
@@ -408,7 +408,7 @@ jobs:
         env:
           SPEC: ${{ matrix.spec }}
         run: python3 scripts/mbt_registry.py quint-manifest "$RUNNER_TEMP/quint-verify.json" --spec "$SPEC"
-      - uses: j5ik2o/ci/actions/quint-verify@52cab5ae44087b551e25fc11d422e206230501d9
+      - uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-verify.json
           mode: full
