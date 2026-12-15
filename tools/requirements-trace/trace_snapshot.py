@@ -20,7 +20,7 @@ from trace_rules import PEKKO_REF, Context
 
 CASE = re.compile(
     r'^[ \t]*s?"((?:[^"\\\n]|\\.)*)"[ \t]+(?:taggedAs\b[^{};]*?\s)?in'
-    r"(?:\s+new\s+\w+\s*\{|(?:[ \t]+(?:EventFilter\b[^{\n]*?\.intercept|within\([^\n)]*\)))?[ \t]*\{)",
+    r"(?:\s+new\s+\w+\s*\{|(?:[ \t]+(?:EventFilter\b[^{\n]*?\.intercept|within\([^\n)]*\)|(?P<wrapper>\w+)))?[ \t]*\{)",
     re.M,
 )
 ABSTRACT_CLASS = re.compile(r"^\s*abstract\s+class\s+(\w+)\b")
@@ -51,13 +51,18 @@ def _class_end(lines: list[str], start_idx: int) -> int:
     return start_idx if not opened else len(lines) - 1
 
 
-def spec_cases(text: str) -> list[dict]:
+def spec_cases(text: str, *, case_wrappers: tuple[str, ...] = ()) -> list[dict]:
     """ScalaTest のケースを行番号つきで拾う。補間文字列、改行を挟む `taggedAs`、
     `EventFilter(...).intercept`、`within(...)` も扱う。
+    領域ごとの pekko.case_wrappers に列挙した名前は in と { の間のラッパーとして扱う。
     同一ファイル内の `abstract class Base` を継承する具象クラス `class Sub extends Base("Suite")` が
     ある場合は、基底クラスのケースを各具象スイート名で展開する。"""
     lines = text.splitlines()
-    raw = [{"line": text.count("\n", 0, m.start()) + 1, "name": m.group(1)} for m in CASE.finditer(text)]
+    raw = [
+        {"line": text.count("\n", 0, m.start()) + 1, "name": m.group(1)}
+        for m in CASE.finditer(text)
+        if m["wrapper"] is None or m["wrapper"] in case_wrappers
+    ]
     bases: dict[str, tuple[int, int]] = {}
     subs: list[tuple[str, str, int, int]] = []
     for idx, line in enumerate(lines):
@@ -103,7 +108,7 @@ def build(ctx: Context, pekko: Path) -> tuple[dict, list[str]]:
             continue
         entry = {"lines": len(text.splitlines())}
         if path.endswith(("Spec.scala", "Test.scala")):
-            entry["cases"] = spec_cases(text)
+            entry["cases"] = spec_cases(text, case_wrappers=tuple(links.get("case_wrappers", ())))
         files[path] = entry
     return {"ref": ref, "commit": commit, "files": files}, missing
 

@@ -8,6 +8,7 @@ quint:
   model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
+  case_wrappers: [assertAllStagesStopped]
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
 ledger:
   nodes:
@@ -23,12 +24,14 @@ scenarios:
     rust_tests:
       - crates/fraktor-stream-kernel/tests/boundary_demand_mbt_test.rs::boundary_demand_runs_replay
       - crates/fraktor-stream-testkit/tests/stream_test_kit_spec.rs::probe_to_strict_collects_all_elements
+      - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::have_all_events_accessible_from_manual_probes
       - crates/fraktor-stream-testkit/tests/test_publisher_subscriber_spec.rs::properly_update_pending_request_in_expect_request
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:457-461
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:517-525
       - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:584-594
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala:56-64
+      - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:33-55
       - stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala:72-82
   SCN-SBD-002:
     quint_runs: [inputBoundaryPrefetchAndBatchReplenishTest]
@@ -97,6 +100,12 @@ source_cases:
   - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SourceSpec.scala
     case: produce element
     scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: have all events accessible from manual probes
+    scenarios: [SCN-SBD-001]
+  - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
+    case: handle gracefully partial function that is not suitable
+    gaps: [GAP-SBD-001]
   - node: stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/TestPublisherSubscriberSpec.scala
     case: properly update pendingRequest in expectRequest
     scenarios: [SCN-SBD-001]

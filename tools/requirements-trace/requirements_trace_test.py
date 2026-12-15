@@ -706,6 +706,12 @@ class SnapshotTests(unittest.TestCase):
         intercept = '  "creating a top-level actor" in EventFilter[Ex](occurrences = 1).intercept {\n  }\n'
         self.assertEqual(trace_snapshot.spec_cases(intercept), [{"line": 1, "name": "creating a top-level actor"}])
 
+    def test_assert_all_stages_stopped_case_is_read_with_its_line(self):
+        spec = 'class StreamSpec {\n  "manual probes" in assertAllStagesStopped {\n  }\n}\n'
+        self.assertEqual(trace_snapshot.spec_cases(spec), [])
+        cases = trace_snapshot.spec_cases(spec, case_wrappers=("assertAllStagesStopped",))
+        self.assertEqual(cases, [{"line": 2, "name": "manual probes"}])
+
     def test_within_case_is_read_with_its_line(self):
         spec = 'class ResizerSpec {\n  "backoff" in within(10.seconds) {\n  }\n}\n'
         self.assertEqual(trace_snapshot.spec_cases(spec), [{"line": 2, "name": "backoff"}])

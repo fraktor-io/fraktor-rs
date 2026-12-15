@@ -104,7 +104,7 @@ fn properly_update_pending_request_in_expect_request() {
   let upstream = TestPublisher::<i32>::probe();
   let downstream = TestSubscriber::<i32>::manual_probe();
 
-  Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
+  let () = Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(downstream.clone()), &mat);
 
   downstream.expect_subscription().request(10);
 
