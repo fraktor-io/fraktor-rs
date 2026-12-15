@@ -65,3 +65,14 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.lookup_within_table
 #print axioms RemoteDomain.Proofs.bucket_within_width
 #print axioms RemoteDomain.Proofs.bucket_at_1024_is_mathematical_remainder
+#print axioms RemoteDomain.Proofs.seq_no_next_strictly_monotonic
+#print axioms RemoteDomain.Proofs.seq_no_next_none_at_max
+#print axioms RemoteDomain.Proofs.try_allocate_rejects_full_window
+#print axioms RemoteDomain.Proofs.try_allocate_preserves_within_capacity
+#print axioms RemoteDomain.Proofs.apply_reply_releases_only_prefix
+#print axioms RemoteDomain.Proofs.apply_reply_preserves_within_capacity
+#print axioms RemoteDomain.Proofs.receipt_decision_in_order_and_duplicate_suppression
+#print axioms RemoteDomain.Proofs.receipt_decision_suppresses_duplicates
+#print axioms RemoteDomain.Proofs.clear_resets_window_and_counts_discarded
+#print axioms RemoteDomain.Proofs.clear_incarnation_and_uid_guards
+#print axioms RemoteDomain.Proofs.delivery_phase_draining_and_stopped
