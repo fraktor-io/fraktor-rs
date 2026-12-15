@@ -169,10 +169,11 @@ jobs:
     name: Quint Verify (PR, shard ${{ matrix.shard }}/7)
     needs: changes
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.should_run == 'true'
-    # Run shards on self-hosted ARM64 runners: merge groups use the fraktor
-    # pool, same-repo PRs its fraktor-pr runners, and fork PRs fall back to
-    # ubuntu-latest. A merge group checks the specs its own change touches (#576).
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    # Run shards on self-hosted runners of either architecture (#598): merge
+    # groups use the fraktor pool, same-repo PRs its fraktor-pr runners, and
+    # fork PRs fall back to ubuntu-latest. A merge group checks the specs its
+    # own change touches (#576).
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -220,7 +221,7 @@ jobs:
     # A merge group and a PR from a branch of this repository, whose author
     # can already push here, run on the self-hosted runners; a PR from a fork
     # runs on GitHub's.
-    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.full_minutes) }}
     steps:
       - uses: actions/checkout@v4
@@ -298,7 +299,7 @@ jobs:
       actions: read
     # Runs on the self-hosted runners, as the full job does; a PR from a
     # fork, which cannot reach them, runs on GitHub's.
-    runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "ARM64", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name != 'pull_request' && fromJSON('["self-hosted", "linux", "fraktor"]') || github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -334,7 +335,7 @@ jobs:
   quint-verify-full:
     name: Quint Verify (Full)
     needs: quint-full-specs
-    runs-on: [self-hosted, linux, ARM64, fraktor]
+    runs-on: [self-hosted, linux, fraktor]
     strategy:
       fail-fast: false
       max-parallel: 3
