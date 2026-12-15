@@ -17,6 +17,7 @@
 //! The event bus that maps a classifier actor to the subscribers of its events.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -54,18 +55,17 @@ const DEBUG_LOG_CLASS: i32 = 0;
 /// subscriptions to it as a classifier go too, as Pekko's
 /// `dissociate(actor)` removes the actor from both sides.
 ///
-/// As `ActorClassificationUnsubscriber` does, a subscriber that had already
-/// stopped when it subscribed is reported at once: the subscription is removed
-/// during `subscribe`, which is the same set of targets that `ActorContext.watch`
-/// reports with `existence_confirmed = false`. A subscriber that stops later is
-/// removed through the termination callback.
+/// Processing Register for an actor that already stopped triggers the same
+/// cleanup as a later termination. Removing a classifier consumes a sequence
+/// number without sending a notification. Pekko stashes subsequent Register
+/// and Unregister messages, so the table still changes but those messages
+/// neither update watches nor emit debug events.
 ///
 /// The subscription table itself is not shared: the bus owns it without a
 /// lock, and `publish` reads it directly (stage 1 of #234, design section
-/// 2.4). Only the watched-subscriber set is shared with the executor's
-/// termination callback, together with the list of subscribers whose removal
-/// is pending and the flag that marks it. The callback holds only weak
-/// handles to that shared state and to the event stream, so it cannot extend
+/// 2.4). The termination callback shares watches, classifier identities,
+/// notification sequence state and pending removals with the bus. It holds
+/// only weak handles to that shared state and to the event stream, so it cannot extend
 /// their lifetimes after the bus is dropped. Both handles must upgrade before
 /// subscriptions or debug events change. The callback never touches the
 /// executor.
@@ -113,14 +113,13 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
         let Some(event_stream) = event_stream.upgrade() else {
           return;
         };
-        if !borrow(&shared, |shared| shared.unwatch(target)) {
+        let Some(unregistered) = borrow(&shared, |shared| shared.terminate(target)) else {
           return;
-        }
-        if debug {
-          publish_detach_debug(|event| event_stream.publish(event), &name, target);
-        }
-        borrow(&shared, |shared| shared.pending_removals.push(target.clone()));
+        };
         removal_pending.store(true, Ordering::Release);
+        if debug {
+          publish_detach_debug(|event| event_stream.publish(event), &name, target, unregistered);
+        }
       }
     };
     system.on_termination(callback);
@@ -141,8 +140,8 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// Mirrors `ManagedActorClassification.subscribe`: a new pair answers `true`
   /// and one the table already holds answers `false`. Each new pair registers
   /// the subscriber with the unsubscriber again (`EventBus.scala:309-330`,
-  /// `:419-422`), so the debug stream reports `registered watch` for every new
-  /// pair, while the watch itself is one watch however many pairs there are
+  /// `:419-422`). Each processed Register reports `registered watch`, while
+  /// the watch itself is one watch however many pairs there are
   /// (`ActorClassificationUnsubscriber.scala:44-50`). A subscriber that had
   /// already stopped is unsubscribed at once, the way
   /// `ActorClassificationUnsubscriber` answers `watch` for a stopped actor.
@@ -151,12 +150,16 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     if !self.subscriptions.add(&to, &subscriber) {
       return false;
     }
-    let newly_watched = borrow(&self.shared, |shared| shared.watch(&subscriber));
-    if newly_watched && self.system.is_actor_terminated(&subscriber) {
-      self.subscriptions.dissociate(&subscriber);
-      borrow(&self.shared, |shared| shared.unwatch(&subscriber));
-      if self.debug {
-        publish_detach_debug(|event| self.event_stream.publish(event), &self.name, &subscriber);
+    if !borrow(&self.shared, |shared| shared.register(&subscriber, &to)) {
+      return true;
+    }
+    if self.system.is_actor_terminated(&subscriber) {
+      if let Some(unregistered) = borrow(&self.shared, |shared| shared.terminate(&subscriber)) {
+        self.removal_pending.store(true, Ordering::Release);
+        self.apply_pending_removals();
+        if self.debug {
+          publish_detach_debug(|event| self.event_stream.publish(event), &self.name, &subscriber, unregistered);
+        }
       }
     } else if self.debug {
       let registered = format!("registered watch for {} in {}", subscriber.path(), self.name);
@@ -180,8 +183,14 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     if !self.subscriptions.remove(from, subscriber) {
       return false;
     }
-    borrow(&self.shared, |shared| shared.unwatch(subscriber));
-    if self.debug {
+    let (processed, removed_watch) = borrow(&self.shared, |shared| {
+      if shared.sequence_blocked {
+        return (false, None);
+      }
+      (true, shared.unwatch(subscriber))
+    });
+    drop(removed_watch);
+    if processed && self.debug {
       let unregistered = format!("unregistered watch of {} in {}", subscriber.path(), self.name);
       self.event_stream.publish(Debug::new(self.name.clone(), DEBUG_LOG_CLASS, &unregistered));
     }
@@ -250,12 +259,14 @@ fn borrow<R>(shared: &LockCell<SharedSubscriptions>, f: impl FnOnce(&mut SharedS
 /// Shared by the termination callback and `subscribe` so a subscriber that stops
 /// later and one that had already stopped both report through the same rule,
 /// as `ActorClassificationUnsubscriber` reports them through `Terminated`.
-fn publish_detach_debug(publish_debug: impl Fn(Debug), name: &str, target: &ActorRef) {
+fn publish_detach_debug(publish_debug: impl Fn(Debug), name: &str, target: &ActorRef, unregistered: bool) {
   let path = target.path();
   let terminated = format!("actor {path} has terminated, unsubscribing it from {name}");
   publish_debug(Debug::new(String::from(name), DEBUG_LOG_CLASS, &terminated));
-  let unregistered = format!("unregistered watch of {path} in {name}");
-  publish_debug(Debug::new(String::from(name), DEBUG_LOG_CLASS, &unregistered));
+  if unregistered {
+    let message = format!("unregistered watch of {path} in {name}");
+    publish_debug(Debug::new(String::from(name), DEBUG_LOG_CLASS, &message));
+  }
 }
 
 /// The classifier-to-subscriber table the bus owns without a lock.
@@ -337,36 +348,52 @@ impl Subscriptions {
   }
 }
 
-/// The subscription state the termination callback shares with the bus:
-/// the subscribers the bus watches, and the ones whose removal from the
-/// table is still pending.
+/// Classifier keys survive removal of the last pair (EventBus.scala:288-295).
+/// Keep identities here so an empty classifier does not retain an actor.
 struct SharedSubscriptions {
+  classifier_keys: BTreeSet<(u64, u32)>,
+  sequence_blocked: bool,
   watched: Vec<ActorRef>,
   pending_removals: Vec<ActorRef>,
 }
 
 impl SharedSubscriptions {
   fn new() -> Self {
-    Self { watched: Vec::new(), pending_removals: Vec::new() }
+    Self {
+      classifier_keys: BTreeSet::new(),
+      sequence_blocked: false,
+      watched: Vec::new(),
+      pending_removals: Vec::new(),
+    }
   }
 
-  /// Starts watching `subscriber` and returns whether it is newly watched.
-  fn watch(&mut self, subscriber: &ActorRef) -> bool {
-    if self.watched.iter().any(|watched| watched == subscriber) {
+  /// Returns whether the unsubscriber processed Register.
+  fn register(&mut self, subscriber: &ActorRef, classifier: &ActorRef) -> bool {
+    if self.sequence_blocked {
       return false;
     }
-    self.watched.push(subscriber.clone());
+    self.classifier_keys.insert(classifier.key());
+    if !self.watched.contains(subscriber) {
+      self.watched.push(subscriber.clone());
+    }
     true
   }
 
-  /// Stops watching `subscriber` and returns whether it was watched.
-  fn unwatch(&mut self, subscriber: &ActorRef) -> bool {
-    match self.watched.iter().position(|watched| watched == subscriber) {
-      | Some(index) => {
-        self.watched.remove(index);
-        true
-      },
-      | None => false,
+  /// Returns the outcome of Unregister for a watched actor. Removing a
+  /// classifier advances the sequence without sending a message, so all
+  /// subsequent notifications stay stashed (ActorClassificationUnsubscriber.scala:35-64).
+  fn terminate(&mut self, target: &ActorRef) -> Option<bool> {
+    let watched = self.unwatch(target)?;
+    self.pending_removals.push(watched);
+    if self.classifier_keys.contains(&target.key()) {
+      self.sequence_blocked = true;
+      self.classifier_keys.clear();
     }
+    Some(!self.sequence_blocked)
+  }
+
+  fn unwatch(&mut self, subscriber: &ActorRef) -> Option<ActorRef> {
+    let index = self.watched.iter().position(|watched| watched == subscriber)?;
+    Some(self.watched.swap_remove(index))
   }
 }

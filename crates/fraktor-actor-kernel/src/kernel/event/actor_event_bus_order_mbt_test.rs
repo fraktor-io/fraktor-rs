@@ -375,6 +375,47 @@ fn stopping_a_subscriber_that_is_a_classifier_drops_both_sides() {
 }
 
 #[test]
+fn classifier_termination_stashes_unregister_and_later_registrations() {
+  for (already_stopped, empty_classifier) in [(false, false), (true, false), (false, true)] {
+    let mut world = World::new();
+    let (first, classifier) = world.pair(0, 2).expect("classifier 2 is subscriber 3");
+    let (stopping, other) = world.pair(3, 1).expect("subscriber 3");
+    assert!(world.bus.subscribe(first.clone(), classifier.clone()));
+    if empty_classifier {
+      assert!(world.bus.unsubscribe(&first, &classifier));
+      world.system.run_until_idle();
+      assert_eq!(world.take_unregister_debug(), BTreeSet::from([0]));
+    }
+    if already_stopped {
+      world.stop(3).expect("stop before registration");
+    }
+    assert!(world.bus.subscribe(stopping, other.clone()));
+    if !already_stopped {
+      world.stop(3).expect("stop after registration");
+    }
+    world.system.run_until_idle();
+    assert!(world.take_unregister_debug().is_empty());
+    let later = world.subscriber(1).expect("later subscriber");
+    assert!(world.bus.subscribe(later.clone(), other.clone()));
+    world.stop(1).expect("stashed Register does not start a watch");
+    assert!(world.bus.unsubscribe(&later, &other));
+    world.system.run_until_idle();
+    assert!(world.take_unregister_debug().is_empty());
+    world.system.terminate();
+  }
+}
+
+#[test]
+fn termination_without_a_classifier_key_processes_unregister() {
+  let mut world = World::new();
+  let (subscriber, classifier) = world.pair(0, 1).expect("subscriber 0");
+  assert!(world.bus.subscribe(subscriber, classifier));
+  world.stop(0).expect("subscriber stops");
+  assert_eq!(world.take_unregister_debug(), BTreeSet::from([0]));
+  world.system.terminate();
+}
+
+#[test]
 fn partial_unsubscribe_emits_unregister_debug_and_keeps_remaining_delivery() {
   let mut world = World::new();
   let (subscriber, first) = world.pair(0, 1).expect("subscriber 0 and classifier 1");

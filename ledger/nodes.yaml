@@ -3442,7 +3442,6 @@ nodes:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/event_bus_spec.rs
   goal: G0f
-  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
   name: actor-tests:EventStreamSpec
   kind: test

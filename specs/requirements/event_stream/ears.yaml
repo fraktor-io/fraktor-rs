@@ -125,11 +125,12 @@ requirements:
   - id: EARS-ES-016
     parent: SRS-ES-005
     pattern: event_driven
-    text: 監視中の購読者が停止したときまたは停止済みのアクターが新規購読したとき、ManagedActorClassification はそのアクターを購読者側と分類子側の両方から解除しなければならない。
+    text: 監視中の購読者が停止したときまたは停止済みのアクターの Register を処理したとき、ManagedActorClassification はそのアクターを購読者側と分類子側の両方から外し、分類子の削除で通番が欠けた場合は以降の Register と Unregister を保留しなければならない。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:332-364
-      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:69-75
+      - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:288-295
+      - actor/src/main/scala/org/apache/pekko/event/ActorClassificationUnsubscriber.scala:35-73
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:201-246
   - id: EARS-ES-017
     parent: SRS-ES-005
