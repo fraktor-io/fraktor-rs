@@ -169,6 +169,8 @@ class TestFilesRunTests(unittest.TestCase):
         for source in (
             'if __name__ == "__main__":\n    pass\n',
             'if __name__ == "__main__":\n    pass\nelse:\n    unittest.main()\n',
+            'if __name__ == "__main__":\n    def main():\n        unittest.main()\n',
+            'if __name__ == "__main__":\n    run = lambda: unittest.main()\n',
         ):
             with self.subTest(source=source):
                 self.write("scripts/report_qnt_gaps_test.py", source)

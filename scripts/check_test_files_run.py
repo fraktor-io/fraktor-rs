@@ -178,6 +178,18 @@ def is_main_guard(node: ast.stmt) -> bool:
     )
 
 
+DEFERRED = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def calls_when_run(node: ast.AST) -> bool:
+    """Whether running `node` makes a call, not counting the bodies of functions it only defines."""
+    if isinstance(node, ast.Call):
+        return True
+    if isinstance(node, DEFERRED):
+        return False
+    return any(calls_when_run(child) for child in ast.iter_child_nodes(node))
+
+
 def entry_point_problem(source: str) -> str | None:
     """Why running `source` as a script runs no test, or None when a main block calls a runner."""
     try:
@@ -185,7 +197,7 @@ def entry_point_problem(source: str) -> str | None:
     except SyntaxError as error:
         return f"does not parse ({error.msg}, line {error.lineno})"
     for guard in filter(is_main_guard, tree.body):
-        if any(isinstance(node, ast.Call) for statement in guard.body for node in ast.walk(statement)):
+        if any(calls_when_run(statement) for statement in guard.body):
             return None
     return 'has no `if __name__ == "__main__":` block that calls a test runner, so running it executes zero tests'
 
