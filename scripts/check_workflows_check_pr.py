@@ -81,9 +81,11 @@ from check_workflows_check_pr_data import (  # noqa: F401, E402
     LOCAL,
     MBT_SELECTION,
     MERGE_GROUP,
+    NO_FORMAL_TARGETS,
     NOT_LISTED,
     RECORD,
     RECORD_SHELL,
+    RUSTUP,
     SCOPE,
     STEPS,
     STUBBED_SCRIPTS,
@@ -249,6 +251,7 @@ def check_pr_run(check_pr: Path, *args: str, scope: str = "", jobs: str = "") ->
             "scripts/select_check_pr_jobs.py": JOB_SELECTION,
             "scripts/mbt_test_selection.py": MBT_SELECTION,
             "scripts/check_workflows_check_pr.py": NOT_LISTED,
+            "scripts/select_formal_targets.py": NO_FORMAL_TARGETS,
         }
         for name, text in stubs.items():
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -260,6 +263,7 @@ def check_pr_run(check_pr: Path, *args: str, scope: str = "", jobs: str = "") ->
         write(bin_dir / "cargo", CARGO)
         write(bin_dir / "git", GIT)
         write(bin_dir / "jq", JQ)
+        write(bin_dir / "rustup", RUSTUP)
         for tool in TOOLS:
             write(bin_dir / tool, "#!/bin/sh\n")
         os.symlink(sys.executable, bin_dir / "python3")
@@ -270,7 +274,6 @@ def check_pr_run(check_pr: Path, *args: str, scope: str = "", jobs: str = "") ->
         env = {
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "HOME": temporary,
-            "FRAKTOR_CHECK_PR_QUEUED": "1",
             "FRAKTOR_CHECK_PR_LOG_DIR": str(root / "logs"),
             "CHECK_PR_CARGO_LOG": str(log),
             "CHECK_PR_SCOPE": scope,
@@ -279,7 +282,7 @@ def check_pr_run(check_pr: Path, *args: str, scope: str = "", jobs: str = "") ->
             "CHECK_PR_SCRIPT_LOG": str(script_log),
         }
         result = subprocess.run(
-            ["bash", str(scripts / "check_pr.sh"), "--core-only", *args],
+            ["bash", str(scripts / "check_pr.sh"), *args],
             cwd=root / "repo",
             env=env,
             capture_output=True,

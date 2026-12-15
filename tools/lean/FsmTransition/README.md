@@ -15,6 +15,8 @@
 
 ## 実行
 
+手元で流すのは抽出の再生成だけにする。`lake build` と公理の確認は Draft の PR の CI で流す（#632）。`mutants.py` は負の対照を確かめたいときだけ流す。下のコマンドはどれも `tools/lean/scripts/build.sh` のロックの中で動く。
+
 ```sh
 tools/lean/scripts/build.sh lake build FsmTransition
 tools/lean/scripts/build.sh lake env lean FsmTransition/Axioms.lean

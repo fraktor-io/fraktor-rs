@@ -14,12 +14,12 @@ interrupted by SIGINT or SIGTERM, which only set a flag checked between steps
 and are ignored during the teardown of at most 60 seconds per run) has ended;
 the process group of a run already reaped is never signalled, since its ID may
 have been reused. Each run builds into its own worktree's default target
-directories and goes through the queue whatever the caller's environment. The logs stay.
+directories whatever the caller's environment. The logs stay.
 The JSON names the --env keys, not their values.
 
 Usage:
     python3 scripts/measure_check_pr_concurrency.py --runs 10 --ref origin/main \\
-        --touch crates/fraktor-actor-typed/src/lib.rs [--env FRAKTOR_CHECK_PR_SLOTS=3]
+        --touch crates/fraktor-actor-typed/src/lib.rs [--env FRAKTOR_JOBS=2]
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ REPO = Path(__file__).resolve().parent.parent
 # Prepared once per checkout and only read by the gates, so every run links them.
 SHARED = ("node_modules", "pekko")
 # Each run builds into its worktree's default target directories (setting one
-# would move the tools' CARGO_TARGET_TMPDIR under the ignored /target/), and
-# every run goes through the queue, so these never reach a run.
-RESERVED_ENV = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "FRAKTOR_CHECK_PR_QUEUED")
+# would move the tools' CARGO_TARGET_TMPDIR under the ignored /target/), so
+# these never reach a run.
+RESERVED_ENV = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR")
 
 
 def git(*args: str) -> str:

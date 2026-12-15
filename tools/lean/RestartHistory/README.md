@@ -26,7 +26,9 @@
 
 ## 流し方
 
-`tools/lean` の lake の project の `RestartHistory` ライブラリで、ほかの証明と Aeneas の release・Mathlib を共有する（置き方は `syn-check/README.md` と同じ）。Lean の実行は `tools/lean/scripts/build.sh` から流し、どの口も `heavy-queue run --kind lean --` に並ぶ（Lean は Mac 全体で同時1本、#1697・#1938）。
+`tools/lean` の lake の project の `RestartHistory` ライブラリで、ほかの証明と Aeneas の release・Mathlib を共有する（置き方は `syn-check/README.md` と同じ）。Lean の実行は `tools/lean/scripts/build.sh` から流し、どの口も Mac 全体で1つのロックを取ってから動く（Lean は Mac 全体で同時1本、#1697・#632）。
+
+手元で流すのは抽出の再生成だけにする。`lake build` と公理の確認は Draft の PR の CI で流す（#632）。`mutants.py` は負の対照を確かめたいときだけ流す。下のコマンドはどれも `tools/lean/scripts/build.sh` のロックの中で動く。
 
 ```sh
 cd tools/lean

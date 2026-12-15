@@ -1,25 +1,34 @@
-"""Tests of tools/lean/scripts/build.sh and check_guard_imports.py (#1697).
+"""Tests of tools/lean/scripts/build.sh (#1697, #632).
 
-build.sh runs from a copy in a scratch tools/lean, with fake `lake` and `heavy-queue`
-first on PATH, so no test builds Lean.
+build.sh runs from a copy in a scratch tools/lean, with fake `lake`, `charon` and `aeneas`,
+and a lock file of its own, so no test builds Lean or waits on another worktree's run.
 """
 
-import json
+import fcntl
 import os
 import re
 import shutil
+import signal
 import subprocess
-import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS))
-import check_guard_imports  # noqa: E402
+REPO = SCRIPTS.parent.parent.parent
 
 RECORDER = """#!/bin/sh
 echo "{name} $*" >> "{log}"
+"""
+
+
+HOLD_LOCK = """
+import fcntl, sys
+f = open(sys.argv[1], "w")
+fcntl.flock(f, fcntl.LOCK_EX)
+print("held", flush=True)
+sys.stdin.read()
 """
 
 
@@ -34,12 +43,24 @@ class BuildScriptTest(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.log = self.root / "calls.log"
-        for name in ("lake", "heavy-queue"):
-            self.fake(name, RECORDER.format(name=name, log=self.log))
+        self.fake("lake", RECORDER.format(name="lake", log=self.log))
+        self.lock = self.root / "lean.lock"
         (self.lean / "targets").mkdir()
         (self.lean / "targets" / "RoundUp.json").write_text("{}\n")
         self.build("lake", "build", env={"GITHUB_ACTIONS": "true"})
         self.log.unlink()
+
+    def spawn(self, command, **kwargs):
+        process = subprocess.Popen(command, text=True, **kwargs)
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.kill)
+        return process
+
+    def until(self, condition, message):
+        deadline = time.monotonic() + 30
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, message)
+            time.sleep(0.05)
 
     def fake(self, name, body):
         path = self.bin / name
@@ -47,73 +68,96 @@ class BuildScriptTest(unittest.TestCase):
         path.chmod(0o755)
 
     def build(self, *args, env=None):
-        environ = {k: v for k, v in os.environ.items() if k not in ("HEAVY_QUEUE_HELD", "GITHUB_ACTIONS", "AENEAS_DIR")}
-        environ["PATH"] = f"{self.bin}:{environ['PATH']}"
-        environ.update(env or {})
         return subprocess.run(
-            ["bash", str(self.lean / "scripts" / "build.sh"), *args], env=environ, capture_output=True, text=True
+            self.command(*args), check=False, env=self.environ(env), capture_output=True, text=True, timeout=60
         )
 
-    def self_path(self):
-        return f"{self.lean.resolve()}/scripts/build.sh"
+    def command(self, *args):
+        return ["bash", str(self.lean / "scripts" / "build.sh"), *args]
+
+    def environ(self, env=None):
+        drop = ("GITHUB_ACTIONS", "AENEAS_DIR", "FRAKTOR_LEAN_LOCK_HELD")
+        environ = {k: v for k, v in os.environ.items() if k not in drop}
+        environ["PATH"] = f"{self.bin}:{environ['PATH']}"
+        environ["FRAKTOR_LEAN_LOCK_FILE"] = str(self.lock)
+        environ.update(env or {})
+        return environ
 
     def calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
-    def ticket(self, started=True, exclusive=False, kind="lean"):
-        record = {"pid": 1, "exclusive": exclusive}
-        if kind is not None:
-            record["kind"] = kind
-        ticket = self.root / "1-1.ticket"
-        ticket.write_text(json.dumps(record))
-        if started:
-            Path(f"{ticket}.started").write_text("")
-        return str(ticket)
+    def test_lake_runs_directly_without_heavy_queue(self):
+        result = self.build("lake", "build", "RoundUp")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["lake build RoundUp"])
 
-    def test_lake_outside_a_ticket_goes_through_heavy_queue_kind_lean(self):
-        self.assertEqual(self.build("lake", "build", "RoundUp").returncode, 0)
-        self.assertEqual(self.calls()[0], f"heavy-queue run --kind lean -- {self.self_path()} lake build RoundUp")
+    def test_one_file_runs_directly_too(self):
+        self.assertEqual(self.build("lake", "env", "lean", "Proof.lean").returncode, 0)
+        self.assertEqual(self.calls(), ["lake env lean Proof.lean"])
 
-    def test_one_file_goes_through_heavy_queue_kind_lean_too(self):
-        self.build("lake", "env", "lean", "Proof.lean")
-        self.assertEqual(self.calls()[0], f"heavy-queue run --kind lean -- {self.self_path()} lake env lean Proof.lean")
+    def test_charon_aeneas_and_run_run_directly(self):
+        aeneas = self.lean / ".aeneas"
+        aeneas.mkdir()
+        for name in ("charon", "aeneas"):
+            path = aeneas / name
+            path.write_text(RECORDER.format(name=name, log=self.log))
+            path.chmod(0o755)
+        self.fake("recorded", RECORDER.format(name="recorded", log=self.log))
+        for args in (("charon", "version"), ("aeneas", "-backend", "lean"), ("run", "recorded", "x")):
+            self.assertEqual(self.build(*args).returncode, 0)
+        self.assertEqual(self.calls(), ["charon version", "aeneas -backend lean", "recorded x"])
 
-    def test_charon_and_run_go_through_heavy_queue_kind_lean(self):
-        self.build("charon", "version")
-        self.build("run", "python3", "mutants.py")
-        self.assertEqual(
-            self.calls()[0], f"heavy-queue run --kind lean -- {self.lean.resolve()}/.aeneas/charon version"
+    def test_a_second_run_waits_for_the_first(self):
+        release = self.root / "release"
+        self.fake(
+            "blocking",
+            f'#!/bin/sh\necho "start $1" >> "{self.log}"\n'
+            f'while [ ! -e "{release}" ]; do sleep 0.05; done\necho "end $1" >> "{self.log}"\n',
         )
-        self.assertEqual(self.calls()[1], "heavy-queue run --kind lean -- python3 mutants.py")
+        first = self.spawn(self.command("run", "blocking", "1"), env=self.environ())
+        self.until(lambda: self.calls() == ["start 1"], "the first run never started its command")
+        waiting = self.root / "second.err"
+        with waiting.open("w") as err:
+            second = self.spawn(self.command("run", "blocking", "2"), env=self.environ(), stderr=err)
+        self.until(lambda: "waiting" in waiting.read_text() or "start 2" in self.calls(), "the second run did nothing")
+        self.assertEqual(self.calls(), ["start 1"], "the second run started while the first held the lock")
+        self.assertIn("waiting for it to finish", waiting.read_text())
+        release.touch()
+        self.assertEqual(first.wait(timeout=30), 0)
+        self.assertEqual(second.wait(timeout=30), 0)
+        self.assertEqual(self.calls(), ["start 1", "end 1", "start 2", "end 2"])
 
-    def test_lake_inside_a_lean_ticket_runs_as_it_is(self):
-        self.assertEqual(self.build("lake", "build", env={"HEAVY_QUEUE_HELD": self.ticket()}).returncode, 0)
-        self.assertEqual(self.calls()[0], "lake build")
+    def test_a_process_the_run_leaves_behind_does_not_keep_the_lock(self):
+        pid = self.root / "left.pid"
+        self.assertEqual(self.build("run", "sh", "-c", f'sleep 300 >/dev/null 2>&1 & echo $! > "{pid}"').returncode, 0)
+        self.addCleanup(lambda: os.kill(int(pid.read_text()), signal.SIGKILL))
+        with self.lock.open("w") as probe:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-    def test_lake_inside_an_exclusive_ticket_runs_as_it_is(self):
-        held = self.ticket(exclusive=True, kind=None)
-        self.assertEqual(self.build("lake", "build", env={"HEAVY_QUEUE_HELD": held}).returncode, 0)
-        self.assertEqual(self.calls()[0], "lake build")
+    def test_a_nested_entry_does_not_wait_for_itself(self):
+        script = f"bash {self.lean / 'scripts' / 'build.sh'} holds-lock && bash {self.lean / 'scripts' / 'build.sh'} lake build"
+        result = self.build("run", "sh", "-c", script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["lake build"])
 
-    def test_a_shared_ticket_does_not_count(self):
-        self.build("lake", "build", env={"HEAVY_QUEUE_HELD": self.ticket(kind=None)})
-        self.assertEqual(self.calls()[0], f"heavy-queue run --kind lean -- {self.self_path()} lake build")
+    def test_the_lock_is_released_when_the_holder_fails(self):
+        self.fake("failing", "#!/bin/sh\nexit 3\n")
+        self.assertEqual(self.build("run", "failing").returncode, 3)
+        result = self.build("lake", "build")
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("waiting", result.stderr)
 
-    def test_an_apalache_ticket_does_not_count(self):
-        self.build("lake", "build", env={"HEAVY_QUEUE_HELD": self.ticket(kind="apalache")})
-        self.assertEqual(self.calls()[0], f"heavy-queue run --kind lean -- {self.self_path()} lake build")
+    def test_github_actions_takes_no_lock(self):
+        holder = self.spawn(["python3", "-c", HOLD_LOCK, str(self.lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        result = self.build("lake", "build", env={"GITHUB_ACTIONS": "true"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["lake build"])
 
-    def test_a_ticket_not_started_does_not_count(self):
-        self.build("lake", "build", env={"HEAVY_QUEUE_HELD": self.ticket(started=False)})
-        self.assertTrue(self.calls()[0].startswith("heavy-queue run --kind lean --"))
-
-    def test_a_named_ticket_that_does_not_exist_does_not_count(self):
-        self.build("lake", "build", env={"HEAVY_QUEUE_HELD": str(self.root / "gone.ticket")})
-        self.assertTrue(self.calls()[0].startswith("heavy-queue run --kind lean --"))
-
-    def test_github_actions_runs_as_it_is(self):
-        self.build("lake", "build", env={"GITHUB_ACTIONS": "true"})
-        self.assertEqual(self.calls()[0], "lake build")
+    def test_holds_lock(self):
+        self.assertEqual(self.build("holds-lock").returncode, 1)
+        self.assertEqual(self.build("holds-lock", env={"GITHUB_ACTIONS": "true"}).returncode, 0)
+        self.assertEqual(self.build("run", "bash", str(self.lean / "scripts" / "build.sh"), "holds-lock").returncode, 0)
 
     def test_lake_reconfigures_once_after_the_target_files_change(self):
         github = {"GITHUB_ACTIONS": "true"}
@@ -150,78 +194,35 @@ class BuildScriptTest(unittest.TestCase):
             [line for args in cases for line in (f"lake -R env true @{here}", f"lake {' '.join(args)} @{here}")],
         )
 
-    def test_a_run_the_queue_refuses_leaves_the_checksum(self):
-        (self.lean / "targets" / "TokenBucket.json").write_text("{}\n")
-        self.fake("heavy-queue", RECORDER.format(name="heavy-queue", log=self.log) + "exit 2\n")
-        self.assertEqual(self.build("lake", "build").returncode, 2)
-        self.build("lake", "build", env={"GITHUB_ACTIONS": "true"})
-        self.assertEqual(self.calls()[1:], ["lake -R env true", "lake build"])
-
     def test_there_is_no_single_file_exception(self):
         result = self.build("single-file", str(self.lean / "Proof.lean"))
         self.assertEqual(result.returncode, 2)
         self.assertEqual(self.calls(), [])
 
-    def test_in_ticket(self):
-        self.assertEqual(self.build("in-ticket").returncode, 1)
-        self.assertEqual(self.build("in-ticket", env={"HEAVY_QUEUE_HELD": self.ticket(kind=None)}).returncode, 1)
-        self.assertEqual(self.build("in-ticket", env={"HEAVY_QUEUE_HELD": self.ticket(kind="apalache")}).returncode, 1)
-        self.assertEqual(self.build("in-ticket", env={"HEAVY_QUEUE_HELD": self.ticket()}).returncode, 0)
-        held = self.ticket(exclusive=True, kind=None)
-        self.assertEqual(self.build("in-ticket", env={"HEAVY_QUEUE_HELD": held}).returncode, 0)
 
+class NoHeavyQueueGuardTest(unittest.TestCase):
+    def tracked_lean(self):
+        names = subprocess.run(
+            ["git", "ls-files", "--", "tools/lean", "tools/doc-semantic-verify/lean"],
+            cwd=REPO,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+        return {name: (REPO / name).read_text(encoding="utf-8") for name in names if name.endswith(".lean")}
 
-class GuardMarkersTest(unittest.TestCase):
-    """The two Lean guards let Lean run in the same tickets as build.sh's in_ticket.
+    def test_no_lean_file_or_lakefile_checks_a_heavy_queue_ticket(self):
+        checking = [
+            name
+            for name, text in self.tracked_lean().items()
+            if any(mark in text for mark in ("heavyQueueGuard", "HEAVY_QUEUE_HELD"))
+        ]
+        self.assertEqual(checking, [])
 
-    Lean is not run here; build.sh's behaviour is tested above, and these tests hold the guards to
-    the markers it accepts: a ticket of `run --kind lean` or of `run --exclusive`."""
-
-    MARKERS = {'"kind": "lean"', '"exclusive": true'}
-
-    def lean_markers(self, name):
-        text = (SCRIPTS.parent / name).read_text()
-        found = set(re.findall(r'"(\\"[a-z]+\\": [a-z\\"]+)"', text))
-        return {marker.replace('\\"', '"') for marker in found}
-
-    def test_build_sh_accepts_the_lean_and_the_exclusive_ticket(self):
-        text = (SCRIPTS / "build.sh").read_text()
-        self.assertEqual(set(re.findall(r"""grep -q '([^']+)'""", text)), self.MARKERS)
-
-    def test_the_initializer_accepts_the_same_tickets(self):
-        self.assertEqual(self.lean_markers("HeavyQueueGuard.lean"), self.MARKERS)
-
-    def test_the_lakefile_accepts_the_same_tickets(self):
-        self.assertEqual(self.lean_markers("lakefile.lean"), self.MARKERS)
-
-
-class GuardImportsTest(unittest.TestCase):
-    def test_required_import(self):
-        self.assertEqual(
-            check_guard_imports.required_import("module\npublic import Aeneas\n"), "public meta import HeavyQueueGuard"
-        )
-        self.assertEqual(check_guard_imports.required_import("import Aeneas\n"), "import HeavyQueueGuard")
-        self.assertIsNone(check_guard_imports.required_import(check_guard_imports.GENERATED + "\nmodule\n"))
-
-    def check(self, text):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "Proofs.lean"
-            path.write_text(text)
-            return check_guard_imports.missing(path)
-
-    def test_a_public_import_of_the_guard_is_not_enough_in_a_module(self):
-        self.assertEqual(self.check("module\npublic import HeavyQueueGuard\n"), "public meta import HeavyQueueGuard")
-
-    def test_comments_are_not_code(self):
-        self.assertIsNone(self.check("import HeavyQueueGuard -- guard\n"))
-        self.assertIsNone(self.check("module -- x\npublic meta import HeavyQueueGuard -- x\n"))
-        self.assertEqual(self.check("/- import HeavyQueueGuard -/\nimport Aeneas\n"), "import HeavyQueueGuard")
-        self.assertEqual(self.check("/-\nmodule\n-/\nimport Aeneas\n"), "import HeavyQueueGuard")
-        self.assertIsNone(self.check("/- a /- b -/ c -/\nimport HeavyQueueGuard\n"))
-        self.assertEqual(self.check("/- a /- b -/\nimport HeavyQueueGuard\n-/\n"), "import HeavyQueueGuard")
-
-    def test_every_hand_written_file_imports_the_guard(self):
-        self.assertEqual(check_guard_imports.main(), 0)
+    def test_the_kept_module_has_no_code(self):
+        text = self.tracked_lean()["tools/lean/HeavyQueueGuard.lean"]
+        code = re.sub(r"/-.*?-/", "", text, flags=re.DOTALL)
+        self.assertEqual([line for line in code.splitlines() if line.strip()], ["module"])
 
 
 if __name__ == "__main__":

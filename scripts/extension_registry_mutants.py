@@ -20,11 +20,6 @@ REGISTER = "    let (existing, displaced) = self.entries.with(|entries| match en
 
 def verify(spec: Path, max_steps: int, label: str, expected: str) -> None:
     command = [
-        "heavy-queue",
-        "run",
-        "--kind",
-        "apalache",
-        "--",
         "timeout",
         "300",
         "/usr/bin/time",
