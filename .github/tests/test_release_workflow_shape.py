@@ -23,7 +23,13 @@ HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 USES_LINE_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 JOB_HEADER_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
-SHA256_VERIFY_CMD_RE = re.compile(r"sha256|\bverify-crates\b", re.IGNORECASE)
+SHA256_VERIFY_CMD_RE = re.compile(
+    r"(?:crates-io\.py\s+verify-crates\b"
+    r"|release-gate\.py[^\n;&|]*--verify-sha256\b"
+    r"|\bsha256sum\b[^\n;&|]*(?:-c|--check)\b"
+    r"|\bshasum\b[^\n;&|]*(?:-a\s*256|--algorithm(?:=|\s+)256)[^\n;&|]*(?:-c|--check)\b)",
+    re.IGNORECASE,
+)
 PUBLISH_NO_VERIFY_CMD_RE = re.compile(r"--no-verify|crates-io\.py\s+publish-loop")
 
 
@@ -438,10 +444,37 @@ def _validate_publish_steps(publish_job: str) -> list[str]:
     return errors
 
 
+def _parse_workflow_env(workflow_text: str) -> dict[str, str]:
+    """Parse effective workflow-level env: key-value pairs, ignoring YAML comments."""
+    lines = workflow_text.splitlines()
+    for idx, line in enumerate(lines):
+        cleaned = _strip_yaml_comment(line)
+        if not cleaned.strip() or _indent_of(cleaned) != 0:
+            continue
+        if not cleaned.startswith("env:"):
+            continue
+        raw = cleaned[len("env:") :].strip()
+        if raw.startswith("{") and raw.endswith("}"):
+            return _parse_inline_mapping(raw)
+        mapping: dict[str, str] = {}
+        for sub in lines[idx + 1 :]:
+            sub_clean = _strip_yaml_comment(sub)
+            if not sub_clean.strip():
+                continue
+            if _indent_of(sub_clean) == 0:
+                break
+            if ":" in sub_clean:
+                key, val = sub_clean.strip().split(":", 1)
+                mapping[_unquote(key)] = _unquote(val)
+        return mapping
+    return {}
+
+
 def validate_release_workflow_contract(bump_text: str, release_text: str) -> list[str]:
     """Validate structural security invariants for R4 release workflows."""
     errors: list[str] = []
-    if not re.search(r"PUSH_RELEASE_TAG:\s*['\"]false['\"]", bump_text):
+    bump_env = _parse_workflow_env(bump_text)
+    if bump_env.get("PUSH_RELEASE_TAG", "").lower() != "false":
         errors.append("lib-bump-version.yml must hardcode PUSH_RELEASE_TAG default to 'false'")
     for label, text in (("lib-bump-version.yml", bump_text), ("lib-release.yml", release_text)):
         for ref in _find_unpinned_uses(text):
@@ -450,6 +483,7 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
     jobs = _split_workflow_jobs(release_text)
     package_job = jobs.get("package", "")
     publish_job = jobs.get("publish", "")
+    confirm_job = jobs.get("confirm", "")
     github_release_job = jobs.get("github-release", "")
     if not package_job:
         errors.append("lib-release.yml missing package job")
@@ -458,9 +492,13 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
     if not publish_job:
         errors.append("lib-release.yml missing publish job")
     else:
+        if "package" not in _parse_job_needs(publish_job):
+            errors.append("publish job must depend on package")
         errors.extend(_validate_publish_steps(publish_job))
-    if "confirm" not in jobs:
+    if not confirm_job:
         errors.append("lib-release.yml missing confirm job")
+    elif "publish" not in _parse_job_needs(confirm_job):
+        errors.append("confirm job must depend on publish")
     if not github_release_job or "confirm" not in _parse_job_needs(github_release_job):
         errors.append("github-release job must depend on confirm")
     return errors
@@ -740,6 +778,23 @@ jobs:
                     "      - run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json",
                 ),
             ),
+            (
+                "echo_sha256_not_verification_command",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - run: echo sha256\n      - run: python3 .github/crates-io.py publish --no-verify",
+                ),
+            ),
+            (
+                "commented_false_kill_switch_with_effective_true",
+                self.VALID_BUMP.replace(
+                    "  PUSH_RELEASE_TAG: 'false'", "  # PUSH_RELEASE_TAG: 'false'\n  PUSH_RELEASE_TAG: 'true'"
+                ),
+                self.VALID_RELEASE,
+            ),
+            ("missing_publish_package_dep", self.VALID_BUMP, self.VALID_RELEASE.replace("    needs: [package]\n", "")),
+            ("missing_confirm_publish_dep", self.VALID_BUMP, self.VALID_RELEASE.replace("    needs: [publish]\n", "")),
         ]
         for name, bump_text, release_text in cases:
             with self.subTest(case=name):

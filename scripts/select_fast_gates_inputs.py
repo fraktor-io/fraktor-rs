@@ -59,6 +59,7 @@ GATE_INPUTS = {
         "tools/lean/*",
         ".github/workflows/*",
         ".github/actions/*",
+        ".github/tests/test_release_workflow_shape.py",
         "scripts/check_fast_gates_test.py",
         "scripts/run_fast_gates_parallel.py",
         "scripts/select_fast_gates*.py",
@@ -432,5 +433,6 @@ PYTHON_TESTS = (
     PythonTest("scripts/check_examples_output_test.py", yaml=False),
     PythonTest("scripts/quint_lean_inventory_test.py", yaml=False),
     PythonTest("tools/lean/scripts/build_test.py", yaml=False),
+    PythonTest(".github/tests/test_release_workflow_shape.py", yaml=False),
     PythonTest("scripts/check_test_files_run.py", yaml=False),
 )
