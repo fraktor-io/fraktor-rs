@@ -2,7 +2,7 @@
 
 English | [日本語](./issue-296-297-dead-letters-followup.ja.md)
 
-This is the design for [Issue #296](https://github.com/fraktor-io/fraktor-rs/issues/296) and [Issue #297](https://github.com/fraktor-io/fraktor-rs/issues/297). The parent is [Issue #286](https://github.com/fraktor-io/fraktor-rs/issues/286), and the implementation up to pull request [#295](https://github.com/fraktor-io/fraktor-rs/pull/295) (merged, based on `526e4f2`) is already in place. The upstream reference is Pekko v2.0.0 (read at `~/muse-work/pekko-v2.0.0`).
+This is the design for [Issue #296](https://github.com/fraktor-io/fraktor-rs/issues/296) and [Issue #297](https://github.com/fraktor-io/fraktor-rs/issues/297). The parent is [Issue #286](https://github.com/fraktor-io/fraktor-rs/issues/286), and the implementation up to pull request [#295](https://github.com/fraktor-io/fraktor-rs/pull/295) (merged, based on `526e4f2`) is already in place. The upstream reference is Pekko v2.0.0 (read at `v2.0.0` in `$PEKKO_REPO`).
 
 Status is design proposal. This document does not include implementation. The test owner (Opus) writes failing (red) tests first according to the "Surface required for tests" section of this document, and the implementation makes them pass afterward. Semantic choices are summarized in §6, and the owner decided all of them on 2026-11-27. §6 has been rewritten as "Owner decisions (2026-11-27)", and the implementation follows those decisions.
 

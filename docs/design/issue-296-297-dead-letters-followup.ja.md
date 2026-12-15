@@ -6,7 +6,7 @@
 [Issue #297](https://github.com/fraktor-io/fraktor-rs/issues/297) の設計である。親は
 [Issue #286](https://github.com/fraktor-io/fraktor-rs/issues/286) で、実装はプルリクエスト
 [#295](https://github.com/fraktor-io/fraktor-rs/pull/295)（マージ済み、基点は `526e4f2`）まで入っている。
-原典は Pekko v2.0.0（`~/muse-work/pekko-v2.0.0` で読んだ）。
+原典は Pekko v2.0.0（`$PEKKO_REPO` の `v2.0.0` で読んだ）。
 
 状態：設計の案。実装はこの文書ではしない。テストは、テストの担当（Opus）がこの文書の
 「テストに要る面」に沿って先に red のテストを書き、実装がそのあとで通す。
