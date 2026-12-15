@@ -2314,5 +2314,128 @@ class LineCountWorkflowTests(unittest.TestCase):
             self.assertIn("| **Total** | **1** | **23** | **12** | **8** | **3** |", text)
 
 
+def _match_gha_glob(pattern: str, path: str) -> bool:
+    """Match a GitHub Actions path filter glob against a repository-relative POSIX path."""
+    parts = pattern.split("/")
+    regex_parts = []
+    for index, part in enumerate(parts):
+        if part == "**":
+            if index == len(parts) - 1:
+                regex_parts.append(".*")
+            else:
+                regex_parts.append("(?:.+/)?")
+        else:
+            segment = re.escape(part).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+            if index < len(parts) - 1:
+                regex_parts.append(f"{segment}/")
+            else:
+                regex_parts.append(segment)
+    return re.fullmatch("".join(regex_parts), path) is not None
+
+
+def _paths_ignored(patterns: list[str], changed_paths: list[str]) -> bool:
+    """Return True when GitHub Actions `paths-ignore` skips a PR changing `changed_paths`."""
+    for path in changed_paths:
+        ignored = False
+        for raw in patterns:
+            if raw.startswith("!"):
+                if _match_gha_glob(raw[1:], path):
+                    ignored = False
+            elif _match_gha_glob(raw, path):
+                ignored = True
+        if not ignored:
+            return False
+    return bool(changed_paths)
+
+
+def codeql_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 5000) -> dict:
+    payload = {"action": action, "pull_request": {"number": number}}
+    github = {
+        "event_name": "pull_request",
+        "event": payload,
+        "ref": f"refs/pull/{number}/merge",
+        "workflow": "CodeQL",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+class CodeqlWorkflowTests(unittest.TestCase):
+    """CodeQL workflow stays SHA-pinned, least-privilege, rerun-safe, docs-skipping, and off merge_group (#498)."""
+
+    def setUp(self):
+        self.workflow = load("codeql.yml")
+        self.job = self.workflow["jobs"]["analyze"]
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def test_triggers_runner_matrix_and_permissions_match_issue_498(self):
+        on = self.workflow["on"]
+        self.assertEqual(on["push"]["branches"], ["main"])
+        pr = on["pull_request"]
+        self.assertEqual(pr["branches"], ["main"])
+        self.assertEqual(pr["types"], ["opened", "synchronize", "reopened"])
+        self.assertTrue(on["schedule"])
+        self.assertIn("workflow_dispatch", on)
+        self.assertNotIn("merge_group", on)
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertEqual(
+            self.job["permissions"],
+            {"contents": "read", "actions": "read", "security-events": "write"},
+        )
+        self.assertEqual(self.job["runs-on"], "ubuntu-latest")
+        self.assertEqual(self.job["timeout-minutes"], 60)
+        self.assertIs(self.job["strategy"]["fail-fast"], False)
+        entries = self.job["strategy"]["matrix"]["include"]
+        self.assertEqual(
+            entries,
+            [
+                {"language": "rust", "build-mode": "none"},
+                {"language": "python", "build-mode": "none"},
+                {"language": "actions", "build-mode": "none"},
+                {"language": "javascript-typescript", "build-mode": "none"},
+            ],
+        )
+
+    def test_actions_are_40_char_sha_pinned_and_checkout_disables_credentials(self):
+        sha_pin = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+        uses_steps = [step for step in self.job["steps"] if "uses" in step]
+        self.assertEqual(len(uses_steps), 3)
+        for step in uses_steps:
+            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("actions/checkout@"):
+                self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+
+    def test_pure_docs_only_prs_are_skipped_while_code_and_js_trigger_codeql(self):
+        ignored = self.workflow["on"]["pull_request"]["paths-ignore"]
+        self.assertTrue(
+            _paths_ignored(ignored, ["docs/guides/coding-rules.md", "README.md", "website/docs/en/index.md"])
+        )
+        self.assertTrue(_paths_ignored(ignored, ["docs/pekko-differences/1282.yaml"]))
+        for active in (
+            "crates/fraktor-actor/src/lib.rs",
+            "scripts/check_workflows.py",
+            "scripts/aislop-check-bootstrap.mjs",
+            "website/scripts/build_site.py",
+            "website/docs/assets/lang-switch.js",
+            ".github/workflows/codeql.yml",
+        ):
+            with self.subTest(path=active):
+                self.assertFalse(_paths_ignored(ignored, [active]))
+
+    def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
+        older = codeql_run("synchronize", run_id=5000)
+        self.assertTrue(cancels(self.group, self.cancel, older, codeql_run("synchronize", run_id=5001)))
+        self.assertFalse(cancels(self.group, self.cancel, older, codeql_run("synchronize", number=PR + 1, run_id=5001)))
+        current = codeql_run("synchronize", run_id=5001)
+        self.assertFalse(cancels(self.group, self.cancel, current, codeql_run("synchronize", attempt="2", run_id=5000)))
+        self.assertFalse(cancels(self.group, self.cancel, current, codeql_run("reopened", run_id=5002)))
+        # Negative control: naive workflow-ref concurrency cancels the current head on rerun.
+        self.assertTrue(
+            cancels(BEFORE_SECURITY_GROUP, "true", current, codeql_run("synchronize", attempt="2", run_id=5000))
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

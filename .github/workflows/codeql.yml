@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'website/docs/**'
+      - '!website/docs/assets/**/*.js'
+  schedule:
+    - cron: '29 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The runs of one PR share a group, and a push cancels the run of the head it
+# replaces; the cancelled checks stay on that older head. A re-run keeps the
+# head of its first attempt, so it takes a group of its own and never cancels
+# the run of the current head (#1139, #1453). A reopen keeps the head, so it
+# waits instead of cancelling.
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('codeql-rerun-{0}', github.run_id)
+      || format('codeql-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event_name == 'push' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
