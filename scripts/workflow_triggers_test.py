@@ -3395,5 +3395,306 @@ class DraftPrRunsOnlyTheLightChecks(unittest.TestCase):
                 self.assertNotEqual(self_hosted(started), [])
 
 
+LABELER_CONFIG = ROOT / ".github" / "labeler.yml"
+LABELER_PIN = "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3"
+LABELER_GLOBS = {
+    "area:actor-classic": [
+        "crates/fraktor-actor/**",
+        "crates/fraktor-actor-kernel/**",
+        "crates/fraktor-actor-kernel-domain/**",
+        "crates/fraktor-actor-port/**",
+        "crates/fraktor-actor-adaptor-*/**",
+        "crates/fraktor-testkit/**",
+    ],
+    "area:actor-typed": [
+        "crates/fraktor-actor-typed/**",
+        "crates/fraktor-actor-typed-domain/**",
+        "crates/fraktor-testkit-typed/**",
+    ],
+    "area:stream": ["crates/fraktor-stream*/**"],
+    "area:remote": ["crates/fraktor-remote*/**"],
+    "area:examples": ["examples/**"],
+    "area:formal-verification": [
+        "**/*.qnt",
+        "quint-verify/**",
+        "tools/lean/**",
+        "specs/**",
+        "mbt-replays/**",
+        "ledger/**",
+    ],
+    "area:benchmarks": ["benchmarks/**"],
+    "area:release": [
+        ".github/release-gate.py",
+        ".github/release_gate_*.py",
+        ".github/crates-io.py",
+        ".github/crates_io_*.py",
+        ".github/workflows/lib-*.yml",
+        ".github/quint/release_path.qnt",
+        "scripts/check_crate_packaging.py",
+    ],
+    "ci": [".github/**", "scripts/**", "renovate.json", "deny.toml"],
+    "documentation": ["docs/**", "website/**", "**/*.md"],
+}
+# The pre-v5 schema: a bare glob list per label. v5 and later read it as no match at all.
+LABELER_V4_CONFIG = """
+area:stream:
+  - 'crates/fraktor-stream*/**'
+"""
+
+
+def labeler_globs(config: object) -> tuple[dict[str, list[str]], list[str]]:
+    """The globs of each label of a v5+ `changed-files` / `any-glob-to-any-file` config, and its shape errors."""
+    if not isinstance(config, dict):
+        return {}, ["the config is not a mapping of labels"]
+    globs, errors = {}, []
+    for label, rules in config.items():
+        found = []
+        for rule in rules if isinstance(rules, list) else [rules]:
+            changed = rule.get("changed-files") if isinstance(rule, dict) else None
+            if not isinstance(changed, list):
+                errors.append(f"{label}: a rule is not `changed-files`")
+                continue
+            for matcher in changed:
+                patterns = matcher.get("any-glob-to-any-file") if isinstance(matcher, dict) else None
+                if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+                    errors.append(f"{label}: a `changed-files` entry is not `any-glob-to-any-file`")
+                    continue
+                found.extend(patterns)
+        globs[label] = found
+    return globs, errors
+
+
+# Run the workflow's own script with a local Octokit double. No credentials or network are needed.
+LABELER_API = r"""
+const assert = require('node:assert/strict');
+const {config, paths, existing, concurrent, runs} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const context = {repo: {owner: 'org', repo: 'repo'}, payload: {pull_request: {number: 42, base: {sha: 'base'}}}};
+const labels = new Set(existing);
+const writes = [];
+const github = {
+  rest: {
+    repos: {getContent: async args => {
+      assert.deepEqual(args, {...context.repo, path: '.github/labeler.yml', ref: 'base'});
+      return {data: {content: Buffer.from(config).toString('base64')}};
+    }},
+    pulls: {listFiles: Symbol('listFiles')},
+    issues: {addLabels: async args => {
+      assert.deepEqual(args, {...context.repo, issue_number: 42, labels: args.labels});
+      assert.ok(args.labels.length);
+      concurrent.forEach(label => labels.add(label));
+      writes.push(args.labels);
+      args.labels.forEach(label => labels.add(label));
+    }}
+  },
+  paginate: async (endpoint, args) => {
+    assert.equal(endpoint, github.rest.pulls.listFiles);
+    assert.deepEqual(args, {...context.repo, pull_number: 42, per_page: 100});
+    return paths.map(filename => ({filename}));
+  }
+};
+async function label() {
+"""
+
+
+def run_labeler(paths, *, existing=(), concurrent=(), runs=1):
+    workflow = parse((WORKFLOWS / "labeler.yml").read_text(encoding="utf-8"))
+    script = workflow["jobs"]["label"]["steps"][0]["with"]["script"]
+    inputs = dict(config=LABELER_CONFIG.read_text(), paths=paths, existing=existing, concurrent=concurrent, runs=runs)
+    program = LABELER_API + script + """
+}
+(async () => {
+  for (let i = 0; i < runs; i++) await label();
+  process.stdout.write(JSON.stringify({labels: [...labels].sort(), writes}));
+})();
+"""
+    result = subprocess.run(["node", "-e", program], input=json.dumps(inputs), text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
+
+
+def labeler_workflow_errors(workflow: dict) -> list[str]:
+    """Breaks of the pull_request_target safety of labeler.yml (#501)."""
+    errors = []
+    on = workflow["on"] or {}
+    if set(on) != {"pull_request_target"}:
+        errors.append(f"triggers are {sorted(on)}, not pull_request_target alone")
+    elif (on["pull_request_target"] or {}).get("types") != DEFAULT_PR_TYPES:
+        errors.append("pull_request_target types are not opened, synchronize, reopened")
+    if workflow.get("permissions") != {"contents": "read"}:
+        errors.append("workflow permissions are not contents: read")
+    jobs = workflow.get("jobs") or {}
+    if len(jobs) != 1:
+        errors.append(f"{len(jobs)} jobs, not one")
+    for name, job in jobs.items():
+        if job.get("permissions") != {"contents": "read", "pull-requests": "write"}:
+            errors.append(f"{name}: permissions are not contents: read and pull-requests: write")
+        if job.get("runs-on") != "ubuntu-latest":
+            errors.append(f"{name}: runs on {job.get('runs-on')!r}, not ubuntu-latest")
+        if not isinstance(job.get("timeout-minutes"), int) or job["timeout-minutes"] > 10:
+            errors.append(f"{name}: timeout-minutes is not at most 10")
+        steps = job.get("steps") or []
+        for step in steps:
+            uses = str(step.get("uses", ""))
+            if uses.lower().startswith("actions/checkout"):
+                errors.append(f"{name}: checks out code on pull_request_target")
+            if "run" in step:
+                errors.append(f"{name}: runs a shell step on pull_request_target")
+            if uses and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses):
+                errors.append(f"{name}: {uses} is not pinned to a 40-character SHA")
+        if len(steps) != 1 or steps[0].get("uses") != LABELER_PIN:
+            errors.append(f"{name}: expected only {LABELER_PIN}")
+        elif "${{" in steps[0]["with"]["script"]:
+            errors.append(f"{name}: interpolates expressions into executable code")
+    return errors
+
+
+def labeler_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 5000) -> dict:
+    payload = {"action": action, "pull_request": {"number": number}}
+    github = {
+        "event_name": "pull_request_target",
+        "event": payload,
+        "ref": "refs/heads/main",
+        "run_id": str(run_id),
+        "run_attempt": attempt,
+    }
+    return {"github": github, "inputs": {}}
+
+
+class LabelerConfig(unittest.TestCase):
+    """`.github/labeler.yml` maps every #501 label through the v5+ `changed-files` schema."""
+
+    def setUp(self):
+        self.text = LABELER_CONFIG.read_text(encoding="utf-8")
+        self.globs, self.errors = labeler_globs(yaml.safe_load(self.text))
+
+    def test_the_config_uses_changed_files_any_glob_to_any_file(self):
+        self.assertEqual(self.errors, [])
+
+    def test_every_label_maps_exactly_the_issue_globs(self):
+        self.assertEqual(self.globs, LABELER_GLOBS)
+
+    def test_paths_take_their_area_labels(self):
+        cases = {
+            "crates/fraktor-actor-kernel/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-adaptor-tokio/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed/src/lib.rs": {"area:actor-typed"},
+            "crates/fraktor-stream-typed/src/lib.rs": {"area:stream"},
+            "crates/fraktor-remote-kernel/src/lib.rs": {"area:remote"},
+            "crates/fraktor-actor-kernel/specs/lifecycle.qnt": {"area:actor-classic", "area:formal-verification"},
+            "specs/actor/mailbox.qnt": {"area:formal-verification"},
+            ".github/release-gate.py": {"area:release", "ci"},
+            ".github/workflows/labeler.yml": {"ci"},
+            "README.md": {"documentation"},
+            "crates/fraktor-remote/README.md": {"area:remote", "documentation"},
+            ".hidden/.notes.md": {"documentation"},
+            ".github/quint/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
+            "crates/fraktor-actor-adaptor-a/b/src/lib.rs": {"area:actor-classic"},
+            "crates/fraktor-actor-typed-other/lib.rs": set(),
+            "Cargo.lock": set(),
+        }
+        for path, labels in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(run_labeler([path])["labels"]), labels)
+
+    def test_manual_addition_at_write_time_survives(self):
+        result = run_labeler(["scripts/ci.py"], existing=["enhancement"], concurrent=["bug"])
+        self.assertEqual(result["labels"], ["bug", "ci", "enhancement"])
+        self.assertEqual(result["writes"], [["ci"]])
+
+    def test_no_matches_send_no_write(self):
+        result = run_labeler(["Cargo.lock"], existing=["bug", "ci"])
+        self.assertEqual(result, {"labels": ["bug", "ci"], "writes": []})
+
+    def test_already_labeled_pr_and_repeated_runs(self):
+        result = run_labeler(["scripts/a", "scripts/b"], existing=["ci", "points:3"], runs=2)
+        self.assertEqual(result["labels"], ["ci", "points:3"])
+        self.assertEqual(result["writes"], [["ci"], ["ci"]])
+
+    def test_the_v4_schema_does_not_pass(self):
+        _, errors = labeler_globs(yaml.safe_load(LABELER_V4_CONFIG))
+        self.assertEqual(errors, ["area:stream: a rule is not `changed-files`"])
+
+    def test_an_unquoted_leading_star_glob_is_not_yaml(self):
+        with self.assertRaises(yaml.YAMLError):
+            yaml.safe_load("documentation:\n  - changed-files:\n      - any-glob-to-any-file:\n          - **/*.md\n")
+
+
+class LabelerWorkflowSafety(unittest.TestCase):
+    """labeler.yml runs no PR code on pull_request_target and never removes a manual label (#501)."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "labeler.yml").read_text(encoding="utf-8")
+        self.workflow = parse(self.text)
+        self.group = self.workflow["concurrency"]["group"]
+        self.cancel = self.workflow["concurrency"]["cancel-in-progress"]
+
+    def mutated(self, edit) -> list[str]:
+        workflow = parse(self.text)
+        edit(workflow, next(iter(workflow["jobs"].values())))
+        return labeler_workflow_errors(workflow)
+
+    def test_the_workflow_keeps_every_safety_invariant(self):
+        self.assertEqual(labeler_workflow_errors(self.workflow), [])
+        self.assertIn(f"{LABELER_PIN} # v9.0.0", self.text)
+
+    def test_a_checkout_step_does_not_pass(self):
+        for uses in ("actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Actions/Checkout@v4"):
+            with self.subTest(uses=uses):
+                errors = self.mutated(lambda _, job: job["steps"].insert(0, {"uses": uses}))
+                self.assertIn("label: checks out code on pull_request_target", errors)
+
+    def test_pr_data_cannot_be_interpolated_into_the_script(self):
+        script = "const title = '${{ github.event.pull_request.title }}'"
+        errors = self.mutated(lambda _, job: job["steps"][0]["with"].update(script=script))
+        self.assertIn("label: interpolates expressions into executable code", errors)
+
+    def test_a_merge_group_or_pull_request_trigger_does_not_pass(self):
+        for trigger in ("merge_group", "pull_request"):
+            with self.subTest(trigger=trigger):
+                errors = self.mutated(lambda workflow, _: workflow["on"].update({trigger: None}))
+                self.assertEqual(len(errors), 1)
+                self.assertIn(trigger, errors[0])
+
+    def test_wider_permissions_do_not_pass(self):
+        self.assertEqual(
+            self.mutated(lambda workflow, _: workflow.update({"permissions": {"pull-requests": "write"}})),
+            ["workflow permissions are not contents: read"],
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job["permissions"].update({"issues": "write"})),
+            ["label: permissions are not contents: read and pull-requests: write"],
+        )
+
+    def test_a_tag_pin_or_a_self_hosted_runner_does_not_pass(self):
+        self.assertIn(
+            "label: actions/github-script@v9 is not pinned to a 40-character SHA",
+            self.mutated(lambda _, job: job["steps"][0].update({"uses": "actions/github-script@v9"})),
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job.update({"runs-on": "self-hosted"})),
+            ["label: runs on 'self-hosted', not ubuntu-latest"],
+        )
+
+    def test_a_push_cancels_the_run_of_the_older_head_of_the_same_pr_only(self):
+        older = labeler_run("synchronize", run_id=5000)
+        self.assertTrue(cancels(self.group, self.cancel, older, labeler_run("synchronize", run_id=5001)))
+        self.assertFalse(
+            cancels(self.group, self.cancel, older, labeler_run("synchronize", number=PR + 1, run_id=5001))
+        )
+
+    def test_a_rerun_or_a_reopen_never_cancels_the_run_of_the_current_head(self):
+        current = labeler_run("synchronize", run_id=5001)
+        self.assertFalse(
+            cancels(self.group, self.cancel, current, labeler_run("synchronize", attempt="2", run_id=5000))
+        )
+        self.assertFalse(cancels(self.group, self.cancel, current, labeler_run("reopened", run_id=5002)))
+
+    def test_a_group_without_the_rerun_split_lets_a_rerun_cancel_the_current_head(self):
+        unsplit = "${{ format('labeler-{0}', github.event.pull_request.number) }}"
+        current = labeler_run("synchronize", run_id=5001)
+        self.assertTrue(
+            cancels(unsplit, self.cancel, current, labeler_run("synchronize", attempt="2", run_id=5000))
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
