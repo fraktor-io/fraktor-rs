@@ -2699,6 +2699,12 @@ impl SharedTables {
   /// (`ActorSystem.scala:1351`, `AbstractDispatcher.scala:220-224`). The
   /// report runs under `catcher`, so a subscriber that panics does not cut the
   /// remaining callbacks short either.
+  ///
+  /// The report publishes a clone, and this frame keeps the event that owns
+  /// the caught payload until the publication has returned or unwound. An
+  /// unwinding subscriber then never drops the last owner, so a payload whose
+  /// `Drop` panics cannot panic during that unwind; the kept owner is dropped
+  /// afterwards under `catcher` as well.
   fn report_termination_callback_failure(
     &self,
     message: Option<String>,
@@ -2716,13 +2722,17 @@ impl SharedTables {
     if let Some(payload) = payload {
       error = error.with_captured_cause(ErrorCause::from_payload(payload));
     }
-    let mut pending = Some(error);
-    let outcome = catcher.run(&mut || {
-      if let Some(error) = pending.take() {
-        self.report_dispatch_failure(error);
+    let mut owner = Some(error);
+    let published = catcher.run(&mut || {
+      if let Some(error) = owner.as_ref() {
+        self.report_dispatch_failure(error.clone());
       }
     });
-    if let RunOutcome::Failed { payload: Some(payload), .. } = outcome {
+    if let RunOutcome::Failed { payload: Some(payload), .. } = published {
+      Self::drop_caught(payload, catcher);
+    }
+    let released = catcher.run(&mut || drop(owner.take()));
+    if let RunOutcome::Failed { payload: Some(payload), .. } = released {
       Self::drop_caught(payload, catcher);
     }
   }

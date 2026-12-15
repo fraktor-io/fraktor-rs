@@ -10878,6 +10878,48 @@ mod active_runs_termination_c7_tests {
     );
   }
 
+  /// #578: a callback panic whose payload panics in `Drop`, reported to a sink
+  /// that panics on the `Error`, neither aborts nor reaches the caller. The
+  /// sink's unwind drops only a clone of the event, and the payload is dropped
+  /// afterwards under the catcher, so the callback after it still runs.
+  #[test]
+  fn a_panicking_report_of_a_payload_that_panics_in_drop_leaves_the_callbacks_running() {
+    struct PanicsOnDrop;
+    impl Drop for PanicsOnDrop {
+      fn drop(&mut self) {
+        panic!("payload drop");
+      }
+    }
+    struct PanicsOnError;
+    impl EventSink for PanicsOnError {
+      fn publish(&self, event: &dyn logging::LogEvent) {
+        assert!(event.level() != logging::LogLevel::Error, "sink fails on the report");
+      }
+
+      fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+      }
+    }
+
+    let executor = new_executor("CallbackPayloadPanicsInDrop");
+    executor.set_failure_catcher(Arc::new(UnwindCatcher));
+    executor.set_event_sink(Arc::new(PanicsOnError));
+    let target = executor.function_ref("target", |_, _| {});
+    executor.on_termination(|_| std_panic::panic_any(PanicsOnDrop));
+    let after = Arc::new(AtomicUsize::new(0));
+    executor.on_termination({
+      let after = Arc::clone(&after);
+      move |_| {
+        after.fetch_add(1, Ordering::SeqCst);
+      }
+    });
+
+    let returned = catch_unwind(AssertUnwindSafe(|| executor.run_termination_callbacks(&target)));
+
+    assert!(returned.is_ok(), "the callback panic never reaches the caller");
+    assert_eq!(after.load(Ordering::SeqCst), 1, "the callback after the failing one runs");
+  }
+
   /// #2337: `hand_boundary_to_pool` yields after one finite batch and schedules
   /// a follow-up internal task when more envelopes wait, so a 1-worker pool
   /// never starves while another thread keeps posting to the boundary.

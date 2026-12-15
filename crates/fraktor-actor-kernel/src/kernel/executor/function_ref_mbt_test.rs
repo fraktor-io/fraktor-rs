@@ -115,6 +115,11 @@ struct StopScript {
   after: Vec<(ActorRef, Vec<(ActorRef, FunctionRef)>)>,
   /// The handle whose end makes a callback panic.
   fail_at: Option<ActorRef>,
+  /// Whether the scripted callback has panicked.
+  failed: bool,
+  /// The `Error` reports the callback right after the panicking one saw:
+  /// the first production callback boundary after the failure (#578).
+  reports_at_next_callback: Option<usize>,
 }
 
 impl StopScript {
@@ -126,9 +131,16 @@ impl StopScript {
   fn take_failure(&mut self, stopped: &ActorRef) -> bool {
     if self.fail_at.as_ref() == Some(stopped) {
       self.fail_at = None;
+      self.failed = true;
       return true;
     }
     false
+  }
+
+  fn observe_reports_after_failure(&mut self, reports: usize) {
+    if self.failed && self.reports_at_next_callback.is_none() {
+      self.reports_at_next_callback = Some(reports);
+    }
   }
 }
 
@@ -321,6 +333,9 @@ struct FunctionRefDriver {
   reports: Arc<AtomicUsize>,
   /// Whether a [`CallbackFailure`] reached the caller of the stop.
   caught_failure: bool,
+  /// The reports the callback right after the failing one saw, in the last
+  /// stop whose callback failed.
+  reports_at_next_callback: Option<usize>,
 }
 
 impl FunctionRefDriver {
@@ -375,7 +390,7 @@ impl FunctionRefDriver {
 
     let gate = Arc::new(executor);
     let script = Arc::new(spin::Mutex::new(None));
-    install_stop_script(&gate, &script);
+    install_stop_script(&gate, &script, &reports);
 
     self.gate = gate;
     self.script = script;
@@ -383,6 +398,7 @@ impl FunctionRefDriver {
     self.failed = false;
     self.reports = reports;
     self.caught_failure = false;
+    self.reports_at_next_callback = None;
     self._dead_letter_bus = dead_letter_bus;
     self.actor1 = actor1;
     self.actor2 = actor2;
@@ -481,7 +497,8 @@ impl FunctionRefDriver {
       | Some(&first) => self.frefs[first as usize].1.as_actor_ref(),
       | None => target.clone(),
     };
-    *self.script.lock() = Some(StopScript { after, fail_at: stop.fails.then_some(fail_at) });
+    *self.script.lock() =
+      Some(StopScript { after, fail_at: stop.fails.then_some(fail_at), failed: false, reports_at_next_callback: None });
     let gate = Arc::clone(&self.gate);
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
       Executor::lend(&gate, |executor| {
@@ -489,7 +506,7 @@ impl FunctionRefDriver {
         executor.run_until_idle();
       });
     }));
-    *self.script.lock() = None;
+    self.reports_at_next_callback = self.script.lock().take().and_then(|script| script.reports_at_next_callback);
     if let Err(payload) = outcome {
       if !payload.is::<CallbackFailure>() {
         panic::resume_unwind(payload);
@@ -525,9 +542,15 @@ fn observe_ends(executor: &Executor, ref_ids: &Arc<spin::Mutex<RefIds>>, ended_r
 
 /// Registers the termination callbacks that play a [`StopScript`] back:
 /// the first stops the scripted references once the given one has ended,
-/// and the second panics on the scripted end. Outside a stepped stop the
-/// script is empty and both do nothing.
-fn install_stop_script(gate: &Arc<Executor>, script: &Arc<spin::Mutex<Option<StopScript>>>) {
+/// the second panics on the scripted end, and the third, the next callback
+/// the executor runs after that panic, reads how many reports the failure
+/// has had by then (#578). Outside a stepped stop the script is empty and
+/// they do nothing.
+fn install_stop_script(
+  gate: &Arc<Executor>,
+  script: &Arc<spin::Mutex<Option<StopScript>>>,
+  reports: &Arc<AtomicUsize>,
+) {
   let weak_gate: Weak<Executor> = Arc::downgrade(gate);
   let stops = Arc::clone(script);
   gate.on_termination(move |stopped: &ActorRef| {
@@ -549,6 +572,13 @@ fn install_stop_script(gate: &Arc<Executor>, script: &Arc<spin::Mutex<Option<Sto
     let fails = failures.lock().as_mut().is_some_and(|script| script.take_failure(stopped));
     if fails {
       panic::panic_any(CallbackFailure);
+    }
+  });
+  let boundary = Arc::clone(script);
+  let reports = Arc::clone(reports);
+  gate.on_termination(move |_: &ActorRef| {
+    if let Some(script) = boundary.lock().as_mut() {
+      script.observe_reports_after_failure(reports.load(Ordering::SeqCst));
     }
   });
 }
@@ -582,6 +612,7 @@ impl Default for FunctionRefDriver {
       failed: false,
       reports: Arc::new(AtomicUsize::new(0)),
       caught_failure: false,
+      reports_at_next_callback: None,
     };
     driver.reset();
     driver
@@ -645,10 +676,13 @@ impl State<FunctionRefDriver> for FunctionRefState {
     let terminated_list = PairMultiset(terminated_map);
     let mut ended_refs = driver.ended_refs.lock().clone();
     ended_refs.sort_unstable();
-    let reported = match driver.reports.load(Ordering::SeqCst) {
-      | 0 => false,
-      | 1 => true,
-      | reports => return Err(io::Error::other(format!("one failure reported {reports} times")).into()),
+    // A failure counts as reported only when the report is already there at
+    // the next callback boundary, not later in the stop (#578).
+    let reported = match (driver.reports.load(Ordering::SeqCst), driver.reports_at_next_callback) {
+      | (0, _) => false,
+      | (1, None | Some(1)) => true,
+      | (1, Some(_)) => false,
+      | (reports, _) => return Err(io::Error::other(format!("one failure reported {reports} times")).into()),
     };
 
     Ok(Self {
@@ -745,6 +779,7 @@ impl Driver for FunctionRefDriver {
           .collect();
         self.failed = false;
         self.reports.store(0, Ordering::SeqCst);
+        self.reports_at_next_callback = None;
         self.stop = Some(SteppedStop {
           actor: a,
           pending,
