@@ -949,6 +949,7 @@ pub const fn fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::st
 pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::observe(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::FirstElementGate::rearm(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::after_push(upper_bound: Option<usize>) -> Self	stream-iterator-completion
 pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::complete_connection(self) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::is_completed(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::new(active_ports: u32) -> Self	gap-stream-domain
@@ -1351,6 +1352,7 @@ pub enum fraktor_stream_kernel_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
 pub enum fraktor_stream_kernel_domain::lifecycle::CancelCauseKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
 pub enum fraktor_stream_kernel_domain::lifecycle::StageOutcome	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortEvent	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortPhase	gap-stream-domain
@@ -6032,6 +6034,8 @@ pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::out_closed:
 pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::out_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState::pending_emit: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::FirstElementGate::armed: bool	gap-stream-domain
+pub fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::AwaitDemand	stream-iterator-completion
+pub fraktor_stream_kernel_domain::lifecycle::IteratorCompletion::Complete	stream-iterator-completion
 pub fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::active_ports: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::keep_going: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Complete	gap-stream-domain
