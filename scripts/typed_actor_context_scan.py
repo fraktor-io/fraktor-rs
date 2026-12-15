@@ -22,7 +22,7 @@ PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]')
 BLOCK_HEAD = re.compile(
     r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|const|default|extern|unsafe)\s+)*"
     r"(?:fn|mod|impl|struct|enum|trait|union|if|match|loop|while|for|unsafe)\b|"
-    r"(?:async\s+(?:move\s+)?|extern\s*|[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
+    r"(?:async\s+(?:move\s+)?|extern\s*|(?:[A-Za-z_]\w*\s*::\s*)*[A-Za-z_]\w*\s*!\s*(?:[A-Za-z_]\w*\s*)?)?\{)"
 )
 LET_HEAD = re.compile(r"let\b")
 PATTERN_GATE = re.compile(r"(?:'[A-Za-z_]\w*\s*:\s*)?(?:(for)\b|(?:if|while)\s+(let)\b)")
@@ -30,6 +30,7 @@ ELSE_NEXT = re.compile(r"\s*else\b")
 WORD = re.compile(r"\w+")
 GROUP_PAIRS = {"(": "()", "[": "[]", "{": "{}"}
 EXPRESSION_KEYWORDS = frozenset({"if", "match", "while", "in", "let", "return"})
+BLOCK_MODIFIERS = frozenset({"async", "move", "unsafe"})
 
 
 def matching_brace(text: str, open_pos: int, pair: str = "{}") -> int:
@@ -232,6 +233,14 @@ def _is_assignment(masked: str, index: int) -> bool:
     return masked[index] == "=" and masked[index + 1 : index + 2] not in ("=", ">") and masked[index - 1] not in "=!<>"
 
 
+def _opens_generics(masked: str, index: int) -> bool:
+    """Return True if `<` at `index` follows `::` or an identifier, not a numeric literal or an operator."""
+    word_start = index
+    while word_start > 0 and (masked[word_start - 1].isalnum() or masked[word_start - 1] == "_"):
+        word_start -= 1
+    return masked[index - 1] == ":" or (word_start < index and not masked[word_start].isdigit())
+
+
 def _attributed_end(masked: str, attr_end: int) -> int:
     """Return the exclusive end of the item, statement, or block an outer attribute ending at `attr_end` applies to.
 
@@ -244,7 +253,7 @@ def _attributed_end(masked: str, attr_end: int) -> int:
     comma_ends = not block_like and not LET_HEAD.match(masked, start)
     gate_match = PATTERN_GATE.match(masked, start) if block_like else None
     gate = None if gate_match is None else ("in" if gate_match.group(1) else "=")
-    generics, expression, arrow, index = 0, False, False, start
+    generics, expression, arrow, index = 0, not block_like, False, start
     while index < len(masked):
         char, previous = masked[index], masked[index - 1]
         after_arrow, arrow = arrow, False
@@ -252,7 +261,9 @@ def _attributed_end(masked: str, attr_end: int) -> int:
             arrow = after_arrow
         elif word := WORD.match(masked, index):
             gate = None if word.group() == gate == "in" else gate
-            expression, index = word.group() in EXPRESSION_KEYWORDS, word.end()
+            if word.group() not in BLOCK_MODIFIERS:
+                expression = word.group() in EXPRESSION_KEYWORDS
+            index = word.end()
             continue
         elif char in ")]}":
             return index
@@ -265,7 +276,11 @@ def _attributed_end(masked: str, attr_end: int) -> int:
             if not (block_like and ELSE_NEXT.match(masked, close + 1)):
                 return close + 1
             index, expression = close, False
-        elif char == "<" and (previous.isalnum() or previous in "_:"):
+        elif masked.startswith("||", index):
+            index, expression = index + 1, True
+        elif char == "|" and expression and (closing_pipe := masked.find("|", index + 1)) >= 0:
+            index = closing_pipe
+        elif char == "<" and _opens_generics(masked, index):
             generics += 1
         elif char == ">" and previous not in "-=" and generics:
             generics, expression = generics - 1, False

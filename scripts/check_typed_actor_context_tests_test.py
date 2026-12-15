@@ -738,6 +738,8 @@ fn non_actor_test_kit_test() {
                 "#[cfg({flag})]\n    match {{ || () }}() {{\n"
                 "      _ => {{\n        let _ = ctx.spawn();\n      }}\n    }}"
             ),
+            "unsafe_condition": "#[cfg({flag})]\n    if unsafe {{ true }} {{\n      let _ = ctx.spawn();\n    }}",
+            "closure_params": "#[cfg({flag})]\n    |a: (), b: ()| {{\n      let _ = ctx.spawn();\n    }};",
         }
         unrelated_macro = "#[cfg({flag})]\nmacro_rules! unused {{\n  () => {{}};\n}}\n\n"
         for flag, other, covered in (("any()", "not(any())", False), ("not(any())", "any()", True)):
@@ -760,6 +762,8 @@ fn non_actor_test_kit_test() {
                 "      _ => {\n        let _ = ctx.spawn();\n      }\n    }"
             ),
             "block_statement_after_if": "#[cfg(any())]\n    if true {}\n    {\n      let _ = ctx.spawn();\n    }",
+            "qualified_braced_macro": "#[cfg(any())]\n    std::assert! { true }\n    let _ = ctx.spawn();",
+            "numeric_comparison": "#[cfg(any())]\n    if 1<2 {}\n    let _ = ctx.spawn();",
         }
         for name, body in bodies.items():
             with self.subTest(case=name):
