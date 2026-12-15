@@ -5,12 +5,14 @@
 A `*_test.py` that no gate runs rots unseen: `report_qnt_gaps_test.py` was
 run by ci.yml only as `report_qnt_gaps_test.py EvidencePolicyTests`, so its
 `ReportTests` broke with the kernel crate split (#1122) and stayed red on
-main (#1383, #1500). A test file counts as run when it is in `PYTHON_TESTS` of
-`scripts/select_fast_gates_inputs.py`, whose every test the fast gates run in full on
-GitHub Actions, or when a tracked shell script or a workflow invokes it with
-`python3`, outside a
+main (#1383, #1500). A test file counts as run when
+`scripts/select_fast_gates.py --python-tests --all` of the checked repository
+prints it, since the fast gates run every printed test in full on GitHub Actions,
+or when a tracked shell script or a workflow invokes it with `python3`, outside a
 comment, with no unittest selector after the path (options such as `-v` that
-select nothing are allowed). The error names the file and where to add it.
+select nothing are allowed). The selector prints every tracked `*_test.py`
+except those in RUN_ELSEWHERE of `scripts/select_fast_gates_inputs.py`, so only
+those need a runner here. The error names the file and where to run it.
 """
 
 from __future__ import annotations
@@ -22,22 +24,34 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from select_fast_gates_git import tracked_files  # noqa: E402
+from select_fast_gates_inputs import PYTHON_TEST_FILES  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 RUNNERS = ("*.sh", ".github/workflows/*.yml", ".github/workflows/*.yaml")
-TEST_FILES = "*_test.py"
-REGISTRY = "scripts/select_fast_gates_inputs.py"
-REGISTERED = re.compile(r'PythonTest\(\s*"([^"]+)"')
+SELECTOR = "scripts/select_fast_gates.py"
 FIX = (
-    f'{REGISTRY} の PYTHON_TESTS に `PythonTest("{{path}}", ...)` を足す'
-    "（OS ごとの job で流すなら、その job の run に引数なしで足す）"
+    "Run {path} in full from the runner that RUN_ELSEWHERE in scripts/select_fast_gates_inputs.py names for it,"
+    " or drop it from RUN_ELSEWHERE so the fast gates run it"
 )
 
 
-def tracked(root: Path, *patterns: str) -> list[str]:
-    listed = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z", "--", *patterns], check=True, capture_output=True, text=True
-    ).stdout
-    return sorted(path for path in listed.split("\0") if path and not path.startswith("node_modules/"))
+class SelectorError(Exception):
+    """The fast-gate selector of the checked repository failed."""
+
+
+def fast_gate_tests(root: Path) -> set[str]:
+    """The tests the fast gates of root run in full, or none when root has no selector."""
+    if not (root / SELECTOR).is_file():
+        return set()
+    result = subprocess.run(
+        [sys.executable, SELECTOR, "--python-tests", "--all"], cwd=root, capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        raise SelectorError(result.stderr.strip() or f"{SELECTOR} exited with {result.returncode}")
+    return set(result.stdout.splitlines())
 
 
 # unittest options that do not narrow which tests run.
@@ -129,12 +143,11 @@ def runs_in_full(arguments: list[str]) -> bool:
 
 def unrun(root: Path) -> dict[str, str]:
     """Map each test file no runner runs in full to the reason."""
-    texts = [(root / runner).read_text(encoding="utf-8") for runner in tracked(root, *RUNNERS)]
-    registry = root / REGISTRY
-    registered = set(REGISTERED.findall(registry.read_text(encoding="utf-8"))) if registry.is_file() else set()
+    texts = [(root / runner).read_text(encoding="utf-8") for runner in tracked_files(root, *RUNNERS)]
+    selected = fast_gate_tests(root)
     problems = {}
-    for path in tracked(root, TEST_FILES):
-        if path in registered:
+    for path in tracked_files(root, PYTHON_TEST_FILES):
+        if path in selected:
             continue
         found = [arguments for text in texts for arguments in invocations(text, path)]
         if not found:
@@ -148,7 +161,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args(argv)
-    problems = unrun(args.root)
+    try:
+        problems = unrun(args.root)
+    except SelectorError as error:
+        print(error, file=sys.stderr)
+        return 1
     for path, reason in problems.items():
         print(f"{path}: {reason}。{FIX.format(path=path)}", file=sys.stderr)
     print(f"test files run: {len(problems)} not run in full")
