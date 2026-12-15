@@ -12,6 +12,7 @@ FIXTURE = Fixture(
         "delegateSameImmediateTest",
         "delegateSameSwitchTest",
         "delegateUnhandledSwitchTest",
+        "delegateFailureResumeTest",
         "resolverOriginAndMinimalTest",
     ),
     fields=("activeBehavior", "lastEvent", "unhandledCount", "lastSerialized", "lastResolved"),
@@ -27,6 +28,22 @@ FIXTURE = Fixture(
             "unhandled_skips_event",
             (("    val unhandledDelta = 1", "    val unhandledDelta = 0"),),
             runs=("delegateUnhandledSwitchTest",),
+        ),
+        # Bug: `delegate` keeps the caller behavior when the delegator returns `Behaviors::unhandled()`.
+        Mutant(
+            "unhandled_keeps_caller",
+            (('    val unhandledDestination = "Ping"', '    val unhandledDestination = "Pong"'),),
+            runs=("delegateUnhandledSwitchTest",),
+            skips=(("delegateUnhandledSwitchTest", ("handlePingInPing",)),),
+            violates=("delegateUnhandledPublishesAndSwitches", "delegateUnPingableFromPong"),
+        ),
+        # Bug: `delegate` turns the delegator's typed failure into a panic of another type (#311).
+        Mutant(
+            "failure_loses_type",
+            (('    val failurePayload = "DelegatedFailure"', '    val failurePayload = "String"'),),
+            runs=("delegateFailureResumeTest",),
+            skips=(("delegateFailureResumeTest", ("delegatePongFromPing",)),),
+            violates=("delegateFailureResumesTypedSupervisor", "delegateFailingFromPing"),
         ),
         # Bug: `ActorRefResolver` allows serializing an `ActorRef` whose cell belongs to another system.
         Mutant(

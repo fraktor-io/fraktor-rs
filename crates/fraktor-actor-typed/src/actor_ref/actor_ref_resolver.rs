@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::{
   actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, actor_system::WeakActorSystem,
   address::AddressDisplay, extension::Extension, ClassicActorSystemProvider,
 };
-use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 use crate::{
   actor_ref::{actor_ref_resolver_id::ActorRefResolverId, ActorRef},
@@ -109,9 +109,9 @@ impl ActorRefResolver {
 
   fn resolve_classic(&self, serialized_actor_ref: &str) -> ClassicActorRef {
     let (path_part, expected_uid) = match serialized_actor_ref.split_once('#') {
-      | Some((path, fragment)) => match fragment.parse::<i32>() {
-        | Ok(uid) => (path, Some(uid)),
-        | Err(_) => return self.system.dead_letters(),
+      | Some((path, fragment)) => match ActorPathUid::parse(fragment) {
+        | Some(uid) => (path, Some(uid.get())),
+        | None => return self.system.dead_letters(),
       },
       | None => (serialized_actor_ref, None),
     };

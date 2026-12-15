@@ -28,12 +28,13 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, ActorContext as ClassicActorContext,
-    ActorCreationError, Props as ClassicProps,
+    actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError,
+    ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
   },
   message::Message,
   routing::TimeoutException,
 };
+use fraktor_actor_port::execution_host;
 
 use crate::{
   actor_ref::ActorRef,
@@ -406,38 +407,61 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// behavior.
   ///
   /// Mirrors `ActorContext.delegate` (`scaladsl/ActorContext.scala:152`,
-  /// `ActorContextImpl.scala:217-228`). Starts `delegator`, interprets `msg`
-  /// against it (using [`Behavior::interpret_signal`] when `msg` is a
-  /// [`Signal`], or [`Behavior::interpret_message`] otherwise), and maps
-  /// `Behaviors::same` to the started `delegator` and `Behaviors::unhandled`
-  /// to recording `msg` via [`on_unhandled`](ActorContext::on_unhandled) and
-  /// returning the started `delegator`. Any other resulting behavior is
-  /// returned as-is.
+  /// `ActorContextImpl.scala:217-228`), and handles `msg` as
+  /// [`try_delegate`](#method.try_delegate) does.
   ///
   /// # Panics
   ///
-  /// Panics when starting `delegator` or interpreting `msg` returns an
-  /// error, matching Pekko's throwing `Behavior.start` and
-  /// `Behavior.interpretMessage`.
+  /// Raises the [`ActorError`] that starting `delegator` or interpreting
+  /// `msg` returns, as the panic payload, through the execution host,
+  /// matching Pekko's throwing `Behavior.start` and
+  /// `Behavior.interpretMessage`. On a host that unwinds, the supervisor
+  /// receives that same error, so `on_failure::<E>` matches the type `E` the
+  /// delegator failed with. A host that cannot unwind raises a panic of its
+  /// own instead; [`try_delegate`](#method.try_delegate) returns the error to
+  /// the caller on every host.
   pub fn delegate(&mut self, delegator: Behavior<T>, msg: T) -> Behavior<T>
   where
     T: Clone,
   {
-    let started = delegator.start(self).unwrap_or_else(|error| panic!("{error}"));
+    self.try_delegate(delegator, msg).unwrap_or_else(|error| execution_host().resume(Box::new(error)))
+  }
+
+  /// Delegates handling of `msg` to `delegator` and returns the resulting
+  /// behavior, or the [`ActorError`] that starting `delegator` or
+  /// interpreting `msg` returns.
+  ///
+  /// The fallible form of [`delegate`](#method.delegate), for a behavior
+  /// built with `Behaviors::try_receive` and its kin. Starts `delegator`,
+  /// interprets `msg` against it (using [`Behavior::interpret_signal`] when
+  /// `msg` is a [`Signal`], or [`Behavior::interpret_message`] otherwise),
+  /// and maps `Behaviors::same` to the started `delegator` and
+  /// `Behaviors::unhandled` to recording `msg` via
+  /// [`on_unhandled`](ActorContext::on_unhandled) and returning the started
+  /// `delegator`. Any other resulting behavior is returned as-is.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error that starting `delegator` or interpreting `msg`
+  /// returns.
+  pub fn try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError>
+  where
+    T: Clone,
+  {
+    let started = delegator.start(self)?;
     let interpreted = if let Some(signal) = (&msg as &dyn Any).downcast_ref::<Signal>() {
       started.interpret_signal(self, signal)
     } else {
       started.interpret_message(self, msg.clone())
-    }
-    .unwrap_or_else(|error| panic!("{error}"));
-    if interpreted.is_same() {
+    }?;
+    Ok(if interpreted.is_same() {
       started
     } else if interpreted.is_unhandled() {
       self.on_unhandled(msg);
       started
     } else {
       interpreted
-    }
+    })
   }
 
   /// Stops `child`, a child of this actor.

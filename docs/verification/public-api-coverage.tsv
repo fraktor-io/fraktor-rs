@@ -3151,6 +3151,7 @@ pub fn fraktor_actor_typed::context::ActorContext::stop_child(&mut self, child: 
 pub fn fraktor_actor_typed::context::ActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
 pub fn fraktor_actor_typed::context::ActorContext::take_behavior_on_failure(&mut self) -> Option<Behavior<T>>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::timer_scheduler(&mut self) -> TimerScheduler<T> where T: Clone + Send + Sync	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError> where T: Clone	typed-context-delegate
 pub fn fraktor_actor_typed::context::ActorContext::unwatch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime

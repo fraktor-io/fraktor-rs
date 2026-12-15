@@ -2321,9 +2321,10 @@
     ],
     "quint": [
       "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateSameSwitchesToDelegator",
-      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches"
+      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateUnhandledPublishesAndSwitches",
+      "crates/fraktor-actor-typed/specs/typed_context_delegate_resolver.qnt#delegateFailureResumesTypedSupervisor"
     ],
-    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same and publishing UnhandledMessage before switching on Behaviors::unhandled."
+    "scope": "Delegate message handling to another behavior, switching to the started delegator on Behaviors::same, publishing UnhandledMessage before switching on Behaviors::unhandled, and handing a failing delegator's typed ActorError to the caller (try_delegate) or to the outer supervisor (delegate) unchanged."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
