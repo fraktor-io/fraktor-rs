@@ -481,6 +481,17 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
         self.assertNotIn("tools/lean/PoolDrain/Spec.lean", err)
 
+    def test_import_clauses_sharing_a_line_are_all_followed(self) -> None:
+        self.write("tools/lean/PoolDrain/Sub/Extra.lean", "theorem bad : False := by sorry\n")
+        for header in (
+            "import HeavyQueueGuard import PoolDrain.Sub.Extra",
+            "import HeavyQueueGuard\nimport PoolDrain.Sub.Extra",
+        ):
+            self.write(PROOFS, f"{header}\n{GOOD_PROOFS}")
+            code, err = self.run_main(self.root)
+            self.assertEqual(code, 1, header)
+            self.assertIn("tools/lean/PoolDrain/Sub/Extra.lean contains `sorry`", err)
+
     def test_nested_proof_module_imported_by_library_root_is_checked(self) -> None:
         self.write("tools/lean/PoolDrain.lean", "import PoolDrain.Proofs\nimport PoolDrain.Nested.Deep\n")
         self.write("tools/lean/PoolDrain/Nested/Deep.lean", GOOD_PROOFS)
@@ -549,6 +560,23 @@ class DomainLeanCoverageTest(unittest.TestCase):
         self.assertIn(f"{preexisting}: no target", err)
 
         self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+    def test_unreadable_baseline_blob_at_base_fails_closed(self) -> None:
+        self.write(BASELINE, json.dumps({"uncovered_files": []}))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=self.root, check=True)
+        self.assertEqual(self.run_main(self.root, ["--base", "HEAD"]), (0, ""))
+
+        blob = subprocess.run(
+            ["git", "rev-parse", f"HEAD:{BASELINE}"], cwd=self.root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        code, err = self.run_main(self.root, ["--base", "HEAD"])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{BASELINE}: cannot read HEAD:{BASELINE}", err)
 
     def test_valid_base_without_baseline_file_rejects_new_exemptions(self) -> None:
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)

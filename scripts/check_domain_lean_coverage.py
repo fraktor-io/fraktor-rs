@@ -47,10 +47,7 @@ NON_PROOF_LEAN_FILES = frozenset(
 )
 
 LEAN_MODULE_COMPONENT = r"(?:«[^»\n]*»|[^\s.«»]+)"
-LEAN_IMPORT_RE = re.compile(
-    rf"^[ \t]*(?:(?:public|meta)\s+)*import\s+(?:all\s+)?({LEAN_MODULE_COMPONENT}(?:\.{LEAN_MODULE_COMPONENT})*)",
-    re.MULTILINE,
-)
+LEAN_IMPORT_RE = re.compile(rf"(?<![\w.'])import\s+(?:all\s+)?({LEAN_MODULE_COMPONENT}(?:\.{LEAN_MODULE_COMPONENT})*)")
 LEAN_MODULE_COMPONENT_RE = re.compile(r"«([^»\n]*)»|([^.«»]+)")
 
 RUST_WIRING_ITEM_RE = re.compile(
@@ -261,8 +258,14 @@ def _check_baseline_growth(
             f"{baseline_rel}: cannot read git base {resolved_base!r}: {detail}\n"
             f"  fix: pass a valid local git commit to --base or fetch the base revision before running the check"
         ]
-    blob_check = _git_run(root, "cat-file", "-e", f"{resolved_base}:{baseline_rel}")
-    if blob_check.returncode != 0:
+    tree_check = _git_run(root, "ls-tree", resolved_base, "--", baseline_rel)
+    if tree_check.returncode != 0:
+        detail = tree_check.stderr.strip() or f"git ls-tree exited with status {tree_check.returncode}"
+        return set(), [
+            f"{baseline_rel}: cannot list {baseline_rel} at {resolved_base!r}: {detail}\n"
+            f"  fix: ensure git can read the tree of {resolved_base!r}"
+        ]
+    if not tree_check.stdout.strip():
         base_baseline: set[str] = set()
     else:
         show = _git_run(root, "show", f"{resolved_base}:{baseline_rel}")
