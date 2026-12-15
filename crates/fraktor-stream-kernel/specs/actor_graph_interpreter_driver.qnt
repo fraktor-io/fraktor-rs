@@ -7,6 +7,11 @@ module actor_graph_interpreter_driver {
   var driverState: str
   var asyncPending: int
   var wakeScheduled: bool
+  // The hook has posted AsyncInput. wakeScheduled exposes it only when it
+  // reaches the front of the mailbox, after the previously posted Resume.
+  var cancelWakePending: bool
+  // Pull reached the source while a callback ahead of the cancellation was still queued.
+  var cancelOutReady: bool
   var timerArmed: bool
   var timerDue: bool
   var boundaryDemand: int
@@ -29,12 +34,23 @@ module actor_graph_interpreter_driver {
     bDemand: int,
     bCancelled: bool,
     pEvents: int,
-    delivered: int
+    delivered: int,
+    cancelReady: bool
   ): { rem: int, aPending: int, bDemand: int, pEvents: int, delivered: int } = {
     if (rem > 0 and aPending > 0) {
       val remAfterCb = rem - 1
       val canPush = bDemand > 0 and not(bCancelled) and pEvents == 0
-      if (canPush) {
+      // The cancelled subscriber rejects the element. The open port still accepts
+      // the Push, and BoundaryIn sees the unconsumed demand and pulls again.
+      if (cancelReady and remAfterCb > 0) {
+        {
+          rem: remAfterCb - 1,
+          aPending: aPending - 1,
+          bDemand: bDemand,
+          pEvents: 1,
+          delivered: delivered,
+        }
+      } else if (canPush) {
         if (remAfterCb > 0) {
           {
             rem: remAfterCb - 1,
@@ -85,7 +101,8 @@ module actor_graph_interpreter_driver {
     bCancelled: bool,
     pEvents: int,
     delivered: int,
-    tFires: int
+    tFires: int,
+    cancelReady: bool
   ): {
     rem: int,
     aPending: int,
@@ -112,8 +129,8 @@ module actor_graph_interpreter_driver {
       else pEvents
     val delivered0 = if (canTimerPush and runsEvent and delivered < 2) delivered + 1 else delivered
     val tFires0 = if (timerFired and tFires < 2) tFires + 1 else tFires
-    val s1 = runOneAsync(rem0, aPending, bDemand0, bCancelled, pEvents0, delivered0)
-    val s2 = runOneAsync(s1.rem, s1.aPending, s1.bDemand, bCancelled, s1.pEvents, s1.delivered)
+    val s1 = runOneAsync(rem0, aPending, bDemand0, bCancelled, pEvents0, delivered0, cancelReady)
+    val s2 = runOneAsync(s1.rem, s1.aPending, s1.bDemand, bCancelled, s1.pEvents, s1.delivered, false)
     val drainPending = s2.rem > 0 and s2.pEvents > 0
     val remFinal = if (drainPending) s2.rem - 1 else s2.rem
     val pEventsFinal = if (drainPending) s2.pEvents - 1 else s2.pEvents
@@ -131,13 +148,19 @@ module actor_graph_interpreter_driver {
   }
 
   action init = all {
+    cancelWakePending' = false, cancelOutReady' = false,
     driverState' = "Created", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = 0, boundaryCancelled' = false, currentLimit' = SYNC_LIMIT, pendingEvents' = 0, resumePending' = false,
     deliveredCount' = 0, timerFires' = 0, aborted' = false, postStopCount' = 0, lastAction' = "init",
     shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = false,
   }
 
+  action keepCancelState = all {
+    cancelWakePending' = cancelWakePending, cancelOutReady' = cancelOutReady,
+  }
+
   action startDriver = all {
+    keepCancelState,
     driverState == "Created", driverState' = "Running", currentLimit' = 2, pendingEvents' = pendingEvents, lastAction' = "startDriver",
     resumePending' = (shortCircuit > 0), resumeFireTimers' = not(shortCircuit > 0),
     shortCircuit' = shortCircuit, starvedDueTimer' = starvedDueTimer,
@@ -147,6 +170,7 @@ module actor_graph_interpreter_driver {
   }
 
   action enqueueAsyncInput = all {
+    keepCancelState,
     driverState == "Running", shortCircuit == 0, asyncPending < 2,
     asyncPending' = asyncPending + 1,
     wakeScheduled' = true,
@@ -159,8 +183,9 @@ module actor_graph_interpreter_driver {
   // callback and every event it runs (GraphInterpreterShell::drive_step, #355).
   action deliverAsyncWake = {
     val budget = if (resumePending) currentLimit else SYNC_LIMIT
-    val res = driveTurn(budget, false, false, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires)
+    val res = driveTurn(budget, false, false, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires, false)
     all {
+      cancelWakePending' = false, cancelOutReady' = cancelOutReady,
       driverState == "Running", wakeScheduled, driverState' = driverState, timerArmed' = timerArmed, timerDue' = timerDue,
       boundaryCancelled' = boundaryCancelled, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
       lastAction' = "deliverAsyncWake", shortCircuit' = shortCircuit, starvedDueTimer' = starvedDueTimer,
@@ -177,6 +202,7 @@ module actor_graph_interpreter_driver {
 
 
   action scheduleStageTimer = all {
+    keepCancelState,
     driverState != "Stopped", not(timerArmed), timerArmed' = true, timerDue' = false, pendingEvents' = pendingEvents, lastAction' = "scheduleStageTimer", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
@@ -184,6 +210,7 @@ module actor_graph_interpreter_driver {
   }
 
   action clockAdvanceDue = all {
+    keepCancelState,
     driverState == "Running", timerArmed, not(timerDue), timerDue' = true, pendingEvents' = pendingEvents, lastAction' = "clockAdvanceDue", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
@@ -194,8 +221,9 @@ module actor_graph_interpreter_driver {
   // runs out of budget, the Resume it posts skips timers (resume_fire_timers = !fire_timers).
   action deliverTimerTick = {
     val budget = if (resumePending) currentLimit else SYNC_LIMIT
-    val res = driveTurn(budget, true, timerDue, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires)
+    val res = driveTurn(budget, true, timerDue, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires, false)
     all {
+      keepCancelState,
       driverState == "Running", timerDue, driverState' = driverState, boundaryCancelled' = boundaryCancelled,
       aborted' = aborted, postStopCount' = postStopCount, lastAction' = "deliverTimerTick",
       shortCircuit' = shortCircuit, starvedDueTimer' = starvedDueTimer,
@@ -215,6 +243,7 @@ module actor_graph_interpreter_driver {
 
 
   action boundaryRequest = all {
+    keepCancelState,
     driverState == "Running", shortCircuit == 0, not(boundaryCancelled), boundaryDemand < 2, boundaryDemand' = boundaryDemand + 1, pendingEvents' = pendingEvents, lastAction' = "boundaryRequest", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
@@ -222,12 +251,15 @@ module actor_graph_interpreter_driver {
   }
 
   action boundaryCancel = all {
+    cancelWakePending' = (resumePending and pendingEvents > 0 and not(wakeScheduled)),
+    cancelOutReady' = false,
     driverState == "Running", not(boundaryCancelled), boundaryDemand' = 0, boundaryCancelled' = true, pendingEvents' = pendingEvents, lastAction' = "boundaryCancel", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     currentLimit' = currentLimit, resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
   }
 
   action enqueueShortCircuit = all {
+    keepCancelState,
     driverState == "Created", shortCircuit < 5, shortCircuit' = shortCircuit + 1, pendingEvents' = pendingEvents, lastAction' = "enqueueShortCircuit",
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
@@ -250,12 +282,13 @@ module actor_graph_interpreter_driver {
   // A Resume turn without a backlog restarts the budget and drives the shells, firing due timers
   // only on a timer turn, and charges per event like the other turns (#355).
   action resumeShells = {
-    val res = driveTurn(SYNC_LIMIT, resumeFireTimers, timerDue, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires)
-    // An earlier source callback and the outstanding pull can spend the whole turn.
-    // The wake posted by the cancel hook is ahead of the next self-sent Resume.
-    val cancelWake = cancelQueued and asyncPending > 0 and pendingEvents > 0 and not(res.timerFired)
+    val res = driveTurn(SYNC_LIMIT, resumeFireTimers, timerDue, asyncPending, boundaryDemand, boundaryCancelled, pendingEvents, deliveredCount, timerFires, cancelOutReady)
+    // Clearing AsyncInputQueue's coalescing bit cannot retract a posted message.
+    val cancelWake = cancelWakePending
     val again = res.resumePending or cancelWake
     all {
+      cancelWakePending' = cancelWake,
+      cancelOutReady' = (cancelQueued and pendingEvents > 0 and res.pEvents == 0 and res.aPending > 0),
       resumeTimers(res.timerFired), shortCircuit' = shortCircuit,
       wakeScheduled' = cancelWake,
       asyncPending' = res.aPending,
@@ -274,6 +307,7 @@ module actor_graph_interpreter_driver {
     val timersFirst = resumeFireTimers and timerDue
     val drained = if (timersFirst or shortCircuit < 2) 1 else 2
     all {
+      keepCancelState,
       resumeTimers(timersFirst), shortCircuit' = shortCircuit - drained,
       currentLimit' = if (timersFirst) 0 else 2 - drained,
       resumePending' = (shortCircuit - drained > 0),
@@ -288,6 +322,7 @@ module actor_graph_interpreter_driver {
   // Cancel reuses a queued pull or enqueues one event if the pull already ran
   // (GraphInterpreter.scala:920-934,651-673). Both paths cost one callback and one event.
   action resumeCancellation = all {
+    cancelWakePending' = false, cancelOutReady' = false,
     driverState' = "Stopped", postStopCount' = postStopCount + 1,
     currentLimit' = SYNC_LIMIT - 2, pendingEvents' = 0,
     asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
@@ -297,6 +332,8 @@ module actor_graph_interpreter_driver {
 
   action handleResume = all {
     driverState == "Running", resumePending,
+    // The cancellation wake is ahead of a newly scheduled Resume.
+    not(cancelWakePending and wakeScheduled),
     boundaryCancelled' = boundaryCancelled, aborted' = aborted, lastAction' = "handleResume",
     if (cancelQueued and asyncPending == 0 and not(resumeFireTimers and timerDue))
       resumeCancellation
@@ -307,6 +344,7 @@ module actor_graph_interpreter_driver {
   }
 
   action completeGraph = all {
+    cancelWakePending' = false, cancelOutReady' = false,
     driverState == "Running", asyncPending == 0, pendingEvents == 0, not(timerArmed), not(resumePending),
     driverState' = "Stopped", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
@@ -315,6 +353,7 @@ module actor_graph_interpreter_driver {
   }
 
   action abortDriver = all {
+    cancelWakePending' = false, cancelOutReady' = false,
     driverState == "Running", driverState' = "Stopped", asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
     boundaryDemand' = 0, boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit,
     pendingEvents' = 0, resumePending' = false, deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = true, postStopCount' = postStopCount + 1, lastAction' = "abortDriver",
@@ -322,6 +361,7 @@ module actor_graph_interpreter_driver {
   }
 
   action idle = all {
+    keepCancelState,
     driverState == "Stopped", driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled,
     timerArmed' = timerArmed, timerDue' = timerDue, boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled,
     currentLimit' = currentLimit, resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires,

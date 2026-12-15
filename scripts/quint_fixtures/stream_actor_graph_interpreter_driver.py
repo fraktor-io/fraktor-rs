@@ -16,6 +16,7 @@ FIXTURE = stream_fixture(
         "cancelQueuedPullTest",
         "cancelAsyncPullTest",
         "cancelBehindSourceTest",
+        "cancelBehindSourceWithTimerTest",
         "timerDueFiresOnResumeTest",
         "shortCircuitTimerOnResumeTest",
         "abruptShutdownAbortsLiveGraphTest",
@@ -89,10 +90,25 @@ FIXTURE = stream_fixture(
             skips=(("shortCircuitTimerOnResumeTest", ("completeGraph",)),),
         ),
         Mutant(
+            name="lost_timer_cancel_wake",
+            edits=(
+                (
+                    "val cancelWake = cancelWakePending",
+                    "val cancelWake = cancelWakePending and not(res.timerFired)",
+                ),
+                (
+                    ".then(deliverAsyncWake).expect(not(wakeScheduled) and asyncPending == 1 "
+                    "and currentLimit == 0 and resumePending)",
+                    "",
+                ),
+            ),
+            runs=("cancelBehindSourceWithTimerTest",),
+        ),
+        Mutant(
             name="dropped_cancel",
             edits=(
                 (
-                    "val cancelWake = cancelQueued and asyncPending > 0 and pendingEvents > 0 and not(res.timerFired)",
+                    "val cancelWake = cancelWakePending",
                     "val cancelWake = false",
                 ),
                 (
