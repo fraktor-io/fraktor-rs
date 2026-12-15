@@ -82,6 +82,7 @@ GATE_INPUTS = {
         "scripts/check_pekko_differences*.py",
         "scripts/check_src_hygiene*.py",
         "scripts/check_public_hygiene*.py",
+        "scripts/check_cargo_*.py",
         "scripts/check_ignored_tests*.py",
         "scripts/ignored_tests_scan.py",
         "scripts/check_test_time_factor*.py",
