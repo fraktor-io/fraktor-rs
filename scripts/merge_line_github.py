@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,12 +32,13 @@ BUG_LABEL = "bug"
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 TRANSIENT = re.compile(r"error connecting|TLS handshake|timed out|timeout|connection reset|EOF|HTTP 50[234]", re.I)
 
-LIST_QUERY = """query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
- pullRequests(states:OPEN,baseRefName:"main",first:100,orderBy:{field:CREATED_AT,direction:ASC}){nodes{number isDraft isCrossRepository}}}}"""
+LIST_QUERY = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
+ pullRequests(states:OPEN,baseRefName:"main",first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
+  pageInfo{hasNextPage endCursor} nodes{number isDraft isCrossRepository isInMergeQueue}}}}"""
 
 PR_FIELDS = """id number headRefOid createdAt additions deletions mergeable mergeStateStatus isInMergeQueue
  autoMergeRequest{enabledAt}
- labels(first:50){nodes{name}} reviewThreads(first:100){nodes{isResolved}}
+ labels(first:100){totalCount nodes{name}} reviewThreads(first:100){totalCount nodes{isResolved}}
  commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{__typename
   ... on CheckRun{name status conclusion startedAt completedAt databaseId}
   ... on StatusContext{context state createdAt}}}}}}}"""
@@ -91,11 +92,12 @@ def required_checks(contexts: list[dict], required: frozenset[str]) -> str:
     return SUCCESS if all(s == SUCCESS for s in states) else PENDING
 
 
-def _age(c: dict) -> tuple[str, int]:
-    """Newer sorts larger: CheckRun startedAt, else completedAt, then databaseId; StatusContext createdAt."""
+def _age(c: dict) -> tuple[int, str]:
+    """Newer sorts larger. A CheckRun by databaseId first (a queued rerun has no time yet), then
+    startedAt or completedAt; a StatusContext by createdAt."""
     if c["__typename"] == "CheckRun":
-        return (c.get("startedAt") or c.get("completedAt") or "", c.get("databaseId") or 0)
-    return (c.get("createdAt") or "", 0)
+        return (c.get("databaseId") or 0, c.get("startedAt") or c.get("completedAt") or "")
+    return (0, c.get("createdAt") or "")
 
 
 def _state(c: dict) -> str:
@@ -121,31 +123,57 @@ def graphql(run: Runner, query: str, **variables: str) -> dict:
     return json.loads(run(args))["data"]
 
 
-def read_line(run: Runner, repo: str) -> tuple[list[Pull], dict[int, str]]:
-    """The open non-draft PRs to main from this repository, and their node ids for the mutations."""
+@dataclass(frozen=True)
+class Line:
+    pulls: list[Pull]
+    node_ids: dict[int, str]
+    queued_outside: tuple[int, ...]
+
+
+def list_open(run: Runner, owner: str, name: str) -> list[dict]:
+    """Every open PR to main, all pages."""
+    nodes, cursor = [], None
+    while True:
+        variables = {"owner": owner, "name": name} | ({"cursor": cursor} if cursor else {})
+        page = graphql(run, LIST_QUERY, **variables)["repository"]["pullRequests"]
+        nodes += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return nodes
+        cursor = page["pageInfo"]["endCursor"]
+
+
+def read_line(run: Runner, repo: str) -> Line:
+    """The open non-draft PRs to main from this repository, their node ids for the mutations, and
+    the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
     owner, name = repo.split("/")
-    listed = graphql(run, LIST_QUERY, owner=owner, name=name)["repository"]["pullRequests"]["nodes"]
+    listed = list_open(run, owner, name)
     numbers = [p["number"] for p in listed if not p["isDraft"] and not p["isCrossRepository"]]
+    outside = tuple(p["number"] for p in listed if p["isInMergeQueue"] and p["number"] not in numbers)
     if not numbers:
-        return [], {}
+        return Line([], {}, outside)
     fields = " ".join(f"p{n}:pullRequest(number:{n}){{{PR_FIELDS}}}" for n in numbers)
     query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}"
     raw = graphql(run, query, owner=owner, name=name)["repository"]
     required = required_names(run, repo)
     pulls = [to_pull(raw[f"p{n}"], required) for n in numbers]
-    candidates = base_candidates(pulls)
+    candidates = base_candidates(pulls, outside)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
         pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
-    return pulls, {n: raw[f"p{n}"]["id"] for n in numbers}
+    return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
 def to_pull(r: dict, required: frozenset[str]) -> Pull:
     head_commits = r["commits"]["nodes"]
     rollup = (head_commits[0]["commit"].get("statusCheckRollup") or {}) if head_commits else {}
     contexts = rollup.get("contexts") or {"totalCount": 0, "nodes": []}
-    if contexts["totalCount"] > len(contexts["nodes"]):
-        raise RuntimeError(f"#{r['number']} has {contexts['totalCount']} check contexts; only the first 100 were read")
+    for what, connection in (
+        ("check contexts", contexts),
+        ("labels", r["labels"]),
+        ("review threads", r["reviewThreads"]),
+    ):
+        if connection["totalCount"] > len(connection["nodes"]):
+            raise RuntimeError(f"#{r['number']} has {connection['totalCount']} {what}; only the first 100 were read")
     labels = {label["name"] for label in r["labels"]["nodes"]}
     return Pull(
         number=r["number"],
@@ -221,8 +249,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.repo:
         raise SystemExit("--repo or GITHUB_REPOSITORY is required")
     run = retrying(gh)
-    pulls, node_ids = read_line(run, args.repo)
-    decision = decide(pulls)
+    line = read_line(run, args.repo)
+    pulls, node_ids = line.pulls, line.node_ids
+    decision = decide(pulls, line.queued_outside)
     if args.mode == ACT:
         apply(run, args.repo, node_ids, decision.actions)
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")

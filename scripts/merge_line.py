@@ -84,10 +84,10 @@ def owner_must_act(p: Pull) -> str | None:
     return None
 
 
-def base_candidates(pulls: Iterable[Pull]) -> list[int]:
+def base_candidates(pulls: Iterable[Pull], queued_outside: Iterable[int] = ()) -> list[int]:
     """The PRs whose `current` the decision reads: the green PRs no one has to act on."""
     order = line_order(pulls)
-    if any(p.in_queue for p in order):
+    if any(p.in_queue for p in order) or any(True for _ in queued_outside):
         return []
     return [p.number for p in _green(order)]
 
@@ -100,10 +100,11 @@ def _ready(p: Pull) -> bool:
     return p.current and p.mergeable == MERGEABLE and p.merge_state in READY_MERGE_STATES
 
 
-def decide(pulls: Iterable[Pull]) -> Decision:
+def decide(pulls: Iterable[Pull], queued_outside: Iterable[int] = ()) -> Decision:
+    """`queued_outside` are PRs in the merge queue that are not in the line (a fork or draft PR)."""
     order = line_order(pulls)
     numbers = tuple(p.number for p in order)
-    queued = [p.number for p in order if p.in_queue]
+    queued = [p.number for p in order if p.in_queue] + sorted(queued_outside)
     if queued:
         return Decision(numbers, (), (f"merge queue holds {', '.join(f'#{n}' for n in queued)}: nothing moves",))
     waits = [f"#{p.number} skipped: {reason}" for p in order if (reason := owner_must_act(p))]

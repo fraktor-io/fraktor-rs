@@ -156,14 +156,19 @@ def pr_node(n, *, checks=(), labels=(), threads=(), queued=False, auto=False, to
         "mergeStateStatus": "CLEAN",
         "isInMergeQueue": queued,
         "autoMergeRequest": {"enabledAt": "2026-12-15T07:00:00Z"} if auto else None,
-        "labels": {"nodes": [{"name": name} for name in labels]},
-        "reviewThreads": {"nodes": [{"isResolved": resolved} for resolved in threads]},
+        "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
+        "reviewThreads": {"totalCount": len(threads), "nodes": [{"isResolved": resolved} for resolved in threads]},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
     }
 
 
-def listed(n, draft=False, fork=False):
-    return {"number": n, "isDraft": draft, "isCrossRepository": fork}
+def listed(n, draft=False, fork=False, queued=False):
+    return {"number": n, "isDraft": draft, "isCrossRepository": fork, "isInMergeQueue": queued}
+
+
+def page(nodes, after=None):
+    info = {"hasNextPage": after is not None, "endCursor": after}
+    return {"data": {"repository": {"pullRequests": {"pageInfo": info, "nodes": nodes}}}}
 
 
 class FakeGh:
@@ -226,9 +231,15 @@ class AdaptorRerunChecks(unittest.TestCase):
         new = run_at(None, "IN_PROGRESS", started="2026-12-15T07:00:00Z", run_id=2)
         self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), PENDING)
 
-    def test_without_start_times_the_completion_time_then_the_larger_id_decides(self):
-        old = run_at("FAILURE", completed="2026-12-15T06:00:00Z", run_id=9)
-        new = run_at("SUCCESS", completed="2026-12-15T07:00:00Z", run_id=1)
+    def test_a_queued_rerun_without_any_time_beats_an_old_success_by_its_larger_id(self):
+        old = run_at("SUCCESS", started="2026-12-15T06:00:00Z", completed="2026-12-15T06:30:00Z", run_id=1)
+        new = run_at(None, "QUEUED", run_id=2)
+        self.assertEqual(io.required_checks(old[:1] + new, REQUIRED), PENDING)
+        self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), PENDING)
+
+    def test_the_larger_id_decides_and_times_break_a_tie_without_ids(self):
+        old = run_at("FAILURE", completed="2026-12-15T06:00:00Z")
+        new = run_at("SUCCESS", completed="2026-12-15T07:00:00Z")
         self.assertEqual(io.required_checks(new[:1] + old, REQUIRED), SUCCESS)
         self.assertEqual(
             io.required_checks(run_at("FAILURE", run_id=1)[:1] + run_at("SUCCESS", run_id=2), REQUIRED), SUCCESS
@@ -252,13 +263,14 @@ class AdaptorRerunChecks(unittest.TestCase):
 
 
 class AdaptorReadLine(unittest.TestCase):
-    def fake(self, first=None):
-        nodes = [listed(1), listed(2), listed(3, draft=True), listed(4, fork=True)]
+    def fake(self, first=None, fork_queued=False):
+        nodes = [listed(1), listed(2), listed(3, draft=True), listed(4, fork=True, queued=fork_queued)]
         p1 = first or pr_node(1, checks=both_gates(), labels=["bug"], threads=[True])
         p2 = pr_node(2, checks=both_gates(None, "IN_PROGRESS"), labels=["merge-hold"], auto=True)
         return FakeGh(
             {
-                "pullRequests(states:OPEN": {"data": {"repository": {"pullRequests": {"nodes": nodes}}}},
+                "cursor=c1": page(nodes[2:]),
+                "pullRequests(states:OPEN": page(nodes[:2], after="c1"),
                 "p1:pullRequest": {"data": {"repository": {"p1": p1, "p2": p2}}},
                 "branches/main": sorted(REQUIRED),
                 "commits/main": {"sha": "m" * 40},
@@ -267,13 +279,36 @@ class AdaptorReadLine(unittest.TestCase):
         )
 
     def test_the_line_reads_every_input_of_the_decision_and_skips_drafts_and_forks(self):
-        pulls, ids = io.read_line(self.fake(), REPO)
-        one, two = pulls
+        line = io.read_line(self.fake(), REPO)
+        (one, two), ids = line.pulls, line.node_ids
         self.assertEqual((one.number, one.bug, one.checks, one.unresolved, one.current), (1, True, SUCCESS, 0, True))
         self.assertEqual((one.mergeable, one.merge_state, one.lines, one.hold), ("MERGEABLE", "CLEAN", 42, False))
         self.assertEqual((two.number, two.checks, two.auto_merge, two.current), (2, PENDING, True, False))
         self.assertEqual((two.armed_at, two.hold), ("2026-12-15T07:00:00Z", True))
-        self.assertEqual(ids, {1: "PR_1", 2: "PR_2"})
+        self.assertEqual((ids, line.queued_outside), ({1: "PR_1", 2: "PR_2"}, ()))
+
+    def test_every_page_of_open_prs_is_read_before_filtering(self):
+        fake = self.fake()
+        io.read_line(fake, REPO)
+        lists = [args for args in fake.calls if "pullRequests(states:OPEN" in " ".join(args)]
+        self.assertEqual(len(lists), 2)
+        self.assertIn("cursor=c1", lists[1])
+
+    def test_a_fork_pr_in_the_merge_queue_stops_the_line(self):
+        fake = self.fake(fork_queued=True)
+        line = io.read_line(fake, REPO)
+        self.assertEqual(line.queued_outside, (4,))
+        self.assertFalse(any("compare/" in " ".join(args) for args in fake.calls))
+        decision = decide(line.pulls, line.queued_outside)
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#4", decision.waits[0])
+
+    def test_labels_or_review_threads_past_the_first_hundred_fail_the_run(self):
+        for field in ("labels", "reviewThreads"):
+            node = pr_node(1, checks=both_gates())
+            node[field]["totalCount"] = 101
+            with self.assertRaises(RuntimeError, msg=field):
+                io.read_line(self.fake(first=node), REPO)
 
     def test_every_pr_is_read_in_one_query_and_main_is_compared_only_for_candidates(self):
         fake = self.fake()
