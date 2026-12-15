@@ -23,6 +23,8 @@ HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 USES_LINE_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 JOB_HEADER_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
+SHA256_VERIFY_CMD_RE = re.compile(r"sha256|\bverify-crates\b", re.IGNORECASE)
+PUBLISH_NO_VERIFY_CMD_RE = re.compile(r"--no-verify|crates-io\.py\s+publish-loop")
 
 
 def load_workspace_crate_dag(root: Path = ROOT) -> dict[str, set[str]]:
@@ -419,13 +421,13 @@ def _validate_publish_steps(publish_job: str) -> list[str]:
     first_no_verify: tuple[int, int] | None = None
     for cmd_idx, cmd in enumerate(commands):
         if first_sha256 is None:
-            sha_pos = cmd.lower().find("sha256")
-            if sha_pos != -1:
-                first_sha256 = (cmd_idx, sha_pos)
+            sha_match = SHA256_VERIFY_CMD_RE.search(cmd)
+            if sha_match:
+                first_sha256 = (cmd_idx, sha_match.start())
         if first_no_verify is None:
-            nv_pos = cmd.find("--no-verify")
-            if nv_pos != -1:
-                first_no_verify = (cmd_idx, nv_pos)
+            nv_match = PUBLISH_NO_VERIFY_CMD_RE.search(cmd)
+            if nv_match:
+                first_no_verify = (cmd_idx, nv_match.start())
 
     if first_no_verify is None:
         errors.append("publish job must publish with --no-verify against pre-verified artifacts")
@@ -729,6 +731,15 @@ jobs:
                     "          # python3 .github/crates-io.py publish --no-verify",
                 ),
             ),
+            (
+                "publish_loop_before_verify_crates",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - run: python3 .github/crates-io.py publish-loop --manifest release-manifest.json\n"
+                    "      - run: python3 .github/crates-io.py verify-crates --manifest release-manifest.json",
+                ),
+            ),
         ]
         for name, bump_text, release_text in cases:
             with self.subTest(case=name):
@@ -758,6 +769,20 @@ jobs:
                 self.VALID_RELEASE.replace(
                     "name: Release\n", "name: Release\npermissions:\n  contents: read\n"
                 ).replace("    permissions:\n      contents: read\n", ""),
+            ),
+            (
+                "crates_io_verify_crates_before_publish_loop",
+                self.VALID_RELEASE.replace(
+                    "      - run: python3 .github/release-gate.py --verify-sha256 --no-verify",
+                    "      - name: Verify sealed archives\n"
+                    "        run: |\n"
+                    "          set -euo pipefail\n"
+                    "          python3 .github/crates-io.py verify-crates --manifest release-manifest.json\n"
+                    "      - name: Publish via crates-io.py\n"
+                    "        run: |\n"
+                    "          set -euo pipefail\n"
+                    "          python3 .github/crates-io.py publish-loop --manifest release-manifest.json",
+                ),
             ),
         ]
         for name, release_text in variants:
