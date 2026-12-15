@@ -2334,18 +2334,27 @@ def _match_gha_glob(pattern: str, path: str) -> bool:
 
 
 def _paths_ignored(patterns: list[str], changed_paths: list[str]) -> bool:
-    """Return True when GitHub Actions `paths-ignore` skips a PR changing `changed_paths`."""
-    for path in changed_paths:
-        ignored = False
+    """Return True when GitHub Actions `paths-ignore` skips a PR changing `changed_paths`.
+
+    GitHub documents `!` re-inclusion only for `paths`, so a `!` entry here re-includes nothing.
+    """
+    return bool(changed_paths) and all(
+        any(_match_gha_glob(raw, path) for raw in patterns if not raw.startswith("!")) for path in changed_paths
+    )
+
+
+def _paths_triggered(patterns: list[str], changed_paths: list[str]) -> bool:
+    """Return True when an ordered GitHub Actions `paths` filter runs for a PR changing `changed_paths`."""
+
+    def included(path: str) -> bool:
+        state = False
         for raw in patterns:
-            if raw.startswith("!"):
-                if _match_gha_glob(raw[1:], path):
-                    ignored = False
-            elif _match_gha_glob(raw, path):
-                ignored = True
-        if not ignored:
-            return False
-    return bool(changed_paths)
+            negated = raw.startswith("!")
+            if _match_gha_glob(raw[1:] if negated else raw, path):
+                state = not negated
+        return state
+
+    return any(included(path) for path in changed_paths)
 
 
 def codeql_run(action: str, attempt: str = "1", number: int = PR, run_id: int = 5000) -> dict:
@@ -2407,13 +2416,30 @@ class CodeqlWorkflowTests(unittest.TestCase):
             if step["uses"].startswith("actions/checkout@"):
                 self.assertIs(step.get("with", {}).get("persist-credentials"), False)
 
+    def test_paths_ignore_cannot_re_include_and_ordered_paths_can(self):
+        docs_ignore = ["docs/**", "**/*.md", "website/docs/**", "!website/docs/assets/**/*.js"]
+        self.assertTrue(_paths_ignored(docs_ignore, ["website/docs/assets/lang-switch.js"]))
+        self.assertFalse(_paths_ignored(docs_ignore, ["crates/fraktor-actor/src/lib.rs"]))
+        ordered = ["**", "!website/docs/**", "website/docs/assets/**/*.js"]
+        self.assertTrue(_paths_triggered(ordered, ["website/docs/assets/lang-switch.js"]))
+        self.assertFalse(_paths_triggered(ordered, ["website/docs/en/index.md"]))
+        self.assertFalse(_paths_triggered(["**", "website/docs/assets/**/*.js", "!website/docs/**"], ["website/docs/assets/lang-switch.js"]))
+
     def test_pure_docs_only_prs_are_skipped_while_code_and_js_trigger_codeql(self):
-        ignored = self.workflow["on"]["pull_request"]["paths-ignore"]
-        self.assertTrue(
-            _paths_ignored(ignored, ["docs/guides/coding-rules.md", "README.md", "website/docs/en/index.md"])
-        )
-        self.assertTrue(_paths_ignored(ignored, ["docs/pekko-differences/1282.yaml"]))
+        pr = self.workflow["on"]["pull_request"]
+        self.assertNotIn("paths-ignore", pr)
+        paths = pr["paths"]
+        self.assertEqual(paths[0], "**")
+        for skipped in (
+            ["docs/foo.md"],
+            ["website/docs/foo.md"],
+            ["docs/guides/coding-rules.md", "README.md", "website/docs/en/index.md"],
+            ["docs/pekko-differences/1282.yaml"],
+        ):
+            with self.subTest(skipped=skipped):
+                self.assertFalse(_paths_triggered(paths, skipped))
         for active in (
+            "crates/foo/src/lib.rs",
             "crates/fraktor-actor/src/lib.rs",
             "scripts/check_workflows.py",
             "scripts/aislop-check-bootstrap.mjs",
@@ -2422,7 +2448,8 @@ class CodeqlWorkflowTests(unittest.TestCase):
             ".github/workflows/codeql.yml",
         ):
             with self.subTest(path=active):
-                self.assertFalse(_paths_ignored(ignored, [active]))
+                self.assertTrue(_paths_triggered(paths, [active]))
+        self.assertTrue(_paths_triggered(paths, ["docs/foo.md", "website/docs/assets/lang-switch.js"]))
 
     def test_concurrency_is_rerun_safe_and_cancels_only_older_pr_head(self):
         older = codeql_run("synchronize", run_id=5000)

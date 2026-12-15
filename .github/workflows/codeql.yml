@@ -7,11 +7,13 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'website/docs/**'
-      - '!website/docs/assets/**/*.js'
+    # Ordered `paths`: GitHub re-includes `!`-excluded files only in `paths`, not `paths-ignore`.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!website/docs/**'
+      - 'website/docs/assets/**/*.js'
   schedule:
     - cron: '29 5 * * 1'
   workflow_dispatch:
