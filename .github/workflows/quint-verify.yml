@@ -103,7 +103,9 @@ jobs:
           if [[ -z "$base" || -e .quint-verify-ci || -L .quint-verify-ci ]]; then
             exit 0
           fi
+          # Every path of quint_changes.REGISTRY: a registry change runs every spec on every shard.
           if ! git diff --quiet --no-renames "$base" HEAD -- .github/workflows/quint-verify.yml \
+              .github/workflows/quint-result-record.yml scripts/quint_result_cache.py scripts/quint_result_record.py \
               scripts/quint_changes.py scripts/quint_empty_shards.py scripts/quint_pr_shards.py scripts/mbt_registry.py quint-verify.json quint-verify; then
             exit 0
           fi

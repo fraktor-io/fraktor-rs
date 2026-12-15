@@ -164,6 +164,16 @@ class MainMovedTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_the_empty_shard_plan_stops_at_every_registry_change(self):
+        """registry_changed runs every spec, so the base planner must not mark a shard empty (#597)."""
+        workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
+        step = workflow[workflow.index("      - name: Check whether the base can plan empty shards") :]
+        guard = step[step.index("git diff --quiet") :]
+        guard = guard[: guard.index("; then")].split()
+        for pattern in quint_changes.REGISTRY:
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern.removesuffix("/*"), guard)
+
     def test_the_workflow_takes_the_base_from_this_script(self):
         workflow = (ROOT / ".github/workflows/quint-verify.yml").read_text(encoding="utf-8")
         code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
