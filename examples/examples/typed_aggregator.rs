@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Collect replies from multiple actors with a generic `aggregator` behavior using
+//! `ActorContext::set_receive_timeout` and `ActorContext::message_adapter`.
+//! Demonstrates both complete aggregation when all expected replies arrive and
+//! partial aggregation when a slow collaborator triggers the receive timeout.
+//!
+//! Pekko v2.0.0 source is
+//! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala`
+//! (`#behavior`).
+//!
+//! Run with `cargo run -p fraktor-examples --example typed_aggregator`.
+
+use std::{
+  io::{self, Write},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::{
+  run_example,
+  typed_aggregator::{aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, RequestQuote},
+};
+use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+
+fn format_quotes(aggregated: &AggregatedQuotes) -> String {
+  aggregated.quotes.iter().map(|quote| format!("{}={}", quote.hotel, quote.price)).collect::<Vec<_>>().join(", ")
+}
+
+fn run(out: &mut dyn Write) -> io::Result<()> {
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let mut kit = ActorTestKit::with_setup("typed-aggregator", setup);
+  let hotel1 = kit.spawn_named(hotel("Hotel1", 120), "hotel-1");
+  let hotel2 = kit.spawn_named(hotel("Hotel2", 95), "hotel-2");
+  let silent = kit.spawn_named(silent_hotel(), "silent-hotel");
+  let results = kit.create_test_probe::<AggregatedQuotes>();
+  let settings = kit.test_kit_settings();
+  let reply_wait = Duration::from_secs(3);
+
+  let normal_timeout = settings.dilated(Duration::from_secs(3));
+  let h1 = hotel1.clone();
+  let h2 = hotel2.clone();
+  let _complete = kit.spawn(aggregator(
+    move |reply_to| {
+      h1.tell(RequestQuote { reply_to: reply_to.clone() });
+      h2.tell(RequestQuote { reply_to });
+    },
+    2,
+    results.actor_ref().clone(),
+    aggregate_quotes,
+    normal_timeout,
+  ));
+  let complete = results.receive_message_within(reply_wait);
+  writeln!(out, "all replies: {}", format_quotes(&complete))?;
+
+  let partial_timeout = settings.dilated(Duration::from_millis(200));
+  let h1_partial = hotel1.clone();
+  let silent_partial = silent.clone();
+  let _partial = kit.spawn(aggregator(
+    move |reply_to| {
+      h1_partial.tell(RequestQuote { reply_to: reply_to.clone() });
+      silent_partial.tell(RequestQuote { reply_to });
+    },
+    2,
+    results.actor_ref().clone(),
+    aggregate_quotes,
+    partial_timeout,
+  ));
+  let partial = results.receive_message_within(reply_wait);
+  writeln!(out, "after timeout: {}", format_quotes(&partial))?;
+
+  kit.shutdown_test_kit();
+  Ok(())
+}
+
+fn main() -> io::Result<()> {
+  run_example(run)
+}

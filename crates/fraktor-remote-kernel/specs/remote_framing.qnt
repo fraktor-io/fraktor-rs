@@ -55,18 +55,22 @@ module remote_framing {
   action init = connection' = open(defaultMagic)
   action initCustom = connection' = open(customMagic)
 
-  action readMagicWith(n: int, magic: str, check: bool): bool = {
+  // `known` is the magic the decoder compares against; only `connection.accepted` is configured.
+  action readMagicAgainst(n: int, magic: str, known: List[str]): bool = {
     val total = connection.magicBytes + n
     all {
       connection.phase == Magic,
       n > 0 and total <= 4,
       connection' =
         if (total < 4) { ...connection, magicBytes: total }
-        else if (not(check) or connection.accepted.indices().exists(i => connection.accepted.nth(i) == magic))
+        else if (known.indices().exists(i => known.nth(i) == magic))
           { ...connection, phase: StreamId, magicBytes: 0, magic: magic }
         else stop(connection, Failed),
     }
   }
+
+  action readMagicWith(n: int, magic: str, check: bool): bool =
+    readMagicAgainst(n, magic, if (check) connection.accepted else List(magic))
 
   action readMagic(n: int, magic: str): bool = readMagicWith(n, magic, true)
 
@@ -251,6 +255,7 @@ module remote_framing {
   }
 
   action mutantMagicStep = any { step, readMagicWith(4 - connection.magicBytes, "WRON", false) }
+  action mutantDefaultMagicStep = any { step, readMagicAgainst(4 - connection.magicBytes, "PEKK", defaultMagic) }
   action mutantStreamStep = any { step, beginEmitWith(true, false) }
   action mutantLimitStep = any { step, readLengthWith(List(1, 0, 4, 0), largeMax) }
   action mutantPartialStep = any { step, beginEmitWith(false, true) }
@@ -271,6 +276,7 @@ module remote_framing {
     init.then(readMagic(4, "AKKA")).expect(connection.phase == StreamId and defaultMagic.nth(0) == "PEKK")
       .then(initCustom).then(readMagic(4, "TEST"))
       .expect(connection.phase == StreamId and connection.accepted.nth(0) == "TEST")
+      .then(initCustom).then(readMagic(4, "PEKK")).expect(connection.phase == Failed)
 
   run rejectsWrongHeaderTest =
     init.then(readMagic(4, "WRON")).expect(connection.phase == Failed)
@@ -334,6 +340,9 @@ module remote_framing {
 
   run bugAcceptUnconfiguredMagicTest =
     init.then(readMagicWith(4, "WRON", false)).expect(not(acceptedConnectionMagic))
+
+  run bugAcceptDefaultOverConfiguredMagicTest =
+    initCustom.then(readMagicAgainst(4, "PEKK", customMagic.concat(defaultMagic))).expect(not(acceptedConnectionMagic))
 
   run bugRouteUnknownStreamTest =
     unknownConnection.then(readLength(List(0, 0, 0, 0)))

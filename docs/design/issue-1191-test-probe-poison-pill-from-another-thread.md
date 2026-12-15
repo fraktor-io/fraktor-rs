@@ -1,56 +1,58 @@
-# #1191 別のスレッドから TestProbe に送った PoisonPill
+# #1191 PoisonPill sent to TestProbe from another thread
 
-[#1191](https://github.com/fraktor-io/fraktor-rs/issues/1191) の直し方を記録する。前提は #1166（[設計](issue-1166-test-probe-poison-pill.md)）で、probe の ref に届いた `PoisonPill` を testkit が止める処理に変えた。
+English | [日本語](./issue-1191-test-probe-poison-pill-from-another-thread.ja.md)
 
-## 原典と現行の照合
+This document records the fix for [#1191](https://github.com/fraktor-io/fraktor-rs/issues/1191). It builds on #1166 ([design](issue-1166-test-probe-poison-pill.md)), which changed testkit so that a `PoisonPill` delivered to a probe ref stops the probe.
 
-| 観測 | Pekko v2.0.0 | fraktor-rs `main`（`89827d88e`） |
+## Upstream vs. current behavior
+
+| Observation | Pekko v2.0.0 | fraktor-rs `main` (`89827d88e`) |
 | --- | --- | --- |
-| `PoisonPill` が処理される場所 | `testActor` の mailbox。送り手は積むだけで、止める処理は mailbox を動かすスレッドで `ActorCell.autoReceiveMessage` が行う（`ActorCell.scala:587-599`） | probe の ref は function ref で、ハンドラーは送り手のスレッドでその場に動く。ハンドラーが `WeakActorSystem::resolve_actor_ref` と `WeakActorSystem::stop` を呼び、どちらも `Executor::lend` で系の permit を取る |
-| 系を別のスレッドが駆動しているとき | 送り手は何も待たず、`testActor` は次に mailbox が動くときに止まる | 送り手の `lend` が `try_lock` に失敗して `already borrowed: re-entrant or concurrent use` で panic し、probe は止まらない |
-| 系の `stop` | `ActorSystem.stop` は、`/user` と `/system` の子ならガーディアンに `StopChild(actor)` を tell して戻る（`ActorSystem.scala:970-979`）。どのスレッドからでも呼べる | `WeakActorSystem::stop` は permit を取る。`/system/<name>` の function ref はその場で止める |
+| Where `PoisonPill` is handled | In the `testActor` mailbox. The sender only enqueues it, and `ActorCell.autoReceiveMessage` stops the actor on the thread driving the mailbox (`ActorCell.scala:587-599`). | The probe ref is a function ref whose handler runs inline on the sender thread. The handler calls `WeakActorSystem::resolve_actor_ref` and `WeakActorSystem::stop`, both of which acquire the system permit via `Executor::lend`. |
+| When another thread is driving the system | The sender does not wait, and `testActor` stops the next time its mailbox runs. | The sender's `lend` fails `try_lock` and panics with `already borrowed: re-entrant or concurrent use`, leaving the probe running. |
+| System `stop` | For children of `/user` and `/system`, `ActorSystem.stop` tells `StopChild(actor)` to the guardian and returns (`ActorSystem.scala:970-979`). Callable from any thread. | `WeakActorSystem::stop` acquires the permit. A function ref under `/system/<name>` stops inline. |
 
-## 既存の口では足りなかった
+## Why existing entry points were not enough
 
-最初に、kernel に口を足さない案を試した。probe ごとに止める役の mailbox アクターを `/system` に作り、ハンドラーはそこへ tell するだけにする。系を駆動するスレッドで、そのアクターが probe を止める。
+We first tried an approach that added no new kernel entry points. Each probe spawned a dedicated stopper mailbox actor under `/system`, and the handler only sent a tell to that actor so the system-driving thread would stop the probe.
 
-この案は、ブランチの CI（[run 47491832159](https://github.com/fraktor-io/fraktor-rs/actions/runs/47491832159)）で `receive_timeout_clock_test::await_envelope_returns_when_hand_driven_clock_never_advances` を落とした。`TestKit` や `TestProbe` を作るたびに、そのアクターの起動を待つ仕事が系に残り、作った直後の系が idle でなくなるためである。`ActorSelection` も使えない。送り手のスレッドでパスを引き、function ref のハンドラーをその場で呼ぶからである。
+That approach failed `receive_timeout_clock_test::await_envelope_returns_when_hand_driven_clock_never_advances` in branch CI ([run 47491832159](https://github.com/fraktor-io/fraktor-rs/actions/runs/47491832159)). Every `TestKit` or `TestProbe` creation left pending startup work for that actor in the system, so a newly created system was no longer idle. `ActorSelection` cannot be used either, because it resolves the path on the sender thread and invokes the function ref handler inline.
 
-そのため、kernel に次の 2 つの口を足す。
+We therefore add two entry points to the kernel.
 
-## kernel に足す口
+## Kernel additions
 
 ### `WeakActorSystem::stop_through_guardian`
 
-`ActorSystem.stop` の `/user` と `/system` の枝（`ActorSystem.scala:975-976`）の写しである。ガーディアンへ `StopChild(target)` を送って戻り、系の permit を取らない。ガーディアンは次に系が動くときに、自分のキューの順で `target` を止める。止まった `target` を watch している側には `Terminated` が届く。ほかの対象に原典は `actor.stop()` を直接呼ぶが、それには permit が要るので、この口は何も送らずに `false` を返す。
+This mirrors the `/user` and `/system` branches of `ActorSystem.stop` (`ActorSystem.scala:975-976`). It sends `StopChild(target)` to the guardian and returns without acquiring the system permit. The guardian stops `target` in queue order on the next system drive, and watchers of `target` receive `Terminated`. For other targets, upstream calls `actor.stop()` directly, which requires the permit, so this method sends nothing and returns `false`.
 
-実装は `Executor::tell_guardian_to_stop` で、作ったときに決まって変わらないガーディアンと dead letters の ref だけを読み、ガーディアンの境界へ積む。止まったガーディアンに届いた `StopChild` は、#634 の経路どおり `DeadLetter` になる。系のガーディアンが終了フックを待つ間、アクターへの `StopChild` は扱わない。これは原典と、既存の `WeakActorSystem::stop` と同じである（#634）。ただし、対象が `/system` の function ref なら、その間も止める。既存の `WeakActorSystem::stop` は function ref をどの段階でもその場で止め、#1191 の前は終了フックを待つ間の `PoisonPill` でも probe が止まっていた。原典の `TestActor` も、その間に自分の mailbox で止まる。止めないと、probe の `Terminated` を待ってから `TerminationHookDone` を返すフックが答えられず、終了が進まない。
+The implementation is `Executor::tell_guardian_to_stop`. It reads only the immutable guardian and dead-letter refs fixed at construction time and enqueues onto the guardian boundary. A `StopChild` sent to a stopped guardian becomes a `DeadLetter` through the #634 path. While the system guardian is waiting for termination hooks, it does not process `StopChild` for actors, matching upstream and existing `WeakActorSystem::stop` (#634). However, if the target is a `/system` function ref, it still stops during that phase. Existing `WeakActorSystem::stop` stops function refs inline in any phase, and before #1191 a `PoisonPill` sent while waiting for termination hooks stopped the probe. Upstream `TestActor` also stops in its own mailbox during that phase. Without stopping it, a hook that waits for a probe's `Terminated` before sending `TerminationHookDone` can never reply, stalling termination.
 
-既存の `WeakActorSystem::stop` は変えない。
+Existing `WeakActorSystem::stop` stays unchanged.
 
-### `ActorRef::downgrade` と `WeakActorRef`
+### `ActorRef::downgrade` and `WeakActorRef`
 
-原典に対応する口はない。Pekko の `ActorRef` は GC に任されるので、関数が自分の入った ref を持っても困らない。fraktor-rs の `ActorRef` は、メッセージの行き先（mailbox や境界）を所有する。ref の行き先が所有するもの、たとえば function ref のハンドラーが、その ref を強参照で持つと循環になり、解放されない。`WeakActorRef` は行き先を弱参照で持ち、`upgrade` で ref に戻す。`upgrade` は、同じアクターへの `ActorRef` がどこかに残っている間だけ成功する。アクターが動いているかどうかは表さない。
+There is no upstream equivalent. Pekko relies on GC for `ActorRef`, so a function holding its own ref causes no leak. In fraktor-rs, `ActorRef` owns its message target (mailbox or boundary). If something owned by that target, such as a function ref handler, holds a strong `ActorRef` to itself, it forms a reference cycle and never frees. `WeakActorRef` holds a weak reference to the target and converts back via `upgrade`. `upgrade` succeeds only while at least one strong `ActorRef` to the same actor still exists; it does not indicate whether the actor is alive.
 
-## 直し方
+## Fix
 
-`crates/fraktor-testkit/src/test_kit/test_kit_base.rs` の `spawn_function_ref` では、次のようにする。
+In `spawn_function_ref` (`crates/fraktor-testkit/src/test_kit/test_kit_base.rs`), we make the following changes.
 
-- ハンドラーは自分の ref を `WeakActorRef` で持つ。
-- 最初の `PoisonPill` では、`stop_through_guardian` で系のガーディアンに止める要求を送るだけにする。送り手のスレッドでは permit を取らない。
-- 最初の `PoisonPill` のあとに届いたメッセージは、受信キューに入れず、probe を宛先とする `DeadLetter` として dead letters に送る。原典で mailbox の中の `PoisonPill` より後ろにあったメッセージが、止まったあとで dead letters に回るのと同じ結果になる。そのあいだに届いた `DeadLetter` と `SuppressedDeadLetter` は捨てる。止まった function ref の境界と同じ扱いで、dead letters を購読した probe が自分の dead letter を受け取り続けないためである。
+- The handler holds its own ref as a `WeakActorRef`.
+- On the first `PoisonPill`, the handler only asks the system guardian to stop the probe via `stop_through_guardian`, acquiring no permit on the sender thread.
+- Messages arriving after the first `PoisonPill` do not enter the receive queue. Instead, they go to dead letters as `DeadLetter` addressed to the probe. This matches upstream, where messages behind `PoisonPill` in the mailbox go to dead letters after the actor stops. `DeadLetter` and `SuppressedDeadLetter` arriving in that window are dropped, matching a stopped function ref boundary so a probe subscribed to dead letters does not keep receiving its own dead letters.
 
-止まる時期は、送り手のスレッドでその場に止めていた #1166 から、次に系を駆動したときに変わる。`TestProbe` と `TestKit` の待つメソッドはどれも系を駆動するので、`expect_terminated` などで待つ試験の結果は変わらない。
+Stop timing shifts from inline on the sender thread (#1166) to the next system drive. All waiting methods on `TestProbe` and `TestKit` drive the system, so tests waiting on `expect_terminated` or similar keep the same results.
 
-## 検証
+## Verification
 
-- `crates/fraktor-testkit/specs/test_probe_poison_pill.qnt` に、別のスレッドから送る段 `sendPoisonPillFromAnotherThread` と、送り手が失敗したかを表す `senderFailed` を足した。原典では送り手は失敗せず、この段は `sendPoisonPill` と同じように probe を止める。run は `poisonPillFromAnotherThreadStopsTheWatchedProbeTest` である。
-- `tests/test_probe_poison_pill_mbt_test.rs` の再生では、中継のアクターが自分の `receive` の中で新しいスレッドを起こし、そこから `PoisonPill` を送って join する。系を駆動するスレッドが送りのあいだずっと permit を持つので、時間の競り合いに頼らずに場面を作れる。
-- 負の対照は、修正前の振る舞いを表す変異 `sender_enters_the_system` である。送り手が系に入って失敗し、probe は動いたままになる。再生は `sendPoisonPillFromAnotherThread` の段でこれを退ける。#1166 の変異 `pill_is_a_message` は、もとの 2 つの run だけで使う。仕様の中でも、#1190 にならい、修正前の振る舞いを `sendPoisonPillFromAnotherThreadBugSenderFails` として持つ（`step` には入れない）。run `bugSenderEntersTheSystemTest` は、`senderNeverFails` と `stoppedByTheFirstPill` が破れて `invariant` が成り立たないことを `quint test` で示す。
-- `PoisonPill` と次の駆動のあいだに送ったメッセージは、`test_probe_test.rs` の `a_message_sent_after_the_poison_pill_goes_to_dead_letters` で確かめる。dead letters を購読した probe でそのあいだに送っても戻ることは、`a_probe_that_subscribes_to_dead_letters_does_not_receive_its_own_after_the_poison_pill` で確かめる。
-- `stop_through_guardian` は `system_reentry_test.rs` で確かめる。別のスレッドから呼んでも拒まれず、アクターは止まる。ガーディアンの子でない対象には何も送らない。終了フックを待つ間に function ref は止まり、アクターは待ち続けることは、`system_termination_test.rs` の `stop_through_guardian_stops_a_function_reference_while_waiting_for_a_hook` で確かめる。
+- Added `sendPoisonPillFromAnotherThread` and `senderFailed` to `crates/fraktor-testkit/specs/test_probe_poison_pill.qnt`. Upstream senders never fail, and this step stops the probe the same way `sendPoisonPill` does. The run is `poisonPillFromAnotherThreadStopsTheWatchedProbeTest`.
+- In `tests/test_probe_poison_pill_mbt_test.rs`, a relay actor spawns a new thread inside its `receive`, sends `PoisonPill` from that thread, and joins it. Because the driving thread holds the permit throughout the send, the scenario triggers deterministically without relying on timing races.
+- The negative control is the mutant `sender_enters_the_system`, representing the pre-fix behavior where the sender enters the system, fails, and leaves the probe running. Replay rejects it at `sendPoisonPillFromAnotherThread`. The #1166 mutant `pill_is_a_message` applies only to the original two runs. Following #1190, the spec also keeps the pre-fix action `sendPoisonPillFromAnotherThreadBugSenderFails` (excluded from `step`). The run `bugSenderEntersTheSystemTest` proves under `quint test` that `senderNeverFails`, `stoppedByTheFirstPill`, and `invariant` fail.
+- Messages sent between `PoisonPill` and the next drive are verified by `a_message_sent_after_the_poison_pill_goes_to_dead_letters` in `test_probe_test.rs`. Avoiding self-delivery when subscribed to dead letters is verified by `a_probe_that_subscribes_to_dead_letters_does_not_receive_its_own_after_the_poison_pill`.
+- `stop_through_guardian` is verified in `system_reentry_test.rs`: calling it from another thread succeeds and stops the actor, and non-guardian children receive nothing. Stopping a function ref while waiting for a termination hook while actors keep waiting is verified by `stop_through_guardian_stops_a_function_reference_while_waiting_for_a_hook` in `system_termination_test.rs`.
 
-## 残る差
+## Remaining differences
 
-- 別のスレッドで AutoPilot の実行が保留されている間に `PoisonPill` が届くと、保留されたメッセージが受信キューに入るより先に probe が止まり、watcher に `Terminated` が届くことがある。#1166 の設計の「残る差」の 1 つ目である。
-- 根は、probe が mailbox を持たない function ref であることにある。原典どおり `TestActor` を mailbox を持つアクターにする件は、[#1213](https://github.com/fraktor-io/fraktor-rs/issues/1213) で追う。
+- If `PoisonPill` arrives while an AutoPilot execution is pending on another thread, the probe can stop and deliver `Terminated` to watchers before the pending message enters the receive queue. This is the first item in the remaining differences of the #1166 design.
+- The root cause is that probes are mailboxless function refs. Making `TestActor` a real actor with a mailbox as in upstream is tracked in [#1213](https://github.com/fraktor-io/fraktor-rs/issues/1213).

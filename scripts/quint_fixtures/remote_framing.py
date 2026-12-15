@@ -38,6 +38,17 @@ FIXTURE = Fixture(
             runs=("rejectsWrongHeaderTest",),
             violates=("acceptedConnectionMagic", "readMagic"),
         ),
+        Mutant(
+            name="default_magic_over_configured",
+            edits=(
+                (
+                    "readMagicWith(n, magic, true)",
+                    "readMagicAgainst(n, magic, connection.accepted.concat(defaultMagic))",
+                ),
+            ),
+            runs=("legacyAndCustomMagicTest",),
+            violates=("acceptedConnectionMagic", "readMagic"),
+        ),
         Mutant(name="unknown_stream", edits=(), runs=("bugRouteUnknownStreamTest",)),
         Mutant(name="discard_complete_at_eof", edits=(), runs=("bugDiscardCompleteAtEofTest",)),
         Mutant(
